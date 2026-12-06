@@ -4,10 +4,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { RowSafetyLines } from "@/app/(app)/dashboard/row-safety-lines";
 
-// HON-65 regression (Chloe, 4 Nov): the Dashboard stopped showing "Last treatment". The compact-row change (#1308) moved
-// the one-line summary inside the CLOSED "Visit details" disclosure, and every dashboard e2e opens that disclosure on
-// load, so nothing noticed. The one line belongs on the closed row; only the full chart stays behind the disclosure.
-
 const read = (p: string) => readFileSync(p, "utf8");
 const PAGE = read("app/(app)/dashboard/page.tsx");
 const MEMORY = read("app/(app)/dashboard/dashboard-treatment-memory.tsx");

@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-// After the server asks again, the form must show the SERVER's numbers (fit, active and the count it can actually invite), and the hidden "shown"
-// numbers it will post next must match what is displayed, so a second confirm is a confirm of what the owner can see.
-
 const h = vi.hoisted(() => ({ result: { state: "idle" } as unknown }));
 vi.mock("react", async (orig) => {
   const actual = await orig<typeof import("react")>();
@@ -32,7 +29,7 @@ describe("the form after a re-ask", () => {
     const html = render();
     expect(hidden(html, "shownFit")).toBe("2");
     expect(hidden(html, "shownActive")).toBe("11");
-    expect(hidden(html, "shownExtra")).toBe("7"); // the server's admissible count, not the 0 currently chosen
+    expect(hidden(html, "shownExtra")).toBe("7");
     expect(html).toContain("The numbers changed since you looked.");
   });
   it("without a re-ask the numbers are the ones the page was rendered with", () => {

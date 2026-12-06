@@ -6,7 +6,6 @@ import { STATEMENT_MONTH_NOTICE, STATEMENT_NO_TOTAL, STATEMENT_UNNAMED_PRACTITIO
 
 vi.mock("server-only", () => ({}));
 
-// HON-64 Slice A review findings, pinned by rendering the real view with synthetic data.
 const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   appointmentId: "a1",
   chargeReason: "session_payment",
@@ -88,7 +87,6 @@ describe("review findings: counted-but-not-totalled lines never print an amount 
     for (const cents of [77700, 88800, 66600, 44400, 99900]) expect(html).not.toContain(fmt(cents));
     expect(STATEMENT_NO_TOTAL).toBe("no amount");
     expect(html).toContain("no amount");
-    // collected still prints
     expect(html).toContain(fmt(12345));
     expect(html).toContain(fmt(5000));
   });

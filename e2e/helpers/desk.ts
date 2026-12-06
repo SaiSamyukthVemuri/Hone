@@ -5,19 +5,10 @@ import { listMessageIds, waitForMagicLink } from "./mail";
 import { createLocalAuthUser, getE2eServiceId, getOwnerPractitionerId, seedE2eClient, seedE2eMember, seedE2eStudio, sql } from "./seed";
 import { installWebkitLocalhostFix, isWebKit } from "./webkit-localhost";
 
-// Shared helpers for the receptionist-desk specs. Everything here is synthetic and local-only.
-//
-// WebKit: the receptionist signs in through a magic link and then lands on /accept-invitation or /no-access. e2e/helpers/webkit-localhost.ts documents why
-// WebKit needs the header-stripping route on the app's documents, and why a magic link is followed with the context's request API and never navigated.
-// followMagicLinkWebkit (flows.ts) asserts the owner's /dashboard landing, so the desk variant below lands wherever the link actually goes. Chromium takes the
-// original path untouched.
-
-/** Registers the WebKit route (no-op elsewhere). Call it on a context before the first navigation of a receptionist page. */
 export async function prepareDeskPage(page: Page): Promise<void> {
   if (isWebKit(page)) await installWebkitLocalhostFix(page.context());
 }
 
-/** Follows a magic link to wherever it lands. WebKit: the link is requested through the context (never navigated), then its landing page is opened. */
 export async function followDeskMagicLink(page: Page, link: string): Promise<void> {
   if (!isWebKit(page)) {
     await page.goto(link);
@@ -28,7 +19,6 @@ export async function followDeskMagicLink(page: Page, link: string): Promise<voi
   await page.goto(url.pathname + url.search);
 }
 
-/** Signs a receptionist in with a real magic link from Mailpit. */
 export async function signInWithMagicLink(page: Page, email: string): Promise<void> {
   await prepareDeskPage(page);
   await page.goto("/login");
@@ -39,22 +29,15 @@ export async function signInWithMagicLink(page: Page, email: string): Promise<vo
   await followDeskMagicLink(page, await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen }));
 }
 
-/** A receptionist already on the books of the studio (a row, no practitioner), signed in and on the desk. Returns the auth user id. */
 export async function signInAsDesk(page: Page, studio: Awaited<ReturnType<typeof seedE2eStudio>>): Promise<string> {
   const deskEmail = `desk-${studio.runId}@harness.local`;
   const userId = await createLocalAuthUser(deskEmail);
   await sql("insert into public.studio_receptionists (studio_id,user_id,display_name,active) values ($1,$2,'Front desk',true)", [studio.studioId, userId]);
   await signInWithMagicLink(page, deskEmail);
-  // A receptionist-only repeat sign-in lands on the desk itself (it used to stop on /no-access with a link).
   await page.waitForURL(/\/desk(?:\?|$)/);
   return userId;
 }
 
-/**
- * Asserts that a practitioner-only path is closed to the signed-in receptionist: it ends on /no-access. In WebKit the redirect is read from the response
- * instead of navigated: a navigated redirect chain is not intercepted by the header-stripping route (only the first URL is), so the document it lands
- * on would carry Strict-Transport-Security and make the rest of the test's pages load over https.
- */
 export async function expectPathRefused(page: Page, pathname: string): Promise<void> {
   if (!isWebKit(page)) {
     await page.goto(pathname);
@@ -71,7 +54,6 @@ export type DeskFixture = {
   studio: Awaited<ReturnType<typeof seedE2eStudio>>;
   member: Awaited<ReturnType<typeof seedE2eMember>>;
   serviceId: string;
-  /** The local calendar day (YYYY-MM-DD) of the owner's one seeded visit. */
   date: string;
   returningClientId: string;
   returningEmail: string;
@@ -83,10 +65,6 @@ export type DeskFixture = {
   otherAppointmentId: string;
 };
 
-/**
- * A studio with an owner and a member practitioner, one visit for the owner tomorrow ("Ari Rowan", whose account name is different), a returning client
- * "Morgan Vale" (account name different, real email and phone that must never reach the desk's finder) and ANOTHER studio with its own client and visit.
- */
 export async function seedDeskFixture(): Promise<DeskFixture> {
   const studio = await seedE2eStudio();
   const member = await seedE2eMember(studio);
@@ -118,7 +96,6 @@ export async function seedDeskFixture(): Promise<DeskFixture> {
   return { studio, member, serviceId, date, returningClientId, returningEmail, returningPhone, other, otherClientId: otherClient.clientId, otherOwnerId, otherServiceId, otherAppointmentId };
 }
 
-/** Runs a query as the signed-in receptionist would reach the database: role authenticated with that user's claims, inside a transaction that is rolled back. */
 export async function asReceptionist<T>(
   userId: string,
   fn: (client: Client) => Promise<T>,

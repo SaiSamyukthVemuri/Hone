@@ -8,19 +8,6 @@ import {
 } from "./local-env";
 import { timezoneWithLocalMorning } from "./timezone";
 
-// Seed helpers for the browser E2E lane (PR #227). Direct SQL against
-// the LOCAL database only (E2E_DB_URL is loopback-only: the default stack, or an
-// isolated one chosen together with E2E_SUPABASE_URL -- see local-env), plus
-// the local GoTrue admin API for the auth user, so the practitioner
-// account is a REAL auth user created through the invite path
-// (pending_invitations -> handle_new_user trigger -> owner
-// practitioner row): no runtime auth bypass anywhere.
-//
-// Every identifier is unique per run (e2e- prefix + random suffix).
-// Cleanup is deliberately NOT attempted: the lane assumes a
-// disposable local database (supabase db reset --local), which also
-// respects the 0087 delete hardening.
-
 export type E2eSeed = {
   runId: string;
   studioId: string;
@@ -32,9 +19,6 @@ export type E2eSeed = {
   clientEmail: string;
 };
 
-// 0171: exported so the public-reschedule-v2 spec can assert the DATABASE
-// boundary (lineage, audits, acknowledgement, reservations) after driving the
-// real form, rather than inferring it from UI copy alone.
 export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
@@ -45,8 +29,6 @@ export async function sql<T = Record<string, unknown>>(
   try {
     if (actorUserId !== undefined) {
       if (!actorUserId) throw new Error("Synthetic clinical correction requires an actor");
-      // Retain owner-only fixture authority; 0244 independently verifies the
-      // real active practitioner behind this transaction-local auth identity.
       await client.query("begin");
       await client.query("select set_config('request.jwt.claims', $1, true)", [
         JSON.stringify({ sub: actorUserId, role: "authenticated" }),
@@ -72,12 +54,6 @@ export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2
   const clientName = `E2E Client ${runId}`;
   const clientEmail = `e2e-client-${runId}@harness.local`;
 
-  // Studio: buffer 0 so slot math in the test is exact; a local-
-  // morning timezone so today always has slots (see
-  // ./timezone.ts); confirmation emails ON so the
-  // booking flow exercises its real path (Resend has a dummy key,
-  // the send fails gracefully, and the booking still succeeds by
-  // design).
   await sql(
     `insert into public.studios
        (id, name, owner_email, slug, timezone, buffer_minutes,
@@ -86,8 +62,6 @@ export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2
     [studioId, studioName, ownerEmail, slug, timezoneWithLocalMorning()],
   );
 
-  // Weekly availability: open every day with a wide window so the
-  // booking page has slots no matter which weekday the run lands on.
   await sql(
     `insert into public.studio_availability_default
        (studio_id, day_of_week, is_open, open_time, close_time)
@@ -95,8 +69,6 @@ export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2
     [studioId],
   );
 
-  // One active consultation service: the public NEW-client booking
-  // path offers consultation services only.
   await sql(
     `insert into public.services
        (studio_id, name, modality, default_duration_minutes, price_cents, active)
@@ -104,11 +76,6 @@ export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2
     [studioId, serviceName],
   );
 
-  // Owner invitation + a REAL local GoTrue auth user. handle_new_user is a
-  // no-op (migration 0141) — provisioning + acceptance now happen at sign-in —
-  // so the test fixture provisions the fully-onboarded owner DIRECTLY (genuine
-  // current-version acceptance stamps) and marks the invitation accepted, which
-  // is equivalent to completing the acceptance flow.
   await sql(
     `insert into public.pending_invitations (studio_id, email, role, display_name)
      values ($1, $2, 'owner', $3)`,
@@ -162,15 +129,8 @@ export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2
   };
 }
 
-// Seed a NON-OWNER practitioner (role 'practitioner') for an existing studio: a
-// pending_invitation + a real local GoTrue user, so the 0081 handle_new_user
-// trigger creates the member practitioner. Used to prove owner-only surfaces deny
-// non-owners. Returns the login email.
 export async function seedE2eMember(
   seed: E2eSeed,
-  // A fake-Resend mode prefix for the member's address (e.g. "success+"). The
-  // lane defaults the fake to `reject`, so a spec that needs the member's mail
-  // ACCEPTED asks for it here. Default: nothing, exactly as before.
   options: { recipientModePrefix?: string } = {},
 ): Promise<{ email: string; displayName: string; practitionerId: string }> {
   const uniq = randomUUID().slice(0, 8);
@@ -195,8 +155,6 @@ export async function seedE2eMember(
       `local GoTrue admin createUser (member) failed: ${response.status} ${await response.text()}`,
     );
   }
-  // handle_new_user is a no-op (0141); provision the member directly for the
-  // fixture and accept the invitation (equivalent to completing acceptance).
   const created = (await response.json()) as { id: string };
   await sql(
     `insert into public.practitioners
@@ -229,22 +187,16 @@ export async function seedE2eMember(
   return { email, displayName, practitionerId: pr[0]!.id };
 }
 
-// PR B Part 2 — E2E helpers for the flag-ON owner schedule UI.
 export async function setStudioCapacityEnabled(
   studioId: string,
   enabled: boolean,
 ): Promise<void> {
-  // Runs as the local superuser, so the 0134 operator-only flag guard permits it.
   await sql(
     `update public.studios set practitioner_capacity_enabled = $2 where id = $1`,
     [studioId, enabled],
   );
 }
 
-// Part 4 Item 6 — the SECOND flag (0136): capacity ON alone still rejects new
-// bookings (booking_paused). Enabling internal booking requires this too. The
-// studios_capacity_booking_valid CHECK forbids cap=false+book=true, so enable the
-// structural flag first.
 export async function setStudioCapacityBookingEnabled(
   studioId: string,
   enabled: boolean,
@@ -255,9 +207,6 @@ export async function setStudioCapacityBookingEnabled(
   );
 }
 
-// Migration 0152 (manual-override buffer): the studio's soft buffer/gap. The
-// enforce_appointment_buffer trigger + validator read this LIVE value (not the
-// per-row snapshot), so setting it here governs the buffer for every writer.
 export async function setStudioBufferMinutes(
   studioId: string,
   minutes: number,
@@ -285,9 +234,6 @@ export async function seedStudioWideDefault(
   );
 }
 
-// Seeds a practitioner-scoped weekday row (requires the flag ON + active
-// practitioner — the 0135 guard runs; this runs as superuser so RLS is bypassed
-// but the guard still applies).
 export async function seedPractitionerDefault(
   studioId: string,
   practitionerId: string,
@@ -323,7 +269,6 @@ export async function getPractitionerWeekday(
   return rows[0] ?? null;
 }
 
-// PR B 3E — scoped block / recurring-break contract helpers (Studio B spec).
 export async function setPractitionerActive(
   practitionerId: string,
   active: boolean,
@@ -344,7 +289,6 @@ export async function setStudioTimeFormat(
   ]);
 }
 
-// Part 4 Item 6 — the single seeded service for an E2E studio.
 export async function getE2eServiceId(studioId: string): Promise<string> {
   const rows = await sql<{ id: string }>(
     `select id from public.services where studio_id = $1 limit 1`,
@@ -366,9 +310,6 @@ export async function seedServiceEligibility(
   );
 }
 
-// Item 7: seed a FUTURE confirmed appointment at a studio-local time today (the
-// e2e studio's timezone is chosen so "today" is local morning → an afternoon time
-// is future). Returns the appointment id.
 export async function seedFutureAppointmentAt(
   studioId: string,
   practitionerId: string,
@@ -431,9 +372,6 @@ export async function getTimedBlockScopes(
   );
 }
 
-// Query the EXACT new block by its unique marker (private note) + tenant/scope/
-// interval, so an assertion can never pass because of a row from another test
-// or a prior retry. Returns the matching rows (expect exactly one).
 export async function getTimedBlocksByNote(
   studioId: string,
   note: string,
@@ -455,8 +393,6 @@ export async function getTimedBlocksByNote(
   );
 }
 
-// Confirm an appointment is unchanged (interval + status) after a nearby block
-// attempt — proves a rolled-back block write never touched the appointment.
 export async function getAppointmentInterval(
   appointmentId: string,
 ): Promise<{ starts_at: string; ends_at: string; status: string } | null> {
@@ -467,7 +403,6 @@ export async function getAppointmentInterval(
   return rows[0] ?? null;
 }
 
-// resource_keys the given source materialized into the shadow (proves scoping).
 export async function getSourceReservationKeys(
   sourceKind: string,
   sourceId: string,
@@ -490,8 +425,6 @@ export async function getRecurringRuleScopes(
   );
 }
 
-// Seed an ACTIVE practitioner-scoped recurring rule directly (fires the guard,
-// so the practitioner must be active at seed time).
 export async function seedActiveScopedRule(
   studioId: string,
   practitionerId: string,
@@ -509,8 +442,6 @@ export async function seedActiveScopedRule(
   return rows[0]!.id;
 }
 
-// Seed a confirmed appointment for a practitioner (drives the shadow so a
-// resource-aware conflict lookup has something to hit).
 export async function seedConfirmedAppointment(
   studioId: string,
   practitionerId: string,
@@ -528,11 +459,6 @@ export async function seedConfirmedAppointment(
   return rows[0]!.id;
 }
 
-// PR #253: seed a NO-STUDIO auth user — a real local GoTrue user for an
-// email with NO pending invitation. The 0081 handle_new_user trigger
-// fires on creation, finds no invitation, and creates NOTHING (no studio,
-// no practitioner). Used to prove the invite-only gate: this user can
-// authenticate but must be redirected to /no-access, never the app shell.
 export async function seedNoStudioAuthUser(): Promise<{ email: string }> {
   const runId = randomUUID().slice(0, 8);
   const email = `e2e-nostudio-${runId}@harness.local`;
@@ -550,7 +476,6 @@ export async function seedNoStudioAuthUser(): Promise<{ email: string }> {
       `local GoTrue admin createUser (no-studio) failed: ${response.status} ${await response.text()}`,
     );
   }
-  // Sanity: invite-only handle_new_user must NOT have created a practitioner.
   const rows = await sql<{ count: string }>(
     `select count(*)::text as count from public.practitioners p
        join auth.users u on u.id = p.user_id
@@ -565,12 +490,6 @@ export async function seedNoStudioAuthUser(): Promise<{ email: string }> {
   return { email };
 }
 
-// PR #254: the internal New Studio Wizard operator. A REAL auth user whose
-// email is in ADMIN_EMAILS (local-env.ts) so isAdmin() is true, but who is
-// uninvited — so handle_new_user creates NO practitioner and they are a
-// no-studio operator. The PR #254 middleware carve-out lets this admin reach
-// /admin without a studio. Fixed (not run-scoped) email so it matches the
-// allowlist; idempotent so Playwright retries don't fail on a duplicate.
 export async function seedOperatorAuthUser(): Promise<{ email: string }> {
   const email = "e2e-operator@harness.local";
   const existing = await sql<{ count: string }>(
@@ -593,8 +512,6 @@ export async function seedOperatorAuthUser(): Promise<{ email: string }> {
       );
     }
   }
-  // The operator is uninvited -> handle_new_user must NOT have created a
-  // practitioner (they reach /admin via the isAdmin carve-out, not a studio).
   const rows = await sql<{ count: string }>(
     `select count(*)::text as count from public.practitioners p
        join auth.users u on u.id = p.user_id
@@ -609,9 +526,6 @@ export async function seedOperatorAuthUser(): Promise<{ email: string }> {
   return { email };
 }
 
-// Reads the persisted weekly default availability rows (studio-wide +
-// per-practitioner). Used by the PR-B availability-save compatibility contract
-// to assert the real server action actually persisted through PostgREST.
 export async function getStudioWeeklyDefaults(
   studioId: string,
 ): Promise<
@@ -632,10 +546,6 @@ export async function getStudioWeeklyDefaults(
   );
 }
 
-// --- Existing-user invitation reconciliation (migration 0141) helpers -------
-
-// Create a REAL local GoTrue auth user (an "existing Hone account") with no
-// membership. Returns the auth user id.
 export async function createLocalAuthUser(email: string): Promise<string> {
   const response = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
     method: "POST",
@@ -655,7 +565,6 @@ export async function createLocalAuthUser(email: string): Promise<string> {
   return body.id;
 }
 
-// A minimal target studio (no linked owner practitioner) for an invitation.
 export async function insertBareStudio(
   label: string,
   ownerEmail?: string,
@@ -664,16 +573,6 @@ export async function insertBareStudio(
   const studioId = randomUUID();
   const slug = `e2e-${label}-${runId}`;
   const name = `E2E ${label} ${runId}`;
-  // The owner_email drives the fake-Resend per-recipient mode control in the
-  // welcome-email browser contracts (e.g. `reject+<id>@harness.local`).
-  // THE DEFAULT ASKS FOR ACCEPTANCE, explicitly. The lane now defaults the fake
-  // to `reject` so specs documenting a degraded path actually get one
-  // (HONE_E2E_FAKE_RESEND_DEFAULT_MODE in e2e/helpers/local-env.ts), and every
-  // unprefixed caller here expects the OPPOSITE: `insertBareStudio` is the
-  // welcome-email contracts' seam, and their success, in-progress and
-  // retry-then-send cases all need the provider to ACCEPT. Prefixing the default
-  // keeps every one of them behaving exactly as it did, while callers that pass
-  // `reject+`/`throw+`/`failonce+`/`hold+` are untouched.
   const resolvedOwnerEmail =
     ownerEmail ?? `success+owner-${runId}@harness.local`;
   await sql(
@@ -696,9 +595,6 @@ export async function insertPendingInvite(
   );
 }
 
-// A practitioner row carrying CURRENT-version terms+privacy acceptance — the
-// reusable evidence the reconcile RPC copies. `active` controls whether it also
-// counts as a live membership (active=false = evidence only, 0 active studios).
 export async function insertEvidenceMembership(
   userId: string,
   email: string,
@@ -716,8 +612,6 @@ export async function insertEvidenceMembership(
   return { studioId };
 }
 
-// Insert a practitioner membership into a SPECIFIC studio (e.g. to construct a
-// conflicting membership held by another auth user under the invited email).
 export async function insertMembershipInStudio(
   studioId: string,
   userId: string,
@@ -734,8 +628,6 @@ export async function insertMembershipInStudio(
   );
 }
 
-// Read the welcome-email send status recorded on studio_onboarding, by slug
-// (for the fake-Resend welcome-send browser contract).
 export async function getWelcomeEmailStatusBySlug(
   slug: string,
 ): Promise<string | null> {
@@ -749,9 +641,6 @@ export async function getWelcomeEmailStatusBySlug(
   return rows[0]?.welcome_email_status ?? null;
 }
 
-// Fuller welcome-email attempt state (status machine + attempt id + timestamps)
-// for the fake-Resend browser contracts that assert single-attempt / retry /
-// no-duplicate behaviour.
 export async function getWelcomeEmailStateByStudio(studioId: string): Promise<{
   status: string;
   attemptId: string | null;
@@ -780,9 +669,6 @@ export async function getWelcomeEmailStateByStudio(studioId: string): Promise<{
     : null;
 }
 
-// Force studio_onboarding into a LIVE 'sending' attempt (as if another caller
-// owns the single-flight claim right now), so a resend through the admin UI
-// observes the in-progress path instead of sending. Returns the attempt id.
 export async function seedWelcomeEmailInProgress(
   studioId: string,
 ): Promise<string> {
@@ -801,8 +687,6 @@ export async function seedWelcomeEmailInProgress(
   return attemptId;
 }
 
-// Count studios / pending invitations matching an owner email — proves a resend
-// never duplicates the studio or its invitation.
 export async function countStudiosByOwnerEmail(email: string): Promise<number> {
   const rows = await sql<{ count: string }>(
     `select count(*)::text as count from public.studios
@@ -823,10 +707,6 @@ export async function countPendingInvitesForStudio(
   return Number(rows[0]?.count ?? "0");
 }
 
-// Onboarding v2 (migration 0140). Toggle the studio-scoped kill-switch so the
-// browser lane can exercise the guided wizard + pinned card. The direct SQL
-// connection is not a browser role, so the operator-only guard trigger allows
-// the flip (it only blocks anon/authenticated).
 export async function setStudioOnboardingV2Enabled(
   studioId: string,
   enabled: boolean,
@@ -837,8 +717,6 @@ export async function setStudioOnboardingV2Enabled(
   );
 }
 
-// Google Calendar — Phase A. Toggle the studio-scoped connection flag so the
-// e2e can exercise the flag gate (card hidden when OFF, shown when ON).
 export async function setStudioGoogleCalendarConnectionEnabled(
   studioId: string,
   enabled: boolean,
@@ -849,8 +727,6 @@ export async function setStudioGoogleCalendarConnectionEnabled(
   );
 }
 
-// Toggle the OWNER practitioner's active flag — proves the inactive-practitioner
-// server-side denial in the destination E2E.
 export async function setE2eOwnerActive(studioId: string, active: boolean): Promise<void> {
   await sql(
     `update public.practitioners set active = $2 where studio_id = $1 and role = 'owner'`,
@@ -858,8 +734,6 @@ export async function setE2eOwnerActive(studioId: string, active: boolean): Prom
   );
 }
 
-// Read the owner connection's destination state (for E2E assertions of what the
-// server actually stored). Returns null when no connection exists.
 export async function getE2eOwnerConnectionState(
   studioId: string,
 ): Promise<{
@@ -888,24 +762,15 @@ export async function getE2eOwnerConnectionState(
   return rows[0] ?? null;
 }
 
-// Dormancy assertions for the destination E2E: outbox + event-link counts.
 export async function getE2eCalendarSyncCounts(): Promise<{ outbox: number; links: number }> {
   const outbox = await sql<{ n: string }>(`select count(*)::text as n from public.calendar_sync_outbox`);
   const links = await sql<{ n: string }>(`select count(*)::text as n from public.calendar_event_links`);
   return { outbox: Number(outbox[0]?.n ?? "0"), links: Number(links[0]?.n ?? "0") };
 }
 
-// Google Calendar — Phase B2.2. Seed a CONNECTED owner connection (+ a dummy
-// encrypted secret so readiness sees a usable token) so the e2e can exercise the
-// derived readiness rendering (Grant-event-access CTA vs ready) WITHOUT a live
-// Google round-trip. The ciphertext is never decrypted for readiness (existence
-// only), so a placeholder is fine.
 export async function seedE2eGoogleConnection(
   studioId: string,
   grantedScopes: string[],
-  // B2.4: optional destination. When 'existing_owned'/'dedicated_app_created' the
-  // connection is seeded as a fully-configured destination (so readiness can reach
-  // outbound_scope_ready with the matching event scope). Null = no destination.
   destinationMode: "existing_owned" | "dedicated_app_created" | null = null,
 ): Promise<void> {
   const owner = await sql<{ id: string }>(
@@ -934,10 +799,6 @@ export async function seedE2eGoogleConnection(
   );
 }
 
-// Emergency chip-loading fix. Seed a DRAFT electrolysis session with one entry
-// whose observations live in the LEGACY `comments` field (observation_chips = [],
-// as pre-0108 / legacy-form rows do), reproducing Chloe's exact data so the e2e
-// can prove the chips now render as pills. Returns the client + session ids.
 export async function seedE2eDraftSessionWithLegacyChipEntry(
   seed: E2eSeed,
   comments: string,
@@ -970,7 +831,6 @@ export async function seedE2eDraftSessionWithLegacyChipEntry(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area) values ($1,$2,$3,'Chin')`,
     [blockId, seed.studioId, sessionId],
   );
-  // observation_chips defaults to '[]' (0108); the chips are only in comments.
   await sql(
     `insert into public.electrolysis_entries (id, session_id, area, areas, block_id, comments)
      values ($1,$2,'Chin',array['Chin']::text[],$3,$4)`,
@@ -979,9 +839,6 @@ export async function seedE2eDraftSessionWithLegacyChipEntry(
   return { clientId, sessionId, blockId, entryId };
 }
 
-// Read-back the stored observation_chips of a session's electrolysis entry —
-// 'first' (earliest, edited by block-setup-form) or 'last' (newest, created by
-// SimplifiedEntryForm). Ground truth for the chip save-cycle e2e.
 export async function getEntryObservationChips(
   sessionId: string,
   which: "first" | "last" = "first",
@@ -995,8 +852,6 @@ export async function getEntryObservationChips(
   return rows[0]?.observation_chips ?? [];
 }
 
-// Seed a draft electrolysis session with a client and NO blocks. The charting
-// page opens with the "Add settings block" form ready (blocks.length === 0).
 export async function seedE2eDraftElectrolysisSession(
   seed: E2eSeed,
 ): Promise<{ clientId: string; sessionId: string }> {
@@ -1020,11 +875,6 @@ export async function seedE2eDraftElectrolysisSession(
   return { clientId, sessionId };
 }
 
-// Count the live settings blocks on a session — used to prove the in-form copy
-// persists NOTHING until the practitioner explicitly saves.
-// 0157 whole-session copy: a client with a PREVIOUS session that has one saved
-// treatment area (block + area + setup entry), plus an EMPTY today session. The
-// copy panel renders on today's chart (empty + a prior session with areas).
 export async function seedE2eClientWithPreviousAreas(
   seed: E2eSeed,
 ): Promise<{ clientId: string; todaySessionId: string; previousSessionId: string }> {
@@ -1043,7 +893,6 @@ export async function seedE2eClientWithPreviousAreas(
     `insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`,
     [clientId, seed.studioId, `Copy Client ${seed.runId}-${uniq}`, `e2e-copy-${seed.runId}-${uniq}@harness.local`],
   );
-  // Previous session (older started_at) with one saved area + setup.
   await sql(
     `insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at)
      values ($1,$2,$3,$4,'electrolysis','2026-01-01T10:00:00Z')`,
@@ -1066,7 +915,6 @@ export async function seedE2eClientWithPreviousAreas(
      values ($1,$2,$3,'Chin',array['Chin']::text[],'blend',10,15,'13.56 MHz',40,3)`,
     [randomUUID(), previousSessionId, blockId],
   );
-  // Today's session (newer started_at), empty.
   await sql(
     `insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at)
      values ($1,$2,$3,$4,'electrolysis','2026-06-01T10:00:00Z')`,
@@ -1084,11 +932,6 @@ export async function getSessionBlockCount(sessionId: string): Promise<number> {
   return Number(rows[0]?.n ?? 0);
 }
 
-// Read the persisted NEWEST live block (highest sort_order = the most recently
-// saved area, i.e. the destination just created through the UI) + its primary
-// entry, flattened, so a test can assert exactly what was saved (settings
-// persisted, outcomes blank) as DB ground truth after a UI save + reload. Reads
-// the NEWEST block deliberately — the earliest block is any pre-seeded source.
 export async function getSavedBlockSetup(
   sessionId: string,
 ): Promise<Record<string, unknown> | null> {
@@ -1113,7 +956,6 @@ export async function getSavedBlockSetup(
       order by created_at asc limit 1`,
     [block.id],
   );
-  // ALL live entries for the block (for Add-another-pass round-trip assertions).
   const allEntries = await sql<Record<string, unknown>>(
     `select thermolysis_intensity_percent, thermolysis_duration_seconds,
             galvanic_ma, galvanic_duration_seconds, galvanic_intensity_percent, units_of_lye,
@@ -1126,10 +968,6 @@ export async function getSavedBlockSetup(
   return { ...block, entry: entries[0] ?? null, entries: allEntries };
 }
 
-// Seed a saved thermolysis settings block (+ its primary entry with mode-gated
-// machine readings) into an existing draft session, so the in-form "Copy
-// settings from another area in this session" control has a source. Outcomes
-// are left blank — this is a settings source, not a completed treatment.
 export async function seedE2eChartedThermolysisBlock(
   seed: E2eSeed,
   sessionId: string,
@@ -1140,9 +978,6 @@ export async function seedE2eChartedThermolysisBlock(
     thermolysisIntensityPercent: number;
     thermolysisDurationSeconds: number;
     pulseCount: number;
-    // Minutes performed on the SOURCE block. Optional and defaulted so existing
-    // callers are unchanged; a copy-settings test sets it to a distinctive value
-    // so "the destination kept its own minutes" cannot pass by coincidence.
     minutesPerformed?: number;
   },
 ): Promise<{ blockId: string }> {
@@ -1186,11 +1021,6 @@ export async function seedE2eChartedThermolysisBlock(
   return { blockId };
 }
 
-// Seed a saved BLEND settings block (+ its primary entry) that carries a LEGACY
-// galvanic_intensity_percent value, so tests can prove: (a) the in-form "Copy
-// settings" control never resurrects that retired field into a new draft, and
-// (b) an unrelated edit of this block preserves the stored value server-side.
-// Outcomes are left blank — this is a settings/history source, not an outcome.
 export async function seedE2eChartedBlendBlockWithGalvanicIntensity(
   seed: E2eSeed,
   sessionId: string,
@@ -1252,10 +1082,6 @@ export async function seedE2eChartedBlendBlockWithGalvanicIntensity(
   return { blockId };
 }
 
-// Seed a BARE settings block (mode set, NO electrolysis_entries row) so a test
-// can drive the block EDIT form down the "first entry absent" branch of the
-// update-area action (which INSERTS the first entry). Used to prove that branch
-// stores galvanic_intensity_percent = NULL for a brand-new row.
 export async function seedE2eBareBlock(
   seed: E2eSeed,
   sessionId: string,
@@ -1270,9 +1096,6 @@ export async function seedE2eBareBlock(
   return { blockId };
 }
 
-// Read a SPECIFIC block's primary (earliest live) entry — DB ground truth for a
-// block a test edits in place (getSavedBlockSetup reads the NEWEST block, so it
-// can't target a pre-seeded source once a second block exists).
 export async function getBlockPrimaryEntry(
   blockId: string,
 ): Promise<Record<string, unknown> | null> {
@@ -1288,7 +1111,6 @@ export async function getBlockPrimaryEntry(
   return rows[0] ?? null;
 }
 
-// Count a specific block's live entries (to detect the first-entry-absent INSERT).
 export async function getBlockEntryCount(blockId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::int as n from public.electrolysis_entries
@@ -1298,14 +1120,6 @@ export async function getBlockEntryCount(blockId: string): Promise<number> {
   return Number(rows[0]?.n ?? 0);
 }
 
-// Seed a probe row in the studio's sterilization inventory
-// (record_keeping_sterile_items) so the charting probe-lot selector has an
-// ACTIVE (or expired) candidate. expiryDate null = never expires.
-// Chloe probe-lot auto-fill: seed a PRIOR charted settings block that records a
-// probe lot the practitioner typed, with NO inventory link — i.e. exactly the
-// shape a studio with no probe inventory accumulates. `probeKey` null + a
-// `probeLabel` seeds the LEGACY free-text row the normalized-label fallback is
-// for. Returns the block id.
 export async function seedE2eChartedProbeLot(
   seed: E2eSeed,
   sessionId: string,
@@ -1345,9 +1159,6 @@ export async function seedE2eProbeInventoryItem(
     description?: string;
     manufacturer?: string;
     expiryDate?: string | null;
-    // Migration 0155: the structured catalog probe this lot is FOR. A lot with
-    // a probe_key is what makes it inventory-backed + probe-specific in
-    // charting; NULL keeps it a plain (non-probe) sterile item.
     probeKey?: string | null;
   },
 ): Promise<{ itemId: string }> {
@@ -1370,12 +1181,6 @@ export async function seedE2eProbeInventoryItem(
   return { itemId };
 }
 
-// Willow follow-up: seed an OVERDUE disinfectant record (record_keeping_disinfectants)
-// so the Notification Centre computes its "Replace disinfectant now" operational
-// alert. A far-past discard_due_date with no date_discarded is unambiguously
-// overdue in any studio timezone. Returns the record id.
-// Expire a probe inventory lot out-of-band, so a test can prove that a COPY
-// preserves the lot text while dropping a link that is no longer valid.
 export async function expireProbeInventoryItem(itemId: string): Promise<void> {
   await sql(
     `update public.record_keeping_sterile_items set expiry_date = '2000-01-01' where id = $1`,
@@ -1403,7 +1208,6 @@ export async function seedE2eOverdueDisinfectant(
   return { recordId };
 }
 
-// Read a disinfectant record's date_discarded (E2E ground truth for resolution).
 export async function getDisinfectantDateDiscarded(
   recordId: string,
 ): Promise<string | null> {
@@ -1414,9 +1218,6 @@ export async function getDisinfectantDateDiscarded(
   return rows[0]?.date_discarded ?? null;
 }
 
-// The LEGACY parent projection of a session's first live block. Global Search
-// recall tests read this to prove a hit came from the structured child rows and
-// not from the parent column happening to contain the query.
 export async function getBlockPrimaryArea(
   sessionId: string,
 ): Promise<string | null> {
@@ -1429,12 +1230,6 @@ export async function getBlockPrimaryArea(
   return rows[0]?.primary_area ?? null;
 }
 
-// Seed a saved block WITH structured treatment areas (migration 0128), so a
-// test can construct the exact shape Global Search recall depends on: a legacy
-// `primary_area` that names only the FIRST area, plus child rows carrying the
-// rest. Used for the cross-studio negative control, where the block must exist
-// and be perfectly findable by its own studio — otherwise "no result" would
-// prove nothing.
 export async function seedE2eBlockWithStructuredAreas(
   seed: E2eSeed,
   sessionId: string,
@@ -1463,10 +1258,6 @@ export async function seedE2eBlockWithStructuredAreas(
   return { blockId };
 }
 
-// Retire a session to a LEGACY inactive state for search-exclusion tests.
-// Two migration-0159 guards shape this: a session cannot be INSERTed as void,
-// and once void it is archived and read-only — so it must be charted first and
-// retired last. `deleted` is the ordinary soft delete.
 export async function seedE2eInactivateSession(
   sessionId: string,
   how: { deleted?: boolean; recordStatus?: "void" },
@@ -1484,8 +1275,6 @@ export async function seedE2eInactivateSession(
   }
 }
 
-// Seed a LEGACY single-area block (primary_area + block-level side, no child
-// rows) so the e2e can prove legacy records still render their single area.
 export async function seedE2eLegacyBlock(
   seed: E2eSeed,
   sessionId: string,
@@ -1508,7 +1297,6 @@ export async function seedE2eLegacyBlock(
   return { blockId };
 }
 
-// Read the probe-lot snapshots saved on a session's (non-deleted) blocks.
 export async function getSessionBlockProbeLots(
   sessionId: string,
 ): Promise<Array<string | null>> {
@@ -1521,9 +1309,6 @@ export async function getSessionBlockProbeLots(
   return rows.map((r) => r.probe_lot_number);
 }
 
-// Mutate an inventory item's lot number out-of-band (simulates a later
-// correction/reuse in Records), to prove a charted block's snapshot stays
-// FROZEN across an unrelated edit (migration 0155, contract #7/#18).
 export async function updateProbeInventoryLotNumber(
   itemId: string,
   newLot: string,
@@ -1534,9 +1319,6 @@ export async function updateProbeInventoryLotNumber(
   );
 }
 
-// Reclassify an inventory item's probe_key out-of-band (simulates a later
-// correction in Records), to prove a historical block linked to it stays
-// editable when its stored probe + link are unchanged (migration 0155, #3).
 export async function updateProbeInventoryProbeKey(
   itemId: string,
   newProbeKey: string,
@@ -1547,9 +1329,6 @@ export async function updateProbeInventoryProbeKey(
   );
 }
 
-// Read the durable inventory LINK + snapshot saved on a session's (non-deleted)
-// blocks (migration 0155). Ground truth that a linked charting row stores BOTH
-// the inventory item id and the immutable lot-number snapshot.
 export async function getSessionBlockInventoryLinks(
   sessionId: string,
 ): Promise<Array<{ lot: string | null; itemId: string | null }>> {
@@ -1568,8 +1347,6 @@ export async function getSessionBlockInventoryLinks(
   }));
 }
 
-// Force a block's updated_at to a stale value out-of-band, to exercise the
-// optimistic-concurrency conflict (stale_block_version) from a browser edit.
 export async function bumpSessionBlockUpdatedAt(sessionId: string): Promise<void> {
   await sql(
     `update public.session_blocks
@@ -1579,10 +1356,6 @@ export async function bumpSessionBlockUpdatedAt(sessionId: string): Promise<void
   );
 }
 
-// Read a session's structured block areas (migration 0128) for e2e ground truth.
-// Returns "<area>|<laterality>" strings ordered by block + display_order.
-// First block's minutes_performed for a session (null when unset). 0157 must
-// leave copied blocks' minutes NULL (they are never copied).
 export async function getFirstBlockMinutes(sessionId: string): Promise<number | null> {
   const rows = await sql<{ minutes_performed: number | null }>(
     `select minutes_performed from public.session_blocks
@@ -1593,7 +1366,6 @@ export async function getFirstBlockMinutes(sessionId: string): Promise<number | 
   return rows[0]?.minutes_performed ?? null;
 }
 
-// First block row of a session (for asserting copied setup values).
 export async function getFirstBlockRow(sessionId: string): Promise<{
   mode: string | null;
   energy_level: number | null;
@@ -1617,7 +1389,6 @@ export async function getFirstBlockRow(sessionId: string): Promise<{
   return rows[0] ?? null;
 }
 
-// First entry row of a session's first block (for asserting copied readings).
 export async function getFirstEntryRow(sessionId: string): Promise<{
   mode: string | null;
   galvanic_ma: number | null;
@@ -1638,15 +1409,6 @@ export async function getFirstEntryRow(sessionId: string): Promise<{
   return rows[0] ?? null;
 }
 
-// ---------------------------------------------------------------------------
-// Repeat-client fast charting ("Start from last session").
-// ---------------------------------------------------------------------------
-
-// A repeat client whose PREVIOUS visit has TWO treatment areas with DIFFERENT
-// settings, each carrying a full set of today's-facts values (minutes, hairs,
-// notes, observation chips, tolerance, reaction), plus an EMPTY session for
-// today. The fast path must bring the reusable setup of both areas forward and
-// none of the outcomes.
 export async function seedE2eRepeatClientTwoAreas(seed: E2eSeed): Promise<{
   clientId: string;
   todaySessionId: string;
@@ -1716,8 +1478,6 @@ export async function seedE2eRepeatClientTwoAreas(seed: E2eSeed): Promise<{
   return { clientId, todaySessionId, previousSessionId };
 }
 
-// Every live block of a session with its setup AND its today's-facts columns,
-// ordered by sort_order — the ground truth the fast-charting journey asserts.
 export async function getSessionBlocksWithFacts(sessionId: string): Promise<
   Array<{
     id: string;
@@ -1756,8 +1516,6 @@ export async function getSessionBlocksWithFacts(sessionId: string): Promise<
   );
 }
 
-// The 0157 provenance ledger rows for a target session — the at-most-once proof
-// that a double submit produced ONE committed copy, not two.
 export async function getCopyOperationCount(sessionId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::int as n from public.session_copy_operations where target_session_id = $1`,
@@ -1766,8 +1524,6 @@ export async function getCopyOperationCount(sessionId: string): Promise<number> 
   return Number(rows[0]?.n ?? 0);
 }
 
-// A stable digest of a session's clinical content, used to prove the HISTORICAL
-// visit is byte-identical before and after today's charting.
 export async function getSessionContentDigest(sessionId: string): Promise<string> {
   const rows = await sql<{ digest: string }>(
     `select coalesce(md5(string_agg(row_line, '|' order by row_line)), 'empty') as digest
@@ -1789,7 +1545,6 @@ export async function getSessionContentDigest(sessionId: string): Promise<string
   return rows[0]?.digest ?? "empty";
 }
 
-// Mutate the source session so its fingerprint changes (stale-preview test).
 export async function bumpSourceBlockEnergy(sessionId: string): Promise<void> {
   const [actor] = await sql<{ user_id: string }>(
     `select p.user_id from public.sessions s
@@ -1806,10 +1561,6 @@ export async function bumpSourceBlockEnergy(sessionId: string): Promise<void> {
   );
 }
 
-// Seed N services all sharing the LEGACY sort_order = 100 — the real production
-// shape (0021 defaults to 100 and the "next" allocator is scoped per modality,
-// so a studio with more than one modality is guaranteed to have ties). Returns
-// name -> id. Used by the service-order e2e to reproduce Chloe's defect.
 export async function seedE2eTiedServices(
   studioId: string,
   names: ReadonlyArray<string>,
@@ -1827,10 +1578,6 @@ export async function seedE2eTiedServices(
   return out;
 }
 
-// The order the PUBLIC BOOKING page's own query returns — its exact filter and
-// ORDER BY (app/book/[slug]/page.tsx). Used to prove settings and public booking
-// resolve to the identical order without depending on the separate
-// practitioner-eligibility filtering the booking FORM applies afterwards.
 export async function getPublicBookingServiceOrder(studioId: string): Promise<string[]> {
   const rows = await sql<{ name: string }>(
     `select name from public.services
@@ -1841,8 +1588,6 @@ export async function getPublicBookingServiceOrder(studioId: string): Promise<st
   return rows.map((r) => r.name);
 }
 
-// The studio's VISIBLE service order as the database holds it, in the canonical
-// (sort_order, name, id) order every surface must agree on.
 export async function getStudioServiceOrder(
   studioId: string,
 ): Promise<Array<{ name: string; sort_order: number; calendar_color: string | null }>> {
@@ -1856,19 +1601,8 @@ export async function getStudioServiceOrder(
   return rows.map((r) => ({ ...r, sort_order: Number(r.sort_order) }));
 }
 
-// Seed a client with (a) a completed prior session carrying a full treatment
-// setup and an optional caution note — the two things the dashboard's "Before
-// today" preview renders — and (b) a confirmed appointment TODAY in the studio's
-// local timezone so the client appears on the Today roster.
-//
-// The caution note becomes the "Remember:" line; the block's machine settings
-// become the "Latest setup:" line. Used by the dashboard-memory e2e to prove the
-// full text is rendered at iPhone width.
 export async function seedE2eDashboardMemoryClient(
   seed: E2eSeed,
-  // `nextVisitNote` is the PLAN note (sessions.next_session_note) — a distinct
-  // fact from the caution. The combined Today card labels them separately, so
-  // tests need to set them independently.
   opts: { cautionNote: string | null; nextVisitNote?: string | null },
 ): Promise<{ clientId: string; appointmentId: string }> {
   const prac = (
@@ -1890,7 +1624,6 @@ export async function seedE2eDashboardMemoryClient(
       `e2e-memory-${seed.runId}-${uniq}@harness.local`,
     ],
   );
-  // A COMPLETED prior session (started in the past) so it counts as history.
   await sql(
     `insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at, next_session_note)
      values ($1,$2,$3,$4,'electrolysis', now() - interval '30 days', $5)`,
@@ -1917,8 +1650,6 @@ export async function seedE2eDashboardMemoryClient(
      values ($1,$2,$3,'Upper lip',array['Upper lip']::text[],'thermo',8,20,'27.12 MHz',40)`,
     [randomUUID(), priorSessionId, blockId],
   );
-  // An appointment TODAY in the studio's local day (seedE2eStudio pins a
-  // fixed-offset zone whose local clock reads ~09:00, so "now + 2h" is today).
   const starts = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
   const ends = new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString();
   const appointmentId = await seedConfirmedAppointment(
@@ -1931,9 +1662,6 @@ export async function seedE2eDashboardMemoryClient(
   return { clientId, appointmentId };
 }
 
-// A SECOND appointment today for an EXISTING client — the case that proves the
-// combined view joins by appointment id, not client id. Two appointments for
-// one person must stay two cards.
 export async function seedE2eSecondAppointmentToday(
   seed: E2eSeed,
   clientId: string,
@@ -1957,22 +1685,12 @@ export async function seedE2eSecondAppointmentToday(
   return { appointmentId };
 }
 
-// A session LINKED to an appointment that has already ENDED — the state the
-// Finish appointment workflow exists for. `postcare` seeds the send-state
-// columns so the sent / failed / sending branches can be exercised without ever
-// touching a provider.
 export async function seedE2eEndedAppointmentSession(
   seed: E2eSeed,
   opts: {
     status?: "confirmed" | "completed" | "cancelled" | "no_show";
     endedHoursAgo?: number;
-    // Ends shortly in the FUTURE, so a test can watch the completion control's
-    // own timer cross ends_at without reloading.
     endsInSeconds?: number;
-    // STARTS shortly in the future (B6 / 0175): completion is gated on
-    // starts_at, not ends_at, so watching the control self-enable means
-    // watching its timer cross the START. Takes precedence over the two
-    // ends-relative options.
     startsInSeconds?: number;
     clientEmail?: string | null;
     charted?: boolean;
@@ -2069,8 +1787,6 @@ export async function seedE2eEndedAppointmentSession(
   return { clientId, sessionId, appointmentId };
 }
 
-// A LASER session with one entry, live or soft-deleted. Proves the charting
-// state is computed from the session's OWN modality rows.
 export async function seedE2eLaserSessionWithEntry(
   seed: E2eSeed,
   opts: { deleted: boolean },
@@ -2101,8 +1817,6 @@ export async function seedE2eLaserSessionWithEntry(
   return { clientId, sessionId };
 }
 
-// A session whose sessions.appointment_id points at an appointment belonging to
-// a DIFFERENT client — the lineage the Finish query must reject.
 export async function seedE2eCrossClientLinkedSession(
   seed: E2eSeed,
 ): Promise<{ clientId: string; sessionId: string; appointmentId: string }> {
@@ -2127,7 +1841,6 @@ export async function seedE2eCrossClientLinkedSession(
   }
   const starts = new Date(Date.now() - 3 * 3600 * 1000).toISOString();
   const ends = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
-  // The appointment belongs to the OTHER client.
   const appointmentId = await seedConfirmedAppointment(
     seed.studioId,
     prac.id,
@@ -2143,16 +1856,6 @@ export async function seedE2eCrossClientLinkedSession(
   return { clientId, sessionId, appointmentId };
 }
 
-// A freeform session with NO linked appointment.
-/**
- * Stamp SENTINEL values into fields that live ONLY in the full treatment card.
- *
- * These are the fields the compact row never paints: probe lot, reaction note,
- * numbing note, per-pass comments. Seeding unique strings into them lets a
- * browser test assert the exact security property — that none of it reaches the
- * page before the practitioner opens the disclosure — rather than asserting a
- * proxy for it.
- */
 export async function seedE2eFullDetailSentinels(
   studioId: string,
   clientId: string,
@@ -2200,7 +1903,6 @@ export async function seedE2eUnlinkedSession(
   return seedE2eDraftElectrolysisSession(seed);
 }
 
-// Configure (or clear) the studio's postcare aftercare text.
 export async function setStudioPostcareText(
   studioId: string,
   text: string | null,
@@ -2254,10 +1956,6 @@ export async function getSessionBlockAreas(sessionId: string): Promise<string[]>
   return rows.map((r) => `${r.area}|${r.laterality}`);
 }
 
-// The LEGACY projection persisted alongside the structured rows
-// (session_blocks.primary_area = the first area). The custom-area keystroke
-// defect showed up here as a one-letter fragment, so the hotfix e2e asserts it
-// directly.
 export async function getSessionBlockPrimaryAreas(sessionId: string): Promise<Array<string | null>> {
   const rows = await sql<{ primary_area: string | null }>(
     `select primary_area
@@ -2269,8 +1967,6 @@ export async function getSessionBlockPrimaryAreas(sessionId: string): Promise<Ar
   return rows.map((r) => r.primary_area);
 }
 
-// Seed a bare client under the studio (no session). Used by the clinical-notes
-// e2e to exercise the consultation/skin-hair surfaces on the client profile.
 export async function seedE2eClient(seed: E2eSeed): Promise<{ clientId: string }> {
   const clientId = randomUUID();
   const uniq = randomUUID().slice(0, 8);
@@ -2286,9 +1982,6 @@ export async function seedE2eClient(seed: E2eSeed): Promise<{ clientId: string }
   return { clientId };
 }
 
-// Seed one mutable pinned note (client_pinned_notes) for the client, attributed
-// to the owner practitioner. Returns its id so the e2e can assert it is edited
-// in place (same id).
 export async function seedPinnedNote(
   studioId: string,
   clientId: string,
@@ -2314,8 +2007,6 @@ export async function getPinnedNoteById(
   return rows[0] ?? null;
 }
 
-// Ground truth for the clinical-notes e2e: how many rows of a kind exist, and
-// the CURRENT (non-superseded) body for a kind.
 export async function getClinicalNoteCount(
   clientId: string,
   kind?: string,
@@ -2346,7 +2037,6 @@ export async function getLatestClinicalNoteBody(
   return rows[0]?.body ?? null;
 }
 
-// Ground-truth checks the amend spec asserts against the real DB.
 export async function getAmendmentCount(sessionId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::text as n from public.clinical_record_amendments where session_id = $1`,
@@ -2377,13 +2067,6 @@ export async function getSessionRecordState(
   return rows[0];
 }
 
-// Read-only lookups the spec uses to bridge between UI steps.
-
-// Intake links are SIGNED tokens (lib/intake/tokens.ts), not stored
-// columns. Recreate the exact format here with the E2E dummy
-// INTAKE_SIGNING_SECRET so the spec can follow the same link the
-// confirmation email would have carried (the email itself fails
-// gracefully against the dummy Resend key).
 const E2E_INTAKE_SIGNING_SECRET = "dummy-intake-signing-secret";
 
 function base64Url(buf: Buffer): string {
@@ -2394,10 +2077,6 @@ function base64Url(buf: Buffer): string {
     .replace(/=+$/g, "");
 }
 
-// Mint the signed link for a KNOWN intake row. Extracted from
-// getIntakeTokenForClient so a spec that seeded its own intake can follow the
-// same link without a round trip through the client's email — there is exactly
-// one token format in this harness, and it lives here.
 export function mintIntakeToken(intakeId: string): string {
   const expiresAt = new Date(Date.now() + 13 * 24 * 60 * 60 * 1000);
   const payload = base64Url(
@@ -2428,10 +2107,6 @@ export async function getIntakeTokenForClient(
   return mintIntakeToken(intakeId);
 }
 
-// Park a seeded draft on a specific wizard step. The public page reads
-// `current_step` straight into IntakeWizard's initialStep, so this is what lets
-// a spec open directly on the Acknowledgments step instead of driving four
-// pages of unrelated questions to reach it.
 export async function setIntakeCurrentStep(
   intakeId: string,
   step: number,
@@ -2464,13 +2139,6 @@ export async function getAppointmentsForClient(
   );
 }
 
-// PR #260: appointment tokens are hashed at rest, so the raw token a
-// confirmation email carried can no longer be read back from the DB. The
-// public /cancel, /reschedule, and /manage routes all accept the stateless
-// HMAC fallback (the same token the portal + reminders mint), so this
-// helper mints one — matching lib/booking/tokens.ts byte-for-byte using
-// the dummy e2e signing secret the dev server runs with — so the e2e can
-// drive a working manage/cancel/reschedule link end to end.
 function base64url(buf: Buffer): string {
   return buf
     .toString("base64")
@@ -2506,7 +2174,6 @@ export async function getCancellationToken(
   return `${payloadB64}.${sig}`;
 }
 
-// Read a service's persisted calendar_color (0153) — used by the color e2e.
 export async function getServiceCalendarColor(serviceId: string): Promise<string | null> {
   const rows = await sql<{ calendar_color: string | null }>(
     `select calendar_color from public.services where id=$1`,
@@ -2515,8 +2182,6 @@ export async function getServiceCalendarColor(serviceId: string): Promise<string
   return rows[0]?.calendar_color ?? null;
 }
 
-// Count treatment plans for a client — proves the create-from-appointment flow
-// creates ZERO rows on open/cancel and exactly one on Save.
 export async function getTreatmentPlanCount(clientId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::int n from public.treatment_plans where client_id=$1`,
@@ -2525,13 +2190,6 @@ export async function getTreatmentPlanCount(clientId: string): Promise<number> {
   return Number(rows[0]?.n ?? 0);
 }
 
-// Seed / read a client's personal_notes (plain text) for the bullets e2e.
-// personal_notes lives on client_personal_notes (migration 0035, unique client_id);
-// the BEFORE trigger keeps studio_id synced to the parent client.
-// Chloe Session 1A: seed the RETIRED legacy `clients.skin_notes` column so a
-// browser test can prove historical text is still displayed read-only under the
-// "Legacy skin notes" heading. This writes the column directly on purpose — the
-// application no longer has any writer for it, which is the point.
 export async function seedLegacyClientSkinNotes(
   clientId: string,
   text: string,
@@ -2557,16 +2215,6 @@ export async function getClientPersonalNotes(clientId: string): Promise<string> 
   );
   return rows[0]?.personal_notes ?? "";
 }
-
-// ---------------------------------------------------------------------------
-// Intake review integrity (F-CLIN-004) helpers.
-//
-// Seed intake rows in a chosen lifecycle state and read them straight back
-// from the database, so the browser E2E can use DB STATE as the oracle rather
-// than trusting on-screen copy. Rows are INSERTed (migration 0118's guard is a
-// BEFORE UPDATE trigger and does not fire on insert), so a submitted or
-// reviewed fixture can be created directly.
-// ---------------------------------------------------------------------------
 
 export type E2eIntakeState = "in_progress" | "submitted" | "reviewed";
 
@@ -2611,13 +2259,9 @@ export type E2eIntakeRow = {
   reviewed_at: string | null;
   reviewed_by: string | null;
   practitioner_notes: string | null;
-  // The stored answers. Included so a spec can assert what was actually
-  // persisted — e.g. that the versioned acknowledgement record carries the
-  // server's own wording and timestamp rather than whatever the browser sent.
   responses: Record<string, unknown>;
 };
 
-// The oracle. Reads the durable row, not the screen.
 export async function getIntakeRow(intakeId: string): Promise<E2eIntakeRow | null> {
   const rows = await sql<E2eIntakeRow>(
     `select id, client_id, status,
@@ -2633,8 +2277,6 @@ export async function getIntakeRow(intakeId: string): Promise<E2eIntakeRow | nul
   return rows[0] ?? null;
 }
 
-// Counts how many intakes for this studio are currently reviewed — used to
-// prove that a double confirm produced exactly ONE transition, not two.
 export async function countReviewedIntakes(studioId: string): Promise<number> {
   const rows = await sql<{ n: string }>(
     `select count(*)::int n from public.client_intake_forms
@@ -2644,21 +2286,6 @@ export async function countReviewedIntakes(studioId: string): Promise<number> {
   return Number(rows[0]?.n ?? 0);
 }
 
-// Transition an intake to reviewed OUT OF BAND. Models "another device reviewed
-// this row while your tab was open" for the stale-page E2E.
-//
-// MIGRATION 0162 CHANGED HOW THIS MUST BE DONE. It previously ran as plain
-// service-role SQL, which migration 0118 exempted because auth.uid() is null.
-// 0162 deliberately removes that exemption for the incoming review transition —
-// no runtime service-role path marks an intake reviewed, so a service-role
-// review now FAILS CLOSED. Doing it that way would raise 23514 and break this
-// helper.
-//
-// So the helper now performs a LEGITIMATE authenticated review: it adopts the
-// reviewing practitioner's own auth user for one transaction (exactly as
-// PostgREST presents a logged-in member to Postgres) and issues the same
-// statement the application would. That is also a more faithful model of
-// "another device" than a service-role write ever was.
 export async function markReviewedOutOfBand(
   intakeId: string,
   practitionerId: string,
@@ -2702,18 +2329,6 @@ export async function markReviewedOutOfBand(
   }
 }
 
-// ---------------------------------------------------------------------------
-// MULTI-STUDIO MEMBERSHIP (0181 regression).
-//
-// The production P1 that 0181 fixes only exists for a human who is an ACTIVE
-// practitioner in TWO studios: the page rendered against the SELECTED studio
-// while start_session resolved a DIFFERENT one with an unordered `limit 1`.
-// The single-studio fixture every other spec uses is structurally incapable of
-// reproducing it, which is exactly why the incident reached production.
-//
-// This attaches a SECOND studio to the SAME auth user as `seed`, with its own
-// client, so a spec can drive the real chooser and then chart in either studio.
-// ---------------------------------------------------------------------------
 export type SecondStudio = {
   studioId: string;
   studioName: string;
@@ -2749,7 +2364,6 @@ export async function seedSecondStudioForSameUser(
     [studioId, studioName, owner[0].email, slug, timezoneWithLocalMorning()],
   );
 
-  // The SAME human, active in the second studio. This is the trigger.
   const pr = await sql<{ id: string }>(
     `insert into public.practitioners
        (studio_id, user_id, display_name, email, role, active,
@@ -2775,9 +2389,6 @@ export async function seedSecondStudioForSameUser(
   };
 }
 
-// The practitioner row id for the FIRST studio's owner (the A-side membership),
-// so a spec can assert WHICH membership was attributed rather than merely that
-// a session appeared.
 export async function getOwnerPractitionerIdForStudio(
   studioId: string,
 ): Promise<string> {
@@ -2789,8 +2400,6 @@ export async function getOwnerPractitionerIdForStudio(
   return rows[0].id;
 }
 
-// A client seeded directly into the FIRST studio, so the A-side of the
-// multi-studio journey has something to chart without going through the UI.
 export async function seedClientInStudio(
   studioId: string,
   label: string,
@@ -2804,7 +2413,6 @@ export async function seedClientInStudio(
   return { clientId, clientName };
 }
 
-// The session rows a spec must inspect to prove tenant binding.
 export async function getSessionsForClient(clientId: string): Promise<
   Array<{ id: string; studio_id: string; practitioner_id: string; modality: string }>
 > {
@@ -2816,17 +2424,6 @@ export async function getSessionsForClient(clientId: string): Promise<
   );
 }
 
-// ---------------------------------------------------------------------------
-// Dashboard "current client + card on file" fixtures (Chloe production
-// feedback). Everything here is ordinary schema seeding: no Stripe API call, no
-// token, no email provider.
-// ---------------------------------------------------------------------------
-
-/**
- * A client for the Dashboard Today roster, with the email present or ABSENT.
- * A client with no email is the case where the one-click portal send must not
- * be offered as an enabled control.
- */
 export async function seedE2eDashboardClient(
   seed: E2eSeed,
   opts: { label: string; withEmail?: boolean },
@@ -2845,14 +2442,6 @@ export async function seedE2eDashboardClient(
   return { clientId, name };
 }
 
-/**
- * An appointment on TODAY'S roster with an exact interval relative to now and
- * an exact status — the only way to express "now is inside this interval" and
- * "…but the visit is already a no-show" as separate facts.
- *
- * `withService` attaches the studio's seeded CONSULTATION service, which is
- * what upgrades the row's notes action to "Start consultation notes".
- */
 export async function seedE2eTodayAppointment(
   seed: E2eSeed,
   opts: {
@@ -2861,11 +2450,6 @@ export async function seedE2eTodayAppointment(
     endsMinutesFromNow: number;
     status?: "confirmed" | "completed" | "cancelled" | "no_show";
     withService?: boolean;
-    /**
-     * Rename the seeded consultation service. Exists for the hostile-text
-     * proofs: a studio names its own services, so an unbroken 200-character
-     * service name is user-controlled input reaching the Dashboard card.
-     */
     serviceName?: string;
   },
 ): Promise<{ appointmentId: string }> {
@@ -2915,17 +2499,6 @@ export async function seedE2eTodayAppointment(
   return { appointmentId: rows[0]!.id };
 }
 
-/**
- * An ACTIVE card on file for (studio, client) in a chosen Stripe mode, with the
- * full lineage the FKs require (studio_payment_settings -> client_stripe_
- * customers -> client_payment_methods).
- *
- * `livemode` is a parameter on purpose: seeding a LIVE card while the E2E
- * runtime is in TEST mode is the only way to prove the Dashboard refuses to
- * count an unchargeable card as "Card on file".
- *
- * No Stripe API is contacted; these are the same rows the real webhook writes.
- */
 export async function seedE2eActiveCardOnFile(
   seed: E2eSeed,
   clientId: string,
@@ -2969,17 +2542,6 @@ export async function seedE2eActiveCardOnFile(
   );
 }
 
-/**
- * Give the studio the card-on-file CAPABILITY: an ACTIVE, LIVE
- * `card_authorization` consent template.
- *
- * This is the same condition the client portal uses to decide whether a client
- * has any route toward adding a card at all, and it is what the Dashboard now
- * asks BEFORE it says anything about cards. Without it a studio genuinely has
- * no card-on-file workflow, so the Dashboard renders no card pills and offers
- * no portal-link nudge — seeding a card row alone is not enough to make the
- * card UI appear, and that is the point.
- */
 export async function seedE2eCardOnFileCapability(seed: E2eSeed): Promise<void> {
   await sql(
     `insert into public.consent_form_templates
@@ -2990,10 +2552,6 @@ export async function seedE2eCardOnFileCapability(seed: E2eSeed): Promise<void> 
   );
 }
 
-/**
- * Set the platform rollout for xCell MultiPlex and New view on the OWNED LOCAL stack (the platform tables have no client grant, so this is a direct
- * database write by the harness, exactly like every other fixture here). The app reads it per request, so no server restart is needed.
- */
 export async function setPlatformRolloutMode(mode: "off" | "pilot" | "all"): Promise<void> {
   await sql(`update public.platform_rollouts set mode = $1, updated_at = now() where key = 'charting_new_view_xcell'`, [mode]);
 }

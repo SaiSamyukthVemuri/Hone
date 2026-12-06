@@ -24,8 +24,6 @@ const reads: string[] = [];
 let unavailable: string | undefined;
 
 function fixtureClient() {
-  // Exercise the actual query builder, range loader and slot generator against a
-  // small PostgREST fixture. No mock provides a precomputed available time.
   return createSupabaseClient("https://studio.example", "test", {
     global: { fetch: async (request, init) => {
       const url = new URL(String(request));
@@ -56,7 +54,7 @@ function fixtureClient() {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-11-25T17:30:00Z")); // 12:30 PM in Toronto
+  vi.setSystemTime(new Date("2026-11-25T17:30:00Z"));
   reads.length = 0;
   unavailable = undefined;
   current.mockResolvedValue({ practitioner, studio });
@@ -119,7 +117,7 @@ describe("calendar opening search", () => {
   });
 
   it("keeps offered wall times inside the real Toronto spring-forward day", async () => {
-    vi.setSystemTime(new Date("2027-03-14T05:00:00Z")); // midnight before the clock change
+    vi.setSystemTime(new Date("2027-03-14T05:00:00Z"));
     tables.studio_availability_default = [{
       studio_id: "home", practitioner_id: null, day_of_week: 0, is_open: true, open_time: "01:00", close_time: "05:00",
     }];

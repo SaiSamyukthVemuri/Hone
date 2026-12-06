@@ -5,13 +5,6 @@ import {
   type InvitationScope,
 } from "@/lib/booking/waitlist-invitation-scope";
 
-// WAIT-03B B2. This module is the ONLY enforcement of the requested-slot half of
-// a scoped invitation. No accepted B1/B1.5c command evaluates a service, a date
-// or a weekday against a requested appointment -- `redeem_..._verified` takes a
-// token and a capability and never learns which slot was chosen. So every case
-// below is load-bearing: a hole here is a hole in the product, not in a
-// convenience helper.
-
 const TZ = "America/Toronto";
 
 function scope(over: Partial<InvitationScope> = {}): InvitationScope {
@@ -53,7 +46,6 @@ describe("scoped invitation — service binding", () => {
 
 describe("scoped invitation — date window is inclusive on both ends", () => {
   it("admits the first day", () => {
-    // 13:00Z is 09:00 in Toronto, so the local date is unambiguously the 7th.
     expect(evaluate({ startsAt: "2026-09-07T13:00:00Z" }).ok).toBe(true);
   });
 
@@ -77,7 +69,6 @@ describe("scoped invitation — date window is inclusive on both ends", () => {
 });
 
 describe("scoped invitation — weekday restriction", () => {
-  // 2026-09-14 is a Monday; extract(dow) Monday = 1.
   it("admits an allowed weekday", () => {
     const d = evaluate({
       scope: { allowedWeekdays: [1] },
@@ -87,7 +78,6 @@ describe("scoped invitation — weekday restriction", () => {
   });
 
   it("refuses a weekday outside the offer", () => {
-    // 2026-09-15 is a Tuesday.
     expect(
       evaluate({ scope: { allowedWeekdays: [1] }, startsAt: "2026-09-15T13:00:00Z" }),
     ).toEqual({ ok: false, reason: "weekday_not_in_scope" });
@@ -99,9 +89,6 @@ describe("scoped invitation — weekday restriction", () => {
     }
   });
 
-  // FAILS CLOSED. B1's CHECK requires 1..7 entries when the column is non-null,
-  // so an empty array cannot arise through the supported path -- but if one ever
-  // did, "no days listed" must never be read as "every day".
   it("refuses an empty weekday array rather than reading it as unrestricted", () => {
     expect(
       evaluate({ scope: { allowedWeekdays: [] }, startsAt: "2026-09-14T13:00:00Z" }),
@@ -116,10 +103,6 @@ describe("scoped invitation — weekday restriction", () => {
 });
 
 describe("scoped invitation — the studio timezone is authoritative, not UTC", () => {
-  // THE CASE THIS EXISTS FOR: 2026-09-14T01:30:00Z is Monday in UTC and in
-  // Berlin, but still SUNDAY 21:30 in Toronto. An offer for Mondays only must
-  // refuse it for a Toronto studio and admit it for a Berlin one. Evaluating in
-  // UTC would silently admit a Sunday booking for every studio west of it.
   const instant = "2026-09-14T01:30:00Z";
 
   it("refuses a Monday-only offer for a Toronto studio when it is still Sunday there", () => {
@@ -135,8 +118,6 @@ describe("scoped invitation — the studio timezone is authoritative, not UTC", 
   });
 
   it("shifts the date boundary too, not just the weekday", () => {
-    // Same instant, a window that ENDS on the 13th: live in Toronto (still the
-    // 13th there), over in Berlin (already the 14th).
     const s = { startDate: "2026-09-01", endDate: "2026-09-13" };
     expect(evaluate({ scope: s, startsAt: instant, tz: "America/Toronto" }).ok).toBe(true);
     expect(evaluate({ scope: s, startsAt: instant, tz: "Europe/Berlin" })).toEqual({
@@ -179,10 +160,6 @@ describe("scoped invitation — an unreadable offer never defaults to permissive
   });
 });
 
-// Codex P2. The window was validated by SHAPE only, so "2026-00-01" passed --
-// and every comparison here is LEXICAL, so "2026-06-15" > "2026-00-01" held and
-// an unreadable scope authorised an ordinary 2026 request. A fail-open in the
-// one authority that decides whether a requested slot is inside the offer.
 describe("scope dates must be real calendar dates, not merely YYYY-MM-DD shaped", () => {
   const MID_2026 = "2026-06-15T14:00:00Z";
 
@@ -214,7 +191,6 @@ describe("scope dates must be real calendar dates, not merely YYYY-MM-DD shaped"
     ).toEqual({ ok: false, reason: "unreadable_scope" });
   });
 
-  // The defect stated as the property it violated, in both directions.
   it("an impossible START cannot authorise a request that lexically sits after it", () => {
     const d = evaluate({
       scope: { startDate: "2026-00-01", endDate: "2026-12-31" },
@@ -232,7 +208,6 @@ describe("scope dates must be real calendar dates, not merely YYYY-MM-DD shaped"
   });
 
   it("a REAL leap day is still a valid window bound", () => {
-    // 2028 is a leap year; Feb 29 exists and must be usable at either end.
     expect(
       evaluate({
         scope: { startDate: "2028-02-29", endDate: "2028-03-31" },
@@ -248,7 +223,6 @@ describe("scope dates must be real calendar dates, not merely YYYY-MM-DD shaped"
   });
 
   it("the century leap rule is the full Gregorian one", () => {
-    // 2000 is a leap year (divisible by 400); 1900 was not (divisible by 100).
     expect(
       evaluate({
         scope: { startDate: "2000-02-29", endDate: "2000-03-31" },
@@ -272,11 +246,6 @@ describe("scope dates must be real calendar dates, not merely YYYY-MM-DD shaped"
   });
 });
 
-// Codex P2-A. The calendar rules rejected impossible month/day combinations but
-// still accepted year 0000 — a year that has never existed, since the Gregorian
-// calendar runs 1 BC -> AD 1 and PostgreSQL's date type refuses it. Because
-// every comparison here is lexical, "0000-01-01" sorted BEFORE every real date,
-// so an impossible lower bound authorised everything after it.
 describe("scope bounds must name a year that exists", () => {
   const MID_2026 = "2026-06-15T14:00:00Z";
 
@@ -305,8 +274,6 @@ describe("scope bounds must name a year that exists", () => {
   });
 
   it("year 0001 is a real year: the window is READABLE, and refuses on range", () => {
-    // "Readable" is the claim under test — the calendar validator accepts year 1
-    // — so the refusal must be a RANGE refusal, never `unreadable_scope`.
     const out = evaluate({
       scope: { startDate: "0001-01-01", endDate: "0001-12-31" },
       startsAt: MID_2026,

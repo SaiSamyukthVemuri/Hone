@@ -6,12 +6,6 @@ import {
   settlePendingPreset,
 } from "@/lib/availability/preset-state";
 
-// AVAIL-PRESET-01. A preset chosen while the previous save is still finishing
-// must survive that save's completion. The component could not be rendered
-// here (no DOM in this suite), so the interleaving is driven through the same
-// pure transition the component uses, and a source contract pins that the
-// component really routes its clear through it.
-
 const A = { id: "weekdays-9-5" };
 const B = { id: "weekdays-10-6" };
 
@@ -22,10 +16,10 @@ describe("settling a preset save", () => {
 
   it("the interleaving: confirm A, choose B while A is saving, A settles => B stays pending", () => {
     let pending: typeof A | null = null;
-    pending = A; // request A
-    const confirmed = pending; // Replace clicked: the save captures A
-    pending = B; // user picks B while A's save is in flight
-    pending = settlePendingPreset(pending, confirmed); // A's save finishes
+    pending = A;
+    const confirmed = pending;
+    pending = B;
+    pending = settlePendingPreset(pending, confirmed);
     expect(pending).toBe(B);
   });
 

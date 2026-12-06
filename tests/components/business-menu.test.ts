@@ -6,8 +6,6 @@ import { matchNavEntries, NAV_ENTRIES, NON_SEARCHABLE_ROUTES, type NavSearchCont
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 
-// The owner's Business menu: Capacity, Statements and Analytics. Presentation only; the pages keep their own owner checks.
-
 describe("the Business menu's destinations", () => {
   it("has exactly three items, in order: Capacity, Statements, then Analytics, each pointing at its existing page", () => {
     expect(BUSINESS_MENU_LABEL).toBe("Business");
@@ -44,7 +42,6 @@ describe("who sees the menu (presentation only)", () => {
   it("the phone sheet lists the same items for the owner role only, with a Business heading", () => {
     const mobile = read("app/(app)/MobileMenu.tsx");
     expect(mobile).toMatch(/BUSINESS_MENU_ITEMS\.map\(\(item\) => workItem\(item, true\)\)/);
-    // The heading labels a real group (role=group + aria-labelledby), rendered only for the owner role.
     expect(mobile).toMatch(/role === "owner" && \(\s*<div role="group" aria-labelledby="mobile-nav-business-heading"/);
     expect(mobile).toContain('id="mobile-nav-business-heading"');
   });
@@ -66,8 +63,6 @@ describe("the desktop menu is keyboard accessible", () => {
   });
   it("closes when focus leaves it, and is keyed to the path it was opened on", () => {
     expect(menu).toContain("onBlur=");
-    // ...but NOT by the click itself for another page: that would unmount the link carrying its "Opening…" mark. The mounted test
-    // (business-menu-mounted.test.ts) pins the behaviour; this pins that the open state is keyed to the path it was opened on.
     expect(menu).toContain("openedOn === pathname");
   });
   it("links with ordinary anchors in tab order (no roving tabindex, no div links)", () => {
@@ -86,7 +81,6 @@ describe("global search advertises the statement to owners only", () => {
     expect(entry?.category).toBe("Navigation");
     expect(NAV_ENTRIES.find((e) => e.href === "/dashboard/capacity")?.visibility).toBe("owner");
     expect(NON_SEARCHABLE_ROUTES.some((r) => r.route === "/financials/statement")).toBe(false);
-    // /financials itself (no money question yet) stays unadvertised.
     expect(NON_SEARCHABLE_ROUTES.some((r) => r.route === "/financials")).toBe(true);
   });
 

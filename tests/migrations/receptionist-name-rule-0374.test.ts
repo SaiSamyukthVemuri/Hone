@@ -2,10 +2,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// 0374: the database no longer returns a client's stored name to a receptionist. SOURCE contract for the migration and its
-// down file. Behaviour is the authority and is proved by tests/db/receptionist-name-rule.db.test.ts on a real database;
-// this file pins the things a database run cannot see in a diff: which text changed, the guards in the file, the grants.
-
 const UP = readFileSync("supabase/migrations/0374_receptionist_name_rule.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0374_receptionist_name_rule.down.sql", "utf8");
 const S0274 = readFileSync("supabase/migrations/0274_receptionist_desk_projection.sql", "utf8");
@@ -39,7 +35,6 @@ const OLD: Record<string, string> = {
 const NEW: Record<string, string> = Object.fromEntries(NAMES.map((n) => [n, fnText(UP, n, "create or replace")]));
 
 describe("0374 is shaped like a sealed migration", () => {
-  // It was the repository maximum when written; a later migration now holds that place, so the central max tripwire (not this file) owns it.
   it("exists as a migration file and as its own rollback", () => {
     expect(UP.length).toBeGreaterThan(0);
     expect(DOWN.length).toBeGreaterThan(0);
@@ -64,7 +59,6 @@ describe("0374 is shaped like a sealed migration", () => {
     expect(pre).toMatch(/md5\(p\.prosrc\) = r\.expected_md5/);
     expect(pre).toMatch(/p\.prosecdef/);
     expect(pre).toMatch(/search_path=pg_catalog, pg_temp/);
-    // And the repository bodies it replaces really are those bodies (the migration was reviewed against them).
     for (const n of NAMES) expect(createMd5(body(OLD[n])), n).toBe(HOSTED_MD5[n]);
   });
 });
@@ -81,7 +75,6 @@ describe("what changed in the three bodies, and nothing else", () => {
       let i = 0, j = 0;
       while (i < x.length || j < y.length) {
         if (x[i] === y[j]) { i++; j++; continue; }
-        // advance the shorter side to the next common line
         const nextY = y.indexOf(x[i], j);
         const nextX = x.indexOf(y[j], i);
         if (nextY !== -1 && (nextX === -1 || nextY - j <= nextX - i)) { while (j < nextY) out.push("+" + y[j++]); }
@@ -124,7 +117,6 @@ describe("what changed in the three bodies, and nothing else", () => {
     expect(slice(w, "    facts as (", "    shaped as ("), "intake status and consent facts").toBe(slice(o, "    facts as (", "    shaped as ("));
     expect(slice(w, "    shaped as (", "    filtered as ("), "shaped").toBe(slice(o, "    shaped as (", "    filtered as ("));
     expect(slice(w, "    filtered as (", "    select fl.id"), "filters").toBe(slice(o, "    filtered as (", "    select fl.id"));
-    // The three escape replacements for backslash, percent and underscore are unchanged in all three.
     for (const n of ["receptionist_client_directory", "receptionist_client_contacts_v2"]) {
       expect(body(NEW[n])).toContain("replace(replace(replace(");
     }
@@ -195,8 +187,6 @@ describe("the down file", () => {
       expect(DOWN, n).toContain(`('${n}', '${HOSTED_MD5[n]}')`);
     }
   });
-  // Without a pre-check the file overwrites ANY later body of these functions (0380 replaces them) and succeeds, which silently re-opens the
-  // stored-name leak. The preamble refuses unless each function still has exactly the body 0374 installed, as 0380's own down file does.
   it("refuses to run (55000) unless each of the three current bodies is exactly the one 0374 installed, and checks before it changes anything", () => {
     const first = DOWN.indexOf("create or replace function");
     const pre = DOWN.slice(DOWN.indexOf("begin;"), first);
@@ -208,7 +198,6 @@ describe("the down file", () => {
     for (const n of NAMES) {
       const md5 = createHash("md5").update(body(NEW[n])).digest("hex");
       expect(pre, `${n} is guarded by the md5 of the body 0374 installs`).toContain(`('${n}', '${md5}')`);
-      // and the hosted (pre-0374) md5 is NOT what the guard accepts: that would let the file run over the previous bodies only
       expect(pre, n).not.toContain(HOSTED_MD5[n]);
     }
     expect(DOWN.indexOf("begin;")).toBeLessThan(DOWN.indexOf("do $guard$"));

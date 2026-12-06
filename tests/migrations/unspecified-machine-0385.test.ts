@@ -1,9 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// 0385: SOURCE contract for the migration and its down file. Behaviour is the authority and is proved on a real database by
-// tests/db/unspecified-machine.db.test.ts; this file pins what a database run cannot see in a diff.
-
 const UP = readFileSync("supabase/migrations/0385_unspecified_machine.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0385_unspecified_machine.down.sql", "utf8");
 const code = (s: string) => s.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
@@ -17,7 +14,6 @@ describe("0385 is shaped like a sealed migration", () => {
     expect(DOWN).toMatch(/^begin;$/m);
     expect(DOWN).toMatch(/^commit;$/m);
   });
-  // Not the repository maximum any more (0386 sits above it): only the current maximum's own test may pin that (CLAUDE.md section 2). It stays a sealed migration.
   it("is a numbered migration file with a rollback beside it", () => expect(UP.length > 0 && DOWN.length > 0).toBe(true));
 });
 

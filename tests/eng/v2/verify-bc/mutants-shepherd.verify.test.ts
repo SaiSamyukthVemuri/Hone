@@ -1,7 +1,3 @@
-// Mutation detection for 05C: unsafe mutants wrap the real `runShepherdCli` (its arguments, its injected spawn
-// and streams, or its output). A mutant is caught by a row when that row reports a violation the real
-// implementation does not (the real implementation's own failures are the baseline).
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import path from "node:path";
@@ -34,7 +30,6 @@ afterAll(timed("mutants-shepherd afterAll cleanupTmp", cleanupTmp), HOOK_TIMEOUT
 const V2 = path.resolve(__dirname, "../../../../scripts/eng/v2");
 type RunCli = (args: any) => any;
 
-/** Buffer the real run's stdout so a mutant can rewrite the report. */
 function rewriteOut(real: RunCli, f: (report: any, code: number) => { report?: any; text?: string; code?: number }): RunCli {
   return (args) => {
     let buf = "";
@@ -103,7 +98,6 @@ function mutants(real: RunCli): Record<string, RunCli> {
     },
     "C-M14 receipt reported written when disabled": rewriteOut(real, (r) => (r.receipt === "disabled" ? { report: { ...r, receipt: "written" } } : {})),
     "C-M15 token passed as a gh argument": (a) => real({ ...a, spawn: (cmd: string, args: string[], opts: any) => a.spawn(cmd, [...args, "-H", `Authorization: token ${opts?.env?.GH_TOKEN}`], opts) }),
-    // Pass 2 mutants (README "Shepherd" at 738a4537).
     "C-M17 minimal usage JSON": (a) => {
       let buf = "";
       const c = real({ ...a, out: { write: (x: any) => ((buf += String(x)), true) } });
@@ -154,15 +148,11 @@ function mutants(real: RunCli): Record<string, RunCli> {
   };
 }
 
-/** `headlessRun` is the same subject built from the HEAD-less copy of the tool (C-TOOLVERSION's environment). */
 function allRows(run: RunCli, scen: any[], headlessRun: RunCli) {
   return [...checkShepherd(run, scen), checkText(run, scen), checkUsage(run), checkUsageExit(run), checkNoToken(run), checkTokenEcho(run), checkReceiptModes(run), checkInternal(run), checkToolVersionNull(headlessRun, headlessRoot()), checkTextEscape(run), checkTimer(run), checkClaudeTable(), checkLeftover(run)];
 }
 
 const caught: Record<string, string[]> = {};
-/** Mutant runs use one world per decision plus the worlds whose fields must be null (merged, feature base, the three
- * collection failures): every 05C mutant needs one of them, and the real implementation runs all 34 in
- * shepherd.verify. Fewer runs keep the file inside a busy CI runner's budget. */
 const MUTANT_WORLDS = [
   "recorded #800 (draft)",
   "ready, production unprotected",

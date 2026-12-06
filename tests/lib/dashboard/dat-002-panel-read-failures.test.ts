@@ -1,11 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// DAT-002: three dashboard panel loaders discarded the `error` of their reads,
-// so a failed read returned exactly what a studio with nothing to show returns.
-// Each now refuses with a fixed message (the #981 pattern), which the route
-// error boundary renders as "could not load". Every read of every loader is
-// failed in turn, against a fixture where all of them run. Synthetic ids only.
-
 const state = vi.hoisted(() => ({ fail: null as string | null, calls: new Map<string, number>() }));
 
 const client = { id: "client-1", name: "Client A", archived_at: null };

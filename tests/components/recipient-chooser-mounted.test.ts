@@ -7,7 +7,6 @@ import type { Candidate } from "@/lib/waitlist/recipient-chooser";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// Real events against the mounted component: the wiring, not just the reducer.
 const many = (n: number): Candidate[] => Array.from({ length: n }, (_, i) => ({ entryId: `e${i}`, name: `Person ${i}` }));
 let root: Root | null = null;
 let host: HTMLElement | null = null;

@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Moving observes the Roles engine and never obeys it. A non-owner asking for custom_time is refused by the legacy
-// owner gate straight after the observe calls, so the whole path can be driven with a stub and no mutation.
-
 const state: { role: string; clientThrows: boolean; engine: { data: unknown; error: unknown } | "throws" } = { role: "practitioner", clientThrows: false, engine: { data: true, error: null } };
 const rpc = vi.fn<(fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: unknown }>>(async () => {
   if (state.engine === "throws") throw new Error("engine down");
@@ -74,7 +71,7 @@ describe("moving observes the engine and never obeys it", () => {
     state.clientThrows = true;
     expect(await moveAppointmentAction(input)).toEqual(baseline);
     expect(await moveAppointmentAction({ ...input, targetPractitionerId: OTHER })).toEqual(baseline);
-    expect(rpc).toHaveBeenCalledTimes(1); // only the baseline run asked; the two failed-client runs asked nothing
+    expect(rpc).toHaveBeenCalledTimes(1);
   });
 
   it("asks appt.move about this appointment", async () => {

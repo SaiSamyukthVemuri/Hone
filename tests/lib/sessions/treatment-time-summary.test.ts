@@ -10,11 +10,6 @@ import {
 } from "@/lib/sessions/treatment-time-summary";
 import { SessionTreatmentTime } from "@/components/session-treatment-time";
 
-// HON-59 first slice. The chart sums the minutes recorded on a session's
-// treatment areas and says what that number is not: not the visit length, not
-// split by practitioner, not a billing total. These tests pin the arithmetic,
-// the honesty of the copy, and that nothing attributes or bills.
-
 function block(p: Partial<TreatmentTimeBlock> = {}): TreatmentTimeBlock {
   return {
     minutes_performed: null,
@@ -28,7 +23,6 @@ function block(p: Partial<TreatmentTimeBlock> = {}): TreatmentTimeBlock {
 const render = (blocks: TreatmentTimeBlock[]) =>
   renderToStaticMarkup(createElement(SessionTreatmentTime, { blocks }));
 
-/** Visible text only, so assertions read what the practitioner reads. */
 const text = (markup: string) =>
   markup.replace(/<[^>]+>/g, " ").replace(/&#x27;|&apos;/g, "'").replace(/\s+/g, " ").trim();
 
@@ -54,7 +48,6 @@ describe("summarizeTreatmentTime", () => {
       block({ minutes_performed: 0 }),
     ]);
     expect(s.areaCount).toBe(3);
-    // 0 is a recorded value; null is not.
     expect(s.areasWithMinutes).toBe(2);
     expect(s.recordedMinutes).toBe(20);
   });
@@ -76,7 +69,6 @@ describe("summarizeTreatmentTime", () => {
     expect(summarizeTreatmentTime(before).recordedMinutes).toBe(35);
     const afterEdit = [before[0], { ...before[1], minutes_performed: 18 }];
     expect(summarizeTreatmentTime(afterEdit).recordedMinutes).toBe(43);
-    // Reload = the same rows read again: same answer, no hidden state.
     expect(summarizeTreatmentTime(afterEdit.map((b) => ({ ...b })))).toEqual(
       summarizeTreatmentTime(afterEdit),
     );
@@ -89,8 +81,6 @@ describe("summarizeTreatmentTime", () => {
     ]);
     expect(overlapping.overlapRecorded).toBe(true);
 
-    // A long area containing a short one, with a later area between them in
-    // sort order, is still found.
     const nested = summarizeTreatmentTime([
       block({ started_at: "2026-10-20T10:00:00Z", ended_at: "2026-10-20T11:00:00Z" }),
       block({ started_at: "2026-10-20T10:05:00Z", ended_at: "2026-10-20T10:06:00Z" }),
@@ -113,7 +103,6 @@ describe("summarizeTreatmentTime", () => {
         block({ started_at: "2026-10-20T10:15:00Z", ended_at: "2026-10-20T10:12:00Z" }),
       ]).overlapRecorded,
     ).toBe(false);
-    // A removed area's interval never creates overlap.
     expect(
       summarizeTreatmentTime([
         block({ started_at: "2026-10-20T10:00:00Z", ended_at: "2026-10-20T10:30:00Z" }),

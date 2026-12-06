@@ -1,24 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// PAYMENT-WEBHOOK-MAINTENANCE-FLAG (the #1035 S1->S3 cutover, Privacy
-// PEER-COMPAT-0239-0245 option b).
-//
-// Between the 0239/0240 apply and the B-1035 deploy, B-OLD's
-// payment_intent.payment_failed and charge.refunded arms are DIRECT service-role
-// UPDATEs that the migrations do not revoke, so B-OLD would keep writing them
-// without 0240's bound identity or refund provenance. With
-// HONE_PAYMENT_WEBHOOK_MAINTENANCE=1 those two events answer 500 and release
-// their claim BEFORE any handler runs, so Stripe redelivers them to B-1035.
-//
-// OFF (unset, or any value other than the exact "1") must be today's behaviour,
-// byte for byte: the same handler, the same arguments, the same processed
-// summary. payment_intent.succeeded and setup_intent.succeeded are never
-// touched (0239/0245 already make them 500 under B-OLD).
-//
-// Behavioural, through the real POST: claim -> dispatch -> mark processed, or
-// release-with-error. The reconciliation handlers are spied so the test sees
-// whether one ran; the alert writer is spied so the test sees what was raised.
-
 const CONSTRUCT_EVENT = vi.fn();
 const RECORD_OPS_ALERT = vi.fn(async () => {});
 const HANDLERS = {
@@ -147,7 +128,6 @@ describe("flag ON (HONE_PAYMENT_WEBHOOK_MAINTENANCE=1)", () => {
     process.env[ENV] = "1";
     CONSTRUCT_EVENT.mockReturnValue({ ...event("setup_intent.succeeded"), data: { object: { id: "seti_1", metadata: {} } } });
     await callRoute();
-    // Missing metadata is B-OLD's own terminal rejection, marked processed.
     expect(call("release_stripe_event_claim_with_error")?.args.p_error ?? "").not.toMatch(/maintenance/);
     expect(logged.some((l) => l.includes("stripe_webhook_maintenance_deferred"))).toBe(false);
   });
@@ -176,7 +156,6 @@ describe("flag OFF: today's behaviour", () => {
       const res = await callRoute();
       expect(res.status).toBe(200);
       expect(HANDLERS[handler]).toHaveBeenCalledTimes(1);
-      // The same arguments the handler receives today: the event and the ctx.
       expect(HANDLERS[handler].mock.calls[0]).toEqual([
         expect.objectContaining({ id: "evt_1", type }),
         { studioId: "studio-1", stripeAccountId: "acct_1", livemode: false },

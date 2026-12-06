@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 
-// Migration 0169 revoked authenticated direct DML on these tables. That is only
-// safe while no runtime code writes them directly.
 const TABLES = [
   "sessions",
   "session_blocks",
@@ -13,8 +11,6 @@ const TABLES = [
 ] as const;
 
 describe("0169 — the writer census it depends on is still zero", () => {
-  // The revocation is only safe because no runtime code writes these tables.
-  // If a writer ever comes back, this fails BEFORE the privilege change ships.
   const ROOTS = ["app", "lib", "components"];
 
   function sourceFiles(): string[] {

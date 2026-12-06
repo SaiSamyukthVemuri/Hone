@@ -5,14 +5,6 @@ import {
 } from "@/lib/search/navigation-registry";
 import { NAV_RESULT_CAP } from "@/lib/search/global-search";
 
-// Global Search V2-A.1 — the settings search ACCEPTANCE MATRIX.
-//
-// One table of "what a practitioner types" → "what must come back first",
-// drawn from the real, current Settings pages. The coverage contract in
-// settings-control-coverage.test.ts proves nothing is MISSING; this proves the
-// right thing WINS, which is a different failure mode: a control can be
-// registered and still be unreachable behind a better-ranked neighbour.
-
 const OWNER: NavSearchContext = { isOwner: true, googleCalendarEnabled: true };
 const PRACTITIONER: NavSearchContext = {
   isOwner: false,
@@ -26,13 +18,8 @@ function titles(query: string, ctx: NavSearchContext = OWNER) {
   return matchNavEntries(query, ctx).map((m) => m.entry.title);
 }
 
-// ---------------------------------------------------------------------------
-// Booking — the page the reported failure came from
-// ---------------------------------------------------------------------------
-
 describe("acceptance matrix — Booking", () => {
   const CASES: Array<[string, string, string]> = [
-    // query                        expected title              expected href
     ["booking horizon", "Booking horizon", "/settings/booking/window"],
     ["horizon", "Booking horizon", "/settings/booking/window"],
     ["how far ahead", "Booking horizon", "/settings/booking/window"],
@@ -74,8 +61,6 @@ describe("acceptance matrix — Booking", () => {
   }
 
   it("every Booking control is reachable within the visible result cap", () => {
-    // A registered control that only ever appears at position 9 is not
-    // discoverable in practice. Each must be the FIRST hit for its own name.
     for (const [query] of CASES) {
       expect(
         matchNavEntries(query, OWNER).length,
@@ -90,25 +75,18 @@ describe("acceptance matrix — Booking", () => {
   it("the generic Booking row survives alongside the precise ones", () => {
     expect(top("booking")?.title).toBe("Booking");
     expect(top("booking")?.href).toBe("/settings/booking/link");
-    // ...and the page row does not suppress its own controls.
     expect(top("booking horizon")?.title).toBe("Booking horizon");
     expect(top("booking link")?.title).toBe("Booking link");
   });
 });
 
-// ---------------------------------------------------------------------------
-// Representative controls from every other Settings page
-// ---------------------------------------------------------------------------
-
 describe("acceptance matrix — every other Settings page", () => {
   const CASES: Array<[string, string]> = [
-    // profile
     ["your name", "Your name"],
     ["display name", "Your name"],
     ["calendar color", "Calendar color"],
     ["calendar feed", "Calendar feed"],
     ["ics", "Calendar feed"],
-    // studio
     ["studio name", "Studio name"],
     ["legal entity", "Legal entity name"],
     ["time format", "Time format"],
@@ -117,7 +95,6 @@ describe("acceptance matrix — every other Settings page", () => {
     ["reminder", "Appointment reminders"],
     ["sms", "Appointment reminders"],
     ["send 24 hour reminders", "Appointment reminders"],
-    // availability
     ["hours", "Availability"],
     ["weekly hours", "Weekly hours"],
     ["special hours", "Special hours"],
@@ -125,36 +102,25 @@ describe("acceptance matrix — every other Settings page", () => {
     ["vacation", "Blocked time"],
     ["lunch", "Repeating breaks"],
     ["repeating breaks", "Repeating breaks"],
-    // services
     ["services", "Services"],
     ["service menu order", "Service menu order"],
     ["price", "Services"],
-    // team
     ["team", "Team"],
     ["invite a practitioner", "Invite a practitioner"],
     ["pending invitations", "Pending invitations"],
-    // consent
     ["consent", "Consent forms"],
     ["photo consent", "Consent forms"],
-    // forms & postcare
     ["intake form preview", "Intake form preview"],
     ["aftercare instructions", "Aftercare instructions"],
     ["postcare contact email", "Postcare contact email"],
     ["cancellation policy", "Cancellation and no-show policy"],
-    // payments
     ["payments", "Payments"],
     ["late cancellation fee", "Payments"],
     ["stripe connection", "Payments"],
-    // integrations
     ["google calendar", "Google Calendar"],
     ["calendar sync", "Google Calendar"],
-    // tracking
     ["marketing", "Marketing & analytics"],
     ["pixel", "Marketing & analytics"],
-    // import / data / launch
-    // IMPORT-01 retitled the entry. The vocabulary must not regress: "quick
-    // import" is still what an owner types, it just no longer lands on a
-    // promise of self-service execution.
     ["quick import", "Import clients and history"],
     ["csv", "Import clients and history"],
     ["export your data", "Export your data"],
@@ -171,10 +137,6 @@ describe("acceptance matrix — every other Settings page", () => {
     });
   }
 });
-
-// ---------------------------------------------------------------------------
-// Authorization holds at CONTROL granularity too
-// ---------------------------------------------------------------------------
 
 describe("acceptance matrix — authorization", () => {
   it("owner-only controls return nothing for a practitioner", () => {
@@ -226,7 +188,6 @@ describe("acceptance matrix — authorization", () => {
     expect(top("intake form preview", OWNER)?.title).toBe("Intake form preview");
   });
 
-  // WS-D: the launch checklist is owner-only, so search never advertises it to a practitioner.
   it("the owner-only launch checklist is not offered to a practitioner", () => {
     expect(top("ready for booking checklist", PRACTITIONER)?.title).not.toBe("Launch");
   });

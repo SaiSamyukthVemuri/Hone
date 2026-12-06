@@ -1,11 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-// Multi-studio switcher (PR 2). getCurrentPractitionerWithStudio /
-// requirePractitionerWithStudio must handle 0, 1, and 2+ active memberships,
-// and for 2+ must honor a VALID selected-studio cookie while NEVER auto-picking
-// and NEVER trusting a stale/forged selection. Driven with a mocked Supabase
-// client + a mocked selected-studio cookie.
-
 const redirectMock = vi.fn((url: string) => {
   throw new Error(`REDIRECT:${url}`);
 });
@@ -119,7 +113,6 @@ describe("2+ memberships, VALID selection — resolves the selected studio", () 
     mockSelectedStudioId = "s2";
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     expect(studio.id).toBe("s2");
-    // role follows the SELECTED membership
     expect(practitioner.role).toBe("practitioner");
   });
   it("require returns the selected studio without redirecting", async () => {
@@ -135,7 +128,7 @@ describe("2+ memberships, VALID selection — resolves the selected studio", () 
 describe("2+ memberships, INVALID/stale selection — ignored, chooser", () => {
   it("a cookie that matches no active membership is NOT trusted (getCurrent -> choose)", async () => {
     mockRows = [row("owner", "s1"), row("practitioner", "s2")];
-    mockSelectedStudioId = "s-other"; // a studio the user is NOT a member of
+    mockSelectedStudioId = "s-other";
     await expect(getCurrentPractitionerWithStudio()).rejects.toThrow(
       /choose a studio/i,
     );

@@ -21,8 +21,6 @@ function mkState(rows: unknown[], claimWins: boolean[]): MockState {
   return { rows, claimWins, updates: [], rpc: [] };
 }
 
-// Mock admin: from().select().eq().eq() → { data: rows }; from().update().eq()×3
-// → { error:null }; rpc() → { data: claimWin }.
 function makeAdmin(state: MockState) {
   return {
     from(table: string) {
@@ -155,7 +153,6 @@ describe("dispatchBookingConversion — gates", () => {
       send: async () => ({ ok: false, retryable: true, errorSafe: "meta_http_500" }),
     });
     const state = mkState([enabledRow], [true]);
-    // Must resolve (never throw) even though the provider "failed".
     await expect(
       dispatchBookingConversion(params(), {
         admin: makeAdmin(state),
@@ -181,4 +178,3 @@ describe("dispatchBookingConversion — gates", () => {
     expect(json).not.toContain("4165551234");
   });
 });
-

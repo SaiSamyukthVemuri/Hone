@@ -3,11 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PRIMARY_NAV } from "@/lib/marketing/content";
 
-// Guards the desktop design system: a shared fluid width shell, denser aligned
-// grids (feature matrix + workflow), a properly-behaved Product dropdown, and no
-// regressions (no min-h-screen on ordinary sections, no scroll-gated reveal, no
-// animated SVG dash, no duplicate nav).
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -63,7 +58,6 @@ describe("desktop grids", () => {
   it("sections export the feature matrix + workflow grid", () => {
     expect(SECTIONS).toMatch(/export function FeatureMatrix/);
     expect(SECTIONS).toMatch(/export function WorkflowGrid/);
-    // Feature matrix uses column dividers + a title min-height for aligned rows.
     expect(SECTIONS).toMatch(/border-l/);
     expect(SECTIONS).toMatch(/min-h-\[/);
   });
@@ -72,7 +66,6 @@ describe("desktop grids", () => {
     expect(SECTIONS).toMatch(/eyebrow\?:/);
     expect(SECTIONS).toMatch(/body\?:/);
     expect(SECTIONS).toMatch(/link\?:/);
-    // Optional link renders and pins to the bottom of the cell.
     expect(SECTIONS).toMatch(/it\.link/);
     expect(SECTIONS).toMatch(/mt-auto/);
   });
@@ -93,9 +86,7 @@ describe("desktop grids", () => {
 
   it("the pillar matrix preserves its capability links + accessible names", () => {
     const pillar = read("app/electrolysis-software/page.tsx");
-    // The matrix is fed from MANAGES with title/body/link mapped from href+link.
     expect(pillar).toMatch(/link:\s*m\.href && m\.link \? \{ href: m\.href, label: m\.link \}/);
-    // The linked feature routes are still referenced in MANAGES.
     expect(pillar).toMatch(/\/features\/treatment-memory/);
     expect(pillar).toMatch(/\/features\/booking-calendar/);
     expect(pillar).toMatch(/\/features\/charting-records/);
@@ -104,16 +95,12 @@ describe("desktop grids", () => {
 
 describe("workflow editorial split", () => {
   it("the heading runs across the top, and the calendar and steps share the row beneath it", () => {
-    // MKT-03 retired the narrow intro column: a five-line heading stood over
-    // the calendar, and that column ran taller than the steps beside it. The
-    // heading now spans the shell and the split sits under it, level.
     const page = read("app/page.tsx");
     const at = page.indexOf('id="how-hone-works"');
     expect(at, "workflow section not found").toBeGreaterThan(-1);
     const section = page.slice(at, page.indexOf("</Section>", at));
     expect(section).toMatch(/<Title className="max-w-\[24ch\] lg:max-w-none">/);
     expect(section).toMatch(/lg:grid-cols-\[minmax\(18rem,0\.75fr\)_minmax\(0,1\.6fr\)\]/);
-    // The heading precedes the split, so it can never become one of its columns.
     expect(section.indexOf("<Title")).toBeLessThan(section.indexOf("lg:grid-cols-["));
     expect(section).toMatch(/<CalendarPreview \/>/);
     expect(section).toMatch(/<WorkflowGrid steps=/);
@@ -123,9 +110,6 @@ describe("workflow editorial split", () => {
     const wf = SECTIONS.slice(start, SECTIONS.indexOf("export function", start + 1));
     expect(wf).toMatch(/sm:grid-cols-2/);
     expect(wf).not.toMatch(/lg:grid-cols-3/);
-    // An ordered list, because the order is real; a teal step number and one
-    // hairline per step; no fixed title height stretching the grid taller than
-    // what it says; no animated connector.
     expect(wf).toMatch(/<ol\b/);
     expect(wf).toMatch(/text-mineral/);
     expect(wf).toMatch(/border-t/);
@@ -135,8 +119,6 @@ describe("workflow editorial split", () => {
 });
 
 describe("one type scale, with room for the glyphs (MKT-03 revision 2)", () => {
-  // The H1 was 64-72px at a 1.02 line height: Instrument Sans' ascenders and
-  // descenders nearly met between lines, and each page opened at its own size.
   const px = (rem: string) => parseFloat(rem) * 16;
   const clampOf = (key: string) => {
     const m = PRIMITIVES.match(new RegExp(`${key}:\\s*"clamp\\(([\\d.]+)rem,[^,]+,\\s*([\\d.]+)rem\\)"`));
@@ -152,10 +134,6 @@ describe("one type scale, with room for the glyphs (MKT-03 revision 2)", () => {
     expect(d.max).toBeLessThanOrEqual(52);
   });
 
-  // REVISION 3: 48-52px ON EVERY DESKTOP WIDTH THE OPENING IS JUDGED AT. At 58px
-  // the homepage headline needed most of the shell for two lines, so nothing
-  // could sit beside it. Evaluated from the clamp itself, at each width, rather
-  // than from its two ends: the ends alone cannot say what 1280 gets.
   it("the H1 is 48-52px at 1280, 1440 and 1920", () => {
     const m = PRIMITIVES.match(
       /display:\s*"clamp\(([\d.]+)rem,\s*([\d.]+)rem\s*\+\s*([\d.]+)vw,\s*([\d.]+)rem\)"/,
@@ -197,13 +175,9 @@ describe("one filled button per view", () => {
     expect(cta).toMatch(/variant="outline"/);
     expect(cta).toMatch(/WALKTHROUGH\.href/);
     expect(header).not.toMatch(/bg-mineral/);
-    // Opaque: at 95% the page's headings showed through the bar on scroll.
     expect(header).toMatch(/sticky top-0[^"]*\bbg-paper\b(?!\/)/);
   });
 
-  // REVISION 3. The homepage's opening row carries the request a few hundred
-  // pixels below the header, so the header drops its copy there, and only
-  // there: on every other page the header's request is the way back to it.
   it("only the homepage turns the header's request off", () => {
     const header = read("app/_components/marketing/SiteHeader.tsx");
     expect(header).toMatch(/export function SiteHeader\(\{ cta = true \}/);
@@ -226,13 +200,13 @@ describe("one filled button per view", () => {
 
 describe("Product dropdown behavior", () => {
   it("closes on route change, outside click, Escape, and selection; returns focus", () => {
-    expect(PRODUCT_MENU).toMatch(/usePathname/); // route change
+    expect(PRODUCT_MENU).toMatch(/usePathname/);
     expect(PRODUCT_MENU).toMatch(/setOpen\(false\)/);
-    expect(PRODUCT_MENU).toMatch(/mousedown/); // outside click
+    expect(PRODUCT_MENU).toMatch(/mousedown/);
     expect(PRODUCT_MENU).toMatch(/"Escape"/);
-    expect(PRODUCT_MENU).toMatch(/btnRef\.current\?\.focus\(\)/); // focus return
-    expect(PRODUCT_MENU).toMatch(/hidden=\{!open\}/); // removed from focus order when closed
-    expect(PRODUCT_MENU).toMatch(/onClick=\{\(\) => setOpen\(false\)\}/); // close on select
+    expect(PRODUCT_MENU).toMatch(/btnRef\.current\?\.focus\(\)/);
+    expect(PRODUCT_MENU).toMatch(/hidden=\{!open\}/);
+    expect(PRODUCT_MENU).toMatch(/onClick=\{\(\) => setOpen\(false\)\}/);
   });
   it("the header no longer uses a native <details> dropdown", () => {
     expect(read("app/_components/marketing/SiteHeader.tsx")).not.toMatch(/<details/);

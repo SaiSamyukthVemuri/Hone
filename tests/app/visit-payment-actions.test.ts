@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Split payments (HON-123): the trusted action wrappers. The 0394 commands are the authority (proved in tests/db); here we prove what the wrappers
-// themselves own: the owner gate before any read, strict amount parsing, the studio taken from the session, closed codes to plain copy, and — the
-// reserved-transfer rule — that a card refused by the database's card wall makes NO Stripe call and NO charge run.
-
 const S = vi.hoisted(() => ({
   role: "owner" as "owner" | "staff",
   enabled: true,
@@ -36,7 +32,6 @@ vi.mock("@/lib/billing/visit-payments", () => ({
   splitPaymentsEnabled: async () => S.enabled,
   loadVisitLedger: async () => {
     const l = S.ledger as { cards: unknown[] };
-    // the refund tests read the payment's persisted mode through the ledger (test = stripe_livemode is not true)
     return { ok: true, ledger: S.injectAttempt && S.attemptReadable ? { ...l, cards: [...l.cards, { kind: "card", id: "44444444-4444-4444-8444-444444444444", amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null, test: S.attemptMode !== true }] } : S.ledger };
   },
   readRefundRow: async (studioId: string, id: string) => ({ id, studioId, attemptId: "44444444-4444-4444-8444-444444444444", amountCents: 4000, status: "pending_stripe", source: "hone" }),
@@ -59,7 +54,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     from: (table: string) => {
       const chain: Record<string, unknown> = {};
       const self = () => chain;
-      // sessions behaves like the table: .is("deleted_at", null) keeps live rows, .order("created_at"/"id", desc) sorts, maybeSingle takes the first.
       let liveOnly = false; let cols = "";
       Object.assign(chain, {
         select: (c?: string) => { cols = c ?? ""; return chain; }, eq: self, not: self, limit: self, order: self,
@@ -194,7 +188,7 @@ describe("a card for reserved money never reaches Stripe", () => {
     expect(out).toMatchObject({ ok: true, attemptId: "att1", amountCents: 7500, currency: "cad" });
     expect(S.inserts).toHaveLength(1);
     expect(S.inserts[0]).toMatchObject({ amount_cents: 7500, submission_id: SUB, status: "ready", currency: "cad", charge_reason: "session_payment" });
-    expect(S.stripeCalls).toBe(0);   // preparing never calls Stripe
+    expect(S.stripeCalls).toBe(0);
   });
   it("a repeated prepare (same submission, same amount) returns the first attempt and inserts nothing", async () => {
     S.prior = { id: "first-attempt", amount_cents: 7500, currency: "cad", appointment_id: APPT, status: "ready" };
@@ -203,7 +197,6 @@ describe("a card for reserved money never reaches Stripe", () => {
     expect(S.inserts).toEqual([]);
     S.prior = { id: "first-attempt", amount_cents: 9999, currency: "cad", appointment_id: APPT, status: "ready" };
     expect(await prep()).toMatchObject({ ok: false, code: "submission_reused" });
-    // P3(d): the same submission id on ANOTHER visit, or on an attempt that was cancelled or failed, is a reused id, not "the first attempt".
     S.prior = { id: "first-attempt", amount_cents: 7500, currency: "cad", appointment_id: "99999999-9999-4999-8999-999999999999", status: "ready" };
     expect(await prep()).toMatchObject({ ok: false, code: "submission_reused" });
     S.prior = { id: "first-attempt", amount_cents: 7500, currency: "cad", appointment_id: APPT, status: "cancelled" };
@@ -289,7 +282,6 @@ describe("partial card refund", () => {
     expect(out).toMatchObject({ ok: false, code: "exceeds_refundable" });
     expect(S.refundCalls).toEqual([]);
   });
-  // Codex P2 on #1827: a live deployment cannot refund a Stripe TEST payment; the refusal comes BEFORE any refund row exists (no pending row, no reserved capacity, no bill change).
   it("a live deployment and a TEST-card payment: refused with a fixed sentence, NO command (so no refund row, bill unchanged), Stripe never asked", async () => {
     S.liveDeployment = true; S.attemptMode = false;
     S.command = { result: "requested", id: "refund-row-1", state: "pending_stripe" };
@@ -301,8 +293,8 @@ describe("partial card refund", () => {
     }
     expect(S.commandCalls).toEqual([]);
     expect(S.refundCalls).toEqual([]);
-    expect(S.stripeCalls).toBe(0);                              // Stripe is never touched
-    expect(JSON.stringify(S.ledger)).toBe(before);              // the visit's ledger (balance, pending refunds, refundable) is byte-identical
+    expect(S.stripeCalls).toBe(0);
+    expect(JSON.stringify(S.ledger)).toBe(before);
   });
   it("a live deployment and a LIVE-card payment follows the existing path", async () => {
     S.liveDeployment = true; S.attemptMode = true;
@@ -438,9 +430,8 @@ describe("the split bill is made at the reviewed fee (Codex P2)", () => {
     await startSplitBillAction(form({ appointment_id: APPT, reference_fee_cents: "10000" }));
     expect(S.commandCalls[0][1]).toMatchObject({ p_final_cents: null, p_fee_adjustment_reason: null });
   });
-  // Codex P2 on #1827: the price moved after checkout loaded. The bill must not be made at a price the owner never reviewed.
   it("the reviewed fee no longer matches the current quote: refused as fee_changed, no command, nothing recorded", async () => {
-    S.quote = 12000;                                    // the service price went up to $120 while checkout showed $100
+    S.quote = 12000;
     const out = await startSplitBillAction(form({ appointment_id: APPT, reference_fee_cents: "10000" }));
     expect(out).toMatchObject({ ok: false, code: "fee_changed" });
     expect(out.note.message).toMatch(/price changed/i);
@@ -461,8 +452,6 @@ describe("the split bill is made at the reviewed fee (Codex P2)", () => {
   });
 });
 
-// Codex P2 on #1827: switching the rollout off (or removing the studio from the pilot) must not hide an EXISTING bill's ledger, or a pending transfer, refund recheck and
-// review acknowledgement become unreachable. The gate stays on starting new bills and new collection.
 describe("rollout off keeps an existing bill reachable", () => {
   it("a studio with the rollout OFF and a bill still gets its ledger, with collection reported off", async () => {
     S.enabled = false;
@@ -485,8 +474,6 @@ describe("rollout off keeps an existing bill reachable", () => {
   });
 });
 
-// Insurance P3 on #1827: runSplitCardPaymentAction charges an attempt by id. With the rollout OFF a prepared-but-not-sent attempt must not be charged by a direct call;
-// the re-check of an attempt already sent to Stripe stays ungated (the card may already be charged).
 describe("rollout off: a not-sent card attempt is not charged, a sent one is still re-checked", () => {
   it.each(["ready", "requires_action"])("a %s attempt with the rollout off: refused with the closed split_payments_off copy, no charge run", async (status) => {
     S.enabled = false;

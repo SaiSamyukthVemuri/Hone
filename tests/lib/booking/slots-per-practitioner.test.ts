@@ -2,14 +2,8 @@ import { describe, expect, it } from "vitest";
 import { getAvailableSlots } from "@/lib/booking/slots";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 
-// PR B — per-practitioner slot generation. getAvailableSlots gains a trailing
-// practitionerId; per-practitioner behaviour activates ONLY when
-// studio.practitioner_capacity_enabled === true AND a practitionerId is passed.
-// When off, the engine never touches the 0134/0135 columns and is byte-for-byte
-// today's studio-wide behaviour.
-
 const TZ = "America/Toronto";
-const DATE = "2026-07-06"; // summer Monday, EDT, no DST transition
+const DATE = "2026-07-06";
 const localISO = (hhmm: string) => utcInstantFromLocal(DATE, hhmm, TZ).toISOString();
 const starts = (slots: { start: string }[]) => slots.map((s) => s.start);
 
@@ -20,9 +14,6 @@ const STUDIO = "studio-1";
 type Win = { practitioner_id: string | null; is_open: boolean; open_time: string; close_time: string };
 type Res = { starts_at: string; ends_at: string };
 
-// Filter-AWARE Supabase mock: it honours the practitioner_id / resource_key /
-// studio_id filters the engine applies, so per-practitioner precedence and the
-// resource_key reservation split are exercised deterministically.
 function mock(data: {
   blockouts?: unknown[];
   overrides?: Win[];
@@ -113,9 +104,6 @@ describe("OFF-safety: capacity off ignores practitionerId entirely", () => {
     const slots = await getAvailableSlots(
       mock({
         defaults: [open(null, "10:00", "17:00"), open(P1, "08:00", "20:00")],
-        // P1's timeline has a 10:00 booking; the studio-wide timeline is empty.
-        // The OFF path must read the STUDIO timeline (studio_id), NOT P1's
-        // resource_key — so it must NOT see this booking.
         reservationsByKey: {
           [STUDIO]: [],
           [P1]: [{ starts_at: localISO("10:00"), ends_at: localISO("11:00") }],
@@ -127,8 +115,6 @@ describe("OFF-safety: capacity off ignores practitionerId entirely", () => {
       undefined,
       P1, // passed, but ignored because the flag is off
     );
-    // Studio-wide 10–17 (hourly), NOT the practitioner's 08–20 window; and the
-    // 10:00 slot is OPEN (OFF read the empty studio timeline, not P1's booking).
     expect(starts(slots)).toContain(localISO("10:00"));
     expect(starts(slots)).not.toContain(localISO("08:00"));
     expect(starts(slots)).not.toContain(localISO("19:00"));
@@ -148,7 +134,6 @@ describe("ON: per-practitioner hours win over the studio fallback", () => {
       undefined,
       P1,
     );
-    // P1's 08–12: 08,09,10,11 (11+60=12 close). Not studio 10–17.
     expect(starts(slots)).toContain(localISO("08:00"));
     expect(starts(slots)).toContain(localISO("11:00"));
     expect(starts(slots)).not.toContain(localISO("12:00"));
@@ -178,7 +163,6 @@ describe("ON: parallelism — each practitioner sees only their own reservations
     const common = {
       defaults: [open(null, "10:00", "17:00")],
     };
-    // P1 booked 10:00–11:00 (in P1's resource_key timeline only).
     const p1res: Res = { starts_at: localISO("10:00"), ends_at: localISO("11:00") };
     const p1 = await getAvailableSlots(
       mock({ ...common, reservationsByKey: { [P1]: [p1res], [P2]: [] } }),
@@ -196,9 +180,8 @@ describe("ON: parallelism — each practitioner sees only their own reservations
       undefined,
       P2,
     );
-    // P1 cannot start at 10:00 (booked); P2 can (parallel, empty timeline).
     expect(starts(p1)).not.toContain(localISO("10:00"));
-    expect(starts(p1)).toContain(localISO("11:00")); // packs right after
+    expect(starts(p1)).toContain(localISO("11:00"));
     expect(starts(p2)).toContain(localISO("10:00"));
   });
 });

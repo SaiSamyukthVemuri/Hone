@@ -2,24 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ensurePractitionerNotification } from "@/lib/notifications/practitioner-notifications";
 
-// Directly testable BECAUSE the durable writer now takes an injected admin
-// client. These prove the hardened 23505 handling without a database:
-//   * 23505 + a matching (studio_id, dedupe_key) row => idempotent dedupe;
-//   * 23505 + NO matching row => a DIFFERENT unique constraint tripped, must
-//     NOT be swallowed (throws);
-//   * any non-23505 insert error => throws (so the webhook releases the Stripe
-//     claim and the event is retried);
-//   * clean insert => { deduped: false }.
-
 type FakeOpts = {
   insertError: { code: string; message?: string } | null;
   existingRow: { id: string } | null;
   selectError?: { code: string; message?: string } | null;
 };
 
-// Minimal supabase-js shape used by ensurePractitionerNotification:
-//   admin.from(t).insert(row)                                  -> { error }
-//   admin.from(t).select("id").eq(..).eq(..).maybeSingle()     -> { data, error }
 function fakeAdmin(opts: FakeOpts): {
   admin: SupabaseClient;
   inserts: number;
@@ -76,7 +64,7 @@ describe("ensurePractitionerNotification — hardened 23505 handling", () => {
     const r = await ensurePractitionerNotification(f.admin, baseInput);
     expect(r).toEqual({ deduped: false });
     expect(f.inserts).toBe(1);
-    expect(f.selects).toBe(0); // no follow-up select on the happy path
+    expect(f.selects).toBe(0);
   });
 
   it("23505 WITH a matching dedupe row => { deduped: true } (idempotent)", async () => {
@@ -86,7 +74,7 @@ describe("ensurePractitionerNotification — hardened 23505 handling", () => {
     });
     const r = await ensurePractitionerNotification(f.admin, baseInput);
     expect(r).toEqual({ deduped: true });
-    expect(f.selects).toBe(1); // verified the row exists before accepting
+    expect(f.selects).toBe(1);
   });
 
   it("23505 with NO matching dedupe row => THROWS (unrelated unique constraint, not swallowed)", async () => {
@@ -125,7 +113,6 @@ describe("ensurePractitionerNotification — hardened 23505 handling", () => {
     await expect(
       ensurePractitionerNotification(f.admin, {
         ...baseInput,
-        // deliberately bypass the compile-time constraint to prove the runtime guard
         eventType: "not_a_real_type" as unknown as typeof baseInput.eventType,
       }),
     ).rejects.toThrow(/unknown event type/);

@@ -2,16 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// ===========================================================================
-// THE RENDERED PUBLIC BOOKING SURFACE, FLAG OFF AND FLAG ON
-// ===========================================================================
-//
-// Renders the REAL PublicBookForm through react-dom/server and asserts on its
-// OUTPUT, not its source. The load-bearing property is flag-OFF: the surface
-// must be INDISTINGUISHABLE from current production, so it is written as a
-// byte-for-byte comparison against the markup produced with the prop omitted
-// entirely — which is what every pre-existing call site does.
-
 vi.mock("@/app/book/[slug]/actions", () => ({
   fetchNextAvailableDateAction: async () => ({ ok: true, date: null }),
   fetchPublicSlotsAction: async () => ({ ok: true, slots: [] }),
@@ -69,9 +59,6 @@ describe("flag OFF — the public booking surface is unchanged", () => {
   });
 
   it("turning the flag ON does not change the first step either", () => {
-    // The chooser is where BOTH client types land. Turning the flag on must
-    // not alter it, or an existing client would meet waitlist framing before
-    // identifying themselves.
     const off = renderForm({ newClientWaitlistEnabled: false });
     const on = renderForm({ newClientWaitlistEnabled: true });
     expect(on).toBe(off);
@@ -148,9 +135,6 @@ describe("mobile / accessibility contract of the waitlist form", () => {
   });
 
   it("0208: each SMS answer is a >=44px target, labelled by its own word", () => {
-    // The radio itself is small; the LABEL is the target, so it carries the
-    // height. Each label wraps exactly one radio and names it.
-    // Labels do not nest, so each match runs to its own closing tag.
     const labels = [...html.matchAll(/<label[^>]*>[\s\S]*?<\/label>/g)]
       .map((m) => m[0])
       .filter((label) => label.includes('type="radio"'));
@@ -169,9 +153,6 @@ describe("mobile / accessibility contract of the waitlist form", () => {
   });
 });
 
-// ===========================================================================
-// SMS-04 — THE APPROVED SIGNUP: A REQUIRED PHONE AND THE VERSION-2 QUESTION
-// ===========================================================================
 describe("SMS-04: the phone number is required and the text question is version 2", () => {
   const html = waitlistHtml();
   const phoneInput = () => {

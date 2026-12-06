@@ -3,9 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// HON-124 item 19 (PR-3): the client cards and the laser logging form. The actions RETURN a sentence instead of throwing (production redacts a
-// thrown message); the clinical write itself is untouched: a refusal reaches no RPC/insert, a success still makes the SAME single call. The
-// components keep what was typed, show only the sentence, and never print an error's own text.
 const state = { role: "owner" as "owner" | "practitioner", rpcError: null as null | { code: string; message: string }, rpcCalls: [] as Array<{ name: string; args: unknown }>, inserted: 0 };
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
@@ -104,8 +101,6 @@ describe("source pins: every converted component reads result.ok before it clear
     ["components/session-performer-line.tsx", 'setState("saved")'],
   ])("%s", (file, clears) => {
     const s = read(file);
-    // The failure check is either spelling of the same rule: the plain `!result.ok`, or the shared `isActionFailure(result)` guard (lib/actions/action-result.ts),
-    // which also refuses a result that has no string `error`. Neither may come after the clear.
     const check = s.search(FAILURE_CHECK);
     expect(check, `${file} checks the action result for failure`).toBeGreaterThan(-1);
     expect(s.indexOf(clears)).toBeGreaterThan(check);
@@ -117,6 +112,6 @@ describe("source pins: every converted component reads result.ok before it clear
     expect(s).toMatch(FAILURE_CHECK);
     expect(s).toContain("NEXT_REDIRECT");
     expect(s).not.toMatch(/\b(?:e|err|error)\.message\b/);
-    expect(s).not.toContain('setReason("")\n      }'); // the reason is cleared only by Cancel
+    expect(s).not.toContain('setReason("")\n      }');
   });
 });

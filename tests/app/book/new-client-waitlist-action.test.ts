@@ -3,41 +3,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 
-// The email subject sweep appends a per-event reference (lib/email/subject-reference.ts):
-// the wording below is unchanged, and the reference is checked for its shape.
 const SUBJECT_REF = / · Ref [2-9A-HJKMNP-Z]{6}$/;
 function withoutRef(subject: string): string {
   expect(subject).toMatch(SUBJECT_REF);
   return subject.replace(SUBJECT_REF, "");
 }
-
-// ===========================================================================
-// THE WAITLIST SUBMIT ACTION
-// ===========================================================================
-//
-// Commit law under test:
-//   provider ACCEPTED with a message id            -> success
-//   provider REFUSED                               -> failure (known not sent)
-//   provider AMBIGUOUS after one idempotent retry  -> UNCONFIRMED, distinct copy
-//   studio committed + client confirmation fails   -> still success
-//
-// Plus the contracts that make a no-migration V1 safe: zero business DB
-// writes, `public.waitlist` untouched, PII confined to the two emails, and the
-// studio-scoped limiter consulted with the SERVER-RESOLVED studio id.
-//
-// WAIT-02 NOTE. This file is now the regression proof for the studio that has
-// NOT been moved to the durable record. `NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS`
-// is never set here, so every case below runs the notification-commit path
-// exactly as production does today — including its fail-closed semantics and
-// its refusal to touch a database at all (the mocked admin client throws on any
-// `from`/`rpc`, so a stray write would fail these tests, not pass them). The
-// durable path has its own file: new-client-waitlist-durable-commit.test.ts.
-//
-// The success SHAPE is `{ ok: true }` and nothing more. It briefly carried
-// `state` and `notification` so the browser could tell "joined" from "already
-// waiting"; that was removed because on a public, unauthenticated endpoint it
-// let anyone learn whether a named address was already on a studio's waitlist.
-// Nothing about WHEN this path succeeds changed, then or now.
 
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SLUG = "waitlisted-studio";
@@ -97,14 +67,6 @@ function reset() {
   });
 }
 
-// NEW-CLIENT-MODE-01: the admission authority now performs the read these
-// suites used to make via the env predicate. Delegating to the REAL
-// `resolveAdmission` with no stored value routes it through the transition
-// bridge, so every `stubEnv` below keeps meaning exactly what it meant.
-// A CUT-OVER studio by default: its WAITLIST mode is PERSISTED, so the durable
-// commit properties asserted below hold independently of the migration bridge
-// and stay true when the bridge is deleted. One test needs a studio the new
-// authority has not persisted, and sets this to null.
 let storedModeForTest: string | null = "waitlist";
 
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
@@ -116,9 +78,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
       async (studio: { slug: string | null }) =>
         actual.resolveAdmission({
           storedMode: storedModeForTest,
-          // A stored mode in these suites means an OWNER CHOSE it, so it
-          // carries the audit stamp the real command always writes. `null`
-          // means nothing was chosen and the gate env decides.
           storedSetAt: storedModeForTest == null ? null : "2026-09-30T12:00:00.000Z",
           readFailed: false,
           studioSlug: studio.slug,
@@ -164,17 +123,12 @@ vi.mock("@/lib/email/new-client-waitlist-send", () => ({
   },
 }));
 
-// A Supabase client would be a business-write surface. The action must never
-// construct one; if it does, these record it and the no-write tests fail.
 const rpcArgs: Array<{ fn: string; args: Record<string, unknown> }> = [];
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     dbOps.push("createAdminClient");
     return {
       from: (t: string) => { dbOps.push(`from:${t}`); throw new Error("no DB from the waitlist action"); },
-      // NEW-CLIENT-MODE-01: the durable command is the COMMIT POINT now, so it
-      // must succeed. This threw, encoding the email-only premise that the row
-      // was optional and the provider's acceptance was the commitment.
       rpc: async (fn: string, args: Record<string, unknown>) => {
         dbOps.push(`rpc:${fn}`);
         rpcArgs.push({ fn, args });
@@ -194,12 +148,6 @@ const { submitNewClientBookingWaitlistAction } = await import(
   "@/app/book/[slug]/waitlist-actions"
 );
 
-/**
- * A complete submission, including 0208's explicit SMS answer: a visitor who
- * has not answered cannot submit, so the fixture answers "no", the answer that
- * grants nothing. The answer's own contract is proved in
- * new-client-waitlist-durable-commit.test.ts, where the command records it.
- */
 function form(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
   fd.set("slug", SLUG);
@@ -265,24 +213,16 @@ describe("commit semantics", () => {
     expect(sends[1].studioId).toBe(STUDIO_ID);
   });
 
-
   it("a FORGED slug cannot alter the tenant component used downstream", async () => {
-    // The browser-supplied slug is only ever a lookup pointer. Whatever it
-    // says, the tenant scope handed to the limiter and the key derivation is
-    // the id read off the resolved studios row — never the slug string itself.
     await submitNewClientBookingWaitlistAction(form({ slug: "attacker-chosen-slug" }));
     expect(sends[0].studioId).toBe(STUDIO_ID);
     expect(sends[0].studioId).not.toBe("attacker-chosen-slug");
     expect(limiterCalls[0].studioId).toBe(STUDIO_ID);
     expect(limiterCalls[0].studioId).not.toBe("attacker-chosen-slug");
-    // And the tenant scope is a uuid, not any slug-shaped string.
     expect(sends[0].studioId).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it("resubmitting the SAME details renders BYTE-IDENTICAL payloads, whatever the clock says", async () => {
-    // This is the property that makes the provider collapse a duplicate rather
-    // than reject it: the key is derived from these bytes, so if they drifted
-    // with the wall clock an honest resubmission would fail for 24 hours.
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-19T10:00:00Z"));
     await submitNewClientBookingWaitlistAction(form());
@@ -309,10 +249,6 @@ describe("commit semantics", () => {
     expect(sends[0]).not.toEqual(first);
   });
 
-
-
-
-
   it("studio committed + client confirmation NOT accepted -> overall success", async () => {
     scenario.clientOutcome = { status: "rejected", code: "validation_error" };
     expect(await submitNewClientBookingWaitlistAction(form())).toEqual({ ok: true });
@@ -327,16 +263,10 @@ describe("commit semantics", () => {
 });
 
 describe("NEW-CLIENT-MODE-01: the ROW is the commitment, the email is not", () => {
-  // These replace six tests that encoded the opposite: that a provider refusal
-  // or an ambiguous send FAILED the join, and that the notification carried no
-  // event scope because there was no durable identity to scope it to. Under the
-  // product decision the database row is the commitment and the email is a
-  // notification, so a send outcome can no longer decide whether someone joined.
 
   it("a provider REFUSAL cannot erase the durable row", async () => {
     scenario.studioOutcome = { status: "rejected", code: "bounce" };
     const result = await submitNewClientBookingWaitlistAction(form());
-    // The row was written before the send was attempted, so the join stands.
     expect(dbOps).toContain("rpc:join_new_client_waitlist_with_phone_and_sms_answer");
     expect(result.ok, "a failed notification is not a failed join").toBe(true);
   });
@@ -356,8 +286,6 @@ describe("NEW-CLIENT-MODE-01: the ROW is the commitment, the email is not", () =
   });
 
   it("the notification is scoped by the DURABLE entry, not by a clock", async () => {
-    // The entry id is now the idempotency scope: it exists precisely because
-    // the row is the commitment, so a resend cannot duplicate a notification.
     await submitNewClientBookingWaitlistAction(form());
     expect(rpcArgs.map((r) => r.fn)).toContain("join_new_client_waitlist_with_phone_and_sms_answer");
     expect(sends.length).toBeGreaterThan(0);
@@ -366,7 +294,6 @@ describe("NEW-CLIENT-MODE-01: the ROW is the commitment, the email is not", () =
 
 describe("refusals and ordering", () => {
   it("flag OFF -> refused before any send AND before the limiter", async () => {
-    // Nothing persisted, so the GATE decides - and it is off.
     storedModeForTest = null;
     setEnv(undefined);
     const result = await submitNewClientBookingWaitlistAction(form());
@@ -376,7 +303,6 @@ describe("refusals and ordering", () => {
   });
 
   it("flag ON for a DIFFERENT studio -> refused, nothing sent", async () => {
-    // Nothing persisted, so the GATE decides - and it names another studio.
     storedModeForTest = null;
     setEnv("some-other-studio");
     expect((await submitNewClientBookingWaitlistAction(form())).ok).toBe(false);
@@ -434,10 +360,6 @@ describe("refusals and ordering", () => {
 });
 
 describe("exactly one durable write, and no direct table access", () => {
-  // NEW-CLIENT-MODE-01 RETARGET. These asserted the action wrote NOTHING,
-  // which was true only while the email was the commit point. The row is the
-  // commitment now, so the invariant that still matters is narrower and
-  // stronger: ONE command, through the RPC, and never a table.
   it("a SUCCESSFUL submission performs the lookup and exactly one command", async () => {
     expect(await submitNewClientBookingWaitlistAction(form())).toEqual({ ok: true });
     expect(dbOps.filter((o) => o.startsWith("rpc:"))).toEqual([
@@ -448,16 +370,10 @@ describe("exactly one durable write, and no direct table access", () => {
 
   it("never touches a table directly - the command is the only write surface", async () => {
     await submitNewClientBookingWaitlistAction(form());
-    // `from:` on the admin client throws in the harness, so reaching one would
-    // fail the submission outright; asserting its absence keeps that explicit.
     expect(dbOps.filter((o) => o.startsWith("from:"))).toEqual([]);
   });
 
   it("does not import the MARKETING waitlist action, its table, or its limiter", () => {
-    // `public.waitlist` is the landing-page early-access list (global email
-    // uniqueness, no studio ownership). A booking lead must never land there,
-    // and this pin is the cheapest durable guard against a future "just reuse
-    // the existing waitlist" edit.
     const src = readFileSync(
       join(__dirname, "..", "..", "..", "app/book/[slug]/waitlist-actions.ts"),
       "utf8",
@@ -466,7 +382,6 @@ describe("exactly one durable write, and no direct table access", () => {
     expect(src).not.toContain("@/app/actions/waitlist");
     expect(src).not.toMatch(/from\(\s*["']waitlist["']\s*\)/);
     expect(src).not.toMatch(/\.(insert|upsert|update|delete)\(/);
-    // The predecessor's defect: the shared marketing limiter.
     expect(src).not.toContain("limitWaitlistSubmit");
   });
 });
@@ -533,10 +448,6 @@ describe("HTML / email injection safety", () => {
       form({
         name: '<script>alert("xss")</script>',
         email: "a@b.co",
-        // SMS-04: a phone is required and must be sendable, but the rule counts
-        // DIGITS, so markup around a real number still passes validation and is
-        // stored as typed. The emails must still render it inert.
-        // Exactly the 40-character ceiling.
         phone: "+14165550100<img src=x onerror=alert(1)>",
       }),
     );
@@ -545,8 +456,6 @@ describe("HTML / email injection safety", () => {
     expect(html).not.toContain("<img");
     expect(html).toContain("&lt;script&gt;");
     expect(html).toContain("&lt;img src=x onerror=alert(1)&gt;");
-    // The client acknowledgement no longer renders the name at all (#828,
-    // minimum-necessary preview), which is stronger than escaping it.
     expect(sends[1].html).not.toContain("<script>");
     expect(sends[1].html).not.toContain("&lt;script&gt;");
   });

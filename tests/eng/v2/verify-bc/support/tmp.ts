@@ -1,13 +1,7 @@
-// Scratch directories for the verifier. One root per test process; heavy rows work inside a scope that is removed as
-// soon as they finish, so the final afterAll removes little. Removal is one native recursive force-remove per tree
-// (fs.rmSync never follows a symlink: it removes the link itself). Permissions are restored only for the entries a
-// row deliberately made unreadable (markRestrictive), never by walking the tree.
-
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-/** The system temporary directory, captured before redirectTmpdir() points TMPDIR at our own root. */
 const BASE_TMP = os.tmpdir();
 let root: string | null = null;
 let scope: string | null = null;
@@ -20,18 +14,15 @@ function ensureRoot(): string {
   return root;
 }
 
-/** A fresh directory in the current scope (or the root). */
 export function tmp(prefix: string): string {
   const base = scope !== null && fs.existsSync(scope) ? scope : ensureRoot();
   return fs.mkdtempSync(path.join(base, prefix));
 }
 
-/** A fresh directory directly under the root: it outlives every scope (e.g. the HEAD-less copy of the tool). */
 export function tmpAtRoot(prefix: string): string {
   return fs.mkdtempSync(path.join(ensureRoot(), prefix));
 }
 
-/** Record an entry a row chmods to deny access, so removal restores exactly that entry first. */
 export function markRestrictive(p: string): void {
   restrictive.add(p);
 }
@@ -50,7 +41,6 @@ function removeTree(p: string): void {
   fs.rmSync(p, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 });
 }
 
-/** Run fn with tmp() creating inside a fresh scope, and remove that scope as soon as fn settles. */
 export async function inScope<T>(name: string, fn: () => T | Promise<T>): Promise<T> {
   const prev = scope;
   const mine = fs.mkdtempSync(path.join(ensureRoot(), `${name.replace(/[^A-Za-z0-9-]/g, "-").slice(0, 40)}-`));
@@ -63,8 +53,6 @@ export async function inScope<T>(name: string, fn: () => T | Promise<T>): Promis
   }
 }
 
-/** Point TMPDIR at the root too, so scratch directories the code under test makes (its gh HOME) are removed with it
- * even when the test worker is killed before the code's own exit-time cleanup runs. */
 export function redirectTmpdir(): void {
   if (!redirected) {
     savedTmpdir = process.env.TMPDIR;
@@ -86,6 +74,4 @@ export function cleanupTmp(): void {
   removeTree(r);
 }
 
-/** Every hook that does real work gets this explicit timeout, never vitest's 10 s default: a shared CI runner that
- * runs every test file at once is far slower than a laptop. */
 export const HOOK_TIMEOUT = 120_000;

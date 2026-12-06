@@ -1,7 +1,3 @@
-// 05B on real recorded evidence: the black-box 05A collector (`collect`) reads the recorded #800 bodies through
-// this verifier's own fake transport (SPEC-05A §5.1), and the black-box `decide` decides. Expectations: the
-// hand-derived world table (support/worlds.mjs) and the oracle.
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import path from "node:path";
@@ -44,7 +40,6 @@ describe("REC: decide() on evidence the real collector builds from the recorded 
       expect(label(d), "decide on the collected evidence").toBe(want);
       expect(JSON.stringify(d.blocking)).toBe(JSON.stringify(o.blocking ?? d.blocking));
       expect(d.humanMergeRequired).toBe(true);
-      // Every request the collector made is a read SPEC-05A §5.1 lists.
       for (const r of log) expect(r.rest !== undefined ? routeRest(r.rest) !== null : isReadOnlyQuery(r.graphql), JSON.stringify(r).slice(0, 200)).toBe(true);
       if (c.ok) expect(c.evidence.key.headSha).toBe(HEAD);
     });

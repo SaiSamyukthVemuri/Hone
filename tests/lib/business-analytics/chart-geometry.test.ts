@@ -78,7 +78,7 @@ describe("line layout", () => {
     const pts = lineLayout([10, null, -5, Number.NaN, 20], axis, 5, 400, 100);
     expect(pts.map((p) => p === null)).toEqual([false, true, true, true, false]);
     const d = linePathD(pts);
-    expect(d.match(/M/g)).toHaveLength(2); // two separate strokes, no line across the gap
+    expect(d.match(/M/g)).toHaveLength(2);
     expect(d).not.toContain("L");
   });
   it("one slot sits in the middle; no slots or a zero size draws nothing", () => {
@@ -102,7 +102,7 @@ describe("line layout: slots and isolated points ", () => {
   it("a single point and a point between breaks are isolated, and a point inside a stroke is not", () => {
     expect(isolatedPoints(lineLayout([40], axis, 1, 200, 100))).toHaveLength(1);
     const layout = lineLayout([10, null, 20, null, 30, 40], axis, 6, 500, 100);
-    expect(isolatedPoints(layout).map((p) => p.x)).toEqual([0, 200]); // the 10 and the 20; 30 and 40 are joined
+    expect(isolatedPoints(layout).map((p) => p.x)).toEqual([0, 200]);
     expect(isolatedPoints([])).toEqual([]);
     expect(isolatedPoints([null, null])).toEqual([]);
   });

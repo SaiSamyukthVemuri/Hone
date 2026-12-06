@@ -8,14 +8,6 @@ import {
   type ReadingField,
 } from "@/lib/sessions/reading-field-order";
 
-// Chloe reads values off the Apilus screen top-to-bottom. Every charting
-// surface had drifted into its own order, forcing her to hunt for the next
-// field instead of reading straight down. These pins assert every ACTIVE
-// surface against the one canonical contract.
-//
-// The DOM/tab-order proof is in e2e/blend-machine-order-mobile.spec.ts — these
-// are source pins (vitest runs in "node": no DOM here).
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -25,7 +17,6 @@ const SIMPLE = read("app/(app)/clients/[id]/sessions/[sessionId]/simplified-entr
 const CARD = read("components/copy-draft-card.tsx");
 const ROW = read("components/entry-row.tsx");
 
-// Index of each field's rendered label within a source file, in source order.
 function positions(src: string, fields: readonly ReadingField[], labels: Record<string, string>) {
   return fields.map((f) => {
     const needle = labels[f];
@@ -58,7 +49,6 @@ describe("the canonical contract itself", () => {
   it("EL and UL are adjacent at the top, and the whole galvanic group precedes thermolysis", () => {
     const o = MACHINE_READING_ORDER;
     expect(o.indexOf("unitsOfLye")).toBe(o.indexOf("energyLevel") + 1);
-    // Galvanic group = UL, duration, mA — contiguous, and all before thermolysis.
     expect(o.indexOf("galvanicMa")).toBeLessThan(o.indexOf("thermolysisDurationSeconds"));
     expect(o.indexOf("galvanicDurationSeconds")).toBeLessThan(o.indexOf("galvanicMa"));
     expect(o.indexOf("thermolysisDurationSeconds")).toBeLessThan(
@@ -113,14 +103,11 @@ describe("the canonical contract itself", () => {
 });
 
 describe("ACTIVE surface: the one-page charting form (new chart + edit chart)", () => {
-  // The two sections are built as consts and rendered later, so RENDER order is
-  // what the practitioner sees — assert the render site, not the definitions.
   it("renders energy level, then the galvanic group, then thermolysis", () => {
     const energyAt = FORM.indexOf(READING_FIELD_LABELS.energyLevel);
     const renderAt = FORM.indexOf("{galvSection}\n        {thermoSection}");
     expect(energyAt).toBeGreaterThan(-1);
     expect(renderAt).toBeGreaterThan(energyAt);
-    // No surviving branch that puts thermolysis first.
     expect(FORM).not.toMatch(/\{thermoSection\}\s*\n\s*\{galvSection\}/);
   });
 
@@ -147,7 +134,6 @@ describe("ACTIVE surface: the one-page charting form (new chart + edit chart)", 
   it("keeps the retired galvanic intensity input absent and the precisions unchanged", () => {
     expect(FORM).not.toMatch(/<span[^>]*>Galvanic intensity %<\/span>/);
     expect(FORM).not.toMatch(/galvanicIntensityPercent/);
-    // PicoBlend 3-decimal thermolysis duration and 2-decimal galvanic mA.
     expect(FORM).toMatch(/step="0\.001"[\s\S]{0,200}draft\.thermolysisDurationSeconds/);
     expect(FORM).toMatch(/step="0\.01"[\s\S]{0,200}draft\.galvanicMa/);
     expect(FORM).toMatch(/step="0\.1"[\s\S]{0,200}draft\.unitsOfLye/);
@@ -163,7 +149,6 @@ describe("ACTIVE surface: Add another pass (SimplifiedEntryForm)", () => {
   });
 
   it("matches the canonical order end to end", () => {
-    // This form has no energy level (it inherits the block's), so drop it.
     const expected = readingFieldOrder("blend").filter((f) => f !== "energyLevel");
     expectAscending(positions(SIMPLE, expected, READING_FIELD_LABELS));
   });
@@ -229,9 +214,6 @@ describe("ACTIVE surface: saved record display (ElectrolysisEntryRow)", () => {
 
 describe("LEGACY, UNREACHABLE: LogElectrolysisEntryForm is not updated", () => {
   it("has no importer anywhere in app/, components/ or lib/ — it is dead code", () => {
-    // Deliberately NOT reordered. Editing an unreachable form to satisfy a grep
-    // would imply it ships; it does not. This test IS the proof of that claim,
-    // and will fail the moment someone mounts it, forcing the order question.
     const roots = ["app", "components", "lib"];
     const { execSync } = require("node:child_process") as typeof import("node:child_process");
     const out = execSync(

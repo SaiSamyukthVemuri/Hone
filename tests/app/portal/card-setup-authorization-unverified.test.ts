@@ -1,19 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// PAY-READ-01 PR B - REMEDIATION SURFACE.
-//
-// app/portal/payment-method-actions.ts is the client's own "add a card" path.
-// It is the surface where a wrong answer is most costly in a way that is not
-// financial: telling a client who HAS a current authorization that they are
-// unsigned - or worse, sending them to re-sign - on the strength of a database
-// timeout is exactly the deadlock this finding describes. On a signature-read
-// failure the re-sign cannot succeed either, so the client is stuck.
-//
-// It is ALSO a money surface: `cardAuth.signatureId` is stamped onto the
-// SetupIntent, so an unverifiable authorization must not mint one.
-//
-// This drives the real action. The SetupIntent creator is a tripwire.
-
 class Tripwire extends Error {}
 
 const h = vi.hoisted(() => ({
@@ -120,15 +106,11 @@ describe("portal add-card on an unverifiable authorization", () => {
     const res = await createCardSetupIntentAction();
     const message = res.ok ? "" : res.error;
 
-    // The three lies this branch exists to prevent.
     expect(message).not.toMatch(/re-?sign/i);
     expect(message).not.toMatch(/unsigned|has not signed|not signed/i);
     expect(message).not.toMatch(/out of date|no longer current/i);
-    // No studio-blaming claim either: the template may be perfectly fine.
     expect(message).not.toMatch(/template/i);
-    // No database text reaches a client.
     expect(message).not.toMatch(/57014|statement timeout|PGRST|supabase/i);
-    // Retryable, so the client recovers the moment the read succeeds.
     expect(message).toMatch(/try again/i);
   });
 

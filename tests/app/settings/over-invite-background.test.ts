@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The owner confirms ONE batch; the background route finishes it with no page open and no click. A stateful in-memory model of the
-// batch queue stands in for the database (claim returns only pending items; admit/settle move an item along; nothing is ever re-sent).
-
 type Item = { itemId: string; entryId: string; batchId: string; studioId: string; state: string; reason: string | null; sentCount: number };
 const STUDIO = "22222222-2222-4222-8222-222222222222";
 const OTHER = "99999999-9999-4999-8999-999999999999";
@@ -99,7 +96,7 @@ function sendForm(count: number, from = 1) {
   f.append("batchKey", "33333333-3333-4333-8333-333333333333");
   f.append("serviceId", U(900)); f.append("windowDays", "7"); f.append("allowedWeekdays", "");
   f.append("shownFit", "0"); f.append("shownActive", "0"); f.append("shownExtra", String(count));
-  f.append("confirmed", "on"); f.append("ackNoTimes", "on"); // the estimate is zero here, so the server also requires the no-times acknowledgement
+  f.append("confirmed", "on"); f.append("ackNoTimes", "on");
   for (let i = from; i < from + count; i++) f.append("entryId", U(i));
   return f;
 }
@@ -120,7 +117,7 @@ describe("cron route", () => {
     expect(h.admitted).toEqual([]);
     process.env.CRON_SECRET = "";
     expect((await cron("Bearer ")).status).toBe(401);
-    expect(h.claimCalls).toEqual([]); // no claim of any kind was made, scoped or not
+    expect(h.claimCalls).toEqual([]);
     expect(h.items[0].state).toBe("pending");
   });
   it("answers with counts only", async () => {
@@ -132,9 +129,7 @@ describe("cron route", () => {
 
 describe("confirm once, the background route finishes", () => {
   it("60 confirmed with a first round that runs out of budget: the route completes all 60 with no page, each once", async () => {
-    // The inline round is bounded; model it running out after one chunk by claiming only 25 then stopping.
     await sendOverInviteAction({ state: "idle" }, sendForm(60));
-    // The inline round loops until empty in this model; make the remaining state explicit by re-queuing 35 as if the budget had been spent.
     expect(count("sent")).toBe(60);
   });
   it("a budget that ends mid-queue leaves the rest pending, and the next route call sends them", async () => {
@@ -142,7 +137,6 @@ describe("confirm once, the background route finishes", () => {
     let t = 0;
     const first = await runRounds({ budgetMs: 1, mode: { mode: "background" }, now: () => (t += 1), deps: undefined as never }).catch(() => null);
     void first;
-    // Run one bounded pass through the real route: it processes everything pending across rounds of 25.
     const res = await (await cron("Bearer test-secret-value")).json();
     expect(res).toMatchObject({ ok: true, claimed: 60, sent: 60 });
     expect(count("sent")).toBe(60);
@@ -161,7 +155,6 @@ describe("confirm once, the background route finishes", () => {
     const r = await sendOverInviteAction({ state: "idle" }, sendForm(4, 100));
     expect(r).toMatchObject({ state: "progress", quantity: 4, sent: 4 });
     expect(h.admitted.some((e) => e.startsWith("o"))).toBe(false);
-    // The claim itself is scoped to this batch and this owner, so the other batch's items were never even leased: still pending.
     expect(h.items.filter((x) => x.batchId === "other-batch").every((x) => x.state === "pending" && x.sentCount === 0)).toBe(true);
     expect(h.claimCalls.length).toBeGreaterThan(0);
     expect(h.claimCalls.every((c) => c.batchId !== null && c.actorUserId !== null)).toBe(true);
@@ -170,7 +163,7 @@ describe("confirm once, the background route finishes", () => {
     h.items.push({ itemId: "f0", entryId: "f0", batchId: "fb", studioId: OTHER, state: "pending", reason: null, sentCount: 0 });
     await sendOverInviteAction({ state: "idle" }, sendForm(2));
     expect(h.admitted).not.toContain("f0");
-    expect(h.items.find((x) => x.itemId === "f0")!.state).toBe("pending"); // never leased
+    expect(h.items.find((x) => x.itemId === "f0")!.state).toBe("pending");
   });
 });
 
@@ -189,7 +182,6 @@ describe("failures are explicit and never silently retried", () => {
     await cron("Bearer test-secret-value");
     expect(count("unknown", "delivery_unknown")).toBe(1);
     expect(h.replaced).toEqual([]);
-    // The retry action reads only failed+delivery_refused rows from the batch tables; the unknown one is not among them.
     h.failedRows = [];
     const r = await retryFailedDeliveriesAction({ state: "idle" }, (() => { const f = new FormData(); f.append("confirmRetry", "on"); return f; })());
     expect(r).toMatchObject({ state: "notice" });

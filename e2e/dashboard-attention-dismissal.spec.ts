@@ -3,16 +3,6 @@ import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, seedE2eIntake, seedE2eDashboardClient, getOwnerPractitionerId, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 
-// ===========================================================================
-// Dashboard "Needs attention": the owner's Dismiss, proved in a browser (Sam, 4 Nov; migration 0298 applied on an OWNED local stack only).
-// ===========================================================================
-//   * dismiss -> reload -> a second device (a NEW auth session) sees the same set
-//   * a new issue for the same client reappears; a balance that grew reappears
-//   * an unpaid and a partially paid visit show the exact amount and currency
-//   * dismissing only hides the reminder: money rows are byte-identical, and the real status is still in Settings
-//   * a non-owner sees no amounts and no Dismiss
-//   * 320 / 390 / 1280: nothing runs sideways
-
 const T = 20_000;
 const DAY = 86_400_000;
 
@@ -57,8 +47,6 @@ async function seedStudioWithMoney() {
       );
     }
     if (cashCents) {
-      // A partial payment WITH a recorded quote: the figure is provable. (A card payment with no recorded quote is "Amount unavailable"
-      // once the price may have moved, so the exact-figure proofs use a settlement.)
       await sql(
         `insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, currency, quoted_amount_cents, recorded_by_practitioner_id)
          values ($1,$2,'paid_cash',$3,'cad',$4,$5)`,
@@ -68,16 +56,13 @@ async function seedStudioWithMoney() {
     return { clientId, name, serviceId, apptId };
   };
 
-  // Unpaid in full: $120.00. Partly paid: quoted $200.00, $80.00 kept by card, so $120.00 -> no, make it distinguishable: $210.00 - $65.50.
   const unpaid = await visit("Unpaid", 12000, 2);
   const partial = await visit("Partial", 21000, 4, undefined, 6550);
-  // A client with a plain intake review (a non-money reminder).
   const intakeClient = await seedE2eDashboardClient(seed, { label: "Intake" });
   await seedE2eIntake(seed.studioId, intakeClient.clientId, "submitted");
   return { seed, unpaid, partial, intakeClient, visit, prac };
 }
 
-// "N clients, M items" -> numbers. Seeded visits also raise ordinary record/charting reminders, so counts are asserted as DELTAS.
 async function counts(page: Page) {
   const t = (await page.getByTestId("needs-attention-heading-count").innerText()).trim();
   const m = /^(\d+) clients?, (\d+) items?$/.exec(t);
@@ -105,12 +90,8 @@ async function moneyHashes(seed: E2eSeed) {
   return out;
 }
 
-// Dismissal needs migration 0298 AND the gate (HONE_DASHBOARD_DISMISSALS_ENABLED=true). Cases that need it run only on an owned stack that
-// has both; the gate-OFF case and the money cases below run everywhere, which is the proof that the app ships without 0298.
 const GATE_ON = process.env.HONE_DASHBOARD_DISMISSALS_ENABLED === "true";
 const gated: typeof test = GATE_ON ? test : (test.skip as unknown as typeof test);
-// HON-65: the unpaid reminders are OFF unless HONE_DASHBOARD_UNPAID_ENABLED=true reaches the server (lib/dashboard/unpaid-gate.ts,
-// forwarded by e2e/helpers/local-env.ts only when set). Cases that assert unpaid amounts run only then; every ordinary run proves OFF.
 const UNPAID_ON = process.env.HONE_DASHBOARD_UNPAID_ENABLED === "true";
 const unpaidGated: typeof test = UNPAID_ON ? test : (test.skip as unknown as typeof test);
 const gatedWithUnpaid: typeof test = GATE_ON && UNPAID_ON ? test : (test.skip as unknown as typeof test);
@@ -122,18 +103,16 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await loginAsOwner(page, seed);
     await openDashboard(page);
 
-    // The amounts: exact, with the studio's currency (CAD), authoritative balance only.
     const unpaidCard = page.locator("li[data-attention-client]").filter({ hasText: unpaid.name });
     const partialCard = page.locator("li[data-attention-client]").filter({ hasText: partial.name });
     const unpaidLine = money((await unpaidCard.getByTestId("attention-unpaid-amount").innerText()).trim());
     const partialLine = money((await partialCard.getByTestId("attention-unpaid-amount").innerText()).trim());
     console.log(`UNPAID LINE: ${unpaidLine}\nPARTIAL LINE: ${partialLine}`);
     expect(unpaidLine).toMatch(/^Hone can see\b.*120\.00.*still owed$/);
-    expect(partialLine).toMatch(/^Hone can see\b.*144\.50.*still owed$/); // 210.00 - 65.50 collected in cash
+    expect(partialLine).toMatch(/^Hone can see\b.*144\.50.*still owed$/);
     expect(unpaidLine).toMatch(/CA\$|CAD/);
     expect(partialLine).toMatch(/CA\$|CAD/);
 
-    // ONE count, in the heading. No second count and no pill.
     const heading = page.getByTestId("needs-attention-heading-count");
     const start = await counts(page);
     expect(start.clients).toBe(3);
@@ -142,21 +121,18 @@ test.describe("Dashboard Needs attention: dismissal", () => {
 
     const before = await moneyHashes(seed);
 
-    // Dismiss the unpaid reminder and the intake reminder.
     await page.locator("li[data-attention-client]").filter({ hasText: unpaid.name }).locator('[data-attention-issue="unpaid"]').getByTestId("attention-dismiss").click();
     await expect(heading).toHaveText(`${start.clients} clients, ${start.items - 1} ${start.items - 1 === 1 ? "item" : "items"}`, { timeout: T });
     await dismissIn(page, intakeClient.name).click();
     const afterTwo = { clients: start.clients - 1, items: start.items - 2 };
     await expect.poll(() => counts(page), { timeout: T }).toEqual(afterTwo);
 
-    // Reload: still dismissed (server-side, not page state).
     await page.reload();
     await expect.poll(() => counts(page), { timeout: T }).toEqual(afterTwo);
     await expect(unpaidAmountOf(page, unpaid.name)).toHaveCount(0);
     await expect(unpaidAmountOf(page, partial.name)).toHaveCount(1);
     await expect(page.getByTestId("attention-dismissed-toggle")).toContainText("Dismissed (2)");
 
-    // A second device = a NEW auth session for the same owner. Same set.
     const ctx2 = await browser.newContext();
     const page2 = await ctx2.newPage();
     await page2.setViewportSize({ width: 1280, height: 900 });
@@ -167,21 +143,17 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(unpaidAmountOf(page2, partial.name)).toHaveCount(1);
     await expect(page2.getByTestId("attention-dismissed-toggle")).toContainText("Dismissed (2)");
 
-    // Dismissing only hides the reminder: not one money, appointment, service or jurisdiction row changed.
     expect(await moneyHashes(seed)).toEqual(before);
 
-    // A NEW issue for the same client reappears: a fresh intake submission for the (dismissed) intake client.
     await seedE2eIntake(seed.studioId, intakeClient.clientId, "submitted");
     await page.reload();
     await expect(page.locator("li[data-attention-client]").filter({ hasText: intakeClient.name })).toBeVisible({ timeout: T });
 
-    // A balance that GREW reappears: the dismissed unpaid visit's quote goes 120.00 -> 150.00.
     await sql(`update public.services set price_cents = 15000 where id = $1`, [unpaid.serviceId]);
     await page.reload();
     const regrown = page.locator("li[data-attention-client]").filter({ hasText: unpaid.name });
     await expect(regrown.getByTestId("attention-unpaid-amount")).toContainText("150.00", { timeout: T });
 
-    // Restore: dismiss the partly paid reminder, open the Dismissed view, restore it, and the exact amount is back.
     await page.locator("li[data-attention-client]").filter({ hasText: partial.name }).locator('[data-attention-issue="unpaid"]').getByTestId("attention-dismiss").click();
     await expect(unpaidAmountOf(page, partial.name)).toHaveCount(0, { timeout: T });
     await page.getByTestId("attention-dismissed-toggle").click();
@@ -196,7 +168,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-    // A fresh studio has no payment connection: that setup reminder is in the studio card.
     const setupDismiss = page.locator("[data-attention-studio] [data-testid='attention-dismiss'], li:not([data-attention-client]) [data-testid='attention-dismiss']").first();
     const hasSetup = (await setupDismiss.count()) > 0;
     console.log(`SETUP REMINDER PRESENT: ${hasSetup}`);
@@ -206,13 +177,9 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(page.locator("main")).toContainText(/not connected|connect|set up|not set up/i);
   });
 
-  // Privacy AP2-5: the restore of a resolved studio reminder runs in after() once the response is sent. vitest can only mock after(), so this
-  // drives a REAL request: the dashboard is loaded in a browser and the appended `restore` events are read back from the database.
   gated("AP2-5: a resolved studio reminder's dismissal is restored by the after() restore of a real request; client/unpaid dismissals are left alone", async ({ page }) => {
     const { seed } = await seedStudioWithMoney();
     const owner = (await sql<{ user_id: string }>(`select user_id from public.practitioners where studio_id = $1 and role = 'owner' limit 1`, [seed.studioId]))[0]!.user_id;
-    // Stored dismissals for studio reminders that are NOT live in this studio (it has a service and no incomplete checks), plus one that must
-    // never be touched here. Inserted as the database owner: the table has RLS and no policy, and the events are append-only.
     const keys = { studioA: "legacy_setup:studio", studioB: "no_services:studio", untouched: "unpaid:ap25-untouched" };
     for (const k of Object.values(keys)) {
       await sql(`insert into public.dashboard_attention_events (studio_id, user_id, item_key, instance_token, action) values ($1, $2, $3, 'ap25', 'dismiss')`, [seed.studioId, owner, k]);
@@ -227,24 +194,18 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await loginAsOwner(page, seed);
     await openDashboard(page);
 
-    // The restore lands AFTER the response: poll the database, not the page.
     await expect.poll(async () => (await latest(keys.studioA)).action, { timeout: T }).toBe("restore");
     await expect.poll(async () => (await latest(keys.studioB)).action, { timeout: T }).toBe("restore");
-    // Exactly one restore each (2 events: the dismiss and its restore), and the client/unpaid-class key is untouched.
     expect((await latest(keys.studioA)).n).toBe("2");
     expect((await latest(keys.studioB)).n).toBe("2");
     expect(await latest(keys.untouched)).toEqual({ action: "dismiss", n: "1" });
 
-    // A second load appends nothing: the latest event is a restore now, so nothing is observed as dismissed.
     await openDashboard(page);
     await page.waitForTimeout(3000);
     expect((await latest(keys.studioA)).n).toBe("2");
     expect((await latest(keys.studioB)).n).toBe("2");
   });
 
-  // Gate OFF (the default of every ordinary run, and what ships while 0298 is held): no Dismiss, no Dismissed view, no "could not read"
-  // note, and nothing in the page asked the database for dismissals; the one count and the exact unpaid amounts still work.
-  // It asserts the unpaid amounts, so it also needs the unpaid gate ON; with it OFF the case below proves the same dismissal absence.
   (GATE_ON || !UNPAID_ON ? test.skip : test)("gate OFF: no Dismiss, no Dismissed view, no note; the one count and the exact amounts still work", async ({ page }) => {
     const { seed, unpaid, partial } = await seedStudioWithMoney();
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -264,9 +225,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(page.getByTestId("dashboard-summary-strip")).not.toContainText(/clients to review/i);
   });
 
-  // HON-65, unpaid gate OFF (the default of every ordinary run, and what ships): an owner with unpaid and partly paid visits sees no
-  // unpaid section at all (no amount, no window note, no All outstanding link, no "could not check unpaid" entry), also at ?unpaid=all,
-  // while the one count and the other reminders still render.
   (UNPAID_ON ? test.skip : test)("unpaid gate OFF: no unpaid section, even at ?unpaid=all; the one count and other reminders still work", async ({ page }) => {
     const { seed, unpaid, partial, intakeClient } = await seedStudioWithMoney();
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -286,7 +244,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
       await expect(unpaidAmountOf(page, partial.name)).toHaveCount(0);
       const main = page.locator("main");
       await expect(main).not.toContainText(/still owed|Amount unavailable|Show all outstanding|unpaid balances/i);
-      // The one count lives in the heading only (#1356), whatever the unpaid gate says.
       await expect(page.getByTestId("dashboard-summary-strip")).not.toContainText(/clients to review/i);
       if (!GATE_ON) {
         await expect(page.getByTestId("attention-dismiss")).toHaveCount(0);
@@ -323,7 +280,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
       await openDashboard(page);
       await expect(panel(page)).toBeVisible({ timeout: T });
       if (GATE_ON) {
-        // A click before hydration is lost: retry until the dismissal has actually landed (the Dismissed view appears).
         await expect(async () => {
           if (await page.getByTestId("attention-dismissed-toggle").count()) return;
           await dismissIn(page, "Intake").click({ timeout: 3_000 });
@@ -360,7 +316,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
   unpaidGated("a collected settlement reduces or clears the balance, and a still_owes note never creates an amount", async ({ page }) => {
     const { seed, unpaid, partial, visit, prac } = await seedStudioWithMoney();
     const noted = await visit("Noted", 30000, 6);
-    // A card payment with no recorded quote: the page says Paid, so the dashboard says nothing.
     const cardOnly = await visit("CardOnly", 21000, 7, 6550);
     const settle = (apptId: string, method: string, cents: number, quoted: number) =>
       sql(
@@ -373,14 +328,11 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await openDashboard(page);
     await expect(unpaidAmountOf(page, partial.name)).toContainText("144.50", { timeout: T });
     await expect(unpaidAmountOf(page, noted.name)).toContainText("300.00", { timeout: T });
-    // HON-65: the appointment page reads this visit as "Paid" (a Hone-verified card charge), so Needs attention does not list it at all.
     await expect(unpaidAmountOf(page, cardOnly.name)).toHaveCount(0, { timeout: T });
 
-    // Cash collected on a visit with nothing else paid: 210.00 - 50.00 = 160.00. Full cash on the unpaid visit clears it.
     const cashed = await visit("Cashed", 21000, 5);
     await settle(cashed.apptId, "paid_cash", 5000, 21000);
     await settle(unpaid.apptId, "paid_e_transfer", 12000, 12000);
-    // A still_owes note of 777.00 on the 300.00 visit: the note records a claim, it must NOT become the amount shown.
     await settle(noted.apptId, "still_owes", 77700, 30000);
     await page.reload();
     await expect(unpaidAmountOf(page, cashed.name)).toContainText("160.00", { timeout: T });
@@ -393,21 +345,16 @@ test.describe("Dashboard Needs attention: dismissal", () => {
 
   unpaidGated("HON-65: a visit the appointment page calls Paid is never listed, even with a price recorded on its session", async ({ page }) => {
     const { seed, unpaid, visit } = await seedStudioWithMoney();
-    // Card = price, plus a price typed onto the session (the shape the dashboard used to list as "Amount unavailable").
     const paid = await visit("PaidWithPrice", 21000, 3, 21000);
     await sql(`update public.sessions set price_paid_cents = 21000 where appointment_id = $1`, [paid.apptId]);
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-    // The control is listed (the check is on). The paid visit may still have OTHER reminders (the fixture has no charting); it has no unpaid line.
     await expect(unpaidAmountOf(page, unpaid.name)).toContainText("120.00", { timeout: T });
     await expect(unpaidAmountOf(page, paid.name)).toHaveCount(0);
     await expect(page.locator("li[data-attention-client]").filter({ hasText: paid.name }).getByText(/Unpaid|Amount unavailable|outstanding/i)).toHaveCount(0);
-    // Fully paid visits are also NOT COUNTED as "no price or payment detail Hone can verify": with every visit here either paid or priced, the
-    // count line must be absent altogether.
     await expect(page.getByTestId("needs-attention-unpaid-unlisted")).toHaveCount(0);
     await expect(page.locator("#needs-attention-list, [data-testid=needs-attention-unpaid-window]").first()).toBeVisible({ timeout: T });
-    // The same visit's own page says Paid.
     await page.goto(`/calendar/${paid.apptId}`);
     await expect(page.getByRole("heading", { name: "Payment" }).locator("xpath=..").getByText("Paid")).toBeVisible({ timeout: T });
   });
@@ -441,7 +388,6 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(page).toHaveURL(/unpaid=all/);
     await expect(unpaidAmountOf(page, older.name)).toContainText("88.00", { timeout: T });
     await expect(unpaidAmountOf(page, partial.name)).toContainText("144.50");
-    // And back to the default window.
     await page.getByTestId("needs-attention-unpaid-toggle").click();
     await expect(page).not.toHaveURL(/unpaid=all/);
     await expect(unpaidAmountOf(page, older.name)).toHaveCount(0, { timeout: T });

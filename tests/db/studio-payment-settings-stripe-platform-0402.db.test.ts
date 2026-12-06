@@ -4,8 +4,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario } from "./helpers/payment-seed";
 
-// 0402: studio_payment_settings.stripe_platform. Synthetic values only. Proves the column shape, both constraints, the backfill statement
-// (against rows seeded the way pre-0402 accounts look), and that the column carries the table's existing privileges like its neighbours.
 const UP = readFileSync("supabase/migrations/0402_studio_payment_settings_stripe_platform.sql", "utf8");
 const BACKFILL = UP.replace(/--[^\n]*/g, "").match(/update public\.studio_payment_settings[\s\S]*?;/)?.[0] ?? "";
 const created: string[] = [];
@@ -55,7 +53,7 @@ describe("0402: the backfill statement", () => {
     expect(BACKFILL).toMatch(/set stripe_platform = 'CA'/);
   });
   it("sets CA on an account row with no platform, leaves a recorded US alone, and never touches a row without an account", async () => {
-    const a = await studioWithAccount(); // account, NULL platform: a pre-0402 row
+    const a = await studioWithAccount();
     const b = await studioWithAccount();
     await adminQuery(`update public.studio_payment_settings set stripe_platform = 'US' where studio_id = $1`, [b.studioId]);
     const before = (await adminQuery(`select count(*)::int as n from public.studio_payment_settings where stripe_account_id is not null and stripe_platform is null`)).rows[0].n;
@@ -65,7 +63,6 @@ describe("0402: the backfill statement", () => {
     expect(await platformOf(b.studioId)).toEqual(["US"]);
     const left = (await adminQuery(`select count(*)::int as n from public.studio_payment_settings where stripe_account_id is not null and stripe_platform is null`)).rows[0].n;
     expect(left).toBe(0);
-    // idempotent
     await adminQuery(BACKFILL);
     expect(await platformOf(a.studioId)).toEqual(["CA"]);
   });
@@ -79,12 +76,11 @@ describe("0402: ownership is per (studio, mode, account), and the keys the resol
       [studio, acct, live, platform],
     );
   it("one studio holds a CA-owned TEST account and a US-owned LIVE account at once, and each mode's row reads back its own owner", async () => {
-    const s = await studioWithAccount(); // its test row, NULL platform
+    const s = await studioWithAccount();
     await adminQuery(`update public.studio_payment_settings set stripe_platform = 'CA' where studio_id = $1`, [s.studioId]);
     await ins(s.studioId, `acct_live_${randomUUID().slice(0, 8)}`, true, "US");
     const r = await adminQuery(`select stripe_livemode, stripe_platform from public.studio_payment_settings where studio_id = $1 order by stripe_livemode`, [s.studioId]);
     expect(r.rows).toEqual([{ stripe_livemode: false, stripe_platform: "CA" }, { stripe_livemode: true, stripe_platform: "US" }]);
-    // The resolver's exact filter returns exactly one row per mode.
     for (const [live, want] of [[false, "CA"], [true, "US"]] as const) {
       const q = await adminQuery(
         `select stripe_platform from public.studio_payment_settings where studio_id = $1 and stripe_livemode = $2 and stripe_account_id is not null limit 1`,

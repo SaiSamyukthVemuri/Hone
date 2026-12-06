@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-// Privacy C2 / Insurance N2: the birthday list shows, and SORTS by, the display
-// identity. Synthetic names only.
 const rows = vi.hoisted(() => ({
   data: [] as Array<Record<string, unknown>>,
   noPreferred: false,
@@ -44,7 +42,6 @@ describe("getClientBirthdaysForMonth display identity", () => {
   it("sorts same-day birthdays by DISPLAY name, not the stored name (no order leak), ties by id", async () => {
     rows.noPreferred = false;
     rows.data = [
-      // stored order would be Alpha, Beta; display order is Aardvark... reversed
       { id: "1", name: "Stored Alpha", preferred_name: "Zed", date_of_birth: dob(5) },
       { id: "2", name: "Stored Beta", preferred_name: "Amy", date_of_birth: dob(5) },
       { id: "4", name: "Same", preferred_name: null, date_of_birth: dob(5) },
@@ -53,7 +50,6 @@ describe("getClientBirthdaysForMonth display identity", () => {
     ];
     const out = await getClientBirthdaysForMonth("s", 11);
     expect(out.map((r) => r.id)).toEqual(["5", "2", "3", "4", "1"]);
-    // The query itself no longer orders by the stored name.
     expect(rows.orderCalls).not.toContain("name");
   });
 

@@ -8,8 +8,6 @@ import {
 } from "@/lib/clients/identity";
 import { matchesClientSearch } from "@/lib/clients/name-search";
 
-// HON-58 — one client identity, two names. Every name below is SYNTHETIC.
-
 const BOTH = {
   name: "Jane Smith",
   preferred_name: "Janie",

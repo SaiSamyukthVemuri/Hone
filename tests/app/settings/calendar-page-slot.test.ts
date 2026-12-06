@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Calendar is a group of focused views (R2): /settings/calendar is only a
-// doorway, Display preferences is its own OWNER-ONLY route, and each
-// per-practitioner view from the slot (personal-slot.tsx, owned by WS-C) is
-// /settings/calendar/<slug>. With no slot there are no placeholder views.
-
 const scenario = { role: "owner" as "owner" | "practitioner" };
 const redirect = vi.fn((to: string) => {
   throw new Error(`REDIRECT:${to}`);

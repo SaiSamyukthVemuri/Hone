@@ -6,10 +6,6 @@ import {
   isValidE2eRunId,
 } from "@/lib/google-calendar/e2e/fake-google-guard";
 
-// Security guard for the fake Google provider: FAIL-CLOSED activation. The fake
-// can activate ONLY with the explicit server-only markers AND no deployed-runtime
-// signal — a combination impossible in any hosted environment.
-
 const OK: NodeJS.ProcessEnv = {
   HONE_E2E_FAKE_GOOGLE: "1",
   HONE_E2E_RUN_ID: "run-abcdef123456",
@@ -18,7 +14,7 @@ const OK: NodeJS.ProcessEnv = {
 describe("isValidE2eRunId", () => {
   it("accepts a well-formed run id, rejects malformed/empty", () => {
     expect(isValidE2eRunId("run-abcdef123456")).toBe(true);
-    expect(isValidE2eRunId("run-0")).toBe(false); // too short
+    expect(isValidE2eRunId("run-0")).toBe(false);
     expect(isValidE2eRunId("bad id with spaces")).toBe(false);
     expect(isValidE2eRunId("")).toBe(false);
     expect(isValidE2eRunId(undefined)).toBe(false);
@@ -64,10 +60,7 @@ describe("assertE2eFakeGoogleAllowed / isE2eFakeGoogleEnabled — fail-closed", 
   });
 
   it("NODE_ENV=production alone does NOT enable it (markers are the gate, not NODE_ENV)", () => {
-    // The E2E server runs next start (NODE_ENV=production); NODE_ENV must neither
-    // enable nor (by itself) block. Without the flag it stays OFF.
     expect(isE2eFakeGoogleEnabled({ NODE_ENV: "production" } as unknown as NodeJS.ProcessEnv)).toBe(false);
-    // With the markers + no deployed signal it is ON regardless of NODE_ENV.
     expect(isE2eFakeGoogleEnabled({ ...OK, NODE_ENV: "production" } as unknown as NodeJS.ProcessEnv)).toBe(true);
   });
 });

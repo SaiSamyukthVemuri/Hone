@@ -3,12 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { treatmentPhotoScopeLabel } from "@/app/(app)/clients/[id]/images/photo-context";
 
-// PR #304 — treatment photo UX cleanup (Chloe pilot feedback). The gallery
-// stops showing the raw .jpg filename and titles a photo with its SESSION date
-// (upload-date fallback); the "Block photo" card label is unified with the
-// upload selector's "Treatment area photo". Render-only — no sanitizer /
-// storage / signed-URL / archive / schema change.
-
 const root = path.resolve(__dirname, "../../../");
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 const codeOnly = (src: string) =>
@@ -29,35 +23,28 @@ describe("scope label is unified (no more 'Block photo')", () => {
     ).toBe("Treatment area photo");
   });
   it("the 'Block photo' label is gone from the context helper", () => {
-    // Strip // comments so the explanatory note (which mentions the old label)
-    // doesn't trip the negative grep on the actual code.
     expect(codeOnly(CONTEXT)).not.toMatch(/"Block photo"/);
     expect(CONTEXT).toMatch(/"Treatment area photo"/);
   });
   it("card + upload selector use the SAME 'Treatment area photo' label", () => {
-    // Selector option (upload form) and the scope label now agree.
     expect(MANAGER).toMatch(/\["block", "Treatment area photo"\]/);
   });
 });
 
 describe("gallery no longer shows the raw filename", () => {
   it("does not render img.filename / modal.filename as a title or alt", () => {
-    // The Row no longer carries a `filename` field at all.
     expect(MANAGER_CODE).not.toMatch(/img\.filename/);
     expect(MANAGER_CODE).not.toMatch(/modal\.filename/);
-    // Row type drops filename in favor of the session date.
     expect(MANAGER).not.toMatch(/\n\s*filename: string \| null;/);
     expect(MANAGER).toMatch(/sessionDate: string \| null;/);
   });
 
   it("titles a session-attached photo with its session date", () => {
-    // Both the card and the modal render "Session {sessionDateLabel(...)}".
     const matches = MANAGER.match(/Session \{sessionDateLabel\((?:img|modal)\.sessionDate\)\}/g) ?? [];
     expect(matches.length).toBeGreaterThanOrEqual(2);
   });
 
   it("falls back to the upload date when there is no session", () => {
-    // The `img.sessionDate ? ... : Uploaded` fallback branch exists.
     expect(MANAGER).toMatch(/img\.sessionDate \?/);
     expect(MANAGER).toMatch(/modal\.sessionDate \?/);
     expect(MANAGER).toMatch(/Uploaded <FormattedDateTime iso=\{img\.createdAt\}/);
@@ -82,7 +69,6 @@ describe("scope guard: no sanitizer / storage / signed-url / archive / schema ch
     for (const src of [MANAGER, PAGE, CONTEXT]) {
       expect(src).not.toMatch(/sanitizeFilename|createSignedUrl\(.*ttl|storage_path\s*=/);
     }
-    // No migration / schema keyword introduced.
     for (const src of [MANAGER, PAGE, CONTEXT]) {
       expect(src).not.toMatch(/alter table|create table |add column/i);
     }

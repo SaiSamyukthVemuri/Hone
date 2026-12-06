@@ -6,18 +6,6 @@ import {
   DRAWER, type Team,
 } from "./hon48-support/five-user-team";
 
-// HON-48 five-user proof, part 1: FIVE INDEPENDENT SESSIONS BOOKING AT ONCE.
-//
-// Runs in the required calendar lane (a multi-session browser run, about 30 s).
-//
-//   1  five users each book a client in their OWN column at the same moment:
-//      five winners, one appointment row per practitioner, one reservation each
-//   2  the owner and a member contend for the SAME practitioner and the SAME slot at the same moment:
-//      exactly one appointment row, exactly one winner, and the loser sees the booking refused (the drawer stays open)
-//   3  the Day view shows every committed row in its own practitioner's column, to every one of the five users
-//
-// Evidence is the DATABASE rows, not only the toast. Synthetic names and addresses only.
-
 test.describe.configure({ mode: "serial" });
 
 let t: Team;
@@ -72,7 +60,6 @@ test("the Day view shows every committed booking in its own practitioner's colum
     [t.seed.studioId],
   );
   expect(booked.length).toBeGreaterThanOrEqual(6);
-  // Every active practitioner of the studio: the sidebar restores a member's own-calendar-only selection on a link without `people`.
   const everyone = (
     await sql<{ id: string }>("select id from public.practitioners where studio_id=$1 and active order by id", [t.seed.studioId])
   ).map((r) => r.id);
@@ -102,16 +89,13 @@ test("Week and Month show the committed bookings: the week total and the month d
   );
   expect(expected.day).toBeGreaterThanOrEqual(6);
 
-  // WEEK: the owner's week reports every committed appointment of the week (all five calendars selected).
   await owner.goto(weekUrl(t.day, everyone));
   await expect(owner.getByRole("main")).toContainText(/all selected/i, { timeout: 20_000 });
   const weekText = await owner.getByRole("main").innerText();
   const weekCount = Number(/(\d+)\s+appointments?/i.exec(weekText)?.[1] ?? NaN);
   expect(weekCount, "the Week view's appointment total equals the database").toBe(expected.week);
 
-  // MONTH: the selected day and its agenda agree with the persisted appointment count.
   await owner.goto(monthUrl(t.day, everyone));
-  // By accessible name, not href: on the 1st the toolbar's Day tab also links to day=<that date> and comes first in the page.
   const cell = owner.getByRole("link", { name: `Open ${t.day}`, exact: true });
   await expect(cell).toBeVisible({ timeout: 20_000 });
   await expect(cell.locator("[data-month-count]")).toHaveText(String(expected.day));

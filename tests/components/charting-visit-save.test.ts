@@ -88,7 +88,6 @@ describe("Save visit runs each section's own save, in order, never forcing anyth
     const order: string[] = [];
     const mk = (id: string) => async (): Promise<SaveOutcome> => { order.push(id); return { status: "saved" }; };
     await mount(createElement(Section, { id: "late", label: "L", saver: mk("late") }), createElement(Section, { id: "early", label: "E", saver: mk("early") }));
-    // Registered in mount order (late, early); move `early` before `late` in the DOM.
     const early = host!.querySelector('[data-testid="sec-early"]')!;
     host!.insertBefore(early, host!.firstChild);
     await click();
@@ -135,7 +134,7 @@ describe("with the REAL forms", () => {
   }
   const type = (v: string) => act(async () => {
     const all = host!.querySelectorAll<HTMLTextAreaElement>("textarea");
-    const ta = all[all.length - 1]; // the next-visit note is the last textarea
+    const ta = all[all.length - 1];
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, v);
     ta.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -189,7 +188,6 @@ describe("with the REAL forms", () => {
     expect(res("pass:b1")!.getAttribute("data-status")).toBe("failed");
     expect(res("pass:b1")!.textContent).toContain("see the message on that section");
     expect(host!.textContent, "the message is on the section").toContain("Check the highlighted fields");
-    // CONTROL: back in range, the same Save visit sends it.
     await act(async () => { set.call(intensity, "100"); intensity.dispatchEvent(new Event("input", { bubbles: true })); });
     add.fn.mockResolvedValueOnce({ ok: true, entryId: "e1" } as never);
     await click();
@@ -250,7 +248,6 @@ describe("with the REAL forms", () => {
   it("an add-pass with a lost answer is HELD, never resubmitted by Save visit", async () => {
     add.fn.mockRejectedValueOnce(new Error("network"));
     await mountReal();
-    // Pick an area through the form's own control, then submit it with its own button (the lost answer).
     const chip = Array.from(host!.querySelectorAll("button")).find((b) => /Upper lip/i.test(b.textContent ?? ""));
     expect(chip, "an area chip exists").toBeTruthy();
     await act(async () => void chip!.click());
@@ -265,7 +262,7 @@ describe("with the REAL forms", () => {
 describe("source: Save visit is an orchestrator, not a second save path", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   it("the orchestrator imports no server action and calls no finish, postcare or payment code", () => {
-    const src = read("components/charting-visit-save.tsx").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, ""); // code only: the header names what it never does
+    const src = read("components/charting-visit-save.tsx").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
     expect(src).not.toMatch(/from "[^"]*actions[^"]*"/);
     expect(src).not.toMatch(/payment|postcare|createTreatmentArea|updateTreatmentArea|addElectrolysisEntry/i);
     expect(src).not.toMatch(/setView|useChartingView/);

@@ -1,14 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// WEBHOOK-FAILURE-LABEL. A failed handler's `stripe_webhook_handler_failed`
-// line carries `failureLabel`: the same bounded label the catch stores on
-// stripe_events.error, so the failing step is visible in the logs. Before this,
-// the line carried only `errorClass` ("error"), and a label whose database code
-// had uppercase letters ("...:PGRST202") was also lost from storage.
-//
-// Behavioural, through the real POST: claim -> dispatch (a handler throws) ->
-// release-with-error. Status, release and alert must be exactly as before.
-
 const CONSTRUCT_EVENT = vi.fn();
 const RECORD_OPS_ALERT = vi.fn(async () => {});
 const HANDLE_SUCCEEDED = vi.fn(async (): Promise<Record<string, unknown>> => ({ handled: "succeeded" }));

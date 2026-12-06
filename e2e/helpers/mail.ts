@@ -1,11 +1,5 @@
 import { E2E_MAILPIT_URL } from "./local-env";
 
-// Mailpit helper (PR #227): the local Supabase stack routes ALL
-// GoTrue auth email to the selected stack's Mailpit (default http://127.0.0.1:54324), so the E2E
-// login drives the REAL magic-link path end to end with zero auth
-// bypass. App emails (Resend) never reach Mailpit: they fail
-// gracefully against the dummy key, exactly like the fast CI lane.
-
 type MailpitMessage = { ID: string; To: Array<{ Address: string }> };
 
 async function searchMessages(email: string): Promise<MailpitMessage[]> {
@@ -15,9 +9,6 @@ async function searchMessages(email: string): Promise<MailpitMessage[]> {
   return list.messages ?? [];
 }
 
-// Snapshot the ids already in the inbox so a SECOND login for the
-// same address never re-reads the first (single-use, now-consumed)
-// magic link.
 export async function listMessageIds(email: string): Promise<string[]> {
   return (await searchMessages(email)).map((m) => m.ID);
 }
@@ -41,8 +32,6 @@ export async function waitForMagicLink(
       const body = `${full.Text ?? ""}\n${full.HTML ?? ""}`;
       const match = body.match(/https?:\/\/[^\s"'<>\])]+verify[^\s"'<>\])]*/);
       if (match) {
-        // GoTrue verify link; following it redirects to the app's
-        // /auth/callback. Decode entities the HTML body may carry.
         return match[0].replaceAll("&amp;", "&");
       }
     }

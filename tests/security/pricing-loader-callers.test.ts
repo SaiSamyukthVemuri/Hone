@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// The billing loaders return a client's custom price (and the owner's pricing note). Each REFUSES a
-// non-owner viewer itself, and every caller must hand it an owner context. This enumerates the callers:
-// the set of files is pinned (a new caller fails here and must be reviewed), and every call must pass an
-// owner-derived argument (`viewerIsOwner` / `isOwner` / `actorIsOwner` / `args.viewerIsOwner`), never a literal true.
-
 const ROOT = join(__dirname, "..", "..");
 const LOADERS = ["getAuthoritativeSessionPaymentAmount", "resolveAppointmentQuotedAmountCents", "getAppointmentPaymentStates"] as const;
 const DEFINERS = new Set([

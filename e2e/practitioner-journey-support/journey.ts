@@ -7,12 +7,8 @@ import { sql } from "../helpers/seed";
 import { dayUrl } from "../hon48-support/calendar-urls";
 import { DRAWER, SLOT, type User } from "../hon48-support/five-user-team";
 
-// The connected practitioner journey: shared steps. Synthetic users, a local stack, captured transport only. Nothing here sends a
-// real message, invitation or charge: app email goes to the fake Resend ledger, sign-in mail goes to the local Mailpit.
-
 export const T = 20_000;
 
-/** Sign in through the REAL magic-link path and follow the link, without asserting where it lands (each case lands elsewhere). */
 export async function signInAnywhere(page: Page, email: string): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("I am using my invited email address").check();
@@ -23,7 +19,6 @@ export async function signInAnywhere(page: Page, email: string): Promise<void> {
   await page.goto(link);
 }
 
-/** Owner invites a practitioner through Settings > Team. Returns once the product says the invite was created. */
 export async function inviteViaTeamPage(ownerPage: Page, email: string, displayName: string): Promise<void> {
   await ownerPage.goto("/settings/team");
   await ownerPage.getByPlaceholder("teammate@example.com").fill(email);
@@ -32,7 +27,6 @@ export async function inviteViaTeamPage(ownerPage: Page, email: string, displayN
   await expect(ownerPage.getByText(`Invite created for ${email.toLowerCase()}.`)).toBeVisible({ timeout: T });
 }
 
-/** Poll the capture ledger for what the app tried to email to `to` since `mark`. The ledger records an attempt BEFORE its outcome. */
 export async function ledgerFor(mark: ResendLedgerMark, to: string, minCount = 1, timeoutMs = 20_000): Promise<ResendLedgerRecord[]> {
   const deadline = Date.now() + timeoutMs;
   let found: ResendLedgerRecord[] = [];
@@ -58,11 +52,6 @@ export async function authUserId(email: string): Promise<string> {
   return rows[0].id;
 }
 
-/**
- * Run ONE read as a signed-in database user, with row-level security applied (role `authenticated`, the user's id in the JWT
- * claims), in a transaction that is always rolled back. This is the direct-API read a removed user could still try: it does not
- * go through any page, so a hidden button or a redirect proves nothing about it.
- */
 export async function asAuthenticated<T = Record<string, unknown>>(userId: string, text: string, params: unknown[] = []): Promise<T[]> {
   const client = new PgClient({ connectionString: E2E_DB_URL });
   await client.connect();
@@ -78,7 +67,6 @@ export async function asAuthenticated<T = Record<string, unknown>>(userId: strin
   }
 }
 
-/** Open the Day view for `day` and the quick-book drawer in `target`'s column. */
 export async function openColumnDrawer(page: Page, day: string, everyone: string[], target: User, yOffset = 6 * 60 + 5) {
   await page.goto(dayUrl(day, everyone));
   const col = page.locator(`[data-testid="team-day-column"][data-practitioner-id="${target.practitionerId}"]`);
@@ -90,7 +78,6 @@ export async function openColumnDrawer(page: Page, day: string, everyone: string
   await expect(DRAWER(page)).toBeVisible({ timeout: T });
 }
 
-/** Staff books manually: pick the client, the service and the practitioner, then a slot; returns the (unclicked) submit button. */
 export async function fillManualBooking(page: Page, clientName: string, serviceId: string, target: User) {
   const d = DRAWER(page);
   await d.getByPlaceholder("Find existing client").fill(clientName);
@@ -106,7 +93,6 @@ export async function fillManualBooking(page: Page, clientName: string, serviceI
   return submit;
 }
 
-/** Chart one electrolysis settings block through the real session UI (the same steps core-memory-loop drives). */
 export async function chartOneBlock(page: Page, clientId: string, appointmentId: string, lot: string): Promise<void> {
   await page.goto(`/clients/${clientId}/sessions/new?appointment_id=${appointmentId}`);
   await page.getByRole("button", { name: /electrolysis/i }).click();
@@ -123,7 +109,6 @@ export async function chartOneBlock(page: Page, clientId: string, appointmentId:
   await expect(page.getByText(lot).first()).toBeVisible({ timeout: T });
 }
 
-/** What a charge would leave behind for one appointment. The journey asserts there is none: finishing care is not a payment. */
 export async function paymentFootprint(studioId: string, appointmentId: string, sessionId: string) {
   const [pay] = await sql<{ n: number }>("select count(*)::int as n from public.appointment_payments where appointment_id=$1", [appointmentId]);
   const [att] = await sql<{ n: number }>("select count(*)::int as n from public.payment_charge_attempts where studio_id=$1 and session_id=$2", [studioId, sessionId]);
@@ -131,7 +116,6 @@ export async function paymentFootprint(studioId: string, appointmentId: string, 
   return { appointmentPaymentRows: pay.n, chargeAttempts: att.n, pricePaidCents: paid?.price_paid_cents ?? null };
 }
 
-/** Drive the real two-step postcare send: open the preview dialog, tick the consultation attestation only if it is offered, confirm. */
 export async function sendPostcareViaDialog(page: Page, buttonName: RegExp | string = /^(Send|Resend) postcare$/): Promise<void> {
   await page.getByRole("button", { name: buttonName }).first().click();
   const dialog = page.getByRole("dialog", { name: "Send postcare preview" });

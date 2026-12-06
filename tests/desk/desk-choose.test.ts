@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// The receptionist studio chooser: only a user's ACTIVE receptionist studios are listed, the selected-studio cookie is set
-// only after the rows are read again and the requested studio is one of them, and a single studio never sees it.
-// Synthetic fixtures; the chooser shows no client data and no studio name (a receptionist cannot read one).
-
 class Redirected extends Error {}
 type Row = { id: string; studio_id: string; display_name: string; user_id: string; active: boolean };
 const state: { user: { id: string } | null; rows: Row[]; selected: string | null; set: string[] } = { user: { id: "u1" }, rows: [], selected: null, set: [] };
@@ -92,7 +88,6 @@ describe("refusals", () => {
     state.rows = [row(1), row(2)];
     await DeskChoosePage();
     state.rows = [row(1), row(2, false)];
-    // One active studio is left: the chooser is skipped (and nothing is set).
     expect(await outcome(chooseDeskStudioAction(form("s2")))).toBe("/desk");
     expect(state.set).toEqual([]);
   });
@@ -135,7 +130,6 @@ describe("the chooser's order is stable", () => {
     const third = renderToStaticMarkup(await DeskChoosePage());
     expect(second).toBe(first);
     expect(third).toBe(first);
-    // Position 1 is the lowest studio id, and its button submits that studio.
     expect(first.indexOf('value="s1"')).toBeLessThan(first.indexOf('value="s2"'));
     expect(first.indexOf('value="s2"')).toBeLessThan(first.indexOf('value="s3"'));
   });

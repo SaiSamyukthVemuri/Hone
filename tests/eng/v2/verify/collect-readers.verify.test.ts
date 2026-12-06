@@ -27,12 +27,6 @@ import { canon, clone, deepFreeze, isDeepFrozen, noThrow } from "./support/deep"
 import { H810, P0, PROD_REF_FULL, PRODUCTION_REF, REAL, RUN_810, TARGET_REPO_ID, WORKFLOW_ID, golden, rawCompareFor } from "./support/world";
 import { budgetGuard } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — SPEC-05A §5.1 readers (f75ca255). Every expected route,
-// query and variable set is built here from §5.1's table and §1/§2.2/§4.1/§4.3's
-// query text; GraphQL documents are compared as order-insensitive selection trees.
-// ===========================================================================
-
 const PREFIX = `repos/${OWNER}/${NAME}/`;
 const spy = (answer: (req: any) => any = () => ({ ok: false, reason: "read_failed", detail: "spy" })) => {
   const calls: any[] = [];
@@ -273,8 +267,6 @@ describe("§5.1 parseFileBlob(raw, { path })", () => {
 });
 
 describe("§5.1 readers: the policy every route is built from", () => {
-  // README 'Parameters': "Each value comes from the coherent key (K0.headRef) or from fixed policy (productionRef),
-  // never from a caller." §5.3 step 0 (18d541a5) pins collect's policy; §5.1 (14522609) pins the readers' too.
   const CALLS: Array<(r: any) => unknown> = [
     (r) => r.readBranchRules(PRODUCTION_REF),
     (r) => r.readActivity("force_push", PRODUCTION_REF),
@@ -299,8 +291,6 @@ describe("§5.1 readers: the policy every route is built from", () => {
     expect(requestsWith({})).toEqual(V1());
   });
 
-  // 14522609 §5.1: "`policy` may be omitted; if given, it must equal V1's fixed policy (§2, §3) exactly, or
-  // construction fails — readers are never built for another repository, production ref or workflow".
   it("an equal copy of V1's policy, fields reordered or frozen, builds the same eleven readers", () => {
     for (const policy of [Object.fromEntries(Object.entries(POLICY).reverse()), Object.freeze({ ...POLICY })]) {
       expect(Object.keys(createReaders({ request: () => ({ ok: false, reason: "read_failed", detail: "spy" }), policy })).length).toBe(11);

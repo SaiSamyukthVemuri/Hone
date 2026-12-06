@@ -24,49 +24,6 @@ import {
   type ReachabilityGraph,
 } from "@/tests/db/helpers/reachability";
 
-// ===========================================================================
-// GUARDS 1 AND 2 — proved against the REAL migrated schema
-// ===========================================================================
-//
-// THE SCHEMA AUTHORITY IS THE DATABASE. Not migration text, and not the
-// generated types.
-//
-// Deriving the table and column inventory by scanning supabase/migrations/*.sql
-// would be the obvious shortcut and it is not sound: migrations rename, drop,
-// guard themselves with IF EXISTS / IF NOT EXISTS, and execute procedural SQL
-// inside DO blocks. A regex sees the CREATE and misses every one of those, so
-// it would report a table that no longer exists and miss a column added inside
-// a conditional block — and a guard that is confidently wrong about the schema
-// is worse than no guard, because it retires the suspicion that would have
-// found the gap.
-//
-// So these two guards introspect information_schema and pg_catalog on the
-// fully migrated LOCAL Supabase stack. Prerequisite:
-//
-//   supabase db start && npx --yes supabase@2.102.0 db reset --local
-//
-// Nothing here writes. The one test that creates a table does so inside a
-// transaction that is ALWAYS rolled back, because this stack is shared with
-// every other suite in the lane.
-
-
-// ---------------------------------------------------------------------------
-// APPLICATION SOURCE IS NOT READ HERE (OPS ruling 20261023T1430Z, option b).
-//
-// Whether app/, lib/ and components/ still reference what the registry claims
-// is a UNIT test now, against the committed schema snapshot:
-// tests/lib/export/registry-app-references.test.ts. It runs on every
-// application change; walking those roots from this file meant the DB lane
-// either ran for every application PR or (as #1053 shipped) not at all for
-// them. What stays here is what only the live database can answer, including
-// whether that snapshot matches the live catalogue.
-// ---------------------------------------------------------------------------
-
-/**
- * Public functions a registry reason names: the RPCs the registry tells owners
- * the application calls. Database-native seeds for the live graph; the unit
- * test proves the application really calls them.
- */
 function registryCitedFunctions(liveFunctionNames: readonly string[]): string[] {
   const text = Object.values(EXPORT_RESOURCE_REGISTRY)
     .map((d) => (d.kind === "pending" || d.kind === "excluded" ? d.reason : ""))
@@ -114,9 +71,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// ---------------------------------------------------------------------------
-// The universe rule, asserted rather than assumed
-// ---------------------------------------------------------------------------
 describe("the customer-resource universe is exactly what the rule says", () => {
   it("the migrated schema really does hold tables in public", () => {
     expect(liveTables.length).toBeGreaterThan(50);
@@ -130,9 +84,6 @@ describe("the customer-resource universe is exactly what the rule says", () => {
     const unaccounted = names.filter(
       (n: string) => n !== CUSTOMER_RESOURCE_SCHEMA && !(n in NON_CUSTOMER_SCHEMAS),
     );
-    // A NEW schema appearing is a decision somebody has to make, not something
-    // this guard should shrug at: it could be where the next studio-owned table
-    // lands.
     expect(unaccounted, "a schema exists that the universe rule does not name").toEqual([]);
   });
 
@@ -150,9 +101,6 @@ describe("the customer-resource universe is exactly what the rule says", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// GUARD 1
-// ---------------------------------------------------------------------------
 describe("guard 1: every live resource has exactly one disposition", () => {
   it("no live table or bucket is missing from the registry", () => {
     const audit = auditResourceCoverage([...liveTables, ...liveBuckets]);
@@ -184,9 +132,6 @@ describe("guard 1: every live resource has exactly one disposition", () => {
     }
   });
 
-  // NEGATIVE CONTROL. Create a real table, prove the introspection sees it and
-  // the guard goes RED, then roll the whole thing back. The rollback is forced
-  // by throwing: adminTx commits on a clean return, and this stack is shared.
   it("RED when a genuinely new table appears in the database", async () => {
     const { adminTx } = await import("@/tests/db/helpers/harness");
     class Rollback extends Error {}
@@ -208,7 +153,6 @@ describe("guard 1: every live resource has exactly one disposition", () => {
 
     expect(sawUnregistered).toEqual(["zz_truth01_synthetic_probe"]);
 
-    // And the table is gone, so the suite left the shared stack as it found it.
     const after = await adminQuery(
       `select 1 from information_schema.tables
         where table_schema = 'public' and table_name = 'zz_truth01_synthetic_probe'`,
@@ -233,9 +177,6 @@ describe("guard 1: every live resource has exactly one disposition", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// GUARD 2
-// ---------------------------------------------------------------------------
 describe("guard 2: every column of an exported table is accounted for", () => {
   it("included UNION excluded equals the live column set, for every exported table", () => {
     const audit = auditColumnCoverage(liveColumns);
@@ -292,13 +233,6 @@ describe("guard 2: every column of an exported table is accounted for", () => {
         .map((c) => c.column);
       if (pending.length > 0) pendingByTable.set(resource, pending);
     }
-    // TRUTH-01B-1 CLOSED the four gaps that originally motivated this
-    // accounting — contraindications, photo_consent, ejection_results and
-    // pulse_delay_seconds are exported now, so they are no longer omissions and
-    // asserting them here would be asserting a falsehood. What the mechanism
-    // has to keep proving is that the gaps which REMAIN stay visible, so the
-    // pins move to those. None is hard-coded into the mechanism itself; it is
-    // set arithmetic against the live database either way.
     for (const closed of [
       ["clients", "contraindications"],
       ["clients", "photo_consent"],
@@ -310,8 +244,6 @@ describe("guard 2: every column of an exported table is accounted for", () => {
         `${closed[0]}.${closed[1]} is exported now and must not still read as an omission`,
       ).not.toContain(closed[1]);
     }
-    // The remaining admissions: creator/deleter attribution, the delete
-    // narrative, and the one free-text field held for a product judgment.
     expect(pendingByTable.get("clients")).toContain("notes");
     expect(pendingByTable.get("clients")).toContain("created_by");
     expect(pendingByTable.get("electrolysis_entries")).toContain("delete_reason");
@@ -333,9 +265,6 @@ describe("guard 2: every column of an exported table is accounted for", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The exclusions are decisions, not hiding places
-// ---------------------------------------------------------------------------
 describe("what is excluded, and on what grounds", () => {
   it("credential-bearing tables are permanently EXCLUDED, never PENDING", () => {
     for (const resource of [
@@ -367,43 +296,6 @@ describe("what is excluded, and on what grounds", () => {
     }
   });
 
-  // -------------------------------------------------------------------------
-  // "DEAD" IS A CLAIM ABOUT THE RUNTIME, AND IT IS NOW CHECKED
-  // -------------------------------------------------------------------------
-  //
-  // Codex P2 on head 25c066ab: stripe_account_provisioning_attempts and
-  // stripe_customer_provisioning_attempts were classified `dead`. They are not.
-  // Both are written by SECURITY DEFINER functions the application calls, and
-  // the mistake came from a liveness check that looked only for direct table
-  // access. A table written exclusively through an RPC was invisible to it —
-  // and the false claim was being PRINTED into the generated README and
-  // settings page, which is the precise class of untruth this registry exists
-  // to remove.
-  //
-  // So the claim is now mechanical, and it uses pg_proc rather than the
-  // migration text: for every `dead` resource, no application module may
-  // reference the table, and no function that WRITES the table may be invoked
-  // from application code.
-  // -------------------------------------------------------------------------
-  // DEAD IS A TRANSITIVE CLAIM, AND IT IS NOW CHECKED TRANSITIVELY
-  // -------------------------------------------------------------------------
-  //
-  // Two narrower versions were caught in review. Writers-only missed
-  // appointment_payments, which is READ by two application-called RPCs.
-  // Direct-only missed indirection entirely: an application RPC that reaches a
-  // resource through a helper, or an application write whose TRIGGER function
-  // reaches it, because the function that actually touches the table is never
-  // named in application source.
-  //
-  // The graph is built from the LIVE catalogue — pg_proc bodies, pg_trigger,
-  // pg_class — never from migration text, and the closure lives in
-  // tests/db/helpers/reachability.ts so the same algorithm can be driven by
-  // fixtures for the shapes this schema happens not to contain.
-  /**
-   * Public functions the MIGRATIONS own: pg_proc in public minus extension
-   * members (pg_depend deptype 'e', e.g. btree_gist's support functions when it
-   * is installed into public). The extension set is read, never hard-coded.
-   */
   async function liveOwnFunctionNames(): Promise<string[]> {
     const res = await adminQuery(
       `select distinct p.proname
@@ -460,11 +352,6 @@ describe("what is excluded, and on what grounds", () => {
       );
     }
 
-    // FOREIGN-KEY ACTIONS, FROM pg_constraint — never from migration text.
-    // confdeltype/confupdtype: c = CASCADE, n = SET NULL, d = SET DEFAULT all
-    // MUTATE the child; a = NO ACTION and r = RESTRICT raise instead, so they
-    // are not edges. The edge runs parent -> child, the direction the write
-    // actually travels.
     const fks = await adminQuery(
       `select parent.relname as parent_table,
               child.relname  as child_table,
@@ -482,25 +369,6 @@ describe("what is excluded, and on what grounds", () => {
       (tableTriggers[row.table_name] ??= []).push(row.fn);
     }
 
-    // APPLICATION TABLE ENTRYPOINTS ARE DELIBERATELY ABSENT.
-    //
-    // TRUTH-01A once resolved `.from(...)` through the TypeScript AST so it
-    // could certify a table unreachable. That analyser was WITHDRAWN: three
-    // review rounds each found another syntactic form it dropped silently -
-    // producing neither a table nor an `unresolved` entry - and every one of
-    // them shrank the closure, which is the direction that makes `dead` easier
-    // to claim. It is not replaced. Nothing in this file certifies a resource
-    // unreachable from application source any more, and no registry entry
-    // depends on such a claim.
-    //
-    // What remains is DATABASE-NATIVE and needs no application source:
-    // function -> function, function -> table, table -> trigger function, and
-    // foreign-key mutation edges, all from pg_catalog. The seeds are the RPCs
-    // the registry's reasons say the application calls (registryCitedFunctions);
-    // that the application really does is the unit lane's check
-    // (tests/lib/export/registry-app-references.test.ts), not this file's.
-    // Extension members are excluded so an extension function whose name
-    // happens to be a word in a reason never becomes a seed (Photos F6).
     const appFunctions = registryCitedFunctions(await liveOwnFunctionNames());
 
     return {
@@ -514,12 +382,7 @@ describe("what is excluded, and on what grounds", () => {
   }
 
   it("the live DATABASE graph is real, and the traversal expands over it", async () => {
-    // Anti-vacuity for what survives: the pg_catalog extraction produced a
-    // graph with genuine edges, and the closure walks beyond its seeds. This
-    // asserts the machinery works; it does NOT certify any resource dead.
     const graph = await buildLiveGraph();
-    // Seeds are the registry-cited RPCs (7 today), no longer every RPC the
-    // application names; the unit lane now owns that count.
     expect(graph.appFunctions.length).toBeGreaterThan(0);
     expect(Object.keys(graph.functionCalls).length).toBeGreaterThan(50);
     expect(Object.keys(graph.tableTriggers).length).toBeGreaterThan(10);
@@ -530,9 +393,6 @@ describe("what is excluded, and on what grounds", () => {
   });
 
   it("every RPC a registry reason cites is live, and its live closure reaches the resource whose reason cites it", async () => {
-    // The reasons are published to owners ("NOT dead: reschedule_appointment_v2
-    // READS it"). The database half of that sentence is checked here; the
-    // application half ("invoked from app/...") in the unit lane.
     const graph = await buildLiveGraph();
     let checked = 0;
     for (const [resource, d] of Object.entries(EXPORT_RESOURCE_REGISTRY)) {
@@ -548,27 +408,15 @@ describe("what is excluded, and on what grounds", () => {
   });
 
   it("the committed schema snapshot matches the live catalogue, in BOTH directions", async () => {
-    // The unit lane trusts supabase/schema-snapshot.json, which is parsed
-    // from migration text. This is where that parse meets the database.
-    // Functions are compared two-way too (Photos F2): a function the parser
-    // LOST (e.g. a DROP of one overload removing the name) would otherwise
-    // silently drop out of the unit lane's cited-RPC check.
     const own = await liveOwnFunctionNames();
     const snapshotFns = new Set(SCHEMA_SNAPSHOT.public.functions);
     expect([...SCHEMA_SNAPSHOT.public.tables].sort()).toEqual([...liveTables].sort());
     expect(SCHEMA_SNAPSHOT.public.functions.filter((f) => !own.includes(f)), "snapshot functions the database does not have").toEqual([]);
     expect(own.filter((f) => !snapshotFns.has(f)), "live functions the snapshot lost").toEqual([]);
-    // Independent of the snapshot: every RPC a reason cites (found from the
-    // LIVE names) is in the snapshot, so the unit lane checks all of them.
     expect(registryCitedFunctions(own).filter((f) => !snapshotFns.has(f)), "cited RPCs missing from the snapshot").toEqual([]);
   });
 
   it("the LIVE studios -> pending_booking_payment_sessions cascade is a pg_constraint fact", async () => {
-    // This is the evidence behind that resource's classification, and it
-    // survives the withdrawal because it never needed application source:
-    // studio_id is ON DELETE CASCADE from studios, read from pg_constraint, so
-    // PostgreSQL deletes these rows when a studio goes. No claim is made here
-    // about which application paths reach studios.
     const graph = await buildLiveGraph();
     expect(graph.tableFkActions["studios"] ?? []).toContain(
       "pending_booking_payment_sessions",
@@ -577,10 +425,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(entry.kind).toBe("pending");
   });
 
-  // ---------------------------------------------------------------------
-  // CONTROLS A-I. Fixture graphs, so every shape is exercised whether or not
-  // the installed schema happens to contain one.
-  // ---------------------------------------------------------------------
   const empty: ReachabilityGraph = {
     functionCalls: {},
     functionTables: {},
@@ -592,15 +436,6 @@ describe("what is excluded, and on what grounds", () => {
   const violations = (g: Partial<ReachabilityGraph>) =>
     deadClaimViolations(["dead_resource"], computeReachability({ ...empty, ...g }));
 
-  // ---------------------------------------------------------------------
-  // CONTROLS J-Q — FOREIGN-KEY ACTIONS ARE GRAPH EDGES.
-  //
-  // A reachable PARENT can mutate a child through ON DELETE / ON UPDATE
-  // CASCADE, SET NULL or SET DEFAULT without the application naming the child
-  // anywhere. RESTRICT and NO ACTION raise instead of mutating, so they are
-  // deliberately not edges. The live builder derives the direction and the
-  // action from pg_constraint; these fixtures pin the traversal itself.
-  // ---------------------------------------------------------------------
   const fkRow = (confdeltype: string, confupdtype = "a"): FkConstraintRow => ({
     parent_table: "parent_t",
     child_table: "dead_resource",
@@ -609,17 +444,11 @@ describe("what is excluded, and on what grounds", () => {
   });
 
   it("CONTROL Q — only MUTATING foreign-key actions become edges", () => {
-    // The whole point of the distinction: CASCADE/SET NULL/SET DEFAULT write
-    // the child, NO ACTION and RESTRICT raise and leave it untouched. Treating
-    // the latter as edges would make every FK a write path and the dead claim
-    // meaningless; missing the former is how this resource was mis-classified.
     expect(fkActionEdges([fkRow("c")])).toEqual({ parent_t: ["dead_resource"] });
     expect(fkActionEdges([fkRow("n")])).toEqual({ parent_t: ["dead_resource"] });
     expect(fkActionEdges([fkRow("d")])).toEqual({ parent_t: ["dead_resource"] });
-    // ON UPDATE carries the same actions and the same consequence.
     expect(fkActionEdges([fkRow("a", "c")])).toEqual({ parent_t: ["dead_resource"] });
     expect(fkActionEdges([fkRow("a", "n")])).toEqual({ parent_t: ["dead_resource"] });
-    // NO ACTION / RESTRICT on both sides: no edge at all.
     expect(fkActionEdges([fkRow("a", "a")])).toEqual({});
     expect(fkActionEdges([fkRow("r", "r")])).toEqual({});
     expect(fkActionEdges([fkRow("r", "a")])).toEqual({});
@@ -630,8 +459,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(
       violations({ appTables: ["parent_t"], tableFkActions: edges }),
     ).toEqual([]);
-    // ...and flipping the SAME constraint to CASCADE makes it reachable, so the
-    // green above is the action's doing and not a broken fixture.
     expect(
       violations({ appTables: ["parent_t"], tableFkActions: fkActionEdges([fkRow("c")]) }),
     ).toEqual(["dead_resource is reachable: app -> parent_t -> dead_resource"]);
@@ -647,9 +474,6 @@ describe("what is excluded, and on what grounds", () => {
   });
 
   it("CONTROL K — a SET NULL child is reachable (same edge, modelled by the builder)", () => {
-    // The action kind is decided when the edge is BUILT; once an edge exists
-    // the traversal treats it identically. Both are pinned end-to-end by the
-    // live-catalogue test below.
     expect(
       violations({
         appFunctions: ["rpc_a"],
@@ -684,7 +508,6 @@ describe("what is excluded, and on what grounds", () => {
   });
 
   it("CONTROL P — an FK child reached through a TRIGGER's write is RED", () => {
-    // app writes appointments -> trigger fn -> parent_t -> FK action -> child.
     const v = violations({
       appTables: ["appointments"],
       tableTriggers: { appointments: ["trg_fn"] },
@@ -785,26 +608,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(Date.now() - started).toBeLessThan(2000);
   });
 
-  // -------------------------------------------------------------------------
-  // UNKNOWN REACHABILITY IS NOT DEAD
-  // -------------------------------------------------------------------------
-  //
-  // `dead` was the one exclusion category that asserted something about
-  // APPLICATION SOURCE — "no application path reaches this table". The analyser
-  // that produced that evidence has been withdrawn: three review rounds each
-  // found another `.from(...)` form it dropped silently, and every one shrank
-  // the reachable set, which is the direction that makes `dead` EASIER to
-  // claim. It was least able to prove the very thing it was there to prove.
-  //
-  // Nothing replaces it. TRUTH-01A now makes no unreachability claim at all, so
-  // no resource may sit in `dead`, and the six that did are `pending` under
-  // TRUTH-01B. A dormant-looking capability that cannot be cheaply and robustly
-  // proved inert is PENDING, not excluded. That is the truth model working
-  // rather than a gap in it.
-  //
-  // Reinstating `dead` requires evidence that does not depend on parsing
-  // application source, and a deliberate edit to this test — which is the
-  // conversation this guard exists to force.
   it("no resource is classified `dead`, because nothing here can prove it", () => {
     const dead = Object.entries(EXPORT_RESOURCE_REGISTRY)
       .filter(([, d]) => d.kind === "excluded" && d.category === "dead")
@@ -816,10 +619,6 @@ describe("what is excluded, and on what grounds", () => {
   });
 
   it("the INDEPENDENT exclusion grounds are preserved, not bulk-converted", () => {
-    // The withdrawal removes exactly one category. Exclusions that never rested
-    // on application-source reachability — security material, platform-owned
-    // rows, derived projections, deliberate privacy — stand entirely
-    // unaffected, and sweeping them into `pending` would be its own falsehood.
     const counts: Record<string, number> = {};
     for (const disposition of Object.values(EXPORT_RESOURCE_REGISTRY)) {
       if (disposition.kind !== "excluded") continue;
@@ -832,27 +631,6 @@ describe("what is excluded, and on what grounds", () => {
     expect(counts.dead ?? 0).toBe(0);
   });
 
-  // -------------------------------------------------------------------------
-  // THE SEVEN CONSERVATIVE REASONS ARE PINNED EXACTLY
-  // -------------------------------------------------------------------------
-  //
-  // These reasons render to owners in the ZIP README and the settings page, and
-  // three review rounds in a row found an unprovable claim hiding in them: first
-  // "unreachable from application code", then "no runtime code writes it", then
-  // "not wired into any shipped flow". Each time the fix was to ban the phrase,
-  // and each time the next phrasing walked through — because a pattern list can
-  // only ever recognise the wording someone already thought of.
-  //
-  // So these seven are not policed by pattern any more. They are PINNED to their
-  // exact approved text. Changing one is then a deliberate, review-visible edit
-  // to this file rather than something that slips past an enumeration of English
-  // synonyms for "unreachable".
-  //
-  // The approved text states only what can be established without reading
-  // application source: the migration that introduced the table, that it is not
-  // in the export, that this export makes NO finding about what reaches it, that
-  // the decision waits for a field review — plus, for
-  // pending_booking_payment_sessions, the pg_constraint cascade fact.
   const APPROVED_CONSERVATIVE_REASONS: Readonly<Record<string, string>> = {
     payment_consents:
       "Introduced by migration 0032. NOT included in this CSV export yet. This export makes NO FINDING about which code paths reach this table, so this record neither claims nor denies that anything uses it. It is pending a field review of the payment-consent decisions and the metadata recorded with them.",
@@ -904,61 +682,21 @@ describe("what is excluded, and on what grounds", () => {
       if (d.kind !== "excluded") continue;
       counts[d.category] = (counts[d.category] ?? 0) + 1;
     }
-    // Exact, not "greater than zero": a silent drift in either direction is a
-    // change to what Hone tells owners it withholds.
     expect(counts).toEqual({
       security: 5,
-      // 4 -> 5: email_provider_events (0212, DELIVERY-EVENTS-01), Hone's
-      // intake of Resend webhooks. A studio's delivery truth stays on the
-      // pending email_outbound_messages ledger.
-      // INTEGRATION BRANCH: two lanes each add a platform table, and one also
-      // adds a derived table. 5 -> 7 platform: platform_lead_alerts (0213,
-      // LEAD-ALERT-01, no studio_id) and delivery_sweep_heartbeat (0215,
-      // DELIVERY-VISIBILITY-01). 6 -> 7 derived: delivery_incidents (0215),
-      // derived from the two ledgers.
-      // 7 -> 8 platform: waitlist_retention_runs (0326, HON-7), the cleanup job's run log: counts and times, no studio column.
-      // 8 -> 10 platform: platform_rollouts and platform_rollout_studios (the platform rollout control): Hone's own release switch and pilot list, no studio content.
-      // 10 -> 11 platform: client_note_draft_enabled_studios (0399, HON-130), Hone's own switch for autosaved drafts: studio ids and an enable time, no studio content.
       platform: 11,
-      // 7 -> 8 derived: dashboard_attention_events (0298, HELD), an owner's own dismiss/restore tidy-up of the Dashboard Needs
-      // attention list. View state, not studio content; every reminder it hides is recomputed from records that ARE exported.
-      // 8 -> 10 derived: waitlist_followups and waitlist_decline_owner_emails (0325, HON-7), the owner's follow-up queue and its
-      // delivery ledger. Operational; the client's own answers are exported through export_waitlist_decline_answers.
-      // 10 -> 11 derived: client_note_drafts (0399, HON-130), transient author-private autosaved text; the saved record is exported from its own table.
       derived: 11,
-      // 2 -> 3 deliberate_privacy: waitlist_erase_records (0325), ids and dates only, kept 30 days.
       deliberate_privacy: 3,
     });
   });
 
   it("DESCOPE CONTROL E — no application-source reachability analyser has returned", () => {
-    // The withdrawal has to stay withdrawn: reinstating the analyser would
-    // restore the ability to certify a resource unreachable, which is the claim
-    // this repair removed.
-    //
-    // Deliberately just the file. A source scan for its symbols would match
-    // THIS test's own text — the self-referential guard that has bitten this
-    // repository before — and it would add nothing: a suite that imports a
-    // module which does not exist fails to compile long before it runs.
     expect(
       existsSync("tests/db/helpers/app-tables.ts"),
       "the application-source AST resolver is back",
     ).toBe(false);
   });
 
-  // Positive assertions that some code path does NOT touch a table. Every one
-  // of these is a claim about application source, which is exactly what the
-  // withdrawn analyser used to supply and what nothing here can supply now.
-  //
-  // A single exact phrase was not enough, and that was a real hole: the first
-  // version of this guard banned "unreachable from application code" only, so
-  // rewording to "no module opens this table" sailed through — and one such
-  // clause HAD survived the withdrawal, on an `excluded / security` entry that
-  // still said "no runtime code writes it". These reasons render to owners in
-  // the ZIP README and the settings page, so a false one is published.
-  //
-  // Applied to EVERY reason, not just the reclassified ones: the residue was
-  // found in a different category than the one being repaired.
   const UNREACHABILITY_ASSERTIONS: readonly RegExp[] = [
     /\bno runtime code\b/i,
     /\bno module opens\b/i,
@@ -974,9 +712,6 @@ describe("what is excluded, and on what grounds", () => {
   it("NO reason anywhere asserts that code does not reach a table", () => {
     const offenders: string[] = [];
     for (const [resource, disposition] of Object.entries(EXPORT_RESOURCE_REGISTRY)) {
-      // Excluded/pending entries publish `reason`; exported entries publish
-      // `description`. Both reach the ZIP README and the settings page, so both
-      // are held to the same standard.
       const prose =
         disposition.kind === "exported" ? disposition.description : disposition.reason;
       for (const pattern of UNREACHABILITY_ASSERTIONS) {
@@ -1008,9 +743,6 @@ describe("what is excluded, and on what grounds", () => {
         disposition.kind === "pending" && disposition.fieldReviewRequired,
         resource + " carries provider/audit content and must not be dumped raw",
       ).toBe(true);
-      // Tier 2 is the declared disposition — operational data needing a field
-      // review first — and it must not be silently reprioritised to tier 1,
-      // which the generic pending test would happily accept.
       expect(
         disposition.kind === "pending" && disposition.tier,
         resource + " must stay tier 2 (field review before export)",
@@ -1043,8 +775,6 @@ describe("what is excluded, and on what grounds", () => {
     }
   });
 
-  // No emitted reason may make a zero-readers/zero-writers claim: that sentence
-  // was printed to owners about appointment_payments and was false.
   it("no owner-facing reason claims zero readers or zero writers", () => {
     for (const [resource, disposition] of Object.entries(EXPORT_RESOURCE_REGISTRY)) {
       const reason =
@@ -1090,22 +820,12 @@ describe("what is excluded, and on what grounds", () => {
   });
 });
 
-// ===========================================================================
-// WAIT-ADMIT-01 (0193) — the three resources this slice created
-// ===========================================================================
-//
-// Guard 1 already fails if any of these is missing a disposition. These pin the
-// SPECIFIC verdicts, so a later edit cannot quietly re-tier them — most
-// importantly, cannot drop the field review off the one table that holds a live
-// credential.
 describe("0193 waitlist admission resources are classified deliberately", () => {
   it("preferences are tier 1 studio-owned content, needing no field review", () => {
     const d = EXPORT_RESOURCE_REGISTRY["new_client_waitlist_entry_preferences"];
     expect(d.kind).toBe("pending");
     if (d.kind !== "pending") return;
     expect(d.ticket).toBe("TRUTH-01B");
-    // Same class as new_client_waitlist_entries, whose demand records this is a
-    // one-to-one attribute of.
     expect(d.tier).toBe(1);
     expect(d.fieldReviewRequired ?? false).toBe(false);
   });
@@ -1116,8 +836,6 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
     if (d.kind !== "pending") return;
     expect(d.ticket).toBe("TRUTH-01B");
     expect(d.tier).toBe(2);
-    // token_hash must never be emitted, raw or otherwise. Dropping this flag is
-    // the regression this assertion exists to catch.
     expect(
       d.fieldReviewRequired,
       "token_hash is security material: this resource must never be queued for a raw dump",
@@ -1130,7 +848,6 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
     expect(grants.kind).toBe("pending");
     expect(invitations.kind).toBe("pending");
     if (grants.kind !== "pending" || invitations.kind !== "pending") return;
-    // Two hashed-token lifecycles for the same feature must not drift apart.
     expect(grants.tier).toBe(invitations.tier);
     expect(grants.fieldReviewRequired).toBe(invitations.fieldReviewRequired);
   });
@@ -1143,7 +860,6 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
     expect(policy.tier).toBe(1);
     expect(policy.fieldReviewRequired ?? false).toBe(false);
 
-    // The class it belongs to: durable configuration the owner authored.
     for (const sibling of ["studio_availability_default", "studio_recurring_break_rules"]) {
       const d = EXPORT_RESOURCE_REGISTRY[sibling];
       expect(d.kind).toBe("pending");
@@ -1153,9 +869,6 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
   });
 
   it("is NOT lumped in with the transient per-round allowance", () => {
-    // studio_waitlist_admission_rounds holds THIS ROUND's number and is tier 2;
-    // the policy row is the durable choice behind it. The adjacent names invite
-    // exactly this conflation, so the distinction is pinned rather than assumed.
     const rounds = EXPORT_RESOURCE_REGISTRY["studio_waitlist_admission_rounds"];
     const policy = EXPORT_RESOURCE_REGISTRY["studio_waitlist_admission_policy"];
     expect(rounds.kind).toBe("pending");
@@ -1179,13 +892,6 @@ describe("0193 waitlist admission resources are classified deliberately", () => 
   });
 });
 
-
-// ---------------------------------------------------------------------------
-// RPC-SOURCED EXPORTS: the declared return list must be the function's real one
-// ---------------------------------------------------------------------------
-//
-// A table no browser role can read (RLS on, no policy) is exported through its owner-gated function. The registry declares the columns that
-// function returns; only the live database knows what it actually returns, so the comparison lives here.
 describe("rpc-sourced exports return exactly the columns the registry declares", () => {
   const rpcResources = () => exportedResources().filter((e) => e.disposition.rpcSource);
 

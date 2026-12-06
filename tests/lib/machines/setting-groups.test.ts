@@ -18,20 +18,6 @@ import {
   type SettingGroupDraft,
 } from "@/lib/machines/setting-groups";
 
-// MPX-03 — SETTING GROUPS: probes that share one set of settings.
-//
-// The entry surface hard-coded `group_key: "g1"` with no channels while the
-// schema, the command and both read paths had always supported several groups
-// with channel associations, so a practitioner running probes at different
-// settings could store only one apparently global setup (Codex, 15cc6c99).
-//
-// Everything here is the CONTRACT's decision, never this module's: which
-// channel identities exist, whether distinct groups are offered at all, and
-// whether a group must name its channels. The tests are written to fail if any
-// of those starts being invented locally.
-//
-// No fixture corresponds to a real machine.
-
 const FIELDS: FieldGroup = {
   key: "probe",
   label: "Probe",
@@ -75,7 +61,6 @@ const base = {
   modes: [],
 } as unknown as MachineProfile;
 
-/** Four channels, probes may genuinely differ. */
 const MULTI: MachineProfile = {
   ...base,
   channels: {
@@ -88,22 +73,17 @@ const MULTI: MachineProfile = {
   },
 };
 
-/** Channels exist, but the model does NOT support distinct groups. */
 const SHARED: MachineProfile = {
   ...base,
   channels: { ...MULTI.channels!, supportsDistinctSettingGroups: false },
 };
 
-/** No channels at all — the ordinary single-probe machine. */
 const SINGLE: MachineProfile = { ...base };
 
 const withValues = (
   id: string,
   values: Record<string, string>,
   channels: number[] = [],
-  // RECORDED BY DEFAULT: this suite is mostly about drafts restored from what
-  // the database holds. The new-group case is named explicitly where it is
-  // the thing under test (Codex, #860 4305780322).
   recorded = true,
 ): SettingGroupDraft => {
   const out: Record<string, string> = {};
@@ -124,9 +104,6 @@ describe("the CONTRACT decides which channel identities exist", () => {
   });
 
   it("refuses to associate a channel the model does not have", () => {
-    // No invented identities: a number outside the contract is ignored rather
-    // than stored. The database would refuse it too, and agreeing with the
-    // authority beats discovering it at save time.
     const g = withValues("g1", { current: "120" });
     expect(toggleChannel(g, 9, MULTI).channels).toEqual([]);
     expect(toggleChannel(g, 0, MULTI).channels).toEqual([]);
@@ -134,7 +111,6 @@ describe("the CONTRACT decides which channel identities exist", () => {
   });
 
   it("keeps an association list sorted and free of duplicates", () => {
-    // The command refuses a channel named twice, so the UI cannot produce one.
     let g = withValues("g1", {});
     g = toggleChannel(g, 3, MULTI);
     g = toggleChannel(g, 1, MULTI);
@@ -157,24 +133,11 @@ describe("the CONTRACT decides whether distinct groups are offered", () => {
 describe("group identity is STABLE and never reused", () => {
   it("starts with exactly one group", () => {
     expect(firstGroup()).toEqual([
-      // NOT RECORDED, and that is the whole meaning of a first group: the
-      // database has never seen it, so a save of it asks for an identity
-      // rather than naming one (Codex, #860 4305780322).
       { id: "g1", recorded: false, channels: [], values: {} },
     ]);
   });
 
   it("takes its ordinal from the caller, so a retired id is never reissued", () => {
-    // THIS TEST FOUND A REAL FLAW in the first implementation, which derived
-    // the next id from the highest one PRESENT. Removing g2 then made the next
-    // group g2 again - and the database allocates revisions per (block,
-    // group), so that group's capture would append revision 2 to the retired
-    // g2's history and merge two different probe sets into one timeline.
-    //
-    // It was unreachable only because removal is offered for an empty group,
-    // and an empty group was never saved. One guard away from a corrupt
-    // record is not where this belongs, so the ordinal is now the caller's
-    // monotonic counter.
     const two = addGroup(firstGroup(), 2);
     expect(two.map((g) => g.id)).toEqual(["g1", "g2"]);
     const afterRemoval = addGroup([two[0]!], 3);
@@ -185,8 +148,6 @@ describe("group identity is STABLE and never reused", () => {
   });
 
   it("adds an EMPTY group, copying nothing", () => {
-    // Carrying values over would assert she ran the second set of probes at
-    // the first set's settings.
     const seeded = [withValues("g1", { current: "120" }, [1])];
     const added = addGroup(seeded, 2)[1]!;
     expect(added.values).toEqual({});
@@ -206,8 +167,6 @@ describe("readiness has THREE states, and the middle one is the point", () => {
   });
 
   it("PARTIAL when something is entered but a required field is missing", () => {
-    // Neither skippable nor submittable: skipping silently discards what she
-    // typed, and the command would refuse the submission.
     expect(groupReadiness([FIELDS], withValues("g1", { duration: "300.5" }))).toBe(
       "partial",
     );
@@ -240,8 +199,6 @@ describe("one submission per group, each a separate atomic capture", () => {
   });
 
   it("keeps the two groups' values INDEPENDENT", () => {
-    // The defect this whole slice exists to prevent, as an assertion: one
-    // group's number must never appear in the other's capture.
     const groups = [
       withValues("g1", { current: "120" }, [1]),
       withValues("g2", { current: "80" }, [2]),
@@ -263,9 +220,6 @@ describe("one submission per group, each a separate atomic capture", () => {
   });
 
   it("carries an EMPTY channel list through unchanged", () => {
-    // An unassociated group records NO association. It must not be turned into
-    // "every channel" on the way out - that would assert a clinical fact
-    // nobody entered.
     const subs = assembleGroupSubmissions([FIELDS], [
       withValues("g1", { current: "120" }, []),
     ]);
@@ -274,16 +228,6 @@ describe("one submission per group, each a separate atomic capture", () => {
 });
 
 describe("one channel cannot belong to TWO groups", () => {
-  // The database cannot catch this: each RPC call carries its own
-  // internally-duplicate-free array, so two groups claiming the same probe are
-  // two individually VALID calls - and the result would permanently record one
-  // channel under two different settings. The UI is the only place it can be
-  // refused (Codex, f175e732).
-  //
-  // THE RULE ALREADY EXISTED. `settingGroupIssues` in charting.ts has treated
-  // a channel claimed by another group as invalid since before this surface
-  // could create two groups; this path simply did not call it. These tests
-  // assert the delegation, not a reimplementation.
   it("reports the conflict, naming the group that already has it", () => {
     const issues = groupIssues(MULTI, [
       withValues("g1", { current: "120" }, [1, 2]),
@@ -295,8 +239,6 @@ describe("one channel cannot belong to TWO groups", () => {
   });
 
   it("reports nothing when the groups are disjoint", () => {
-    // The positive control: without it, "reports a conflict" could be
-    // satisfied by a function that always complains.
     expect(
       groupIssues(MULTI, [
         withValues("g1", { current: "120" }, [1, 2]),
@@ -306,8 +248,6 @@ describe("one channel cannot belong to TWO groups", () => {
   });
 
   it("still reports a channel the model does not have", () => {
-    // The other half of the same existing rule, which this path also gets for
-    // free by delegating rather than reimplementing.
     const issues = groupIssues(MULTI, [withValues("g1", {}, [9])]);
     expect(issues[0]!.problem).toMatch(/outside 1\.\.4/);
   });
@@ -319,24 +259,6 @@ describe("one channel cannot belong to TWO groups", () => {
 });
 
 describe("a save sends every group that has something to record", () => {
-  // THESE TWO SUITES REPLACE FOUR THAT PROVED AN `alreadySaved` PARAMETER, and
-  // the parameter is gone because the state it guarded is now unreachable, not
-  // because the risk stopped mattering.
-  //
-  // It existed because a Save was several independent calls: the first group
-  // could commit and the second fail, so a retry had to send only the untold
-  // remainder. Resubmitting a committed group would have appended a second
-  // immutable revision of settings entered once - indistinguishable in the
-  // record from a genuine mid-treatment change (Codex, f175e732) - and an
-  // UNKNOWN outcome had to be excluded the same way, while never being
-  // REPORTED as recorded (Codex, ef45a4b0).
-  //
-  // `record_treatment_setup_submission` is one transaction, so no group can be
-  // recorded while its neighbour is not, and a retry carries the save's
-  // idempotency key, so the DATABASE returns the original submission instead
-  // of appending to it. Both replacements are stronger than the set they
-  // replace, which lived in component memory and died on reload. The
-  // lifecycle of that key is proved in tests/lib/machines/save-attempt.test.ts.
   const two = [
     withValues("g1", { current: "120" }, [1]),
     withValues("g2", { current: "80" }, [2]),
@@ -362,16 +284,6 @@ describe("a save sends every group that has something to record", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// WHY A DRAFT MUST NOT BE SAVED YET.
-//
-// EXTRACTED FROM THE CREATE-MODE COLLECTOR BECAUSE A NEGATIVE CONTROL CAUGHT
-// IT. The collector computed this inline, so the mutation "a half-finished
-// draft is reported as ready" left every test green: a static render cannot
-// type into a field, and this repository has no jsdom. What decides whether a
-// clinical save proceeds does not belong where only a mounted browser can
-// reach it.
-// ---------------------------------------------------------------------------
 describe("draftBlocking", () => {
   const complete = withValues("g1", { current: "120" }, [1]);
   const empty = withValues("g2", {}, [2]);
@@ -381,14 +293,10 @@ describe("draftBlocking", () => {
   });
 
   it("allows an EMPTY group beside a complete one", () => {
-    // An empty group is how she adds one and changes her mind. Blocking on it
-    // would make the form unusable.
     expect(draftBlocking(MULTI, [FIELDS], [complete, empty])).toBeNull();
   });
 
   it("names a PARTIAL group, by its position", () => {
-    // Neither ready nor empty: skipping it would discard numbers she typed,
-    // and submitting it would be refused by the command.
     const partial = withValues("g2", { duration: "30" }, [2]);
     const out = draftBlocking(MULTI, [FIELDS], [complete, partial]);
     expect(out).toMatch(/Setting group 2 is missing a required field/);
@@ -402,7 +310,6 @@ describe("draftBlocking", () => {
   });
 
   it("reports a CROSS-GROUP CONFLICT ahead of a partial group", () => {
-    // The conflict wins because it is the one she cannot fix by typing more.
     const a = withValues("g1", { current: "120" }, [1]);
     const b = withValues("g2", { duration: "30" }, [1]);
     const out = draftBlocking(MULTI, [FIELDS], [a, b]);
@@ -410,34 +317,6 @@ describe("draftBlocking", () => {
     expect(out).toBeTruthy();
   });
 });
-
-// ===========================================================================
-// `clearedForNextCapture`'s SUITE WAS HERE, and went with the function
-// (Codex, #860 4307523224)
-// ===========================================================================
-//
-// It proved that the next capture kept every group id and cleared only the
-// observations - the right repair while the CLIENT named groups
-// (4290452715). The database issues those names now, so a draft carried
-// forward holds PLACEHOLDERS: after the first save in a previously empty
-// scope every group still read as new, the next change was issued another
-// key at revision 1, and `latest_setup_for_client` offered both as separate
-// probes. Same corruption, opposite route.
-//
-// WHAT STILL PROVES THE PROPERTY, which has not changed - a group identity
-// must survive every way the form can be mounted:
-//
-//   * `groupsFromRecorded` below, which is now the ONLY seed, for the mount
-//     AND for the next capture;
-//   * the source contract in tests/components/machine-setting-draft.test.ts,
-//     which pins both call sites and bans the retired helper by name;
-//   * the DB proof in tests/db/machine-group-identity.db.test.ts, where
-//     naming an existing key revises it at the next revision with both
-//     values surviving.
-//
-// The cases are not restated here, because a test of a deleted function is a
-// test that passes for ever.
-// ===========================================================================
 
 describe("groupsFromRecorded — identity survives a RELOAD", () => {
   const SCOPE = {
@@ -452,9 +331,6 @@ describe("groupsFromRecorded — identity survives a RELOAD", () => {
   });
 
   it("restores EVERY group the block already has", () => {
-    // The P1: a reload of a block holding g1 and g2 offered one fresh g1, so a
-    // change to the former g2 appended as a revision of g1
-    // (Codex, #860 4294673722).
     const groups = groupsFromRecorded(
       [rec({ groupKey: "g1" }), rec({ groupKey: "g2" }), rec({ groupKey: "g1" })],
       SCOPE,
@@ -463,12 +339,7 @@ describe("groupsFromRecorded — identity survives a RELOAD", () => {
   });
 
   it("restores IDENTITY ONLY — no value and no channel", () => {
-    // Same rule as clearedForNextCapture, and for the same reason: a value she
-    // has not re-read off the machine is not a reading, and a restored channel
-    // set would assert she ran the same probes.
     const groups = groupsFromRecorded([rec({ groupKey: "g1" })], SCOPE);
-    // RECORDED, because this key came out of the database - which is what
-    // makes a save of it a revision rather than a request for a new identity.
     expect(groups).toEqual([{ id: "g1", recorded: true, channels: [], values: {} }]);
   });
 
@@ -481,9 +352,6 @@ describe("groupsFromRecorded — identity survives a RELOAD", () => {
   });
 
   it("IGNORES another physical unit's groups", () => {
-    // The scoping half of the same invariant: identity is meaningful within
-    // one (device, profile, version, mode). Seeding across units would import
-    // another room's probe layout — the same defect pointed the other way.
     const groups = groupsFromRecorded(
       [rec({ groupKey: "g1" }), rec({ groupKey: "g2", deviceId: "dev-2" })],
       SCOPE,
@@ -505,15 +373,11 @@ describe("groupsFromRecorded — identity survives a RELOAD", () => {
 
   it("falls back to one fresh group when this scope has nothing", () => {
     expect(groupsFromRecorded([], SCOPE)).toEqual([
-      // FRESH, so NOT recorded: nothing in this scope has ever been saved,
-      // and a save of this group asks for an identity rather than naming one.
       { id: "g1", recorded: false, channels: [], values: {} },
     ]);
   });
 
   it("CONTROL: a restored draft still sends only the group she changed", () => {
-    // The end-to-end consequence, on the restored path rather than the
-    // within-mount one: g1 restored and left blank contributes nothing.
     const restored = groupsFromRecorded(
       [rec({ groupKey: "g1" }), rec({ groupKey: "g2" })],
       SCOPE,
@@ -539,9 +403,6 @@ describe("highestOrdinal — a restored draft cannot reissue an identity", () =>
   });
 
   it("the NEXT group added after a restore is g3, never a second g2", () => {
-    // Starting the monotonic counter at a flat 1 beside a seeded g1 and g2
-    // would mint a second g2, collapsing two probes into one revision history
-    // — the defect this path exists to prevent, arriving through its repair.
     const restored: SettingGroupDraft[] = [
       { id: "g1", recorded: true, channels: [], values: {} },
       { id: "g2", recorded: true, channels: [], values: {} },

@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// PR #269. Visual treatment-area picker V1 is reuse-only: NO copied Jane
-// assets. Source-grep, no DB/network.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -20,7 +17,7 @@ describe("visual area picker renders grouped body-area chips", () => {
     expect(PICKER).toMatch(/AREA_REGIONS/);
     expect(PICKER).toMatch(/AREA_REGIONS\.map/);
     expect(PICKER).toMatch(/group\.areas\.map/);
-    expect(PICKER).toMatch(/aria-pressed/); // selected state on chips
+    expect(PICKER).toMatch(/aria-pressed/);
   });
 
   it("AREA_REGIONS provides region-grouped areas + an Other option", () => {
@@ -31,10 +28,6 @@ describe("visual area picker renders grouped body-area chips", () => {
   });
 });
 
-// Migration 0128 (Willow multi-area): the single-area "Chart part" card was
-// replaced by the multi-area editor, which itself reuses the region-grouped
-// AreaPicker to ADD areas. The picker component + AREA_REGIONS catalog are
-// unchanged (asserted above).
 const EDITOR = read("components/multi-area-editor.tsx");
 
 describe("charting form uses the multi-area editor over the shared AreaPicker", () => {

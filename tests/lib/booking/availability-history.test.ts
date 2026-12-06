@@ -6,17 +6,12 @@ import {
   popAvailabilityHistory,
 } from "@/lib/booking/availability-history";
 
-// PR A: public-booking prev/next availability navigation. Client-side only —
-// the stack logic is unit-tested here; the component wiring + no-migration /
-// no-validation-change guarantees are source-pinned below.
-
 describe("availability history stack (pure)", () => {
   it("push records the day being left (forward navigation)", () => {
     expect(pushAvailabilityHistory([], "2026-07-10")).toEqual(["2026-07-10"]);
   });
 
   it("multiple next jumps maintain ordered history", () => {
-    // D1 -> next -> D2 (push D1); D2 -> next -> D3 (push D2)
     let h = pushAvailabilityHistory([], "2026-07-10");
     h = pushAvailabilityHistory(h, "2026-07-14");
     expect(h).toEqual(["2026-07-10", "2026-07-14"]);
@@ -49,10 +44,8 @@ describe("PublicBookForm wiring (source pins)", () => {
   );
 
   it("next-available still jumps forward AND now records history", () => {
-    // forward: unchanged server jump then setDate(r.date)
     expect(FORM).toMatch(/fetchNextAvailableDateAction\(\{/);
     expect(FORM).toMatch(/setDate\(r\.date\)/);
-    // records the day being left before jumping
     expect(FORM).toMatch(/setDateHistory\(\(h\) => pushAvailabilityHistory\(h, date\)\)/);
   });
 
@@ -72,13 +65,11 @@ describe("PublicBookForm wiring (source pins)", () => {
   });
 
   it("no booking-validation change: submit still sends client_type + goes through the same action", () => {
-    // the submit path / final validation is untouched by this PR
     expect(FORM).toMatch(/function submit\(/);
     expect(FORM).toMatch(/client_type/);
   });
 
   it("no payment/tracking/SMS/email behavior added by the nav change", () => {
-    // the nav helpers introduce no such surface
     const HELPER = readFileSync(
       path.resolve(__dirname, "../../../lib/booking/availability-history.ts"),
       "utf8",

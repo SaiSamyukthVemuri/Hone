@@ -1,11 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// MOUNTED (jsdom, this file only). The container's background refresh and the
-// reply note: a half-typed note must survive a tab-return refresh and the pending
-// state, a failed background read must keep the offer, and the refresh is
-// throttled. The actions module is mocked; no server, no database.
-
 const load = vi.fn();
 const timesDontWork = vi.fn();
 const bookAction = vi.fn();
@@ -133,7 +128,7 @@ describe("InvitationContainer background refresh", () => {
     await mount();
     let landLate!: (v: unknown) => void;
     load.mockReturnValueOnce(new Promise((r) => (landLate = r)));
-    await returnToTab(); // background read begins, unresolved
+    await returnToTab();
     expect(load).toHaveBeenCalledTimes(1);
 
     const slotBtn = host.querySelector('button[aria-label="Mon, Sep 7 at 10:00 AM"]') as HTMLButtonElement;
@@ -151,7 +146,7 @@ describe("InvitationContainer background refresh", () => {
       book.click();
     });
     expect(host.textContent).toContain("10:00 AM");
-    expect(host.querySelector("textarea")).toBeNull(); // no longer an offer
+    expect(host.querySelector("textarea")).toBeNull();
 
     await act(async () => {
       landLate(offer({ noTimeDays: ["Tue, Sep 8"] }));
@@ -191,7 +186,7 @@ describe("InvitationContainer background refresh", () => {
     });
     expect(host.textContent).toContain("Nothing has changed");
     await act(async () => {
-      landLate(offer()); // an offer WITHOUT the refusal
+      landLate(offer());
     });
     expect(host.textContent).toContain("Nothing has changed");
     expect(note()?.value).toBe("Evenings");
@@ -203,7 +198,7 @@ describe("InvitationContainer background refresh", () => {
     await returnToTab();
     expect(load).toHaveBeenCalledTimes(1);
     load.mockResolvedValueOnce(offer());
-    await returnToTab(); // same instant: only a SUCCESS starts the interval
+    await returnToTab();
     expect(load).toHaveBeenCalledTimes(2);
   });
 
@@ -227,7 +222,6 @@ describe("InvitationContainer background refresh", () => {
       load.mockReturnValueOnce(new Promise(() => {}));
       await returnToTab();
       expect(load).toHaveBeenCalledTimes(1);
-      // Still in flight: another return must not start a second read.
       await returnToTab();
       expect(load).toHaveBeenCalledTimes(1);
       await act(async () => {
@@ -235,7 +229,7 @@ describe("InvitationContainer background refresh", () => {
       });
       expect(host.textContent).toContain("Mondays");
       load.mockResolvedValueOnce(offer());
-      await returnToTab(); // a timeout is not a success, so no throttle interval was started
+      await returnToTab();
       expect(load).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();

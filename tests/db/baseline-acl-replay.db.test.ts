@@ -4,14 +4,6 @@ import { closePool, resolveLocalDbUrl } from "./helpers/harness";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { ACL_SQL } from "../../scripts/db-baseline/sql.mjs";
 
-// The baseline restore replays explicit grants generated from the chain (scripts/db-baseline/sql.mjs, ACL_SQL).
-// Proven here on the real stack, over EVERY table, view, sequence, function, type and the schemas (public and supabase_migrations, incl. the migration history's tables) and column ACLs:
-//   1. the full replay changes nothing on the chain it was generated from (aclexplode identical before and after);
-//   2. after extra access is given to an owner-only table, a function and the schema (what a target's default
-//      privileges do to an object whose ACL equals the built-in default), the replay returns EVERY ACL to the
-//      chain's, so no role keeps an extra grant. Negative control: the extra grants are visible before the replay.
-// Each case runs in a transaction that is rolled back.
-
 const superPool = new Pool({ connectionString: resolveLocalDbUrl().replace("//postgres:", "//supabase_admin:") });
 afterAll(async () => {
   await superPool.end();

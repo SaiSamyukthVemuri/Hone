@@ -10,7 +10,6 @@ describe("0106 — sender stays gated (production inert without config)", () => 
     const D = read("lib/conversion/dispatch.ts");
     expect(D).toMatch(/if \(!params\.consentGranted\) return;/);
     expect(D).toMatch(/if \(!rows \|\| rows\.length === 0\) return;/);
-    // The pure routing service still does no network itself.
     expect(read("lib/conversion/service.ts")).not.toContain("fetch(");
   });
 });

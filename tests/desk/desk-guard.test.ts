@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The desk guard refuses everyone who is not an ACTIVE receptionist of the studio. With the flag on, any signed-in user
-// passes the middleware on /desk, so this is the real refusal. Removed and inactive receptionists, practitioners who are
-// not receptionists, and strangers all reach it as "no active receptionist row".
-
 class Redirected extends Error {}
 const state: { user: { id: string } | null; rows: unknown[]; error: unknown; selected: string | null; queries: Array<[string, unknown]> } = { user: { id: "u1" }, rows: [], error: null, selected: null, queries: [] };
 

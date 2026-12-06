@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { PLATFORM_ENV, deploymentMode, routeStripePlatform, secretKeyFor } from "@/lib/stripe/platform-routing";
 
 vi.mock("server-only", () => ({}));
-// Record how each client is built: the key it was given and the options (API version).
 const built = vi.hoisted(() => ({ calls: [] as Array<{ key: string; opts: { apiVersion?: string } }> }));
 vi.mock("stripe", () => ({
   default: class FakeStripe {
@@ -14,13 +13,11 @@ vi.mock("stripe", () => ({
   },
 }));
 
-// HON-90. Which platform account a studio's money goes through. Keys below are synthetic, long enough not to read as placeholders.
 const body = (n: string) => `${n}`.padEnd(40, "A1b2C3d4E5");
 const CA_TEST = `sk_test_${body("ca")}`;
 const US_TEST = `sk_test_${body("us")}`;
 const CA_LIVE = `sk_live_${body("ca")}`;
 const US_LIVE = `sk_live_${body("us")}`;
-// Restricted keys (rk_): built the same way, never as one literal.
 const CA_RK_TEST = `rk_test_${body("ca")}`;
 const US_RK_TEST = `rk_test_${body("us")}`;
 const CA_RK_LIVE = `rk_live_${body("ca")}`;
@@ -42,13 +39,12 @@ describe("routing a studio's verified pair to its platform", () => {
     for (const us of [undefined, "garbage", CA_LIVE, US_TEST]) {
       expect(routeStripePlatform(CA, { STRIPE_SECRET_KEY: CA_LIVE, STRIPE_SECRET_KEY_US: us })).toEqual({ ok: true, platform: "CA" });
     }
-    expect(routeStripePlatform(CA, {})).toEqual({ ok: true, platform: "CA" }); // an unset CA key is getStripe()'s own refusal, unchanged
+    expect(routeStripePlatform(CA, {})).toEqual({ ok: true, platform: "CA" });
   });
 
   it("a US studio routes to US when its own key is present, distinct, and in the deployment's mode", () => {
     expect(routeStripePlatform(US, { STRIPE_SECRET_KEY: CA_TEST, STRIPE_SECRET_KEY_US: US_TEST })).toEqual({ ok: true, platform: "US" });
     expect(routeStripePlatform(US, { STRIPE_SECRET_KEY: CA_LIVE, STRIPE_SECRET_KEY_US: US_LIVE })).toEqual({ ok: true, platform: "US" });
-    // a local stack with only the US key: the deployment is test mode
     expect(routeStripePlatform(US, { STRIPE_SECRET_KEY_US: US_TEST })).toEqual({ ok: true, platform: "US" });
   });
 
@@ -210,7 +206,6 @@ describe("source guard: only the resolver and the client builder read a platform
       const code = readFileSync(f, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
       return /process\.env\.STRIPE_SECRET_KEY|\bSTRIPE_SECRET_KEY_US\b/.test(code);
     });
-    // lib/stripe/server.ts's inferStripeLivemode and e2e-fake files are the pre-existing readers; list any NEW one here, with a reason.
     expect(offenders.sort()).toEqual(["lib/stripe/e2e-fake-stripe.ts"].filter((f) => offenders.includes(f)).sort());
   });
 });

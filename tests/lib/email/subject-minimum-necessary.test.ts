@@ -13,18 +13,10 @@ import {
   buildNoShowFollowupEmail,
 } from "@/lib/email/templates/reminders";
 
-// HIPAA-READY-01 (issue #828), SUBJECT RULE. A subject persists in the inbox,
-// shows on a lock screen and is stored by the email provider, so it never
-// carries the client's name, the service, or the appointment date or time.
-// The studio name is allowed: the From line already shows it.
-// Every value below is synthetic and deliberately distinctive, so any leak is
-// visible as a substring.
-
 const CLIENT = "Zephyrine Synthetic-Client";
 const SERVICE = "Synthetic Upper Lip Electrolysis";
 const STUDIO = "Synthetic Studio";
 const TZ = "America/Toronto";
-// 2031-03-04 15:45 Toronto. Unusual minute, so the time cannot hide in copy.
 const START = new Date("2031-03-04T20:45:00Z");
 const END = new Date("2031-03-04T21:30:00Z");
 
@@ -132,7 +124,6 @@ const cases: Array<[string, () => { subject: string; text: string }]> = [
   ["2h reminder", () => build2hReminderEmail(reminderProps)],
 ];
 
-// Builders whose body carries no service: checked for the subject rule only.
 const subjectOnlyCases: Array<[string, () => { subject: string }]> = [
   [
     "no-show follow-up (Codex P1 on #859: 'We missed you today')",
@@ -168,7 +159,6 @@ describe("email subjects carry no client name, service, date or time", () => {
   it.each(cases)("%s", (_label, build) => {
     const email = build();
     assertMinimal(email.subject);
-    // The body still carries what the recipient needs.
     expect(email.text).toContain(SERVICE);
   });
 
@@ -197,12 +187,6 @@ describe("move notification subjects (source)", () => {
   });
 });
 
-// THREADING (Codex P1 4354990813 / 4354990818 on #1049). Gmail and Outlook
-// thread on the normalized subject plus participants (the problem PR #127
-// fixed for the magic link). Minimum-necessary subjects must not collapse
-// DIFFERENT messages into one thread, so each must keep a non-sensitive
-// distinction. Normalization here is what the clients do: drop reply/forward
-// prefixes, fold case and whitespace.
 function normalizedSubject(subject: string): string {
   return subject.replace(/^\s*((re|fwd?|aw|sv)\s*:\s*)+/i, "").replace(/\s+/g, " ").trim().toLowerCase();
 }

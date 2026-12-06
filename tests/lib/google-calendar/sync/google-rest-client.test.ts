@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createGoogleRestClient } from "@/lib/google-calendar/sync/google-rest-client";
 
-// Phase B2.1 — the fetch-only Google REST client, unit-tested against MOCKED
-// HTTP only. Never a live Google call; never wired to appointments/outbox.
-
 function mockResponse(status: number, bodyText: string, headers: Record<string, string> = {}): Response {
   const lower: Record<string, string> = {};
   for (const [k, v] of Object.entries(headers)) lower[k.toLowerCase()] = v;

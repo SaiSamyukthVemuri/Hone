@@ -146,8 +146,8 @@ describe("scrubErrorEvent", () => {
   it("key-scrubs custom contexts, drops device.name, but preserves standard context fields", () => {
     const e = scrubErrorEvent(baseEvent());
     const contexts = e.contexts as Record<string, Record<string, unknown>>;
-    expect(contexts.os.name).toBe("macOS"); // standard context not key-redacted
-    expect(contexts.device.name).toBeUndefined(); // owner name dropped
+    expect(contexts.os.name).toBe("macOS");
+    expect(contexts.device.name).toBeUndefined();
     expect(contexts.device.family).toBe("iPhone");
     expect(contexts.clientRecord.client_name).toBe(REDACTED);
     expect(contexts.clientRecord.note).toBe(REDACTED);
@@ -269,9 +269,6 @@ describe("tracesSampleRate", () => {
   });
 });
 
-// Privacy K7-A (#1292): a typed directory search lives in the query string, and
-// the generic redaction cannot tell a name from a word. Every URL-bearing Sentry
-// field drops the query and fragment.
 describe("a typed search term in the URL never reaches Sentry (K7-A)", () => {
   const URL_WITH_TERM = "/clients?q=jane%20smith";
   const TERM = /jane|smith/i;
@@ -333,7 +330,6 @@ describe("a typed search term in the URL never reaches Sentry (K7-A)", () => {
   it("the transaction name loses the query (bare path and 'METHOD path')", () => {
     expect(scrubTransactionEvent({ type: "transaction", transaction: `GET ${URL_WITH_TERM}` } as Event).transaction).toBe("GET /clients");
     expect(scrubTransactionEvent({ type: "transaction", transaction: URL_WITH_TERM } as Event).transaction).toBe("/clients");
-    // Control: a route-shaped name with no query is unchanged.
     expect(scrubTransactionEvent({ type: "transaction", transaction: "GET /clients" } as Event).transaction).toBe("GET /clients");
   });
 
@@ -370,7 +366,6 @@ describe("a typed search term in the URL never reaches Sentry (K7-A)", () => {
       expect(ctx.data["url.full"]).toBe("https://app.example.test/clients");
       expect(ctx.data).not.toHaveProperty("url.query");
       expect(ctx.data).not.toHaveProperty("http.query");
-      // Control: the trace's own structure survives.
       expect(ctx.op).toBe("http.server");
       expect(ctx.data["http.status_code"]).toBe(200);
     }

@@ -9,9 +9,6 @@ import {
   type JobResultCode,
 } from "@/lib/google-calendar/sync/job-result";
 
-// Phase B2.1 — the closed JobResult enum + its mapping to the
-// record_calendar_sync_result outcomes (done / retry / dead).
-
 describe("JobResult enum is closed + partitioned", () => {
   it("every code is classified into exactly one of done/retry/dead", () => {
     for (const code of ALL_JOB_RESULT_CODES) {
@@ -21,8 +18,6 @@ describe("JobResult enum is closed + partitioned", () => {
   });
 
   it("ALL_JOB_RESULT_CODES matches the union exhaustively (compile-time + runtime)", () => {
-    // A compile-time exhaustiveness switch: adding a new union member without
-    // adding it here fails typecheck.
     const seen = new Set<JobResultCode>();
     for (const code of ALL_JOB_RESULT_CODES) {
       switch (code) {
@@ -47,7 +42,7 @@ describe("JobResult enum is closed + partitioned", () => {
     }
     expect(seen.size).toBe(11);
     expect(ALL_JOB_RESULT_CODES.length).toBe(11);
-    expect(new Set(ALL_JOB_RESULT_CODES).size).toBe(11); // no dups
+    expect(new Set(ALL_JOB_RESULT_CODES).size).toBe(11);
   });
 });
 

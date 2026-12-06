@@ -11,33 +11,9 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// WAIT-02 — the durable new-client waitlist, on the REAL migrated database
-// ===========================================================================
-//
-// Migration 0185 proven by behaviour rather than by reading its SQL. The
-// properties that would actually hurt if they were wrong:
-//
-//   1. TENANCY. One studio can never read, remove or deduplicate against
-//      another's list, and an anonymous visitor can read nothing at all.
-//   2. THE JOIN IS ATOMIC. Two simultaneous identical submissions produce ONE
-//      waiting entry and one calm "already waiting" — not two rows, and not a
-//      raised unique violation that the caller has to interpret.
-//   3. NO BUSINESS SIDE EFFECTS. Joining a waitlist creates no client, no
-//      appointment, no session and no intake. WAITING != CLIENT.
-//   4. THE QUEUE HAS A TOTAL ORDER, so it does not shuffle between renders.
-//   5. REMOVAL IS A TRANSITION, authorized in the database, never a delete.
-//
-// NEGATIVE CONTROLS. Two of these tests are written so that a specific,
-// plausible mutation makes them fail, and one performs the mutation for real
-// inside a rolled-back transaction (see "negative control" below).
-//
-// Every assertion is scoped by ids seeded here, never by global counts, so the
-// suite is safe to re-run against a database other worktrees are sharing.
-
-let a: SeededStudio; // studio A
-let b: SeededStudio; // studio B
-let aMember: { userId: string; practitionerId: string }; // non-owner in A
+let a: SeededStudio;
+let b: SeededStudio;
+let aMember: { userId: string; practitionerId: string };
 
 const email = (label: string) => `wait02-${label}-${randomUUID().slice(0, 8)}@harness.local`;
 
@@ -85,9 +61,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// ---------------------------------------------------------------------------
-// 1. TENANCY
-// ---------------------------------------------------------------------------
 describe("0185: tenancy", () => {
   it("studio A's OWNER reads A's entries and NOT B's", async () => {
     const shared = email("cross");
@@ -113,8 +86,6 @@ describe("0185: tenancy", () => {
   });
 
   it("a NON-OWNER member of the SAME studio sees nothing", async () => {
-    // Owner is the narrowest existing authority for this surface, and the
-    // policy — not just the page — is what enforces it.
     const created = await join(a.studioId, "Owner Only", email("owner-only"));
     const seen = await asUser(aMember.userId, (q) =>
       q("select id from public.new_client_waitlist_entries where id = $1", [created.entry_id]),
@@ -136,8 +107,6 @@ describe("0185: tenancy", () => {
   });
 
   it("service_role holds NO privilege on the table either — only on the commands", async () => {
-    // The commands are SECURITY DEFINER, so the server's most privileged
-    // client can join and remove but cannot read or dump contact details.
     for (const priv of ["select", "insert", "update", "delete"]) {
       const res = await adminQuery(
         "select has_table_privilege('service_role', 'public.new_client_waitlist_entries', $1) as ok",
@@ -171,9 +140,6 @@ describe("0185: tenancy", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 2. JOIN
-// ---------------------------------------------------------------------------
 describe("0185: join", () => {
   it("a first eligible submission creates EXACTLY ONE row", async () => {
     const addr = email("first");
@@ -187,7 +153,7 @@ describe("0185: join", () => {
     );
     expect(row.rows[0].status).toBe("waiting");
     expect(row.rows[0].source).toBe("public_booking");
-    expect(row.rows[0].phone).toBe("555 0101"); // trimmed by the command
+    expect(row.rows[0].phone).toBe("555 0101");
     expect(row.rows[0].removed_at).toBeNull();
     expect(row.rows[0].removed_by_practitioner_id).toBeNull();
   });
@@ -205,8 +171,6 @@ describe("0185: join", () => {
       "select email, email_normalized from public.new_client_waitlist_entries where id = $1",
       [first.entry_id],
     );
-    // The command lowercases what it stores AND the database derives the
-    // comparison key independently, so the rule holds either way.
     expect(stored.rows[0].email_normalized).toBe(addr.toLowerCase());
   });
 
@@ -219,8 +183,6 @@ describe("0185: join", () => {
   });
 
   it("THE SAME PERSON MAY WAIT AT TWO DIFFERENT STUDIOS", async () => {
-    // NEGATIVE CONTROL: if studio_id were dropped from the uniqueness rule,
-    // the second join here would come back `already_waiting` and this fails.
     const addr = email("two-studios");
     expect((await join(a.studioId, "Dual", addr)).result).toBe("created");
     expect((await join(b.studioId, "Dual", addr)).result).toBe("created");
@@ -235,7 +197,6 @@ describe("0185: join", () => {
     const second = await join(a.studioId, "Rejoiner", addr);
     expect(second.result).toBe("created");
     expect(second.entry_id).not.toBe(first.entry_id);
-    // ...and the old row is still there, still removed.
     const rows = await adminQuery(
       `select status from public.new_client_waitlist_entries
         where studio_id = $1 and email_normalized = lower($2) order by joined_at`,
@@ -278,16 +239,8 @@ describe("0185: join", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 3. CONCURRENCY
-// ---------------------------------------------------------------------------
 describe("0185: concurrent joins", () => {
   it("a DETERMINISTIC interleaving yields one row and one already_waiting", async () => {
-    // NEGATIVE CONTROL for check-then-insert. The second caller runs while the
-    // first's INSERT is still UNCOMMITTED. A read-then-insert implementation
-    // would see nothing, insert, and either duplicate the person or raise a
-    // unique violation. ON CONFLICT DO NOTHING instead waits on the in-flight
-    // speculative insertion, then reads the committed winner.
     const addr = email("race");
     let second!: Promise<{ result: string; entry_id: string | null }>;
     let stillPendingWhileUncommitted = false;
@@ -299,9 +252,7 @@ describe("0185: concurrent joins", () => {
       );
       expect(first.rows[0].result).toBe("created");
 
-      // Fired on a DIFFERENT pooled connection while this transaction is open.
       second = join(a.studioId, "Racer Two", addr);
-      // Swallow-and-rethrow-later so an early rejection is never unhandled.
       const settled = second.then(
         () => "settled" as const,
         () => "settled" as const,
@@ -330,15 +281,11 @@ describe("0185: concurrent joins", () => {
     const created = results.filter((r) => r.result === "created");
     expect(created).toHaveLength(1);
     expect(results.filter((r) => r.result === "already_waiting")).toHaveLength(3);
-    // Every caller is told about the SAME entry.
     expect(new Set(results.map((r) => r.entry_id)).size).toBe(1);
     expect(await waitingCount(a.studioId, addr)).toBe(1);
   });
 });
 
-// ---------------------------------------------------------------------------
-// 4. NO BUSINESS SIDE EFFECTS
-// ---------------------------------------------------------------------------
 describe("0185: joining creates no business state", () => {
   it("0 clients, 0 appointments, 0 sessions, 0 intakes", async () => {
     const before = await businessCounts(a.studioId);
@@ -372,15 +319,9 @@ async function businessCounts(studioId: string) {
   return res.rows[0];
 }
 
-// ---------------------------------------------------------------------------
-// 5. ORDER
-// ---------------------------------------------------------------------------
 describe("0185: queue order", () => {
   it("is oldest-first, with id resolving an identical joined_at deterministically", async () => {
     const scoped = await seedStudio("wait02-order");
-    // Three rows sharing ONE transaction timestamp: now() is the transaction
-    // clock, so all three land on the same joined_at and only the id tie-break
-    // can order them.
     const ids = await adminTx(async (q) => {
       const out: string[] = [];
       for (const n of [1, 2, 3]) {
@@ -407,7 +348,6 @@ describe("0185: queue order", () => {
     );
     expect(ordered.rows.map((r) => r.id)).toEqual([...ids].sort());
 
-    // And it is STABLE: the same query twice returns the same sequence.
     const again = await adminQuery(
       `select id from public.new_client_waitlist_entries
         where studio_id = $1 and status = 'waiting'
@@ -430,9 +370,6 @@ describe("0185: queue order", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 6. REMOVAL
-// ---------------------------------------------------------------------------
 describe("0185: removal", () => {
   it("waiting -> removed, recording who and when, WITHOUT deleting the row", async () => {
     const created = await join(a.studioId, "To Remove", email("to-remove"));
@@ -442,7 +379,7 @@ describe("0185: removal", () => {
       "select status, removed_at, removed_by_practitioner_id from public.new_client_waitlist_entries where id = $1",
       [created.entry_id],
     );
-    expect(row.rows).toHaveLength(1); // still there
+    expect(row.rows).toHaveLength(1);
     expect(row.rows[0].status).toBe("removed");
     expect(row.rows[0].removed_at).not.toBeNull();
     expect(row.rows[0].removed_by_practitioner_id).toBe(a.practitionerId);
@@ -512,9 +449,6 @@ async function statusOf(entryId: string): Promise<string> {
   return res.rows[0].status as string;
 }
 
-// ---------------------------------------------------------------------------
-// 7. TRANSITION LAW
-// ---------------------------------------------------------------------------
 describe("0185: nothing can convert, move or rewrite an entry", () => {
   it("waiting -> converted is refused, even as the table owner", async () => {
     const created = await join(a.studioId, "No Conversion", email("no-conversion"));
@@ -554,19 +488,6 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
   });
 
   it("name and email are frozen, and the mobile is ONE-WAY", async () => {
-    // 0202 NARROWED THIS CLAUSE, DELIBERATELY, AND THIS TEST IS STRICTER FOR IT.
-    //
-    // It used to read "contact details are frozen — there is no correction path
-    // in this release" and loop name/email/phone through one message. Name and
-    // email still have no correction path at all. The mobile now has exactly
-    // one: a legacy entry that never had a number must be able to receive one
-    // through a completion, because that is the single thing the completion
-    // surface exists to do.
-    //
-    // ONE is the operative word. Absent may become present exactly once; present
-    // may never become a DIFFERENT number and may never become absent. That is
-    // what stops a bearer link retargeting a studio's texts, and it is now
-    // asserted in all three directions rather than implied by a blanket freeze.
     const created = await join(a.studioId, "Frozen", email("frozen"));
 
     for (const [column, value] of [
@@ -582,14 +503,11 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
       ).rejects.toThrow(/name and email are immutable/);
     }
 
-    // The entry was created with NO phone (join() defaults it to null), so the
-    // first write is the one a completion performs.
     await adminQuery(
       `update public.new_client_waitlist_entries set phone = '555 0000' where id = $1`,
       [created.entry_id],
     );
 
-    // And from here it is as frozen as the rest.
     await expect(
       adminQuery(
         `update public.new_client_waitlist_entries set phone = '555 1111' where id = $1`,
@@ -625,11 +543,6 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
   });
 
   it("REMOVAL EVIDENCE IS WRITE-ONCE — it cannot be rewritten afterwards", async () => {
-    // The gap this closes: an UPDATE on an already-removed row that leaves
-    // `status` alone changes no other guarded field, satisfies the
-    // all-or-nothing CHECK, and satisfies the composite FK for ANY same-studio
-    // practitioner. Without this the file would call attribution durable while
-    // enforcing nothing — the 0183 failure shape.
     const created = await join(a.studioId, "Durable Attribution", email("durable-attr"));
     expect(await remove(a.studioId, created.entry_id!, a.userId)).toBe("removed");
 
@@ -658,7 +571,6 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
       );
     }
 
-    // The original evidence is intact.
     const row = await adminQuery(
       "select removed_by_practitioner_id from public.new_client_waitlist_entries where id = $1",
       [created.entry_id],
@@ -667,8 +579,6 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
   });
 
   it("but the transition ITSELF still records evidence — the guard is not a block", async () => {
-    // ANTI-VACUITY: a guard that refused the legal write too would pass every
-    // assertion above and break the product.
     const created = await join(a.studioId, "Legal Removal", email("legal-removal"));
     expect(await remove(a.studioId, created.entry_id!, a.userId)).toBe("removed");
     const row = await adminQuery(
@@ -680,7 +590,6 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
   });
 
   it("an unrelated UPDATE on a removed row is still allowed", async () => {
-    // The guard is narrow: it freezes the two evidence columns, not the row.
     const created = await join(a.studioId, "Touch Removed", email("touch-removed"));
     await remove(a.studioId, created.entry_id!, a.userId);
     await expect(
@@ -704,20 +613,8 @@ describe("0185: nothing can convert, move or rewrite an entry", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 8. NEGATIVE CONTROL — the mutation, performed for real and rolled back
-// ---------------------------------------------------------------------------
 describe("0185: negative control", () => {
   it("the OLD status-only guard really did let removal evidence be rewritten", async () => {
-    // Sensitivity check for the review finding, not a restatement of it. The
-    // shipped guard freezes removed_at / removed_by_practitioner_id outside the
-    // legal transition; the guard it replaced checked the status COLUMN only.
-    //
-    // If the earlier form had ALSO refused this write, the regression test
-    // above would pass against both versions and prove nothing. So the old
-    // function body is reinstalled for real, inside a transaction that is then
-    // rolled back (DDL and function definitions are transactional in
-    // PostgreSQL), and the rewrite is observed to SUCCEED.
     const created = await join(a.studioId, "Sensitivity", email("sensitivity"));
     expect(await remove(a.studioId, created.entry_id!, a.userId)).toBe("removed");
 
@@ -773,7 +670,6 @@ describe("0185: negative control", () => {
       "the old guard must actually permit the rewrite — otherwise the write-once test proves nothing",
     ).toBe(true);
 
-    // The shipped guard is back, and it still refuses.
     await expect(
       adminQuery(
         "update public.new_client_waitlist_entries set removed_by_practitioner_id = $2 where id = $1",
@@ -783,7 +679,6 @@ describe("0185: negative control", () => {
       /lifecycle evidence changes only in the statement that performs a legal transition/,
     );
 
-    // ...and the original attribution survived the whole exercise.
     const row = await adminQuery(
       "select removed_by_practitioner_id from public.new_client_waitlist_entries where id = $1",
       [created.entry_id],
@@ -792,27 +687,12 @@ describe("0185: negative control", () => {
   });
 
   it("uniqueness WITHOUT studio scope breaks a legitimate cross-studio join", async () => {
-    // The claim under test is that the STUDIO SCOPE in the shipped unique index
-    // is what lets one person wait at two unrelated studios — not something
-    // else in the schema that would keep the positive test green if the scoping
-    // were removed.
-    //
-    // So the mutation is performed for real, inside a transaction that is then
-    // rolled back (DDL is transactional in PostgreSQL, so nothing survives): a
-    // unique index over email_normalized ALONE. It is narrowed by predicate to
-    // the one address under test purely so it can be built at all — this
-    // database legitimately already contains people waiting at two studios,
-    // which is itself the point. Within that address it is exactly the
-    // studio-blind rule the shipped index must never become.
     const addr = email("negative-control");
     const sentinel = new Error("intentional rollback");
     let crossStudioJoinFailed = false;
 
     await expect(
       adminTx(async (q) => {
-        // DDL takes no bind parameters, so the predicate literal is inlined.
-        // `addr` is generated by this file from a uuid; the assertion below
-        // pins its shape so the interpolation can never carry anything else.
         expect(addr).toMatch(/^wait02-negative-control-[0-9a-f]{8}@harness\.local$/);
         await q(
           `create unique index new_client_waitlist_entries_studio_blind_mutation
@@ -826,8 +706,6 @@ describe("0185: negative control", () => {
         );
         expect(first.rows[0].result).toBe("created");
 
-        // Studio B's join is legitimate and independent. Under a studio-blind
-        // rule it collides with studio A's row.
         try {
           await q(
             "select result from public.join_new_client_waitlist($1, 'Control B', $2, null)",
@@ -847,7 +725,6 @@ describe("0185: negative control", () => {
       "with studio scope removed, studio B's independent join must fail — if it did not, the positive cross-studio test proves nothing",
     ).toBe(true);
 
-    // The shipped schema is untouched, and the real behaviour still holds.
     const restored = await adminQuery(
       `select indexdef from pg_indexes
         where tablename = 'new_client_waitlist_entries'

@@ -8,11 +8,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Migration 0156 — conditional numbing notes, proven on the REAL migrated local
-// database. The column is additive/nullable; the two atomic RPCs carry it; OLD
-// app payloads that omit the key resolve it to NULL (DB-first safe). App-level
-// "only when status = used" normalization is unit-tested separately.
-
 let a: SeededStudio;
 
 beforeAll(async () => {
@@ -96,8 +91,8 @@ describe("OLD-app payload compatibility (DB-first safe)", () => {
       "select numbing_status, numbing_notes from public.session_blocks where id=$1",
       [id],
     );
-    expect(r.rows[0].numbing_status).toBe("used"); // existing behaviour intact
-    expect(r.rows[0].numbing_notes).toBeNull(); // no note fabricated
+    expect(r.rows[0].numbing_status).toBe("used");
+    expect(r.rows[0].numbing_notes).toBeNull();
   });
 
   it("update RPC omitting numbing_notes → NULL (old app clears to NULL, never invents)", async () => {
@@ -121,7 +116,6 @@ describe("authorization + studio scoping unchanged", () => {
   it("a NON-member cannot create a block via the RPC (is_studio_member gate holds)", async () => {
     const b = await seedStudio("numbing-other");
     const { sessionId } = await seedSession(a);
-    // Studio B's user attempts to write into studio A's session → rejected.
     await expect(
       asUser(b.userId, (q) =>
         q(

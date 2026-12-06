@@ -2,8 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// Migration 0403 (HON-130, Codex P2 on 0399 line 226): the live-draft cap must not refuse an insert for a key that already has a row, so a
-// lost-acknowledgement retry at exactly the cap still reaches the same-writer acknowledgement. Proven on the real migrated database.
 let a: SeededStudio;
 const SAVE = `select * from public.save_client_note_draft($1, $2, $3, $4, $5::jsonb, $6, $7, $8)`;
 const save = (fields: object, rev: number, writer: string, generation: string, kind = "consultation", target = "new") =>
@@ -19,7 +17,6 @@ afterAll(async () => {
   await closePool();
 });
 
-/** Makes the practitioner hold exactly `n` LIVE drafts on OTHER clients (synthetic), and returns those client ids for cleanup. */
 async function fillTo(n: number): Promise<string[]> {
   const ids = (await adminQuery(
     `insert into public.clients (id, studio_id, name, email) select gen_random_uuid(), $1, 'cap0403 ' || g, 'cap0403-' || g || '@harness.local' from generate_series(1, $2::int) g returning id`,
@@ -45,13 +42,11 @@ describe("0403: the 200-live-draft cap and a retry of a draft that already exist
       const first = await save({ body: "the 200th draft" }, 0, writer, generation);
       expect(first.status).toBe("ok");
       expect(await liveCount()).toBe(200);
-      // The response never arrived: the saver retries exactly the same write.
       const retry = await save({ body: "the 200th draft" }, 0, writer, generation);
       expect(retry.status).toBe("ok");
       expect(retry.revision).toBe(first.revision);
       expect(retry.generation).toBe(generation);
       expect(await liveCount()).toBe(200);
-      // And the saver can go on: the next edit at the acknowledged revision is accepted.
       const next = await save({ body: "the 200th draft, edited" }, first.revision, writer, generation);
       expect(next.status).toBe("ok");
       expect(next.fields).toEqual({ body: "the 200th draft, edited" });
@@ -99,7 +94,7 @@ describe("0403: the 200-live-draft cap and a retry of a draft that already exist
         `insert into public.client_note_drafts (studio_id, client_id, practitioner_id, kind, target, fields, generation)
          values ($1, $2, $3, 'budget', 'current', '{"budget_notes":"x"}'::jsonb, gen_random_uuid())`,
         [a.studioId, a.clientId, a.practitionerId],
-      ); // 199 + this one = 200 live
+      );
       expect(await liveCount()).toBe(200);
       await expect(save({ body: "revive at the cap" }, 0, randomUUID(), randomUUID())).rejects.toThrow();
     } finally {
@@ -118,7 +113,6 @@ describe("0403: the 200-live-draft cap and a retry of a draft that already exist
       const has = (await adminQuery(`select has_function_privilege($1, 'public.client_note_drafts_cap()', 'execute') ok`, [role])).rows[0].ok;
       expect(has, role).toBe(false);
     }
-    // PUBLIC (grantee 0) holds no entry in the stored ACL either: has_function_privilege on a named role would still read true through PUBLIC.
     const publicEntries = (await adminQuery(
       `select count(*)::int n from pg_proc p cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) x where p.oid = 'public.client_note_drafts_cap()'::regprocedure and x.grantee = 0`,
     )).rows[0].n;

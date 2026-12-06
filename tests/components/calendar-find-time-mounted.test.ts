@@ -191,7 +191,6 @@ describe("calendar Find time", () => {
   });
 });
 
-// HON-131: the search window is up to seven days. The form says so, checks it itself and says what to change beside the field, instead of leaving it to the browser's bubble.
 describe("calendar Find time: the 7-day window", () => {
   it("states the window beside the fields and leaves the checking to the form, not the browser", async () => {
     await mount();
@@ -215,7 +214,7 @@ describe("calendar Find time: the 7-day window", () => {
     expect(select().value).toBe("consult");
     expect((host.querySelectorAll("select")[1] as HTMLSelectElement).value).toBe("ava");
     expect(dateInput("From").value).toBe("2030-03-01");
-    expect(dateInput("Through").value).toBe("2030-03-18"); // what was typed is never rewritten
+    expect(dateInput("Through").value).toBe("2030-03-18");
   });
 
   it("says what to change when Through is before From", async () => {
@@ -241,7 +240,7 @@ describe("calendar Find time: the 7-day window", () => {
     expect(select().value).toBe("consult");
     await click("Search availability");
     expect(find).toHaveBeenCalledWith({ serviceId: "consult", fromDate: "2030-03-20", toDate: "2030-03-22", practitionerId: "ava" });
-    expect(notice.textContent).toBe(""); // a finished search clears the note
+    expect(notice.textContent).toBe("");
   });
 
   it("does not announce a move when Through is still inside the window", async () => {

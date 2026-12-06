@@ -2,12 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import { adminQuery, purgeAppointmentAudit, seedStudio, closePool, type SeededStudio } from "./helpers/harness";
 
-// B2.4 Stage 2 amendment to migration 0131: the DEDICATED provisioning-state
-// columns + their mode guard on calendar_connections, and the destination-BINDING
-// columns + matched-pair/mode checks on google_oauth_states. Additive + dormant;
-// this proves the CHECK constraints behave. Runs against the migrated local
-// Postgres (CI db-integration lane).
-
 const APP_CREATED = "https://www.googleapis.com/auth/calendar.app.created";
 const EVENTS_OWNED = "https://www.googleapis.com/auth/calendar.events.owned";
 
@@ -92,7 +86,6 @@ describe("0131 amendment — calendar_connections provisioning-state columns", (
   });
 
   it("REJECTS provisioning-state under the existing_owned mode (mode guard)", async () => {
-    // Reset to a clean existing_owned row first (clear the dedicated provisioning).
     await adminQuery(
       `update public.calendar_connections
          set destination_mode = 'existing_owned',
@@ -126,9 +119,6 @@ describe("0131 amendment — calendar_connections provisioning-state columns", (
     );
   });
 
-  // The two Stage-1 provenance CHECKs had the same latent NULL-fail-open trap
-  // (`X is null or destination_mode = '...'` is NULL under a NULL mode, which a
-  // CHECK treats as satisfied). Now coalesce-hardened -> a NULL mode is rejected.
   it("REJECTS app_created_calendar_id under a NULL destination_mode (NULL-safe provenance)", async () => {
     await adminQuery(`update public.calendar_connections set destination_mode = null where id = $1`, [connId]);
     await expectReject(

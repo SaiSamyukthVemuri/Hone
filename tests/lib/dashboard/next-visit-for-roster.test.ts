@@ -12,8 +12,6 @@ function visit(id: string, client_id: string, starts_at: string, status = "confi
   };
 }
 
-// Exercise the PostgREST builder as well as the selection rule. Its embedded order and limit belong
-// to each client; setting a limit on the parent query would discard entire clients instead.
 function database(records: ReturnType<typeof visit>[], failOnRequest = 0) {
   const requests: URL[] = [];
   const supabase = createClient("http://example.test", "fixture-key", { global: { fetch: async url => {

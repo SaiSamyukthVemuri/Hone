@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 const read = (p: string) => readFileSync(p, "utf8");
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
 
-/** The JSX of one tab block, from its opening condition to the next tab block. */
 function tabBlock(open: string): string {
   const i = PAGE.indexOf(open);
   expect(i, open).toBeGreaterThan(-1);
@@ -31,7 +30,6 @@ describe("Billing is owner-only on the server (card, authorization, pricing)", (
     const at = PAGE.indexOf("resolveProfileTab(sp.tab");
     expect(at).toBeGreaterThan(-1);
     expect(PAGE).toMatch(/if \(resolved\.denied \|\| isLegacyProfileTab\(sp\.tab\)\) \{/);
-    // the redirect precedes the data window and every read wave
     expect(PAGE.indexOf("redirect(`/clients/")).toBeLessThan(PAGE.indexOf('startPerfSpan("client-profile.domain")'));
     expect(PAGE.indexOf("redirect(`/clients/")).toBeLessThan(PAGE.indexOf("getClientById("));
   });

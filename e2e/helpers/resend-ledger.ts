@@ -1,12 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { E2E_WEB_SERVER_ENV } from "./local-env";
 
-// SCH-001. Reads what the lane's server tried to email, as recorded by the fake
-// Resend transport. The file is append-only and outlives a run, so a reader
-// takes a MARK (the file's length) before acting and reads only what was
-// appended after it. Recipient and subject always; when the lane arms HONE_E2E_FAKE_RESEND_LEDGER_BODIES=1 a line also carries link targets and body
-// hashes, and the text/html bodies for @harness.local recipients only. The file is 0600 in a 0700 directory.
-
 export type ResendLedgerRecord = {
   t: string;
   pid: number;
@@ -43,7 +37,6 @@ export function markResendLedger(): ResendLedgerMark {
   }
 }
 
-/** Every complete record appended since `mark`. */
 export function readResendLedger(mark: ResendLedgerMark): ResendLedgerRecord[] {
   const file = ledgerPath();
   if (!existsSync(file)) return [];

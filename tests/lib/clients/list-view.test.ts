@@ -6,11 +6,6 @@ import {
   parseClientListView,
 } from "@/lib/clients/list-view";
 
-// HON-14 (CLIENT-STATUS-01). The clients list view is one pure decision, so the
-// later Paused/Completed filters change ONE module instead of a page. This pins
-// TODAY's behaviour exactly (two views, anything else is the active view) and the
-// shape those filters will extend. No behaviour changes with this slice.
-
 describe("parseClientListView: today's contract", () => {
   it.each([
     [undefined, "active"],

@@ -2,11 +2,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// HON-77 (imports). Two operators confirm the SAME paste at the same moment. The action plans from a snapshot of existing clients and then inserts, with no
-// lock between. This models that sequence through the owner's RLS-backed connection (the action's own path) with a REAL interleaving: each confirm runs its
-// duplicate check inside an open transaction, then waits at a barrier until BOTH have checked, and only then do both insert. So "both passed the check" is
-// forced, not hoped for. Named for TODAY's behaviour: when a backstop lands, the emailless test is the one that flips on purpose. Synthetic data only; every
-// test seeds its own studio so none depends on another.
 afterAll(async () => {
   await closePool();
 });
@@ -25,7 +20,6 @@ function barrier(parties: number) {
 type Who = { name: string; email: string | null; dob: string | null };
 type Outcome = { ok: boolean; sawExisting: number; code?: string };
 
-// One confirm: check for an existing identical client, wait for the other confirm's check, then insert a batch and the client (all in one open transaction).
 const confirm = (s: SeededStudio, who: Who, wait: () => Promise<void>): Promise<Outcome> => {
   let sawExisting = -1;
   return asUser(s.userId, async (q) => {
@@ -44,7 +38,7 @@ describe("two concurrent confirms of the same paste, both past their duplicate c
     const who = { name: "Synthetic Emailed", email: "synthetic-emailed@harness.local", dob: "1990-01-01" };
     const wait = barrier(2);
     const [a, b] = await Promise.all([confirm(s, who, wait), confirm(s, who, wait)]);
-    expect([a.sawExisting, b.sawExisting]).toEqual([0, 0]); // the race window is real: neither saw the other's client
+    expect([a.sawExisting, b.sawExisting]).toEqual([0, 0]);
     expect([a.ok, b.ok].filter(Boolean)).toHaveLength(1);
     expect((a.ok ? b : a).code).toBe("23505");
     expect(await count(`select count(*) n from public.clients where studio_id = $1 and name = 'Synthetic Emailed'`, s.studioId)).toBe(1);

@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Codex P2 4492399987 (#1357): the post-response clear must be CONDITIONAL on the dismissal event this page load observed, so it can never restore a
-// NEWER dismissal. The interleaving itself is proved on a database in tests/db/dashboard-attention-dismissals.db.test.ts.
-
 const rpc = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<{ data: unknown; error: unknown }> => ({ data: { ok: true, changed: true }, error: null })));
 const scheduled = vi.hoisted(() => ({ fns: [] as Array<() => Promise<void>> }));
 vi.mock("server-only", () => ({}));
@@ -19,7 +16,7 @@ describe("restoreResolvedDismissals", () => {
       { itemKey: "payment_setup:studio", instanceToken: "x", eventSeq: 41 },
       { itemKey: "supply_expiry:a1", instanceToken: "2026-12-01", eventSeq: 57 },
     ]);
-    expect(rpc).not.toHaveBeenCalled(); // not on the render path
+    expect(rpc).not.toHaveBeenCalled();
     await runScheduled();
     expect(rpc).toHaveBeenCalledTimes(2);
     expect(rpc).toHaveBeenCalledWith("restore_attention_item_if_latest", { p_studio: "s1", p_item_key: "payment_setup:studio", p_observed_seq: 41 });

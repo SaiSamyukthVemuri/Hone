@@ -7,11 +7,6 @@ import {
   type IntakeReminderKind,
 } from "@/lib/email/templates/intake-reminder";
 
-// The STANDALONE intake reminder: what the ~24h / ~2h window sends when the
-// studio has that appointment reminder OFF but intake reminders ON. Copy is
-// operator-ruled and shared with the composed section rendered inside the
-// appointment reminder, so the two can never drift.
-
 const base = {
   studioName: "Willow Electrolysis",
   intakeUrl: "https://hone.care/intake/eyJhbGciOi.sig",
@@ -22,8 +17,6 @@ const base = {
 
 const KINDS: IntakeReminderKind[] = ["24h", "2h"];
 
-// The templates HTML-escape their copy, so the 2h body's apostrophe reaches
-// the markup as &#39;. Assert against the same escaping the template applies.
 const htmlEscape = (s: string) =>
   s
     .replace(/&/g, "&amp;")
@@ -31,7 +24,6 @@ const htmlEscape = (s: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-
 
 describe("standalone intake reminder subjects", () => {
   it("uses the ruled neutral subjects", () => {
@@ -44,8 +36,6 @@ describe("standalone intake reminder subjects", () => {
   });
 
   it("NEVER exposes completion state in the subject", () => {
-    // A subject shows on a lock screen and is asserted at send time, so it
-    // must stay true even if the client submits during the send race.
     for (const kind of KINDS) {
       const s = buildIntakeReminderEmail({ ...base, kind }).subject;
       expect(s).not.toMatch(/still incomplete|incomplete|not completed|missing/i);
@@ -72,7 +62,6 @@ describe.each(KINDS)("buildIntakeReminderEmail (%s)", (kind) => {
   });
 
   it("identifies the studio and the appointment date/time in its timezone", () => {
-    // 14:00 UTC on 2026-07-15 = 10:00 AM in America/Toronto (EDT).
     expect(email.text).toMatch(/July 15, 2026/);
     expect(email.text).toMatch(/10:00 ?AM/);
     expect(email.text).toMatch(/Willow Electrolysis/);

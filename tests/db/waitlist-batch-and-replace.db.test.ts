@@ -6,9 +6,6 @@ import { adminQuery, closePool, resolveLocalDbUrl, seedMember, seedStudio } from
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> => (await adminQuery(text, params)).rows as T[];
 afterAll(async () => { await closePool(); });
 
-// 0363 -- over-invite batches, batch-aware admit, atomic replace. Synthetic data, owned local stack. Rehearsed alone and stacked; the first-run helper
-// fixes are already in.
-// claim_waitlist_batch_items is GLOBAL across studios (it is the worker queue), so every test starts from an empty queue.
 async function drainQueue() {
   await q(`update public.waitlist_invitation_batch_items set state='skipped', reason_class='test_cleanup' where state in ('pending','claimed') and invitation_id is null`);
 }
@@ -67,8 +64,8 @@ describe("zero capacity: a confirmed batch is governed by its confirmation, not 
     expect((await q(`select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,null,72,0)`, [f.studioId, f.userId, a, f.serviceId, day(1), day(30)]))[0].result).toBe("no_capacity");
     await create(f, [b2], { fit: 0, shown: 0 });
     const item = (await q(`select id from public.waitlist_invitation_batch_items where entry_id=$1`, [b2]))[0].id;
-    expect((await admitItem(f, item, b2))[0].result).toBe("batch_item_invalid"); // still pending, never claimed
-    expect((await admitItem(f, item, a))[0].result).toBe("batch_item_invalid"); // wrong entry
+    expect((await admitItem(f, item, b2))[0].result).toBe("batch_item_invalid");
+    expect((await admitItem(f, item, a))[0].result).toBe("batch_item_invalid");
   });
   it("real guards still refuse a confirmed item: already_invited, owner-review hold", async () => {
     const f = await seed("g"); const [a, b2] = await entries(f, 2);
@@ -77,7 +74,7 @@ describe("zero capacity: a confirmed batch is governed by its confirmation, not 
     await q(`insert into public.waitlist_followups (studio_id, entry_id, kind, status, opened_at) values ($1,$2,'decline','open',now())`, [f.studioId, b2]);
     await create(f, [b2], { fit: 0, shown: 1 }); const cb = (await claim())[0];
     expect((await admitItem(f, cb.item_id, b2))[0].result).toBe("pending_owner_review");
-    expect((await items(cb.batch_id))[0].state).toBe("claimed"); // the refusal rolled the item back; the worker settles it skipped
+    expect((await items(cb.batch_id))[0].state).toBe("claimed");
     expect(await q(`select public.settle_waitlist_batch_item($1,$2,$3,'skipped','pending_owner_review') r`, [cb.item_id, f.studioId, b2]).then((r) => r[0].r)).toBe("settled");
   });
 });
@@ -96,7 +93,6 @@ describe("create: confirmation, idempotency, material change, isolation", () => 
     const rUser = randomUUID();
     await q(`insert into auth.users (id, email, email_confirmed_at) values ($1,$2,now())`, [rUser, `bt-recept-${rUser.slice(0, 8)}@example.com`]);
     await q(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1,$2,'Synthetic Receptionist',true)`, [f.studioId, rUser]);
-    // the owner confirms a batch and the item is claimed: even a VALID, claimed item cannot be used by anyone but the owner
     await create(f, [e], { fit: 0, shown: 0 }); const c = (await claim())[0];
     const before = (await q(`select count(*)::int n from public.new_client_waitlist_invitations where entry_id=$1`, [e]))[0].n;
     for (const who of [rUser, prac.userId]) {
@@ -126,7 +122,7 @@ describe("create: confirmation, idempotency, material change, isolation", () => 
   it("material_change: a moved live count creates nothing", async () => {
     const f = await seed("x"); const [a, b2] = await entries(f, 2);
     await create(f, [a], { fit: 5, shown: 0 }); const c = (await claim())[0]; await admitItem(f, c.item_id, a);
-    const r = await create(f, [b2], { fit: 5, shown: 0 }); // shown 0, but one invitation is now live
+    const r = await create(f, [b2], { fit: 5, shown: 0 });
     expect(r[0]).toMatchObject({ result: "material_change", live_count: 1 });
     expect((await q(`select count(*)::int n from public.waitlist_invitation_batches where studio_id=$1`, [f.studioId]))[0].n).toBe(1);
   });
@@ -204,7 +200,6 @@ describe("replace", () => {
     expect((await q(`select * from public.replace_waitlist_invitation($1,$2,$3,(select i.id from public.new_client_waitlist_invitations i where i.entry_id=$3 order by i.issued_at desc limit 1))`, [f.studioId, f.userId, e]))[0].result).toBe("no_live_invitation");
     await create(f, [e], { fit: 0, shown: 0 }); const c = (await claim())[0]; await admitItem(f, c.item_id, e);
     expect((await q(`select * from public.replace_waitlist_invitation($1,$2,$3,(select i.id from public.new_client_waitlist_invitations i where i.entry_id=$3 order by i.issued_at desc limit 1))`, [f.studioId, m.userId, e]))[0].result).toBe("not_owner");
-    // A first-time outcome on a live invitation is allowed by the append-only guard (it only refuses rewriting an outcome already set), so nothing here disables or bypasses it.
     await q(`update public.new_client_waitlist_invitations set redeemed_at = now() where entry_id=$1`, [e]);
     expect((await q(`select * from public.replace_waitlist_invitation($1,$2,$3,(select i.id from public.new_client_waitlist_invitations i where i.entry_id=$3 order by i.issued_at desc limit 1))`, [f.studioId, f.userId, e]))[0].result).toBe("invitation_redeemed");
     expect((await q(`select status from public.new_client_waitlist_entries where id=$1`, [e]))[0].status).toBe("invited");
@@ -384,7 +379,6 @@ describe("replace, the studio lock and what a claimed item authorises", () => {
     const cap = await q(`select * from public.complete_waitlist_invitation_proof($1,$2)`, [adm[0].raw_token, proof[0].raw_challenge]);
     const d = await q(`select result from public.decline_new_client_waitlist_invitation($1,$2)`, [adm[0].raw_token, cap[0].raw_capability]);
     expect(d[0].result).toBe("declined");
-    // The decline opens an owner follow-up, which holds the person until handled; handle it so only the invitation state decides.
     await q(`update public.waitlist_followups set status = 'handled', closed_at = now() where entry_id=$1 and status = 'open'`, [a]);
     expect((await q(`select public.requeue_new_client_waitlist_entry($1,$2,$3) r`, [f.studioId, a, f.userId]))[0].r).toBe("requeued");
     const inv = (await q(`select declined_at, released_at, expired_at, expires_at > now() as unexpired from public.new_client_waitlist_invitations where entry_id=$1 order by issued_at desc limit 1`, [a]))[0];
@@ -401,7 +395,6 @@ describe("replace, the studio lock and what a claimed item authorises", () => {
       await s1.query("begin");
       const stopped = (await s1.query(`select * from public.stop_waitlist_batch($1,$2,$3,600)`, [f.studioId, f.userId, batch])).rows[0];
       expect(stopped).toMatchObject({ result: "stopped", cancelled: 6 });
-      // Session 2 asks for the SAME batch while session 1's stop is uncommitted: the claim must not see (or lease) the items, and it must not fail.
       let claimDone = false;
       const claimP = s2.query(`select * from public.claim_waitlist_batch_items(100,1000,600,$1,$2)`, [batch, f.userId]).then((r) => { claimDone = true; return r.rows; });
       await new Promise((r) => setTimeout(r, 400));
@@ -420,7 +413,7 @@ describe("replace, the studio lock and what a claimed item authorises", () => {
     await s1.connect(); await s2.connect();
     try {
       await s1.query("begin");
-      await s1.query(`select 1 from public.studios s where s.id = $1 for no key update`, [f.studioId]); // the same outer mutex admit, create and replace take
+      await s1.query(`select 1 from public.studios s where s.id = $1 for no key update`, [f.studioId]);
       let done = false;
       const stopP = s2.query(`select * from public.stop_waitlist_batch($1,$2,$3,600)`, [f.studioId, f.userId, batch]).then((r) => { done = true; return r.rows[0]; });
       await new Promise((r) => setTimeout(r, 600));

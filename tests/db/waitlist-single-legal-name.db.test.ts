@@ -1,5 +1,3 @@
-// Behavioural proof for migration 0353 (waitlist single legal name, v2 completion command). Synthetic values only.
-// Mirrors the helpers of tests/db/waitlist-profile-and-sms-consent-authority.db.test.ts (legacyEntry, issueGrant).
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool, seedStudio } from "./helpers/harness";
 
@@ -62,7 +60,6 @@ describe("0353 waitlist single legal name (v2 command)", () => {
     const id = await legacyEntry(s.studioId);
     const token = await issueGrant(s.studioId, id, s.userId);
     expect(await v2(token, { single: false, last: "" })).toBe("invalid_submission");
-    // The grant was not spent by a deficient submission: the retry works.
     expect(await v2(token, { single: false, last: "Jones" })).toBe("accepted");
     const r = await row(id);
     expect(r.last_name).toBe("Jones");

@@ -7,9 +7,6 @@ import { assembleClientInputs } from "@/lib/finance/statement-document-assemble"
 import { classifyVisit } from "@/lib/finance/statement-document";
 import { studioVisitStatus } from "@/lib/finance/statement-methods";
 
-// HON-123 / HON-122: a visit paid in parts, with refunds, is itemised on the statement. Nothing is netted: every payment stays at its full amount and a refund is
-// its own line. A read that cannot be completed is UNAVAILABLE, never a total that leaves ledger rows out. Synthetic values only.
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
 const T = "2026-11-10T15:00:00.000Z";
@@ -40,7 +37,6 @@ function fake(tables: Tables, failing?: string) {
 const SESSIONS = [{ id: "s1", appointment_id: A }];
 const card = (cents: number) => ({ session_id: "s1", appointment_id: A, charge_reason: "session_payment", status: "succeeded", amount_cents: cents, currency: "cad", stripe_livemode: true, refund_status: null, refund_amount_cents: null, stripe_refund_status: null, stripe_refund_id: null, stripe_charge_refund_event_id: null });
 
-// The $225 example: $100 card, $50 cash, a $75 transfer not yet confirmed; a $40 refund of the card payment.
 const LEDGER: Tables = {
   sessions: SESSIONS,
   payment_charge_attempts: [card(10000)],
@@ -69,11 +65,11 @@ describe("the statement itemises a visit paid in parts", () => {
     const k = st.all.kinds;
     expect(k.collected_card_session.cents).toBe(10000);
     expect(k.collected_cash).toEqual({ count: 1, cents: 5000 });
-    expect(k.collected_other_external.count).toBe(0); // the pending transfer is not collected
+    expect(k.collected_other_external.count).toBe(0);
     expect(k.still_owes_note.count).toBe(1);
-    expect(k.refunded_partial).toEqual({ count: 1, cents: 4000 }); // failed and legacy refunds add nothing here
+    expect(k.refunded_partial).toEqual({ count: 1, cents: 4000 });
     expect(k.bill_note.count).toBe(1);
-    expect(st.all.collectedCents).toBe(15000); // $100 + $50 stays gross; the refund is not taken off it
+    expect(st.all.collectedCents).toBe(15000);
     expect(st.reconciliation.rowsIn).toBe(st.reconciliation.rowsClassified);
   });
   it("a voided cash entry never appears", async () => {
@@ -159,7 +155,7 @@ describe("the client document judges a visit against its bill", () => {
   it("the unconfirmed transfer leaves its amount owed against the bill", async () => {
     const v = await doc(LEDGER);
     expect(v.state).toBe("confirmed_unpaid");
-    expect(v.owedCents).toBe(7500); // 225 - (100 card + 50 cash): the $75 transfer is owed, not received; the $40 returned does not reopen anything (Sam, 27 Nov 2026)
+    expect(v.owedCents).toBe(7500);
   });
   it("a payment reversal does NOT reopen a balance: $100 cash with $40 reversed on a $100 bill is paid (Sam, 27 Nov 2026)", async () => {
     const v = await doc({
@@ -177,7 +173,7 @@ describe("the client document judges a visit against its bill", () => {
     const plain = await doc(base);
     expect([plain.state, plain.owedCents]).toEqual(["confirmed_unpaid", 4000]);
     const withReversal = await doc({ ...base, payment_refunds: [{ appointment_id: A, amount_cents: 2000, currency: "cad", status: "succeeded", legacy: false, kind: "payment_reversal" }] });
-    expect([withReversal.state, withReversal.owedCents]).toEqual(["confirmed_unpaid", 4000]); // the reversal changes nothing about what is owed
+    expect([withReversal.state, withReversal.owedCents]).toEqual(["confirmed_unpaid", 4000]);
   });
   it("a price reduction with money returned counts the same way: $60 cash on a bill reduced from $100 to $60, then $40 returned, leaves $20 retained and $40 due (Codex P1)", async () => {
     const v = await doc({

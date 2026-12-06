@@ -9,18 +9,6 @@ import {
 } from "@/lib/search/navigation-registry";
 import { SETTINGS_CONTROLS } from "./fixtures/settings-controls.census";
 
-// IMPORT-01 — Global Search must not sell a capability the server refuses.
-//
-// Search V2-A.1 promises settings discoverability, and it delivered a "Quick
-// import" row whose title read as "go here and import your clients". Execution
-// is now operator-assisted, so that row had to change or go. It stays — an
-// owner searching "import" needs to find the one page that explains how to get
-// their records moved — but the promise it makes had to become true.
-//
-// This file exists next to, not instead of, the general coverage tests. Those
-// still prove every route carries a decision and every visible control
-// resolves; nothing here relaxes either.
-
 const ROOT = path.resolve(__dirname, "../../..");
 const OWNER: NavSearchContext = { isOwner: true, googleCalendarEnabled: false };
 const PRACTITIONER: NavSearchContext = {
@@ -90,7 +78,6 @@ describe("the import destination is still discoverable", () => {
 describe("the result row does not promise self-service execution", () => {
   it("the title is a destination, not a run-it-now verb phrase", () => {
     expect(IMPORT_ENTRY.title).toBe("Import clients and history");
-    // "Quick import" was the misleading half: it named a self-service action.
     expect(IMPORT_ENTRY.title).not.toMatch(/quick/i);
   });
 
@@ -106,7 +93,6 @@ describe("the result row does not promise self-service execution", () => {
         /import/i.test(e.description) ||
         e.keywords.some((k) => /import/i.test(k)),
     );
-    // Not vacuous: there are two import surfaces in the registry.
     expect(importish.length).toBeGreaterThanOrEqual(2);
     for (const entry of importish) {
       expect(

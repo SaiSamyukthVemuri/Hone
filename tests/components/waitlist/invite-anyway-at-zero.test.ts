@@ -7,10 +7,6 @@ import { BEYOND_ESTIMATE_CONFIRM_TEXT, BeyondEstimateConfirm, beyondEstimateConf
 import { ESTIMATE_UNREADABLE_COPY, invitationNoticeFor } from "@/lib/waitlist/invite-to-book-contract";
 import { COMPOSER_FIELD_NAMES, inviteSubmissionFromFormData } from "@/lib/waitlist/b4-invitation-draft";
 
-// "Invite anyway" when the estimate says no consultation availability remains. This repo has no jsdom, so a click cannot be dispatched here: the
-// decision a press makes is a pure function the form calls, proved directly, and the confirmation is proved by rendering it. The real clicks run in the
-// browser suite.
-
 const SRC = readFileSync(join(__dirname, "..", "..", "..", "components/waitlist/invite-composer.tsx"), "utf8");
 
 describe("what a press does at an estimate of zero", () => {

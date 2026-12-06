@@ -25,10 +25,6 @@ import Stripe from "stripe";
 import { StripePlatformUnavailableError } from "@/lib/stripe/studio-platform";
 import { refundCardPaymentPartial, isDefinitiveRefundRefusal, DEFINITIVE_REFUND_REFUSAL_CODES, type PendingRefundRow } from "@/lib/billing/payment-partial-refund";
 
-// HON-122 refund state machine (r4). Synthetic ids only.
-//   stored id => retrieve (never create); no id + recent => create (key = row id) then record_refund_sent; no id + older than the idempotency window =>
-//   list by metadata BEFORE create; terminal fail only for the explicit code allowlist, after ONE list; every other error is unknown.
-
 const now = Date.now();
 const row = (ageMs: number, stripeRefundId: string | null = null): PendingRefundRow => ({ id: "rf-1", studioId: "st-1", attemptId: "att-1", amountCents: 4000, status: "pending_stripe", source: "hone", requestedAt: new Date(now - ageMs).toISOString(), stripeRefundId });
 const made = { id: "re_1", status: "succeeded", charge: "ch_1", metadata: { hone_payment_refund_id: "rf-1" } };
@@ -37,9 +33,6 @@ const stripeErr = (code: string, type: "invalid_request_error" | "card_error" = 
 const finishCalls = () => S.finish.mock.calls.filter((c) => c[0] === "finish_payment_refund").map((c) => c[1]);
 const sentCalls = () => S.finish.mock.calls.filter((c) => c[0] === "record_refund_sent").map((c) => c[1]);
 
-// The seam is called with (studioId, purpose, { accountId, livemode }): the payment's OWN account and mode (HON-90 C2), so a refund is never sent
-// through credentials resolved from a different account. The seam is called with (studioId, purpose): a Canadian studio gets the "ca" client and "st-us" a DIFFERENT one, so a wrong studio, a wrong purpose or a
-// revert to the zero-argument call cannot pass unnoticed.
 const PAYMENT = { accountId: "acct_1", livemode: false };
 const caClient = { refunds: { create: S.create, list: S.list, retrieve: S.retrieve } };
 const usClient = { refunds: { create: S.usCreate, list: S.usList, retrieve: S.usRetrieve } };
@@ -60,18 +53,18 @@ describe("the Stripe client is resolved for THIS studio, for the existing connec
   it("lookup, retrieve and create each ask for (st-1, existing_account), once per call", async () => {
     S.list.mockResolvedValue({ data: [], has_more: false });
     S.create.mockResolvedValue({ ...made });
-    await refundCardPaymentPartial({ row: row(30 * 3600 * 1000), feeReturnedCents: null }); // old row: lookup, then create
+    await refundCardPaymentPartial({ row: row(30 * 3600 * 1000), feeReturnedCents: null });
     expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account", PAYMENT], ["st-1", "existing_account", PAYMENT]]);
     expect(S.list).toHaveBeenCalledTimes(1);
     expect(S.create).toHaveBeenCalledTimes(1);
     S.getStripe.mockClear();
     S.retrieve.mockResolvedValue({ ...made });
-    await refundCardPaymentPartial({ row: row(1000, "re_1"), feeReturnedCents: null }); // stored id: retrieve
+    await refundCardPaymentPartial({ row: row(1000, "re_1"), feeReturnedCents: null });
     expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account", PAYMENT]]);
     expect(S.retrieve).toHaveBeenCalledTimes(1);
     S.getStripe.mockClear();
     S.create.mockResolvedValue({ ...made });
-    await refundCardPaymentPartial({ row: row(1000), feeReturnedCents: null }); // recent row: create only
+    await refundCardPaymentPartial({ row: row(1000), feeReturnedCents: null });
     expect(S.getStripe.mock.calls).toEqual([["st-1", "existing_account", PAYMENT]]);
   });
 
@@ -208,7 +201,6 @@ describe("refundCardPaymentPartial", () => {
   });
 });
 
-// Privacy (finish_payment_refund stores the caller's failure fields): only the fixed sentence and a code-shaped value ever reach it, never a Stripe message.
 describe("what is passed to finish_payment_refund as the failure fields", () => {
   const HOSTILE = "Card ending 4242 for alice@example.com was refused, call +1 555 010 0000";
   it("a definitive Stripe refusal stores the fixed sentence, not the Stripe message", async () => {

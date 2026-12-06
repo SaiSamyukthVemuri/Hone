@@ -40,8 +40,8 @@ describe("Enter and Escape", () => {
     const r = onFinderKey({ ...typed, active: 1 }, "Enter", 3);
     expect(r.select).toBe(1);
     expect(r.state.open).toBe(false);
-    expect(onFinderKey(typed, "Enter", 3).select).toBeNull(); // typed but nothing pointed at: no accidental navigation
-    expect(onFinderKey({ ...typed, active: 5 }, "Enter", 3).select).toBeNull(); // a stale highlight beyond the list
+    expect(onFinderKey(typed, "Enter", 3).select).toBeNull();
+    expect(onFinderKey({ ...typed, active: 5 }, "Enter", 3).select).toBeNull();
     expect(onFinderKey({ ...typed, open: false, active: 1 }, "Enter", 3).select).toBeNull();
   });
   it("Escape closes the list first, then clears the text", () => {

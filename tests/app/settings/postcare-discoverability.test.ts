@@ -2,13 +2,9 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// Postcare auto-send discoverability fix (UI/copy only). The delivery-mode
-// control already existed + works (PR #360 / migration 0110); this PR makes it
-// findable and removes the stale "no auto-send" copy. No behavior/logic change.
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
-// The rail entries live in the nav registry (the layout only renders them).
 const LAYOUT = read("lib/settings/nav-registry.ts");
 const INTAKE = read("app/(app)/settings/forms/postcare/page.tsx");
 const FORM = read("app/(app)/settings/studio/PostcareSettingsForm.tsx");
@@ -60,7 +56,6 @@ describe("owner-only editing is preserved; non-owner sees read-only note", () =>
   });
   it("the save action stays owner-gated server-side (unchanged)", () => {
     expect(ACTIONS).toMatch(/updateStudioPostcareAction/);
-    // HON-124 item 19: the refusal is RETURNED (production redacts a thrown message), still before any write.
     expect(ACTIONS).toMatch(/practitioner\.role !== "owner"\) \{\s*return actionFailed\("Only the studio owner can change postcare settings\."\)/);
   });
 });

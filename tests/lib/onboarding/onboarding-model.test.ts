@@ -6,7 +6,6 @@ import {
   type OnboardingPersisted,
 } from "@/lib/onboarding/steps";
 
-// Fresh studio: nothing set up, no persisted progress.
 const EMPTY_SIGNALS: OnboardingSignals = {
   studioName: "Test Studio",
   hasSlug: true,
@@ -55,7 +54,6 @@ describe("buildOnboardingModel — progress + honesty", () => {
     expect(status("availability")).toBe("done");
     expect(status("booking")).toBe("done");
     expect(m.requiredComplete).toBe(true);
-    // Payments not ready, not skipped -> still todo (never false green).
     expect(status("payments")).toBe("todo");
   });
 
@@ -91,7 +89,6 @@ describe("buildOnboardingModel — payments optionality", () => {
       skippedSteps: ["payments"],
     });
     expect(m.steps.find((s) => s.key === "payments")!.status).toBe("skipped");
-    // Skipping payments does not block required completion.
     expect(m.requiredComplete).toBe(true);
   });
 
@@ -149,12 +146,10 @@ describe("buildOnboardingModel — resume pointer", () => {
       { ...EMPTY_SIGNALS, hasService: true },
       { ...FRESH_PERSISTED, currentStep: "bogus", completedSteps: ["welcome"] },
     );
-    // welcome done, service done (data) -> first open is availability.
     expect(m.currentStep).toBe("availability");
   });
 
   it("resumes at the optional payments step when it's the only thing left", () => {
-    // welcome acknowledged, required done, payments still todo -> next open step.
     const m = buildOnboardingModel(READY_SIGNALS, {
       ...FRESH_PERSISTED,
       currentStep: "not-a-step",
@@ -176,7 +171,6 @@ describe("buildOnboardingModel — resume pointer", () => {
   });
 
   it("steps past a completed data step even if it's the persisted pointer", () => {
-    // persisted at 'service' but service is now done -> auto-advance.
     const m = buildOnboardingModel(READY_SIGNALS, {
       ...FRESH_PERSISTED,
       currentStep: "service",
@@ -186,8 +180,6 @@ describe("buildOnboardingModel — resume pointer", () => {
   });
 
   it("an unacknowledged welcome is always the first stop, even if setup is done", () => {
-    // A studio configured via settings before opening the wizard still starts
-    // at the welcome intro.
     const m = buildOnboardingModel(READY_SIGNALS, FRESH_PERSISTED);
     expect(m.currentStep).toBe("welcome");
   });

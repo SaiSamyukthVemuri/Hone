@@ -2,11 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// A front-desk acceptance
-// lands on the front desk, whatever other memberships the person holds, and a
-// second desk studio goes through the receptionist chooser, never a stale
-// selection.
-
 const ctx = vi.hoisted(() => ({ result: {} as Record<string, unknown>, cleared: 0, flag: true }));
 
 vi.mock("next/navigation", () => ({
@@ -62,9 +57,6 @@ describe("acceptInvitationAction routes by the accepted role", () => {
     expect(await destination({ status: "linked", role: "practitioner", choose_studio: false })).toBe("/dashboard");
   });
 
-  // Production's completion guard (accept only a confirmed linked /
-  // already_linked) met this routing when production was merged into #850.
-  // The guard runs first, so a receptionist role never routes on its own.
   it.each([
     { status: "unknown", role: "receptionist", choose_studio: true },
     { role: "receptionist", choose_studio: false },

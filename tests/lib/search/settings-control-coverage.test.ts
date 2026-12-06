@@ -12,20 +12,6 @@ import {
   type SettingsControl,
 } from "./fixtures/settings-controls.census";
 
-// Global Search V2-A.1 — SETTINGS CONTROL coverage.
-//
-// THE BUG THIS EXISTS TO PREVENT
-// V2-A's tripwire proved every authenticated ROUTE carried a searchability
-// decision, and it passed. Search was still incomplete: Sam typed the exact
-// visible label "Booking horizon" in production and got nothing, because the
-// Booking page was registered while six of its eight controls were not.
-//
-//   ROUTE COVERAGE  — "can I find this page?"     (navigation-registry.test.ts)
-//   CONTROL COVERAGE — "can I find the exact setting I am looking at?"  (here)
-//
-// Both are required. Route coverage cannot detect a missing control, because
-// the route it checks is already present and already decided.
-
 const ROOT = path.resolve(__dirname, "../../..");
 const OWNER: NavSearchContext = { isOwner: true, googleCalendarEnabled: true };
 const PRACTITIONER: NavSearchContext = {
@@ -46,11 +32,6 @@ function routeOf(href: string): string {
 const searchable = SETTINGS_CONTROLS.filter((c) => c.decision === "searchable");
 const excluded = SETTINGS_CONTROLS.filter((c) => c.decision === "excluded");
 
-// ---------------------------------------------------------------------------
-// Source text per settings page: page.tsx plus its directly-imported
-// components, which is where the labels actually live.
-// ---------------------------------------------------------------------------
-
 function relativeImportsOf(file: string): string[] {
   const src = readFileSync(file, "utf8");
   const out: string[] = [];
@@ -67,13 +48,6 @@ function relativeImportsOf(file: string): string[] {
   return out;
 }
 
-/**
- * Collect a page and its relative imports TRANSITIVELY (bounded depth, cycle
- * safe). One level is not enough: /settings/tracking renders its field labels
- * in TrackingProviderForm, which page.tsx reaches only through
- * TrackingProviderSelector. A depth-1 walk silently missed them, which is
- * exactly the kind of quiet gap this file exists to prevent.
- */
 function componentTree(entry: string, maxDepth = 3): string[] {
   const seen = new Set<string>([entry]);
   let frontier = [entry];
@@ -95,7 +69,7 @@ function componentTree(entry: string, maxDepth = 3): string[] {
 function pageFileFor(route: string): string {
   const rel = route.replace(/^\//, "");
   const candidate = path.join(ROOT, "app", "(app)", rel, "page.tsx");
-  statSync(candidate); // throws if the route stopped existing
+  statSync(candidate);
   return candidate;
 }
 
@@ -112,18 +86,6 @@ function sourceTextFor(route: string): string {
 }
 
 const renderCache = new Map<string, string>();
-/**
- * Only the RENDERING files for a route: `.tsx` components, never `.ts` action
- * or helper modules.
- *
- * This distinction is load-bearing, and a negative control is what proved it.
- * Renaming the rendered "Booking horizon" label did NOT fail the staleness
- * check at first, because `booking/actions.ts` contains the same words inside
- * a validation error message ("Booking horizon must be one of: ..."). A check
- * that greps whole files therefore reports a control as present after the
- * control is gone — the exact false-negative this whole test file exists to
- * eliminate.
- */
 function renderSourceFor(route: string): string {
   const cached = renderCache.get(route);
   if (cached !== undefined) return cached;
@@ -141,14 +103,6 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/**
- * Is `label` present in a position that actually RENDERS? Three idioms, all
- * verified in this codebase:
- *   1. JSX text            >Booking horizon<
- *   2. string prop         title="Export your data" / label="Price"
- *   3. object literal      { label: "Send 24-hour reminders" }
- * A template literal inside a server action matches none of them.
- */
 function rendersLabel(route: string, label: string): boolean {
   const src = renderSourceFor(route);
   const l = escapeRegExp(collapse(label));
@@ -159,25 +113,15 @@ function rendersLabel(route: string, label: string): boolean {
   ].some((re) => re.test(src));
 }
 
-/**
- * JSX collapses whitespace, so a label written across several source lines
- * ("Public address (booking page and appointment emails)") renders as one string but is
- * stored with newlines and indentation. Compare on collapsed whitespace.
- */
 function collapse(value: string): string {
   return value.replace(/\s+/g, " ").trim();
 }
-
-// ---------------------------------------------------------------------------
-// 1. The census is honest — every label it claims still exists
-// ---------------------------------------------------------------------------
 
 describe("census integrity — every audited control is still real", () => {
   it("audits a meaningful number of controls across every settings page", () => {
     expect(SETTINGS_CONTROLS.length).toBeGreaterThanOrEqual(50);
     expect(searchable.length).toBeGreaterThanOrEqual(35);
     expect(excluded.length).toBeGreaterThanOrEqual(5);
-    // Every settings route that has controls is represented.
     const pages = new Set(SETTINGS_CONTROLS.map((c) => c.page));
     for (const required of [
       "/settings/profile",
@@ -208,8 +152,6 @@ describe("census integrity — every audited control is still real", () => {
   });
 
   it("every audited label still appears in its page's source", () => {
-    // THE STALENESS TRIPWIRE. Rename or delete a control and this fails here,
-    // loudly, instead of the control silently becoming unfindable.
     for (const control of SETTINGS_CONTROLS) {
       expect(
         rendersLabel(control.page, control.label),
@@ -232,10 +174,6 @@ describe("census integrity — every audited control is still real", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 2. Every searchable control actually resolves
-// ---------------------------------------------------------------------------
-
 describe("control coverage — the exact visible label finds the setting", () => {
   it("every searchable control names a registry entry that exists", () => {
     for (const control of searchable) {
@@ -248,8 +186,6 @@ describe("control coverage — the exact visible label finds the setting", () =>
   });
 
   it("searching the EXACT visible label returns that control's entry", () => {
-    // This is the assertion that would have caught the production failure:
-    // searching "Booking horizon" had to return the Booking horizon entry.
     for (const control of searchable) {
       const matches = matchNavEntries(control.label, ctxFor(control));
       const ids = matches.map((m) => m.entry.id);
@@ -304,26 +240,15 @@ describe("control coverage — the exact visible label finds the setting", () =>
   });
 });
 
-// ---------------------------------------------------------------------------
-// 3. Distinct controls on one page stay distinct
-// ---------------------------------------------------------------------------
-
 describe("anchors keep sibling controls distinct", () => {
   it("every control-level entry lands on the view that holds it, with no anchor", () => {
-    // Settings R2: one route per focused view, opened at its heading. Several
-    // controls on one view legitimately share that view's href (the search
-    // dedupes by href, so the first match stands for the view); what must never
-    // return is a fragment, which would scroll the view away from its heading.
     const views = new Set<string>();
     for (const control of searchable) {
-      // Only the split views (/settings/<group>/<view>) are one-view-per-route;
-      // flat pages keep their existing anchors.
       if (control.page.split("/").length < 4) continue;
       const entry = ENTRY_BY_ID.get(control.entryId!)!;
       expect(entry.href, `${control.label}: ${entry.id}`).not.toContain("#");
       views.add(control.page);
     }
-    // Not vacuous: the audited controls span many views.
     expect(views.size).toBeGreaterThanOrEqual(8);
   });
 
@@ -331,10 +256,7 @@ describe("anchors keep sibling controls distinct", () => {
     const booking = searchable.filter((c) =>
       c.page.startsWith("/settings/booking/"),
     );
-    // 9 since NEW-CLIENT-MODE-01 added the new-client admission control.
     expect(booking).toHaveLength(9);
-    // Settings R2: one route per view, no anchors. A control lands on the view
-    // that holds it, opened at its heading.
     for (const control of booking) {
       const href = ENTRY_BY_ID.get(control.entryId!)!.href;
       expect(href, control.label).toBe(control.page);
@@ -343,15 +265,6 @@ describe("anchors keep sibling controls distinct", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 4. Nothing new slips past the census
-// ---------------------------------------------------------------------------
-
-/**
- * Extract visible control labels from a file using the two idioms this
- * codebase actually uses for a settings field label. Deliberately narrow: a
- * declared file list with a verified minimum, not a general JSX parser.
- */
 function extractLabels(src: string): string[] {
   const out = new Set<string>();
   const patterns = [
@@ -360,7 +273,6 @@ function extractLabels(src: string): string[] {
   ];
   for (const re of patterns) {
     for (const m of src.matchAll(re)) {
-      // Drop nested markup (the red required asterisk) and interpolation.
       const text = collapse(
         m[1]
           .replace(/<[^>]*>[\s\S]*?<\/[^>]*>|<[^>]*>/g, "")
@@ -376,8 +288,6 @@ function extractLabels(src: string): string[] {
 
 describe("structural sweep — a new control cannot slip in unaudited", () => {
   it("the sweep still finds the labels it is supposed to find", () => {
-    // Guards the EXTRACTOR itself. If an idiom changes and extraction silently
-    // returns nothing, this fails instead of the sweep passing vacuously.
     for (const { file, minLabels } of STRUCTURAL_LABEL_SOURCES) {
       const labels = extractLabels(readFileSync(path.join(ROOT, file), "utf8"));
       expect(
@@ -415,10 +325,6 @@ describe("structural sweep — a new control cannot slip in unaudited", () => {
     ).toEqual([]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// 5. The reported production failure, pinned by name
-// ---------------------------------------------------------------------------
 
 describe("regression — the reported production failure", () => {
   const horizonQueries = [
@@ -474,8 +380,6 @@ describe("regression — the reported production failure", () => {
   });
 
   it("the generic Booking entry still works and does not swamp it", () => {
-    // Both must remain useful: "booking" is the page, "booking horizon" is the
-    // control. Neither may suppress the other.
     expect(matchNavEntries("booking", OWNER)[0]?.entry.title).toBe("Booking");
     expect(matchNavEntries("booking horizon", OWNER)[0]?.entry.title).toBe(
       "Booking horizon",
@@ -483,8 +387,6 @@ describe("regression — the reported production failure", () => {
   });
 });
 
-// A cheap directory guard so a whole new settings page cannot appear without
-// anyone noticing this file exists.
 describe("settings pages are all represented", () => {
   it("every settings route directory has at least one audited control or a documented reason", () => {
     const dir = path.join(ROOT, "app", "(app)", "settings");
@@ -500,9 +402,6 @@ describe("settings pages are all represented", () => {
 
     expect(routes.length).toBeGreaterThanOrEqual(14);
     const audited = new Set(SETTINGS_CONTROLS.map((c) => c.page));
-    // Every settings page with a page.tsx is audited, including /settings/calendar
-    // (the studio-wide display preferences live there now).
-    // Doorways/legacy URLs that only redirect to a focused view.
     const exempt = new Set<string>([
       "/settings/booking",
       "/settings/calendar",

@@ -2,14 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// The billing loaders read client_pricing on the service role AFTER an RLS-scoped user-JWT read of the
-// appointment proves membership and scope (ownership is each loader's own viewerIsOwner refusal) (see tests/lib/billing/pricing-service-role-ordering.test.ts for the
-// loader-level ordering). This runs that exact two-step shape against the REAL migrated chain with real JWTs:
-//   step 1  as the caller:   select the appointment (RLS)         -> found only for a member of that studio
-//   step 2  service role:    select client_pricing by studio+client, ONLY if step 1 found a row
-// Owner and an authorised (non-owner) practitioner get the custom price; another studio's owner and a missing
-// appointment get no price. Holds both before and after 0303 (the service-role step is policy-independent).
-
 let studio: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let other: SeededStudio;

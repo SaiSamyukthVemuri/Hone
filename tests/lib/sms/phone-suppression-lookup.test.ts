@@ -4,21 +4,6 @@ import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { SUPPRESSION_READ_MAX_PAGES, SUPPRESSION_READ_PAGE_SIZE } from "@/lib/sms/suppression-candidates";
 import { candidateRows, pagedSource, type FakeRow } from "@/tests/lib/sms/helpers/postgrest-pages";
 
-// ===========================================================================
-// 0208 — THE PHONE-WIDE READ: COMPLETE, AND FAIL-CLOSED (Codex P1 4234615485)
-// ===========================================================================
-//
-// The two candidate sources are the STOP route's own: opted-out `clients`, and
-// prospects through 0202's `waitlist_prospect_suppression_candidates`. Each
-// response from the fake stops at the API's row limit with no error, exactly
-// as PostgREST does. What this proves:
-// - both sources are read to the end, past the row limit, so a STOP anywhere
-//   is found;
-// - only stamped rows count, and the matching law is the STOP route's;
-// - ANY failed, incomplete or bounded-out read answers `ok: false`, never
-//   "not suppressed".
-// The same premise, on a REAL PostgREST: tests/db/sms-stop-read-beyond-row-limit.db.test.ts.
-
 const OPTED_OUT = "2026-09-01T10:00:00.000Z";
 const TARGET = "+1 (416) 555-7777";
 const ASKED = "416-555-7777";
@@ -62,11 +47,9 @@ describe("the read", () => {
   });
 
   it("pages until a page comes back EMPTY: a server limit below the page size cannot end it early", async () => {
-    // A server that caps at 300, under the reader's page size of 1,000: a reader
-    // trusting a short page to be the last would stop after 300 rows.
     const f = fakeAdmin(() => candidateRows(950, "c", {}, { 940: { phone: TARGET } }), () => [], { cap: 300 });
     expect(await lookupPhoneWideSuppression(f.admin, ASKED)).toEqual({ ok: true, suppressed: true });
-    expect(f.clientSource.requests).toBe(5); // 300 + 300 + 300 + 50, then the empty page
+    expect(f.clientSource.requests).toBe(5);
   });
 });
 
@@ -107,8 +90,6 @@ describe("FAILS CLOSED: a failed, incomplete or bounded-out read is `ok: false`,
   });
 
   it("BOUNDED OUT: more rows than the page ceiling allows is incomplete, so it fails closed", async () => {
-    // An endless source: every page after `after` is full. Generated per page,
-    // so the test stays fast while proving the reader stops at the ceiling.
     let requests = 0;
     const endless = {
       from: () => {
@@ -137,8 +118,6 @@ describe("FAILS CLOSED: a failed, incomplete or bounded-out read is `ok: false`,
   });
 
   it("a page whose ids do not advance is not trusted", async () => {
-    // A misbehaving source that ignores the keyset filter answers the same page
-    // forever; the reader refuses on the second identical page.
     const page = candidateRows(SUPPRESSION_READ_PAGE_SIZE, "c");
     const stuck = {
       from: () => {

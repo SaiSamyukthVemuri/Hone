@@ -1,9 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the collector's results and the fake's answers are untyped on purpose */
-// Independent verifier support: NAMED collector rows (SPEC-05A §5.3/§5.4), parametrized
-// by the system under test, so a mutant of collect or of the readers is judged by the
-// same rows the real collector satisfies. Each check returns null when the row holds,
-// else a short reason. Expected outcomes come from §5.3/§5.4 alone.
-
 
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
@@ -21,7 +16,6 @@ export interface CollectSut {
 }
 
 export const NOW = "2026-10-07T21:00:00Z";
-// The recorded golden world's own local definition (see historicalLocal).
 export const LOCAL = () => historicalLocal(classify);
 
 export async function runWith(sut: CollectSut, w: CWorld, opts: FakeOptions = {}, extra: { now?: () => any; local?: any } = {}) {

@@ -4,20 +4,6 @@ import {
   requireLoadedForTab,
 } from "@/app/(app)/clients/[id]/deferred-reads";
 
-// ===========================================================================
-// The PERF2 deferred-read invariant.
-//
-// #612's neutral values make NOT LOADED and LOADED AND EMPTY identical by
-// construction, so this assertion cannot look at values. It compares the tab
-// being rendered against the gate that decided whether that tab's read ran.
-// These tests pin both halves of that: it is silent when they agree, and it
-// names the read when they do not.
-//
-// The BEHAVIOURAL proof that it fires on a real regression lives in
-// tests/db/client-profile-tab-behaviour.db.test.ts, which renders the real
-// page. This file pins the helper itself.
-// ===========================================================================
-
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
@@ -53,7 +39,6 @@ describe("requireLoadedForTab", () => {
       const message = (err as Error).message;
       expect(message).toContain("overviewOnlyReads");
       expect(message).toContain("portalMessages");
-      // `intake` loaded, so naming it would send someone after the wrong read.
       expect(message).not.toContain("intake");
     }
   });
@@ -72,9 +57,6 @@ describe("requireLoadedForTab", () => {
   });
 
   it("carries read names and the tab, and nothing else", () => {
-    // Every caller passes read NAMES. Nothing in this module can reach a
-    // client id, a client name, or a loaded value, and this pins that the
-    // message is built from its arguments alone.
     try {
       requireLoadedForTab("messages", { messages: { portalMessageReplies: false } });
       expect.unreachable("the invariant must throw");
@@ -82,7 +64,7 @@ describe("requireLoadedForTab", () => {
       const message = (err as Error).message;
       const allowed = /^[A-Za-z0-9 ."',:;()/-]+$/;
       expect(allowed.test(message)).toBe(true);
-      expect(message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/); // no uuid
+      expect(message).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
     }
   });
 

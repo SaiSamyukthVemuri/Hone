@@ -38,14 +38,11 @@ import {
   writePrivate,
 } from "./helpers";
 
-// WIKI-AUTO-01 end to end, against a real git origin and a fake OpenWiki.
-
 beforeAll(isolateGitConfig);
 afterAll(restoreGitConfig);
 afterEach(cleanupTmp);
 
 type Fx = ReturnType<typeof createFixture>;
-// The persisted report is plain JSON, read field by field below.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Report = Record<string, any>;
 type Result = { outcome: string; reasonCode: string; reason: string; report: Report };
@@ -63,10 +60,6 @@ type Cfg = { stateDir: string };
 
 const IDENTITY = { name: "hone-wiki-runner[bot]", email: "runner@users.noreply.example.com" };
 
-/**
- * The ChatGPT login as openwiki@0.6.1 leaves it: dir 0700, `.env` 0600, the
- * OAuth keys it writes. Values are fixtures — nothing reads them.
- */
 function writeOauthState(config: { stateDir: string }, mode = 0o600, body?: string): string {
   const { dir, envFile } = oauthStatePaths(config);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -98,7 +91,6 @@ function setup(fx: Fx, overrides: Record<string, unknown> = {}) {
     timeoutMs: 60_000,
     env: {},
     requiredEnv: [],
-    // CI runs these tests on node 20; the host runs the runner on 22.x.
     nodeVersion: "22.23.2",
     ...configOverrides,
   };
@@ -139,17 +131,11 @@ function originBranches(fx: Fx): string[] {
   return git(fx.origin, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]).split("\n").filter(Boolean);
 }
 
-/** openwiki/.last-update.json exactly as openwiki@0.6.1 writes it (agent/utils.js writeLastUpdateMetadata). */
 function lastUpdateJson(gitHead: string, overrides: Record<string, unknown> = {}): string {
   const metadata = { updatedAt: "2026-10-05T03:30:00.000Z", command: "update", gitHead, model: "claude-fixture", status: "complete", language: "en", ...overrides };
   return `${JSON.stringify(metadata, null, 2)}\n`;
 }
 
-/**
- * Simulates `openwiki code --update --print`, including its writes outside
- * openwiki/. `pages` runs before OpenWiki's finish step (provenance, run
- * metadata); `after` runs once the run is otherwise complete.
- */
 function openWikiLike(opts: { pages?: (cwd: string) => void; after?: (cwd: string) => void } = {}): Gen {
   return async ({ cwd }) => {
     write(cwd, "openwiki/topic/kept-page.md", "# Kept page\n\nFeature is 2.\n");
@@ -168,7 +154,6 @@ function openWikiLike(opts: { pages?: (cwd: string) => void; after?: (cwd: strin
   };
 }
 
-/** A run that only refreshes run metadata, as OpenWiki's no-op path or an empty plan does. */
 function metadataOnly(opts: { lastUpdate?: Record<string, unknown>; manifest?: (cwd: string) => void } = {}): Gen {
   return async ({ cwd }) => {
     write(cwd, "openwiki/.last-update.json", lastUpdateJson(git(cwd, ["rev-parse", "HEAD"]), opts.lastUpdate));
@@ -178,29 +163,20 @@ function metadataOnly(opts: { lastUpdate?: Record<string, unknown>; manifest?: (
 }
 const metadataOnlyRun = metadataOnly();
 
-/** Commit files even where .gitignore would skip them (the fixture ignores /openwiki/.run.json, as the repository does). */
 function commitForced(fx: Fx, files: Record<string, string>, message: string): void {
   for (const [file, content] of Object.entries(files)) write(fx.work, file, content);
   git(fx.work, ["add", "--force", "--", ...Object.keys(files)]);
   git(fx.work, ["commit", "--quiet", "-m", message]);
 }
 
-/**
- * Retry tests run with a budget that leaves room for the retry. The default
- * test budget (60 s, under the 15-minute minimum) means the retry is always
- * skipped as `insufficient-time` elsewhere in this file. The sleep is injected
- * per test, so no test ever waits the real 60 s.
- */
 const RETRY_ENABLED = { timeoutMs: 600_000, minRetryBudgetMs: 0 };
 
-/** A source change after the recorded gitHead makes the wiki stale. */
 function makeStale(fx: Fx): string {
   const source2 = fx.commit({ "lib/feature.ts": "export const feature = 2;\n" }, "source: feature 2");
   fx.push();
   return source2;
 }
 
-/** Every pass in this file goes through here: the sink must never have had to withhold a producer's value. */
 async function pass(config: Record<string, unknown>, deps: Record<string, unknown>): Promise<Result> {
   const result: Result = await runNightly(config, deps);
   expect(result.report.withheld, `the sink withheld ${result.report.withheld} value(s) a producer handed it`).toBe(0);
@@ -215,7 +191,6 @@ async function run(fx: Fx, generator: Gen, overrides: Record<string, unknown> = 
   return { ...ctx, result, generator: spy };
 }
 
-/** Every place a pass leaves text: last-run.json, each runs/*.json, and the CLI line. */
 function sinks(stateDir: string, result: Result): Array<[string, string]> {
   const runs = path.join(stateDir, "runs");
   const files = [path.join(stateDir, "last-run.json"), ...(existsSync(runs) ? readdirSync(runs).map((n) => path.join(runs, n)) : [])];
@@ -302,7 +277,7 @@ describe("a stale wiki is regenerated and published", () => {
     expect(prs[0]).toMatchObject({ head: branch, base: "main" });
     expect(prs[0].body).toContain(source2);
     expect(comments).toEqual([{ number: 7, body: `@codex review\n\nExact head \`${head}\`.` }]);
-    expect(git(fx.origin, ["rev-parse", "refs/heads/main"])).toBe(tip); // never merged
+    expect(git(fx.origin, ["rev-parse", "refs/heads/main"])).toBe(tip);
     expect(result.report.pathGate).toEqual({ scanned: 10, rejected: 0, categories: [] });
   });
 
@@ -471,7 +446,6 @@ describe("metadata-only source advance (repository state is the cursor)", () => 
     expect(git(fx.origin, ["diff", "--name-only", tip, head])).toBe("openwiki/.last-update.json");
     expect(JSON.parse(git(fx.origin, ["show", `${head}:openwiki/.last-update.json`])).gitHead).toBe(source2);
 
-    // A human merges the PR (the runner never does).
     git(fx.work, ["fetch", "--quiet", "origin", branch]);
     git(fx.work, ["merge", "--quiet", "--no-ff", "-m", "Merge nightly metadata", "FETCH_HEAD"]);
     fx.push();
@@ -489,7 +463,6 @@ describe("production moved during generation", () => {
     makeStale(fx);
     const generate = openWikiLike();
     const { result, prs } = await run(fx, async (args) => {
-      // The race, deterministically: production advances while OpenWiki runs.
       fx.commit({ "lib/feature.ts": "export const feature = 3;\n" }, "source: feature 3 lands mid-run");
       fx.push();
       return generate(args);
@@ -603,7 +576,6 @@ describe("cleanup deletes only the branch it pushed (#786 review of 61c9496a)", 
     let movedTo = "";
     ctx.behavior.commentFails = true;
     ctx.behavior.beforeComment = async () => {
-      // Someone else pushes to the nightly branch between PR creation and the failed comment.
       const branch = ctx.prs[0].head;
       git(fx.work, ["fetch", "--quiet", "origin", branch]);
       git(fx.work, ["switch", "--quiet", "--detach", "FETCH_HEAD"]);
@@ -634,16 +606,8 @@ describe("cleanup deletes only the branch it pushed (#786 review of 61c9496a)", 
   });
 });
 
-// ---------------------------------------------------------------------------
-// The #786 architecture review of 2ba37643: ONE safe reporting boundary. The
-// tests below are per defect FAMILY: each runs every member it names through
-// the real runner and checks every sink (last-run.json, each runs/*.json and
-// the CLI line), not one string in one place.
-// ---------------------------------------------------------------------------
-
 describe("G1/G2: the path gate runs before any changed path is recorded", () => {
   const SENSITIVE_PATHS: Array<[string, string, string, string]> = [
-    // [label, path the run writes, literal that must appear nowhere, gate category]
     ["unexpected: a hyphenated denylisted name", "docs/Synthetic-Person.md", "synthetic-person", "denylist-term"],
     ["unexpected: a tenant slug", "lib/synthetic-studio-one/config.ts", "synthetic-studio-one", "tenant-slug"],
     ["unexpected: an email address", "notes/zz.unique.person@hone.example.org.md", "zz.unique.person@hone.example.org", "email"],
@@ -692,13 +656,13 @@ describe("G1/G2: the path gate runs before any changed path is recorded", () => 
         pages: (cwd) => {
           write(cwd, "docs/Synthetic-Person.md", "x\n");
           write(cwd, "openwiki/studios/synthetic-studio-one.md", "x\n");
-          write(cwd, "lib/feature.ts", "export const feature = 99;\n"); // a clean unexpected write in the same run
+          write(cwd, "lib/feature.ts", "export const feature = 99;\n");
         },
       }),
     );
     expect(result.reasonCode).toBe("PATH_PRIVACY_REJECTED");
     expect(result.report.safeDetails).toEqual({ paths: 2, categories: ["denylist-term", "tenant-slug"] });
-    expect(result.report.discarded).toEqual([]); // not even the clean path: nothing is recorded once the gate fails
+    expect(result.report.discarded).toEqual([]);
     expectNowhere(config.stateDir, result, ["synthetic-person", "synthetic-studio-one"]);
   });
 });
@@ -718,7 +682,6 @@ describe("G3: privacy hits are represented in report.checks without what they ma
       }),
     );
     expect(result.reasonCode).toBe("CONTENT_PRIVACY_HITS");
-    // Sidecar lines count every scanned key and string: schemaVersion, claims, id, "claim_1", statement, <the statement>.
     expect(result.report.checks.privacyHits).toEqual([
       { file: "openwiki/.claims/topic/kept-page.json", line: 6, category: "email" },
       { file: "openwiki/.claims/topic/kept-page.json", line: 6, category: "denylist-term" },
@@ -742,7 +705,6 @@ describe("G3: privacy hits are represented in report.checks without what they ma
       "PROVENANCE_INVALID",
       "CONTENT_PRIVACY_HITS",
     ]);
-    // run() asserted the sink withheld nothing, so every path below was one the gate cleared.
     expect(result.report.checks).toEqual({
       lastUpdate: [],
       manifest: [],
@@ -931,13 +893,6 @@ describe("G10: no error text, API text or repository text reaches a sink", () =>
   });
 });
 
-// ---------------------------------------------------------------------------
-// #786 review of 826eea45: generated run metadata is published, so it is held
-// to OpenWiki's own strict schemas and every free-text value in it goes
-// through the same privacy scan. The optional run limits are validated by one
-// parser before they are converted.
-// ---------------------------------------------------------------------------
-
 describe("run metadata: strict schemas, and the same privacy scan for every free-text value", () => {
   const setCompletedBy = (value: string) => (cwd: string) => {
     const manifest = JSON.parse(read(cwd, "openwiki/.page-manifest.json"));
@@ -1051,7 +1006,6 @@ describe("run metadata: strict schemas, and the same privacy scan for every free
 describe("optional run limits: one parser, validated before conversion", () => {
   const GB = 2 ** 30;
   const VARIABLES: Array<[string, "minFreeBytes" | "timeoutMs", number, number]> = [
-    // [variable, config field, its unit in the field, documented default]
     ["HONE_WIKI_MIN_FREE_GB", "minFreeBytes", GB, 10],
     ["HONE_WIKI_RUN_TIMEOUT_MIN", "timeoutMs", 60_000, 90],
   ];
@@ -1139,9 +1093,6 @@ describe("WIKI-AUTO-OAUTH-01: the model is billed through a ChatGPT login, not a
     expect(generator).not.toHaveBeenCalled();
   });
 
-  // The control for the five above: the same fixture, logged in and private,
-  // reaches the generator. Without this each refusal could be passing for an
-  // unrelated reason.
   it("an owner-only login that can refresh reaches the generator", async () => {
     const fx = createFixture();
     makeStale(fx);
@@ -1160,7 +1111,6 @@ describe("WIKI-AUTO-OAUTH-01: the model is billed through a ChatGPT login, not a
     const SECRETS = ["zzUniqueAccessTokenValue0123456789", "zzUniqueRefreshTokenValue0123456789"];
     writeOauthState(ctx.config, 0o600, `OPENAI_CHATGPT_ACCESS_TOKEN=${SECRETS[0]}\nOPENAI_CHATGPT_REFRESH_TOKEN=${SECRETS[1]}\n`);
 
-    // The child is told WHERE the login is and nothing about what is in it.
     const invocation = buildGeneratorInvocation(ctx.config);
     expect(invocation.env.OPENWIKI_CONFIG_DIR).toBe(oauthStatePaths(ctx.config).dir);
     for (const value of Object.values(invocation.env)) for (const secret of SECRETS) expect(String(value)).not.toContain(secret);
@@ -1177,21 +1127,13 @@ describe("WIKI-AUTO-OAUTH-01: the model is billed through a ChatGPT login, not a
   });
 });
 
-// ---------------------------------------------------------------------------
-// WIKI-RETRY-01: one bounded retry around generation only. The 2026-10-05
-// host diagnostic showed OpenWiki exiting 1 on "Our servers are currently
-// overloaded"; openwiki@0.6.1 exits 0 or 1 and records no error class, so the
-// runner retries once after a prompt non-zero exit, and nothing else.
-// ---------------------------------------------------------------------------
-
 describe("WIKI-RETRY-01: at most one generator retry, for generation only", () => {
   const OVERLOADED = "Our servers are currently overloaded. Please try again later.";
   const recordingSleep = () =>
     vi.fn(async (ms: number) => {
-      void ms; // recorded by the mock; the retry tests never really wait
+      void ms;
     });
 
-  /** A first attempt that fails the way the host did, after leaving the debris a failed OpenWiki run leaves. */
   const failingAttempt = async ({ cwd }: { cwd: string }) => {
     write(cwd, "openwiki/.run.json", JSON.stringify({ phase: "planning" }));
     write(cwd, "AGENTS.md", AGENTS_TEMPLATE_REWRITE);
@@ -1265,7 +1207,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
     const fx = createFixture();
     makeStale(fx);
     const sleep = recordingSleep();
-    // 10 minutes of budget, less the 60 s delay, is under the 15-minute minimum a retry needs.
     const { result, generator } = await run(fx, failingAttempt, { timeoutMs: 600_000 }, {}, { sleep });
     expect(result.report.generator).toMatchObject({ attempts: 1, retried: false, noRetryReason: "insufficient-time" });
     expect(generator).toHaveBeenCalledTimes(1);
@@ -1279,9 +1220,8 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
     let skew = 0;
     const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + skew);
     try {
-      // Enough budget before the wait (10 min, minus 60 s, over the 1-minute minimum)...
       const sleep = vi.fn(async () => {
-        skew = 580_000; // ...but the timer fires 9 m 40 s late, leaving about 20 s.
+        skew = 580_000;
       });
       const { result, generator } = await run(fx, failingAttempt, { timeoutMs: 600_000, minRetryBudgetMs: 60_000 }, {}, { sleep });
       expect(sleep).toHaveBeenCalledTimes(1);
@@ -1306,7 +1246,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
       },
       RETRY_ENABLED,
       {},
-      // A short real wait, so time visibly passes between the two attempts.
       { sleep: () => new Promise((resolve) => setTimeout(resolve, 25)) },
     );
     expect(budgets).toHaveLength(2);
@@ -1323,8 +1262,6 @@ describe("WIKI-RETRY-01: at most one generator retry, for generation only", () =
       "PATH_PRIVACY_REJECTED",
     ],
     [
-      // Not openwiki@0.6.1's interrupted state: that keeps the BASE gitHead
-      // (see WIKI-INTERRUPTED-RETRY-01 below), so this is arbitrary state.
       "an interrupted status recorded against the source head (state validation)",
       () =>
         openWikiLike({
@@ -1422,15 +1359,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
       void ms;
     });
 
-  /**
-   * openwiki@0.6.1 when a page worker throws before submitting, as read from
-   * the pinned package (guards.mjs isInterruptedGeneration): run state is
-   * written, the page is restored and SKIPPED, finalization still rewrites it
-   * and refreshes its Claim sidecar while finish keeps its PREVIOUS manifest
-   * entry verbatim, the update is recorded `interrupted` with the gitHead the
-   * run STARTED from, run state is removed last, and the CLI exits 0. A page
-   * the attempt did complete (`residue.md`) must never reach a later attempt.
-   */
   function interruptedLike(baseGitHead: string, opts: { pages?: (cwd: string) => void; after?: (cwd: string) => void } = {}): Gen {
     return async ({ cwd }) => {
       write(cwd, "openwiki/.run.json", JSON.stringify({ phase: "pages" }));
@@ -1449,7 +1377,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     };
   }
 
-  /** A new page with valid provenance, so a variant fails for exactly one reason. */
   const addPage = (file: string, body: string) => (cwd: string) => {
     write(cwd, file, body);
     stampProvenance(cwd, [file]);
@@ -1461,7 +1388,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     const { result } = await run(fx, interruptedLike(fx.source1), { publish: false });
     expect(result.reasonCode).toBe("LAST_UPDATE_INVALID");
     expect(result.report.checks.lastUpdate).toEqual(["status-not-complete", "git-head-mismatch"]);
-    // The host's signature: a manifest mismatch for the skipped page, its sidecar agreeing with the bytes.
     expect(result.report.checks.provenance).toEqual([{ file: "openwiki/topic/kept-page.md", problem: "manifest-page-version-mismatch" }]);
     expect(codes(result)).toEqual(["LAST_UPDATE_INVALID", "PROVENANCE_INVALID"]);
   });
@@ -1511,11 +1437,9 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     });
     expect(result.report.generator).toMatchObject({ attempts: 2, retried: true, retryReason: "interrupted_generation", finalExitCode: 0, timedOut: false });
     expect(result.report.generator.noRetryReason).toBeUndefined();
-    // The report describes the attempt that was published, and only it.
     expect(result.report.checks.lastUpdate).toEqual([]);
     expect(result.report.checks.provenance).toEqual([]);
     expect((result.report.discarded as Array<{ path: string }>).map((d) => d.path).sort()).toEqual([".github/workflows/openwiki-update.yml", "AGENTS.md"]);
-    // Exactly the clean run's change set: nothing the interrupted attempt wrote.
     expect(prs).toHaveLength(1);
     const head = originRef(fx, result.report.publish.branch)!;
     expect(git(fx.origin, ["diff", "--name-status", "--no-renames", tip, head]).split("\n").sort()).toEqual([
@@ -1531,7 +1455,7 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     expect(git(fx.origin, ["show", `${head}:openwiki/topic/kept-page.md`])).toBe("# Kept page\n\nFeature is 2.");
     expect(git(fx.origin, ["show", `${head}:openwiki/INSTRUCTIONS.md`])).toBe("# Instructions\n\nAuthored.");
     expect(JSON.parse(git(fx.origin, ["show", `${head}:openwiki/.last-update.json`])).gitHead).toBe(source2);
-    expect(git(fx.origin, ["rev-parse", "refs/heads/main"])).toBe(tip); // never merged
+    expect(git(fx.origin, ["rev-parse", "refs/heads/main"])).toBe(tip);
   });
 
   it("a second interrupted attempt fails closed after exactly two, publishing nothing", async () => {
@@ -1631,7 +1555,6 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     const fx = createFixture();
     makeStale(fx);
     const sleep = recordingSleep();
-    // 10 minutes of budget, less the 60 s delay, is under the 15-minute minimum a retry needs.
     const before = await run(fx, interruptedLike(fx.source1), { timeoutMs: 600_000 }, {}, { sleep });
     expect(before.result.reasonCode).toBe("LAST_UPDATE_INVALID");
     expect(before.result.report.generator).toMatchObject({ attempts: 1, retried: false, noRetryReason: "insufficient-time" });
@@ -1645,7 +1568,7 @@ describe("WIKI-INTERRUPTED-RETRY-01: one clean retry for openwiki@0.6.1's interr
     const clock = vi.spyOn(Date, "now").mockImplementation(() => realNow() + skew);
     try {
       const late = vi.fn(async () => {
-        skew = 580_000; // the timer fires 9 m 40 s late, leaving about 20 s
+        skew = 580_000;
       });
       const after = await run(fx2, interruptedLike(fx2.source1), { timeoutMs: 600_000, minRetryBudgetMs: 60_000 }, {}, { sleep: late });
       expect(late).toHaveBeenCalledTimes(1);
@@ -2053,7 +1976,6 @@ describe("environment and generator contract", () => {
     expect(text).toContain("OPENWIKI_PROVIDER must be openai-chatgpt");
     for (const literal of ["secret-value", "STRIPE_SECRET_KEY", "SYNTHETIC_PERSON"]) expect(text).not.toContain(literal);
     expect(checkEnvironment(Object.fromEntries(REQUIRED_ENV.map((n: string) => [n, ENV_VALUE_RULES[n] ?? "1"])))).toEqual([]);
-    // Billing moved to a ChatGPT login: no model key file is named any more.
     expect(REQUIRED_ENV).not.toContain("HONE_WIKI_ANTHROPIC_API_KEY_FILE");
   });
 
@@ -2079,7 +2001,6 @@ describe("environment and generator contract", () => {
       ].sort(),
     );
     expect(invocation.env).toMatchObject({ OPENWIKI_PROVIDER: "openai-chatgpt", OPENWIKI_TELEMETRY_DISABLED: "1", DO_NOT_TRACK: "1" });
-    // No model API key of any provider reaches the child; the login does the billing.
     for (const name of FORBIDDEN_ENV) expect(invocation.env).not.toHaveProperty(name);
     expect(invocation.env.OPENWIKI_CONFIG_DIR).toBe(oauthStatePaths(config).dir);
   });

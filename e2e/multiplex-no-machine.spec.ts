@@ -5,9 +5,6 @@ import { seedE2eStudio, seedE2eMember, setPlatformRolloutMode, sql } from "./hel
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
 
-// MULTIPLEX FOR A STUDIO WITH NO REGISTERED MACHINE. REAL browser, REAL local stack, synthetic studio/client/values.
-// The studio has ZERO registered machines, no xCell history and the xCell rollout OFF (the Twin-only default), and still charts a complete
-// MultiPlex visit from the first area. Desktop Chromium, an iPhone-size Chromium emulation, and an emulated iPhone 13 in WebKit.
 const T = 20_000;
 test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
 test.beforeAll(async () => { await setPlatformRolloutMode("off"); });
@@ -51,7 +48,6 @@ async function noOverflow(page: Page) {
 const pill = (page: Page, label: string) => page.locator("button", { hasText: new RegExp(`^${label}$`) }).and(page.locator(":not([data-testid^='machine-mode-'])")).first();
 const draft = (page: Page) => page.getByTestId("machine-setting-draft").locator("input");
 
-// MULTIPLEX LIVES UNDER THERMOLYSIS: press Thermolysis (when it is not the mode yet), then pick MultiPlex in its Modality choice.
 const modality = (page: Page) => page.getByTestId("modality-select");
 async function chooseMultiplex(page: Page) {
   if ((await page.locator('[data-testid="modality-select"] option[value="Multiplex"]').count()) === 0) await pill(page, "Thermolysis").click();
@@ -59,7 +55,6 @@ async function chooseMultiplex(page: Page) {
 }
 const V = { el: "12", slowDur: "1.85", slowInt: "30", flashDur: "0.033", flashInt: "60", pulses: "3" };
 
-// A saved MultiPlex area reopens as MultiPlex with the exact readings, and the next visit recalls them as reference.
 async function reopenAndRecall(page: Page, s: { clientId: string; seed: { studioId: string } }, sessionId: string, blockId: string) {
   await expect.poll(async () => Object.keys(await readingsOf(blockId)).length, { timeout: T }).toBeGreaterThan(0);
   const r = await readingsOf(blockId);
@@ -73,7 +68,6 @@ async function reopenAndRecall(page: Page, s: { clientId: string; seed: { studio
   await expect(card).toContainText("1.85");
   await expect(card).toContainText("0.033");
   await expect(card).toContainText(/Pulse count\s*3/);
-  // The click can land before the page has hydrated (WebKit, right after a reload); retry it until the editor is really open.
   await expect(async () => {
     await page.getByTestId(`edit-area-${blockId}`).click({ timeout: 3000 });
     await expect(modality(page)).toHaveValue("Multiplex", { timeout: 3000 });
@@ -106,31 +100,25 @@ for (const device of DEVICES) {
       const sessionId = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
 
-      // THE PILL IS BESIDE THE THREE MODES FROM THE FIRST VISIT, labelled with the machine it belongs to, with the Machine panel still closed.
       await expect(page.getByTestId("machine-first-open")).toBeVisible({ timeout: T });
-      // There is NO fourth pill: MultiPlex is under Thermolysis's Modality choice, labelled with the machine it belongs to.
       await expect(page.getByTestId("mode-multiplex")).toHaveCount(0);
       for (const m of ["Thermolysis", "Blend", "Galvanic"]) await expect(pill(page, m)).toBeVisible();
       await pill(page, "Thermolysis").click();
       await expect(modality(page).locator('option[value="Multiplex"]')).toHaveText("MultiPlex");
       await pill(page, "Blend").click();
       await expect(modality(page).locator('option[value="Multiplex"]'), "Blend has no MultiPlex").toHaveCount(0);
-      // THE NEW VIEW TOGGLE IS NOT THERE: the combined rollout stays Twin-only, and MultiPlex does not depend on it.
       await expect(page.getByTestId("charting-view-toggle")).toHaveCount(0);
 
-      // Typed values survive mode switches: Thermolysis 42, MultiPlex, Blend, back.
       await pill(page, "Thermolysis").click();
       const legacyIntensity = page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first();
       await legacyIntensity.fill("42");
       await chooseMultiplex(page);
-      // The first click also opens the Machine panel (its context loads from the server); MultiPlex settles pressed before the next click.
       await expect(modality(page)).toHaveValue("Multiplex", { timeout: T });
       await pill(page, "Blend").click();
       await pill(page, "Thermolysis").click();
       await expect(legacyIntensity).toHaveValue("42");
       await chooseMultiplex(page);
 
-      // The seven inputs appear ONCE, under Treatment readings, none in the Machine panel; the machine is shown as not specified.
       const region = page.getByRole("region", { name: "Treatment readings" });
       await expect(region.getByTestId("machine-setting-draft")).toBeVisible({ timeout: T });
       await expect(page.getByTestId("machine-setting-draft")).toHaveCount(1);
@@ -175,7 +163,6 @@ for (const device of DEVICES) {
       expect("displayed_ul" in r, "blank UL stays blank").toBe(false);
       expect("snap.snap_interval" in r, "blank interval stays blank").toBe(false);
 
-      // REOPEN: the card shows what was recorded and never names the placeholder as a machine of the studio's.
       await page.reload();
       const card = page.getByTestId(`area-section-${blockId}`);
       await expect(card.getByTestId("machine-recorded-setups")).toBeVisible({ timeout: T });
@@ -188,7 +175,6 @@ for (const device of DEVICES) {
       await expect(page.getByTestId("machine-recorded-setups")).toContainText("0.033");
       await noOverflow(page);
 
-      // NEXT VISIT: the previous values show as REFERENCE, the pulse count carries as 3, and nothing is written for the new visit.
       await page.goto(`/clients/${s.clientId}/sessions/${sessionId}`);
       await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
       const next = await startSession(page, s.clientId);
@@ -201,8 +187,6 @@ for (const device of DEVICES) {
       await noOverflow(page);
     });
 
-    // SAVE PRESSED THE MOMENT MULTIPLEX IS PICKED, before the Machine panel's first load can have finished: the form holds Save until the choice
-    // resolves, so a legacy area is never written. Whatever was pressed early, every saved area is MultiPlex with its readings, none is legacy.
     test("pressing Save right after picking MultiPlex never saves a legacy area", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
@@ -213,7 +197,6 @@ for (const device of DEVICES) {
       await pill(page, "Thermolysis").click();
       await page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first().fill("42");
       await chooseMultiplex(page);
-      // no wait: Save is pressed at once (the held button ignores it) and again after the choice has settled.
       await page.getByTestId("save-treatment-area").click({ force: true, timeout: T }).catch(() => undefined);
       expect((await blocksOf(sessionId)).filter((b) => b.mode !== null).length, "no legacy area was written by the early Save").toBe(0);
       await expect(modality(page)).toHaveValue("Multiplex", { timeout: T });
@@ -235,8 +218,6 @@ for (const device of DEVICES) {
       await reopenAndRecall(page, s, sessionId, blocks[0]!.id);
     });
 
-    // A FAILED LOAD: the first MultiPlex choice cannot load (the request is refused), Save is refused with a plain message, NOTHING is written, and the
-    // typed values are still on the screen. Picking MultiPlex again once the network is back loads it, and the same draft then saves as MultiPlex.
     test("a failed MultiPlex load saves nothing, keeps the typed values, and the retry saves as MultiPlex", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
@@ -261,7 +242,6 @@ for (const device of DEVICES) {
       await expect(intensity, "the typed value is still there").toHaveValue("42");
 
       refuse = false;
-      // The network is back: drop the interception entirely (a pass-through route is itself a variable in WebKit) before the retry.
       await page.unroute("**/*");
       await chooseMultiplex(page);
       await expect(modality(page)).toHaveValue("Multiplex", { timeout: T });
@@ -296,8 +276,6 @@ test.describe("a studio with the rollout OFF", () => {
   });
 });
 
-// THE OTHER THREE MODES, in the same studio (zero machines): Thermolysis, Blend and Galvanic areas save with their own values, reopen unchanged, and
-// carry NO machine at all (no placeholder, no profile). MultiPlex being on offer must change nothing about them.
 for (const device of [
   { name: "desktop 1280", viewport: { width: 1280, height: 800 }, only: "chromium" },
   { name: "iPhone 13 (WebKit emulation)", viewport: null, only: "webkit-iphone-visit" },

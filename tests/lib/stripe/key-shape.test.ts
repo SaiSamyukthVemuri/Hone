@@ -3,8 +3,6 @@ import { parseStripeSecretKey, stripeSecretKeyBody } from "@/lib/stripe/key-shap
 
 vi.mock("server-only", () => ({}));
 
-// Stripe restricted secret keys (rk_) are accepted wherever standard ones (sk_) are, and keep live and test strictly apart:
-// rk_live_ gets every gate sk_live_ gets, rk_test_ is test like sk_test_. Keys are synthetic and built by concatenation.
 const BODY = "A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8S9t0";
 const SK_TEST = "sk_test_" + BODY;
 const SK_LIVE = "sk_live_" + BODY;

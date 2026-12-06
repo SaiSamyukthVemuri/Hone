@@ -1,24 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// SMS-01 — the invitation SMS is wired beside the email, in the SAME request,
-// and runs AFTER the practitioner's response.
-//
-// The raw token exists only in the request that minted the invitation, so the
-// text can only be sent here. These cases drive the real adapter
-// (`admissionCommandAdapter.inviteToBook`) with the database, the session and
-// both channel senders substituted, and `after()` replaced by a queue the test
-// drains, and pin:
-//
-//   * the action answers BEFORE the text runs, so a stalled provider can never
-//     hold it open, and the text still runs once the response is out;
-//   * both channels receive the SAME invitation id and the SAME secure link;
-//   * the practitioner's outcome is still the EMAIL's disposition -- the text
-//     can neither improve nor spoil it, even when it throws;
-//   * a refused, lost or unreadable admission texts nobody;
-//   * an email failure does not stop the text (independent channels).
-// ===========================================================================
-
 const RAW = "r".repeat(64);
 const ADMITTED = {
   result: "admitted",
@@ -31,7 +12,6 @@ const ADMITTED = {
 
 const rpc = vi.fn();
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
-    // The admission round is plumbing (lib/waitlist/auto-round.ts); this suite is about the admit call.
     rpc: (name: string, args: unknown) =>
       name === "open_new_client_waitlist_admission_round"
         ? Promise.resolve({ data: [{ result: "opened" }], error: null })
@@ -41,7 +21,6 @@ vi.mock("@/lib/waitlist/send-time-fit", () => ({
   computeConsultationFit: async () => ({ ok: true, fit: 5, firstDate: "2026-09-22" }),
 }));
 
-
 const getCurrentPractitionerWithStudio = vi.fn();
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: () => getCurrentPractitionerWithStudio(),
@@ -50,8 +29,6 @@ const sessionActor = vi.fn();
 vi.mock("@/lib/booking/session-actor", () => ({ sessionActor: () => sessionActor() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
 
-// after(): recorded, so what the adapter hands it is an assertion. Next's real
-// after() semantics are proven in invitation-sms-after-phase.test.ts.
 const deferred: unknown[] = [];
 const scheduling = { throws: false };
 vi.mock("next/server", () => ({
@@ -120,8 +97,6 @@ beforeEach(() => {
   sendWaitlistInvitationSms.mockResolvedValue({ state: "accepted" });
 });
 
-// The text starts on a later macrotask. Let every text a test started begin
-// before the next test resets the senders, so none leaks into its mocks.
 afterEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 describe("both channels, one invitation, one link", () => {
@@ -157,7 +132,7 @@ describe("the text never holds the response open", () => {
     sendWaitlistInvitationSms.mockImplementation(() => new Promise(() => undefined));
     const out = await invite();
     expect(out).toMatchObject({ state: "committed", delivery: "accepted" });
-    expect(deferred).toHaveLength(1); // scheduled, not awaited
+    expect(deferred).toHaveLength(1);
   });
 
   it("outside a request scope the text still runs, fire-and-forget", async () => {

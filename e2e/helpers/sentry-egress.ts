@@ -1,15 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { E2E_SENTRY_EGRESS_GUARD, E2E_SENTRY_EGRESS_LOG } from "./local-env";
 
-// SENTRY-E2E-NOISE-02. Reads what the lane's server WOULD have sent to Sentry,
-// as recorded by e2e/helpers/sentry-egress-guard.cjs, so a spec can assert on
-// the real runtime path: the real server, the real SDKs, the real tunnel.
-//
-// The record file is append-only and outlives a run, so a reader takes a MARK
-// (the file's length) before acting and reads only what was appended after it:
-// cost stays proportional to one test's traffic however long the file grows,
-// and no clock comparison between the server and the runner is involved.
-
 export type EgressException = {
   type?: string;
   value?: string;
@@ -41,7 +32,6 @@ export type EgressErrorEvent = { record: EgressRecord; item: EgressItem };
 
 export type EgressMark = { offset: number };
 
-/** The point after which a reader is interested: everything appended later. */
 export function markSentryEgress(): EgressMark {
   if (!existsSync(E2E_SENTRY_EGRESS_LOG)) return { offset: 0 };
   const fd = openSync(E2E_SENTRY_EGRESS_LOG, "r");
@@ -52,7 +42,6 @@ export function markSentryEgress(): EgressMark {
   }
 }
 
-/** Every complete record appended since `mark`. */
 export function readSentryEgress(mark: EgressMark): EgressRecord[] {
   if (!existsSync(E2E_SENTRY_EGRESS_LOG)) return [];
   const fd = openSync(E2E_SENTRY_EGRESS_LOG, "r");
@@ -66,8 +55,6 @@ export function readSentryEgress(mark: EgressMark): EgressRecord[] {
   } finally {
     closeSync(fd);
   }
-  // Only newline-terminated lines are complete; a line still being appended is
-  // read whole on the next poll, because every poll re-reads from the mark.
   const complete = text.slice(0, text.lastIndexOf("\n") + 1);
   return complete
     .split("\n")
@@ -75,27 +62,18 @@ export function readSentryEgress(mark: EgressMark): EgressRecord[] {
     .map((line) => JSON.parse(line) as EgressRecord);
 }
 
-/** The error events among `records`, each with the envelope that carried it. */
 export function errorEvents(records: EgressRecord[]): EgressErrorEvent[] {
   return records.flatMap((record) =>
     (record.items ?? []).filter((item) => item.type === "event").map((item) => ({ record, item })),
   );
 }
 
-/** Every message-bearing string of an event, the same fields SENTRY-NOISE-01 matches. */
 export function eventTexts(item: EgressItem): string[] {
   return [item.message, item.logentry, ...(item.exceptions ?? []).map((e) => e.value)].filter(
     (t): t is string => typeof t === "string",
   );
 }
 
-/**
- * Refuse a lane whose web server would not load the guard, before any spec
- * runs. The containment spec proves the guard at runtime, but only when it
- * runs, and every spec before it would send unguarded (Codex P1 at de43cb15).
- * Checked against the env Playwright actually hands the server, for whichever
- * lane is running.
- */
 export function assertSentryEgressGuardWired(
   serverEnv: Record<string, string> | undefined,
 ): void {
@@ -118,15 +96,8 @@ export function assertSentryEgressGuardWired(
   );
 }
 
-/** Where globalSetup leaves the run's starting mark for globalTeardown. */
 export const SENTRY_EGRESS_MARK_ENV = "HONE_E2E_SENTRY_EGRESS_MARK";
 
-/**
- * The run-end report. A genuine error raised during a run used to surface in
- * the operational Sentry project (mixed in with production, which is the
- * problem); now the guard holds it, so the lane's own log is where it must
- * stay visible. Report-only: it never fails a run.
- */
 export function sentryEgressReport(since: EgressMark): string[] {
   return formatSentryEgressReport(readSentryEgress(since));
 }
@@ -152,7 +123,6 @@ export function formatSentryEgressReport(records: EgressRecord[]): string[] {
   return lines;
 }
 
-/** Poll until `pick` finds something among the records appended since `since`. */
 export async function waitForSentryEgress<T>(
   pick: (records: EgressRecord[]) => T | undefined,
   { since, timeoutMs = 20_000 }: { since: EgressMark; timeoutMs?: number },

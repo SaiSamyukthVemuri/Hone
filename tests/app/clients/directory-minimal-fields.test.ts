@@ -1,15 +1,6 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-// DAT-001 minimal returned fields. The directory page hands its components only
-// the projected row fields (display name, pronouns, email, phone, archived-at, id,
-// plus the next appointment and intake STATE), never a whole clients row: every
-// other column is a sentinel here and must never reach a component's props. The
-// directory read's own column list is pinned in
-// tests/lib/clients/directory-guards.test.ts.
-
-// A full clients row as the database holds it. Every value the list does not
-// render is a sentinel that must never reach the client component.
 const FULL_ROW = {
   id: "c1", studio_id: "studio-1", name: "Visible Name", pronouns: "they/them",
   phone: "+1 555 0100", email: "visible@example.test", address: "SENTINEL-address",
@@ -30,8 +21,6 @@ vi.mock("@/lib/supabase/queries", () => ({
   }),
 }));
 
-// A chainable fake: the clients table returns the full row once (then an empty
-// block), every other table is empty.
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
@@ -45,7 +34,6 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-// Only WHAT the page hands its components matters here.
 vi.mock("@/components/pending-link", () => ({ PendingLink: () => null }));
 vi.mock("@/components/pending-button", () => ({ PendingButton: () => null }));
 vi.mock("@/components/formatted-date-time", () => ({ FormattedDateTime: () => null }));

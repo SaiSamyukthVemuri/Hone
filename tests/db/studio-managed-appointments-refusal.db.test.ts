@@ -2,11 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { catalogSnapshot, proposalHandle, proposalPresent } from "./helpers/managed-appointments-proposal";
 
-// CONTROL for the applied-state suite's refusal path. A database that already
-// carries the proposal must be refused AND left exactly as found: the refused run
-// must not drop the existing setter, guard or column, and must not rewrite the
-// command definitions. Here an outer handle applies the proposal (standing in for
-// a real setup), and a second handle, the suite's own, must refuse.
 const outer = proposalHandle();
 beforeAll(() => outer.apply());
 afterAll(async () => {
@@ -26,7 +21,7 @@ describe("a database that already carries the proposal", () => {
     const second = proposalHandle();
     await expect(second.apply()).rejects.toThrow(/already applied/);
     expect(second.applied).toBe(false);
-    await second.teardown(); // must be a no-op
+    await second.teardown();
 
     expect(await proposalPresent()).toBe(true);
     expect(await objects()).toEqual(fns);

@@ -234,7 +234,6 @@ describe("isInterruptedGeneration: exactly openwiki@0.6.1's interrupted state (W
   const SOURCE = "b".repeat(40);
   const ENTRY = { pageVersion: `sha256:${"c".repeat(64)}`, gitHead: BASE };
   type Input = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
-  /** The state as the host left it: one skipped page whose preserved manifest entry no longer matches its bytes. */
   const interrupted = (over: Input = {}): Input => ({
     lastUpdate: { state: "present-valid", value: { updatedAt: "2026-10-05T17:54:00.000Z", command: "update", gitHead: BASE, model: "m", status: "interrupted", language: "en" } },
     baseGitHead: BASE,
@@ -457,7 +456,7 @@ describe("evidence versions: exempt from the privacy scan only when the VALUE ha
     JSON.stringify({ schemaVersion: 1, claims: [{ id: "claim_1", statement: "Clean.", evidence: [{ resource: "repo://lib/a.ts#L1-L2", version }] }], ...extra });
 
   it("a valid version stays exempt, so its token-like base64 is no false positive", () => {
-    expect(PAYLOAD.startsWith("eyJ")).toBe(true); // it would look like a JWT if it were scanned
+    expect(PAYLOAD.startsWith("eyJ")).toBe(true);
     expect(scanPrivacy(privacyItemsFor("openwiki/.claims/a.json", sidecarWith(RANGE)))).toEqual([]);
     expect(scanPrivacy(privacyItemsFor("openwiki/.claims/a.json", sidecarWith(PRODUCTION_FILE_EVIDENCE_VERSION)))).toEqual([]);
   });
@@ -627,17 +626,12 @@ describe("run scope on a real repository", () => {
   });
 
   it("does not inherit the real index's cached state (stat cache, assume-unchanged)", () => {
-    // The intermittent #786 failure: a copy of the real index carried its stat
-    // cache under a newer file mtime, so a same-size rewrite of
-    // .last-update.json inside the same second looked unchanged. That timing
-    // cannot be forced in a test; an assume-unchanged entry hides a change the
-    // same way, deterministically. The snapshot must see the content.
     const fx = createFixture();
     const tip = git(fx.work, ["rev-parse", "HEAD"]);
     git(fx.work, ["update-index", "--assume-unchanged", "openwiki/.last-update.json"]);
     const file = path.join(fx.work, "openwiki/.last-update.json");
     writeFileSync(file, readFileSync(file, "utf8").replace(/"gitHead": "[0-9a-f]{40}"/u, `"gitHead": "${"b".repeat(40)}"`));
-    expect(git(fx.work, ["status", "--porcelain"])).toBe(""); // invisible to the real index
+    expect(git(fx.work, ["status", "--porcelain"])).toBe("");
     expect(diffTrees(fx.work, tip, snapshotWorktree(fx.work, tip))).toEqual([{ status: "M", path: "openwiki/.last-update.json" }]);
   });
 

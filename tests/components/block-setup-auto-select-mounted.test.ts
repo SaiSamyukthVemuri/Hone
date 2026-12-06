@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// AUTOMATIC SELECTION vs THE USER'S ENTERED LEGACY SETTINGS.
-// The REAL form, the real connected wrapper and panel, one mocked loader. Synthetic records.
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push, refresh: vi.fn() }),

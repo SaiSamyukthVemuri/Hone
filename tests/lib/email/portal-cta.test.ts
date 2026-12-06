@@ -46,15 +46,12 @@ const baseRem = {
 };
 
 function assertPortalCta(email: { html: string; text: string }) {
-  // CTA present in both html + text
   expect(email.html).toContain(CTA);
   expect(email.text).toContain(CTA);
   expect(email.html).toContain(PORTAL);
   expect(email.text).toContain(PORTAL);
-  // token-FREE: the studio login page, never a one-time magic-link/token
   expect(email.html).toContain("/portal/login?studio=");
   expect(email.html).not.toMatch(/\/portal\/verify\//);
-  // existing manage links preserved
   expect(email.html).toContain("https://hone.care/cancel/APPTTOK");
   expect(email.html).toContain("https://hone.care/reschedule/APPTTOK");
 }
@@ -67,7 +64,6 @@ describe("confirmation email — portal CTA (token-free), existing links kept", 
     const e = buildClientConfirmationEmail(baseConf);
     expect(e.html).not.toContain(CTA);
     expect(e.text).not.toContain(CTA);
-    // manage links still there
     expect(e.html).toContain("https://hone.care/cancel/APPTTOK");
   });
 });

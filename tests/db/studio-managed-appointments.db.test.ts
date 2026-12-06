@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, closePool, type UserQuery } from "./helpers/harness";
 
-// Proposal qualification only. DDL and all fixtures roll back on one guarded
-// local connection. No numbered migration or hosted apply is assumed.
 const proposal = readFileSync(new URL("../../docs/proposals/studio-managed-appointments/UP.sql", import.meta.url), "utf8")
   .replace(/^begin;\n/m, "").replace(/\ncommit;\s*$/, "");
 const names = ["create_public_appointment", "create_public_appointment_v2", "create_public_appointment_for_new_client", "create_public_appointment_for_new_client_v2", "create_waitlist_public_appointment", "redeem_and_book_waitlist_invitation", "public_cancel_appointment_with_token", "reschedule_appointment_v3"];
@@ -34,7 +32,6 @@ async function withProposal(run: (q: UserQuery, f: Fixture) => Promise<void>) {
 }
 async function actor(q: UserQuery, user: string, role = "authenticated") {
   await q(`select set_config('request.jwt.claims',$1,true)`,[JSON.stringify({sub:user,role})]);
-  // Test literals only. This helper never interpolates an arbitrary SQL role.
   if(role === "authenticated") await q("set local role authenticated");
   else if(role === "service_role") await q("set local role service_role");
   else await q("set local role anon");

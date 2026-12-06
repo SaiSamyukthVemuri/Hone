@@ -1,19 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactNode } from "react";
 
-// RECORDS-SECTION-RECOVERY. After #1095 every record-keeping loader refuses a
-// failed read with a fixed message. These cases pin how far that refusal may
-// reach:
-//   1. /records: a failed section read costs that section only. The title and
-//      tab nav still render, with a fixed "could not be loaded" panel (never an
-//      empty table).
-//   2. Sterile tab: a failed lot search is its own panel; the sterile records
-//      list still renders from its own read.
-//   3. /records/print: still fails closed, onto a fixed page that is clearly
-//      not a log: no document header, no Print button.
-// Each read is failed by `${table}#${n}` (call order). Synthetic ids only, and
-// the synthetic error text must never reach the page.
-
 const state = vi.hoisted(() => ({ fail: null as string | null, calls: new Map<string, number>() }));
 
 const ROWS: Record<string, unknown[]> = {
@@ -70,8 +57,6 @@ vi.mock("@/lib/supabase/queries", async (orig) => ({
 const { default: RecordsPage } = await import("@/app/(app)/records/page");
 const { default: RecordsPrintPage } = await import("@/app/(app)/records/print/page");
 const { PrintButton } = await import("@/app/(app)/records/print/print-button");
-// Codex P2 4367401278: the retry control. Loaded leniently so that, before the
-// fix, the cases below fail on their assertions rather than on a missing file.
 const RefreshRetryButton = await import("@/app/(app)/records/refresh-retry-button")
   .then((m) => m.RefreshRetryButton as unknown)
   .catch(() => null);
@@ -93,8 +78,6 @@ function scan(node: ReactNode): Scan {
     if (isValidElement(n)) {
       out.types.add(n.type);
       const props = n.props as Record<string, unknown>;
-      // Child components are not rendered, except the page's own fixed-copy
-      // panel, which is a plain synchronous server component.
       if (typeof n.type === "function" && n.type.name === "SectionUnavailable") {
         return walk((n.type as (p: unknown) => ReactNode)(props));
       }
@@ -112,7 +95,6 @@ const renderRecords = async (sp: Record<string, string>) =>
 const renderPrint = async (sp: Record<string, string>) =>
   scan(await RecordsPrintPage({ searchParams: Promise.resolve(sp) }));
 
-// One failing read per section: the section's own record read.
 const SECTIONS = [
   { section: "sterile", fail: "record_keeping_sterile_items#1" },
   { section: "disinfectants", fail: "record_keeping_disinfectants#1" },
@@ -192,10 +174,6 @@ describe("RECORDS-SECTION-RECOVERY /records/print: fails closed onto a non-recor
   }
 });
 
-// Codex P2 4367401278. "Try again" pointed at the URL already on screen. A
-// client-side navigation to the same URL may reuse the Router Cache's failed
-// payload, so the read never re-runs and the retry cannot recover. The retry
-// must be a control that calls router.refresh(), as app/(app)/error.tsx does.
 describe("RECORDS-SECTION-RECOVERY retry re-requests the server render", () => {
   it("/records: the section panel retries with a refresh control, not a same-URL link", async () => {
     state.fail = "record_keeping_sterile_items#1";
@@ -203,8 +181,6 @@ describe("RECORDS-SECTION-RECOVERY retry re-requests the server render", () => {
     expect(page.testIds.has("records-section-unavailable")).toBe(true);
     expect(RefreshRetryButton).not.toBeNull();
     expect(page.types.has(RefreshRetryButton)).toBe(true);
-    // The tab nav still links to every section, including this one, so the
-    // check is that the panel adds no second link to the displayed URL.
     expect(page.hrefs.filter((h) => h === "/records?section=sterile")).toHaveLength(1);
   });
 

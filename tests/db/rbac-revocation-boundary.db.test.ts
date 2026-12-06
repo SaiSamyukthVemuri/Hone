@@ -2,23 +2,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// RBAC Nov-20 matrix, GAP-C3 / C6 / C13 / C15 (revocation, database layer). Synthetic ids only, real role JWTs (asUser = authenticated + jwt sub).
-//  C6  a removed member, with their OWN login, reads nothing from the tables a practitioner could read a second earlier. The removal is the real
-//      command (set_practitioner_active_locked), not a raw UPDATE. Each table has a positive control: the same member read rows before removal.
-//      Limits, stated: only tables the fixture can fill directly are covered (clients, sessions, session_blocks, practitioners, studios,
-//      pending_invitations). Appointments, notes, payments and consent are NOT covered here and stay a GAP.
-//  C3  a REVOKED invitation cannot be accepted: the accept command finds no invitation and creates no membership (positive control: a pending one is accepted).
-//  C13 the owner of studio B cannot revoke studio A's invitation (positive control: the owner of A can revoke their own).
-//  C15 removing a member and inviting them again reactivates the SAME row in place (no second membership row), and the invitation is consumed.
-//  RV-2 (Insurance) the direct table path on storage.objects for a removed member's still-valid user token: not readable or listable for the studio, and the
-//      member cannot insert (SQLSTATE 42501). HONEST LIMIT: 0093 DROPPED the 0092 member policies on storage.objects, so an ACTIVE member is refused too; the denial
-//      comes from the ABSENCE of any policy that applies to authenticated, anon or public for this bucket (a structural assertion below that names any offender), not
-//      from a membership check. The treatment-images bucket must also be private (public = false). This is covered by a database test on the local stack (SQL only,
-//      no storage service). It does NOT cover the Storage HTTP API, signed URLs minted by the service role (the window after removal is Photos' RV/IG-6 item),
-//      buckets other than treatment-images, or production.
-// Run status: C6/C3/C13/C15 ran in the DB lane on #1374 (5/5). The RV-2 describe is covered by the DB lane on #1377 at ebe416891 (8/8); the S-1..S-3 and bucket-private
-//      assertions were added after that run and are covered once the DB lane runs the head that carries them.
-
 afterAll(async () => {
   await closePool();
 });

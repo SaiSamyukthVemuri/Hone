@@ -3,9 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveNextAction } from "@/lib/dashboard/next-action";
 
-// PR #236: Dashboard Today next-action resolver. Pure logic tested
-// directly; the dashboard wiring is source-pinned.
-
 const base = {
   clientId: "c1",
   appointmentId: "a1",
@@ -115,8 +112,6 @@ describe("dashboard wiring (source pins)", () => {
   });
 
   it("safe wording only in the resolver", () => {
-    // Executable lines only; the header comment legitimately states
-    // what the resolver never does.
     const executable = RESOLVER.split("\n")
       .filter((l) => !l.trim().startsWith("//"))
       .join("\n");

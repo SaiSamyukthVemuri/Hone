@@ -25,24 +25,11 @@ import {
 } from "@/lib/cron/reminder-heartbeat";
 import { CRON_INTERVAL_MINUTES } from "@/lib/cron/reminder-schedule";
 
-// PR #265 / #283, hardened by PR OPS-01. Pure, time-independent classifier for
-// the external reminder scheduler's "last successful run" heartbeat.
-//
-//   healthy  <= 2x cadence (30 min)  — cadence contract met
-//   degraded <= 3x cadence (45 min)  — cadence margin lost (2h window is 30 min wide)
-//   stale     > 3x cadence           — three missed cycles; CRITICAL
-//   missing   no valid heartbeat     — CRITICAL
-
 const NOW = Date.parse("2026-06-26T12:00:00.000Z");
 const atMinutesAgo = (m: number): ReminderHeartbeat => ({
   at: new Date(NOW - m * 60_000).toISOString(),
 });
 
-// ---------------------------------------------------------------------------
-// Thresholds are DERIVED from the shipped cadence, not restated as literals.
-// If CRON_INTERVAL_MINUTES ever changes, these assertions force the monitoring
-// contract to move with it instead of silently drifting.
-// ---------------------------------------------------------------------------
 describe("health thresholds derive from the shipped cadence contract", () => {
   it("degraded = 2x cadence, stale = 3x cadence", () => {
     expect(REMINDER_DEGRADED_AFTER_MINUTES).toBe(CRON_INTERVAL_MINUTES * 2);
@@ -79,10 +66,6 @@ describe("computeReminderSchedulerStatus", () => {
     expect(s.ageMinutes).toBe(REMINDER_DEGRADED_AFTER_MINUTES);
   });
 
-  // THE REGRESSION THIS PR EXISTS TO CATCH. Before OPS-01 every age from 0 to
-  // 45 minutes reported "healthy", so a scheduler silently running at a 31-45
-  // minute cadence was indistinguishable from a correct 15-minute one — while
-  // the 30-minute-wide 2h window was already missing appointment offsets.
   it("is DEGRADED one minute past the degraded boundary (not healthy)", () => {
     const s = computeReminderSchedulerStatus(
       atMinutesAgo(REMINDER_DEGRADED_AFTER_MINUTES + 1),
@@ -156,12 +139,6 @@ describe("computeReminderSchedulerStatus", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// PR #283 decision core, re-pinned for four states. The side-effecting
-// recordReminderSchedulerHealthAlert() wraps this; the decision + safe_details
-// are pinned here (the codebase tests lib via pure core + source-grep wiring
-// rather than DB/ops mocks).
-// ---------------------------------------------------------------------------
 const statusOf = (s: ReminderSchedulerHealth): ReminderSchedulerStatus =>
   computeReminderSchedulerStatus(
     s === "missing"
@@ -218,7 +195,6 @@ describe("decideReminderSchedulerAlert", () => {
     if (!plan.shouldAlert) expect(plan.reason).toBe("healthy");
   });
 
-  // D2
   it("degraded + nothing open -> one warning reminder_scheduler_degraded", () => {
     const plan = decideReminderSchedulerAlert(statusOf("degraded"), NONE);
     expect(plan.shouldAlert).toBe(true);
@@ -228,8 +204,6 @@ describe("decideReminderSchedulerAlert", () => {
     }
   });
 
-  // THE ESCALATION. recordOpsAlert only emails OPS_ALERT_EMAILS on critical
-  // severity, so a warning-level stale alert never reached an operator inbox.
   it("stale + nothing open -> one CRITICAL reminder_scheduler_stale", () => {
     const plan = decideReminderSchedulerAlert(statusOf("stale"), NONE);
     expect(plan.shouldAlert).toBe(true);
@@ -257,18 +231,12 @@ describe("decideReminderSchedulerAlert", () => {
     }
   });
 
-  // ---------------------------------------------------------------------
-  // OPS-01.1 / review 3774540599 — SEVERITY-AWARE DEDUPE.
-  // ---------------------------------------------------------------------
-
-  // D1 — same severity already open: dedupe.
   it("D1 degraded warning + open degraded warning -> dedupe", () => {
     const plan = decideReminderSchedulerAlert(statusOf("degraded"), openWarning);
     expect(plan.shouldAlert).toBe(false);
     if (!plan.shouldAlert) expect(plan.reason).toBe("deduped");
   });
 
-  // D3 / D5 — equal-severity critical already open: dedupe.
   it.each(["stale", "missing"] as const)(
     "D3/D5 %s critical + open critical -> dedupe",
     (state) => {
@@ -278,9 +246,6 @@ describe("decideReminderSchedulerAlert", () => {
     },
   );
 
-  // D4 — THE FINDING. Before OPS-01, reminder_scheduler_stale was recorded at
-  // severity WARNING. An unresolved row from that era must NOT swallow the new
-  // critical escalation, because only critical reaches OPS_ALERT_EMAILS.
   it("D4 stale critical + open LEGACY stale WARNING -> records the critical escalation", () => {
     const plan = decideReminderSchedulerAlert(statusOf("stale"), openWarning);
     expect(plan.shouldAlert).toBe(true);
@@ -296,7 +261,6 @@ describe("decideReminderSchedulerAlert", () => {
     if (plan.shouldAlert) expect(plan.severity).toBe("critical");
   });
 
-  // A critical open row must still suppress a *lower* severity alert.
   it("degraded warning + open critical -> dedupe (never downgrade-spam)", () => {
     const plan = decideReminderSchedulerAlert(statusOf("degraded"), openCritical);
     expect(plan.shouldAlert).toBe(false);
@@ -309,8 +273,6 @@ describe("decideReminderSchedulerAlert", () => {
     expect(isAtLeastAsSevere("warning", "critical")).toBe(false);
   });
 
-  // Several daily crons call the same helper. Dedupe is what keeps three
-  // callers from producing three alerts for one outage.
   it("repeated same-severity checks after the first alert record nothing (multi-caller spam guard)", () => {
     const status = statusOf("stale");
     expect(decideReminderSchedulerAlert(status, NONE).shouldAlert).toBe(true);
@@ -319,8 +281,6 @@ describe("decideReminderSchedulerAlert", () => {
     }
   });
 
-  // degraded and stale are separate EVENTS, so the caller looks each up
-  // independently: a degraded row is simply absent from the stale lookup.
   it("an unresolved degraded alert does NOT suppress the stale escalation", () => {
     const plan = decideReminderSchedulerAlert(statusOf("stale"), NONE);
     expect(plan.shouldAlert).toBe(true);
@@ -383,22 +343,9 @@ describe("reminderSchedulerAlertSafeDetails is non-sensitive", () => {
   );
 });
 
-// ---------------------------------------------------------------------------
-// OPS-01.1 / review 3774540589 — CADENCE IS MEASURED, NOT INFERRED.
-//
-// The finding: a recent heartbeat is not evidence of cadence. A scheduler
-// firing at 07:50 / 08:30 / 09:10 / 09:50 runs a 40-MINUTE cadence — wide
-// enough to miss appointment offsets in the 30-minute 2h window — yet health
-// checks at 08:00 / 09:00 / 09:30 observe ages of only 10 / 30 / 20 minutes.
-// Recency sampling can never see the gap BETWEEN runs.
-// ---------------------------------------------------------------------------
 const isoAt = (hhmm: string) => `2026-08-13T${hhmm}:00.000Z`;
 const msAt = (hhmm: string) => Date.parse(isoAt(hhmm));
 
-// Build a heartbeat carrying real inter-run evidence.
-// Cadence is invocation-to-invocation. For these classifier tests the run is
-// treated as instantaneous (invokedAt == completion) unless a test says
-// otherwise, so the existing expectations keep their meaning.
 const beat = (lastSuccess: string, previousSuccess?: string): ReminderHeartbeat => ({
   at: isoAt(lastSuccess),
   invokedAt: isoAt(lastSuccess),
@@ -406,7 +353,6 @@ const beat = (lastSuccess: string, previousSuccess?: string): ReminderHeartbeat 
 });
 
 describe("P1-A: the reported 40-minute-cadence scenario", () => {
-  // Exactly the invocations and observation times from the review comment.
   const scenario = [
     { checkAt: "08:00", last: "07:50", prev: "07:10", age: 10 },
     { checkAt: "09:00", last: "08:30", prev: "07:50", age: 30 },
@@ -415,7 +361,6 @@ describe("P1-A: the reported 40-minute-cadence scenario", () => {
 
   it("recency alone would call every one of these observations healthy", () => {
     for (const o of scenario) {
-      // No cadence evidence => recency-only, which is the pre-fix behaviour.
       const s = computeReminderSchedulerStatus(beat(o.last), msAt(o.checkAt));
       expect(s.ageMinutes).toBe(o.age);
       expect(s.status).toBe("healthy");
@@ -437,7 +382,6 @@ describe("P1-A: the reported 40-minute-cadence scenario", () => {
 });
 
 describe("P1-A regression matrix: worst of (recency, observed interval)", () => {
-  // C1
   it("C1 age 10 + interval 15 => healthy", () => {
     const s = computeReminderSchedulerStatus(beat("09:00", "08:45"), msAt("09:10"));
     expect(s.ageMinutes).toBe(10);
@@ -445,7 +389,6 @@ describe("P1-A regression matrix: worst of (recency, observed interval)", () => 
     expect(s.status).toBe("healthy");
   });
 
-  // C2
   it("C2 age 30 + interval 40 => degraded", () => {
     const s = computeReminderSchedulerStatus(beat("08:30", "07:50"), msAt("09:00"));
     expect(s.ageMinutes).toBe(30);
@@ -453,7 +396,6 @@ describe("P1-A regression matrix: worst of (recency, observed interval)", () => 
     expect(s.status).toBe("degraded");
   });
 
-  // C3 — the headline: recency looks perfect, cadence does not.
   it("C3 age 10 + interval 40 => degraded (NOT healthy)", () => {
     const s = computeReminderSchedulerStatus(beat("09:00", "08:20"), msAt("09:10"));
     expect(s.ageMinutes).toBe(10);
@@ -461,7 +403,6 @@ describe("P1-A regression matrix: worst of (recency, observed interval)", () => 
     expect(s.status).toBe("degraded");
   });
 
-  // C4
   it("C4 age 10 + interval 46 => stale (critical-bound)", () => {
     const s = computeReminderSchedulerStatus(beat("09:00", "08:14"), msAt("09:10"));
     expect(s.ageMinutes).toBe(10);
@@ -469,7 +410,6 @@ describe("P1-A regression matrix: worst of (recency, observed interval)", () => 
     expect(s.status).toBe("stale");
   });
 
-  // C5
   it("C5 age 31 + interval 15 => degraded", () => {
     const s = computeReminderSchedulerStatus(beat("08:29", "08:14"), msAt("09:00"));
     expect(s.ageMinutes).toBe(31);
@@ -477,7 +417,6 @@ describe("P1-A regression matrix: worst of (recency, observed interval)", () => 
     expect(s.status).toBe("degraded");
   });
 
-  // C6
   it("C6 age 46 + interval 15 => stale", () => {
     const s = computeReminderSchedulerStatus(beat("08:14", "07:59"), msAt("09:00"));
     expect(s.ageMinutes).toBe(46);
@@ -486,11 +425,9 @@ describe("P1-A regression matrix: worst of (recency, observed interval)", () => 
   });
 
   it("the worse axis always wins, in both directions", () => {
-    // recency worse than cadence
     expect(
       computeReminderSchedulerStatus(beat("08:00", "07:45"), msAt("09:00")).status,
     ).toBe("stale");
-    // cadence worse than recency
     expect(
       computeReminderSchedulerStatus(beat("09:00", "08:00"), msAt("09:05")).status,
     ).toBe("stale");
@@ -504,7 +441,6 @@ describe("P1-A regression matrix: worst of (recency, observed interval)", () => 
 });
 
 describe("P1-A backward compatibility and corrupt evidence", () => {
-  // C7 — every heartbeat written before this hotfix has no previousInvokedAt.
   it("C7 old heartbeat shape still classifies on recency, and says so", () => {
     const healthy = computeReminderSchedulerStatus(beat("09:00"), msAt("09:10"));
     expect(healthy.status).toBe("healthy");
@@ -526,7 +462,6 @@ describe("P1-A backward compatibility and corrupt evidence", () => {
     expect(s.cadenceEvidence).toBe("unavailable");
   });
 
-  // C8 — never crash, never fabricate.
   it.each([
     ["unparseable", "not-a-timestamp"],
     ["empty", ""],
@@ -581,12 +516,6 @@ describe("P1-A safe details carry the cadence evidence, non-sensitively", () => 
   });
 });
 
-// ---------------------------------------------------------------------------
-// OPS-01.1 follow-up, Codex review 3774838345 (P2):
-// the reported cause must match the axis that actually failed. A cadence-only
-// failure previously read "last success was over 30 minutes ago" while the same
-// alert displayed an age of 10 minutes.
-// ---------------------------------------------------------------------------
 describe("failing axis is attributed, so operator copy cannot contradict itself", () => {
   it("cadence-only failure is attributed to cadence, not recency", () => {
     const s = computeReminderSchedulerStatus(beat("09:00", "08:20"), msAt("09:10"));
@@ -628,19 +557,11 @@ describe("failing axis is attributed, so operator copy cannot contradict itself"
   });
 });
 
-// ---------------------------------------------------------------------------
-// OPS-01.1 follow-up, Codex review 3775029882 (P2):
-// classify the RAW elapsed interval, not a rounded minute count. Math.round
-// pulled 30:01-30:29 back to 30 (healthy) and 45:01-45:29 back to 45
-// (degraded), letting a genuinely over-threshold gap dodge its classification
-// — and, at the stale boundary, dodge the operator email.
-// ---------------------------------------------------------------------------
 describe("sub-minute precision at the threshold boundaries", () => {
   const at = (msFromEpoch: number) => new Date(msFromEpoch).toISOString();
   const T0 = Date.parse("2026-08-13T09:00:00.000Z");
   const MIN = 60_000;
 
-  // CADENCE axis — the reported case.
   it.each([
     ["exactly 30:00", 30 * MIN, "healthy"],
     ["30:01", 30 * MIN + 1_000, "degraded"],
@@ -656,7 +577,6 @@ describe("sub-minute precision at the threshold boundaries", () => {
     expect(s.status).toBe(expected);
   });
 
-  // RECENCY axis — the same rounding bug existed here since #569.
   it.each([
     ["exactly 30:00", 30 * MIN, "healthy"],
     ["30:29 (would round DOWN to 30)", 30 * MIN + 29_000, "degraded"],
@@ -670,10 +590,6 @@ describe("sub-minute precision at the threshold boundaries", () => {
     expect(s.status).toBe(expected);
   });
 
-  // The displayed number must never contradict the band it is shown beside.
-  // Rounding to NEAREST showed "30 minutes" next to a degraded status the
-  // runbook defines as starting above 30 (Codex 3775648205); ceiling keeps the
-  // shown value inside the same band as the classification.
   it("the DISPLAYED value never contradicts its health band", () => {
     const s = computeReminderSchedulerStatus(
       { at: at(T0), invokedAt: at(T0), previousInvokedAt: at(T0 - (30 * MIN + 29_000)) },
@@ -710,19 +626,10 @@ describe("sub-minute precision at the threshold boundaries", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// OPS-01.1 — Codex review 3775042692 (P2):
-// scheduler cadence is INVOCATION-to-INVOCATION, never completion-to-completion.
-// ---------------------------------------------------------------------------
 describe("P2-A: cadence comes from invocation times, not completion times", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const M = (s: string) => Date.parse(T(s));
 
-  // The reported scenario.
-  //   run A invoked 10:00:00, completed 10:02:00
-  //   run B invoked 10:31:00, completed 10:32:00
-  //   real scheduler interval = 31 min  => degraded
-  //   completion-to-completion = 30 min => would have read healthy
   it("a 31-minute scheduler interval is degraded even though completions are 30 apart", () => {
     const s = computeReminderSchedulerStatus(
       {
@@ -739,11 +646,9 @@ describe("P2-A: cadence comes from invocation times, not completion times", () =
   it("completion spacing of exactly 30 does not rescue it", () => {
     const completionSpacingMinutes =
       (M("10:32:00") - M("10:02:00")) / 60000;
-    expect(completionSpacingMinutes).toBe(30); // the misleading number
+    expect(completionSpacingMinutes).toBe(30);
   });
 
-  // The reverse direction: on-time invocations must stay healthy no matter how
-  // long the runs themselves take.
   it("invocations exactly 30 min apart are healthy even with very different durations", () => {
     const s = computeReminderSchedulerStatus(
       {
@@ -758,9 +663,6 @@ describe("P2-A: cadence comes from invocation times, not completion times", () =
   });
 
   it("a slow run cannot fabricate a slow scheduler", () => {
-    // A invoked 10:00 and took 14 minutes; B invoked 10:15 and took 10s.
-    // Completion-to-completion would be ~1 minute — also wrong, in the other
-    // direction. Invocation spacing is the only honest number.
     const s = computeReminderSchedulerStatus(
       { at: T("10:15:10"), invokedAt: T("10:15:00"), previousInvokedAt: T("10:00:00") },
       M("10:16:00"),
@@ -773,7 +675,7 @@ describe("P2-A: cadence comes from invocation times, not completion times", () =
     const s = computeReminderSchedulerStatus({ at: T("10:30:00") }, M("10:31:00"));
     expect(s.cadenceEvidence).toBe("unavailable");
     expect(s.observedIntervalMinutes).toBeNull();
-    expect(s.status).toBe("healthy"); // recency only, truthfully
+    expect(s.status).toBe("healthy");
   });
 
   it("an invocation-bearing heartbeat with no predecessor is still unavailable", () => {
@@ -787,11 +689,6 @@ describe("P2-A: cadence comes from invocation times, not completion times", () =
   });
 });
 
-// ---------------------------------------------------------------------------
-// OPS-01.1 — Codex review 3775070631 (P2):
-// the heartbeat update must be monotonic under overlapping runs. Redis
-// completion order is NOT invocation order.
-// ---------------------------------------------------------------------------
 describe("P2-B: monotonic heartbeat merge", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const run = (invoked: string, completed: string): ReminderHeartbeat => ({
@@ -799,13 +696,12 @@ describe("P2-B: monotonic heartbeat merge", () => {
     invokedAt: T(invoked),
   });
 
-  // RACE 1 — B's Redis update lands first, A's arrives afterwards.
   it("RACE 1: a late-arriving OLDER invocation does not regress the cadence point", () => {
     const A = run("10:00:00", "10:02:00");
     const B = run("10:15:00", "10:16:00");
     const afterB = mergeReminderHeartbeat(null, B);
     const afterA = mergeReminderHeartbeat(afterB, A);
-    expect(afterA.invokedAt).toBe(T("10:15:00")); // never regresses to 10:00
+    expect(afterA.invokedAt).toBe(T("10:15:00"));
     expect(afterA.previousInvokedAt).toBe(T("10:00:00"));
   });
 
@@ -817,16 +713,13 @@ describe("P2-B: monotonic heartbeat merge", () => {
     expect(inOrder.previousInvokedAt).toBe(T("10:00:00"));
   });
 
-  // RACE 2 — completion order differs from invocation order.
   it("RACE 2: cadence is 15 min regardless of which run finished first", () => {
-    // A invoked 10:00 but finished at 10:20; B invoked 10:15 and finished 10:16.
     const A = run("10:00:00", "10:20:00");
     const B = run("10:15:00", "10:16:00");
     const merged = mergeReminderHeartbeat(mergeReminderHeartbeat(null, B), A);
     const s = computeReminderSchedulerStatus(merged, Date.parse(T("10:21:00")));
     expect(s.observedIntervalMinutes).toBe(15);
     expect(s.status).toBe("healthy");
-    // recency followed the LATER completion, so it never moved backwards
     expect(merged.at).toBe(T("10:20:00"));
   });
 
@@ -840,7 +733,6 @@ describe("P2-B: monotonic heartbeat merge", () => {
     expect(merged.at).toBe(T("10:16:00"));
   });
 
-  // RACE 3 — idempotency.
   it("RACE 3: replaying the same update is non-regressive", () => {
     const A = run("10:00:00", "10:02:00");
     const B = run("10:15:00", "10:16:00");
@@ -852,7 +744,6 @@ describe("P2-B: monotonic heartbeat merge", () => {
     expect(thrice.previousInvokedAt).toBe(once.previousInvokedAt);
   });
 
-  // RACE 4 — no readable prior state must not suppress this run's recency.
   it("RACE 4: an absent or corrupt current value still records the new success", () => {
     const B = run("10:15:00", "10:16:00");
     const fromNothing = mergeReminderHeartbeat(null, B);
@@ -868,7 +759,6 @@ describe("P2-B: monotonic heartbeat merge", () => {
     const B = run("10:15:00", "10:16:00");
     const merged = mergeReminderHeartbeat(legacy, B);
     expect(merged.invokedAt).toBe(T("10:15:00"));
-    // no invocation predecessor can be honestly reconstructed from a bare `at`
     expect(merged.previousInvokedAt).toBeUndefined();
     expect(
       computeReminderSchedulerStatus(merged, Date.parse(T("10:17:00")))
@@ -877,8 +767,6 @@ describe("P2-B: monotonic heartbeat merge", () => {
   });
 
   it("an out-of-order arrival improves the predecessor when it is closer", () => {
-    // stored: latest 10:30, previous 10:00. A 10:15 invocation arrives late —
-    // it is the true immediate predecessor of 10:30.
     const stored: ReminderHeartbeat = {
       at: T("10:31:00"),
       invokedAt: T("10:30:00"),
@@ -900,14 +788,6 @@ describe("P2-B: monotonic heartbeat merge", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// OPS-01.1 — Codex review 3775193411 (P2):
-// timestamps must be shape-validated before any ordering comparison. Canonical
-// ISO strings sort chronologically, but a corrupt-yet-valid-JSON value like
-// "not-a-date" sorts AFTER every real "2026-..." timestamp — so a naive
-// comparison would keep the corrupt value forever and the heartbeat could never
-// self-heal.
-// ---------------------------------------------------------------------------
 describe("P2: a corrupt stored heartbeat is replaced, not preserved", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const good: ReminderHeartbeat = {
@@ -916,7 +796,6 @@ describe("P2: a corrupt stored heartbeat is replaced, not preserved", () => {
   };
 
   it("lexicographic order alone would keep the corrupt value (the defect)", () => {
-    // Demonstrates why the guard is required, not that the code does this.
     expect(T("10:16:00") >= "not-a-date").toBe(false);
   });
 
@@ -961,12 +840,6 @@ describe("P2: a corrupt stored heartbeat is replaced, not preserved", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// OPS-01.1 — Codex review 3775413510 (P2): a digit-shaped IMPOSSIBLE date must
-// not be treated as orderable. "9999-99-99T99:99:99.000Z" matches a naive
-// prefix pattern and sorts after every real timestamp, so it would wedge the
-// heartbeat exactly like "not-a-date" did.
-// ---------------------------------------------------------------------------
 describe("P2: impossible dates are rejected, not merely ill-shaped ones", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const good: ReminderHeartbeat = { at: T("10:16:00"), invokedAt: T("10:15:00") };
@@ -1009,12 +882,6 @@ describe("P2: impossible dates are rejected, not merely ill-shaped ones", () => 
   });
 });
 
-// ---------------------------------------------------------------------------
-// OPS-01.1 — Codex review 3775518504 (P2): hour 24 is only valid to Date.parse
-// when minute/second/ms are all zero, so a range check of h <= 24 still accepts
-// values JS rejects ("T24:59:59.000Z") — the same wedge again.
-// toISOString() never emits hour 24, so it is rejected outright.
-// ---------------------------------------------------------------------------
 describe("P2: hour-24 timestamps are not orderable", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const good: ReminderHeartbeat = { at: T("10:16:00"), invokedAt: T("10:15:00") };
@@ -1035,10 +902,6 @@ describe("P2: hour-24 timestamps are not orderable", () => {
     expect(merged.at).toBe(T("10:16:00"));
   });
 
-  // "2026-08-13T24:00:00.000Z" parses fine (Aug 14 00:00) but is in the FUTURE
-  // relative to the run recording the heartbeat, so the plausibility bound now
-  // rejects it on both sides. That closes the last way a well-formed value could
-  // outrank every real candidate forever.
   it("an hour-24 instant that is in the future is replaced, not preserved", () => {
     const merged = mergeReminderHeartbeat(
       { at: "2026-08-13T24:00:00.000Z" },
@@ -1056,19 +919,6 @@ describe("P2: hour-24 timestamps are not orderable", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// OPS-01.1 — Codex review 3775648194 (P2). THE STRUCTURAL FIX.
-//
-// Four rounds of this review found the same shape of defect: a stored value
-// that is well-formed enough to be treated as orderable, sorts AFTER every real
-// candidate, is therefore never replaced, has its TTL refreshed forever, and
-// leaves health permanently wrong. "not-a-date", "9999-99-99T...",
-// "T24:59:59.000Z" and now "2099-01-01T..." are all instances.
-//
-// Widening the shape check each time only narrowed the gap. A future-date
-// PLAUSIBILITY bound closes the family: a timestamp that cannot describe a run
-// that already happened is not evidence of one, whatever its syntax.
-// ---------------------------------------------------------------------------
 describe("P2: implausibly future heartbeats cannot mask an outage", () => {
   const T = (s: string) => `2026-08-13T${s}.000Z`;
   const NOW = Date.parse(T("10:17:00"));
@@ -1104,7 +954,7 @@ describe("P2: implausibly future heartbeats cannot mask an outage", () => {
   });
 
   it("modest clock skew inside the tolerance is still accepted", () => {
-    const skewed = new Date(NOW + 60_000).toISOString(); // 1 min ahead
+    const skewed = new Date(NOW + 60_000).toISOString();
     const s = computeReminderSchedulerStatus({ at: skewed }, NOW);
     expect(s.status).toBe("healthy");
     expect(s.ageMinutes).toBe(0);
@@ -1124,9 +974,6 @@ describe("P2: implausibly future heartbeats cannot mask an outage", () => {
   });
 });
 
-// #995 SOURCE PROPOSAL. Existing Vitest + the established injected Redis seam;
-// no real Redis, route wiring, credentials, DB or provider calls. The in-memory
-// command model exercises ownership/expiry scenarios, not actual Lua execution.
 type ScanRow = { id: string; starts_at: string; eligible: boolean };
 type ScanOutcome = { kind: "processed" | "skipped" | "claim_unavailable"; attempted: boolean };
 function scanFixture() {
@@ -1258,13 +1105,12 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
     });
     expect(await f.run()).toMatchObject({ kind: "unavailable", reason: "claim_unavailable", attempted: 0 });
     expect(f.handle.mock.calls.map((call) => call[1].id)).toEqual([prefix.id, target.id]);
-    // Retain the actually handled prefix, never the unclaimed row or page end.
     expect(JSON.parse(f.values.get("reminder_scan:v1:checkpoint:sms2h")!).after.id).toBe(prefix.id);
-    f.advance(15 * 60_000); // target is now at the lower edge of the 2h window
+    f.advance(15 * 60_000);
     f.handle.mockClear(); f.readPage.mockClear();
     const recovered = await f.run();
     expect(recovered).toMatchObject({ kind: "complete", attempted: 1, coverageUnconfirmed: false });
-    expect(f.readPage.mock.calls[0][0]).toBe("email24h"); // rotation remains fair
+    expect(f.readPage.mock.calls[0][0]).toBe("email24h");
     expect(f.handle.mock.calls.map((call) => call[1].id)).toEqual([target.id, tail.id]);
     expect(f.sent).toContain(`sms2h:${target.id}`);
     expect(f.handle.mock.calls.filter((call) => call[1].id === prefix.id)).toHaveLength(0);
@@ -1494,7 +1340,6 @@ describe("#995 unwired bounded scan/coordinator proposal", () => {
 
 });
 
-
 describe("bounded timeout READ retry", () => {
   afterEach(() => vi.useRealTimers());
   it("recovers one timed-out read using the same fence/cursor and one extra query", async () => {
@@ -1502,7 +1347,6 @@ describe("bounded timeout READ retry", () => {
     f.readPage.mockRejectedValueOnce(new ReminderScanReadFailure(undefined, true));
     expect(await f.run()).toMatchObject({ kind: "complete", queries: 5, scanned: 1, attempted: 1,
       readRetry: { attempted: true, recovered: true, timeouts: 1 } });
-    // Same pass, window and cursor; only the page size differs (HON-50 light retry).
     const [first, second] = f.readPage.mock.calls as unknown as [ReminderScanPass, Record<string, unknown>][];
     expect(second[0]).toBe(first[0]);
     expect({ ...second[1], limit: undefined }).toEqual({ ...first[1], limit: undefined });
@@ -1515,7 +1359,7 @@ describe("bounded timeout READ retry", () => {
     vi.useFakeTimers(); const f = scanFixture(); f.populate("email24h", 1, 0);
     let resolve!: (rows: ScanRow[]) => void; let reject!: (error: Error) => void;
     f.readPage.mockImplementationOnce(() => new Promise((yes, no) => { resolve = yes; reject = no; }));
-    const pending = f.run(); await vi.advanceTimersByTimeAsync(1250); // 1 s read budget + 250 ms retry backoff
+    const pending = f.run(); await vi.advanceTimersByTimeAsync(1250);
     expect(await pending).toMatchObject({ kind: "complete", readRetry: { recovered: true } });
     expect(f.handle).toHaveBeenCalledTimes(1);
     if (late === "resolve") resolve(f.rows.email24h); else reject(new Error("SYNTHETIC_PRIVATE late loser"));
@@ -1560,7 +1404,6 @@ describe("bounded timeout READ retry", () => {
   it("HON-50: the single retry uses a smaller page after a bounded backoff when a full-size page is correlated-slow", async () => {
     const f = scanFixture(); f.populate("email24h", 3, 0);
     const original = f.readPage.getMockImplementation()!;
-    // A heavy full-size page stalls past the 1 s budget both times; a light one answers.
     let reads = 0;
     f.readPage.mockImplementation(async (...args) => {
       if (++reads <= 2 && (args[1] as { limit: number }).limit > 10) throw new ReminderScanReadFailure(undefined, true);
@@ -1585,14 +1428,13 @@ describe("bounded timeout READ retry", () => {
     });
     const result = await runReminderScanBatch({ coordinator: f.coordinator, readPage: f.readPage, handle: f.handle,
       now: f.now, sleep: async () => {} } as never);
-    // 10 rows (== retry limit) must not be read as "fewer than a page, done".
     expect(result.scanned).toBe(25);
     expect(f.readPage.mock.calls.length).toBeGreaterThanOrEqual(4);
   });
   it("counts retry within eight reads while retaining the candidate cap and fair rotation", async () => {
     const f = scanFixture(); f.populate("email24h", 1001);
     f.readPage.mockRejectedValueOnce(new ReminderScanReadFailure(undefined, true));
-    const result = await f.run(); // The 10-row light retry page (not 50) leaves 40 fewer candidates inside the eight-read cap.
+    const result = await f.run();
     expect(result).toMatchObject({ kind: "partial", queries: 8, scanned: 160 });
     expect(f.readPage).toHaveBeenCalledTimes(8);
     expect(new Set(f.readPage.mock.calls.map(c => c[0])).size).toBe(4);

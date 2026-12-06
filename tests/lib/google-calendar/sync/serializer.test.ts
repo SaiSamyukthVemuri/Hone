@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { buildEventMarker } from "@/lib/google-calendar/sync/event-id";
 import { buildAppointmentEventPayload } from "@/lib/google-calendar/sync/serializer";
 
-// Phase B2.3-c1 — the fixed, minimal appointment serializer (frozen v1 allow-list).
-
 const LINK = "11111111-2222-3333-4444-555555555555";
 const BASE = {
   startsAt: "2026-07-15T14:00:00.000Z",
@@ -44,7 +42,6 @@ describe("buildAppointmentEventPayload", () => {
   });
 
   it("uses offset-bearing RFC3339 (…Z) and preserves the exact instant / DST", () => {
-    // A winter instant + a DST instant both round-trip to the same UTC instant.
     const winter = payloadOf({ startsAt: "2026-01-10T14:00:00Z", endsAt: "2026-01-10T15:00:00Z" });
     expect((winter.start as { dateTime: string }).dateTime).toBe("2026-01-10T14:00:00.000Z");
   });

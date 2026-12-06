@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The action decides whether the owner's "Invite anyway" reaches the command. The service and the dates stay what the existing flow sends; only the one
-// explicit field, from an owner, lifts the estimate.
-
 const estimate = vi.fn();
 const getCurrentPractitionerWithStudio = vi.fn();
 const getNewClientAdmissionMode = vi.fn();

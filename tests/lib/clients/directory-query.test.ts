@@ -8,7 +8,6 @@ import {
 } from "@/lib/clients/directory-query";
 import { projectStaffRow, type DirectorySourceClient } from "@/lib/clients/directory-rules";
 
-// Privacy S4 (sort by shown name, ties by id), S5 (count == searched set).
 const src = (id: string, name: string, preferred: string | null = null, over: Partial<DirectorySourceClient> = {}) =>
   projectStaffRow({ id, name, preferred_name: preferred, pronouns: null, email: null, phone: null, archived_at: null, ...over });
 const agg = (next: Record<string, string> | null, intake: Record<string, "in_progress" | "submitted" | "reviewed"> | null): DirectoryAggregates => ({
@@ -25,12 +24,10 @@ describe("search lists the best match first (G2), from shown fields only", () =>
     expect(names(p)).toEqual(["Ann", "Ann Brown", "Annie Zed", "Mary Ann Cole", "Hannah Lee", "Joann Ray"]);
   });
   it("an exact name beats a name that starts with it, which beats a later word-start match", () => {
-    // Alphabetical would put "Abe Smith" first; the exact name must come before the word-start match.
     const rows = [src("1", "Abe Smith"), src("2", "Smith"), src("3", "Smithson Abe")];
     expect(names(queryDirectory(rows, agg({}, {}), P({ q: "smith" })))).toEqual(["Smith", "Smithson Abe", "Abe Smith"]);
   });
   it("a name match ranks above an email-only match", () => {
-    // Alphabetical would put "Zed Quill" first.
     const rows = [{ ...src("1", "Zed Quill"), email: "ann@example.com" }, src("2", "Zoe Ann")];
     expect(names(queryDirectory(rows, agg({}, {}), P({ q: "ann" })))).toEqual(["Zoe Ann", "Zed Quill"]);
   });
@@ -54,10 +51,9 @@ describe("search lists the best match first (G2), from shown fields only", () =>
 
 describe("directory sort (S4)", () => {
   it("sorts by the DISPLAYED name, not the stored name (control: opposite orders)", () => {
-    // Stored order: Alpha < Zulu.  Displayed order: "Bea" < "Yan".
     const rows = [src("1", "Alpha Stored", "Yan"), src("2", "Zulu Stored", "Bea")];
     const stored = [...rows].sort((a, b) => ("Alpha Stored" === (a.id === "1" ? "Alpha Stored" : "Zulu Stored") ? -1 : 1));
-    expect(stored.map((r) => r.id)).toEqual(["1", "2"]); // the control: the stored order is the opposite
+    expect(stored.map((r) => r.id)).toEqual(["1", "2"]);
     const page = queryDirectory(rows, agg({}, {}), P());
     expect(page.rows.map((r) => r.id)).toEqual(["2", "1"]);
   });

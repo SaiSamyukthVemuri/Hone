@@ -1,11 +1,3 @@
-// HON-50. The client appointment emails show the studio address through ONE
-// leak-safe rule (lib/booking/studio-location.ts). The visibility column is
-// drafted and not yet applied, so every production row reads as 'both' and the
-// emails are exactly today's. These cases prove both halves with captured mail:
-// the real senders run against a capturing transport (lib/email/client is
-// replaced), so what is asserted is the payload Resend would receive, including
-// the confirmation's .ics attachment. All values are synthetic.
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Captured = {
@@ -45,7 +37,6 @@ const ADDRESS = "100 Synthetic Avenue, Suite 2, Toronto ON";
 const START = new Date("2031-03-04T20:45:00Z");
 const END = new Date("2031-03-04T21:45:00Z");
 
-// A production row today: no address_visibility at all.
 function studio(fields: Record<string, unknown> = {}): Studio {
   return {
     id: "00000000-0000-4000-8000-0000000000a1",
@@ -102,7 +93,6 @@ describe("today: a production row (no visibility column) sends today's email", (
   it("the confirmation carries the stored address in html, text and the .ics LOCATION", async () => {
     await SENDERS.confirmation(studio());
     const m = only();
-    // The template's own address block, byte for byte.
     expect(m.html).toContain(`<br/><br/>${ADDRESS}`);
     expect(m.text).toContain(`\n${ADDRESS}\n`);
     expect(icsOf(m)).toMatch(/LOCATION:100 Synthetic Avenue/);
@@ -174,8 +164,6 @@ describe.each(Object.entries(SENDERS))("routing once the column exists: %s", (na
   });
 });
 
-// The appointment-update sender loads its own row. Its select is unchanged
-// (the column does not exist); the fake serves rows with and without it.
 function admin(studioRow: Record<string, unknown>) {
   const row = {
     id: "00000000-0000-4000-8000-0000000000b1",

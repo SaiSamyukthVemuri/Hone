@@ -9,9 +9,6 @@ import {
   type ConsentSigLite,
 } from "@/lib/consent/signature-status";
 
-// Pure behavioral tests for the practitioner consent-card status logic
-// (signed / missing / OUTDATED + the pre-treatment summary). No DB / no DOM.
-
 function tmpl(over: Partial<ConsentTemplateLite> = {}): ConsentTemplateLite {
   return { id: "t1", title: "T", form_type: "treatment_consent", version: 2, ...over };
 }
@@ -66,7 +63,7 @@ describe("consentRowNeedsAttention", () => {
     expect(consentRowNeedsAttention("outdated")).toBe(true);
     expect(consentRowNeedsAttention("signed")).toBe(false);
     expect(consentRowNeedsAttention("granted")).toBe(false);
-    expect(consentRowNeedsAttention("denied")).toBe(false); // answered, immutable
+    expect(consentRowNeedsAttention("denied")).toBe(false);
   });
 });
 
@@ -82,13 +79,12 @@ describe("summarizeConsent (pre-treatment)", () => {
     const sigs = new Map<string, ConsentSigLite>([
       ["photo", { template_version: 1, response: "accepted" }], // granted (ok)
       ["treat", { template_version: 1 }], // outdated (current v2)
-      // "ack" unsigned
       ["card", { template_version: 1 }], // excluded
     ]);
     const s = summarizeConsent(templates, sigs);
-    expect(s.total).toBe(3); // card excluded
-    expect(s.notSigned).toBe(1); // ack
-    expect(s.outdated).toBe(1); // treat
+    expect(s.total).toBe(3);
+    expect(s.notSigned).toBe(1);
+    expect(s.outdated).toBe(1);
     expect(s.needsAttention).toBe(2);
   });
 
@@ -104,10 +100,6 @@ describe("summarizeConsent (pre-treatment)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Source pins for the card wiring (vitest env is "node" — no jsdom/RTL, so the
-// rendered card cannot be DOM-tested; these pin the wiring, NOT rendered UI).
-// ---------------------------------------------------------------------------
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }

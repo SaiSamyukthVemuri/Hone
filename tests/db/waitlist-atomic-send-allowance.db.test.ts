@@ -6,22 +6,6 @@ import { waitUntilBlocked } from "./helpers/waitlist-concurrency";
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// 0324 -- the SEND enforces the allowance under the studio lock.
-//
-// Rule: live invitations that compete with the offered window, plus the one
-// being sent, must not exceed `p_fit` (the consultations that fit, computed by
-// the send server action at send time).
-//
-// What this file proves, and what it deliberately does NOT:
-//   * the guard enforces the fit it is GIVEN, and refuses a missing one;
-//   * two simultaneous sends with one slot left create exactly one invitation;
-//   * a declined / released / expired / redeemed invitation stops counting at once;
-//   * RESIDUAL, NOT CLOSED: the guard cannot recompute availability. A slot taken
-//     between the sender's fit computation and the lock is not seen by it (see
-//     "the residual race" below). Invitations do not reserve appointments.
-// ===========================================================================
-
 afterAll(async () => {
   await closePool();
 });
@@ -99,7 +83,6 @@ describe("0324 the guard enforces the fit it is given", () => {
     expect((await admit(f, e, null)).result).toBe("invalid_fit");
     expect((await admit(f, e, -1)).result).toBe("invalid_fit");
     expect(await allInvitations(f.studioId)).toBe(0);
-    // The eight-argument form no longer exists at all.
     const overloads = await q<{ n: number }>(
       `select count(*)::int as n from pg_proc p where p.pronamespace = 'public'::regnamespace
         and p.proname = 'admit_new_client_waitlist_entry'`,
@@ -130,9 +113,7 @@ describe("0324 the guard enforces the fit it is given", () => {
     const f = await fixture("scope");
     const [a, b, c] = [await entry(f, "a"), await entry(f, "b"), await entry(f, "c")];
     expect((await admit(f, a, 1, { from: day(1), to: day(3) })).result).toBe("admitted");
-    // Disjoint dates: not competing.
     expect((await admit(f, b, 1, { from: day(20), to: day(22) })).result).toBe("admitted");
-    // Same dates as `a`: competes.
     expect((await admit(f, c, 1, { from: day(1), to: day(3) })).result).toBe("no_capacity");
   });
 });
@@ -144,7 +125,6 @@ describe("0324 an invitation stops counting the moment it stops being live", () 
     const first = await admit(f, a, 1);
     expect(first.result).toBe("admitted");
     const b = await entry(f, "b");
-    // While it is live, the next send is refused.
     expect((await admit(f, b, 1)).result).toBe("no_capacity");
     return { f, a, b, first };
   }
@@ -158,8 +138,6 @@ describe("0324 an invitation stops counting the moment it stops being live", () 
 
   it("expired", async () => {
     const { f, a, b } = await withOne("exp");
-    // The window is immutable (a trigger refuses it), so the clock is moved past the deadline the way a real
-    // elapsed offer looks: expires_at in the past, nothing recorded yet.
     await adminTx(async (query) => {
       await query(`set local session_replication_role = replica`);
       await query(`update public.new_client_waitlist_invitations set issued_at = now() - interval '49 hours', expires_at = now() - interval '1 hour' where entry_id = $1`, [a]);
@@ -202,12 +180,10 @@ describe("0324 two simultaneous sends with one invitation remaining", () => {
       const pidB = (await B.query("select pg_backend_pid() as pid")).rows[0].pid as number;
       const args = (entryId: string) => [f.studioId, f.userId, entryId, f.serviceId, day(1), day(14), null, 1];
 
-      // A sends and HOLDS its transaction open: it owns the studio lock.
       await A.query("begin");
       const ra = await A.query(ADMIT, args(a));
       expect(ra.rows[0].result).toBe("admitted");
 
-      // B's send must park on that lock rather than count a stale zero.
       await B.query("begin");
       const pendingB = B.query(ADMIT, args(b));
       expect(await waitUntilBlocked(pidB, 8000), "B never parked on A's studio lock").not.toBeNull();
@@ -249,12 +225,8 @@ describe("0324 the residual race, proved as it stands", () => {
   it("a slot taken AFTER the fit was computed is not seen by the guard", async () => {
     const f = await withAvailability("gap");
     const e = await entry(f, "e");
-    // The sender computed fit = 1 from the slot engine ...
     const fitComputedAtSend = 1;
-    // ... then, before the studio lock, availability disappears (a booking, a block, a closed day).
     await q(`update public.studio_availability_default set is_open = false where studio_id = $1`, [f.studioId]);
-    // The guard counts live invitations only. It cannot recompute availability, so it admits.
-    // This is the named residual: availability can change, invitations don't reserve appointments.
     expect((await admit(f, e, fitComputedAtSend)).result).toBe("admitted");
   });
 });

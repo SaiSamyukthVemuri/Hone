@@ -41,7 +41,6 @@ describe("studio portal presentation authority and publication", () => {
     expect(rows[0]).toEqual({
       anon_exec: false, owner_exec: true, service_exec: false, draft: false, published: true, classic: true, anon_read: false, anon_classic: false,
     });
-    // The renderer's exact read works as service_role; a draft read is refused.
     await asRole("service_role", q => q("select published, classic from public.studio_portal_presentations where studio_id=$1", [studio.studioId]));
     await expect(asRole("service_role", q => q("select draft from public.studio_portal_presentations"))).rejects.toMatchObject({ code: "42501" });
     for (const directWrite of [
@@ -74,7 +73,6 @@ describe("studio portal presentation authority and publication", () => {
     await expect(edit(studio.userId, 3, "classic", changed)).rejects.toMatchObject({ code: "22023" });
     await edit(studio.userId, 3, "classic");
     expect((await read(studio.userId)).rows[0]).toEqual({ revision: 4, draft: changed, published: null, classic: true });
-    // Saving while classic keeps clients on the classic portal.
     await edit(studio.userId, 4, "save", draft);
     expect((await read(studio.userId)).rows[0]).toEqual({ revision: 5, draft, published: null, classic: true });
     await edit(studio.userId, 5, "publish");

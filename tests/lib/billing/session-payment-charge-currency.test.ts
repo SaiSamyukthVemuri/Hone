@@ -1,13 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// #1035 Codex P1 #4369182087. THE CURRENCY SENT TO STRIPE IS THE PERSISTED
-// ATTEMPT CURRENCY. The real runSessionPaymentCharge runs against a faked Stripe
-// and admin client (same harness shape as stripe-error-outcome-charge.test.ts);
-// the oracle is the params the faked paymentIntents.create received.
-//   US studio: the USD amount is what Stripe is asked for.
-//   CA studio: CAD.
-//   An unreadable or unsupported stored currency is refused BEFORE any Stripe call.
-
 const h = vi.hoisted(() => ({
   createParams: [] as Array<Record<string, unknown>>,
   rows: {} as Record<string, unknown>,

@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { existsSync } from "node:fs";
 import { formatEventTime, leadConsoleUrl, renderPlatformLeadAlert } from "@/lib/platform-leads/alert-email";
 
-// LEAD-ALERT-01 (#826): the operator alert is a BRIEF notice with no prospect details.
-
 const LEAD_ID = "0b7f3c1e-2a4d-4c8e-9f10-1a2b3c4d5e6f";
 const ORIGIN = "https://hone.example";
 const URL_ = leadConsoleUrl(ORIGIN, "demo_request", LEAD_ID);
@@ -27,7 +25,6 @@ describe("renderPlatformLeadAlert", () => {
   });
 
   it("carries NO prospect detail: the renderer is not even handed any, and nothing submitted can appear", () => {
-    // The content type holds the kind and the time and nothing else. Extra fields smuggled in at runtime are never read.
     const hostile = {
       kind: "demo_request",
       eventAt: AT,

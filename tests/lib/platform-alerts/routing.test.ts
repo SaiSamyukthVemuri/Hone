@@ -9,9 +9,6 @@ import {
   resolveOpsAlertRecipients,
 } from "@/lib/platform-alerts/routing";
 
-// HON-84: which operator inbox each alert intent goes to. Pure: the env is a plain object, nothing is sent.
-// Only test domains (.test) appear here.
-
 const LEADS = "LEAD_ALERT_RECIPIENTS";
 const OPS = "OPS_ALERT_EMAILS";
 const both = { [LEADS]: "growth@hone.test", [OPS]: "oncall@hone.test" };

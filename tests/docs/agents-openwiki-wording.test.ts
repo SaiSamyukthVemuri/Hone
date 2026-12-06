@@ -3,10 +3,6 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { AGENTS_AUTHORED, AGENTS_TEMPLATE_REWRITE } from "../openwiki/helpers";
 
-// AGENTS.md "Known OpenWiki 0.6.1 defect": every OpenWiki run rewrites the managed
-// block from a template that says a scheduled GitHub Actions workflow refreshes the
-// wiki. Until such a workflow is committed, that claim is false and must not land.
-
 const ROOT = path.resolve(__dirname, "../..");
 const TEMPLATE_CLAIM = /scheduled OpenWiki GitHub Actions workflow refreshes/i;
 
@@ -26,7 +22,6 @@ function scheduledWikiWorkflowExists(): boolean {
     });
 }
 
-/** Problems with an AGENTS.md text, given whether a scheduled wiki workflow exists. */
 function wordingProblems(text: string, workflowExists: boolean): string[] {
   const block = managedBlock(text);
   if (block === null) return ["no OpenWiki managed block"];

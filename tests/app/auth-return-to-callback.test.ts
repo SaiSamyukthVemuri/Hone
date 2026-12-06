@@ -7,8 +7,6 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { e
 vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: h.identify, captureServerEvent: h.capture }));
 import { GET } from "@/app/(auth)/auth/callback/route";
 
-// HON-7. The auth callback lands on a remembered internal page only for a known key, and every existing outcome is unchanged.
-
 const ORIGIN = "https://hone.example.test";
 function request(opts: { next?: string; cookie?: string } = {}) {
   const url = new URL("/auth/callback", ORIGIN);
@@ -65,7 +63,6 @@ describe("existing sign-in flows are unchanged", () => {
       h.reconcile.mockResolvedValue({ data: { status }, error: null });
       const res = await GET(request({ cookie: "hone_return_to=waitlist_followup" }));
       expect(res.headers.get("location")).toBe(`${ORIGIN}${path}`);
-      // The valid key lost to the outcome and is still spent.
       expect(res.headers.get("set-cookie") ?? "").toMatch(/hone_return_to=;/);
     },
   );
@@ -99,7 +96,6 @@ describe("authority is not carried by the return", () => {
     const afterRefusal = src.slice(refusal);
     expect(afterRefusal.includes("OwnerOnlyNotice")).toBe(true);
     expect(afterRefusal.indexOf("OwnerOnlyNotice")).toBeLessThan(afterRefusal.indexOf("createClient()") === -1 ? Infinity : afterRefusal.indexOf("createClient()"));
-    // nothing before the refusal queries data except the practitioner lookup
     const before = src.slice(src.indexOf("export default async function WaitlistSettingsPage"), refusal);
     expect(/\.from\(|\.rpc\(/.test(before)).toBe(false);
   });

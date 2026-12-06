@@ -80,7 +80,6 @@ describe("the owner follow-up section", () => {
       const html = render([row({ status })]);
       expect(html, status).toContain('data-testid="more-actions"');
       expect(html, status).toContain('data-testid="erase-control"');
-      // More actions opens the erase disclosure; the submit button lives inside the inner <details>, so it is not a one-click action
       const d = html.slice(html.indexOf('<details data-testid="erase-control"'), html.indexOf("</details>", html.indexOf('<details data-testid="erase-control"')));
       expect(d).toContain("<summary");
       expect(d).toContain("This cannot be undone");
@@ -137,9 +136,7 @@ describe("the owner follow-up section", () => {
     expect(html.indexOf("OpenOne")).toBeLessThan(closedAt);
     expect(html.indexOf("ClosedOne")).toBeGreaterThan(closedAt);
     expect(html.indexOf("ClosedTwo")).toBeGreaterThan(closedAt);
-    // not open by default
     expect(html.slice(closedAt - 10, closedAt + 40)).not.toContain(" open");
-    // no closed rows: no Closed disclosure
     expect(render([row()])).not.toContain("closed-responses");
   });
   it("only closed rows: says there are no open responses, still lists the closed ones", () => {
@@ -188,9 +185,6 @@ describe("the owner follow-up section", () => {
     const page = readFileSync("app/(app)/settings/waitlist/page.tsx", "utf8");
     expect(page).toContain("capped={followUps.capped === true}");
   });
-  // X1 (Photos, ae4e592cb): opening /settings/waitlist#follow-up scrolled the section so its heading sat at 17 px under a sticky bar reaching 69 px
-  // (hit-test: covered at 1280 and 390). The anchor target needs the same scroll offset the invite composer uses for its own anchor: the settings
-  // shell hands the header height down as --settings-top; below 700px a second sticky bar sits under it.
   const SCROLL_MT = "scroll-mt-[calc(var(--settings-top,4.5rem)+4rem)]";
   const SCROLL_MT_WIDE = "min-[700px]:scroll-mt-[calc(var(--settings-top,4.5rem)+1rem)]";
   it("X1: the #follow-up anchor target clears the sticky bars (section, both widths)", () => {
@@ -220,7 +214,6 @@ describe('what "Mark handled" means is said on the card', () => {
     expect(text).toMatch(/does not record a booking/);
     expect(text).toMatch(/or remove them from the waiting list/);
     expect(text).toMatch(/link that booking first/);
-    // and never claims the opposite
     expect(text).not.toMatch(/removes them|is booked|will be booked/i);
   });
   it("a withdrawal card has no handled explanation (it has no Mark handled)", () => {
@@ -231,4 +224,3 @@ describe('what "Mark handled" means is said on the card', () => {
     expect(html).toContain("This closed the response only; it did not change their place on the waiting list.");
   });
 });
-

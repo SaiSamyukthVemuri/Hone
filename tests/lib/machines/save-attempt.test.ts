@@ -18,31 +18,8 @@ import {
   type SaveState,
 } from "@/lib/machines/save-attempt";
 
-// ===========================================================================
-// The lifecycle of ONE SAVE of machine settings.
-//
-// WHY THIS FILE EXISTS AT ALL. This repository has no jsdom and no
-// testing-library, so logic that lives inside a component is provable only by
-// mounting a browser - and three defects in this exact code path were found by
-// review rather than by a test, for precisely that reason: a save loop with no
-// try/catch that left the form pending for ever and lost the groups that had
-// already committed; an unknown transport outcome treated as a failure; and a
-// group set that allowed a retry to duplicate an immutable capture. So the
-// rules are a pure module and the component only holds the state.
-//
-// WHAT IS BEING PROVED is the lifetime of the retry key, because both ways of
-// getting it wrong are silent and clinical:
-//
-//   * a key regenerated per attempt makes idempotency useless - every retry
-//     looks like a new save, and a lost response becomes a duplicated capture;
-//   * a key that never changes makes a deliberate second capture impossible -
-//     she re-reads the machine, enters the same numbers, and the save is
-//     absorbed as a retry.
-// ===========================================================================
-
 const mint = (name: string) => () => name;
 
-/** The state after one attempt, with the key that attempt used. */
 function attempt(
   state: SaveState,
   outcome: Parameters<typeof afterOutcome>[2],
@@ -67,11 +44,6 @@ describe("a fresh save", () => {
   });
 
   it("but NOT while its own request is in flight", () => {
-    // THE SIXTH CONTROL (Codex, #860 4305022472/4305022475). The payload is
-    // snapshotted at submit, so the request's own duration is part of the
-    // freeze: a success would discard an edit made during it silently, and a
-    // LOST response would retry the retained key against a payload that no
-    // longer matches its digest.
     expect(canEditDraft(initialSaveState(), true)).toBe(false);
   });
 });
@@ -85,9 +57,6 @@ describe("a save that is ACKNOWLEDGED", () => {
   });
 
   it("closes the save, so the next one mints a new key", () => {
-    // THE HALF THAT MAKES A DELIBERATE SECOND CAPTURE POSSIBLE. If the key
-    // survived a success, re-reading the machine and entering the same numbers
-    // would be absorbed by the database as a retry and silently discarded.
     expect(saved.key).toBeNull();
     expect(keyForSave(saved, mint("k2"))).toBe("k2");
   });
@@ -103,14 +72,7 @@ describe("a save that is ACKNOWLEDGED", () => {
   });
 
   it("does NOT hold the surrounding form, which protects a KEY it no longer has", () => {
-    // THE DISTINCTION (Codex, #860 4305364945). `canEditDraft` is false for an
-    // acknowledged save, which is right for the entry's own fields. The host's
-    // machine picker, mode picker and Cancel are frozen for a different
-    // reason — each can discard this save's RETRY KEY — so they must be free
-    // once there is no key at risk. Reporting `canEditDraft` upward left them
-    // disabled after every successful capture.
     expect(canEditDraft(saved, false), "the entry's own fields").toBe(false);
-    // What the host is told, as the entry computes it.
     const transportHold = false || saved.unresolved;
     expect(transportHold, "an acknowledged save held the host's controls").toBe(
       false,
@@ -118,9 +80,6 @@ describe("a save that is ACKNOWLEDGED", () => {
   });
 
   it("refuses another save of the same draft", () => {
-    // Recording it again is a second capture of settings entered once, which
-    // is indistinguishable in the record from a genuine mid-treatment change.
-    // She records a change explicitly instead.
     expect(canSubmit(saved)).toBe(false);
     expect(canEditDraft(saved, false)).toBe(false);
   });
@@ -147,9 +106,6 @@ describe("a save REFUSED by the command", () => {
   });
 
   it("lets her fix it: a draft change drops the key and the message", () => {
-    // A CHANGED DRAFT IS A DIFFERENT SAVE. Without this, she corrects the
-    // value that was refused and the database absorbs the corrected save as a
-    // retry of the one it refused - so the correction is never recorded.
     const edited = afterDraftChanged(refused);
     expect(edited.key).toBeNull();
     expect(edited.message).toBeNull();
@@ -164,8 +120,6 @@ describe("a save REFUSED by the command", () => {
 });
 
 describe("a save whose outcome is UNKNOWN", () => {
-  // The transport failed, so the server's answer is lost - NOT negative. The
-  // write may well have committed.
   const unknown = attempt(initialSaveState(), { kind: "unknown" });
 
   it("is never reported as recorded", () => {
@@ -181,24 +135,16 @@ describe("a save whose outcome is UNKNOWN", () => {
   });
 
   it("KEEPS the key, which is what makes the retry safe", () => {
-    // The whole mechanism. If the retry minted a new key the database would
-    // see a second, unrelated save and append a second immutable capture of
-    // settings entered once.
     expect(unknown.key).toBe("k1");
     expect(keyForSave(unknown, mint("NEW"))).toBe("k1");
   });
 
   it("OFFERS the retry rather than sending her to reload the chart", () => {
-    // This is the behaviour change the retry key bought. The previous answer
-    // was "reload this chart to see what actually committed before entering it
-    // again", because a blind retry would have duplicated the capture.
     expect(canSubmit(unknown)).toBe(true);
     expect(unknown.message).toMatch(/again/i);
   });
 
   it("holds the draft, because editing it would mint a new key", () => {
-    // The one case where editing is unsafe: if the unresolved attempt DID
-    // commit, a changed draft becomes a second save and records twice.
     expect(canEditDraft(unknown, false)).toBe(false);
     expect(afterDraftChanged(unknown)).toBe(unknown);
   });
@@ -214,9 +160,6 @@ describe("a save whose outcome is UNKNOWN", () => {
     expect(settled.unresolved).toBe(false);
     expect(settled.message).toBe(REUSED_NOTE);
     expect(settled.message).toMatch(/nothing was recorded twice/i);
-    // COUNTED, even though this call wrote nothing: the captures exist,
-    // written by the attempt whose answer never arrived, and they have never
-    // been counted here.
     expect(settled.captures).toBe(2);
     expect(settled.key).toBeNull();
   });
@@ -251,15 +194,10 @@ describe("recording a deliberate SECOND capture", () => {
   });
 
   it("and is held again the moment the NEXT request is in flight", () => {
-    // The freeze is not a one-shot: a fresh save re-enters the window.
     expect(canEditDraft(again, true)).toBe(false);
   });
 
   it("KEEPS the capture count, which belongs to the treatment", () => {
-    // Resetting it would make the second capture announce itself as the
-    // first: "Settings saved to this treatment" instead of "2 captures
-    // saved". The count is what this mount has recorded, not what the current
-    // draft has.
     expect(again.captures).toBe(1);
   });
 
@@ -271,7 +209,6 @@ describe("recording a deliberate SECOND capture", () => {
 });
 
 describe("the key's identity rules, stated as a pair", () => {
-  // Both halves, together, because each one alone is a defect.
   it("a retry of the SAME save reuses the key", () => {
     const refused = attempt(initialSaveState(), { kind: "refused" });
     expect(keyForSave(refused, mint("x"))).toBe(
@@ -288,44 +225,15 @@ describe("the key's identity rules, stated as a pair", () => {
 
 describe("afterDraftChanged leaves an untouched state alone", () => {
   it("returns the same object when there is nothing to clear", () => {
-    // Identity matters: this runs on every keystroke, and returning a new
-    // object each time would re-render the form for nothing.
     const fresh = initialSaveState();
     expect(afterDraftChanged(fresh)).toBe(fresh);
   });
 });
 
-
-// ---------------------------------------------------------------------------
-// A REFUSED RETRY CANNOT ANSWER AN EARLIER ATTEMPT'S QUESTION
-// (Codex, #860 4308887493)
-//
-// THE STATE NOBODY HAD ENUMERATED. Every existing `refused` case above starts
-// from `initialSaveState()`, where clearing `unresolved` is a no-op - so the
-// whole unresolved-then-refused path had NO coverage, and the defect lived in
-// the gap rather than behind a wrong assertion.
-//
-// THE DEFECT is the edge of round 6's own ruling. Round 6 made a PRE-WRITE
-// refusal definitive, which was right: nothing was written, so freezing her
-// out of a form she could neither save nor dismiss was wrong. But `refused`
-// hardcoded `unresolved: false`, applying that reasoning to the one state
-// where something ambiguous ALREADY existed. A refusal proves only that THIS
-// attempt wrote nothing; it says nothing about an earlier attempt whose answer
-// was lost.
-//
-// THE COST, which is why this is the class we care most about: clearing the
-// flag re-enabled editing, `afterDraftChanged` then dropped the retained key,
-// and a later save once access recovered minted a FRESH key and appended a
-// SECOND IMMUTABLE CAPTURE of settings recorded once. It cannot be edited or
-// withdrawn.
-// ---------------------------------------------------------------------------
 describe("an unresolved attempt survives a refused retry", () => {
-  /** The first attempt's answer was lost: unresolved, holding k1. */
   const lost = attempt(initialSaveState(), { kind: "unknown" });
 
   it("the starting state really is unresolved and holding its key", () => {
-    // ANTI-VACUITY: if this were not unresolved, every case below would be
-    // asserting the ordinary refusal path and would pass under the defect.
     expect(lost.unresolved).toBe(true);
     expect(lost.key).toBe("k1");
   });
@@ -344,8 +252,6 @@ describe("an unresolved attempt survives a refused retry", () => {
   it("and KEEPS the key across that refusal", () => {
     const refusedRetry = attempt(lost, { kind: "refused", error: "nope" });
     expect(refusedRetry.key).toBe("k1");
-    // THE STEP THAT MADE IT A DUPLICATE: with `unresolved` cleared, an edit
-    // dropped the key, so the next save minted a fresh one.
     expect(
       afterDraftChanged(refusedRetry).key,
       "an edit dropped the retained key, so the next save appends a second capture",
@@ -359,7 +265,6 @@ describe("an unresolved attempt survives a refused retry", () => {
   });
 
   it("but the refusal's MESSAGE is still surfaced", () => {
-    // Held is not silent. Keeping the freeze must not cost her the reason.
     const refusedRetry = attempt(lost, {
       kind: "refused",
       error: "Choose which studio you are working in before saving.",
@@ -373,9 +278,6 @@ describe("an unresolved attempt survives a refused retry", () => {
   });
 
   it("ACCESS RESTORED: the retry under the SAME key is absorbed as ONE capture", () => {
-    // The whole point of holding the key. The server answers the ORIGINAL's
-    // outcome - `reused: true` - and that is the authoritative response which
-    // may clear the doubt.
     const refusedRetry = attempt(lost, { kind: "refused", error: "nope" });
     const absorbed = attempt(refusedRetry, {
       kind: "saved",
@@ -394,9 +296,6 @@ describe("an unresolved attempt survives a refused retry", () => {
   });
 
   it("CONTROL: a FRESH draft refused is still DEFINITIVE, exactly as round 6 made it", () => {
-    // Without this, the fix reads as "never unfreeze", which would restore the
-    // deadlock round 6 removed: a form she can neither save nor dismiss after
-    // a refusal that wrote nothing and had nothing ambiguous before it.
     const refused = attempt(initialSaveState(), {
       kind: "refused",
       error: "Nothing to save.",
@@ -408,10 +307,6 @@ describe("an unresolved attempt survives a refused retry", () => {
 });
 
 describe("THE LAW: `unresolved` is monotonic except under `saved`", () => {
-  // STATED AS A LAW over the whole outcome union rather than as three
-  // examples, because the defect was a MISSING case and a per-branch test
-  // cannot report one that nobody thought of. Adding a fourth outcome kind
-  // without deciding its answer here shows up as an unlisted kind.
   const OUTCOMES = [
     { label: "refused", outcome: { kind: "refused" as const, error: "x" }, clears: false },
     { label: "unknown", outcome: { kind: "unknown" as const }, clears: false },
@@ -423,7 +318,6 @@ describe("THE LAW: `unresolved` is monotonic except under `saved`", () => {
   ];
 
   it("covers every kind the union admits", () => {
-    // A `SaveOutcome["kind"]` added later must appear here or this reds.
     const kinds: Array<"saved" | "refused" | "unknown"> = [
       "saved",
       "refused",
@@ -445,63 +339,27 @@ describe("THE LAW: `unresolved` is monotonic except under `saved`", () => {
   });
 
   it("and none of them INVENTS doubt from a settled state", () => {
-    // The other direction, so the law is not satisfied by always answering
-    // true: a refusal on a fresh draft must stay definitive.
     const fresh = initialSaveState();
     expect(attempt(fresh, { kind: "refused", error: "x" }).unresolved).toBe(false);
     expect(
       attempt(fresh, { kind: "saved", groups: 1, readings: 1, reused: false })
         .unresolved,
     ).toBe(false);
-    // `unknown` is the one that legitimately SETS it.
     expect(attempt(fresh, { kind: "unknown" }).unresolved).toBe(true);
   });
 });
 
-
-// ---------------------------------------------------------------------------
-// THE CREATE PATH HAS THE SAME LAW, AND ALREADY OBEYED IT
-//
-// Codex's finding was against the REVISION state machine above. ops01 asked
-// whether the initial-save path shares the rule - it does - and the answer
-// here is that it was ALREADY correct, which is why no production line changed
-// for it. That is worth a guard rather than a claim: "already correct" with
-// nothing holding it is one edit away from being the same defect, and this is
-// the class where the cost is an immutable duplicate.
-//
-// The create path keeps its doubt in `saveUnresolved` on the form rather than
-// in a `SaveState`, so the law reads as: the refusal branch may SET it and may
-// never CLEAR it; only the success path clears it.
-// ---------------------------------------------------------------------------
 describe("the create path's `saveUnresolved` is monotonic too", () => {
   const FORM =
     "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx";
-  // LINE COMMENTS BEFORE BLOCK COMMENTS: this file discusses `unresolved` at
-  // length in prose, and a guard reading raw text is tripped by the
-  // explanation rather than by the code.
   const code = readFileSync(nodePath.resolve(__dirname, "../../..", FORM), "utf8")
     .replace(/\/\/[^\n]*/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "");
 
-  /**
-   * The CREATE call's refusal branch, sliced deterministically.
-   *
-   * ANCHORED ON THE CREATE CALL, and the first spelling of this guard was not:
-   * it took the FIRST `if (!res.ok) {` in the file, which belongs to the EDIT
-   * path. The mis-slice then passed its own anti-vacuity check, because the
-   * edit branch also contains `setError(res.error)` and is the same sort of
-   * length - so the guard was pointed at the wrong branch and said so only
-   * when a positive assertion happened to fail.
-   *
-   * Two exact delimiters, never a `{0,N}` proximity window: a window matches
-   * by nearness and has reached past the thing it was scoping three times in
-   * this lane.
-   */
   const call = code.indexOf("createTreatmentAreaWithEntryAction({");
   const from = call === -1 ? -1 : code.indexOf("if (!res.ok) {", call);
   const branch = from === -1 ? "" : code.slice(from, code.indexOf("setPendingSaveKey(null)", from));
 
-  /** The EDIT call's branch, kept only to prove the two are not confused. */
   const editCall = code.indexOf("updateTreatmentAreaWithEntryAction({");
   const editFrom =
     editCall === -1 ? -1 : code.indexOf("if (!res.ok) {", editCall);
@@ -510,8 +368,6 @@ describe("the create path's `saveUnresolved` is monotonic too", () => {
     expect(call, "the create call was not found").toBeGreaterThan(-1);
     expect(from, "the create refusal branch was not found").toBeGreaterThan(-1);
     expect(editFrom, "the edit call's branch was not found").toBeGreaterThan(-1);
-    // THE CHECK THE FIRST VERSION LACKED: the two branches must be different
-    // slices, and the create one must come after the create call.
     expect(
       from,
       "the slice landed on the edit path's branch, which is the mistake this guard made once",
@@ -525,7 +381,6 @@ describe("the create path's `saveUnresolved` is monotonic too", () => {
 
   it("the refusal branch SETS the flag, guarded by the result's own field", () => {
     expect(branch).toMatch(/res\.unresolved\)\s*\{[\s\S]*?setSaveUnresolved\(true\)/);
-    // A refusal AFTER a lost answer also holds the form, so the flag is set on that path too.
     expect(branch).toMatch(/createAttemptRef\.current\.unresolved\) \{[\s\S]*?setSaveUnresolved\(true\)/);
   });
 
@@ -537,9 +392,6 @@ describe("the create path's `saveUnresolved` is monotonic too", () => {
   });
 
   it("only the SUCCESS path clears it, and exactly once", () => {
-    // One clearing site, outside the refusal branch. A second is not wrong in
-    // itself, but it means this guard is no longer looking at all of them - so
-    // it fails loudly rather than silently narrowing.
     const clears = code.match(/setSaveUnresolved\(false\)/g) ?? [];
     expect(clears).toHaveLength(1);
     const at = code.indexOf("setSaveUnresolved(false)");
@@ -551,15 +403,6 @@ describe("the create path's `saveUnresolved` is monotonic too", () => {
   });
 
   it("and an edit cannot drop the key while the flag stands", () => {
-    // The step that turned a cleared flag into a duplicate AREA, which is the
-    // create path's equivalent of the capture duplicate above.
-    //
-    // THE GATE IS PINNED, NOT THE WHOLE CONDITION. This test travels with the
-    // branch it is merged into, and #922 adds a second conjunct
-    // (`!resumeOwnsKey`) that does not exist here - so an exact match would
-    // have been correct on one branch and red on the other for no behavioural
-    // reason. What matters is that the key drop is gated on `!saveUnresolved`
-    // at all; further conjuncts only narrow it, which is the safe direction.
     expect(code).toMatch(
       /if \(!saveUnresolved[^)]*\) setPendingSaveKey\(null\)/,
     );

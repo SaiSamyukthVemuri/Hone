@@ -1,12 +1,3 @@
-// A PostgREST `.or()` clause list, parsed the way PostgREST parses it, so a
-// fake cannot accept a filter the real server would reject or read differently.
-//
-// "col.op.value,col.op.value". A value ends at the next comma unless it is
-// double-quoted; inside quotes a backslash escapes the next character (so \"
-// and \\ are a literal quote and backslash). An UNQUOTED value may not carry
-// a reserved `(`, `)` or `"`: PostgREST rejects that filter, and the fake
-// throws so the test sees it.
-
 export type OrClause = { col: string; op: string; value: string };
 
 export function parseOrFilter(expr: string): OrClause[] {

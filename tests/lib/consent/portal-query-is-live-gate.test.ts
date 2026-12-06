@@ -2,15 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #167. The portal-facing query in lib/consent/queries.ts must
-// require is_live = true in addition to status = 'active'. The
-// DB CHECK constraint makes the second clause structurally
-// redundant, but the application keeps both filters as defense-
-// in-depth: if a future migration accidentally drops the CHECK,
-// the explicit clause keeps draft legal text off the wire. These
-// source-grep tests pin both filters and the negative (no
-// missing-filter regression).
-
 const QUERIES_PATH = path.resolve(
   __dirname,
   "../../../lib/consent/queries.ts",
@@ -50,9 +41,6 @@ const SNAPSHOT_LIB = readFileSync(
 
 describe("portal-facing consent query (lib/consent/queries.ts)", () => {
   it("getActiveConsentTemplatesForPortal filters by is_live = true", () => {
-    // Pin the exact .eq call so a refactor to .filter() or .gt()
-    // or any other expression that loses the literal boolean
-    // comparison is caught.
     const fn =
       QUERIES.match(
         /export async function checkActiveConsentTemplatesForPortal[\s\S]*?\n\}/,
@@ -61,9 +49,6 @@ describe("portal-facing consent query (lib/consent/queries.ts)", () => {
   });
 
   it("getActiveConsentTemplatesForPortal still filters by status = 'active'", () => {
-    // Defense-in-depth: keep the status clause even though the
-    // CHECK makes it redundant. A future PR that drops one
-    // clause needs to be a deliberate choice, not an accident.
     const fn =
       QUERIES.match(
         /export async function checkActiveConsentTemplatesForPortal[\s\S]*?\n\}/,
@@ -72,9 +57,6 @@ describe("portal-facing consent query (lib/consent/queries.ts)", () => {
   });
 
   it("the portal query selects only safe-for-portal columns (no status, no is_live, no created_by)", () => {
-    // The portal page does not need to know practitioner-side
-    // status or who created the template; pinning the projection
-    // catches an accidental .select("*") regression.
     const fn =
       QUERIES.match(
         /export async function checkActiveConsentTemplatesForPortal[\s\S]*?\n\}/,
@@ -87,9 +69,6 @@ describe("portal-facing consent query (lib/consent/queries.ts)", () => {
   });
 
   it("getConsentTemplatesForStudio (practitioner side) does NOT filter by is_live", () => {
-    // The Settings UI must see every template so the owner can
-    // see drafts they are working on. Filtering by is_live would
-    // hide the drafts.
     const fn =
       QUERIES.match(
         /export async function checkConsentTemplatesForStudio[\s\S]*?\n\}/,
@@ -100,11 +79,6 @@ describe("portal-facing consent query (lib/consent/queries.ts)", () => {
 });
 
 describe("portal Add Card flow (app/portal/payment-method-actions.ts via shared helper)", () => {
-  // PR #170 moved the card_authorization template + signature
-  // lookups into lib/consent/current-card-authorization.ts. The
-  // PR #167 is_live=true requirement is now enforced in the
-  // helper. These tests verify the helper carries the predicates
-  // and that the action delegates to it.
   const CARD_AUTH_HELPER_PATH = path.resolve(
     __dirname,
     "../../../lib/consent/current-card-authorization.ts",
@@ -127,12 +101,6 @@ describe("portal Add Card flow (app/portal/payment-method-actions.ts via shared 
   });
 });
 
-// The signing ceremony moved out of the portal action into the shared core
-// (lib/consent/sign-consent-form.ts) so the intake surface can reuse ONE
-// implementation. These pins follow the code to its new home rather than
-// being weakened -- and a second pin below keeps the wrapper honest, so a
-// future edit that re-introduces a private lookup in the portal action is
-// still caught.
 describe("shared signing core (lib/consent/sign-consent-form.ts)", () => {
   it("the per-template lookup before signing requires is_live = true", () => {
     expect(SIGN_CORE).toMatch(/\.eq\("is_live",\s*true\)/);
@@ -143,9 +111,6 @@ describe("shared signing core (lib/consent/sign-consent-form.ts)", () => {
   });
 
   it("BOTH server lookups are scoped to the caller-resolved studio", () => {
-    // The core runs two studio-scoped lookups: the clients re-check and the
-    // template lookup. A single .toMatch is satisfied by EITHER, so deleting
-    // one leaves the pin green -- verified by mutation. Count them instead.
     const scoped =
       SIGN_CORE.match(/\.eq\("studio_id",\s*identity\.studioId\)/g) ?? [];
     expect(scoped).toHaveLength(2);
@@ -157,11 +122,6 @@ describe("shared signing core (lib/consent/sign-consent-form.ts)", () => {
   });
 });
 
-// The render surface is the other half of the integrity comparison, and the
-// unit lane cannot reach it: every behavioural test builds its own FormData,
-// so deleting the `fd.set("rendered_template_hash", ...)` line left the whole
-// suite green (negative control 10). These pins are that missing oracle --
-// deliberately a supplement to the behavioural tests, never a substitute.
 describe("the render surface supplies the comparand", () => {
   it("the portal page derives the hash server-side with the canonical helper", () => {
     expect(PORTAL_PAGE).toMatch(
@@ -171,9 +131,6 @@ describe("the render surface supplies the comparand", () => {
   });
 
   it("the sign form posts BOTH comparands back", () => {
-    // Both, deliberately. Pinning only the hash left deleting the form_type
-    // line completely green (negative control 12) -- the same blind spot the
-    // hash pin was added to close.
     expect(PORTAL_FORMS).toMatch(
       /fd\.set\("rendered_template_hash",\s*template\.renderedTemplateHash\)/,
     );
@@ -190,8 +147,6 @@ describe("the render surface supplies the comparand", () => {
   });
 
   it("the render helper routes through buildConsentTemplateSnapshot", () => {
-    // A second, separately-derived hash here would make the comparison
-    // silently vacuous the moment either side drifted.
     expect(SNAPSHOT_LIB).toMatch(
       /export function withRenderedTemplateHash[\s\S]{0,400}buildConsentTemplateSnapshot\(template\)\.templateHash/,
     );
@@ -207,28 +162,15 @@ describe("portal sign action (app/portal/consent-actions.ts)", () => {
   });
 
   it("runs NO consent_form_templates lookup of its own", () => {
-    // A private lookup here would be a second ceremony: the whole point of
-    // the extraction is that the four-clause gate exists exactly once.
     expect(PORTAL_CONSENT).not.toMatch(/from\("consent_form_templates"\)/);
     expect(PORTAL_CONSENT).not.toMatch(/from\("client_consent_signatures"\)/);
   });
 
   it("passes NO allowedFormTypes, so the portal still signs every live type", () => {
-    // The portal deliberately signs card_authorization too. Narrowing here
-    // would silently change shipped portal behaviour.
     expect(PORTAL_CONSENT).not.toMatch(/allowedFormTypes/);
   });
 });
 
-// ---------------------------------------------------------------------------
-// 2026-08-09. Photo consent moved OUT of the intake and is now collected only
-// in the client portal, which makes two more helpers portal-eligibility
-// claims — and both must use the same boundary as the portal itself.
-//
-// `status = 'active'` alone is not portal visibility: migration 0072's CHECK
-// (NOT is_live OR status='active') still permits active + is_live=false, a
-// form the owner activated and deliberately hid. Telling a practitioner such a
-// form is "not completed" blames the client for something they cannot reach.
 describe("practitioner-facing photo-consent status uses the PORTAL boundary", () => {
   const photoView =
     QUERIES.match(
@@ -246,23 +188,17 @@ describe("practitioner-facing photo-consent status uses the PORTAL boundary", ()
   });
 
   it("the Treatment-Images photo status filters is_live = true", () => {
-    // Shipped in #405 filtering on status alone, which predates the
-    // portal-collection contract.
     expect(imagesState).not.toBe("");
     expect(imagesState).toMatch(/\.eq\("is_live",\s*true\)/);
     expect(imagesState).toMatch(/\.eq\("status",\s*"active"\)/);
   });
 
   it("the View-intake status does NOT collapse live forms with limit(1)", () => {
-    // One row per live photo template. A `.limit(1)` here would silently drop
-    // a real consent record.
     expect(photoView).not.toMatch(/\.limit\(1\)/);
     expect(photoView).not.toMatch(/maybeSingle\(\)/);
   });
 
   it("it orders templates like the portal does, not by version", () => {
-    // created_at ASC, matching getActiveConsentTemplatesForPortal. Ordering by
-    // version across DIFFERENT templates would imply a ranking between them.
     expect(photoView).toMatch(/\.order\("created_at",\s*\{\s*ascending:\s*true\s*\}\)/);
   });
 });

@@ -12,19 +12,13 @@ import {
 } from "./helpers/harness";
 import { seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
-// 0254, PERM-HON44 (Sam decision 12): finances, card charges and price changes are
-// OWNER-ONLY in the database; a practitioner edits only their own pinned
-// cautions, only the owner deletes them. Role AND tenant tests, per policy and
-// function, on the REAL migrated chain. Synthetic data only. Every probe runs in
-// a transaction that is rolled back, so nothing here persists.
-
-let paid: PaymentScenario; // completed visit with a READY card attempt
-let cash: PaymentScenario; // completed visit with no attempt (settlement target)
+let paid: PaymentScenario;
+let cash: PaymentScenario;
 let paidOwner: SeededStudio;
 let paidMember: { userId: string; practitionerId: string };
 let cashOwner: SeededStudio;
 let cashMember: { userId: string; practitionerId: string };
-let other: SeededStudio; // a different studio's owner (tenant probe)
+let other: SeededStudio;
 let sessionStudio: SeededStudio;
 let sessionId: string;
 let sessionMember: { userId: string; practitionerId: string };
@@ -63,7 +57,6 @@ type Ctx = {
   q: UserQuery;
   as: <R>(userId: string, run: (q: UserQuery) => Promise<R>) => Promise<R>;
 };
-/** One transaction as postgres, always rolled back; `as()` runs a block as a signed-in member. */
 async function sandbox<T>(fn: (ctx: Ctx) => Promise<T>): Promise<T> {
   let out!: T;
   try {
@@ -89,7 +82,6 @@ async function sandbox<T>(fn: (ctx: Ctx) => Promise<T>): Promise<T> {
   return out;
 }
 
-/** Run a statement inside a savepoint and report its SQLSTATE (or null on success). */
 async function sqlState(q: UserQuery, sql: string, params: unknown[] = []): Promise<string | null> {
   await q("savepoint probe");
   try {
@@ -111,7 +103,6 @@ describe("1. financial reads are owner-only, scoped to the studio", () => {
       expect(await as(paidOwner.userId, (uq) => countFor(uq, "payment_charge_attempts", paid.studioId))).toBeGreaterThan(0);
       expect(await as(paidMember.userId, (uq) => countFor(uq, "payment_charge_attempts", paid.studioId))).toBe(0);
       expect(await as(other.userId, (uq) => countFor(uq, "payment_charge_attempts", paid.studioId))).toBe(0);
-      // ground truth: the row exists
       expect(await countFor(q, "payment_charge_attempts", paid.studioId)).toBeGreaterThan(0);
     });
   });
@@ -195,7 +186,7 @@ describe("3. price changes are owner-only", () => {
       );
       expect(audit.rows).toHaveLength(1);
       expect(audit.rows[0].actor_id).toBe(sessionStudio.practitionerId);
-      expect(Object.keys(audit.rows[0].metadata).sort()).toEqual(["changed", "cleared", "client_id"]); // no amount key
+      expect(Object.keys(audit.rows[0].metadata).sort()).toEqual(["changed", "cleared", "client_id"]);
       expect(audit.rows[0].metadata).toMatchObject({ cleared: false, changed: true });
     });
   });
@@ -236,13 +227,13 @@ describe("3. price changes are owner-only", () => {
         [sessionStudio.studioId],
       );
       expect(audit.rows.map((r) => r.action).sort()).toEqual(["client_price_removed", "client_price_set", "client_price_set"]);
-      for (const r of audit.rows) expect(Object.keys(r.metadata).sort()).toEqual(["client_id", "operation"]); // no amount key
+      for (const r of audit.rows) expect(Object.keys(r.metadata).sort()).toEqual(["client_id", "operation"]);
     });
   });
 
   it("client_pricing: a practitioner can READ prices but cannot insert (42501), update or delete (0 rows)", async () => {
     await sandbox(async ({ as, q }) => {
-      await q(PRICE, [sessionStudio.studioId, sessionStudio.clientId]); // as postgres
+      await q(PRICE, [sessionStudio.studioId, sessionStudio.clientId]);
       const id = (await q(`select id from public.client_pricing where studio_id = $1`, [sessionStudio.studioId])).rows[0].id;
       const read = await as(sessionMember.userId, (uq) => countFor(uq, "client_pricing", sessionStudio.studioId));
       expect(read).toBe(1);
@@ -430,7 +421,7 @@ describe("5. privileges and catalog (the migration asserts these at apply time; 
           and ((c.relname = 'client_pricing' and pol.polcmd in ('a', 'w', 'd', '*'))
             or (c.relname = 'client_pinned_notes' and pol.polcmd in ('d', '*')))`,
     );
-    expect(rows.length).toBe(4); // client_pricing insert, update, delete + pinned delete
+    expect(rows.length).toBe(4);
     for (const r of rows) expect(r.e, `${r.relname}.${r.polname}`).toMatch(/is_studio_owner\(/);
   });
 

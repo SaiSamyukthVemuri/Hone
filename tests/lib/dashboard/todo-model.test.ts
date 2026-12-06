@@ -13,19 +13,6 @@ import type { ClientsNeedingAttention } from "@/lib/dashboard/clients-needing-at
 import type { ProcedureActionMetrics } from "@/lib/dashboard/practice-metrics";
 import { COMPOSED_DASHBOARD } from "../../app/dashboard/helpers/composed-dashboard";
 
-// ===========================================================================
-// Dashboard V2 Part 2B — ONE To-do model.
-// ===========================================================================
-//
-// These are BEHAVIOURAL tests against the normalizer, not snapshot tests
-// against markup. The product law under test:
-//
-//     Completed work disappears. Unfinished work comes back to To do.
-//
-// and the structural law:
-//
-//     four domains → one normalization/dedupe layer → one list
-
 const TODAY = "2026-08-09";
 
 function assistant(
@@ -106,8 +93,6 @@ function attentionClient(
   };
 }
 
-// ---------------------------------------------------------------------------
-
 describe("To-do model — all four source domains are still represented", () => {
   const built = buildDashboardTodo(
     input({
@@ -153,7 +138,6 @@ describe("To-do model — all four source domains are still represented", () => 
 
 describe("To-do model — deterministic ordering", () => {
   it("orders by priority tier, and the tiers are the documented ones", () => {
-    // Blocking (10s) < record gaps (20s) < context (30s) < soft nudges (40s).
     expect(TODO_PRIORITY.intake_review).toBeLessThan(TODO_PRIORITY.charting);
     expect(TODO_PRIORITY.charting).toBeLessThan(TODO_PRIORITY.aftercare);
     expect(TODO_PRIORITY.aftercare).toBeLessThan(TODO_PRIORITY.probe_lot);
@@ -230,14 +214,12 @@ describe("To-do model — deterministic ordering", () => {
     const newer = mk("aftercare:b", "2026-06-01T00:00:00.000Z");
     expect(compareTodoItems(newer, older)).toBeLessThan(0);
 
-    // Same timestamp -> id decides, deterministically and symmetrically.
     const sameA = mk("aftercare:a", "2026-06-01T00:00:00.000Z");
     const sameB = mk("aftercare:b", "2026-06-01T00:00:00.000Z");
     expect(compareTodoItems(sameA, sameB)).toBeLessThan(0);
     expect(compareTodoItems(sameB, sameA)).toBeGreaterThan(0);
     expect(compareTodoItems(sameA, sameA)).toBe(0);
 
-    // Nulls sort last within their tier.
     expect(compareTodoItems(mk("aftercare:c", null), older)).toBeGreaterThan(0);
   });
 
@@ -262,16 +244,12 @@ describe("To-do model — deterministic ordering", () => {
 
 describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
   it("PINNED: the same unresolved aftercare cannot appear twice for one client", () => {
-    // Two aftercare rows reach the normalizer for the SAME client — the exact
-    // shape the old dashboard produced when the assistant listed a session and
-    // the Action-needed tile counted the same gap over a different window.
     const built = buildDashboardTodo(
       input({
         assistant: assistant([
           aftercareItem("c1", "Maya", "s1"),
           aftercareItem("c1", "Maya", "s2"),
         ]),
-        // ...and the completeness sweep also saw it.
         metrics: { ...NO_METRICS, aftercareNotMarked: 4, reviewedSessions: 40 },
       }),
     );
@@ -281,8 +259,6 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
   });
 
   it("the aftercare COUNT never becomes a competing row", () => {
-    // `aftercareNotMarked` and `missingProbeLots` must not create To-do rows:
-    // they are the same conditions the assistant itemizes.
     const built = buildDashboardTodo(
       input({
         metrics: {
@@ -334,8 +310,6 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
   });
 
   it("intake AWAITING REVIEW and intake INCOMPLETE are never collapsed", () => {
-    // Different states of different rows, different actions. The assistant
-    // deliberately excludes submitted intakes; that must survive normalization.
     const built = buildDashboardTodo(
       input({
         assistant: assistant([
@@ -361,9 +335,6 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
     ]);
   });
 
-  // DASH-TRUTH-01. A plan for the next visit is CLINICAL MEMORY. It is not
-  // unresolved work merely because nothing has been rebooked, so it neither
-  // creates a To-do nor contributes a reason to one.
   it("P1 plan-only produces NO treatment-memory To-do at all", () => {
     const built = buildDashboardTodo(
       input({
@@ -590,7 +561,6 @@ describe("To-do model — existing actions are preserved, none are dead", () => 
       "Payout setup needs attention",
     );
     expect(at({})).toBeUndefined();
-    // Only ever ONE payment row, even when several steps are unmet.
     const many = buildDashboardTodo(
       input({
         studio: {
@@ -704,10 +674,8 @@ describe("To-do model — no I/O, no N+1", () => {
 
   it("the page gained NO loader for the unified list", () => {
     const page = COMPOSED_DASHBOARD;
-    // buildDashboardTodo is called once, and it is not awaited.
     expect(page.match(/buildDashboardTodo\(/g) ?? []).toHaveLength(1);
     expect(page).not.toMatch(/await buildDashboardTodo/);
-    // The remaining domain loaders are still called exactly once each.
     for (const re of [
       /getMissingRecordsAssistant\(/g,
       /getExpiringSterileItems\(/g,

@@ -8,23 +8,6 @@ import { adminQuery, closePool } from "./helpers/harness";
 import { getAvailableSlots } from "@/lib/booking/slots";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "../../e2e/helpers/local-env";
 
-// ===========================================================================
-// a staff change must not hide openings that are genuinely free.
-// ===========================================================================
-//
-// rematerialize_studio_reservations (0137) wrote each appointment reservation's end from blocked_ends_at (the real end PLUS the studio buffer). Every reader
-// (lib/booking/slots.ts, public_booking_slot_candidates[_for_practitioner], the buffer validator) re-adds the buffer, so after a staff change the buffer was
-// counted TWICE and the first opening after each existing visit disappeared until the visit was touched again. 0384 stores the real end.
-//
-// Each scenario starts from an EXISTING appointment (10:00-11:00) in a studio with a 20-minute buffer and per-practitioner capacity ON, makes the staff change,
-// and WITHOUT re-saving the appointment proves, against the real database and the real TypeScript engine:
-//   1. the reservation still holds the appointment's REAL end (11:00), not 11:20;
-//   2. the first opening exactly one buffer later (11:20) is OFFERED by the TypeScript engine AND by the SQL candidate function;
-//   3. the 20-minute gap itself is NOT offered by either (no start between 11:00 and 11:19);
-//   4. a client can BOOK 11:20 through the public SQL command (create_public_appointment), and a start inside the gap (11:10) is refused.
-// The scenarios are: add a practitioner, delete one, deactivate one (active=false: it is NOT a refan caller, so this is the proven no-op), and toggle the
-// capacity flag off and on (a second caller of the same function).
-
 const supabase = new PostgrestClient(`${E2E_SUPABASE_URL}/rest/v1`, {
   headers: { apikey: E2E_SERVICE_ROLE_KEY, Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}` },
 }) as unknown as SupabaseClient;
@@ -35,12 +18,12 @@ const DURATION = 60;
 
 type Fx = {
   studioId: string;
-  ownerId: string; // the one active owner: the public command attributes bookings to this row
+  ownerId: string;
   serviceId: string;
   apptId: string;
-  otherId: string | null; // a second practitioner that exists BEFORE the appointment (scenario 'deactivate' only)
-  day: string; // local date, yyyy-mm-dd
-  endMs: number; // the appointment's REAL end, epoch ms
+  otherId: string | null;
+  day: string;
+  endMs: number;
 };
 
 async function utc(day: string, hhmm: string): Promise<number> {
@@ -81,11 +64,9 @@ async function seed(label: string, opts: { secondPractitionerFirst?: boolean } =
     [studioId],
   );
   await adminQuery(`insert into public.clients (id, studio_id, name) values ($1,$2,'Existing client')`, [clientId, studioId]);
-  // Capacity ON BEFORE the appointment, so the appointment reaches the reservation through the per-appointment sync trigger (the correct, real-end path).
   await adminQuery(`update public.studios set practitioner_capacity_enabled = true where id = $1`, [studioId]);
   let otherId: string | null = null;
   if (opts.secondPractitionerFirst) {
-    // Capacity is already ON here, so this INSERT runs the refan BEFORE any appointment exists: nothing is left to go stale.
     otherId = randomUUID();
     const ou = randomUUID();
     const oe = `p-${otherId.slice(0, 8)}@harness.local`;
@@ -154,24 +135,17 @@ async function sqlOffered(f: Fx): Promise<number[]> {
 const iso = (ms: number[]) => ms.map((m) => new Date(m).toISOString());
 const MIN = 60_000;
 
-/** The five assertions every scenario makes, WITHOUT touching the appointment. */
 async function assertOpeningsIntact(f: Fx) {
-  // 1. the reservation holds the REAL end
-  // soft: when this fails the SYMPTOM checks below still run, so one failure shows both the cause (the stored end) and the effect (the missing opening)
   expect.soft(iso(await reservationEndMs(f)), "the appointment's reservation must end at its real end, not real end + buffer").toEqual(iso([f.endMs]));
   const firstOpen = f.endMs + BUFFER * MIN;
   for (const [name, offered] of [["TypeScript engine", await tsOffered(f)], ["SQL candidates", await sqlOffered(f)]] as const) {
-    // POSITIVE CONTROL: the day offers something at all, so an empty result cannot pass the absence checks below.
     expect(offered.length, `${name}: the day must offer openings`).toBeGreaterThan(0);
-    // 2. the first opening exactly one buffer after the visit is offered
     expect(iso(offered), `${name}: the opening exactly ${BUFFER} minutes after the visit ends must be offered`).toContain(new Date(firstOpen).toISOString());
-    // 3. nothing inside the buffer gap (visit end .. end + buffer) is offered
     const inGap = offered.filter((t) => t >= f.endMs - DURATION * MIN + 1 && t < firstOpen);
     expect(iso(inGap), `${name}: no start inside the ${BUFFER}-minute gap or overlapping the visit may be offered`).toEqual([]);
   }
 }
 
-/** 4. BOOK through the public SQL command: the opening works, the gap does not. */
 async function assertBookable(f: Fx) {
   const hash = () => randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
   const gapClient = randomUUID();
@@ -218,7 +192,6 @@ describe("a staff change leaves the openings after existing visits intact", () =
     const f = await seed("deactivate", { secondPractitionerFirst: true });
     const before = iso(await reservationEndMs(f));
     await adminQuery(`update public.practitioners set active = false where id = $1`, [f.otherId]);
-    // the update is not a refan caller: the reservation rows are exactly what they were
     expect(iso(await reservationEndMs(f))).toEqual(before);
     await assertOpeningsIntact(f);
     await assertBookable(f);
@@ -240,7 +213,6 @@ describe("a staff change leaves the openings after existing visits intact", () =
   });
 });
 
-// The migration and its rollback each refuse to replace a function body they do not recognise, so hosted drift cannot be overwritten silently.
 describe("0384 preamble: the function being replaced must be the expected body", () => {
   const up = readFileSync(join(process.cwd(), "supabase/migrations/0384_rematerialize_reservations_actual_end.sql"), "utf8");
   const down = readFileSync(join(process.cwd(), "supabase/rollbacks/0384_rematerialize_reservations_actual_end.down.sql"), "utf8");
@@ -248,13 +220,11 @@ describe("0384 preamble: the function being replaced must be the expected body",
     String((await adminQuery(`select md5(prosrc) as m from pg_proc where oid = 'public.rematerialize_studio_reservations(uuid)'::regprocedure`)).rows[0].m);
 
   it("rolls back to the 0137 body, refuses a second rollback, re-applies, and refuses a second apply", async () => {
-    expect(await md5()).toBe("11b009af1cd228c32fe64578081e6ae9"); // the live body is 0384's
-    // the up file refuses over its own body: it expects 0137
+    expect(await md5()).toBe("11b009af1cd228c32fe64578081e6ae9");
     await expect(adminQuery(up)).rejects.toThrow(/not the expected 0137 body/);
     await adminQuery(down);
     try {
-      expect(await md5()).toBe("c7781f3d2a0d698072b42ee050b429d9"); // 0137
-      // the down file refuses over the 0137 body: it expects 0384
+      expect(await md5()).toBe("c7781f3d2a0d698072b42ee050b429d9");
       await expect(adminQuery(down)).rejects.toThrow(/not the expected 0384 body/);
     } finally {
       await adminQuery(up);
@@ -273,7 +243,7 @@ describe("0384 preamble: the function being replaced must be the expected body",
       expect(m).not.toBe("11b009af1cd228c32fe64578081e6ae9");
       await expect(adminQuery(up)).rejects.toThrow(/not the expected 0137 body/);
       await expect(adminQuery(down)).rejects.toThrow(/not the expected 0384 body/);
-      expect(await md5()).toBe(m); // neither attempt changed it
+      expect(await md5()).toBe(m);
     } finally {
       await adminQuery(orig);
     }

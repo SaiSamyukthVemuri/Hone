@@ -3,28 +3,8 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, closePool } from "./helpers/harness";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "@/e2e/helpers/local-env";
 
-// ===========================================================================
-// LEAD-ALERT-01 (#826): the REAL public actions (/demo and early access)
-// against the real migrated database, with only the request context mocked:
-// the request headers, Next's `after()` (captured, then run by the test), and
-// the rate limiter's answer. The alert email itself goes through the existing
-// fake Resend transport (HONE_E2E_FAKE_RESEND), never a provider.
-//
-//   * a refused (rate-limited or invalid) submission saves nothing and queues
-//     no email;
-//   * an accepted one saves the lead and its alert and queues ONE send, after
-//     the response;
-//   * a duplicate early-access address saves nothing and queues nothing, and
-//     still reads as success;
-//   * a failed lead write reports failure and queues nothing;
-//   * a failing alert never changes the answer, and the lead survives it;
-//   * fields a client adds to the payload choose nothing.
-// ===========================================================================
-
 const ctx = vi.hoisted(() => ({
   afterQueue: [] as Array<() => unknown>,
-  // What each action handed to after(): a started promise, never a callback
-  // (Codex P2 4249961225, SENTRY-AFTER-01).
   afterKinds: [] as string[],
   allowed: true,
   limiterCalls: 0,
@@ -129,7 +109,6 @@ async function leadsFor(email: string) {
 async function runAfter() {
   const queued = ctx.afterQueue.splice(0);
   for (const fn of queued) await fn();
-  // Every hand-off so far was a started promise.
   expect(ctx.afterKinds.every((k) => k === "promise")).toBe(true);
   return queued.length;
 }

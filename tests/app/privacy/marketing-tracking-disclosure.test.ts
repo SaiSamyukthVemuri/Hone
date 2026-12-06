@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// Provider-agnostic marketing/analytics privacy + consent framework (UI
-// copy only — no tracking enabled, no sender, no provider receives data).
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -19,7 +16,6 @@ describe("privacy policy — marketing/analytics disclosure", () => {
     expect(PRIVACY).not.toMatch(
       /We do not use third-party advertising cookies, behavioral tracking\s+cookies, or analytics cookies that share data with advertising\s+networks\./,
     );
-    // The absolute 'no marketing sharing' line is gone too.
     expect(PRIVACY).not.toMatch(
       /We do not share personal information for marketing purposes\./,
     );
@@ -144,12 +140,10 @@ describe("guardrails — nothing is enabled or wired", () => {
     expect(META_LIB).not.toContain("graph.facebook");
     expect(META_LIB).not.toContain("process.env");
     expect(META_LIB).not.toContain("META_CAPI_TOKEN");
-    // Imported only by its own test — no app/lib wiring.
-    const importers = read("lib/conversion/meta-capi.ts"); // existence check
+    const importers = read("lib/conversion/meta-capi.ts");
     expect(importers.length).toBeGreaterThan(0);
   });
   it("this PR added no browser pixel / tag loader anywhere in app", () => {
-    // No pixel bootstrap strings introduced in the app tree by this framework PR.
     expect(PRIVACY).not.toMatch(/fbq\(|gtag\(|ttq\.|pintrk\(|_linkedin_/);
     expect(TERMS).not.toMatch(/fbq\(|gtag\(|ttq\.|pintrk\(|_linkedin_/);
   });

@@ -1,10 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// The Dashboard header's date line used to be <FormattedToday>, a client component that formats the VIEWER'S device clock. The
-// "Today" card under it is the studio's calendar day. On one screen they could name two different days (a studio in Toronto
-// opened on a UTC device at 22:17 read "Wednesday, December 2" over "Today Tuesday, December 1"). The header now reads the same
-// studio-zone instant the rest of the page uses.
 const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
 
 describe("Dashboard header date is the studio's day", () => {

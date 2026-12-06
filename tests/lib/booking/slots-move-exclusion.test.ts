@@ -4,25 +4,8 @@ import path from "node:path";
 import { getAvailableSlots } from "@/lib/booking/slots";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 
-// Move appointment — the SERVER-CONTROLLED own-reservation slot exclusion.
-//
-// When a practitioner moves an appointment, its OWN shadow reservation must not
-// count as a conflict against its new candidate times (otherwise the current time
-// and every time inside its own protected interval would be falsely unavailable).
-// getAvailableSlots gained a 5th, server-only `excludeReservation` param for this.
-//
-// Invariants proven here:
-//   * the appointment's own (source_kind, source_id) reservation is dropped, so
-//     its own current time becomes selectable again;
-//   * EVERY other reservation (other appointments, blocks, breaks, blockouts)
-//     still blocks — the exclusion is one exact pair, never a category;
-//   * the match requires BOTH kind AND id (a same-id row of a different kind is
-//     NOT excluded);
-//   * passing no exclusion (public booking / reschedule) is byte-for-byte the
-//     prior behavior.
-
 const TZ = "America/Toronto";
-const DATE = "2026-07-06"; // summer Monday, EDT, no DST transition
+const DATE = "2026-07-06";
 
 function localISO(hhmm: string): string {
   return utcInstantFromLocal(DATE, hhmm, TZ).toISOString();
@@ -41,8 +24,6 @@ type Res = {
   source_id?: string;
 };
 
-// Same chainable/thenable shape as the smart-scheduling harness, but reservation
-// rows carry source_kind/source_id so the exclusion filter has something to match.
 function mockSupabase(d: { defaultRow?: unknown | null; reservations?: Res[] }) {
   const results: Record<string, { data: unknown }> = {
     studio_blockouts: { data: [] },
@@ -114,9 +95,9 @@ describe("move slot exclusion: everything else still blocks", () => {
       { sourceKind: "appointment", sourceId: "appt-1" },
     );
     const s = starts(slots);
-    expect(s).toContain(localISO("10:00")); // own reservation excluded
-    expect(s).not.toContain(localISO("12:00")); // block still blocks
-    expect(s).toContain(localISO("13:00")); // right after the block
+    expect(s).toContain(localISO("10:00"));
+    expect(s).not.toContain(localISO("12:00"));
+    expect(s).toContain(localISO("13:00"));
   });
 
   it("a different appointment (different id) is NOT excluded", async () => {
@@ -170,8 +151,6 @@ describe("move slot exclusion: source pins", () => {
   });
 
   it("only the authenticated move-slot action passes the exclusion, with a server-derived id", () => {
-    // The id fed to excludeReservation is the appointment id resolved server-side,
-    // never a browser value; and it is the appointment's OWN id.
     expect(ACTIONS).toMatch(/sourceKind:\s*"appointment"/);
     expect(ACTIONS).toMatch(/sourceId:\s*appointmentId/);
   });

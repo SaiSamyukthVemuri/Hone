@@ -5,13 +5,6 @@ import { deriveBookingSignals } from "@/lib/onboarding/booking-signals";
 import { isBookableByNewClient } from "@/lib/booking/consultation";
 import { computeNewClientReadiness, type NewClientReadinessEvidence } from "@/lib/booking/new-client-readiness";
 
-// HON-77 (onboarding readiness). The wizard agrees with the canonical new-client readiness: it is never ready while a new client
-// cannot book. The booking step is done only when `isPubliclyBookable` AND the canonical readiness (the answer the dashboard
-// setup card and /settings/launch give) is ready. An admission the owner chose to pause is not unfinished setup, and an
-// authority that could not answer is never green and never called missing.
-//
-// Every case runs the REAL pure functions over real-shaped evidence. The agreement controls from the reproduction are kept.
-
 const STUDIO = {
   name: "Synthetic Studio",
   slug: "synthetic-studio",
@@ -39,8 +32,6 @@ function evidence(over: Partial<NewClientReadinessEvidence>): NewClientReadiness
   };
 }
 
-// The SAME pure function signals.ts calls, over the same evidence: no mirror to drift. Only the two reads signals.ts performs
-// (the services count and the availability rows) are supplied by the fixture; the verdict is the real canonical compute.
 function wizardSignals(e: NewClientReadinessEvidence): OnboardingSignals {
   return {
     studioName: STUDIO.name,
@@ -70,7 +61,6 @@ describe("the wizard is ready only when a new client can book", () => {
     expect(isBookableByNewClient(ORDINARY_TREATMENT as never)).toBe(false);
     const step = bookingStep(e);
     expect(step.status).toBe("todo");
-    // Not done never says "live": the title and the blurb must not contradict each other.
     expect(step.title).toBe("Get your booking page ready");
     expect(step.title).not.toMatch(/live/i);
     expect(step.blurb).toMatch(/consultation service/i);
@@ -144,12 +134,10 @@ describe("the wizard is ready only when a new client can book", () => {
       readFileSync(p, "utf8").split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join("\n");
     const signals = code("lib/onboarding/signals.ts");
     const actions = code("app/(app)/dashboard/onboarding-actions.ts");
-    // signals.ts hands the canonical verdict to the one pure function and spreads its result; it computes none of it itself.
     expect(signals).toMatch(/getNewClientReadiness\(studio\)/);
     expect(signals).toMatch(/deriveBookingSignals\(\{[\s\S]*?readiness,/);
     expect(signals).toMatch(/\.\.\.booking,/);
     expect(signals).not.toMatch(/isPubliclyBookable|computeBookingReadiness|is_open/);
-    // Both the completion and the celebration gates read the live model, so they inherit the rule; neither restates it.
     expect(actions.match(/model\.requiredComplete/g)?.length).toBe(2);
     expect(actions).not.toMatch(/isPubliclyBookable/);
   });
@@ -161,7 +149,7 @@ describe("a studio that already completed onboarding", () => {
   it("stays complete when the readiness read fails (unknown): no flicker back to the progress card", () => {
     const e = evidence({ treatmentConsent: { ok: false } });
     const model = buildOnboardingModel(wizardSignals(e), DONE);
-    expect(model.requiredComplete).toBe(false); // the strict gate is unchanged: nothing new is granted on an unknown
+    expect(model.requiredComplete).toBe(false);
     expect(model.isComplete).toBe(true);
   });
   it("shows the progress card again when a real blocker appears (a consent form removed)", () => {
@@ -175,7 +163,6 @@ describe("a studio that already completed onboarding", () => {
     expect(model.shouldCelebrate).toBe(false);
   });
   it("an unknown does not keep a studio complete when the page is no longer bookable by what the wizard can see", () => {
-    // The services read failed: the canonical verdict is unknown (nothing proven missing), and the wizard sees no service.
     const e = evidence({ services: { ok: false } });
     const signals = wizardSignals(e);
     expect(signals.bookingReadiness).toEqual({ state: "unknown" });

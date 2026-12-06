@@ -9,20 +9,13 @@ import {
 } from "./helpers/harness";
 import { buildBookingMarketingConsentRow } from "@/lib/booking/marketing-consent";
 
-// Proves the row the booking action builds (buildBookingMarketingConsentRow)
-// actually persists into booking_tracking_consents (migration 0106), for both
-// consent=true and consent=false, referencing a REAL appointment (FK), and
-// stays studio-scoped under RLS.
-
 let a: SeededStudio;
 let b: SeededStudio;
 
-// Distinct day per appointment so two appointments never overlap (the
-// no_overlapping_active_appointments_per_studio exclusion constraint, 0029).
 let apptSlot = 0;
 async function seedAppointment(studio: SeededStudio): Promise<string> {
   const id = randomUUID();
-  const day = String(1 + apptSlot++).padStart(2, "0"); // 2030-03-01, -02, ...
+  const day = String(1 + apptSlot++).padStart(2, "0");
   const start = `2030-03-${day}T10:00:00Z`;
   const end = `2030-03-${day}T11:00:00Z`;
   await adminQuery(

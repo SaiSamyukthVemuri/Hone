@@ -9,11 +9,6 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// Editing a mutable pinned note at iPhone width (Chloe's request): Edit opens an
-// inline editor pre-filled with the current text; Save updates the SAME note in
-// place (same id, no duplicate); Cancel leaves it unchanged; no horizontal
-// overflow while editing.
-
 async function expectNoHorizontalOverflow(page: Page, label: string) {
   const w = await page.evaluate(() => ({
     s: document.documentElement.scrollWidth,
@@ -50,20 +45,16 @@ test("owner edits a pinned note in place on an iPhone viewport", async ({ browse
     await page.getByRole("button", { name: "Edit pinned note" }).click();
     const editor = page.getByRole("textbox", { name: "Edit pinned note" });
     await expect(editor).toBeVisible();
-    await expect(editor).toHaveValue("Allergy: latex"); // pre-filled
+    await expect(editor).toHaveValue("Allergy: latex");
     await expectNoHorizontalOverflow(page, "client profile @390 (editing)");
 
     await editor.fill("Allergy: latex + penicillin");
     await page.getByRole("button", { name: /^Save$/ }).click();
 
-    // HON-9: the editor is a <textarea>, whose text content React mirrors from
-    // its value, so getByText would match the open editor itself before the
-    // save lands. Wait for the editor to close, then for the saved row.
     await expect(editor).toBeHidden({ timeout: 20_000 });
     await expect(page.getByText("Allergy: latex + penicillin")).toBeVisible({ timeout: 20_000 });
     await expectNoHorizontalOverflow(page, "client profile @390 (after save)");
 
-    // Same note id, text changed → edited in place, not deleted + recreated.
     await expect.poll(async () => (await getPinnedNoteById(noteId))?.text, { timeout: 20_000 }).toBe("Allergy: latex + penicillin");
     const row = await getPinnedNoteById(noteId);
     expect(row?.id).toBe(noteId);
@@ -72,10 +63,6 @@ test("owner edits a pinned note in place on an iPhone viewport", async ({ browse
   }
 });
 
-// HON-9: the FULL pinned note is readable in place. A 200-character note used
-// to scroll sideways inside a single-line input while being edited; the field
-// now wraps and grows to show all of it. Keyboard behaviour is unchanged:
-// Enter saves, and a pasted line break becomes a space (no stored newlines).
 const LONG_NOTE =
   "Allergic to lidocaine and latex. Prefers the right side first. Numbs easily on the upper lip; " +
   "stop at 40 minutes. Bring the 3-step probe set. Rebook in four weeks, Tuesday mornings only.";
@@ -97,8 +84,6 @@ test("a full 200-character pinned note is readable while editing, and Enter stil
     const editor = page.getByRole("textbox", { name: "Edit pinned note" });
     await expect(editor).toHaveValue(LONG_NOTE);
 
-    // The whole note is on screen: no inner scroll either way, and the field
-    // grew beyond one line to hold it.
     const box = await editor.evaluate((el) => {
       const t = el as HTMLTextAreaElement;
       const lineHeight = parseFloat(getComputedStyle(t).lineHeight) || 20;
@@ -118,7 +103,6 @@ test("a full 200-character pinned note is readable while editing, and Enter stil
     await expectNoHorizontalOverflow(page, "client profile @390 (editing a long note)");
     await expect(page.getByText(`${LONG_NOTE.length}/200`)).toBeVisible();
 
-    // A pasted line break is flattened, and Enter saves (no newline stored).
     await editor.fill("");
     await editor.evaluate((el, v) => {
       const t = el as HTMLTextAreaElement;
@@ -128,7 +112,7 @@ test("a full 200-character pinned note is readable while editing, and Enter stil
     }, "Line one\nLine two");
     await expect(editor).toHaveValue("Line one Line two");
     await editor.press("Enter");
-    await expect(editor).toBeHidden({ timeout: 20_000 }); // Enter saved and closed the editor
+    await expect(editor).toBeHidden({ timeout: 20_000 });
     await expect(page.getByText("Line one Line two")).toBeVisible({ timeout: 20_000 });
     await expect.poll(async () => (await getPinnedNoteById(noteId))?.text, { timeout: 20_000 }).toBe("Line one Line two");
   } finally {
@@ -176,7 +160,7 @@ test("cancel leaves the pinned note unchanged", async ({ browser }) => {
 
     await expect(page.getByText("Keep me")).toBeVisible();
     const row = await getPinnedNoteById(noteId);
-    expect(row?.text).toBe("Keep me"); // unchanged
+    expect(row?.text).toBe("Keep me");
   } finally {
     await ctx.close();
   }

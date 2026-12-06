@@ -5,9 +5,6 @@ import {
   type SignedConsentRecordLike,
 } from "@/lib/consent/signed-record";
 
-// P1-A: pure helpers for the photo-consent summary + the signed-record review
-// warning. A DENIED photo response is a valid, answered choice (not missing).
-
 const base: SignedConsentRecordLike = {
   template_title_snapshot: "Photo consent",
   template_body_snapshot: "I understand my photos may be used as described.",
@@ -61,7 +58,6 @@ describe("reviewSignedRecord — valid vs needs-review", () => {
     const r = reviewSignedRecord({ ...base, response: "maybe" }, "photo_consent");
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.warning).toMatch(/needs review/i);
-    // A null response on a photo form is also review-worthy.
     expect(reviewSignedRecord({ ...base, response: null }, "photo_consent").ok).toBe(false);
   });
 });

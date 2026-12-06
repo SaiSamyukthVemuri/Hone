@@ -22,13 +22,6 @@ import { REQUIRED_JOB_TABLE, bindCi, requiredJobs } from "../../../scripts/eng/v
 // @ts-expect-error - .mjs utility ships without type declarations
 import { classify } from "../../../scripts/classify-changes.mjs";
 
-// ===========================================================================
-// ENG-LOOP V1 05A, gap row 3: applicable CI under the V1 conservative model
-// (SPEC-05A §3). No run-side attestation: the execution context is proven from
-// GitHub-computed evidence, and every negative control must end non-candidate.
-// Real fixtures recorded 2026-10-07 unless a case says synthetic.
-// ===========================================================================
-
 const F = path.join(__dirname, "fixtures");
 const load = (p: string) => JSON.parse(readFileSync(path.join(F, p), "utf8"));
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -40,10 +33,9 @@ const ok = (r: any) => {
   return r.record ?? r.value;
 };
 
-const PROTECTED = ok(parseBranchRules([{ type: "non_fast_forward" }, { type: "deletion" }])); // synthetic: Option A
-const UNPROTECTED = ok(parseBranchRules(load("base/rules-production-unprotected.json"))); // real, today
+const PROTECTED = ok(parseBranchRules([{ type: "non_fast_forward" }, { type: "deletion" }]));
+const UNPROTECTED = ok(parseBranchRules(load("base/rules-production-unprotected.json")));
 const ACT_REF = `refs/heads/${PROD}`;
-/** Real production history, 2026-10-07: no force push, no deletion, and one creation in May. */
 const NO_HISTORY = {
   forcePush: ok(parseActivity(load("base/activity-force-push-none.json"), { activityType: "force_push", ref: ACT_REF })),
   branchDeletion: ok(
@@ -54,7 +46,6 @@ const NO_HISTORY = {
   ),
 };
 
-/** A real PR's whole input to bindCi: key, base, head-branch PRs, runs and jobs. */
 function realCase(n: 800 | 810) {
   const keyFile = n === 800 ? "pr-key/pr-800-open-draft.json" : "pr-key/pr-810-open-draft.json";
   const key = parsePrKey(load(keyFile), { expectedNumber: n }).key;
@@ -112,14 +103,12 @@ describe("parseWorkflowRuns and parseRunJobs (single-response listings)", () => 
     const over = clone(raw);
     over.total_count = 101;
     expect(parseWorkflowRuns(over, { workflowId: WORKFLOW })).toMatchObject({ reason: "ci_candidate_listing_too_large" });
-    // CAP-01 L4: a count that differs from what came back cannot prove completeness.
     const short = clone(raw);
     short.total_count = 2;
     expect(parseWorkflowRuns(short, { workflowId: WORKFLOW })).toMatchObject({ reason: "ci_candidate_listing_too_large" });
     const long = clone(raw);
     long.workflow_runs.push({ ...clone(long.workflow_runs[0]), id: 1, run_number: 1 });
     expect(parseWorkflowRuns(long, { workflowId: WORKFLOW })).toMatchObject({ reason: "ci_candidate_listing_too_large" });
-    // A schema violation wins over an incomplete listing, so the reason never depends on which is checked first.
     const both = clone(raw);
     both.total_count = 101;
     both.workflow_runs[0].head_sha = "main";
@@ -260,9 +249,6 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
   });
 
   it("A1 (synthetic): a force push BEFORE the run record still blocks — the test merge predates the record", () => {
-    // GitHub fixes a pull_request run's base when it computes the test merge, before the run
-    // record exists. A rewrite in that gap leaves behind_by 0 and an earlier created_at, so no
-    // run timestamp can bound it: any force push or deletion in the recorded year blocks.
     const c = realCase(800);
     const created = c.runs.runs[0].createdAt;
     const secondsBefore = new Date(Date.parse(created) - 5_000).toISOString().replace(".000Z", "Z");
@@ -397,7 +383,6 @@ describe("bindCi: provenance negative controls (SPEC-05A §3.5)", () => {
     const missing = clone(c.jobsByRunId[runId]);
     missing.jobs = missing.jobs.filter((j: any) => j.name !== "changed-path detection");
     expect(outcome({ ...c, jobsByRunId: { [runId]: missing } })).toMatchObject({ value: { outcome: "INCOMPLETE" } });
-    // #800 is docs-only; asking the same run for the validate lane (an application diff) is INCOMPLETE.
     expect(
       outcome({ ...c, requiredJobNames: requiredJobs(classify(["scripts/eng/cli.mjs"])) }),
     ).toMatchObject({ value: { outcome: "INCOMPLETE" } });

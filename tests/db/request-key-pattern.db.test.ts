@@ -3,11 +3,6 @@ import { adminQuery, closePool } from "./helpers/harness";
 import { REQUEST_KEY_SQL_PATTERN } from "../../lib/booking/request-key";
 import { REQUEST_KEY_VECTORS } from "../fixtures/request-key-vectors";
 
-// The booking request key is checked in the database with PostgreSQL's `~` and an END-ANCHORED pattern. This proves, with the SAME vectors the
-// TypeScript rule is tested against, that the database accepts and rejects exactly the same strings. The case that matters most is the trailing newline:
-// in some regex dialects `$` also matches just before a final newline, which would let "<32 hex>\n" through as a second spelling of one key.
-// Read-only (select of a constant); it writes nothing.
-
 afterAll(async () => {
   await closePool();
 });
@@ -19,7 +14,6 @@ describe("PostgreSQL `~` with the end-anchored key pattern agrees with the share
     it(`${v.valid ? "accepts" : "rejects"}: ${v.name}`, async () => {
       const input = v.input as string;
       if (input.includes("\u0000")) {
-        // PostgreSQL text cannot hold a NUL: the value cannot reach the pattern at all, which is a rejection.
         await expect(adminQuery(`select $1::text ~ $2::text as ok`, [input, REQUEST_KEY_SQL_PATTERN])).rejects.toBeDefined();
         return;
       }

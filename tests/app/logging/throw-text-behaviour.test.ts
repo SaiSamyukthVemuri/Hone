@@ -1,11 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-// MSG-LOG-RAW-ERROR (R1), behaviour. Representative thrown messages, driven
-// through the real functions with a database error that quotes a synthetic
-// address and phone. The whole-tree rule is tests/lib/logging/throw-text-contract.test.ts;
-// this proves the closed form keeps the context a person debugging needs
-// (what failed, and the SQLSTATE) without the text.
-
 vi.mock("server-only", () => ({}));
 
 const EMAIL = "leak.probe@example.test";

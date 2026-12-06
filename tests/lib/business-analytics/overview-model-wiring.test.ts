@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-// The reconciliation checks are only reachable with real data when the assembly itself is wrong, which cannot be built from honest rows. These tests
-// force each check to fail and pin that the model then shows NO money figure, so a removed or weakened check cannot go unnoticed.
 const force = vi.hoisted(() => ({ reconcile: true, buckets: true, filterTotal: null as number | null }));
 
 vi.mock("@/lib/business-analytics/reconcile", async (orig) => {
@@ -60,6 +58,6 @@ describe("each reconciliation check is wired in", () => {
     force.filterTotal = 1;
     const one = run({ kind: "one", practitionerId: "pr-1" });
     for (const k of MONEY_KEYS) expect(one[k], k).toEqual({ available: false, reason: "not_reconciled" });
-    expect(run({ kind: "all" }).collected.available).toBe(true); // the filter check applies only to a filter
+    expect(run({ kind: "all" }).collected.available).toBe(true);
   });
 });

@@ -2,10 +2,6 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Identity readiness (Privacy R3/R5, Insurance C-1/C-7), app side. Source contracts: they pin who may WRITE a
-// client's identity, where the studio comes from, and that no app code reads a legal name on a receptionist's
-// behalf. The database-level cross-studio and receptionist proofs need a local stack and run in the DB lane.
-
 const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const code = (src: string) =>
@@ -34,7 +30,6 @@ describe("every staff identity writer takes its studio from the session, never f
   it.each(STAFF_IDENTITY_WRITERS)("%s", (file) => {
     const src = code(read(file));
     expect(src).toMatch(/getCurrentPractitionerWithStudio\(\)/);
-    // No studio id is ever read from the form, a URL or a body.
     expect(src).not.toMatch(/formData\.get\(["']studio/);
     expect(src).not.toMatch(/searchParams[^;]*studio_id/);
   });
@@ -53,7 +48,6 @@ describe("every staff identity writer takes its studio from the session, never f
 });
 
 describe("legal identity has exactly one writer and no receptionist reader (R4, R5, C-1)", () => {
-  // The export registry only CATALOGUES every table (names, tiers, review notes); it reads no row.
   const CATALOGUE = ["lib/export/resource-registry.ts"];
   const touching = (needle: RegExp) =>
     APP_FILES.filter((f) => !CATALOGUE.includes(f)).filter((f) => needle.test(code(read(f))));
@@ -79,8 +73,6 @@ describe("legal identity has exactly one writer and no receptionist reader (R4, 
       match => `${file}:${match[1]}`,
     ));
     expect(calls.sort()).toEqual([
-      // Not a desk RPC: the OWNER's Team page deactivates or reactivates a receptionist. The owner check runs first and the command is scoped to the
-      // owner's own studio. It reads and writes no client data and no legal field.
       "app/(app)/settings/team/receptionist-actions.ts:set_studio_receptionist_active",
       "app/(desk)/desk/booking-actions.ts:receptionist_book_opening",
       "app/(desk)/desk/booking-actions.ts:receptionist_booking_clients_v3",
@@ -103,7 +95,6 @@ describe("legal identity has exactly one writer and no receptionist reader (R4, 
 describe("no name value reaches a log, an error or a URL from the identity actions (R8)", () => {
   it.each(["app/(app)/clients/[id]/actions.ts", "app/(app)/clients/[id]/legal-identity-actions.ts"])("%s", (file) => {
     const src = code(read(file));
-    // Every console.error line in these files carries an event name and a code, never a value.
     for (const m of src.matchAll(/console\.error\(([\s\S]*?)\);/g)) {
       expect(m[1], m[1]).not.toMatch(/\b(name|legal_|preferred|given|family|conflicts|patch|current)\b[^"]*[,}]/);
     }

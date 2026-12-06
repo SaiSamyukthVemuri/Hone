@@ -5,23 +5,6 @@ import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStu
 import { refused, shapeOf, vacuityPlan } from "./receptionist-callable-surface.classify";
 import { CLASSIFICATION, GLOBAL_REFERENCE, NO_ROW, PINS, UNPROVEN, INSERT_UNPROVEN } from "./receptionist-callable-surface.map";
 
-// D9 (Privacy): the database surface a receptionist session can reach, built from the CATALOG, not from the app's call list.
-// A receptionist is a signed-in user with no practitioners row in the studio. This proves, on a real migrated database and by DIRECT calls
-// (what a signed-in person can do outside the app), that:
-//   C1  every function executable by authenticated or anon in an exposed schema is classified in receptionist-callable-surface.map.ts with a
-//       reason; an unclassified (new) function fails, and a stale entry fails;
-//   C2  each command is called with REAL ids from a seeded studio, so the gate is what refuses, and its refusal kind is pinned exactly;
-//   C3  every call runs in a transaction that is rolled back, with in-transaction write counters and a whole-database before/after count;
-//   C4  six actors: this studio's receptionist, another studio's receptionist, an inactive receptionist, a practitioner of another studio who
-//       is not a receptionist, a stranger, and anon; owner positive controls prove the real ids reach the gate;
-//   F3  public tables that HOLD A ROW (on a fresh database) are tried for SELECT, UPDATE and DELETE (and INSERT where a template row exists) as a receptionist,
-//       a stranger and anon. The tables that hold no row on a fresh database are checked by policy SHAPE only (row-level security on, no unconditional policy), which is weak and will be
-//       strengthened. This is NOT a claim that every table is closed to disclosure.
-// Known limits: the name/arity key would miss two overloads of the same arity; the write counter covers the public and auth schemas only.
-// Output is booleans, counts and function or table names only: no row value, name, id or email is printed or snapshotted (C7).
-// SCOPE (C9): database functions and tables in the exposed schemas only. NOT covered: service-role server actions, storage policies, realtime,
-// and the hosted comparison (C8, see the hook at the end), none of which this test can see.
-
 type Outcome = { kind: string; msg?: string; writes?: number; rows?: number };
 const sig = (o: Outcome) => `${o.kind}${o.msg ? `|${o.msg}` : ""}`;
 const scrub = (m: string) => m.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<id>").slice(0, 90);
@@ -53,7 +36,6 @@ async function desk(studioId: string, userId: string, active: boolean) {
   await adminQuery("insert into public.studio_receptionists (studio_id, user_id, display_name, active, deactivated_at) values ($1,$2,'Synthetic Front Desk',$3,$4)", [studioId, userId, active, active ? null : new Date().toISOString()]);
 }
 
-// ---- catalog -------------------------------------------------------------------------------------------------------------------------
 const EXPOSED = ["public", "graphql_public"];
 async function catalog(): Promise<FnRow[]> {
   const r = await adminQuery(
@@ -71,7 +53,6 @@ async function catalog(): Promise<FnRow[]> {
   return (r.rows as (Omit<FnRow, "key"> & { nargs: number | null })[]).map((x) => ({ ...x, key: `${x.name}/${x.nargs ?? 0}` }));
 }
 
-// ---- arguments: REAL ids by parameter name --------------------------------------------------------------------------------------------
 function parseArgs(f: FnRow): { name: string; type: string }[] {
   if (!f.args.trim()) return [];
   const parts: string[] = [];
@@ -126,7 +107,7 @@ function valueFor(name: string, type: string, studio: SeededStudio, sess: string
   if (t.startsWith("timestamp")) return /(^|_)(to|end|until|expected_end)/.test(name) ? new Date(Date.now() + 7 * 86_400_000).toISOString() : new Date(Date.now() - 86_400_000).toISOString();
   if (t === "date") return /(^|_)(to|end|until)/.test(name) ? new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10);
   if (t === "jsonb" || t === "json") return "{}";
-  return null; // enums, domains, other: a typed NULL
+  return null;
 }
 function callSql(f: FnRow): string | null {
   const args = parseArgs(f);
@@ -149,12 +130,6 @@ function paramsFor(f: FnRow, studio: SeededStudio): unknown[] {
   return parseArgs(f).map((a) => valueFor(a.name, a.type, studio, sessionId, blockId, apptId, serviceId));
 }
 
-// ---- outcome classification (booleans and kinds only) -----------------------------------------------------------------------------------
-
-// Setup a function needs so that the OWNER's outcome can differ from the receptionist's, run as the database owner INSIDE the probe's own rolled-back
-// transaction (so it never persists and never depends on what another suite committed first). client_id_photo_wording_current answers only once a wording
-// version is approved, and that approval is a database-owner act; on a shared database another suite may already have committed it, on a fresh one nobody
-// has. Approving inside the probe makes both cases identical, so the function is always proven apart: the owner reads the wording, a receptionist gets nothing.
 const PRELUDE: Record<string, string> = {
   "client_id_photo_wording_current/1": "select public.approve_client_id_photo_wording(version) from public.client_id_photo_wording_versions where approved_at is null",
 };
@@ -167,7 +142,6 @@ async function probe(actor: Actor, f: FnRow, studio: SeededStudio): Promise<Outc
     await q("set local statement_timeout = '8s'");
     await q("set local lock_timeout = '3s'");
     if (PRELUDE[f.key] && actor.uid !== "anon") {
-      // as the database owner, then back to the caller's role; the JWT claims are a transaction-local setting and survive the role change
       await q("reset role");
       await q(PRELUDE[f.key]);
       await q("set local role authenticated");
@@ -197,7 +171,6 @@ async function probe(actor: Actor, f: FnRow, studio: SeededStudio): Promise<Outc
   return { kind: "harness-no-outcome" };
 }
 
-// ---- whole-database counts (C3) ------------------------------------------------------------------------------------------------------
 async function publicTables(): Promise<string[]> {
   const r = await adminQuery(`select c.relname from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind in ('r','p') order by 1`);
   return (r.rows as { relname: string }[]).map((x) => x.relname);
@@ -215,7 +188,6 @@ let before: Record<string, number> = {};
 beforeAll(async () => {
   A = await seedStudio("surf-a");
   B = await seedStudio("surf-b");
-  // Use the owner's normal save path so table probes have a private draft and the publish probe has a valid revision.
   await asUser(A.userId, (q) => q(
     "select public.edit_studio_portal_presentation($1, 0, 'save', $2::jsonb)",
     [A.studioId, JSON.stringify({ ...defaultPortalPresentation(), welcomeHeading: "Unpublished studio draft" })],
@@ -228,7 +200,6 @@ beforeAll(async () => {
      values ($1,$2,$3,$4, now() + interval '3 days', now() + interval '3 days 1 hour', 60, 'confirmed', encode(sha256(gen_random_uuid()::text::bytea), 'hex'))`,
     [apptId, A.studioId, A.practitionerId, A.clientId],
   );
-  // 0393 split-payments ledger: one real row in each table, so a receptionist's read, update and delete refusal is SHOWN on them (not pinned as "no row"). Written directly as postgres.
   const billId = (await adminQuery(`insert into public.visit_bills (studio_id, appointment_id, currency, total_cents, created_by_practitioner_id) values ($1,$2,'cad',22500,$3) returning id`, [A.studioId, apptId, A.practitionerId])).rows[0].id as string;
   const extId = (await adminQuery(
     `insert into public.visit_external_payments (studio_id, appointment_id, bill_id, method, amount_cents, currency, state, submission_id, recorded_by_practitioner_id, confirmed_by_practitioner_id)
@@ -298,7 +269,7 @@ describe("C2 + C4: the actor matrix with real ids", () => {
       if (!c || c.cls === "pure" || c.cls === "platform") continue;
       for (const k of ["recA", "recB", "inactive", "pracB", "stranger"] as const) {
         const o = await probe(actors[k], f, A);
-        if (c.cls === "desk" && k === "recA") continue; // the desk's own surface: see the desk block
+        if (c.cls === "desk" && k === "recA") continue;
         if (!refused(o) || (o.writes ?? 0) !== 0) wrong.push(`${f.key} as ${k}: ${o.kind}${o.writes ? ` writes=${o.writes}` : ""}`);
         if (k === "recA") {
           dump[`${f.schema}.${f.key}`] = sig(o);
@@ -350,7 +321,7 @@ describe("C2 + C4: the actor matrix with real ids", () => {
         expect(o, "the owner publishes the seeded draft inside the rolled-back probe").toMatchObject({ kind: "data", writes: 1 });
       }
       compared++;
-      if (c.cls === "desk" && /create|cancel|move/.test(f.name)) continue; // the desk's writes are proven by their own refusal status below
+      if (c.cls === "desk" && /create|cancel|move/.test(f.name)) continue;
       if (sig(o) === sig(r)) undistinguished.push(`${f.schema}.${f.key}: ${sig(r)}`);
     }
     expect(compared, "non-vacuity: many commands compared").toBeGreaterThan(60);
@@ -418,17 +389,11 @@ describe("F3: tables that hold a row are tried for read, update and delete; empt
       const row = (await adminQuery(`select to_jsonb(x) as j from public."${t}" x ${hasStudio ? "where studio_id = $1" : ""} limit 1`, hasStudio ? [A.studioId] : [])).rows[0] as { j: unknown } | undefined;
       tpls.set(t, row ? { cols: insertCols.get(t) ?? [], row: row.j } : null);
     }
-    // VACUITY GUARD (a tripwire, honestly scoped): a zero-read, update or delete on an EMPTY table proves nothing. Every non-global table must have a template row
-    // or be pinned in NO_ROW. The check is one-directional because the shared CI database holds rows other suites seeded, so fewer tables are empty there than on a
-    // fresh stack: noRow must be a SUBSET of NO_ROW, and tables that are populated here but pinned are reported as info. The exact match is asserted only when
-    // HONE_FRESH_DB=1 says the database is fresh.
     const noRow = tables.filter((t) => !(t in GLOBAL_REFERENCE) && !tpls.get(t)).sort();
     const plan = vacuityPlan(noRow, Object.keys(NO_ROW).filter((t) => tables.includes(t)), process.env.HONE_FRESH_DB === "1");
     expect(plan.unpinnedEmpty, "empty tables that are not pinned in NO_ROW (seed a row, or pin with a reason)").toEqual([]);
     expect(plan.exactMismatch, "fresh database: the empty tables equal the NO_ROW pin").toBe(false);
     if (plan.populatedButPinned.length > 0) console.log(`INFO ${plan.populatedButPinned.length} pinned tables hold a row in this database (the static check still runs on them)`);
-    // For the pinned empty tables the dynamic checks above prove nothing, so show the closure from the catalog instead: row-level security is on, and no policy
-    // lets authenticated, anon or public through unconditionally.
     const staticOpen: string[] = [];
     for (const t of plan.staticTargets) {
       const rls = (await adminQuery(`select relrowsecurity as on from pg_class where oid = ('public."' || $1 || '"')::regclass`, [t])).rows[0] as { on: boolean };
@@ -450,9 +415,6 @@ describe("F3: tables that hold a row are tried for read, update and delete; empt
       }
     }
     expect(findings, "a table a receptionist, stranger or anon can read, insert into, update or delete from").toEqual([]);
-    // One-directional on the shared CI database, exactly as the vacuity guard above: other suites leave rows in some of these tables (the lead-form
-    // suites leave demo_requests and waitlist rows), and a table that now holds a row is proved by the dynamic check, so it drops out of the weak set.
-    // The weak set must be a SUBSET of the pin; the exact match is asserted only when HONE_FRESH_DB=1 says the database is fresh.
     const pinned = Object.keys(INSERT_UNPROVEN).sort();
     const weakList = [...weakInserts].sort();
     expect(weakList.filter((t) => !pinned.includes(t)), "tables with no template row where the insert was stopped by a constraint or trigger before the policy could be shown, and that are NOT pinned (seed a row to prove the policy, or pin with a reason)").toEqual([]);
@@ -478,10 +440,8 @@ describe("F3 addendum: GLOBAL_REFERENCE class (readable by signed-in users by de
     for (const t of Object.keys(GLOBAL_REFERENCE)) {
       const col = Number((await adminQuery(`select count(*)::int as n from information_schema.columns where table_schema = 'public' and table_name = $1 and column_name in ('studio_id','client_id','practitioner_id','user_id','session_id','appointment_id')`, [t])).rows[0].n);
       expect(col, `${t} has no studio, client or person column`).toBe(0);
-      // Exact ACL: select for authenticated and service_role, nothing for anon, no write privilege for anyone.
       const acl = (await adminQuery(`select r || ':' || string_agg(p, ',' order by p) as g from (select r, p from unnest(array['anon','authenticated','service_role']) r, unnest(array['SELECT','INSERT','UPDATE','DELETE','TRUNCATE','REFERENCES','TRIGGER']) p where has_table_privilege(r, ('public."' || $1 || '"')::regclass, p)) x group by r order by r`, [t])).rows.map((r: { g: string }) => r.g);
       expect(acl, `${t} grants`).toEqual(["authenticated:SELECT", "service_role:SELECT"]);
-      // No foreign key out of the class: a catalog never points at studio, client, practitioner or session data.
       const fks = (await adminQuery(`select confrelid::regclass::text as r from pg_constraint where conrelid = ('public."' || $1 || '"')::regclass and contype = 'f'`, [t])).rows.map((r: { r: string }) => r.r.replace(/^public\./, "").replace(/"/g, ""));
       expect(fks.filter((x) => !(x in GLOBAL_REFERENCE)), `${t} foreign keys leave the class`).toEqual([]);
       const pol = (await adminQuery(`select cmd, roles::text as roles, qual from pg_policies where schemaname = 'public' and tablename = $1`, [t])).rows as { cmd: string; roles: string; qual: string }[];

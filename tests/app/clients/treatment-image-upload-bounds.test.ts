@@ -8,23 +8,11 @@ import {
 } from "@/lib/images/treatment-images";
 import { sanitizeTreatmentImage } from "@/lib/images/treatment-image-sanitize";
 
-// PR #292. Treatment photo upload pre/post-buffer size hardening. The pipeline
-// already validates file.size + MIME before arrayBuffer() and runs the Sharp
-// sanitizer (real-format detect, 100 MP pixel limit, EXIF strip) on the bytes.
-// PR #292 adds two defense-in-depth byte-length guards in the upload action,
-// both reusing the single-source TREATMENT_IMAGE_MAX_BYTES:
-//   (1) re-validate the ACTUAL buffered length (>0, <=15 MB) AFTER arrayBuffer()
-//       and BEFORE the sanitizer (independent of the client-reported file.size);
-//   (2) cap the SANITIZED OUTPUT length (<=15 MB) BEFORE the storage upload.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
 const ACTIONS = read("app/(app)/clients/[id]/images/actions.ts");
 
-// ---------------------------------------------------------------------------
-// Behavioral: the validator the action re-applies to the buffered byte length.
-// ---------------------------------------------------------------------------
 describe("validateTreatmentImageUpload bounds the byte length (applied to buffered bytes)", () => {
   const CT = "image/jpeg";
 
@@ -58,11 +46,6 @@ describe("validateTreatmentImageUpload bounds the byte length (applied to buffer
   });
 });
 
-// ---------------------------------------------------------------------------
-// Behavioral (real Sharp): a valid small image still sanitizes AND its
-// sanitized output is within the cap, so the new output guard never rejects a
-// legitimate upload.
-// ---------------------------------------------------------------------------
 function solid(width = 8, height = 8) {
   return sharp({
     create: { width, height, channels: 3, background: { r: 200, g: 50, b: 50 } },
@@ -100,9 +83,6 @@ describe("sanitized output of a valid image stays within the cap", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Source-grep: the upload action enforces the guards in the right ORDER.
-// ---------------------------------------------------------------------------
 describe("upload action: pre/post-buffer byte-length guards + ordering", () => {
   const idxFileSizeValidate = ACTIONS.indexOf("sizeBytes: file.size");
   const idxArrayBuffer = ACTIONS.indexOf("await file.arrayBuffer()");

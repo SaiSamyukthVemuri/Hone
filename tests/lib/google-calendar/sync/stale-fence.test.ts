@@ -3,8 +3,6 @@ import type { ClaimedJob } from "@/lib/google-calendar/sync/job-result";
 import type { AppointmentState, LinkRow } from "@/lib/google-calendar/sync/link-transition-store";
 import { evaluateStaleFence } from "@/lib/google-calendar/sync/stale-fence";
 
-// Phase B2.3-c1 — the pre-bind execution-time stale fence (Decision G / §6).
-
 function job(over: Partial<ClaimedJob> = {}): ClaimedJob {
   return {
     id: "job-1", studioId: "s1", connectionId: "c1", opType: "event.update",
@@ -41,7 +39,6 @@ describe("evaluateStaleFence", () => {
   });
 
   it("a placeholder NEVER proves completion by merely existing", () => {
-    // google_event_id null + last_hone_version high must still resolve to create.
     const weird = link({ googleEventId: null, lastHoneVersion: 99 });
     expect(evaluateStaleFence({ job: job(), appointment: appt(), link: weird })).toEqual({ kind: "proceed", mode: "create" });
   });

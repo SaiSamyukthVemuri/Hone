@@ -3,11 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { WALKTHROUGH } from "@/lib/marketing/content";
 
-// Demo + analytics guards (stage 7): "Request" not "Book", concise form, no
-// phone field, a success state that explains the real manual follow-up, and
-// analytics that send event NAMES ONLY — never name/email/studio/free text/
-// tokens/client data.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -62,7 +57,6 @@ describe("analytics: event names only, no PII", () => {
   });
 
   it("never passes field values / PII into track()", () => {
-    // Every track(...) call in the form takes a single event-name argument.
     const calls = FORM.match(/track\([^)]*\)/g) ?? [];
     expect(calls.length).toBeGreaterThan(0);
     for (const c of calls) {
@@ -74,7 +68,6 @@ describe("analytics: event names only, no PII", () => {
   it("the click delegator sends only the data-event attribute name", () => {
     expect(DELEGATOR).toMatch(/getAttribute\("data-event"\)/);
     expect(DELEGATOR).toMatch(/if \(name\) track\(name\)/);
-    // No PII/DOM-text harvesting (scan code, not the explanatory comment).
     const code = stripComments(DELEGATOR);
     expect(code).not.toMatch(/textContent|innerText|\.value\b|email|name=/);
   });

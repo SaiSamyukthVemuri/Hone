@@ -10,8 +10,6 @@ import {
   searchTokens,
 } from "@/lib/clients/name-search";
 
-// HON-58 — one client-search rule. Every name below is SYNTHETIC.
-
 const COMBINED = { name: "Jane (Janie) Smith", email: "jane.s@example.test", phone: "(555) 010-0001" };
 
 describe("foldForSearch", () => {
@@ -24,8 +22,6 @@ describe("foldForSearch", () => {
 
   it("strips a mid-word accent instead of splitting the word on it", () => {
     expect(foldForSearch("Renée Côté")).toBe("renee cote");
-    // Reordered words defeat the compact-substring fallback, so only a real
-    // fold can match here.
     expect(nameMatchesQuery("Renée Côté", "cote renee")).toBe(true);
   });
 
@@ -92,7 +88,7 @@ describe("phone digits", () => {
   it("matches a phone-shaped query by digits whatever the formatting", () => {
     expect(matchesClientSearch(COMBINED, "5550100001")).toBe(true);
     expect(matchesClientSearch(COMBINED, "555 010 0001")).toBe(true);
-    expect(matchesClientSearch(COMBINED, "+1 (555) 010")).toBe(false); // the leading 1 is not stored
+    expect(matchesClientSearch(COMBINED, "+1 (555) 010")).toBe(false);
   });
 
   it("does not treat two digits as a phone query", () => {
@@ -106,12 +102,10 @@ describe("server prefilter patterns", () => {
   it("is one AND-ed subsequence pattern per word, from literal ASCII letters", () => {
     expect(nameCandidatePatterns("Smith, Jane")).toEqual(["%s%m%i%t%h%", "%j%a%n%e%"]);
     expect(nameCandidatePatterns("obrien")).toEqual(["%o%b%r%i%e%n%"]);
-    // A diacritic in the QUERY folds away, so "José" still reaches ASCII names.
     expect(nameCandidatePatterns("José")).toEqual(["%j%o%s%e%"]);
   });
 
   it("has no ASCII pattern for a word no all-ASCII name can match", () => {
-    // "ł" does not fold to "l"; only the non-ASCII read can find "Łucja".
     expect(nameCandidatePatterns("łucja")).toEqual([]);
     expect(hasNameQuery("łucja")).toBe(true);
     expect(hasNameQuery(" (),. ")).toBe(false);
@@ -138,8 +132,6 @@ describe("server prefilter patterns", () => {
   });
 });
 
-// HON-58 names slice, current schema: country-code-insensitive phone matching and
-// best-match-first ordering. Synthetic data only.
 import { clientMatchRank, nationalDigits, sortByMatchRank } from "@/lib/clients/name-search";
 
 describe("phone: the country code does not hide a number", () => {

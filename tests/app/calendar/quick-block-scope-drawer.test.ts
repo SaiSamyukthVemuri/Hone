@@ -4,9 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QuickBlockDrawer } from "@/app/(app)/calendar/QuickBlockDrawer";
 import { quickBlockScopeFor } from "@/lib/calendar/block-scope";
 
-// HON-48 F1 (held for Sam's rule): the quick block drawer says whom a new block
-// applies to under practitioner capacity. Synthetic names.
-
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),

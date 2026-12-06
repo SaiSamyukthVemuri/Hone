@@ -1,23 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type Stripe from "stripe";
 
-// PAY-SETTLE / 0187 — THE HANDLER MUST LET THE LOCKED COMMAND DECIDE.
-//
-// The command already refuses correctly under the shared appointment key; that
-// is proved against the real database in tests/db/appointment-settlement.db.
-// test.ts. This file proves the WIRING above it, which is where the last two
-// findings lived:
-//
-//   * a locally terminal row returned through a shortcut BEFORE the command was
-//     ever called — and the most likely reason a row is terminal is that a
-//     settlement retired it, so the common case reported "terminal" instead of
-//     naming the cash-versus-card contradiction;
-//   * `already_succeeded` fell through to the success return, claiming a
-//     reconciliation this webhook did not perform.
-//
-// So these drive the REAL handler with a scripted admin client and assert what
-// it does, rather than grepping its source.
-
 class Unexpected extends Error {}
 
 const h = vi.hoisted(() => ({
@@ -50,9 +33,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       q.maybeSingle = async () => ({ data: h.attempt, error: null });
       q.single = async () => ({ data: h.attempt, error: null });
       q.update = () => {
-        // ANY direct write from this handler is now a defect: the only legal
-        // status write goes through the command. (The charge-id backfill on an
-        // already-succeeded row is exercised separately and allowed.)
         h.writes.push(`update:${table}`);
         return { eq: () => ({ is: async () => ({ data: null, error: null }) }) };
       };
@@ -119,8 +99,6 @@ const EVENT = {
     object: {
       id: "pi_test_1",
       customer: "cus_test_1",
-      // A real PaymentIntent states its money; the handler now requires it to
-      // equal the row's (PAY-CCY-01).
       amount: 4500,
       currency: "cad",
       latest_charge: "ch_test_1",
@@ -142,8 +120,6 @@ beforeEach(() => {
 
 describe("1 · a settlement committed first is NAMED, not reported as 'terminal'", () => {
   it("reaches the locked command even though the row reads as cancelled", async () => {
-    // THE SHORTCUT IS GONE. Before this repair the handler returned here and
-    // the command was never called, so the conflict could not be detected.
     h.attempt = baseAttempt("cancelled");
     h.rpcResult = "settled_externally_conflict";
     h.rpcStatusBefore = "cancelled";
@@ -163,7 +139,6 @@ describe("1 · a settlement committed first is NAMED, not reported as 'terminal'
 
     const events = h.alerts.map((a) => a.event);
     expect(events).toContain("payment_intent_succeeded_settled_externally_conflict");
-    // And NOT the generic one, which is the whole point.
     expect(events).not.toContain("payment_intent_succeeded_local_terminal_mismatch");
 
     const alert = h.alerts.find(
@@ -184,8 +159,6 @@ describe("1 · a settlement committed first is NAMED, not reported as 'terminal'
 
 describe("2 · another success writer winning the lock is a NO-OP, not a reconcile", () => {
   it("reports idempotent already-succeeded, never reconciledFromStatus", async () => {
-    // Read as ready; the action-layer success writer commits before the command
-    // takes the lock. This webhook changed nothing.
     h.attempt = baseAttempt("ready");
     h.rpcResult = "already_succeeded";
     h.rpcStatusBefore = "succeeded";
@@ -195,7 +168,6 @@ describe("2 · another success writer winning the lock is a NO-OP, not a reconci
     expect(out.alreadySucceeded).toBe(true);
     expect(out.reconciledFromStatus).toBeUndefined();
     expect(h.writes).toEqual([]);
-    // No alert: this is an ordinary benign race, not an operator problem.
     expect(h.alerts).toEqual([]);
   });
 
@@ -230,7 +202,7 @@ describe("3 + 4 · the ordinary reconciliations still happen", () => {
   it("reports the status the COMMAND saw under the lock, not the stale read", async () => {
     h.attempt = baseAttempt("ready");
     h.rpcResult = "reconciled";
-    h.rpcStatusBefore = "pending_stripe"; // advanced between read and lock
+    h.rpcStatusBefore = "pending_stripe";
     const out = await handlePaymentIntentSucceeded(EVENT, CTX);
     expect(out.reconciledFromStatus).toBe("pending_stripe");
   });
@@ -257,8 +229,6 @@ describe("6 · a terminal row unrelated to any settlement keeps its behaviour", 
 
       const out = await handlePaymentIntentSucceeded(EVENT, CTX);
 
-      // It now gets there THROUGH the command — which is what lets the
-      // settlement case be told apart — but the outcome is unchanged.
       expect(h.rpcCalls).toContain("reconcile_bound_payment_event");
       expect(out.localTerminalMismatch).toBe(status);
       expect(out.reconciledFromStatus).toBeUndefined();
@@ -269,7 +239,6 @@ describe("6 · a terminal row unrelated to any settlement keeps its behaviour", 
       )!;
       expect(alert).toBeDefined();
       expect(alert.severity).toBe("critical");
-      // The message still names the actual status, as it always did.
       expect(alert.message).toContain(`'${status}'`);
     },
   );

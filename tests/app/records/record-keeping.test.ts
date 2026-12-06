@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 
-// PR #205 (migration 0085): Record Keeping tab + probe lot numbers.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -43,8 +41,6 @@ describe("Record Keeping navigation", () => {
     expect(PAGE).toMatch(/Sterile Items/);
     expect(PAGE).toMatch(/Disinfectants/);
     expect(PAGE).toMatch(/Exposure Incidents/);
-    // PR #238 (Chloe pilot): friendlier nav label; the printed
-    // document keeps its formal title.
     expect(PAGE).toMatch(/label: "Procedure records"/);
     expect(PAGE).not.toMatch(/label: "Client Procedure Records"/);
   });
@@ -78,17 +74,7 @@ describe("Sterile Items", () => {
   });
 });
 
-// Migration 0182 — the structured discard WRITE path.
-//
-// These pins are deliberately SCOPED to the sterile form/action bodies. A
-// whole-file `FORMS.toMatch(/name="date_discarded"/)` proves nothing here: the
-// disinfectant forms have carried that exact field since 0085, so a file-wide
-// match stays green even if the sterile field is deleted outright. Without
-// scoping, the ONLY way a practitioner can record a discard could be removed
-// and the whole suite would still pass.
 describe("Sterile Items — structured discard (0182)", () => {
-  // Slice one exported function's body: from its declaration to the next
-  // top-level `export ` / `}` boundary that starts a sibling declaration.
   function bodyOf(src: string, decl: string): string {
     const start = src.indexOf(decl);
     expect(start, `${decl} must exist`).toBeGreaterThan(-1);
@@ -127,18 +113,10 @@ describe("Sterile Items — structured discard (0182)", () => {
   });
 
   it("clearing the field is an UNDISCARD, not a no-op (reversibility)", () => {
-    // `dateStr` returns "" for empty/invalid input and `"" || null` is null, so
-    // submitting a blank date writes NULL and returns the item to current
-    // inventory. This is the correction path; it only works because the write
-    // is unconditional rather than a "only set when present" patch.
     expect(ACTIONS).toMatch(/const s = str\(v, 10\);\s*\n\s*return \/\^\\d\{4\}-\\d\{2\}-\\d\{2\}\$\/\.test\(s\) \? s : "";/);
   });
 
   it("copy-last NEVER carries a discard date onto a new purchase", () => {
-    // Same rule as lot_number: each purchase has its own lifecycle. Copying a
-    // discard date onto a freshly-bought box would assert that new stock was
-    // already thrown away — a false compliance record that would also hide the
-    // new stock from current inventory immediately.
     const t = bodyOf(FORMS, "export type SterileCopyLast");
     expect(t).not.toMatch(/date_discarded/);
     expect(t).not.toMatch(/lot_number/);
@@ -150,8 +128,6 @@ describe("Sterile Items — structured discard (0182)", () => {
   });
 
   it("no delete/archive affordance was introduced anywhere in the module", () => {
-    // Discard is a lifecycle field on a health-inspection record. If it ever
-    // becomes a deletion, historical treatment lineage goes with it.
     expect(ACTIONS).not.toMatch(/\.delete\(\)/);
     expect(ACTIONS).not.toMatch(/deleteSterileItem/i);
   });
@@ -220,10 +196,6 @@ describe("Client Procedure Records (generated, never invented)", () => {
 
   it("aftercare mark is explicit, reversible, and the only writer", () => {
     expect(ACTIONS).toMatch(/markAftercareExplainedAction/);
-    // L18 Phase 3: both columns are now set/cleared together inside
-    // set_session_aftercare_explained (migration 0167). The property is
-    // unchanged and asserted MORE strongly there — the stamping practitioner
-    // is derived from auth.uid() instead of being sent by the caller.
     expect(ACTIONS).toMatch(/rpc\("set_session_aftercare_explained"/);
     expect(ACTIONS).toMatch(/p_explained: explained/);
     const MIGRATION = readFileSync(
@@ -258,8 +230,6 @@ describe("probe lot/batch number in charting", () => {
       /probeLotNumber: draft\.probeLotNumber\.trim\(\) \|\| null/,
     );
     expect(FORM).toMatch(/probeLotNumber: block\.probe_lot_number \?\? ""/);
-    // Both actions now write the resolver's snapshot (DB-derived for a linked
-    // lot, trimmed text for manual). The trim/120 lives in the validator.
     expect(
       BLOCK_ACTIONS.match(/probe_lot_number: inv\.probeLotNumber,/g)?.length,
     ).toBe(2);
@@ -272,7 +242,6 @@ describe("probe lot/batch number in charting", () => {
 
   it("uses the revised charting order and keeps the sticky frequency", () => {
     const anchors = [
-      // Migration 0128: the area section is now the multi-area editor, still first.
       "<MultiAreaEditor",
       ">Machine frequency</span>",
       ">Mode</span>",
@@ -306,8 +275,6 @@ describe("migration 0085: additive, RLS-enabled, no payment/auth tables", () => 
       expect(MIGRATION).toMatch(
         new RegExp(`alter table public\\.${t} enable row level security`),
       );
-      // Per-command policies: select (USING), insert (WITH CHECK),
-      // update (USING + WITH CHECK).
       expect(MIGRATION).toMatch(
         new RegExp(`"${t}: members select"\\s*\\n\\s*on public\\.${t} for select to authenticated\\s*\\n\\s*using \\(public\\.is_studio_member\\(studio_id\\)\\)`),
       );
@@ -317,12 +284,10 @@ describe("migration 0085: additive, RLS-enabled, no payment/auth tables", () => 
       expect(MIGRATION).toMatch(
         new RegExp(`"${t}: members update"\\s*\\n\\s*on public\\.${t} for update to authenticated\\s*\\n\\s*using \\(public\\.is_studio_member\\(studio_id\\)\\)\\s*\\n\\s*with check \\(public\\.is_studio_member\\(studio_id\\)\\)`),
       );
-      // NO delete policy, and no FOR ALL on these sensitive tables.
       expect(MIGRATION).not.toMatch(new RegExp(`on public\\.${t} for delete`));
       expect(MIGRATION).not.toMatch(new RegExp(`on public\\.${t} for all`));
     }
     expect(MIGRATION).not.toMatch(/for delete/);
-    // 3 tables x (1 select USING + 1 insert CHECK + 2 update) = 12.
     expect(MIGRATION.match(/is_studio_member\(studio_id\)/g)?.length).toBe(12);
   });
 

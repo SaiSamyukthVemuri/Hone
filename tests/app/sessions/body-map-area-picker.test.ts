@@ -8,13 +8,6 @@ import {
 } from "@/lib/sessions/body-zones";
 import { AREA_REGIONS } from "@/lib/constants";
 
-// PR #270. Built-in body-map treatment-area picker V1: a schematic (inline SVG)
-// body with clickable broad zones that reveal the existing canonical area keys
-// and set session_blocks.primary_area — reuse-only (NO migration, NO new
-// dependency, NO image storage/upload/canvas/drawing/OCR/AI, NO copied Jane
-// assets). The shared AreaPicker is unchanged so the treatment-plan editor is
-// unaffected. Pure zone-mapping tests + source-grep, no DB/network.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -61,7 +54,7 @@ describe("BODY_ZONES map onto existing canonical area keys (no invented areas)",
     expect(zoneForArea("Upper lip")).toBe("face");
     expect(zoneForArea("Underarms")).toBe("arms");
     expect(zoneForArea("Bikini")).toBe("intimate");
-    expect(zoneForArea("midline glabella")).toBe("other"); // custom free-text
+    expect(zoneForArea("midline glabella")).toBe("other");
     expect(zoneForArea("")).toBeNull();
     expect(zoneForArea("   ")).toBeNull();
   });
@@ -72,7 +65,7 @@ describe("body-map component is a schematic picker, not an image/canvas", () => 
     expect(COMPONENT).toMatch(/<svg/);
     expect(COMPONENT).toMatch(/BODY_ZONES/);
     expect(COMPONENT).toMatch(/aria-pressed/);
-    expect(COMPONENT).toMatch(/onChange\(area\)/); // chip selects an area
+    expect(COMPONENT).toMatch(/onChange\(area\)/);
   });
 
   it("adds no image storage / upload / canvas / drawing / OCR / AI", () => {
@@ -89,10 +82,6 @@ describe("body-map component is a schematic picker, not an image/canvas", () => 
   });
 });
 
-// Migration 0128 (Willow multi-area): the block-setup form's single-area section
-// (body map + single side) was replaced by the multi-area editor. The BodyMap
-// component still exists and is tested directly above; the multi-area editor
-// reuses the shared AreaPicker to ADD areas to the set.
 const EDITOR = read("components/multi-area-editor.tsx");
 
 describe("charting form uses the multi-area editor with the shared AreaPicker", () => {
@@ -102,9 +91,6 @@ describe("charting form uses the multi-area editor with the shared AreaPicker", 
   });
 
   it("adding an area never replaces prior selections", () => {
-    // The append now lives in the shared commit rule (Chloe custom-area
-    // keystroke hotfix): the editor adopts the returned set, and
-    // commitAreaToSet is the only thing that builds it — by appending.
     expect(EDITOR).toMatch(/commitAreaToSet\(value,/);
     expect(EDITOR).toMatch(/onChange\(\[\.\.\.result\.value\]\)/);
     expect(read("lib/sessions/area-input.ts")).toMatch(
@@ -122,14 +108,11 @@ describe("PR #279 (item 2): a sub-area no longer floods the whole zone", () => {
   it("the broad zone gets a SUBTLE 'contains the selected area' state, not a flood", () => {
     expect(COMPONENT).toMatch(/containsSelection/);
     expect(COMPONENT).toMatch(/contains the selected area/);
-    // the previous dominant flood is replaced by a subtle tint
     expect(COMPONENT).not.toMatch(/fill-emerald-200/);
     expect(COMPONENT).toMatch(/fill-emerald-50/);
   });
   it("the exact area is still conveyed precisely by the selected area chip", () => {
-    // the area chips set aria-pressed on the exact value
     expect(COMPONENT).toMatch(/const selected = value === area/);
-    // the multi-area editor shows each area + laterality via formatAreaLabel
     expect(EDITOR).toMatch(/formatAreaLabel/);
   });
 });
@@ -137,7 +120,6 @@ describe("PR #279 (item 2): a sub-area no longer floods the whole zone", () => {
 describe("treatment-plan editor is unaffected (body map is charting-only)", () => {
   it("the treatment-plan card does NOT use the charting-only body map", () => {
     expect(PLAN_CARD).not.toMatch(/BodyMapAreaPicker|body-map-area-picker/);
-    // it still uses a (multi-)area picker over the same AREA_REGIONS catalog
     expect(PLAN_CARD).toMatch(/MultiAreaPicker|AreaPicker/);
   });
 

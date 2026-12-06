@@ -3,8 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 
-// AppMain decides which pages get the wider contained column (max-w-[86rem]) instead of the narrow default. Four pages share it, added by four
-// different changes, so one merge can silently drop another's entry (a conflict resolved by keeping one side). Pin the list itself.
 const route = vi.hoisted(() => ({ pathname: "/" }));
 vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
 

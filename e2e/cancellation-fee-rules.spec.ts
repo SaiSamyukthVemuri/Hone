@@ -31,8 +31,6 @@ test("owner configures 48-hour and same-day fees, enables separately, and cannot
   });
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(toggle).toBeDisabled();
-  // getByLabel is a substring match and the policy-review checkbox's label also
-  // says "this notice window"; the spinbutton role is the one notice-hours input.
   await card.getByRole("spinbutton", { name: "Notice window" }).fill("48");
   await card.locator("#notice-rate-value").fill("50");
   await card.locator("#same-rate-value").fill("100");
@@ -101,7 +99,6 @@ test("owner configures 48-hour and same-day fees, enables separately, and cannot
   );
   await page.reload();
   await expect(card.getByText(/The cancellation policy changed/)).toBeVisible();
-  // Turning OFF is still available after the policy changes.
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(toggle).toBeDisabled();

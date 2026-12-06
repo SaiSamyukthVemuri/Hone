@@ -2,36 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Review 3778160194 — the same read-failure class as 3777890267, in the
-// batched DISPLAY loader.
-//
-// FREENESS IS A POSITIVE CLAIM. It must never be inferred from a read we
-// cannot vouch for. The failure Codex named is an INVERSION: a $0 menu service
-// overridden by a POSITIVE custom price is chargeable, but if the
-// client_pricing read fails, `pricingRows ?? []` becomes an empty pricing set,
-// the resolver returns `free`, and the Dashboard/appointment detail render
-// "No payment required" and suppress Checkout for a visit that should be paid.
-//
-// The safe direction on failure is to assert nothing is free: the appointment
-// falls back to its ordinary state, Checkout stays visible, and no money moves
-// — preparation and execution re-resolve authoritatively and fail closed on
-// their own.
-
 type Rows = { data: unknown; error: unknown };
 
 const responses: Record<string, Rows> = {
   appointments: { data: [], error: null },
   services: { data: [], error: null },
   client_pricing: { data: [], error: null },
-  // The outer function also reads these; no session and no attempt means the
-  // free/no_session determination is driven purely by the pricing path above.
   sessions: { data: [], error: null },
   payment_charge_attempts: { data: [], error: null },
-  // PAY-SETTLE / 0187. The loader's fourth read. Empty means "nothing is
-  // attested", which leaves every existing case driven by the pricing path
-  // exactly as before.
   appointment_settlements: { data: [], error: null },
-  // HON-123. The loader also asks which visits carry a split-payments bill. Empty = none, so every case below is driven exactly as before.
   visit_bills: { data: [], error: null },
 };
 
@@ -51,7 +30,6 @@ vi.mock("@/lib/supabase/server", () => ({
   }))(),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  // 0303: client_pricing reads run on the service role; serve the same fake as the user client.
   createAdminClient: () => (globalThis as { __mkSb?: () => unknown }).__mkSb!(),
 }));
 
@@ -60,7 +38,6 @@ import { getAppointmentPaymentStates } from "@/lib/billing/appointment-payment-s
 const APPT = "appt-1";
 const TZ = "America/Toronto";
 
-// A $0 menu service — free ONLY if no positive custom price overrides it.
 function baseRows(servicePriceCents: number | null) {
   responses.appointments = {
     data: [
@@ -78,8 +55,6 @@ function baseRows(servicePriceCents: number | null) {
     error: null,
   };
   responses.client_pricing = { data: [], error: null };
-  // Reset the transaction-state reads too, so a case that scripts them cannot
-  // leak into the next test.
   responses.sessions = { data: [], error: null };
   responses.payment_charge_attempts = { data: [], error: null };
   responses.appointment_settlements = { data: [], error: null };
@@ -97,15 +72,12 @@ async function stateFor(): Promise<string> {
 }
 
 describe("read failure is UNAVAILABLE, never an affirmative payment fact", () => {
-  // ---- success cases must survive (an absence that was actually READ is a fact)
 
   it("P1 transaction reads OK + no session => no_session preserved", async () => {
     baseRows(0);
     responses.sessions = { data: [], error: null };
-    // menu price 0 would be free, but with no session the reducer answers first
     responses.client_pricing = { data: [], error: null };
     expect(await stateFor()).toBe("free");
-    // and with a payable service it is the ordinary no-session answer
     baseRows(10_000);
     expect(await stateFor()).toBe("no_session");
   });
@@ -147,8 +119,6 @@ describe("read failure is UNAVAILABLE, never an affirmative payment fact", () =>
       expect(await stateFor(), status + String(refund)).toBe(expected);
     }
   });
-
-  // ---- U-matrix: failures
 
   it("U1 sessions read ERROR => unavailable, no Checkout", async () => {
     baseRows(10_000);
@@ -223,8 +193,6 @@ describe("read failure is UNAVAILABLE, never an affirmative payment fact", () =>
   });
 
   it("U9 known pending + pricing read ERROR => Processing preserved", async () => {
-    // Transaction truth was established independently; the unavailable state is
-    // only for facts that depend on the failed read.
     baseRows(0);
     responses.sessions = {
       data: [{ id: "sess-1", appointment_id: APPT }],
@@ -258,7 +226,7 @@ describe("read failure is UNAVAILABLE, never an affirmative payment fact", () =>
   });
 
   it("U11 transaction read ERROR + pricing says FREE => unavailable, NOT free", async () => {
-    baseRows(0); // a $0 service: pricing would say free
+    baseRows(0);
     responses.sessions = { data: null, error: { message: "boom" } };
     const state = await stateFor();
     expect(state).toBe("unavailable");
@@ -310,14 +278,10 @@ describe("read failure is UNAVAILABLE, never an affirmative payment fact", () =>
     expect(branch).toMatch(/Payment status unavailable/);
     expect(branch).not.toMatch(/CheckoutButton/);
     expect(branch).not.toMatch(/No payment required|Paid|Processing|Refunded/);
-    // and the branch precedes the Checkout fallback
     expect(CELL.indexOf("CheckoutButton", idx)).toBeGreaterThan(idx);
   });
 });
 
-// PAY-SETTLE / 0187. The SAME law, extended to the settlement read: a
-// disposition is a positive claim too, and an absence produced by a failed
-// query is not one.
 describe("a failed bill read is UNAVAILABLE, a billed visit is judged by its ledger (HON-123)", () => {
   it("an unreadable bill lookup is unavailable, never 'no bill'", async () => {
     responses.visit_bills = { data: null, error: { message: "boom" } };
@@ -376,8 +340,6 @@ describe("a failed settlement read is UNAVAILABLE, never 'not settled'", () => {
       error: null,
     };
     const out = await getAppointmentPaymentStates("studio-1", [APPT], TZ, true);
-    // Paid, not "Still owes": the charge is the stronger fact, and the older
-    // record is neither contradicted nor rewritten.
     expect(out.get(APPT)).toBe("paid");
   });
 });

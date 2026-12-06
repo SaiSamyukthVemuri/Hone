@@ -3,16 +3,12 @@ import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// 0339: services and consent_form_templates writes are owner-only. Rollback file and application-writer census.
-// Behaviour is proved against a real database in tests/db/owner-only-catalog-writes.db.test.ts.
-
 const root = join(__dirname, "..", "..");
 const NAME = "0339_owner_only_services_and_consent_template_writes";
 const exec = (sql: string) => sql.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
 const DOWN = exec(readFileSync(join(root, `supabase/rollbacks/${NAME}.down.sql`), "utf8"));
 const creates = (sql: string) => sql.match(/create policy[^;]+;/g) ?? [];
 
-// [table, member insert, member update, owner insert, owner update]
 const TABLES = [
   ["services", "services_member_insert", "services_member_update", "services_owner_insert", "services_owner_update"],
   [
@@ -43,7 +39,6 @@ describe("0339: rollback", () => {
 });
 
 describe("0339: every application writer of the two tables is already owner-gated", () => {
-  // The policy change must not take anything from a path the app offers a non-owner today.
   const writersOf = (table: string) => {
     const out = execSync(`grep -rlE 'from\\("${table}"\\)' app lib || true`, { cwd: root, encoding: "utf8" });
     return out.split("\n").filter(Boolean).filter((f) => {
@@ -62,7 +57,6 @@ describe("0339: every application writer of the two tables is already owner-gate
       const gate = b.indexOf("await assertOwner()");
       expect(gate, name).toBeGreaterThan(-1);
       expect(b.indexOf("createClient("), name).toBeGreaterThan(gate);
-      // assertOwner returns the refusal instead of throwing (production redacts a thrown message), so the action must also RETURN it before it goes on.
       const refusal = b.search(/if \(!owner\.ok\) return\b/);
       expect(refusal, `${name}: returns the owner refusal`).toBeGreaterThan(gate);
       expect(b.indexOf("createClient("), name).toBeGreaterThan(refusal);

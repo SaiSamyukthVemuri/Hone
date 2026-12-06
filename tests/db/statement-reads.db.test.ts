@@ -13,13 +13,7 @@ import { yearMonthOf } from "@/lib/finance/statement-period";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-// The statement reads against the REAL REST layer (PostgREST) as a signed-in database user, not a shim: it proves the keyset `or(...)` filter
-// syntax, the `quoted_amount_cents` column, the month window and the row-level-security behaviour that the fake-client unit tests cannot.
-// Each client below is an ordinary supabase-js client carrying a JWT minted for one seeded user with the stack's own signing secret, so every row
-// it sees is decided by RLS exactly as for a signed-in user. Synthetic data only; every studio created here is removed afterwards.
-
 const API = process.env.E2E_SUPABASE_URL ?? "http://127.0.0.1:54321";
-// The local stack's well-known development signing secret (the tracked config sets none, so the CLI default applies). Not a real secret.
 const LOCAL_JWT_SECRET = process.env.HONE_LOCAL_JWT_SECRET ?? "super-secret-jwt-token-with-at-least-32-characters-long";
 
 function jwt(claims: Record<string, unknown>): string {
@@ -43,7 +37,7 @@ let b: PaymentScenario;
 let member: { userId: string; practitionerId: string };
 let tz: string;
 let currentMonth: string;
-const BULK = 501; // one more than a keyset page, so two pages are read
+const BULK = 501;
 const NOW = new Date();
 
 beforeAll(async () => {
@@ -52,14 +46,12 @@ beforeAll(async () => {
   created.push(a.studioId, b.studioId);
   member = await seedMember({ studioId: a.studioId, userId: a.practitionerUserId, practitionerId: a.practitionerId, clientId: a.clientId }, "stmtread-member");
 
-  // The scenario's own appointment gets an owner-recorded cash settlement (through the real command, as the owner).
   const rec = await asUser(a.practitionerUserId, async (q) => {
     const r = await q(`select * from public.record_appointment_settlement($1,$2,$3,$4,$5,$6)`, [a.studioId, a.appointmentId, "paid_cash", 4500, null, true]);
     return r.rows[0] as { result: string };
   });
   expect(rec.result).toBe("recorded");
 
-  // 501 further completed appointments for the same client, one an hour from 1 March 2026 (all in one local month), no money on any.
   await adminQuery(
     `insert into public.appointments (studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status)
      select $1, $2, $3, ts, ts + interval '30 minutes', 30, 'completed'
@@ -85,7 +77,6 @@ describe("the client statement read through the real REST layer", () => {
     if (!(r.access === "granted" && r.ok)) return;
     expect(r.visits.length + r.feeItems.length).toBe(BULK + 1);
     expect(new Set(r.visits.map((v) => v.appointmentId)).size).toBe(r.visits.length);
-    // ordered by start, ties by id
     const starts = r.visits.map((v) => v.startsAt);
     expect([...starts].sort()).toEqual(starts);
   });
@@ -96,7 +87,7 @@ describe("the client statement read through the real REST layer", () => {
     expect(v?.lines.map((l) => l.kind)).toEqual(["collected_cash"]);
     expect(v?.lines[0].cents).toBe(4500);
     expect(Array.isArray(v?.feeCandidates)).toBe(true);
-    expect(v?.feeCandidates.some((c) => c.source === "settlement_quote")).toBe(true); // the column was selected and read
+    expect(v?.feeCandidates.some((c) => c.source === "settlement_quote")).toBe(true);
   });
   it("another studio's client and an unknown id are the same not-found, with no data", async () => {
     const owner = restAs(a.practitionerUserId);
@@ -116,7 +107,7 @@ describe("the Clients tab and finder reads through the real REST layer", () => {
     const row = r.directory.rows.find((x) => x.clientId === a.clientId);
     expect(row).toMatchObject({ visitCount: BULK, paidCents: 0, awaitingCount: BULK });
     expect(r.directory.reconciliation.reconciled).toBe(true);
-    expect(r.directory.rows.every((x) => x.clientId !== b.clientId)).toBe(true); // another studio's client never appears
+    expect(r.directory.rows.every((x) => x.clientId !== b.clientId)).toBe(true);
   });
   it("the current month holds the recorded cash and reconciles to the studio total", async () => {
     const r = await loadStatementDirectory({ role: "owner" }, studioA(), "cad", currentMonth, NOW, restAs(a.practitionerUserId));
@@ -125,7 +116,6 @@ describe("the Clients tab and finder reads through the real REST layer", () => {
     expect(r.directory.reconciliation).toMatchObject({ clientsSpendCents: 4500, studioCollectedCents: 4500, reconciled: true });
   });
   it("the month window is the studio's local month: an appointment just outside it is not read", async () => {
-    // 1 March 2026 12:00 UTC is inside March; February's window must hold none of the bulk rows.
     const r = await loadStatementDirectory({ role: "owner" }, studioA(), "cad", "2026-02", NOW, restAs(a.practitionerUserId));
     if (!(r.access === "granted" && r.ok)) throw new Error("expected ok");
     expect(r.directory.rows).toEqual([]);
@@ -154,8 +144,6 @@ describe("the studio-local month across daylight-saving changes", () => {
   beforeAll(async () => {
     const c = await adminQuery(`insert into public.clients (studio_id, name) values ($1, 'Dst Client') returning id`, [a.studioId]);
     dst = (c.rows[0] as { id: string }).id;
-    // Toronto: spring forward 8 March, fall back 1 November 2026. Local midnight is 05:00Z on 1 March (EST), 04:00Z on 1 April (EDT),
-    // 04:00Z on 1 November (EDT) and 05:00Z on 1 December (EST). A five-minute appointment ending exactly at each boundary, and one starting on it.
     for (const iso of ["2026-03-01T04:55:00Z", "2026-03-01T05:00:00Z", "2026-03-31T03:55:00Z", "2026-04-01T04:00:00Z", "2026-11-01T03:55:00Z", "2026-11-01T04:00:00Z", "2026-12-01T04:55:00Z", "2026-12-01T05:00:00Z"]) {
       await adminQuery(
         `insert into public.appointments (studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status)
@@ -175,11 +163,11 @@ describe("the studio-local month across daylight-saving changes", () => {
     expect(r.rows).toHaveLength(2);
   });
   it("each month holds exactly the appointments between its two local midnights, whatever the offset", async () => {
-    expect(await countFor("2026-02")).toBe(1); // 04:55Z on 1 March is still 28 February at 23:55 local
-    expect(await countFor("2026-03")).toBe(2); // 05:00Z on 1 March .. 04:00Z on 1 April (a 743-hour month): the 1 March start and the 31 March one
-    expect(await countFor("2026-04")).toBe(1); // 04:00Z on 1 April is local midnight
-    expect(await countFor("2026-10")).toBe(1); // 03:55Z on 1 November is 31 October at 23:55 local
-    expect(await countFor("2026-11")).toBe(2); // 04:00Z on 1 November .. 05:00Z on 1 December (a 721-hour month)
+    expect(await countFor("2026-02")).toBe(1);
+    expect(await countFor("2026-03")).toBe(2);
+    expect(await countFor("2026-04")).toBe(1);
+    expect(await countFor("2026-10")).toBe(1);
+    expect(await countFor("2026-11")).toBe(2);
     expect(await countFor("2026-12")).toBe(1);
   });
 });
@@ -189,8 +177,6 @@ describe("the caps fail closed against the real REST layer", () => {
   beforeAll(async () => {
     const c = await adminQuery(`insert into public.clients (studio_id, name) values ($1, 'Cap Client') returning id`, [b.studioId]);
     capClient = (c.rows[0] as { id: string }).id;
-    // 10,001 appointments in one month: one past the 20-page appointment cap.
-    // Bulk rows are inserted with triggers off (replica role): the calendar-reservation sync would reject one-minute-apart rows, and none of it is under test.
     await adminTx(async (q) => {
       await q(`set local session_replication_role = replica`);
       await q(
@@ -199,7 +185,6 @@ describe("the caps fail closed against the real REST layer", () => {
            from generate_series(timestamptz '2026-05-01 12:00+00', timestamptz '2026-05-01 12:00+00' + 10000 * interval '1 minute', interval '1 minute') ts`,
         [b.studioId, b.practitionerId, capClient],
       );
-      // 25,001 clients with the one above: one past the finder's 50-block cap.
       await q(`insert into public.clients (studio_id, name) select $1, 'Bulk ' || g from generate_series(1, 25000) g`, [b.studioId]);
     });
   }, 180_000);
@@ -233,7 +218,6 @@ describe("the keyset page boundary falls INSIDE a run of identical start times",
     const tie = (c.rows[0] as { id: string }).id;
     await adminTx(async (q) => {
       await q(`set local session_replication_role = replica`);
-      // 498 distinct hourly starts, then four appointments on ONE start: rows 499-502, so the first page (500) ends after the second of them.
       await q(
         `insert into public.appointments (studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status, buffer_minutes_snapshot, blocked_ends_at)
          select $1, $2, $3, ts, ts + interval '5 minutes', 5, 'completed', 0, ts + interval '5 minutes'

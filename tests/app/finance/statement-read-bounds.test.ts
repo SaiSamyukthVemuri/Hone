@@ -1,12 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// HON-64 Slice A, Insurance F2: two mutations the first tests did not catch.
-//   1. The 1000-row ceiling: PostgREST truncates at max_rows WITHOUT an error, so a response of EXACTLY 1000 rows may be truncated and must
-//      fail closed. `>=` versus `>` is the whole difference.
-//   2. Settlements are read with `superseded_at IS NULL`. A superseded settlement is an old version of the same disposition; counting it as
-//      well as its replacement would double-count. (The database proof of the single-live-row index comes at the stacked rehearsal.)
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
@@ -83,7 +77,6 @@ describe("settlements: only the live disposition is read (superseded_at IS NULL)
     const settlement = calls.filter((c) => c.table === "appointment_settlements");
     expect(settlement.some((c) => c.method === "is" && c.args[0] === "superseded_at" && c.args[1] === null)).toBe(true);
     expect(settlement.some((c) => c.method === "eq" && c.args[0] === "studio_id")).toBe(true);
-    // visit_bills is the other table with a live-row (superseded_at) disposition: only its live bill counts.
     for (const c of calls) if (c.table !== "appointment_settlements" && c.table !== "visit_bills") expect(c.args[0] === "superseded_at" && c.method === "is", c.table).toBe(false);
   });
   it("source pin: the filter is in the shared money read module, so a refactor that drops it fails here", async () => {

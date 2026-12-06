@@ -1,35 +1,3 @@
-// PRACTITIONER IDENTITY + MUTATION BOUNDARY — behavioural suite for 0178.
-//
-// WHAT THIS FILE HAS TO PROVE, and why each half is necessary:
-//
-//   SAFE PATH EXISTS      a practitioner can still manage their own
-//                         preferences — including the non-owners for whom the
-//                         old owner-gated RLS silently did nothing;
-//   ESCAPE HATCH IS GONE  no runtime role can reach the practitioner table
-//                         directly any more, by DML *or* by TRUNCATE.
-//
-// Proving only one half is how a boundary migration passes review and still
-// leaves the old door open.
-//
-// THREE TRAPS THIS SUITE IS BUILT AROUND
-//
-// 1. A ZERO-ROW WRITE LOOKS LIKE SUCCESS. Under RLS an UPDATE that matches no
-//    row returns rowCount 0 with NO error — indistinguishable from a refusal.
-//    That is the exact bug 0178 fixes, so the privilege probes below use
-//    predicates matching NO row: with the privilege still granted the statement
-//    SUCCEEDS and the test fails. A silent pass is impossible.
-//
-// 2. `limit 1` OVER A GLOBAL MEMBERSHIP SET IS PLANNER-DEPENDENT. The
-//    multi-studio cases seed ONE auth user into TWO studios and assert the
-//    resolved actor per studio. Under the old helper the answer was whichever
-//    row Postgres returned first, so these cases would be flaky rather than
-//    cleanly red — which is why they assert the *specific* practitioner id.
-//
-// 3. NON-DISCLOSURE. A caller who is not a member of the resource's studio must
-//    be refused the same way a caller naming a nonexistent resource is refused.
-//    The treatment-image cases assert the SHAPE of the refusal, not just that it
-//    refused.
-
 import { afterAll, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import {
@@ -48,15 +16,8 @@ afterAll(async () => {
 
 const PALETTE_OK = "teal";
 
-/**
- * A RUN-UNIQUE feed-token hash. `calendar_feed_token_hash` carries a UNIQUE
- * constraint, so a constant literal collides the second time this suite runs
- * against the same database — fixtures isolate by identity here, never by
- * cleanup.
- */
 const feedHash = () => createHash("sha256").update(randomUUID()).digest("hex");
 
-/** Add an ACTIVE membership for an EXISTING auth user in another studio. */
 async function addMembership(
   studio: SeededStudio,
   userId: string,
@@ -82,7 +43,6 @@ async function row(id: string) {
   return r.rows[0];
 }
 
-/** Call an own-preference command AS a real authenticated user. */
 async function callAs(
   userId: string,
   sql: string,
@@ -110,9 +70,6 @@ const setFrequency = (userId: string, studioId: string, freq: string | null) =>
     freq,
   ]) as Promise<{ id: string | null }>;
 
-// ---------------------------------------------------------------------------
-// P — PRIVILEGE CLOSURE. The escape hatch must be gone.
-// ---------------------------------------------------------------------------
 describe("0178 — public.practitioners is SELECT-only for runtime roles", () => {
   it.each(["anon", "authenticated", "service_role"] as const)(
     "%s retains SELECT",
@@ -127,12 +84,6 @@ describe("0178 — public.practitioners is SELECT-only for runtime roles", () =>
   it.each(["anon", "authenticated", "service_role"] as const)(
     "%s holds NOTHING but SELECT — every PostgreSQL 17 table privilege enumerated",
     async (role) => {
-      // MAINTAIN IS HERE BECAUSE IT WAS MISSED ONCE. An earlier revision revoked
-      // a hand-written list of verbs; this database is PostgreSQL 17, which adds
-      // MAINTAIN (VACUUM/ANALYZE/CLUSTER/REINDEX/REFRESH/LOCK), and it was held
-      // by all three roles before 0178 and SURVIVED that list. The migration now
-      // REVOKEs ALL and grants back only SELECT, and this test enumerates the
-      // full PG17 set so a future privilege cannot slip through the same gap.
       const r = await asRole(role, (q) =>
         q(
           `select
@@ -162,8 +113,6 @@ describe("0178 — public.practitioners is SELECT-only for runtime roles", () =>
   );
 
   it("PUBLIC holds no practitioner privilege at all", async () => {
-    // PUBLIC is a separate principal from the three API roles; a grant to PUBLIC
-    // would reach every one of them regardless of their own revokes.
     const r = await adminQuery(
       `select
          has_table_privilege('public','public.practitioners','SELECT')   sel,
@@ -175,8 +124,6 @@ describe("0178 — public.practitioners is SELECT-only for runtime roles", () =>
   });
 
   it("a REAL authenticated UPDATE is denied by PRIVILEGE, not silently filtered", async () => {
-    // The predicate matches NO row on purpose. If UPDATE were still granted this
-    // statement would SUCCEED with rowCount 0 and the test would pass vacuously.
     const studio = await seedStudio("p0178-priv");
     await expect(
       asUser(studio.userId, (q) =>
@@ -199,7 +146,6 @@ describe("0178 — public.practitioners is SELECT-only for runtime roles", () =>
       ),
     ).rejects.toMatchObject({ code: "42501" });
 
-    // Transactional and rolled back by asRole; disposable local DB only.
     await expect(
       asRole("authenticated", (q) => q(`truncate table public.practitioners`)),
     ).rejects.toMatchObject({ code: "42501" });
@@ -230,13 +176,8 @@ describe("0178 — public.practitioners is SELECT-only for runtime roles", () =>
   });
 });
 
-// ---------------------------------------------------------------------------
-// S — OWN PREFERENCES. The safe path must exist, for NON-OWNERS especially.
-// ---------------------------------------------------------------------------
 describe("0178 — a practitioner manages their OWN preferences", () => {
   it("an ACTIVE NON-OWNER can set name, colour, feed hash and frequency", async () => {
-    // This is the bug fix: every one of these was a silent zero-row write for a
-    // non-owner before 0178.
     const studio = await seedStudio("p0178-self");
     const member = await seedMember(studio, "p0178-m");
 
@@ -281,8 +222,6 @@ describe("0178 — a practitioner manages their OWN preferences", () => {
     await updateProfile(m.userId, studio.studioId, "Renamed", PALETTE_OK);
     const after = await row(m.practitionerId);
 
-    // id / studio_id / user_id / role / active / email survive verbatim. There
-    // is no field-name parameter, so no future column becomes writable either.
     expect(after.id).toBe(before.id);
     expect(after.studio_id).toBe(before.studio_id);
     expect(after.user_id).toBe(before.user_id);
@@ -294,8 +233,6 @@ describe("0178 — a practitioner manages their OWN preferences", () => {
   it("cannot self-promote to owner, and cannot deactivate themselves", async () => {
     const studio = await seedStudio("p0178-promote");
     const m = await seedMember(studio, "p0178-promote-m");
-    // There is no command that accepts a role or an active flag; the only
-    // remaining direct path is table DML, which is now a privilege error.
     await expect(
       asUser(m.userId, (q) =>
         q(`update public.practitioners set role='owner' where id=$1`, [m.practitionerId]),
@@ -310,8 +247,6 @@ describe("0178 — a practitioner manages their OWN preferences", () => {
     const b = await seedMember(studio, "p0178-b");
     const bBefore = await row(b.practitionerId);
 
-    // A's command resolves to A's OWN row — B is unreachable because no
-    // practitioner id crosses the boundary.
     expect((await updateProfile(a.userId, studio.studioId, "Only A", null)).id)
       .toBe(a.practitionerId);
     expect((await row(b.practitionerId)).display_name).toBe(bBefore.display_name);
@@ -339,9 +274,6 @@ describe("0178 — a practitioner manages their OWN preferences", () => {
   });
 
   it("accepts any well-formed colour token — the palette stays canonical in CODE", async () => {
-    // `lib/practitioner-colors.ts` says adding a colour is a pure code change
-    // needing no migration, so SQL must NOT enumerate the eight current tokens.
-    // A hypothetical future token therefore has to work here today.
     const studio = await seedStudio("p0178-colour");
     const m = await seedMember(studio, "p0178-colour-m");
     expect((await updateProfile(m.userId, studio.studioId, null, PALETTE_OK)).id)
@@ -352,7 +284,6 @@ describe("0178 — a practitioner manages their OWN preferences", () => {
   });
 
   it("still rejects a malformed or oversized colour token, a blank name and bad enums", async () => {
-    // The generic shape backstop — length and character class only.
     const studio = await seedStudio("p0178-validate");
     const m = await seedMember(studio, "p0178-validate-m");
     await expect(updateProfile(m.userId, studio.studioId, null, "Not A Token!")).rejects.toThrow();
@@ -363,9 +294,6 @@ describe("0178 — a practitioner manages their OWN preferences", () => {
   });
 
   it("imposes NO length ceiling on display_name — the column is `text not null`", async () => {
-    // An earlier revision invented a 120-character limit. This migration moves an
-    // existing behaviour behind a boundary; narrowing the accepted value domain
-    // is a separate product decision needing UI and DB agreement.
     const studio = await seedStudio("p0178-longname");
     const m = await seedMember(studio, "p0178-longname-m");
     const long = "N".repeat(300);
@@ -376,21 +304,17 @@ describe("0178 — a practitioner manages their OWN preferences", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// M — MULTI-STUDIO. One human, two memberships, deterministic per studio.
-// ---------------------------------------------------------------------------
 describe("0178 — multi-studio membership is deterministic", () => {
   it("the SAME auth user resolves to the correct practitioner PER STUDIO", async () => {
     const a = await seedStudio("p0178-multi-a");
     const b = await seedStudio("p0178-multi-b");
-    const inB = await addMembership(b, a.userId); // one human, two studios
+    const inB = await addMembership(b, a.userId);
 
     expect((await updateProfile(a.userId, a.studioId, "Name In A", null)).id)
       .toBe(a.practitionerId);
     expect((await updateProfile(a.userId, b.studioId, "Name In B", null)).id)
       .toBe(inB);
 
-    // Each write landed on exactly one membership; neither leaked into the other.
     expect((await row(a.practitionerId)).display_name).toBe("Name In A");
     expect((await row(inB)).display_name).toBe("Name In B");
   });
@@ -401,7 +325,6 @@ describe("0178 — multi-studio membership is deterministic", () => {
     await adminQuery(`update public.practitioners set role='owner' where id=$1`, [
       second.practitionerId,
     ]);
-    // Both owners can manage their own preferences independently.
     expect((await updateProfile(studio.userId, studio.studioId, "Owner One", null)).id)
       .toBe(studio.practitionerId);
     expect((await updateProfile(second.userId, studio.studioId, "Owner Two", null)).id)
@@ -414,9 +337,6 @@ describe("0178 — multi-studio membership is deterministic", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// T — TEAM LIFECYCLE. Unchanged by 0178; proved not broken by the revoke.
-// ---------------------------------------------------------------------------
 describe("0178 — the governed team lifecycle still works after the revoke", () => {
   const setActive = (studioId: string, actor: string, target: string, active: boolean) =>
     adminQuery(`select public.set_practitioner_active_locked($1,$2,$3,$4) code`, [

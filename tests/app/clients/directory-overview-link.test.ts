@@ -14,7 +14,6 @@ import { ClientOverview, DirectoryResults } from "@/app/(app)/clients/ClientsDir
 import { queryDirectory, parseDirectoryParams } from "@/lib/clients/directory-query";
 import { projectStaffRow } from "@/lib/clients/directory-rules";
 
-// Codex P2 (4a7e9e8f): opening an overview from page 2 must keep page 2, and Close must return to it.
 const render = (state: Parameters<typeof DirectoryResults>[0]["state"], data: Parameters<typeof DirectoryResults>[0]["data"], selectedId: string | null) =>
   renderToStaticMarkup(createElement(DirectoryResults, { state, data, lastVisits: new Map(), selectedId }));
 
@@ -46,8 +45,6 @@ describe("overview links keep the results page", () => {
   });
 });
 
-// HON-58 shared UI lesson: no anchor or field jumps; the overview opens in place and
-// closing restores the state; every control is visible and a real target.
 describe("directory interaction contract (HON-58)", () => {
   const source = Array.from({ length: 5 }, (_, i) =>
     projectStaffRow({ id: `c${200 + i}`, name: `Person ${i}`, preferred_name: null, pronouns: null, email: null, phone: null, archived_at: null }),
@@ -68,7 +65,7 @@ describe("directory interaction contract (HON-58)", () => {
     const item = html.slice(html.indexOf(`<li id="client-${id}"`));
     const end = item.indexOf("</li>");
     expect(item.slice(0, end)).toContain("client-overview-title-");
-    expect(html.match(/client-overview-title-/g)).toHaveLength(2); // aria-labelledby + heading id, once
+    expect(html.match(/client-overview-title-/g)).toHaveLength(2);
     expect(html).toContain('aria-current="true"');
   });
 
@@ -85,13 +82,11 @@ describe("directory interaction contract (HON-58)", () => {
     const src = read("DirectoryControls.tsx");
     expect(src).toContain('"use client"');
     expect(src).toContain("scroll: false");
-    // Existing sort/intake/last-visit controls stay exposed; custom client groups were removed, so no group control exists.
     expect(src).not.toMatch(/name="group"|Client group/);
     expect(src).toContain('aria-label="Sort by"');
     expect(src).toContain('aria-label="Last visit"');
     expect(src).not.toMatch(/\$\{state\.q\}|\$\{q\}/);
     expect(src).toContain("min-h-11");
-    // Sort and filters apply on change; the typed search text is local state and survives them.
     expect(src).toMatch(/useState\(state\.q\)/);
   });
 
@@ -130,7 +125,6 @@ describe("empty states and the archived view (Insurance K5, K6)", () => {
     const row = { ...projectStaffRow({ id: "c9", name: "N", preferred_name: null, pronouns: null, email: null, phone: null, archived_at: null }) };
     const base = { ...row, intake: "not_submitted" as const };
     const state = { view: "active" as const, q: "", filters: [], sort: "name" as const, lastVisit: "any" as const, page: 1 };
-    // Newer ICU puts a narrow no-break space before AM/PM; compare with a plain space.
     const html = (tz: string) =>
       renderToStaticMarkup(
         createElement(ClientOverview, {

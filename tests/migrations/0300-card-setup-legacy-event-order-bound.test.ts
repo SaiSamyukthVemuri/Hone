@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// 0300 — PAY-006 legacy-history upper bound. STATIC contract.
-//
-// Behaviour is proved against a real database in
-// tests/db/card-legacy-event-order-bound.db.test.ts. This file pins that the
-// held rollback restores 0245's function body byte-for-byte.
-
 const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const M0245 = read("supabase/migrations/0245_ordered_card_setup_success.sql");
@@ -16,7 +10,6 @@ const ROLLBACK = read(ROLLBACK_PATH);
 
 const exec = (sql: string) => sql.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
 
-/** Text from the function name's opening parenthesis through the closing $$; */
 function fnFromParams(sql: string): string {
   const start = sql.indexOf("function public.save_client_card_on_file_ordered(");
   expect(start).toBeGreaterThanOrEqual(0);

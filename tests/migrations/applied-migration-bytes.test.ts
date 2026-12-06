@@ -3,14 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// An applied migration is frozen (CLAUDE.md §5). These are the reviewed
-// byte-for-byte SHA-256 pins that used to live in the per-migration text tests;
-// they moved here verbatim when those tests were removed, so each file keeps
-// its freeze guard. `supabase/schema-snapshot.json` is NOT that guard: it is
-// regenerated whenever a migration is edited.
-//
-// A pin goes red on ANY edit to the file. Never update a pin to make it pass:
-// write a new migration instead.
 const PINS: Record<string, string> = {
   "0049_sms_foundation.sql":
     "c329011512969d83b48315db9acad2223127b50cf0ec77d26b6f77b25af74da3",

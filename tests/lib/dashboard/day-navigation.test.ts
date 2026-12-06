@@ -19,12 +19,7 @@ import {
 } from "@/lib/dashboard/day-navigation";
 import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
 
-// Chloe: "I want an option to go to the next day."
-//
-// The whole module is pure and takes actual-today as an argument, so there is
-// no clock to stub and no way for a caller to introduce a second one.
-
-const TODAY = "2026-08-20"; // a Thursday
+const TODAY = "2026-08-20";
 const TZ = "America/Toronto";
 
 describe("parseDashboardDay — browser input, calendar-aware", () => {
@@ -33,9 +28,6 @@ describe("parseDashboardDay — browser input, calendar-aware", () => {
   });
 
   it("REJECTS an impossible date that every shape regex accepts", () => {
-    // This is the one that matters. `2026-02-31` passes /^\d{4}-\d{2}-\d{2}$/
-    // and silently ROLLS OVER to 2026-03-03 in Date maths, so the header would
-    // name one day while the roster queried another.
     for (const impossible of [
       "2026-02-31",
       "2026-02-30",
@@ -48,8 +40,6 @@ describe("parseDashboardDay — browser input, calendar-aware", () => {
   });
 
   it("REJECTS non-canonical shapes that would THROW inside the date helpers", () => {
-    // `2026-8-2` makes utcInstantFromLocal/addDays raise RangeError, which in
-    // an async Server Component with no boundary is a 500 for the whole page.
     for (const bad of [
       "2026-8-2",
       "26-08-20",
@@ -75,8 +65,6 @@ describe("parseDashboardDay — browser input, calendar-aware", () => {
   });
 
   it("the round-trip is the authority: only a date's OWN canonical rendering survives", () => {
-    // Stated as a property rather than a list, because the guarantee the page
-    // depends on is "whatever comes back is exactly what will be queried".
     for (const s of [
       "2026-8-20",
       "2026-08-2",
@@ -141,9 +129,9 @@ describe("navigation arithmetic", () => {
   });
 
   it("crosses BOTH Toronto DST transitions by calendar date, not by hours", () => {
-    expect(nextDay("2026-03-07")).toBe("2026-03-08"); // spring forward
+    expect(nextDay("2026-03-07")).toBe("2026-03-08");
     expect(nextDay("2026-03-08")).toBe("2026-03-09");
-    expect(nextDay("2026-10-31")).toBe("2026-11-01"); // fall back
+    expect(nextDay("2026-10-31")).toBe("2026-11-01");
     expect(nextDay("2026-11-01")).toBe("2026-11-02");
   });
 });
@@ -182,7 +170,6 @@ describe("dashboardDayHref — the URL contract", () => {
     expect(dashboardDayHref({ day: "2026-08-21", todayLocal: TODAY, period: "month" })).toBe(
       "/dashboard?period=month&day=2026-08-21",
     );
-    // …and returning to today keeps the period rather than resetting it.
     expect(dashboardDayHref({ day: TODAY, todayLocal: TODAY, period: "month" })).toBe(
       "/dashboard?period=month",
     );
@@ -229,9 +216,6 @@ describe("the horizon is ONE authority, and the CONTROLS respect it", () => {
   });
 
   it("NO offered control ever produces a day the resolver rejects", () => {
-    // The property, stated directly: walk the edges, both directions. A link
-    // to a rejected day does not error — it silently lands on today, which
-    // from a button reads as a year-long jump with no explanation.
     for (const day of [min, addDays(min, 1), addDays(max, -1), max, TODAY]) {
       if (canNavigateNext(day, TODAY)) {
         const target = nextDay(day);
@@ -254,9 +238,6 @@ describe("copy is truthful for the day on screen", () => {
   });
 
   it("the heading and its sub-line NEVER print the same string", () => {
-    // The shipped defect: `dayHeading` fell through to the same function the
-    // page prints underneath it, so from two days out the screen showed
-    // "Sunday, August 23" stacked over "Sunday, August 23".
     for (const offset of [-400, -366, -365, -30, -2, -1, 0, 1, 2, 30, 365, 366, 400]) {
       const day = addDays(TODAY, offset);
       const heading = dayHeading(day, TODAY);
@@ -266,7 +247,6 @@ describe("copy is truthful for the day on screen", () => {
   });
 
   it("the sub-line exists ONLY to disambiguate a relative name", () => {
-    // "Tomorrow" needs a date beneath it. "Sunday, August 23" already is one.
     expect(daySubLabel(TODAY, TODAY)).toBe("Thursday, August 20");
     expect(daySubLabel("2026-08-21", TODAY)).toBe("Friday, August 21");
     expect(daySubLabel("2026-08-19", TODAY)).toBe("Wednesday, August 19");
@@ -284,7 +264,6 @@ describe("copy is truthful for the day on screen", () => {
   });
 
   it("Chloe's exact screenshot case renders ONE date", () => {
-    // Sunday, August 23 — three days out.
     expect(dayHeading("2026-08-23", TODAY)).toBe("Sunday, August 23");
     expect(daySubLabel("2026-08-23", TODAY)).toBeNull();
   });
@@ -314,11 +293,6 @@ describe("isViewingToday", () => {
 });
 
 describe("leaving for the Calendar keeps the day you were looking at", () => {
-  // The defect: both Dashboard exits to the Calendar targeted bare
-  // `/calendar`. The Calendar anchors its week from `?day=` and falls back to
-  // today's week without it, and the mobile day view opens on today — so
-  // stepping to a date and pressing the obvious "book" button landed
-  // somewhere else entirely.
 
   it("1. on actual today the URL stays canonical — no redundant day", () => {
     expect(
@@ -342,8 +316,6 @@ describe("leaving for the Calendar keeps the day you were looking at", () => {
   });
 
   it("4. Dashboard-only `period` is NOT forwarded", () => {
-    // The Calendar owns no such parameter for this workflow; carrying it would
-    // be noise. The helper takes no period at all, so it cannot leak.
     const href = calendarHrefForDashboardDay({
       selectedDay: "2026-08-21",
       todayLocal: TODAY,
@@ -353,10 +325,6 @@ describe("leaving for the Calendar keeps the day you were looking at", () => {
   });
 
   it("5. RAW browser input is never forwarded — only the resolved day is", () => {
-    // The load-bearing guarantee. A hand-typed `?day=2026-02-31` resolves to
-    // actual today on the Dashboard, so the Calendar link is plain
-    // `/calendar` and the malformed text never leaves the page. The Calendar's
-    // own `?day=` parsing is deliberately not this PR's validation authority.
     for (const hostile of [
       "2026-02-31",
       "2026-8-2",
@@ -376,7 +344,6 @@ describe("leaving for the Calendar keeps the day you were looking at", () => {
   });
 
   it("anything it DOES emit is a day the resolver would accept back", () => {
-    // Round-trip: the Calendar can only ever be handed a canonical date.
     for (const offset of [-365, -40, -1, 1, 7, 40, 365]) {
       const day = addDays(TODAY, offset);
       const href = calendarHrefForDashboardDay({ selectedDay: day, todayLocal: TODAY });

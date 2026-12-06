@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MachineDb } from "@/lib/machines/machine-queries";
 
-// THE GUARD'S TWO LOOKUPS, against a fake that APPLIES EVERY `.eq` IT IS GIVEN. A fake that ignored a filter would let a lookup that
-// forgot its session scope pass every test, so each row here carries the columns the code must filter on and a decoy that differs in exactly one.
-
 const ROLLOUT = vi.hoisted(() => ({ value: "off" as "on" | "off" | "error", reads: 0 }));
 vi.mock("@/lib/rollouts/charting-rollout", async (orig) => {
   const real = await orig<typeof import("@/lib/rollouts/charting-rollout")>();

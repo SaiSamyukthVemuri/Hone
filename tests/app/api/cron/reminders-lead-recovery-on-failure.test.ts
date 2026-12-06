@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// LEAD-ALERT-01 (Codex P2 4254097611): when reminder processing FAILS, the
-// route still answers 500 with cron_route_failed exactly as before -- and the
-// bounded lead-alert recovery still runs, so an unrelated reminders failure
-// cannot stop lead retries.
-
 const h = vi.hoisted(() => ({ alerts: [] as Array<Record<string, unknown>>, recoveries: 0, order: [] as string[] }));
 
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));

@@ -4,8 +4,6 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// 0325 recipient wiring. The database commands are proved in the DB suite; this pins the app's side of them.
-
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: h.rpc }) }));
@@ -28,7 +26,7 @@ const slice = (name: string, next: string) => {
 const answers = slice("noTimesWorkAction", "export async function noLongerNeedAction");
 const withdrawal = slice("noLongerNeedAction", "export async function timesDontWorkAction");
 
-const RAW = "a1".repeat(32); // the wrapper's RAW_SECRET shape: 64 lowercase hex characters
+const RAW = "a1".repeat(32);
 beforeEach(() => vi.clearAllMocks());
 
 describe("the notice under the two answer fields is Sam's, word for word", () => {
@@ -123,12 +121,10 @@ describe("the contact choice on the answers action (validation only, HON-7)", ()
     expect(check).toBeGreaterThan(answers.indexOf("validateNoTimesWork"));
     expect(check).toBeGreaterThan(-1);
     expect(check).toBeLessThan(command);
-    // The command receives the two answers and the capability only: no number of any kind.
     const call = answers.slice(command, answers.indexOf("});", command));
     expect(call).not.toMatch(/contact|phone|e164/i);
   });
   it("treats a contact that is not a plain object (null, a string, a number, an array) as refused, never a TypeError", () => {
-    // The argument crosses the network, so the type is not trusted: the guard runs before the rules read a property.
     const guard = answers.indexOf("const plain = typeof sent");
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(answers.indexOf("resolveContactChoice(sent"));
@@ -167,7 +163,6 @@ describe("the server actions", () => {
     expect(guard).toBeGreaterThan(0);
     expect(call - guard).toBeLessThan(400);
     expect(answers.slice(guard, call)).toContain("after(");
-    // the id is a local used only in that call; no returned object carries it
     expect(answers).not.toMatch(/return \{[^}]*invitationId/);
   });
   it("the plain decline and the times-feedback decline are refused while the flag is on, before any read", () => {
@@ -190,7 +185,6 @@ describe("the server actions", () => {
     const screen = read("app/features/waitlist-invitation/InvitationScreen.tsx");
     expect(screen).toContain("onNoTimesWork && onNoLongerNeed");
     expect(screen).toContain("I can’t make any of these");
-    // The plain decline button is only in the ELSE branch of the answers form, so it is not on the page while the form is.
     const form = screen.indexOf("onNoTimesWork && onNoLongerNeed ? (");
     expect(form).toBeGreaterThan(0);
     expect(screen.indexOf("onClick={onDecline}")).toBeGreaterThan(form);
@@ -207,7 +201,6 @@ describe("the server actions", () => {
 });
 
 describe("the contact check behaves for every shape the browser could send", () => {
-  // The same expression as the action, run on real values: the source pins above prove it is the one in the action.
   const refused = (sent: unknown) => {
     const plain = typeof sent === "object" && sent !== null && !Array.isArray(sent);
     return sent !== undefined && (!plain || !resolveContactChoice(sent as ContactChoiceInput, null).ok);

@@ -2,34 +2,6 @@ import { handleChargeRefunded } from "@/lib/billing/payment-webhook-reconciliati
 import Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// PAY-MUTUAL-01. Refund and receipt must serialize against EACH OTHER.
-//
-// THE DEFECT THIS SUITE EXISTS FOR. The first fix made the automatic receipt
-// claim require `refund_status IS NULL`. That closed REFUND-FIRST only. The
-// refund claim filtered id, studio, status, mode and refund_status -- and never
-// receipt_status -- so RECEIPT-FIRST stayed wide open:
-//
-//   receipt claim wins       -> receipt_status = 'sending'
-//   refund claim still wins  -> refund_status  = 'pending_stripe'
-//   receipt renders its PDF and dispatches
-//   => the client is emailed a receipt for a charge already being refunded.
-//
-// WHY THESE TESTS EVALUATE PREDICATES INSTEAD OF ASSERTING FILTER STRINGS.
-// A test that greps the claim for `.or("receipt_status...")` passes as soon as
-// the characters exist; it cannot tell a predicate that binds from one that is
-// built and discarded. So this harness holds ONE payment_charge_attempts row and
-// applies each conditional UPDATE the way Postgres does: evaluate every filter
-// against the row's CURRENT state, and only then write. Both real functions --
-// refundPaymentChargeAttempt and sendPaymentChargeReceipt -- run against that one
-// row, so whoever transitions it first makes the other match zero rows.
-//
-// WHAT IS AND IS NOT BEING CLAIMED. The serialization authority is the row-level
-// UPDATE on a single row, nothing more. There is NO long database transaction
-// spanning the Stripe refund call or the email dispatch, and this suite does not
-// pretend otherwise: it proves that the two CLAIMS cannot both succeed, which is
-// what makes "who may act" unambiguous. What each side then does with its own
-// claim over the network is its own concern.
-
 type Filter =
   | { kind: "eq"; col: string; val: unknown }
   | { kind: "is"; col: string; val: unknown }
@@ -40,10 +12,8 @@ const db = vi.hoisted(() => ({
   refundProviderStatus: "succeeded" as string | null,
   afterRefund: null as null | (() => void),
   providerRefundOverrides: {} as Record<string, unknown>,
-  // THE one row. Every claim is evaluated and applied against this object.
   row: {} as Record<string, unknown>,
   aux: {} as Record<string, { data: unknown; error: unknown }>,
-  // Ordered log of every conditional UPDATE and whether it matched.
   writes: [] as Array<{
     patch: Record<string, unknown>;
     matched: boolean;
@@ -51,13 +21,7 @@ const db = vi.hoisted(() => ({
   emails: [] as Array<Record<string, unknown>>,
   stripeRefunds: [] as Array<Record<string, unknown>>,
   sendResult: { ok: true } as Record<string, unknown>,
-  // Lets a test make one side reach its claim after the other.
   delayBeforeClaimMs: 0,
-  // Fires once, immediately before a conditional UPDATE is evaluated. This is
-  // the ONLY way to model a true time-of-check/time-of-use race: the row is one
-  // thing when a caller reads it and another by the time its claim runs. Seeding
-  // the final state up front cannot reach the post-claim code at all, because
-  // the pre-claim guards answer first.
   beforeClaim: null as null | (() => void),
   afterRefundCreate: null as null | (() => Promise<void>),
   afterCompletionCas: null as null | (() => void),
@@ -98,8 +62,6 @@ vi.mock("@/lib/stripe/session-payment-stripe", () => ({
         db.afterRefundCreate = null;
         if (callback) await callback();
         if (db.refundCreateError) throw db.refundCreateError;
-        // A real Refund states its amount and its charge's currency, and the
-        // helper now refuses one that does not match the row (PAY-CCY-01).
         return {
           id: "re_1",
           status: db.refundProviderStatus,
@@ -114,10 +76,6 @@ vi.mock("@/lib/stripe/session-payment-stripe", () => ({
   }),
 }));
 
-/**
- * `col.op.value` terms joined by commas, as PostgREST spells an OR group.
- * The group matches when ANY term matches.
- */
 function orMatches(row: Record<string, unknown>, expr: string): boolean {
   return expr.split(",").some((term) => {
     const [col, op, raw] = term.split(".");
@@ -157,9 +115,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         }
         return { data: [{ result: "stale_observation" }], error: null };
       }
-      // A synchronous action response has no signed event clock; it cannot
-      // override a callback that arrived during the provider request. Full SQL
-      // transition behavior remains prepared DB proof, not this fake's claim.
       if (db.row.stripe_refund_event_created !== null) {
         return { data: [{ result: "stale_observation" }], error: null };
       }
@@ -188,10 +143,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       const q: Record<string, unknown> = {};
       let selected: string[] | null = null;
       q.select = (cols?: string) => {
-        // PROJECTION IS MODELLED ON PURPOSE. PostgREST returns only the columns
-        // asked for, so code that forgets one reads `undefined` rather than the
-        // real value. A fake that hands back the whole row hides exactly that
-        // class of bug -- and did, until a mutation control caught it.
         if (typeof cols === "string" && cols !== "id" && cols.includes(",")) {
           selected = cols.split(",").map((c) => c.trim());
         }
@@ -215,13 +166,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         return q;
       };
 
-      // A conditional UPDATE: evaluate against the row as it is NOW, then write.
-      // Evaluation and write are one step, which is the whole point -- it is what
-      // makes two claims on the same row mutually exclusive.
       const settleUpdate = () => {
         if (db.beforeClaim) {
           const hook = db.beforeClaim;
-          db.beforeClaim = null; // once, so the loser's own claim is not re-raced
+          db.beforeClaim = null;
           hook();
         }
         if (db.terminalFailureWriteError && patch.refund_status === "failed") {
@@ -250,7 +198,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         }
         return db.aux[table] ?? { data: null, error: null };
       };
-      // `select("id")` terminates an update chain and is awaited directly.
       q.then = (
         resolve: (v: unknown) => unknown,
         reject?: (e: unknown) => unknown,
@@ -377,21 +324,15 @@ const receiptManual = () =>
     practitionerId: "p-1",
   });
 
-// ---------------------------------------------------------------------------
-
 describe("M: receipt-first — the ordering the first fix left open", () => {
   it("M1 a receipt holding the row blocks the refund claim entirely", async () => {
-    // The receipt wins the row first and is mid-dispatch.
     seedRow({ receipt_status: "sending" });
 
     const res = await refund();
 
     expect(res.ok).toBe(false);
     expect(res.ok === false && res.outcome).toBe("claim_lost");
-    // The decisive assertion: Stripe was never asked to refund. Before the
-    // reciprocal predicate this call went through.
     expect(db.stripeRefunds).toHaveLength(0);
-    // And the row was not moved to pending_stripe by the losing claim.
     expect(db.row.refund_status).toBeNull();
   });
 
@@ -399,8 +340,6 @@ describe("M: receipt-first — the ordering the first fix left open", () => {
     seedRow({ receipt_status: "sending" });
     const res = await refund();
     const msg = res.ok === false ? res.message : "";
-    // The competitor here is a RECEIPT. Telling the practitioner another refund
-    // is in flight would send them hunting for something that never existed.
     expect(msg).not.toMatch(/another refund attempt is already in flight/i);
     expect(msg).toMatch(/receipt/i);
     expect(msg).toMatch(/refresh/i);
@@ -412,8 +351,6 @@ describe("M: receipt-first — the ordering the first fix left open", () => {
     expect(db.emails).toHaveLength(1);
     expect(db.row.receipt_status).toBe("sent");
 
-    // A refund started after the receipt completed is fine -- see M3.
-    // Here we prove the mid-flight window by rewinding to 'sending'.
     seedRow({ receipt_status: "sending" });
     const refundRes = await refund();
     expect(refundRes.ok === false && refundRes.outcome).toBe("claim_lost");
@@ -442,8 +379,6 @@ describe("M: refund-first — the ordering the first fix closed, still closed", 
   });
 
   it("M3c a FAILED refund also blocks it — the admissible set is NULL only", async () => {
-    // Deliberate: a failed refund is a charge an operator is actively working
-    // on. The automatic sender is not the right thing to fire into that.
     seedRow({ refund_status: "failed" });
 
     const res = await receiptAutomatic();
@@ -465,8 +400,6 @@ describe("M: the refund's admissible receipt set, state by state", () => {
   });
 
   it("M5 receipt_status='failed' permits the refund", async () => {
-    // Nothing is dispatching. Refusing here would strand refundable money
-    // behind a receipt that already gave up.
     seedRow({ receipt_status: "failed" });
 
     const res = await refund();
@@ -483,9 +416,6 @@ describe("M: the refund's admissible receipt set, state by state", () => {
   });
 
   it("M5c an unrecognised receipt state is REFUSED, not admitted", async () => {
-    // Fail-closed. The predicate is an explicit admissible set, so a state
-    // introduced by some later PR blocks refunds until someone decides it is
-    // safe -- the opposite of what `!= 'sending'` would do here.
     seedRow({ receipt_status: "queued_for_retry" });
 
     const res = await refund();
@@ -497,9 +427,6 @@ describe("M: the refund's admissible receipt set, state by state", () => {
 
 describe("M: the ambiguous-delivery HOLD keeps blocking refunds", () => {
   it("M6 a held ambiguous receipt claim refuses the refund", async () => {
-    // The provider failed in a way that leaves delivery UNKNOWN, so the receipt
-    // deliberately HOLDS the row at 'sending' instead of releasing it. That hold
-    // must keep refunds out: the client may well be holding a receipt.
     db.sendResult = {
       ok: false,
       retryable: true,
@@ -508,7 +435,6 @@ describe("M: the ambiguous-delivery HOLD keeps blocking refunds", () => {
 
     const receiptRes = await receiptAutomatic();
     expect(receiptRes.ok).toBe(false);
-    // The hold: still 'sending', not released to null.
     expect(db.row.receipt_status).toBe("sending");
 
     const refundRes = await refund();
@@ -517,8 +443,6 @@ describe("M: the ambiguous-delivery HOLD keeps blocking refunds", () => {
   });
 
   it("M6b a definitive pre-dispatch failure releases, and the refund may proceed", async () => {
-    // The contrast case. A PDF/recipient/config failure means nothing was ever
-    // dispatched, the claim is released, and there is no reason to hold money.
     seedRow({ receipt_status: "failed" });
 
     const res = await refund();
@@ -540,13 +464,10 @@ describe("M: true concurrency — never both, whichever arrives first", () => {
       const refundRes = first === "refund" ? a : b;
       const receiptRes = first === "refund" ? b : a;
 
-      // THE INVARIANT. Whatever the interleaving, the row cannot have been
-      // claimed by both, so Hone never both emails a receipt and refunds.
       const acted = db.stripeRefunds.length + db.emails.length;
       expect(acted).toBe(1);
       expect([refundRes.ok, receiptRes.ok].filter(Boolean)).toHaveLength(1);
 
-      // Exactly one claim matched; the loser's claim wrote nothing.
       const claims = db.writes.filter(
         (w) =>
           w.patch.refund_status === "pending_stripe" ||
@@ -560,8 +481,6 @@ describe("M: true concurrency — never both, whichever arrives first", () => {
 
 describe("M: manual receipt policy is NOT changed by any of this", () => {
   it("M8 a manual receipt may still claim a 'failed' row", async () => {
-    // Manual send remains deliberately NOT refund-gated: a practitioner who
-    // clicks Send is making an informed decision the automatic sender cannot.
     seedRow({ receipt_status: "failed" });
 
     const res = await receiptManual();
@@ -580,20 +499,6 @@ describe("M: manual receipt policy is NOT changed by any of this", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// R1. The automatic claim-loser must say WHY it lost.
-//
-// The re-read used to select only the receipt_* columns, so a claim refused by
-// the refund predicate was indistinguishable from one refused because another
-// sender held the row -- and every such loser was reported as `in_flight`. That
-// was false twice: no send was in flight, and none could start, because the
-// automatic claim requires `refund_status IS NULL` and a refund_status does not
-// return to NULL on its own.
-//
-// These run against the shared row, so the reason is derived from real state
-// rather than from a scripted response.
-// ---------------------------------------------------------------------------
-
 describe("R1 — an automatic claim refused by refund activity", () => {
   for (const refundStatus of ["pending_stripe", "succeeded", "failed"] as const) {
     it(`R1.${refundStatus} -> blocked_by_refund, and nothing is sent`, async () => {
@@ -604,30 +509,22 @@ describe("R1 — an automatic claim refused by refund activity", () => {
       expect(res.ok).toBe(false);
       expect(res.ok === false && res.reason).toBe("blocked_by_refund");
       expect(db.emails).toHaveLength(0);
-      // The claim was refused, so the row was not taken.
       expect(db.row.receipt_status).toBeNull();
     });
   }
 
   it("R1.failed — a FAILED refund blocks it too, and does not resume later", async () => {
-    // The policy is about refund ACTIVITY existing, not about how the refund
-    // turned out. A failed refund leaves a charge someone is actively working
-    // on; whether a receipt is still right is a person's call.
     seedRow({ refund_status: "failed" });
 
     const first = await receiptAutomatic();
     expect(first.ok === false && first.reason).toBe("blocked_by_refund");
 
-    // A second automatic attempt reaches the same conclusion. There is no
-    // automatic recovery path out of this state, by design.
     const second = await receiptAutomatic();
     expect(second.ok === false && second.reason).toBe("blocked_by_refund");
     expect(db.emails).toHaveLength(0);
   });
 
   it("R1.manual — manual recovery is still available on that same row", async () => {
-    // The whole point of suppressing the automatic path rather than the manual
-    // one: the decision moves to a person, it does not disappear.
     seedRow({ refund_status: "failed" });
 
     expect((await receiptAutomatic()).ok).toBe(false);
@@ -648,8 +545,6 @@ describe("R1 — an automatic claim refused by refund activity", () => {
   });
 
   it("R1.4 receipt_status='sending' still reports in_flight", async () => {
-    // The control that keeps the new branch honest: a row genuinely held by
-    // another sender IS in flight, and must not be relabelled.
     seedRow({ receipt_status: "sending" });
 
     const res = await receiptAutomatic();
@@ -659,8 +554,6 @@ describe("R1 — an automatic claim refused by refund activity", () => {
   });
 
   it("R1.4b 'sending' wins even when a refund also exists", async () => {
-    // Both conditions hold. `sending` is the more specific and more urgent
-    // fact -- an email may be in the wild -- so it must not be masked.
     seedRow({ receipt_status: "sending", refund_status: "pending_stripe" });
 
     const res = await receiptAutomatic();
@@ -690,9 +583,6 @@ describe("R1 — an automatic claim refused by refund activity", () => {
   });
 
   it("R1.manual-unchanged — a MANUAL loser is never told blocked_by_refund", async () => {
-    // Manual is not refund-gated, so a manual claim cannot lose on account of a
-    // refund. Reporting that reason would be a fresh falsehood in place of the
-    // one being removed.
     seedRow({ receipt_status: "sending", refund_status: "pending_stripe" });
 
     const res = await receiptManual();
@@ -701,19 +591,8 @@ describe("R1 — an automatic claim refused by refund activity", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// R1, the TRUE races. The tests above seed the final state, which the PRE-claim
-// guards answer before the claim ever runs -- so they pin the observable
-// outcome but never reach the post-claim classification. These use beforeClaim
-// to move the row between the caller's read and its claim, which is the only
-// interleaving that exercises that code.
-// ---------------------------------------------------------------------------
-
 describe("R1 — the post-claim classification, reached by a real race", () => {
   it("a refund that starts between the read and the claim -> blocked_by_refund", async () => {
-    // Row is clean when the automatic sender reads it. A refund claims it in
-    // the gap. The claim then matches zero rows, and the re-read has to explain
-    // why -- which it can only do if it selected refund_status.
     db.beforeClaim = () => {
       db.row.refund_status = "pending_stripe";
     };
@@ -726,9 +605,6 @@ describe("R1 — the post-claim classification, reached by a real race", () => {
   });
 
   it("another sender that wins in the same gap -> in_flight, not blocked", async () => {
-    // Both facts are true of the row by the time we re-read it. `sending` is
-    // the more specific and more urgent one: an email may already be in the
-    // wild, and telling an operator "refund activity" would bury that.
     db.beforeClaim = () => {
       db.row.receipt_status = "sending";
       db.row.refund_status = "pending_stripe";
@@ -765,7 +641,6 @@ describe("R1 — the post-claim classification, reached by a real race", () => {
   });
 });
 
-// PAY-002: a returned Refund object is not proof that money was returned.
 describe("PAY-002 provider refund status", () => {
   it.each(["pending", "requires_action", "failed", "canceled", null])(
     "does not complete a refund whose provider status is %s",
@@ -781,7 +656,6 @@ describe("PAY-002 provider refund status", () => {
       expect(db.row.stripe_refund_status).toBe(status);
       expect(db.row.refund_status).toBe(status === "failed" || status === "canceled" ? "failed" : "pending_stripe");
       if (status !== "failed" && status !== "canceled") {
-        // The unresolved claim must refuse a second provider request.
         const retry = await refund();
         expect(retry.ok).toBe(false);
         expect(db.stripeRefunds).toHaveLength(1);
@@ -821,7 +695,6 @@ describe("PAY-002 provider refund status", () => {
   });
 });
 
-// PRIVACY-PAY002-TERMINAL-RETRY-01: an actual provider object is not a free retry slot.
 describe("PAY-002 recorded refund retry evidence", () => {
   it.each(["failed", "canceled", null])("retains an existing provider object (%s) without claiming or calling Stripe", async (status) => {
     seedRow({ refund_status: "failed", stripe_refund_id: "re_recorded",
@@ -868,10 +741,6 @@ describe("PAY-002 recorded evidence during provider response", () => {
   });
 });
 
-
-// The callback executes the REAL existing webhook handler while the refund
-// request awaits its fake SDK response. It wins the terminal row before the
-// action's conditional completion, not merely before the action initially reads.
 describe("refund callback completion wins before action persistence", () => {
   async function completeByCallback() {
   const result = await handleChargeRefunded({

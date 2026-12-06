@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-// Platform rollout control: the SOURCE CONTRACT of supabase/migrations/0362_platform_rollout_control.sql (it moves to supabase/migrations/<number>_... unchanged
-// at seal and this path is then updated). Unit lane, no database. Behaviour is proved by tests/db/platform-rollout-control.db.test.ts.
 const SQL = readFileSync("supabase/migrations/0362_platform_rollout_control.sql", "utf8");
 const CODE = SQL.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
 const ROLLBACK = readFileSync("supabase/rollbacks/0362_platform_rollout_control.down.sql", "utf8");

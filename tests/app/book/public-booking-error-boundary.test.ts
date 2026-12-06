@@ -3,21 +3,8 @@ import path from "node:path";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-// SENTRY-BOOKING-ERR-01 (B). What app/book/[slug]/error.tsx actually RENDERS.
-//
-// The public booking page had no boundary of its own, so a failed studio read
-// (the Sentry group "Failed to load studio: TypeError: fetch failed") escaped
-// to app/global-error.tsx: the whole document replaced by an unstyled
-// last-resort screen. This boundary is the retryable public unavailable state
-// that replaces it. The leak, reference and robustness rules are the same ones
-// tests/app/reliability/authenticated-error-boundary.test.ts holds the other
-// two boundaries to; the copy rules are this surface's own, because a booking
-// visitor is not a practitioner and may have just pressed Book.
-
 const transition = vi.hoisted(() => ({ pending: false }));
 
-// Only useTransition is replaced, so the press state can be rendered on the
-// server. Everything else is React itself.
 vi.mock("react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react")>();
   return {
@@ -45,7 +32,6 @@ const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const PublicBookingError = (await import("@/app/book/[slug]/error")).default;
 
-// Shaped like what the page really throws, plus a canary.
 const SECRET_MESSAGE =
   "Failed to load studio: TypeError: fetch failed for willow@example.com (LEAK-CANARY-B7)";
 const SECRET_STACK = [
@@ -61,7 +47,6 @@ function failure(digest?: unknown): Error & { digest?: string } {
   return error as Error & { digest?: string };
 }
 
-// `thrown` has no default on purpose: `undefined` is one of the values under test.
 function render(thrown: unknown, pending = false): string {
   transition.pending = pending;
   try {
@@ -92,7 +77,6 @@ describe("the public booking boundary renders no raw error detail", () => {
     ]) {
       expect(html, leak).not.toContain(leak);
     }
-    // ...while the render was real: the validated reference made it through.
     expect(html).toContain("3142859661");
   });
 
@@ -168,9 +152,6 @@ describe("the copy is honest about what it can promise", () => {
   });
 
   it("tells a visitor who had just pressed Book to check before booking again", () => {
-    // A booking action that throws lands here too, possibly AFTER the
-    // appointment was written. Silence here is how a lost response becomes a
-    // double booking.
     expect(text).toContain("If you had just pressed Book");
     expect(text).toContain("may already be booked");
     expect(text).toContain("before you book again");
@@ -190,7 +171,6 @@ describe("the copy is honest about what it can promise", () => {
   });
 
   it("does not claim the studio does not exist", () => {
-    // The whole point of the 404/500 split: this screen means UNKNOWN.
     for (const absent of ["not found", "does not exist", "no studio", "404"]) {
       expect(text.toLowerCase(), absent).not.toContain(absent);
     }
@@ -231,8 +211,6 @@ describe("the boundary cannot become a data surface", () => {
     path.resolve(__dirname, "../../..", "app/book/[slug]/error.tsx"),
     "utf8",
   );
-  // Comments here legitimately discuss error.message (explaining why it is
-  // never rendered), so prose must neither satisfy nor trip these pins.
   const code = SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
   it("loads nothing and reads no request state", () => {
@@ -248,9 +226,6 @@ describe("the boundary cannot become a data surface", () => {
   });
 
   it("reports from the browser only what onRequestError cannot see", () => {
-    // Server-raised errors are captured by instrumentation.ts already; a second
-    // browser copy would arrive with React's elided message and collapse every
-    // server failure into one meaningless issue.
     expect(code).toContain("shouldReportRouteErrorFromClient(error)");
     expect(code).toMatch(/if \(!shouldReportRouteErrorFromClient\(error\)\) return;/);
   });

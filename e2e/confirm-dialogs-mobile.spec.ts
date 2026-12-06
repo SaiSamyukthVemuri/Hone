@@ -3,11 +3,6 @@ import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, seedConfirmedAppointment, getOwnerPractitionerId, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// HON-124 item 14. Destructive staff actions ask first, through the house confirm dialog, at iPhone width (390x844) by touch emulation AND keyboard:
-// the dialog names the action and its consequence, Cancel / Escape change nothing and put focus back on the trigger, Confirm acts once.
-// Covered here: revoke an invitation, remove a team member, cancel an appointment. (Deactivate a receptionist is covered by
-// team-invite-receptionist.spec.ts and receptionist-onboarding-flow.spec.ts.) Synthetic fixture studio only.
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 20_000;
 
@@ -19,11 +14,11 @@ async function expectUsableDialog(page: Page) {
   await expect(dialog(page)).toBeVisible({ timeout: T });
   for (const b of [confirm(page), cancel(page)]) {
     const box = (await b.boundingBox())!;
-    expect(box.height).toBeGreaterThanOrEqual(43.5); // the touch floor
+    expect(box.height).toBeGreaterThanOrEqual(43.5);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(391);
   }
-  await expect(confirm(page)).toBeFocused(); // focus moves INTO the dialog
+  await expect(confirm(page)).toBeFocused();
 }
 
 test.describe("destructive actions ask first", () => {
@@ -45,10 +40,9 @@ test.describe("destructive actions ask first", () => {
     await expect(dialog(page)).toContainText("will stop working");
     await cancel(page).click();
     await expect(dialog(page)).toHaveCount(0);
-    await expect(trigger).toBeFocused(); // focus restored
+    await expect(trigger).toBeFocused();
     expect(await status()).toBe("pending");
 
-    // keyboard only: Enter on the focused trigger opens it, Escape closes it and restores focus, Enter on Confirm revokes
     await trigger.focus();
     await page.keyboard.press("Enter");
     await expect(dialog(page)).toBeVisible({ timeout: T });
@@ -58,13 +52,12 @@ test.describe("destructive actions ask first", () => {
     expect(await status()).toBe("pending");
     await page.keyboard.press("Enter");
     await expect(confirm(page)).toBeFocused({ timeout: T });
-    await page.keyboard.press("Tab"); // the trap keeps focus inside the dialog
+    await page.keyboard.press("Tab");
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => document.activeElement?.closest('[role="alertdialog"]') != null)).toBe(true);
     await confirm(page).focus();
     await page.keyboard.press("Enter");
     await expect.poll(status, { timeout: T }).toBe("revoked");
-    // the row is gone: focus lands on the list heading (not body) and the result is announced
     await expect(page.locator("#pending-invitations")).toBeFocused({ timeout: T });
     await expect(page.locator("#team-live")).toHaveText(`The invitation for ${invitee} was revoked.`);
   });
@@ -111,7 +104,7 @@ test.describe("destructive actions ask first", () => {
     await expect(dialog(page)).toHaveCount(0);
     await expect(page.getByRole("button", { name: label })).toBeFocused();
     const active = (await sql<{ active: boolean }>(`select active from public.practitioners where id=$1`, [member.practitionerId]))[0]!.active;
-    expect(active).toBe(true); // Escape changed nothing
+    expect(active).toBe(true);
   });
 
   test("cancel an appointment: Keep appointment changes nothing, Confirm cancels it", async ({ page }) => {

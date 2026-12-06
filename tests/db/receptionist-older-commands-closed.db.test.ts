@@ -2,14 +2,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// 0382: the two older receptionist commands that return a client's FULL phone and email are closed to every role. The ACCEPTANCE test, on a
-// real migrated database by DIRECT calls (what a signed-in person can do outside the app): (1) the ACL is closed and the bodies are untouched,
-// (2) every kind of caller is refused with 42501, (3) the SUPPORTED desk workflow still works: search the displayed name, phone digits or
-// email through the masked finder, a masked hint in the results, full contact only through the visit-contact command for a visit of the
-// receptionist's OWN studio, the name rule (preferred, then regular, then 'Name on file' only when both are blank), and the legal
-// identity never returned or searchable. Synthetic fixtures only; every assertion on a name is a boolean.
-// FILE ORDER: this file runs on a database where the files that reopen the privilege for their own purposes have already closed it again.
-
 const DIRECTORY = "public.receptionist_client_directory(uuid, text, text[], text, integer, integer)";
 const CONTACTS_V2 = "public.receptionist_client_contacts_v2(uuid, text, integer)";
 const BODY_MD5: Record<string, string> = {
@@ -69,7 +61,6 @@ beforeAll(async () => {
   await adminQuery("insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1,$2,'Synthetic Front Desk',true)", [A.studioId, who.receptionist]);
   await adminQuery("insert into public.studio_receptionists (studio_id, user_id, display_name, active, deactivated_at) values ($1,$2,'Synthetic Front Desk',false, now())", [A.studioId, who.inactive]);
   await adminQuery("insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1,$2,'Synthetic Front Desk',true)", [B.studioId, who.otherDesk]);
-  // pref: a preferred name AND a different regular name; reg: a regular name only; blank: both blank (a legacy row the guard now refuses).
   c.pref = A.clientId;
   await adminQuery("update public.clients set name = $2, preferred_name = 'Bean', phone = $3, email = $4 where id = $1", [c.pref, `${HIDDEN} Surnamea`, PHONE.pref, EMAIL.pref]);
   c.reg = randomUUID();
@@ -191,7 +182,6 @@ describe("the supported desk workflow still works with 0374, 0380, 0382 and 0376
     expect("fields" in own && own.fields).toEqual(["phone", "email"]);
     expect(rowsOf(own)).toEqual([{ phone: PHONE.pref, email: EMAIL.pref }]);
     expect(rowsOf(await call(who.receptionist, VISIT, [A.studioId, appt.blank]))).toEqual([{ phone: PHONE.blank, email: EMAIL.blank }]);
-    // another studio's visit id, asked through this studio, returns nothing; another studio's id is refused
     expect(rowsOf(await call(who.receptionist, VISIT, [A.studioId, appt.foreign]))).toEqual([]);
     const refused = await call(who.receptionist, VISIT, [B.studioId, appt.foreign]);
     expect("code" in refused && refused.code).toBe("42501");

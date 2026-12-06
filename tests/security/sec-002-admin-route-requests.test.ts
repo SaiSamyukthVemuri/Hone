@@ -4,27 +4,6 @@ import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { renderToReadableStream } from "react-dom/server";
 import type { ReactElement } from "react";
 
-// SEC-002 request level: a document request and an RSC request for every
-// /admin page that reads through the service-role client, for an ordinary
-// member of each of two synthetic studios, a deactivated member, a former
-// platform admin and the current platform admin.
-//
-// tests/app/admin/ops-alerts-page.test.ts proves the loaders with the guard
-// itself mocked. Here the REAL pieces run in request order: the middleware
-// matcher (unstable_doesMiddlewareMatch), the real middleware, then, for a
-// request the middleware lets through, the real /admin layout and page as Next
-// starts them. A document request starts the layout and page concurrently; an
-// RSC request for a soft navigation reuses the already-rendered layout, so only
-// the page runs and its own gate is the only one. lib/admin.ts isAdmin runs
-// with a synthetic ADMIN_EMAILS under NODE_ENV=production, and
-// lib/supabase/server.ts and next/navigation are real.
-//
-// Stubbed: the external boundaries (@supabase/ssr, next/headers) and the
-// service-role constructor, which counts every construction and serves only
-// rows carrying PRIVILEGED. A refusal must leave that count at 0, and the
-// response it produces must not contain the marker. The admin control proves
-// the counter and the marker are live (both observed on the same harness).
-
 const PRIVILEGED = "PRIVILEGED-SENTINEL-7f3a";
 
 const h = vi.hoisted(() => ({
@@ -48,8 +27,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 import { config as middlewareConfig, middleware } from "@/middleware";
 import AdminLayout from "@/app/admin/layout";
 
-// Every row the service-role client serves carries the marker in its text
-// fields, so any privileged read that reached a response body would show it.
 function privilegedRow(table: string): Record<string, unknown> {
   const now = new Date("2026-10-24T00:00:00Z").toISOString();
   return {
@@ -99,9 +76,6 @@ function privilegedClient() {
   return { from, rpc: () => Promise.resolve({ data: null, error: null }) };
 }
 
-// The RLS-scoped client the middleware and lib/supabase/server.ts build. The
-// practitioners read returns the caller's ACTIVE memberships, which is what the
-// real `.eq("user_id", ...).eq("active", true)` under RLS yields.
 function rlsClient() {
   const query = {
     select: () => query,
@@ -139,15 +113,11 @@ const ORDINARY_B: Identity = {
   email: "member@studio-b.test",
   memberships: [{ studio_id: STUDIO_B }],
 };
-// Deactivated: practitioners.active = false, so the active-membership read is empty.
 const DEACTIVATED: Identity = {
   label: "deactivated member",
   email: "deactivated@studio-a.test",
   memberships: [],
 };
-// Former platform admin: removed from ADMIN_EMAILS, still an active member of
-// studio B, so the middleware lets them through and only the layout and the
-// page can refuse.
 const FORMER_ADMIN_MEMBER: Identity = {
   label: "former platform admin who is still a studio member",
   email: "former-operator@platform.test",
@@ -168,7 +138,6 @@ type PageCase = {
   path: string;
   load: () => Promise<{ default: (props: never) => Promise<ReactElement> }>;
   props: () => unknown;
-  // How the page's own gate refuses.
   refusal: "not-found" | "redirect:/no-access";
 };
 
@@ -227,7 +196,6 @@ function headersFor(kind: Kind, path: string): Record<string, string> {
       "sec-fetch-mode": "navigate",
     };
   }
-  // What the App Router client sends for a soft navigation to `path`.
   return {
     accept: "*/*",
     rsc: "1",
@@ -261,8 +229,6 @@ function refusalFromThrown(error: unknown): { status: number; location: string |
   return null;
 }
 
-// Runs one request through the real matcher, the real middleware and, when the
-// middleware passes it on, the real layout and page as Next would start them.
 async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
   const request = requestFor(kind, page.path);
   expect(
@@ -289,9 +255,6 @@ async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
     kind === "document" ? [AdminLayout({ children: null }), pageRun] : [pageRun];
   const settled = await Promise.allSettled(runs);
 
-  // Next answers with the first refusal any started segment throws. The page's
-  // own outcome is always reported too, because on a soft navigation it is the
-  // only gate.
   for (const s of settled) {
     if (s.status === "rejected") {
       const refusal = refusalFromThrown(s.reason);
@@ -308,13 +271,10 @@ async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
     stage: "render",
     status: 200,
     location: null,
-    // Include streamed sections and finish this request before simulating revocation.
     body: await new Response(await renderToReadableStream(pageResult.value)).text(),
   };
 }
 
-// Page-only gate, independent of the layout: what the page itself throws when
-// the layout's redirect is not in the request at all.
 async function pageGate(page: PageCase): Promise<{ status: number; location: string | null }> {
   const { default: Page } = await page.load();
   try {
@@ -395,7 +355,6 @@ describe("SEC-002 request level: studio members pass the middleware and are refu
         signIn(identity);
         const out = await serve("document", page);
         expect(out.stage).toBe("render");
-        // The layout's redirect to /dashboard is the first segment to settle.
         expect(out.status).toBe(307);
         expect(out.location).toBe("/dashboard");
         expect(out.body).not.toContain(PRIVILEGED);
@@ -458,12 +417,6 @@ describe("SEC-002 request level: the current platform admin (positive control)",
   );
 });
 
-// E-GAP (SEC-002): ONE session, minted while its holder is a platform operator,
-// then revoked. The identities above are separate users, so none of them
-// proves that the SAME signed-in session (same user id, same cookies) loses
-// admin access on its next request. Revocation is removing the address from
-// ADMIN_EMAILS (lib/admin.ts reads it on every call), or ADMIN_EMAILS becoming
-// empty in production, which fails closed. Nothing about the session changes.
 describe("SEC-002 request level: a session minted while operator is refused after revocation", () => {
   const SAME_SESSION_USER = { id: "user-revoked-operator-session", email: OPERATOR };
 

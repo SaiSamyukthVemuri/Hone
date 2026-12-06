@@ -13,12 +13,6 @@ import {
   studioEmailIdentity,
 } from "@/lib/email/studio-identity";
 
-// COMMS-01A. Studio-branded sender identity.
-//
-// A client of External Studio #1 has never heard of "Hone". Mail arriving from
-// an unrecognised brand, which replies to Hone rather than the studio, is the
-// first impression. These pin the fix AND the ways it must refuse.
-
 describe("From header", () => {
   it("brands the studio while keeping Hone's verified address", () => {
     expect(buildFromHeader("Willow Electrolysis")).toBe(
@@ -32,8 +26,6 @@ describe("From header", () => {
   });
 
   it("falls back to today's EXACT value when there is no usable name", () => {
-    // Not " via Hone", not "undefined via Hone". Indistinguishable from current
-    // behaviour, so a nameless studio is never worse off than before.
     const expected = `${FALLBACK_DISPLAY_NAME} <${SENDER_ADDRESS}>`;
     for (const v of [null, undefined, "", "   ", "\n", "<<>>", 42 as unknown as string]) {
       expect(buildFromHeader(v as string | null)).toBe(expected);
@@ -44,7 +36,7 @@ describe("From header", () => {
     for (const n of ["A", "evil@attacker.test", "x <a@b.co>"]) {
       const from = buildFromHeader(n);
       expect(from.endsWith(`<${SENDER_ADDRESS}>`)).toBe(true);
-      expect(from.match(/</g) ?? []).toHaveLength(1); // exactly one address
+      expect(from.match(/</g) ?? []).toHaveLength(1);
     }
   });
 });
@@ -67,7 +59,6 @@ describe("header injection cannot survive the sanitiser", () => {
   for (const [name, raw] of attacks) {
     it(`neutralises ${name}`, () => {
       const from = buildFromHeader(raw);
-      // ONE line, ONE address, no second header anywhere.
       expect(from).not.toMatch(/[\r\n]/);
       expect(from.toLowerCase()).not.toContain("bcc:");
       expect(from).not.toContain("attacker@evil.test");
@@ -84,7 +75,6 @@ describe("header injection cannot survive the sanitiser", () => {
   });
 
   it("keeps legitimate unicode readable rather than mangling it", () => {
-    // A studio called "Beauté Böhm 美容" is a real name, not an attack.
     expect(sanitizeStudioDisplayName("Beauté Böhm 美容")).toBe("Beauté Böhm 美容");
     expect(buildFromHeader("Beauté Böhm 美容")).toBe("Beauté Böhm 美容 via Hone <hello@hone.care>");
   });
@@ -148,8 +138,6 @@ describe("the studio contact authority", () => {
   });
 
   it("NEVER uses the client's address", () => {
-    // There is no parameter for it, and that is the point: a client's reply
-    // must never be routed back to the client.
     const id = studioEmailIdentity({ name: "S", postcare_contact_email: null, owner_email: null });
     expect(id.replyTo).toBeNull();
   });
@@ -182,10 +170,6 @@ describe("end-to-end identity, per studio", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// COMMS-01A round 2. Two same-family defects, both about WHO reads the mail.
-// ---------------------------------------------------------------------------
-
 describe("one helper, two recipients — identity follows the reader", () => {
   const SRC = readFileSync(
     join(process.cwd(), "lib/email/send-appointment.ts"),
@@ -193,12 +177,7 @@ describe("one helper, two recipients — identity follows the reader", () => {
   );
 
   it("cancellation branding is gated on isClient, not applied unconditionally", () => {
-    // sendCancellationEmail serves BOTH the client and the studio owner. The
-    // public cancel flow calls it with isClient:false for the owner; branding
-    // that made the owner receive mail apparently from their own studio, with
-    // replies routed to their own postcare inbox.
     expect(SRC).toMatch(/studioIdentity: params\.isClient\s*\n?\s*\?\s*identityFor\(params\.studio\)\s*\n?\s*:\s*undefined/);
-    // The unconditional form must not come back.
     expect(SRC).not.toMatch(/studioIdentity: identityFor\(params\.studio\),\s*\n\s*to: params\.to,/);
   });
 });
@@ -219,8 +198,6 @@ describe("the waitlist client acknowledgement is client-facing", () => {
   });
 
   it("IDEMPOTENCY IS PRESERVED: a payload without Reply-To serializes as before", () => {
-    // The key is derived from the payload. Appending replyTo unconditionally
-    // would have re-keyed every studio-notification send ever minted.
     expect(TRANSPORT).toMatch(/if \(p\.replyTo\) fields\.push\(p\.replyTo\);/);
     const canon = TRANSPORT.slice(TRANSPORT.indexOf("function canonicalPayload"));
     expect(canon).toMatch(/\[p\.from, p\.to, p\.subject, p\.html, p\.text\]/);
@@ -229,24 +206,12 @@ describe("the waitlist client acknowledgement is client-facing", () => {
   it("the client acknowledgement passes identity; the studio notification does not", () => {
     const clientCall = CALLER.slice(CALLER.indexOf('namespace: "client"') - 400, CALLER.indexOf('namespace: "client"'));
     expect(clientCall).toMatch(/studioIdentity/);
-    // Both studio-notification sends stay unbranded.
     for (const idx of [CALLER.indexOf('namespace: "studio"'), CALLER.lastIndexOf('namespace: "studio"')]) {
       const studioCall = CALLER.slice(idx - 220, idx);
       expect(studioCall).not.toMatch(/studioIdentity/);
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// COMMS-01A repair round. Two defects, both in the CLIENT-MAIL class:
-//
-//   1. a syntactically unusable Reply-To could reach the transport, where the
-//      provider may reject the WHOLE transactional email rather than drop one
-//      header. A bad reply address must cost the reply path, never the message.
-//   2. precedence read "first NON-BLANK", so an unusable postcare address
-//      masked a perfectly good owner address and the studio's replies went to
-//      Hone -- the exact outcome this module exists to prevent.
-// ---------------------------------------------------------------------------
 
 describe("P2-1 an unusable Reply-To costs the header, never the email", () => {
   it("accepts an ordinary address", () => {
@@ -292,9 +257,6 @@ describe("P2-1 an unusable Reply-To costs the header, never the email", () => {
   });
 
   it("omitting Reply-To leaves the message itself sendable", () => {
-    // The From header is what makes a message sendable; it is derived
-    // independently of the reply address, so a refused Reply-To cannot
-    // invalidate the send.
     const identity = studioEmailIdentity({
       name: "Studio One",
       postcare_contact_email: "front:desk@studio.test",
@@ -336,9 +298,6 @@ describe("P2-2 precedence is over VALID authorities, not non-blank strings", () 
   });
 
   it("resolves only from the row it is given, so no cross-studio address is reachable", () => {
-    // The helper takes a studio row and reads two of ITS OWN columns. There is
-    // no id, no lookup and no ambient context, so another studio's contact
-    // address is not expressible through this API.
     const a = studioEmailIdentity({ name: "A", postcare_contact_email: "a@a.test", owner_email: "owner@a.test" });
     const b = studioEmailIdentity({ name: "B", postcare_contact_email: null, owner_email: "owner@b.test" });
     expect(a.replyTo).toBe("a@a.test");
@@ -346,16 +305,6 @@ describe("P2-2 precedence is over VALID authorities, not non-blank strings", () 
     expect(studioClientContactEmail.length).toBe(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Round two. Both defects were CLIENT-MAIL TRUTH defects:
-//   * an over-long DNS label passed validation, so a Reply-To that cannot
-//     resolve could still reach the transport -- the same "provider may reject
-//     the whole message" failure the first round set out to close;
-//   * the postcare preview re-implemented "first non-blank" while send-time
-//     resolved "first VALID", so the owner saw a Contact address the client
-//     never received.
-// ---------------------------------------------------------------------------
 
 describe("DNS label bounds — an accepted Reply-To must be resolvable", () => {
   const label = (n: number) => "x".repeat(n);
@@ -410,14 +359,11 @@ describe("ONE authority — the preview cannot drift from send-time", () => {
   });
 
   it("the preview keeps NO hand-rolled precedence of its own", () => {
-    // The defect was a local ternary chain re-deriving postcare -> owner.
     expect(PREVIEW).not.toMatch(/contactEmail\s*&&\s*contactEmail\.trim\(\)\.length\s*>\s*0/);
     expect(PREVIEW).not.toMatch(/ownerFallbackEmail\.trim\(\)\.length\s*>\s*0/);
   });
 
   it("preview and send-time agree on every precedence case", () => {
-    // The preview passes its two props straight through, so agreement is
-    // established by the helper being the only decider on both paths.
     const cases: Array<[string | null, string | null, string | null]> = [
       ["care@studio.test", "owner@studio.test", "care@studio.test"],
       ["front:desk@studio.test", "owner@studio.test", "owner@studio.test"],

@@ -7,9 +7,6 @@ import {
   type AuthoritativeCustomPricingInput,
 } from "@/lib/billing/session-payment-amount";
 
-// F-PAY-001. The browser used to decide amount_cents. These prove the SERVER
-// decision: one number, from trusted records, or an explicit block.
-
 const TODAY = "2026-07-31";
 
 function svc(over: Partial<{ name: string; price_cents: number | null }> = {}) {
@@ -68,7 +65,6 @@ describe("3-4. effective dating", () => {
   it("a price effective TODAY counts (boundary is inclusive)", () => {
     const r = run({ customPricing: [cp({ effective_from: TODAY, price_cents: 10500 })] });
     expect(r).toMatchObject({ amountCents: 10500, source: "custom_pricing" });
-    // ...and one day later does not.
     const tomorrow = run({ customPricing: [cp({ effective_from: "2026-08-01", price_cents: 1 })] });
     expect(tomorrow).toMatchObject({ source: "service_price" });
   });
@@ -87,8 +83,6 @@ describe("5-6. service matching", () => {
 });
 
 describe("7. zero and negative custom prices", () => {
-  // Decision (platform operator, #1483): an explicitly recorded $0 client price is a decided price and beats a positive
-  // menu price; it resolves to `free`, never to a chargeable row.
   it("a current $0 custom price is FREE, not the menu price", () => {
     const r = run({ customPricing: [cp({ price_cents: 0 })] });
     expect(r).toEqual({ kind: "free", serviceName: "Electrolysis 60", durationMinutes: 60 });
@@ -139,10 +133,6 @@ describe("8-9. blocked states", () => {
     expect(unresolvedAmountMessage(r as never)).toMatch(/No price is configured/);
   });
 
-  // FREE-01 changed this deliberately. A zero menu price is a DECIDED price of
-  // nothing (a free consultation), not an absent one. It resolves to its own
-  // `free` state — which can never be prepared or charged — while a NULL price
-  // still blocks as missing_price. The two are no longer conflated.
   it("a zero menu price is FREE, not blocked", () => {
     expect(run({ service: svc({ price_cents: 0 }) })).toMatchObject({ kind: "free" });
   });
@@ -169,7 +159,6 @@ describe("10-11. ambiguous custom pricing", () => {
   });
 
   it("equally current IDENTICAL prices are safe and deterministic", () => {
-    // Every candidate yields the same number, so no row-order dependence exists.
     const r = run({
       customPricing: [
         cp({ effective_from: "2026-06-01", price_cents: 12500, notes: "a" }),
@@ -205,8 +194,6 @@ describe("12-14. metadata and forbidden inputs", () => {
   });
 
   it("the module has no historical-session-price fallback and no browser input", () => {
-    // Strip comments: the header NAMES the rejected fallbacks in order to say
-    // they are never consulted. Prose explaining a ban is not a violation.
     const SRC = readFileSync(join(process.cwd(), "lib/billing/session-payment-amount.ts"), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .split("\n")

@@ -7,9 +7,6 @@ import {
   fakeResendLedgerPath,
 } from "@/lib/email/e2e-fake-resend";
 
-// SCH-001. The fake transport's capture ledger: recipient and subject only,
-// written before the outcome is decided, gated exactly like the transport.
-
 const env = (o: Record<string, string>): NodeJS.ProcessEnv => o as unknown as NodeJS.ProcessEnv;
 
 let dir: string;
@@ -90,7 +87,6 @@ describe("the fake transport records who was emailed", () => {
     delete process.env.HONE_E2E_FAKE_RESEND_LEDGER;
     await createFakeResendTransport().emails.send(PAYLOAD("x@harness.local"));
     expect(existsSync(file)).toBe(false);
-    // A ledger path whose parent is a regular FILE cannot be created: the send still succeeds.
     writeFileSync(path.join(dir, "blocker"), "x");
     arm({ HONE_E2E_FAKE_RESEND_LEDGER: path.join(dir, "blocker", "x.jsonl") });
     const result = await createFakeResendTransport().emails.send(PAYLOAD("success+z@harness.local"));

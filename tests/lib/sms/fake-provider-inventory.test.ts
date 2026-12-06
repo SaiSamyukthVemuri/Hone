@@ -1,17 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 
-// FAKE-PROVIDER FIDELITY — one number, one truth.
-//
-// The fake stands in for Twilio in every orchestration test, so a behaviour it
-// permits that the real provider cannot is worse than a missing test: it makes
-// green mean nothing in exactly the place we rely on it. `preOwnedNumbers` was
-// added for the adoption path and taught only `lookupOwnedNumber` about it, so
-// the same number could be simultaneously reported as already owned AND
-// advertised as available AND purchased — three answers no account can give.
-//
-// These are cross-path tests on purpose. Each surface alone looked right.
-
 const WILLOW = "+14165550100";
 const WILLOW_PN = "PN" + "a".repeat(32);
 const FREE = "+14165550777";
@@ -47,7 +36,6 @@ describe("a pre-owned number is owned on EVERY surface", () => {
     const r = await p.purchaseNumber({ claimKey: CLAIM, phoneNumber: WILLOW });
     expect(r.ok).toBe(false);
     expect(!r.ok && r.code).toBe("number_no_longer_available");
-    // And no second resource was conjured under the claim.
     expect(p.ownedNumbers().filter((n) => n === WILLOW)).toHaveLength(1);
   });
 });
@@ -59,9 +47,7 @@ describe("THE COLLISION: the three answers must agree", () => {
       phoneNumber: WILLOW,
       expectedMessagingServiceSid: "MG" + "b".repeat(32),
     });
-    // Adoption sees it as owned...
     expect(lookup.ok && lookup.facts.phoneNumberSid).toBe(WILLOW_PN);
-    // ...so the purchase path must not see it as buyable.
     const avail = await p.isNumberAvailable({ country: "CA", phoneNumber: WILLOW });
     expect(avail.ok && avail.available).toBe(false);
     const buy = await p.purchaseNumber({ claimKey: CLAIM, phoneNumber: WILLOW });
@@ -79,7 +65,6 @@ describe("genuinely available numbers are unaffected", () => {
     expect(buy.ok).toBe(true);
     expect(p.ownedNumbers()).toContain(FREE);
 
-    // And once bought it stops being available -- the pre-existing rule.
     const after = await p.isNumberAvailable({ country: "CA", phoneNumber: FREE });
     expect(after.ok && after.available).toBe(false);
   });

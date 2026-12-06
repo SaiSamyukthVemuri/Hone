@@ -44,7 +44,6 @@ describe("feeAttemptState", () => {
     expect(s.label).toMatch(/nothing was taken/);
     expect(s.label).toMatch(/prepare a new fee/);
     expect(s.label).not.toMatch(/needs the client/i);
-    // F3: without the provider object, or with a capture time, the claim is not supported: unclear, no charge.
     for (const extra of [{ has_payment_intent: false, stripe_status: "canceled" }, { has_payment_intent: true, stripe_status: "canceled", charged_at: "2026-11-01T10:00:00Z" }, {}]) {
       const u = feeAttemptState({ status: "failed", failure_code: "requires_action_canceled", ...extra }, NOW);
       expect(u).toMatchObject({ kind: "unclear", blocksNewCharge: true });
@@ -107,8 +106,6 @@ describe("feeRefund (the shared R1 logic, mapped to labels)", () => {
     expect(feeRefund({ ...base, refund_status: "succeeded", refund_amount_cents: 5000, stripe_refund_status: "succeeded" }).line).toBe("Refunded");
     expect(feeRefund({ ...base, refund_status: "succeeded", refund_amount_cents: 5000, stripe_refund_status: "failed" }).line).toBe("Refund needs review");
   });
-  // 0240: a signed cumulative receipt sets refund_status='succeeded' with the FULL amount and leaves stripe_refund_status untouched
-  // (a prior single refund may read failed or canceled). The verified boolean is derived on the server; the fee card honours it.
   describe("a verified cumulative full refund (0240) on a fee attempt", () => {
     const cum = { ...base, refund_status: "succeeded", refund_amount_cents: 5000, cumulative_full_refund_verified: true };
     it.each(["failed", "canceled"])("a prior single refund %s, then the verified cumulative full refund: Refunded, no new refund", (single) => {

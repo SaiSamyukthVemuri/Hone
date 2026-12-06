@@ -4,18 +4,6 @@ import { seedE2eStudio, seedE2eClient, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { E2E_SUPABASE_URL } from "./helpers/local-env";
 
-// ENG-002: a browser upload through the Photos tab accepts genuine JPEG, PNG and
-// WebP, and refuses SVG and HEIF. HEIF and SVG are refused twice: by the
-// browser-side type check when declared honestly, and by the server's byte
-// sniff (lib/images/treatment-image-sanitize.ts) when the bytes are sent under
-// an allowed type. A refusal stores nothing: no metadata row, no object.
-//
-// NEEDS REAL STORAGE. CI's browser lanes start Supabase WITHOUT storage-api, so
-// this spec SELF-SKIPS there; it runs in the storage photos job, whose
-// preflight fails the job before a skip could read as a pass. Synthetic media
-// only. bypassCSP for the same reason as fett-photos-thumbnail-recovery: the
-// local stack serves storage over http, and the change is to the test browser
-// only, never the app.
 test.use({ bypassCSP: true });
 
 const CELL = 'main button[aria-label="View larger treatment photo"] img';
@@ -42,9 +30,6 @@ const SVG = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="320" height="240" fill="#888"/></svg>',
 );
 
-// An ISO-BMFF ftyp box with the HEIC brand, the header an iPhone photo starts
-// with, followed by filler. It is not decodable; the server must refuse it at
-// the container gate, before any decoder runs.
 function heicHeader(): Buffer {
   const ftyp = Buffer.concat([
     Buffer.from([0, 0, 0, 0x18]),
@@ -84,11 +69,8 @@ test("JPEG, PNG and WebP upload; SVG and HEIF are refused and store nothing", as
   await page.goto(`/clients/${clientId}/images`);
 
   const avif = await raster().heif({ compression: "av1" }).toBuffer();
-  // Control: sharp's AVIF output really is a HEIF container (ftyp box), so the
-  // refusal below is of a decodable HEIF image, not of garbage.
   expect(avif.toString("ascii", 4, 8)).toBe("ftyp");
 
-  // Refusals first, so the zero counts cannot be hidden by earlier uploads.
   await attach(page, [
     { name: "honest.svg", mimeType: "image/svg+xml", buffer: SVG },
     { name: "honest.heic", mimeType: "image/heic", buffer: heicHeader() },
@@ -128,6 +110,5 @@ test("JPEG, PNG and WebP upload; SVG and HEIF are refused and store nothing", as
   ]);
   const after = await counts(clientId);
   expect(after.rows).toBe(3);
-  // Each original is stored; a grid derivative may be stored beside it.
   expect(after.objects).toBeGreaterThanOrEqual(3);
 });

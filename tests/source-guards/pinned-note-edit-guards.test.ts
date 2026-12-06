@@ -2,15 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// Source guards for editing a mutable pinned client note (client_pinned_notes —
-// an operational reminder, NOT the append-only immutable client_clinical_notes).
-// These pin the safety contract the DB test can't see: the edit is an in-place
-// UPDATE (never delete+recreate), authorized from the session, tenant-scoped, and
-// mutates ONLY the text.
-
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
-// Strip comments so assertions test CODE, not the safety prose in the comments.
 const code = (rel: string) =>
   read(rel)
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -20,7 +13,6 @@ const ACTIONS = "app/(app)/clients/[id]/pinned-notes-actions.ts";
 const CARD = "components/client-pinned-notes-card.tsx";
 const PAGE = "app/(app)/clients/[id]/page.tsx";
 
-// The edit action body only (between its declaration and the next action).
 function editBody(): string {
   const src = code(ACTIONS);
   const from = src.indexOf("editClientPinnedNoteAction");
@@ -40,7 +32,6 @@ describe("pinned-note edit — server action contract", () => {
   it("HON-44: a non-owner's update is additionally scoped to cautions they created; the owner's is not", () => {
     const b = editBody();
     expect(b).toMatch(/practitioner\.role !== "owner"[\s\S]*\.eq\("created_by_practitioner_id", practitioner\.id\)/);
-    // The author column is a FILTER, never a mutated column.
     expect(b).not.toMatch(/\.update\(\{[^}]*created_by/);
   });
 
@@ -50,7 +41,6 @@ describe("pinned-note edit — server action contract", () => {
     expect(b).toMatch(/\.eq\("id", noteId\)/);
     expect(b).toMatch(/\.eq\("studio_id", studio\.id\)/);
     expect(b).toMatch(/\.eq\("client_id", clientId\)/);
-    // never inserts or deletes on the edit path → no duplicates, pinned state kept
     expect(b).not.toMatch(/\.insert\(/);
     expect(b).not.toMatch(/\.delete\(/);
   });
@@ -64,7 +54,7 @@ describe("pinned-note edit — server action contract", () => {
 
   it("rejects empty text and over-length before touching the DB", () => {
     const b = editBody();
-    expect(b).toMatch(/if \(!text\) return actionFailed/); // HON-124 item 19: returned, not thrown (production redacts a throw)
+    expect(b).toMatch(/if \(!text\) return actionFailed/);
     expect(b).toMatch(/MAX_PINNED_NOTE_LENGTH/);
   });
 
@@ -72,7 +62,7 @@ describe("pinned-note edit — server action contract", () => {
     const b = editBody();
     expect(b).toMatch(/const originalText = trimmedString\(formData\.get\("original_text"\)\)/);
     expect(b).toMatch(/if \(!originalText\) return actionFailed/);
-    expect(b).toMatch(/\.eq\("text", originalText\)/); // CAS: only lands if unchanged
+    expect(b).toMatch(/\.eq\("text", originalText\)/);
   });
 
   it("rejects a raced / stale / deleted / foreign note with ONE fixed safe message (no raw DB leak)", () => {
@@ -81,7 +71,7 @@ describe("pinned-note edit — server action contract", () => {
       /That note changed or is no longer available\. Reload the page and try again\./,
     );
     expect(b).toMatch(/if \(error\) return actionFailed\("Could not update the note\. Try again, and contact support if it keeps happening\."\)/);
-    expect(b).not.toMatch(/error\.message/); // edit path never surfaces raw DB text
+    expect(b).not.toMatch(/error\.message/);
   });
 });
 
@@ -90,7 +80,7 @@ describe("pinned-note edit — UI wiring", () => {
     const c = read(CARD);
     expect(c).toMatch(/editAction/);
     expect(c).toMatch(/aria-label="Edit pinned note"/);
-    expect(c).toMatch(/setEditText\(note\.text\)/); // pre-fill
+    expect(c).toMatch(/setEditText\(note\.text\)/);
     expect(c).toMatch(/autoFocus/);
   });
 

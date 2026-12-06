@@ -2,11 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildClientFormData } from "@/lib/clients/client-form-payload";
 
-// HON-58 slice 2, the form half. The repo has no DOM test environment, so the
-// submit payload is a pure function tested here, and the ClientForm wiring
-// around it is pinned by source. The server rule is behaviour-tested in
-// tests/app/clients/new-client-duplicate-warning.test.ts.
-
 describe("ClientForm submit payload", () => {
   it("an ordinary save sends the values and hidden fields, and no confirmation", () => {
     const fd = buildClientFormData({ name: "Jane", phone: "604" }, { client_id: "c1" });

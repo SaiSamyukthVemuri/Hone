@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// #1035 Codex P1 #4369182087. Preparing a no-show / late-cancellation fee: the
-// card printed the studio's verified currency and posts it back; the action
-// refuses (no attempt row is inserted) when it differs from the currency the
-// server's eligibility holds now.
-
 const practitioner = { id: "prac-1", role: "owner", active: true };
 const studio = { id: "studio-1", timezone: "America/Toronto" };
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner, studio }) }));

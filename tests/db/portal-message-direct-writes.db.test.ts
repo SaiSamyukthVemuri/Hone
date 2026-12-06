@@ -5,17 +5,9 @@ import { join } from "node:path";
 import pg from "pg";
 import { adminQuery, asRole, closePool, resolveLocalDbUrl, seedMember, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
 
-// Portal messages and replies (migration 0341). Real migrated chain, synthetic text only.
-//
-// Part 1 holds with or without 0341: the statements the shipped server actions issue through the service role,
-// the member read, and the callers who are refused either way.
-// Part 2 is 0341 itself: no member can write either table directly, reads are unchanged.
-// Part 3 applies the rollback INSIDE a transaction that is rolled back, and checks it restores exactly the
-// pre-change grants and the three 0055 policies. Local stack only; never run against a hosted database.
-
-let A: SeededStudio; // owner of studio A (also the message author)
-let member: { userId: string; practitionerId: string }; // active non-owner practitioner of A
-let B: SeededStudio; // owner of another studio
+let A: SeededStudio;
+let member: { userId: string; practitionerId: string };
+let B: SeededStudio;
 let messageId: string;
 let replyId: string;
 
@@ -40,14 +32,13 @@ afterAll(async () => {
 });
 
 const RLS = "42501";
-const DENIED = [0, RLS]; // no row matched, or refused outright; either way nothing is stored
+const DENIED = [0, RLS];
 const storedMessage = async () =>
   (await adminQuery(`select created_by_practitioner_id, subject, body, status, client_reviewed_at, archived_at, client_id from public.client_portal_messages where id = $1`, [messageId])).rows[0];
 const storedReply = async () =>
   (await adminQuery(`select body, practitioner_seen_at, archived_at, client_id from public.client_portal_message_replies where id = $1`, [replyId])).rows[0];
 const messageCount = async () => (await adminQuery(`select count(*)::int n from public.client_portal_messages where studio_id = $1`, [A.studioId])).rows[0].n as number;
 
-// Writes a signed-in member's client would issue directly; the database must refuse them.
 const INSERT_MESSAGE = `insert into public.client_portal_messages (studio_id, client_id, created_by_practitioner_id, subject, body, status)
   values ($1, $2, $3, 'Synthetic subject', 'Synthetic body', 'published')`;
 const UPDATE_MESSAGE = `update public.client_portal_messages set subject = 'Rewritten', body = 'Rewritten', client_reviewed_at = now() where id = $1`;
@@ -79,7 +70,7 @@ describe("portal messages: true before and after 0341", () => {
         [reply.rows[0].id, A.studioId, A.clientId],
       )).rowCount).toBe(1);
       expect((await q(`update public.client_portal_messages set archived_at = now(), status = 'archived' where id = $1 and studio_id = $2 and client_id = $3`, [id, A.studioId, A.clientId])).rowCount).toBe(1);
-    }); // asRole rolls back
+    });
     expect(await messageCount()).toBe(1);
   });
 
@@ -175,7 +166,6 @@ describe("portal messages: 0341 rollback (applied in a rolled-back transaction, 
         await client.query(down);
         const q = (text: string, params?: unknown[]) => client.query(text, params);
         for (const g of await grants(q)) expect([g.t, g.r, g.ins, g.upd, g.sel]).toEqual([g.t, g.r, true, true, true]);
-        // nothing was granted to PUBLIC
         const pub = await q(
           `select count(*)::int n from pg_class c join pg_namespace n on n.oid = c.relnamespace, aclexplode(c.relacl) a
             where n.nspname = 'public' and c.relname = any($1::text[]) and a.grantee = 0`,
@@ -183,7 +173,6 @@ describe("portal messages: 0341 rollback (applied in a rolled-back transaction, 
         );
         expect(pub.rows[0].n).toBe(0);
         const member = "is_studio_member(studio_id)";
-        // pg_get_expr may or may not schema-qualify the function, depending on search_path
         const bare = (v: unknown) => (typeof v === "string" ? v.replace(/^\(?public\./, "").replace(/^\((.*)\)$/, "$1") : v);
         expect((await policies(q)).map((p) => ({ ...p, qual: bare(p.qual), with_check: bare(p.with_check) }))).toEqual([
           { tablename: "client_portal_message_replies", policyname: "client_portal_message_replies_studio_member_select", cmd: "SELECT", roles: "{authenticated}", qual: member, with_check: null },
@@ -199,7 +188,6 @@ describe("portal messages: 0341 rollback (applied in a rolled-back transaction, 
       client.release();
       await pool.end();
     }
-    // the rollback did not persist: 0341 still holds
     expect((await policies(adminQuery)).length).toBe(2);
   });
 });

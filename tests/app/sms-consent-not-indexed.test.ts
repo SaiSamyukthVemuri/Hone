@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import sitemap from "@/app/sitemap";
 import { marketingMetadata } from "@/lib/marketing/metadata";
 
-// The evidence page is public (carriers and reviewers open it) but is not a marketing page: it must not be indexed or listed.
 describe("/sms-consent is public but not indexed", () => {
   const prev = process.env.VERCEL_ENV;
   beforeEach(() => { process.env.VERCEL_ENV = "production"; });

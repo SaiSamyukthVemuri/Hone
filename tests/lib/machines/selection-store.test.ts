@@ -17,15 +17,6 @@ import {
 } from "@/lib/machines/studio-devices";
 import { resolveSelection, selectionKey } from "@/lib/machines/selection";
 
-// ===========================================================================
-// MPX-03 — the remembered-selection adapter.
-//
-// Two separate claims are under test and they must not be confused with each
-// other: that a scope the caller does not own is refused at the STORE boundary
-// (not only at the action boundary), and that the difference between a real
-// store and a test double is a value the UI can read rather than an assumption.
-// ===========================================================================
-
 const ALICE = { studioId: "studio-A", practitionerId: "alice" };
 const BOB = { studioId: "studio-A", practitionerId: "bob" };
 const ALICE_AT_B = { studioId: "studio-B", practitionerId: "alice" };
@@ -45,8 +36,6 @@ describe("a scope the caller does not own is refused at the store boundary", () 
     const inner = createMemoryStore();
     await inner.write(BOB, { deviceId: "room-2", modeKey: null });
     const store = createVerifyingStore(asAlice, inner);
-    // Null rather than an error: Alice asking about Bob is told nothing, which
-    // does not reveal whether Bob has a selection at all.
     expect(await store.read(BOB)).toBeNull();
   });
 
@@ -63,7 +52,6 @@ describe("a scope the caller does not own is refused at the store boundary", () 
     await expect(
       store.write(BOB, { deviceId: "room-2", modeKey: null }),
     ).rejects.toBeInstanceOf(ScopeMismatchError);
-    // A silently dropped write would look like success, so nothing was stored.
     expect(inner.size()).toBe(0);
   });
 
@@ -78,7 +66,6 @@ describe("a scope the caller does not own is refused at the store boundary", () 
   });
 
   it("compares through the real key, so both halves of the scope count", async () => {
-    // If the comparison ever drops the studio, this is what catches it.
     expect(selectionKey(ALICE)).not.toBe(selectionKey(ALICE_AT_B));
     expect(selectionKey(ALICE)).not.toBe(selectionKey(BOB));
   });
@@ -90,8 +77,6 @@ describe("the real store refuses to pretend", () => {
   });
 
   it("THROWS on write rather than no-op", async () => {
-    // A no-op write would let the UI report a remembered choice that no later
-    // request can find. That is the dishonesty this throw prevents.
     await expect(
       createUnavailableStore().write(ALICE, { deviceId: "x", modeKey: null }),
     ).rejects.toBeInstanceOf(PersistenceUnavailableError);
@@ -105,9 +90,6 @@ describe("the real store refuses to pretend", () => {
 });
 
 describe("database, test-store and degraded are three distinguishable states", () => {
-  // These three were two before the storage migration landed. The point is
-  // unchanged: a double must never render as a real column, and a failure must
-  // never render as a kept choice.
   it("the DATABASE capability is the only one that claims a real column", () => {
     expect(DATABASE_PERSISTENCE.persisted).toBe(true);
     expect(DATABASE_PERSISTENCE.kind).toBe("database");
@@ -116,8 +98,6 @@ describe("database, test-store and degraded are three distinguishable states", (
   it("the degraded capability says nothing persists, and why", () => {
     expect(NO_PERSISTENCE.persisted).toBe(false);
     expect(NO_PERSISTENCE.kind).toBe("none");
-    // It is now reported for a FAILED read or an unauthenticated caller, not
-    // because the column is missing - so the wording must not blame the schema.
     expect(NO_PERSISTENCE.reason).toMatch(/lasts for\s+this form only/i);
     expect(NO_PERSISTENCE.reason).not.toMatch(/does not exist/i);
   });
@@ -136,7 +116,6 @@ describe("database, test-store and degraded are three distinguishable states", (
 });
 
 describe("the device inventory distinguishes empty from unreadable", () => {
-  /** A client whose read succeeds and returns no rows. */
   const emptyDb = {
     rpc: async () => ({ data: null, error: null }),
     from: () => ({
@@ -149,7 +128,6 @@ describe("the device inventory distinguishes empty from unreadable", () => {
     }),
   } as unknown as Parameters<typeof listStudioDevices>[0];
 
-  /** A client whose read FAILS. Emptiness here means nothing about the studio. */
   const brokenDb = {
     rpc: async () => ({ data: null, error: { message: "boom" } }),
     from: () => ({
@@ -175,8 +153,6 @@ describe("the device inventory distinguishes empty from unreadable", () => {
   });
 
   it("a FAILED read warns against adding a duplicate", async () => {
-    // The distinction that matters: an empty picker after a failed read would
-    // invite a second registration of a machine that already exists.
     const inv = await listStudioDevices(brokenDb, "studio-A");
     expect(inv.devices).toEqual([]);
     expect(inv.source).toBe("unreadable");
@@ -187,20 +163,12 @@ describe("the device inventory distinguishes empty from unreadable", () => {
   it("writes down what has to exist, without encoding a migration number", () => {
     expect(INVENTORY_SOURCE.table).toBe("public.studio_machines");
     expect(INVENTORY_SOURCE.columns).toContain("machine_profile_version");
-    // A number here would be a reservation this lane has not been granted.
     expect(JSON.stringify(INVENTORY_SOURCE)).not.toMatch(/\b02\d\d\b/);
     expect(INVENTORY_SOURCE.note).toMatch(/never here/i);
   });
 });
 
-// ---------------------------------------------------------------------------
-// Isolation and reload, proved against the TEST STORE and labelled as such.
-// ---------------------------------------------------------------------------
-
 describe("isolation and reload, through the verifying store (TEST STORE)", () => {
-  // These exercise the semantics the database column will have to honour. They
-  // are NOT evidence that anything persists today - `createUnavailableStore`
-  // above is the real server behaviour, and it stores nothing.
   const forAlice = () => createVerifyingStore(asAlice, shared);
   let shared = createMemoryStore();
 
@@ -237,9 +205,6 @@ describe("isolation and reload, through the verifying store (TEST STORE)", () =>
   });
 
   it("resolution through the real store yields nothing, so no machine is offered", async () => {
-    // The end-to-end consequence on the server today: even a perfectly valid
-    // scope resolves to "none", because the store has nothing and the catalogue
-    // offers nothing.
     const resolved = await resolveSelection(ALICE, [], createUnavailableStore());
     expect(resolved).toEqual({ state: "none" });
   });

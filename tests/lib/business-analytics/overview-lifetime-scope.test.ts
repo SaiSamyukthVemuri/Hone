@@ -11,11 +11,6 @@ vi.mock("@/lib/finance/statement-money-read", async (orig) => {
   return { ...real, readMoneyForAppointments: vi.fn(real.readMoneyForAppointments) };
 });
 
-// HON-109: the Clients tab's lifetime column is shown only for clients with a visit in the chosen period, so the earlier visits' money is read for THEIR earlier
-// visits only (it used to be read for every earlier visit of every client, most of the tab's wait). Two things are pinned here:
-//  1. the whole Clients-tab output is byte-identical to what the loader gave BEFORE the change (golden digests, recorded on the base commit with RECORD_GOLDEN=1);
-//  2. the money read really is narrower: every id it is asked about belongs to a client of the period, and it is asked about fewer visits than the whole history.
-
 import { NOW, studio, studioClient, synthetic } from "./helpers-synthetic-studio";
 
 const GOLDEN = path.join(__dirname, "overview-lifetime-scope.golden.json");
@@ -59,8 +54,8 @@ describe("the lifetime money read asks only about the period's clients", () => {
   const data = synthetic();
   const clientOf = new Map(data.appointments.map((a) => [a.id as string, a.client_id as string]));
   const at = new Map(data.appointments.map((a) => [a.id as string, a.__t as number]));
-  const NOV1 = Date.parse("2026-11-01T04:00:00Z"); // midnight, studio time, at the start of the month-to-date window
-  const OCT1 = Date.parse("2026-10-01T04:00:00Z"); // the start of its comparison window
+  const NOV1 = Date.parse("2026-11-01T04:00:00Z");
+  const OCT1 = Date.parse("2026-10-01T04:00:00Z");
   it("month to date: it is asked about exactly the earlier visits of the clients who visited in the period, not about the whole history", async () => {
     const { readMoneyForAppointments } = await import("@/lib/finance/statement-money-read");
     const spy = vi.mocked(readMoneyForAppointments);
@@ -76,7 +71,6 @@ describe("the lifetime money read asks only about the period's clients", () => {
     const everyEarlier = data.appointments.filter((a) => (a.__t as number) < NOV1).map((a) => a.id as string);
     const expected = everyEarlier.filter((id) => periodClients.has(clientOf.get(id)));
     expect([...(history as string[])].sort()).toEqual([...expected].sort());
-    // anti-vacuity: the narrowing is real in this data (the period's clients are a minority of everyone with earlier visits)
     expect(expected.length).toBeGreaterThan(0);
     expect(expected.length).toBeLessThan(everyEarlier.length / 2);
   });

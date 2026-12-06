@@ -7,10 +7,6 @@ import {
 } from "@/lib/sessions/area-validation";
 import { AREAS } from "@/lib/constants";
 
-// Charting Validation PR 2: server-side canonical-or-explicit-custom treatment
-// area validation against the FLAT AREAS list (incl. "Full face" + "Other"),
-// never AREA_REGIONS alone. Legacy rows are never validated on read.
-
 describe("validateTreatmentArea — canonical / Full face / Other / custom", () => {
   it("accepts a canonical area", () => {
     const r = validateTreatmentArea("Chin", false);
@@ -71,13 +67,10 @@ describe("write paths use the shared validator (source pins)", () => {
     expect(BLOCK).toMatch(/validateTreatmentArea\(\s*input\.primaryArea,\s*input\.areaIsCustom/);
   });
   it("all four block write paths carry areaIsCustom into the normalizer", () => {
-    // create block, create/update treatment-area (input.*), update block (patch.*)
     expect((BLOCK.match(/areaIsCustom: input\.areaIsCustom \?\? false/g) ?? []).length)
       .toBeGreaterThanOrEqual(4);
   });
   it("copyPreviousSessionAreasAction is contained: it validates/copies no area (zero writes)", () => {
-    // The whole-session copy is temporarily paused; it no longer maps or
-    // validates any source area — it returns a fixed unavailable result.
     const copyBlock = BLOCK.slice(
       BLOCK.indexOf("copyPreviousSessionAreasAction"),
       BLOCK.indexOf("softDeleteSessionBlockAction"),
@@ -92,7 +85,6 @@ describe("write paths use the shared validator (source pins)", () => {
   });
   it("the picker canonical check uses flat AREAS (fixes the Full face trap)", () => {
     expect(PICKER).toMatch(/isCanonicalTreatmentArea/);
-    // no longer keys canonicality off AREA_REGIONS.areas alone
     expect(PICKER).not.toMatch(/for \(const group of AREA_REGIONS\)\s*\{\s*if \(group\.areas\.includes/);
   });
 });

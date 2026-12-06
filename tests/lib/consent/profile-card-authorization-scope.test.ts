@@ -1,23 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 
-// Privacy C1 (#1300): the OPS ruling is NO practitioner financial signal. For a non-owner the consent
-// loaders must not READ card-authorization templates or signatures at all. This fake applies the
-// loaders' own filters to in-memory rows, so the assertions are about what comes back, not call shapes.
 vi.mock("server-only", () => ({}));
 
 type Row = Record<string, unknown>;
 const TEMPLATES: Row[] = [
   { id: "t-photo", studio_id: "s1", form_type: "photo_consent", status: "active", title: "Photo", is_live: true, version: 1 },
   { id: "t-card", studio_id: "s1", form_type: "card_authorization", status: "active", title: "Card authorization", is_live: true, version: 2 },
-  // A card template a member flipped to "general" through the Data API (Privacy V-3), an unknown
-  // future form type, and a template in another studio.
   { id: "t-flipped", studio_id: "s1", form_type: "general", status: "archived", title: "Card authorization (old)", is_live: false, version: 1 },
   { id: "t-future", studio_id: "s1", form_type: "something_new", status: "active", title: "Future", is_live: true, version: 1 },
   { id: "t-other", studio_id: "s2", form_type: "card_authorization", status: "active", title: "Other studio card", is_live: true, version: 1 },
 ];
 const CARDS: Row[] = [
-  // The card on file points at the signature that authorized it, whatever its template is called now.
   { studio_id: "s1", client_id: "c1", card_authorization_signature_id: "g3" },
 ];
 const SIGNATURES: Row[] = [
@@ -80,9 +74,9 @@ describe("consent loaders: card authorization is excluded at the query for a non
     const { getLatestSignaturesForPractitionerView } = await import("@/lib/consent/queries");
     const out = await getLatestSignaturesForPractitionerView("s1", "c1", { includeCardAuthorization: false });
     const ids = out.map((s) => s.id);
-    expect(ids).not.toContain("g3"); // template flipped to "general", but the card on file points at it
-    expect(ids).not.toContain("g4"); // unknown form type
-    expect(ids).not.toContain("g5"); // template gone
+    expect(ids).not.toContain("g3");
+    expect(ids).not.toContain("g4");
+    expect(ids).not.toContain("g5");
     expect(ids).not.toContain("g2");
     expect(ids).toEqual(["g1"]);
   });

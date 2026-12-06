@@ -5,14 +5,6 @@ import {
   referralSourceLabel,
 } from "@/lib/booking/referral-source";
 
-// PR #163. Booking attribution. Chloe asked for a "How did you hear
-// about us?" question on the public booking flow. The option list +
-// parse/label helpers in lib/booking/referral-source.ts are the
-// single source of truth for the form, the action, the practitioner
-// notification email, and the calendar appointment detail page.
-// Tests pin the contract so a future option add/remove/relabel
-// reaches every surface together.
-
 describe("REFERRAL_SOURCE_OPTIONS", () => {
   it("carries the seven v1 options in the documented order", () => {
     expect(REFERRAL_SOURCE_OPTIONS.map((o) => o.value)).toEqual([
@@ -93,8 +85,6 @@ describe("referralSourceLabel", () => {
   });
 
   it("falls through to the raw value for an unknown stored value", () => {
-    // A future PR might remove an option; existing stored rows
-    // should still render readably rather than disappearing.
     expect(referralSourceLabel("legacy_value")).toBe("legacy_value");
   });
 });

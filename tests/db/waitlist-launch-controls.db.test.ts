@@ -7,13 +7,6 @@ import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio 
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// 0323 — launch controls. Part A: the admission matrix lets an invited booking through Closed.
-// Part B — count_competing_waitlist_invitations: how many live invitations in the
-// caller's studio compete with a window. Scope columns have no API grant, so the
-// narrowing is done inside an owner-gated function that returns one integer.
-// ===========================================================================
-
 const COUNT = `select public.count_competing_waitlist_invitations($1,$2::date,$3::date,$4::int[]) as n`;
 const root = join(__dirname, "..", "..");
 const UP = readFileSync(join(root, "supabase/migrations/0323_waitlist_launch_controls.sql"), "utf8");
@@ -75,9 +68,6 @@ const markerExists = async () =>
   ))[0].n === 1;
 
 describe("0323 part A — the admission matrix", () => {
-  // The whole matrix, every operation under every mode. Closed: no public booking, no public
-  // join, but an invited booking passes. Unknown cannot be stamped, so it is covered by the
-  // static test and by 0204's own suite.
   const EXPECT: Record<string, Record<string, string>> = {
     open: { book: "ok", invited_book: "ok", join_waitlist: "new_client_admission_refused" },
     waitlist: { book: "new_client_admission_refused", invited_book: "ok", join_waitlist: "ok" },
@@ -151,7 +141,6 @@ describe("0323 part B — what counts as competing", () => {
     const s = await studio("wd");
     await invite(s, 1, 14, [dow(1)]);
     const other = [0, 1, 2, 3, 4, 5, 6].filter((d) => d !== dow(1))[0];
-    // The invitation permits one weekday; a window that permits only a different one shares no day.
     expect(await count(s, 1, 14, [other])).toBe(0);
   });
 
@@ -171,9 +160,6 @@ describe("0323 part B — what counts as competing", () => {
 
   it("checks weekdays only on the dates both ranges share, not on each range alone", async () => {
     const s = await studio("inter");
-    // Seven consecutive days contain each weekday once, so day 1's weekday does not recur
-    // between days 2 and 7: the ranges overlap and the weekdays match elsewhere, yet no
-    // shared date satisfies both.
     await invite(s, 1, 7, [dow(1)]);
     expect(await count(s, 2, 30, [dow(1)])).toBe(0);
     expect(await count(s, 1, 30, [dow(1)])).toBe(1);
@@ -268,7 +254,6 @@ describe("0323 — down then up", () => {
     expect(await markerExists()).toBe(true);
     try {
       await adminQuery(DOWN);
-      // The marker goes WITH the rule: absent exactly when closed refuses an invited booking again.
       expect(await markerExists()).toBe(false);
       expect(await gate(s2.studioId, "invited_book")).toBe("new_client_admission_refused");
       expect(await gate(s2.studioId, "book")).toBe("new_client_admission_refused");
@@ -276,7 +261,6 @@ describe("0323 — down then up", () => {
         `select count(*)::int as n from pg_proc where proname='count_competing_waitlist_invitations' and pronamespace='public'::regnamespace`,
       );
       expect(gone[0].n).toBe(0);
-      // The data it read is untouched.
       const live = await q<{ n: number }>(
         `select count(*)::int as n from public.new_client_waitlist_invitations where studio_id=$1`, [s.studioId],
       );

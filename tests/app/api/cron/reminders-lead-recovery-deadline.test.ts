@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeLeadAlertDb, fakeResendFetch } from "../../../lib/platform-leads/helpers/fake-transports";
 
-// LEAD-ALERT-01 (Codex P2 4259034271): reminders FAIL, and the lead-alert
-// recovery that follows meets a database that never answers. The route still
-// answers 500 with cron_route_failed exactly as before, and the recovery --
-// its own failure report included -- is over within BUDGET + REPORT: it
-// neither masks the reminders' failure nor holds the invocation.
-
 const h = vi.hoisted(() => ({
   alerts: [] as Array<{ event: string; signal: AbortSignal | null }>,
   adminCalls: 0,
@@ -18,14 +12,11 @@ vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     h.adminCalls += 1;
-    // The reminders' own client fails; the recovery's is the stalled fake.
     if (h.adminCalls === 1) throw new Error("appointments query failed");
     return h.db!.client;
   },
 }));
 vi.mock("@/lib/ops/alerts", () => ({
-  // Held until its signal aborts; resolves at once without one (the route's
-  // own cron_route_failed alert is not this repair's concern).
   recordOpsAlert: (input: { event: string }, opts: { signal?: AbortSignal | null } = {}) => {
     const signal = opts.signal ?? null;
     h.alerts.push({ event: input.event, signal });
@@ -89,8 +80,6 @@ describe("reminders fail; the recovery's database stalls", () => {
       expect(res!.status).toBe(500);
       const body = await res!.json();
       expect(body).toMatchObject({ ok: false, error: "cron_failed", lead_alerts: { ran: true, ok: false, timed_out: true } });
-      // The reminders' failure is reported first and unchanged; the
-      // recovery's report follows, and was cut off rather than left running.
       expect(h.alerts.map((a) => a.event)).toEqual(["cron_route_failed", "lead_alert_recovery_failed"]);
       expect(h.alerts[1].signal?.aborted).toBe(true);
       expect(db.inflight).toBe(0);

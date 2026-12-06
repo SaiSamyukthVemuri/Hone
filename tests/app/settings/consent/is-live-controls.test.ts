@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #167. Settings -> Consent forms gained an explicit "Live in
-// client portal" toggle and the create action now forces a new
-// row to land as Draft + is_live=false. These source-grep tests
-// pin both the wire-up and the helper copy so the safety
-// property survives future refactors.
-
 const EDITOR_PATH = path.resolve(
   __dirname,
   "../../../../app/(app)/settings/consent/ConsentTemplatesEditor.tsx",
@@ -28,11 +22,6 @@ const PAGE = readFileSync(PAGE_PATH, "utf8");
 
 describe("Settings -> Consent: new templates default to draft + not live", () => {
   it("createConsentTemplateAction inserts status='draft' and is_live=false", () => {
-    // The previous behavior was status='active'. PR #167 pins
-    // status='draft' AND is_live=false on the server, so a
-    // newly created template cannot reach the portal by
-    // accident even if a malicious client posts the form
-    // directly.
     const fn =
       ACTIONS.match(
         /createConsentTemplateAction[\s\S]*?\.insert\(\{[\s\S]*?\}\)/,
@@ -42,9 +31,6 @@ describe("Settings -> Consent: new templates default to draft + not live", () =>
   });
 
   it("createConsentTemplateAction does NOT read status from the form data", () => {
-    // The previous code accepted status from the form; PR #167
-    // removes that path so a malicious client cannot force a
-    // status='active' insert by posting a hand-crafted form.
     const block =
       ACTIONS.match(/export async function createConsentTemplateAction[\s\S]*?\n\}/)?.[0] ??
       "";
@@ -52,9 +38,6 @@ describe("Settings -> Consent: new templates default to draft + not live", () =>
   });
 
   it("the create form helper copy names the consequence", () => {
-    // Practitioner needs to know what happens after Save. The
-    // exact wording is pinned so a future visual refactor that
-    // removes the explanatory block is caught.
     expect(EDITOR).toContain(
       "New forms are saved as Draft. They are not shown to clients until",
     );
@@ -90,7 +73,6 @@ describe("Settings -> Consent: per-template Live toggle", () => {
 
   it("the Live/Draft badge renders next to the status label", () => {
     expect(EDITOR).toMatch(/function LiveBadge/);
-    // The badge component appears in the row layout
     expect(EDITOR).toMatch(/<LiveBadge isLive=\{t\.is_live\}/);
   });
 });
@@ -111,10 +93,6 @@ describe("Settings -> Consent: action wire-up", () => {
 
 describe("setConsentTemplateLiveAction (server)", () => {
   it("rejects making a non-active template live with a clear message", () => {
-    // The DB CHECK constraint would reject a (is_live=true,
-    // status!=active) UPDATE; the action must catch that
-    // pre-flight so the practitioner sees a useful message
-    // instead of a generic 500.
     expect(ACTIONS).toMatch(
       /Mark the template active first, then make it live in the client portal/,
     );
@@ -132,19 +110,12 @@ describe("setConsentTemplateLiveAction (server)", () => {
 
 describe("setConsentTemplateStatusAction: side effect on draft/archive", () => {
   it("moving to draft or archived also writes is_live = false", () => {
-    // The DB CHECK constraint forbids (is_live=true, status!=active),
-    // so without this side effect a UPDATE that moves a live row
-    // to draft would fail at the DB. The action must preempt by
-    // writing is_live = false in the same UPDATE.
     expect(ACTIONS).toMatch(
       /if \(status === "draft" \|\| status === "archived"\)[\s\S]{0,80}update\.is_live = false/,
     );
   });
 
   it("moving to active does NOT auto-flip is_live to true", () => {
-    // The whole safety property is that the practitioner has to
-    // take a second deliberate step to expose a template to
-    // clients. Pin the negative: no auto-live on activation.
     const fn =
       ACTIONS.match(
         /export async function setConsentTemplateStatusAction[\s\S]*?\n\}/,

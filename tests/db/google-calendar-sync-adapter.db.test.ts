@@ -6,25 +6,12 @@ import { handleCalendarSyncJob } from "@/lib/google-calendar/sync/handler";
 import type { ClaimedJob, JobResult } from "@/lib/google-calendar/sync/job-result";
 import type { ConnectionAuthRow, ConnectionStore, TokenManager } from "@/lib/google-calendar/sync/token-manager";
 
-// Google Calendar — Phase B2.1 adapter DB integration (LOCAL disposable Supabase
-// only). Proves the transport adapter's claim -> handle -> record loop against
-// the deployed 0124 RPCs with a synthetic outbox row. NO hosted production is
-// reachable (the harness enforces localhost); NO real Google call is made (the op
-// is a mock; the token manager is a stub). This is the discipline B2.3 relies on.
-
-// B2.4: the handler's execution-time gate is now DESTINATION-AWARE (aligned to the
-// exact destination scope; broad calendar.events retired). Migration 0125's claim
-// eligibility also requires the exact destination scope. So a connection with an
-// existing_owned destination holds calendar.events.owned and passes BOTH gates.
 const OWNED_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned";
 
 afterAll(async () => {
   await closePool();
 });
 
-// claim_calendar_sync_op is a GLOBAL drain; isolate each test's view of the queue.
-// 0125 added the global worker control (default OFF) at the claim boundary — enable
-// it so the transport loop can claim.
 beforeEach(async () => {
   await adminQuery("delete from public.calendar_sync_outbox");
   await adminQuery("update public.calendar_sync_control set worker_enabled = true");
@@ -82,7 +69,6 @@ async function seedEligibleConnection(
 ): Promise<string> {
   const connId = randomUUID();
   await adminQuery(
-    // B2.4: readiness is destination-aware; an existing-owned destination pairs with calendar.events.owned.
     "insert into public.calendar_connections (id, studio_id, practitioner_id, connection_status, granted_scopes, write_calendar_id, is_studio_calendar_owner, destination_mode) values ($1,$2,$3,'connected',$4,'primary',true,'existing_owned')",
     [connId, studio.studioId, studio.practitionerId, [OWNED_SCOPE]],
   );
@@ -118,8 +104,6 @@ describe("cron adapter claim -> handle -> record", () => {
     const connId = await seedEligibleConnection(studio);
     const job = await insertOutboxJob(studio, connId);
 
-    // Real handler (eligibility gate runs against the DB connection), stub token
-    // manager (no Google), mock operation returning ok.
     const store = pgStore();
     const tokenManager: TokenManager = {
       async ensureAccessToken(id, s) {
@@ -165,9 +149,6 @@ describe("cron adapter claim -> handle -> record", () => {
   });
 
   it("an ineligible connection (outbound flag off) is HELD at claim time, not claimed", async () => {
-    // Under migration 0125 eligibility moved into claim_calendar_sync_op (Option A):
-    // an ineligible connection's job is never handed out, so it does not decay —
-    // it stays pending with attempts untouched, ready to drain when health returns.
     const studio = await seedStudio("gcalAdapterOff");
     const connId = await seedEligibleConnection(studio, /* enableFlag */ false);
     const job = await insertOutboxJob(studio, connId);
@@ -199,9 +180,9 @@ describe("cron adapter claim -> handle -> record", () => {
           operations: { "event.create": async () => ({ code: "ok" }) },
         }),
     });
-    expect(summary.claimed).toBe(0); // held at the claim boundary
+    expect(summary.claimed).toBe(0);
     const row = await adminQuery("select status, attempts from public.calendar_sync_outbox where id=$1", [job.id]);
-    expect(row.rows[0].status).toBe("pending"); // still pending
-    expect(Number(row.rows[0].attempts)).toBe(0); // no decay
+    expect(row.rows[0].status).toBe("pending");
+    expect(Number(row.rows[0].attempts)).toBe(0);
   });
 });

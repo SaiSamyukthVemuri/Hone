@@ -7,13 +7,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// PR #280 (migration 0096): record_keeping_disinfectants gains discard_due_date.
-// Proven on the REAL migrated local database. Additive + nullable so legacy rows
-// (no due date) read safely.
-
-// Normalize a Postgres `date` column to YYYY-MM-DD. The pg driver returns a
-// `date` as a JS Date (at local midnight for that calendar day); a `::text`
-// cast or a different driver returns a string. Support both.
 function ymd(v: unknown): string {
   if (v instanceof Date) {
     const y = v.getFullYear();

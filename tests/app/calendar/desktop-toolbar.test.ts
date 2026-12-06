@@ -3,9 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { weekRangeLabel } from "@/app/(app)/calendar/calendar-format";
 
-// Desktop PR A: a Google/Apple-style calendar toolbar (Today · ‹ › · visible
-// date range · Week/Month toggle) shared by the week + month renders.
-// Presentational only — no booking/view-resolution/param changes.
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -53,8 +50,6 @@ describe("page wires the toolbar for both views with existing params", () => {
       /<CalendarToolbar[\s\S]*?view="week"[\s\S]*?rangeLabel=\{weekRangeLabel\(weekStart, weekEnd\)\}[\s\S]*?hideStepNavOnMobile/,
     );
     expect(PAGE).toMatch(/prevHref=\{withSelection\(`\/calendar\?week=\$\{prevWeek\}\$\{gridParam\}`, sidebar\.param\)\}/);
-    // Explicit view=week: a bare /calendar is the initial entry, which opens the
-    // Day view on a team studio (HON-48), so "Today" must name the week.
     expect(PAGE).toMatch(/todayHref=\{withSelection\(`\/calendar\?view=week\$\{gridParam\}`, sidebar\.param\)\}/);
   });
   it("month view passes the month label + month nav, step nav visible", () => {

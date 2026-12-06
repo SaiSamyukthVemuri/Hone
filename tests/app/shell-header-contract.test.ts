@@ -1,9 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 
-// HON-40 shell contract (DESIGN.md contract 11). The header renders every control twice (desktop and compact),
-// so behaviour that must exist once per page lives in a provider mounted ONCE, in layout.tsx, above both header
-// containers, and never inside the cluster that renders the two instances.
 const read = (rel: string) => readFileSync(rel, "utf8");
 const LAYOUT = read("app/(app)/layout.tsx");
 const CLUSTER = read("app/(app)/HeaderCluster.tsx");

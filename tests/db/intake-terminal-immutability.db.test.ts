@@ -10,14 +10,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Migration 0118: once an intake is submitted/reviewed, an authenticated member
-// cannot directly rewrite its answers / submitted_at / status / review
-// attribution — while phased/governed draft editing, legitimate review, and reissue-based
-// corrections still work. Proven on the REAL migrated local DB. Uses only
-// non-clinical placeholder responses.
-
-// Phase1 is exercised only in a rolled-back catalog/data savepoint. The
-// final248 guard remains installed outside it; no migration history is altered.
 const additiveMigration = readFileSync("supabase/migrations/0243_intake_revision_cas_and_profile_sync.sql", "utf8");
 const additiveStart = additiveMigration.indexOf("create function public.advance_intake_revision()");
 const additiveGuardSql = additiveMigration.slice(additiveStart, additiveMigration.indexOf("\n$$;", additiveStart) + 4)
@@ -26,8 +18,6 @@ const additiveGuardSql = additiveMigration.slice(additiveStart, additiveMigratio
 let A: SeededStudio;
 let B: SeededStudio;
 
-// Seed an intake row in a given lifecycle state (INSERT — the BEFORE UPDATE
-// trigger does not fire on insert), returns its id.
 async function seedIntake(
   studio: SeededStudio,
   state: "in_progress" | "submitted" | "reviewed",
@@ -129,14 +119,12 @@ describe("0118: draft edits + approved review/amendment paths still work", () =>
 
   it("10/11. amendment via a NEW row preserves the original submitted/reviewed row", async () => {
     const original = await seedIntake(A, "reviewed");
-    // Reissue = insert a fresh in_progress intake for the same client.
     const amendment = randomUUID();
     await adminQuery(
       `insert into public.client_intake_forms (id, studio_id, client_id, status, responses)
        values ($1, $2, $3, 'in_progress', '{"q":"redo"}'::jsonb)`,
       [amendment, A.studioId, A.clientId],
     );
-    // Original answers are still the original, still queryable by a member.
     const read = await userQuery(
       A.userId,
       `select responses->>'q' as q, status from public.client_intake_forms where id = $1`,
@@ -168,7 +156,6 @@ describe("0118: submitted/reviewed answers are immutable to a member", () => {
         [id],
       ),
     ).rejects.toThrow();
-    // and the stored answer is unchanged.
     const check = await adminQuery(
       `select responses->>'q' as q from public.client_intake_forms where id = $1`,
       [id],
@@ -229,7 +216,7 @@ describe("0118: cross-tenant + delete posture", () => {
       `update public.client_intake_forms set practitioner_notes = 'x' where id = $1`,
       [id],
     );
-    expect(r.rowCount).toBe(0); // RLS: not a member of B's studio
+    expect(r.rowCount).toBe(0);
     // (8. Client-level isolation for the CLIENT-facing edit path is enforced by
     // the tokenized server action, not member RLS — members are studio-scoped.)
   });
@@ -241,12 +228,12 @@ describe("0118: cross-tenant + delete posture", () => {
       `delete from public.client_intake_forms where id = $1`,
       [id],
     );
-    expect(del.rowCount).toBe(0); // no delete policy -> RLS default-deny
+    expect(del.rowCount).toBe(0);
     const read = await userQuery(
       A.userId,
       `select id from public.client_intake_forms where id = $1`,
       [id],
     );
-    expect(read.rowCount).toBe(1); // still readable
+    expect(read.rowCount).toBe(1);
   });
 });

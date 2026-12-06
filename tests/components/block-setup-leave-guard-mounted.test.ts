@@ -1,10 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// The leave guard was disarmed while "Saving…" was pending, so closing, reloading or following a link mid-save
-// could lose an unconfirmed draft (and, for a create, the retry key). It is armed while a request is in flight, through an unknown or
-// lost reply, and through a definitive refusal; only a CONFIRMED save releases it. Mounted: the real form, the real hook, a real
-// beforeunload event. Synthetic records.
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push, refresh: vi.fn() }),
@@ -100,7 +96,6 @@ const save = async () => {
     host!.querySelector<HTMLButtonElement>('[data-testid="save-treatment-area"]')!.click();
   });
 };
-/** Would leaving the page now be held? beforeunload is cancelable and the guard prevents it while armed. */
 function leaveIsHeld() {
   const ev = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(ev);
@@ -166,9 +161,6 @@ describe("the leave guard on the real form", () => {
   });
 });
 
-// A NEW area saved UNCHANGED (prefilled values; the draft equals its baseline) was not unsaved, so an in-flight or
-// unresolved create did not arm the guard, and leaving dropped the create key (which is not in the URL). The create attempt is a registry
-// owner: unresolved from submit until a CONFIRMED outcome.
 describe("the leave guard on a CREATE saved without any edit", () => {
   it("CONTROL: an untouched new area holds nothing", async () => {
     await mount(true);
@@ -223,7 +215,6 @@ describe("the leave guard on a CREATE saved without any edit", () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
     expect(src).toMatch(/useReportDraft\(\{ draft: createAttemptOpen, unresolved: false \}, draftRegistry\.api\)/);
-    // the consumers of anyUnresolved are ENUMERATED: the host's revisionUnresolved (Save, Cancel) and the panel's identityFrozen. A new one is loud.
     const dirs = ["components/machines", "app/(app)/clients/[id]/sessions/[sessionId]"];
     const { readdirSync } = await import("node:fs");
     const readers = dirs

@@ -16,15 +16,9 @@ import {
 } from "@/lib/clients/directory-query";
 import { projectStaffRow } from "@/lib/clients/directory-rules";
 
-// The last-visit SORT and the "not seen in N months" FILTER on the clients directory. Synthetic data only.
-// The rule under test: a visit is a live non-void session or a COMPLETED appointment, neither in the future;
-// everything else is not evidence, and missing evidence is "No recorded visit", never "overdue".
-
 const NOW = "2026-11-18T12:00:00Z";
 const TZ = "America/New_York";
 
-// ---------------------------------------------------------------------------------------------------------
-// 1. Calendar months in the studio's timezone.
 describe("not seen in N months: calendar months in the studio's timezone", () => {
   it("cutoff is today's studio date minus N calendar months", () => {
     expect(notSeenCutoffDate(NOW, 3, TZ)).toBe("2026-08-18");
@@ -45,7 +39,6 @@ describe("not seen in N months: calendar months in the studio's timezone", () =>
     expect(lastVisitIsAtLeastMonthsAgo("2026-05-17T15:00:00Z", 6, NOW, TZ)).toBe(true);
   });
   it("the studio's calendar decides, not UTC: 23:30 on the 18th in New York is the 19th in UTC", () => {
-    // 2026-05-19T03:30Z is 2026-05-18 23:30 in New York (UTC-4): on the cutoff day there.
     expect(lastVisitIsAtLeastMonthsAgo("2026-05-19T03:30:00Z", 6, NOW, "America/New_York")).toBe(true);
     expect(lastVisitIsAtLeastMonthsAgo("2026-05-19T03:30:00Z", 6, NOW, "UTC")).toBe(false);
     expect(studioLocalDate("2026-05-19T03:30:00Z", "America/New_York")).toBe("2026-05-18");
@@ -108,8 +101,6 @@ describe("one matcher per request gives the same answer as the per-client functi
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------
-// 2. The directory query: filter, bucket, sort, unavailable.
 const src = (id: string, name: string) =>
   projectStaffRow({ id, name, preferred_name: null, pronouns: null, email: null, phone: null, archived_at: null });
 const rows = [src("a", "Ada"), src("b", "Bea"), src("c", "Cy"), src("d", "Di"), src("e", "Eli")];
@@ -146,7 +137,7 @@ describe("the last-visit filter and sort over the directory", () => {
       expect(seen.has(id)).toBe(false);
       seen.add(id);
     }
-    expect([...seen].sort()).toEqual(["b", "c", "d", "e"]); // "a" was seen 17 days ago
+    expect([...seen].sort()).toEqual(["b", "c", "d", "e"]);
   });
   it("composes with search and the other filters (the count describes the set shown)", () => {
     const p = queryDirectory(rows, agg(visits), P({ lastVisit: "3", q: "c" }), clock);
@@ -199,8 +190,6 @@ describe("the last-visit filter and sort over the directory", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------
-// 3. The evidence definition, through the real whole-studio read, over synthetic rows.
 type Row = Record<string, string | null>;
 function store(tables: Record<string, Row[]>, opts: { failTable?: string } = {}): LastVisitSupabase {
   return {
@@ -303,9 +292,7 @@ describe("what counts as a visit (readAllLastVisits, synthetic rows)", () => {
     const map = (r as { value: Map<string, string> }).value;
     const clients = ["void-only", "confirmed-only", "future-only", "old-done", "recent-done", "nothing"].map((id) => src(id, id));
     const run = (f: "3" | "none") => ids(queryDirectory(clients, agg(map), P({ lastVisit: f }), clock)).sort();
-    // Not seen in 3+ months: only the one with a COMPLETED visit that long ago.
     expect(run("3")).toEqual(["old-done"]);
-    // No recorded visit: void, merely-confirmed, future-only and nothing at all. None of them is "overdue".
     expect(run("none")).toEqual(["confirmed-only", "future-only", "nothing", "void-only"]);
   });
   it("a failed read of either source is unavailable, never 'no visit'", async () => {

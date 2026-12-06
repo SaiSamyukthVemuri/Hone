@@ -29,18 +29,6 @@ import {
 } from "@/lib/machines/charting";
 import { validateReading } from "@/lib/machines/validate-reading";
 
-// ===========================================================================
-// MPX-03 — machine-first selection, native field display, next-visit retrieval.
-//
-// The real catalogue currently offers NO profile, by design: evidence for every
-// exact model is still incomplete and `catalogueIntegrity()` gates activation.
-// So the "ready" paths are exercised against a clearly synthetic ACTIVE profile
-// shaped like the GEMM-16 — independently controlled channels, a current in
-// microamps and a duration — while the real catalogue is used for the honest
-// empty state, the not-verified path and the model-identity assertions.
-// ===========================================================================
-
-/** Synthetic, active, GEMM-shaped. Not a real machine. */
 const FIXTURE: MachineProfile = {
   profileId: "fixture:multineedle",
   version: 2,
@@ -88,7 +76,6 @@ const FIXTURE: MachineProfile = {
           editable: true,
           verification: "device-confirmed",
           evidence: ["fx"],
-          // A DISPUTED bound: must surface as advisory and never refuse.
           ranges: [
             {
               max: 400,
@@ -173,10 +160,6 @@ const DEVICES = [
   }),
 ];
 
-/**
- * An in-memory store that keys through the REAL `selectionKey`, so isolation is
- * proved by the production key function rather than by the double's own habits.
- */
 function memoryStore() {
   const rows = new Map<string, StoredSelection>();
   const store: SelectionStore & { keys: () => string[] } = {
@@ -197,14 +180,8 @@ beforeEach(() => {
   store = memoryStore();
 });
 
-// ---------------------------------------------------------------------------
-
 describe("the remembered choice is keyed by practitioner AND studio", () => {
   it("encodes both halves in the key", () => {
-    // Pins the storage shape for the follow-up migration: the sticky column
-    // lives on `practitioners`, which is unique (studio_id, user_id), so the
-    // pair is already the row identity. Keying by practitioner alone would let
-    // one person's two studios share a machine.
     expect(selectionKey(ALICE)).toBe("studio-A:alice");
     expect(selectionKey(BOB)).not.toBe(selectionKey(ALICE));
     expect(selectionKey(ALICE_AT_B)).not.toBe(selectionKey(ALICE));
@@ -231,8 +208,6 @@ describe("machine first, and remembered", () => {
   it("SURVIVES RELOAD — a fresh resolve against the same store is unchanged", async () => {
     await selectDevice(ALICE, "room-2", "galvanic", DEVICES, store, CAT);
 
-    // Three independent resolutions, as three page loads would be. Resolution
-    // keeps no instance state, so each one re-reads the store.
     for (let i = 0; i < 3; i++) {
       const r = await resolveSelection(ALICE, DEVICES, store, CAT);
       expect(r.state).toBe("ready");
@@ -243,15 +218,8 @@ describe("machine first, and remembered", () => {
   it("SURVIVES A NEW CHART — resolution cannot see a client or session", async () => {
     await selectDevice(ALICE, "room-2", "galvanic", DEVICES, store, CAT);
 
-    // The structural guarantee is in the signature: `resolveSelection` takes a
-    // scope, the studio's devices, the store and the catalogue — no client, no
-    // session, no chart. TypeScript enforces that at compile time, so what is
-    // worth proving here is the consequence: resolution is a pure function of
-    // (scope, store), unaffected by whatever else the surrounding page passes.
     const asFirstChartRendered = await resolveSelection(ALICE, DEVICES, store, CAT);
 
-    // A different chart renders with its own props: more devices loaded, in a
-    // different order. The remembered machine must not move.
     const reordered = [...DEVICES].reverse();
     const asSecondChartRendered = await resolveSelection(ALICE, reordered, store, CAT);
 
@@ -300,7 +268,6 @@ describe("machine first, and remembered", () => {
 describe("an unavailable machine is shown, never silently replaced", () => {
   it("reports a device that left the studio's register", async () => {
     await selectDevice(ALICE, "room-1", "galvanic", DEVICES, store, CAT);
-    // Same practitioner, same studio, but that unit is gone.
     const r = await resolveSelection(
       ALICE,
       DEVICES.filter((d) => d.deviceId !== "room-1"),
@@ -310,7 +277,6 @@ describe("an unavailable machine is shown, never silently replaced", () => {
     expect(r.state).toBe("unavailable");
     if (r.state === "unavailable") {
       expect(r.reason).toMatch(/nothing is selected for you/i);
-      // room-2 is available and identical in model. It must NOT be chosen.
       expect(JSON.stringify(r)).not.toContain("room-2");
     }
   });
@@ -331,7 +297,6 @@ describe("an unavailable machine is shown, never silently replaced", () => {
     expect(other.ok).toBe(false);
     if (!other.ok) expect(other.code).toBe("cross_studio_device");
 
-    // Nothing unusable became the remembered choice.
     expect(store.keys()).toEqual([]);
   });
 
@@ -369,8 +334,6 @@ describe("an unverified model is never offered", () => {
   });
 
   it("offers nothing at all against the REAL catalogue today, honestly", () => {
-    // Not a failure: no exact model has complete evidence yet. The picker must
-    // say so plainly rather than looking broken.
     expect(selectableDevices(ALICE, DEVICES, MACHINE_CATALOGUE)).toEqual([]);
   });
 
@@ -397,36 +360,23 @@ describe("the chart shows that model's native fields", () => {
   });
 
   it("writes no unit for a machine's own display scale", () => {
-    // UE and UL are each their machine's display. Inventing a unit for them
-    // would be the normalisation the contract forbids.
     expect(unitLabel("device-display")).toBe("");
     expect(unitLabel("none")).toBe("");
     expect(unitLabel("µA")).toBe("µA");
   });
 
   it("applies the SAME rule to a unit read back off the record", () => {
-    // THE ENTRY FORM OBEYED THIS AND THE HISTORY BESIDE IT DID NOT, so one
-    // reading rendered as "1.25" above and "1.25 device-display" below
-    // (Codex, #860 4288424526). The rule is one rule; what differs is the
-    // input, which is why there are two entry points and one sentinel set.
     expect(recordedUnitLabel("device-display")).toBe("");
     expect(recordedUnitLabel("none")).toBe("");
     expect(recordedUnitLabel("µA")).toBe("µA");
   });
 
   it("prints a HISTORICAL unit verbatim rather than harmonising it", () => {
-    // `native_unit` is free text holding whatever the contract said when the
-    // row was written, so it can be a unit today's union no longer contains.
-    // Anything that is not a sentinel is printed as recorded - rewriting it to
-    // today's vocabulary would destroy the native precision the whole contract
-    // exists to preserve.
     expect(recordedUnitLabel("mC")).toBe("mC");
     expect(recordedUnitLabel("UE")).toBe("UE");
   });
 
   it("treats a missing recorded unit as nothing to write, not as a crash", () => {
-    // The column is NOT NULL today, but this reads rows written by a command
-    // that predates it, and a renderer is the wrong place to discover that.
     expect(recordedUnitLabel("")).toBe("");
     expect(recordedUnitLabel(null)).toBe("");
     expect(recordedUnitLabel(undefined)).toBe("");
@@ -437,7 +387,6 @@ describe("the chart shows that model's native fields", () => {
     const mp = xcell.modes.find((m) => m.key === "multiplex")!;
     const groups = nativeFieldGroups(xcell, mp);
     expect(groups.map((g) => g.label)).toEqual(["MultiPlex", "Slow thermolysis", "Snap"]);
-    // Each stage keeps its own duration/intensity rather than sharing one pair.
     expect(groups[1]!.fields.map((f) => f.label)).toEqual(["Duration", "Intensity"]);
     expect(groups[2]!.fields.map((f) => f.label)).toEqual([
       "Duration",
@@ -529,10 +478,6 @@ describe("a disputed manual range never blocks submission", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Next visit
-// ---------------------------------------------------------------------------
-
 const PRIOR: RecordedSetup = {
   profileId: "fixture:multineedle",
   profileVersion: 2,
@@ -571,7 +516,6 @@ describe("next-visit retrieval gives the setup back accurately", () => {
     expect(v.sessionId).toBe("sess-77");
     expect(v.renderedAgainstHistoricalVersion).toBe(false);
 
-    // BOTH groups survive retrieval — a second probe group is not collapsed.
     expect(v.groups.map((g) => g.channels)).toEqual([[1, 2], [3]]);
     expect(v.groups[0]!.rows).toEqual([
       { key: "current", label: "Current", unit: "µA", display: "120" },
@@ -596,16 +540,13 @@ describe("next-visit retrieval gives the setup back accurately", () => {
   });
 
   it("does NOT relabel a setup recorded against an older contract version", () => {
-    // "Historical renderers must use the recorded version." With the contract
-    // moved on, the recorded KEYS are shown rather than today's labels/units.
     const old: RecordedSetup = { ...PRIOR, profileVersion: 1 };
     const v = priorSetupView(old, CAT);
     if ("unavailable" in v) throw new Error("expected a view");
     expect(v.renderedAgainstHistoricalVersion).toBe(true);
     expect(v.profileVersion).toBe(1);
-    expect(v.groups[0]!.rows[0]!.label).toBe("current"); // the key, not "Current"
+    expect(v.groups[0]!.rows[0]!.label).toBe("current");
     expect(v.groups[0]!.rows[0]!.unit).toBe("");
-    // The values themselves are untouched.
     expect(v.groups[0]!.rows[0]!.display).toBe("120");
   });
 
@@ -668,28 +609,11 @@ describe("carry-forward is a reviewable proposal that clears on incompatibility"
     if (!p.propose) throw new Error("expected a proposal");
     p.groups[0]!.readings.current = { kind: "value", value: 999 };
     p.groups[0]!.channels.push(16);
-    // The stored setup is untouched: the proposal holds deep copies.
     expect(PRIOR.groups[0]!.readings.current).toEqual({ kind: "value", value: 120 });
     expect(PRIOR.groups[0]!.channels).toEqual([1, 2]);
   });
 });
 
-// ---------------------------------------------------------------------------
-// MPX-03 · ONE CONTRACT, TWO LAYERS, ONE ANSWER
-//
-// The defect here is not a missing rule; it is two layers DISAGREEING about
-// the same rule, which is worse than either being wrong alone. A value the
-// application accepts and the database refuses reaches her as a FAILED SAVE
-// rather than as a field telling her something — and on the atomic create
-// path that refusal aborts the whole area, so she loses the treatment record
-// too, for a value a label could have caught.
-//
-// Codex has reported this shape twice on this PR: advisory precision
-// (4289974660) and negative values (4301531160). So the guard DERIVES both
-// lists and compares them rather than pinning either one's spelling — a test
-// that listed the quantities would pass while the layers drifted, which is
-// exactly how the second instance arrived after the first.
-// ---------------------------------------------------------------------------
 describe("the negative-value rule is the SAME rule in both layers", () => {
   const MIGRATION = readFileSync(
     path.resolve(
@@ -703,10 +627,7 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
     "utf8",
   );
 
-  /** The quantities 0223 refuses a negative value for. */
   function sqlQuantities(): Set<string> {
-    // Anchored on the refusal itself, so an unrelated `in (...)` list
-    // elsewhere in a 3,000-line migration cannot be picked up by accident.
     const m = MIGRATION.match(
       /if v_quantity in \(([^)]*)\)\s*\n\s*and v_value < 0 then/,
     );
@@ -717,7 +638,6 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
     return new Set([...m![1].matchAll(/'([^']+)'/g)].map((q) => q[1]));
   }
 
-  /** The quantities the application calls malformed when negative. */
   function appQuantities(): Set<string> {
     const m = VALIDATOR.match(/const NON_NEGATIVE = new Set\(\[([\s\S]*?)\]\)/);
     expect(
@@ -730,9 +650,6 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
   it("neither layer refuses a negative value the other accepts", () => {
     const sql = sqlQuantities();
     const app = appQuantities();
-    // NON-VACUITY FIRST: both sides come from a regex over source text, and
-    // an empty set on either side would make the comparison below pass while
-    // checking nothing.
     expect(sql.size, "extracted no SQL quantities").toBeGreaterThan(0);
     expect(app.size, "extracted no application quantities").toBeGreaterThan(0);
 
@@ -746,9 +663,6 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
     ).toEqual([]);
   });
 
-  // A profile carrying the two quantities the shared fixture above does not.
-  // Local on purpose: CAT is used by every test in this file, and widening it
-  // to prove one rule is how a fixture change becomes someone else's failure.
   const SIGNED: MachineProfile = {
     profileId: "fixture:signed",
     version: 1,
@@ -808,9 +722,6 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
   } as MachineProfile;
 
   it("and the rule FIRES, in the layer this file can execute", () => {
-    // The comparison above compares two pieces of TEXT. It would still pass
-    // if `NON_NEGATIVE` were never consulted at all, so each newly added
-    // quantity gets one executed case.
     for (const fieldKey of ["intensity", "shown"] as const) {
       const out = validateReading(
         {
@@ -830,8 +741,6 @@ describe("the negative-value rule is the SAME rule in both layers", () => {
   });
 
   it("CONTROL: a positive value on the same fields is still accepted", () => {
-    // Or the case above would also pass if the validator refused everything
-    // on this fixture for an unrelated reason.
     for (const fieldKey of ["intensity", "shown"] as const) {
       const out = validateReading(
         {

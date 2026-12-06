@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-90 Option A. A US studio has a FULL Stripe Dashboard: Stripe refuses an Express login link for it, so Hone points the studio at Stripe's
-// own sign-in and makes no createLoginLink call. Canada keeps the Express login link exactly as before.
-
 const h = vi.hoisted(() => ({ platform: "CA" as "CA" | "US", loginCalls: [] as string[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));

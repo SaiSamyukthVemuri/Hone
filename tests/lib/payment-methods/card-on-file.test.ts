@@ -9,13 +9,6 @@ import {
   studioOffersCardOnFile,
 } from "@/lib/payment-methods/card-on-file";
 
-// The Dashboard's card-on-file batch loader.
-//
-// The mock below FILTERS the scripted rows the way PostgREST would, so every
-// predicate under test (studio_id, client_id set, stripe_livemode, status) is
-// load-bearing: delete one from the loader and a test here goes red rather than
-// passing on rows that were never filtered.
-
 const h = vi.hoisted(() => ({
   livemode: false,
   rows: [] as Array<Record<string, unknown>>,
@@ -28,8 +21,6 @@ const h = vi.hoisted(() => ({
   throwOnAdmin: false,
 }));
 
-// The capability gate reuses the PORTAL's own template authority, so the test
-// mocks that authority rather than re-deriving its predicate here.
 vi.mock("@/lib/consent/queries", () => ({
   getCardAuthorizationCapability: async () => {
     h.templateCalls += 1;
@@ -113,7 +104,6 @@ beforeEach(() => {
   h.templateCalls = 0;
 });
 
-/** How many times the CARD table was actually queried. */
 const cardQueries = () =>
   h.calls.filter((c) => c.table === "client_payment_methods").length;
 
@@ -196,7 +186,6 @@ describe("READ ERROR is UNAVAILABLE — it is never 'No card'", () => {
     scenario([]);
     h.error = { code: "PGRST301", message: "JWT expired" };
     const load = await getCardOnFileStatuses(STUDIO, [CLIENT_A]);
-    // A bare Set would make this indistinguishable from "nobody has a card".
     expect(load).toEqual({ ok: false });
   });
 });
@@ -204,8 +193,6 @@ describe("READ ERROR is UNAVAILABLE — it is never 'No card'", () => {
 describe("ONE CLIENT / TWO APPOINTMENTS — no N+1", () => {
   it("duplicate client ids collapse to ONE bounded query serving both rows", async () => {
     scenario([{ client_id: CLIENT_A }]);
-    // The page passes today's client ids; a client with two appointments today
-    // appears twice before de-duplication.
     const load = await getCardOnFileStatuses(STUDIO, [
       CLIENT_A,
       CLIENT_A,
@@ -213,7 +200,6 @@ describe("ONE CLIENT / TWO APPOINTMENTS — no N+1", () => {
     ]);
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0].table).toBe("client_payment_methods");
-    // Both of that client's rows read the SAME answer.
     expect(resolveCardOnFileStatus(load, CLIENT_A)).toBe("card_on_file");
     expect(resolveCardOnFileStatus(load, CLIENT_B)).toBe("no_card");
   });
@@ -227,9 +213,6 @@ describe("ONE CLIENT / TWO APPOINTMENTS — no N+1", () => {
 });
 
 describe("the loader reads a yes/no and nothing more", () => {
-  // Comments stripped: the loader's own header deliberately NAMES the Stripe
-  // columns it refuses to select, so a raw grep would trip on the explanation
-  // rather than on the code.
   const SRC = readFileSync(
     path.join(process.cwd(), "lib/payment-methods/card-on-file.ts"),
     "utf8",
@@ -273,24 +256,6 @@ describe("shouldOfferPortalLink — only a TRUSTED absence earns a nudge", () =>
   });
 });
 
-
-
-// ===========================================================================
-// CAPABILITY — the card question is only asked where it can be answered
-// ===========================================================================
-//
-// Three independent adversarial reviewers converged here: a studio with no
-// card-on-file route rendered a solid column of amber "No card" against every
-// client on the day, each with a chase button pointing at a portal that has
-// nowhere to send them. Every client is card-less by construction there, so
-// that absence is an artefact of asking the wrong question first — not a fact
-// about anyone.
-//
-// The gate reuses the PORTAL's own authority (an active, live
-// `card_authorization` template) rather than inventing a dashboard dialect,
-// and deliberately NOT `require_card_on_file`, which gates card-required
-// BOOKING (migration 0032's session RPC) and is a different question.
-
 describe("studio capability decides whether the card question is asked at all", () => {
   it("a studio WITH a card route is PRESENT", async () => {
     h.capability = { ok: true, enabled: true };
@@ -331,8 +296,6 @@ describe("null is the ABSENCE of a question, not a fourth answer", () => {
   });
 
   it("null is NOT 'unavailable' — the two mean different things", () => {
-    // unavailable = the question applies and the read failed.
-    // null        = the question does not apply to this studio at all.
     expect(resolveCardOnFileStatus(null, CLIENT_A)).not.toBe("unavailable");
     expect(resolveCardOnFileStatus({ ok: false }, CLIENT_A)).toBe("unavailable");
   });
@@ -350,17 +313,6 @@ describe("a service-role construction failure degrades, it does not crash", () =
     expect(resolveCardOnFileStatus(load, CLIENT_A)).toBe("unavailable");
   });
 });
-
-
-// ===========================================================================
-// UNKNOWN IS NOT OFF — the capability read has its own third outcome
-// ===========================================================================
-//
-// The previous shape collapsed a failed capability read into "no card route",
-// which silently hid the entire card UX from a studio that has one, and let a
-// synchronous construction throw escape into the Dashboard's Promise.all and
-// take the whole Today roster down. An unknown must never be spoken as an
-// authoritative absence — the same rule the card read itself already follows.
 
 describe("capability UNKNOWN resolves to unavailable, never to absent", () => {
   it("a failed capability read returns the honest failure shape, NOT null", async () => {
@@ -396,8 +348,8 @@ describe("capability UNKNOWN resolves to unavailable, never to absent", () => {
     h.capability = { ok: false };
     const unknown = await loadCardOnFileForStudio(STUDIO, [CLIENT_A]);
 
-    expect(absent).toBeNull();                                  // no question
-    expect(unknown).toEqual({ ok: false });                     // unanswerable
+    expect(absent).toBeNull();
+    expect(unknown).toEqual({ ok: false });
     expect(resolveCardOnFileStatus(absent, CLIENT_A)).toBeNull();
     expect(resolveCardOnFileStatus(unknown, CLIENT_A)).toBe("unavailable");
   });

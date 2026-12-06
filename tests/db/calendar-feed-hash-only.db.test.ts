@@ -1,12 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 
-// Migration 0116: the calendar-feed credential is HASH-ONLY at rest. Proven on
-// the REAL migrated local DB: the raw practitioners.calendar_feed_token column
-// is gone, the hash column + its partial unique index remain (so existing
-// subscription URLs still resolve by hash), and there is no raw credential left
-// for a same-studio peer to read.
-
 afterAll(async () => {
   await closePool();
 });

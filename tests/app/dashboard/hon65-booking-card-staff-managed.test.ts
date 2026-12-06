@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import type { NewClientReadiness } from "@/lib/booking/new-client-readiness";
 
-// HON-65: for a staff-managed clinic (both HON-47 self-service settings off) the
-// dashboard's booking-setup card must say what it is about: the ONLINE booking
-// page. "Before you can take a new client" reads as if staff cannot book. The
-// blockers, links and the unknown/ready states are unchanged.
-
 const notReady = {
   status: "not_ready",
   blockers: [{ key: "services", label: "Add an active service", href: "/settings/services" }],

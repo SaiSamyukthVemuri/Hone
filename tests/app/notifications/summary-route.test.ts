@@ -2,9 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 
-// The summary route: a signed-in member's persisted unread count and newest ids, scoped like the layout's badge. The REAL route runs
-// against a recording fake of the session client.
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const OWNER = "22222222-2222-4222-8222-222222222222";
 const STAFF = "33333333-3333-4333-8333-333333333333";
@@ -49,7 +46,6 @@ describe("GET /api/notifications/summary", () => {
     expect(res.headers.get("Cache-Control")).toBe("no-store, private");
     const body = (await res.json()) as { unread: number; ids: string[]; viewer: string };
     expect(body).toEqual({ unread: 7, ids: [ROW(1), ROW(2)], viewer: expect.stringMatching(/^[0-9a-f]{16}$/) });
-    // opaque: never the practitioner id itself
     expect(JSON.stringify(body)).not.toContain(OWNER);
   });
 

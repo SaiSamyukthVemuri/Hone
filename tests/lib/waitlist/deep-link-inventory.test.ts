@@ -15,12 +15,8 @@ import {
   WAITLIST_SEARCH_PATH,
 } from "@/lib/waitlist/paths";
 
-// Every place that links to, redirects to, revalidates or signs a visitor back to the operator waitlist, listed once. When the queue moves, this list is
-// the checklist: each file below reads its path from lib/waitlist/paths.ts, so the move cannot leave one behind, and a new link has to be added here.
-
 const ROOT = process.cwd();
 const CONSUMERS = [
-  // navigation and entry points
   "app/(app)/layout.tsx",
   "app/(app)/MobileMenu.tsx",
   "lib/settings/nav-registry.ts",
@@ -28,12 +24,10 @@ const CONSUMERS = [
   "app/(app)/settings/launch/page.tsx",
   "lib/booking/new-client-readiness.ts",
   "app/(app)/financials/analytics/waitlist-screen.tsx",
-  // persisted, emailed and signed-in destinations
   "lib/auth/return-to.ts",
   "lib/email/templates/waitlist-decline-owner.ts",
   "lib/notifications/waitlist-offer-declined.ts",
   "lib/waitlist/lifecycle-notice-cookie.ts",
-  // the queue's own pages, links and links between them
   "app/(app)/settings/waitlist/page.tsx",
   "app/(app)/settings/waitlist/replies/page.tsx",
   "app/(app)/settings/waitlist/archived/page.tsx",
@@ -42,7 +36,6 @@ const CONSUMERS = [
   "components/waitlist/declined-section.tsx",
   "components/waitlist/reply-contact.tsx",
   "components/waitlist/over-invite-link.tsx",
-  // every action that revalidates or redirects to the queue
   "app/(app)/settings/waitlist/actions.ts",
   "app/(app)/settings/waitlist/invite-actions.ts",
   "app/(app)/settings/waitlist/profile-actions.ts",

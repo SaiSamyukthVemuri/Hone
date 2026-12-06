@@ -32,7 +32,7 @@ describe("the waitlist prospect list is unchanged", () => {
     expect(TREATMENT_AREA_REGIONS.flatMap((g) => g.areaIds)).not.toContain("areolas");
     const picker = read("components/waitlist/treatment-area-picker.tsx");
     expect(picker).toContain("TREATMENT_AREA_REGIONS");
-    expect(picker).not.toContain("@/lib/constants"); // it imports only the frozen prospect catalogue
+    expect(picker).not.toContain("@/lib/constants");
   });
 });
 

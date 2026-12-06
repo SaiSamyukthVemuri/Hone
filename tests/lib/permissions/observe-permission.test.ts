@@ -197,9 +197,6 @@ describe("isEngineAbsent", () => {
   });
 });
 
-// The statement-only rule, resolved with the TypeScript parser rather than by spelling: every call to
-// observePermission anywhere in app/ or lib/ must be a bare expression statement: its result (nothing) cannot feed a branch, and it is never awaited, so the engine
-// can neither become a decision nor slow the request.
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name.startsWith(".")) continue;

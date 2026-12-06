@@ -13,21 +13,6 @@ import { ADVERSARIAL, SCENARIOS, matches, orderScenarios, show, type Scenario } 
 import { specModel, type Mutations } from "./support/spec-model";
 import { budgetGuard, SLOW_ROW_MS } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — mutation detection.
-//
-// Part A (runs now): the hand-derived scenario table is checked against an
-// executable reading of SPEC-05A (support/spec-model.ts). The unmutated reading
-// must reproduce EVERY row (the table is self-consistent), and every
-// intentionally UNSAFE deviation must break at least one row (the table has teeth).
-//
-// Part B (runs now): unsafe mutants of the row-1 functions are rejected by the
-// same property checks the real row-1 functions pass.
-//
-// The real-pipeline mutants for rows 2-3 (wrappers around the builder's parsers
-// and binders) live in mutants-pipeline.verify.test.ts, which needs those modules.
-// ===========================================================================
-
 const TABLE: Scenario[] = [...SCENARIOS, ...orderScenarios(), ...ADVERSARIAL];
 
 function mismatches(m: Mutations): string[] {
@@ -46,7 +31,6 @@ describe("mutation detection A: the scenario table against the spec reading", ()
   });
 
   const MUTANTS: Array<[string, Mutations, string[]]> = [
-    // [name, mutation, rows that MUST detect it — the spec-named negative controls]
     ["(a) any successful run at the head SHA counts, regardless of event/branch/workflow/repository", { anyRunAtHead: true }, ["NC3-push-run", "NC6-other-workflow", "NC1-other-branch"]],
     ["(b) the activity history is ignored (accepts after a force push, deletion or recreation)", { ignoreActivity: true }, ["NC2-force-push-after", "NC2-deletion-after", "R8-creation-after-run"]],
     ["(c) base changes counted from the unfiltered timelineItems totalCount", { useTotalCount: true }, ["G-golden", "R4-totalcount-trap"]],
@@ -73,11 +57,6 @@ describe("mutation detection A: the scenario table against the spec reading", ()
   }
 });
 
-// ---------------------------------------------------------------------------
-// Part B: row-1 mutants
-// ---------------------------------------------------------------------------
-
-/** (d) A coercing parsePrKey: "helpfully" repairs lookalike values, then parses. */
 const coercingParsePrKey = (raw: any, params: any) => {
   const fix = (pr: any) => {
     if (!pr || typeof pr !== "object") return pr;
@@ -99,10 +78,8 @@ const coercingParsePrKey = (raw: any, params: any) => {
   return parsePrKey(fixed, params);
 };
 
-/** keysEqual that forgets the draft flag (the pre-§15 key). */
 const keysEqualWithoutDraft = (a: any, b: any) => NINE.filter((f) => f !== "isDraft").every((f) => Object.is(a?.[f], b?.[f]));
 
-/** A collector that keeps the FIRST pass's evidence after a retry: stale evidence under a fresh key. */
 function staleBodyCollect({ readKey, readBody }: any) {
   let firstBody: unknown;
   for (let attempt = 1; attempt <= 2; attempt++) {
@@ -137,7 +114,6 @@ function staleBodyCollect({ readKey, readBody }: any) {
   return { ok: false, reason: "pr_key_moved" };
 }
 
-/** A collector that never takes the closing read: no K1, so no coherence at all. */
 function noClosingReadCollect({ readKey, readBody }: any) {
   let k0: any;
   try {
@@ -156,7 +132,6 @@ function noClosingReadCollect({ readKey, readBody }: any) {
   return b.ok ? { ok: true, key: k0.key, body: b.value } : { ok: false, reason: b.reason };
 }
 
-/** confirmPass that consults the evidence rule BEFORE the key: a key move reads as unstable_snapshot. */
 function evidenceFirstConfirm({ first, readKey, readBody, sameEvidence }: any) {
   const k0 = readKey();
   if (!k0.ok) return { ok: false, reason: k0.reason };

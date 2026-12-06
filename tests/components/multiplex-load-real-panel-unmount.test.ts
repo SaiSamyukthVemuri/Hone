@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// THE REAL MachineFirstSetupConnected, UNMOUNTED ALONE while a MultiPlex load is pending and the host form stays mounted. The mounted state-machine tests
-// use a stand-in panel that reports its own presence, so they cannot see whether the REAL panel does: this one wraps the real component, so removing its
-// presence cleanup fails here. The host must end the load in failed(panel_gone), refuse Save with the plain message, and a click on the pill must retry.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -28,7 +25,6 @@ vi.mock("@/components/machines/machine-first-setup-connected", async () => {
   const { createElement, useState } = await import("react");
   return {
     ...actual,
-    // the REAL component, mounted and unmounted by the test while the host stays put
     MachineFirstSetupConnected: (props: Record<string, unknown>) => {
       const [hidden, setHidden] = useState(false);
       ctl.hide = () => setHidden(true);
@@ -71,7 +67,6 @@ describe("the REAL panel unmounted while a MultiPlex load is pending", () => {
     ctxBox.ctx = ZERO();
     const create = blockActions.createTreatmentAreaWithEntryAction as unknown as ReturnType<typeof vi.fn>;
     create.mockResolvedValue({ ok: true, blockId: "new-b1" });
-    // the first load never answers: it is pending when the panel goes away
     actions.loadMachineSetupContext.mockImplementationOnce(() => new Promise(() => undefined) as never);
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
@@ -84,14 +79,13 @@ describe("the REAL panel unmounted while a MultiPlex load is pending", () => {
     await ensureThermolysis(host!); await act(async () => { pill()!.click(); });
     expect(saveButton().disabled, "held while the load is pending").toBe(true);
 
-    await act(async () => { ctl.hide(); }); // the real panel unmounts; the host stays
+    await act(async () => { ctl.hide(); });
     await flush();
     expect(saveButton().disabled, "the load that nobody is left to answer has ended").toBe(false);
     await act(async () => { saveButton().click(); });
     expect(create, "nothing is sent").not.toHaveBeenCalled();
     expect(host!.querySelector('[role="alert"]')?.textContent).toBe("MultiPlex could not be loaded, so nothing was saved. Pick MultiPlex again, or choose another mode.");
 
-    // retry from the pill, with the real panel back
     await act(async () => { ctl.show(); });
     await ensureThermolysis(host!); await act(async () => { pill()!.click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 20)); });

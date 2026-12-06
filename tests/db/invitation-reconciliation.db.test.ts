@@ -8,11 +8,6 @@ import {
   userQuery,
 } from "./helpers/harness";
 
-// Migration 0141 — existing-user invitation reconciliation, proven on the real
-// migrated DB. Covers the required cases A–N: evidence rules (copy vs. require
-// explicit acceptance, never fabricate), idempotency, conflict, concurrency,
-// authorization, forged-args impossibility, and transactional atomicity.
-
 const CURRENT = "2026-05-22";
 const STALE = "2025-01-01";
 const EVIDENCE_TS = "2026-06-01T10:00:00.000Z";
@@ -80,8 +75,6 @@ async function reconcile(userId: string): Promise<Record<string, unknown>> {
   return r.rows[0].r as Record<string, unknown>;
 }
 
-// The authoritative acceptance command is SERVICE-ROLE only (a browser role
-// cannot call it); the trusted server adapter passes the session user id.
 async function accept(userId: string): Promise<Record<string, unknown>> {
   const r = await adminQuery(
     `select public.admin_accept_pending_invitation($1) as r`,
@@ -107,7 +100,6 @@ async function membershipRows(studioId: string, userId: string) {
   return r.rows;
 }
 
-// A validated single evidence row (both policies, current version).
 async function seedValidEvidence(userId: string, email: string): Promise<void> {
   const ev = await seedStudio("recon-ev");
   await addPractitioner(ev.studioId, userId, email, {
@@ -126,7 +118,6 @@ describe("0141 reconcile — evidence rules", () => {
 
     const res = await reconcile(u.id);
     expect(res.status).toBe("acceptance_required");
-    // Nothing linked; invite recoverable.
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(0);
     expect(await inviteStatus(t.studioId, u.email)).toBe("pending");
   });
@@ -142,7 +133,6 @@ describe("0141 reconcile — evidence rules", () => {
 
     const rows = await membershipRows(t.studioId, u.id);
     expect(rows).toHaveLength(1);
-    // The COPIED evidence, not now().
     expect(new Date(rows[0].terms_accepted_at).toISOString()).toBe(EVIDENCE_TS);
     expect(new Date(rows[0].privacy_accepted_at).toISOString()).toBe(EVIDENCE_TS);
     expect(rows[0].terms_version).toBe(CURRENT);
@@ -200,7 +190,6 @@ describe("0141 reconcile — evidence rules", () => {
     const t = await seedStudio("recon-e");
     await inviteTo(t.studioId, u.email);
 
-    // No SINGLE row has both -> must not link.
     expect((await reconcile(u.id)).status).toBe("acceptance_required");
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(0);
   });
@@ -210,7 +199,7 @@ describe("0141 reconcile — evidence rules", () => {
     const u = await newAuthUser(base.toLowerCase());
     await seedValidEvidence(u.id, u.email);
     const t = await seedStudio("recon-f");
-    await inviteTo(t.studioId, base.toUpperCase()); // different case
+    await inviteTo(t.studioId, base.toUpperCase());
 
     expect((await reconcile(u.id)).status).toBe("linked");
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(1);
@@ -230,8 +219,6 @@ describe("0141 reconcile — existing membership + conflict", () => {
     await inviteTo(t.studioId, u.email);
 
     expect((await reconcile(u.id)).status).toBe("already_linked");
-    // Run again: the invite is now consumed, so it's a no-op ('no_invitation');
-    // the invariant is that nothing duplicates.
     await reconcile(u.id);
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(1);
     expect(await inviteStatus(t.studioId, u.email)).toBe("accepted");
@@ -239,7 +226,6 @@ describe("0141 reconcile — existing membership + conflict", () => {
 
   it("H: target membership belongs to ANOTHER user -> conflict, no mutation", async () => {
     const t = await seedStudio("recon-h");
-    // Another user already holds a membership in T under the invited email.
     const other = await newAuthUser(`h-other-${randomUUID().slice(0, 8)}@harness.local`);
     const invitedEmail = `h-${randomUUID().slice(0, 8)}@harness.local`;
     await addPractitioner(t.studioId, other.id, invitedEmail, {
@@ -254,7 +240,6 @@ describe("0141 reconcile — existing membership + conflict", () => {
 
     const res = await reconcile(u.id);
     expect(res.status).toBe("conflict");
-    // No membership for the caller, invite untouched, other user's row intact.
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(0);
     expect(await inviteStatus(t.studioId, invitedEmail)).toBe("pending");
     expect(await membershipRows(t.studioId, other.id)).toHaveLength(1);
@@ -270,7 +255,6 @@ describe("0141 — concurrency + atomicity", () => {
 
     const [a, b] = await Promise.all([reconcile(u.id), reconcile(u.id)]);
     const statuses = [a.status, b.status].sort();
-    // One links; the other sees it already done.
     expect(statuses).toContain("linked");
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(1);
     expect(await inviteStatus(t.studioId, u.email)).toBe("accepted");
@@ -289,13 +273,6 @@ describe("0141 — concurrency + atomicity", () => {
   });
 
   it("N: link is atomic — membership + invite-accept happen together, never partially", async () => {
-    // Atomicity is guaranteed structurally: link_invited_membership is a single
-    // plpgsql function (one transaction), and the uid-first resolution makes a
-    // second INSERT under unique(studio_id,user_id) unreachable. The observable
-    // proof is the concurrency cases I/J (concurrent calls -> EXACTLY one
-    // membership AND one accepted invite, never a membership without an accepted
-    // invite or vice-versa). Here we pin the invariant directly: a successful
-    // link leaves the membership active AND the invite accepted, atomically.
     const u = await newAuthUser(`n-${randomUUID().slice(0, 8)}@harness.local`);
     await seedValidEvidence(u.id, u.email);
     const t = await seedStudio("recon-n");
@@ -305,7 +282,6 @@ describe("0141 — concurrency + atomicity", () => {
     const rows = await membershipRows(t.studioId, u.id);
     expect(rows).toHaveLength(1);
     expect(rows[0].active).toBe(true);
-    // The invite was accepted in the SAME transaction as the membership write.
     expect(await inviteStatus(t.studioId, u.email)).toBe("accepted");
     const ob = await adminQuery(
       `select 1 from public.studio_onboarding where studio_id=$1`,
@@ -328,11 +304,9 @@ describe("0141 — authorization + no forged input", () => {
     const invited = await newAuthUser(`l-inv-${randomUUID().slice(0, 8)}@harness.local`);
     const t = await seedStudio("recon-l");
     await inviteTo(t.studioId, invited.email);
-    // A DIFFERENT signed-in user (no invite for their own email).
     const other = await newAuthUser(`l-other-${randomUUID().slice(0, 8)}@harness.local`);
 
     expect((await reconcile(other.id)).status).toBe("no_invitation");
-    // The invited user's invite is untouched.
     expect(await inviteStatus(t.studioId, invited.email)).toBe("pending");
   });
 
@@ -378,7 +352,6 @@ describe("0141 — Defect 1: acceptance command cannot be called by the browser"
     const u = await newAuthUser(`d1c-${randomUUID().slice(0, 8)}@harness.local`);
     const t = await seedStudio("recon-d1c");
     await inviteTo(t.studioId, u.email);
-    // Called with the (server-resolved) session user id.
     expect((await accept(u.id)).status).toBe("linked");
     expect(await membershipRows(t.studioId, u.id)).toHaveLength(1);
   });
@@ -389,13 +362,11 @@ describe("0141 — Defect 2: no fabricated consent for new Auth users", () => {
     const t = await seedStudio("recon-d2");
     const email = `d2-${randomUUID().slice(0, 8)}@harness.local`;
     await inviteTo(t.studioId, email);
-    // Insert the auth user AFTER the invite exists -> handle_new_user fires.
     const id = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [
       id,
       email,
     ]);
-    // No membership, no acceptance stamped, invite still pending & recoverable.
     expect(await membershipRows(t.studioId, id)).toHaveLength(0);
     expect(await inviteStatus(t.studioId, email)).toBe("pending");
   });
@@ -430,8 +401,6 @@ describe("0141 — Defect 3: inactive target membership reactivation", () => {
 
     expect((await accept(u.id)).status).toBe("linked");
     const rows = await membershipRows(t.studioId, u.id);
-    // Exactly ONE row (reactivated, not a second INSERT), now active + freshly
-    // stamped at the current version.
     expect(rows).toHaveLength(1);
     expect(rows[0].active).toBe(true);
     expect(rows[0].terms_version).toBe(CURRENT);
@@ -445,18 +414,12 @@ describe("0141 — Defect 3: inactive target membership reactivation", () => {
     const t = await seedStudio("recon-d3c");
     const email = `d3c-${randomUUID().slice(0, 8)}@harness.local`;
     const u = await newAuthUser(email);
-    // The caller's own inactive row + ANOTHER user's ACTIVE row under the same
-    // invited email in the same studio.
     await addPractitioner(t.studioId, u.id, email, { active: false });
     const other = await newAuthUser(`d3c-other-${randomUUID().slice(0, 8)}@harness.local`);
     await addPractitioner(t.studioId, other.id, email, { active: true });
     await inviteTo(t.studioId, email);
 
-    // Explicit acceptance must NOT reactivate the caller's row (that would put
-    // two active practitioners on one login email). It returns a safe conflict
-    // for operator cleanup and mutates nothing.
     expect((await accept(u.id)).status).toBe("conflict");
-    // Caller stays inactive; the other user's row is untouched; invite pending.
     expect((await membershipRows(t.studioId, u.id))[0].active).toBe(false);
     expect((await membershipRows(t.studioId, other.id))[0].active).toBe(true);
     expect(await inviteStatus(t.studioId, email)).toBe("pending");
@@ -468,12 +431,9 @@ describe("0141 — Defect 3: inactive target membership reactivation", () => {
     const u = await newAuthUser(email);
     await addPractitioner(t.studioId, u.id, email, { active: false });
     const other = await newAuthUser(`d3d-other-${randomUUID().slice(0, 8)}@harness.local`);
-    // The other user's row is INACTIVE -> no shared-active-email hazard.
     await addPractitioner(t.studioId, other.id, email, { active: false });
     await inviteTo(t.studioId, email);
 
-    // Reactivating the caller's own row is safe: still only one active row under
-    // the email.
     expect((await accept(u.id)).status).toBe("linked");
     expect((await membershipRows(t.studioId, u.id))[0].active).toBe(true);
     expect((await membershipRows(t.studioId, other.id))[0].active).toBe(false);

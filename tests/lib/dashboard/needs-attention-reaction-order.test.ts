@@ -15,7 +15,6 @@ const { NeedsAttentionPanel, hiddenCardsLabel, NEEDS_ATTENTION_COMPACT_COUNT } =
   "@/app/(app)/dashboard/needs-attention-panel"
 );
 
-// Synthetic fixtures only. Insurance PEER-1308 D-2.
 const todoItem = (over: Partial<DashboardTodoItem>): DashboardTodoItem => ({
   id: "t",
   kind: "treatment_memory",
@@ -92,7 +91,6 @@ describe("the compact cut: studio card exempt, button names what it hides", () =
     const html = renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: build({ docClients: 9, studio: true }) }));
     expect(html).toContain("data-attention-studio");
     expect((html.match(/data-attention-client=/g) ?? []).length).toBe(NEEDS_ATTENTION_COMPACT_COUNT);
-    // the studio card is not counted as a hidden client
     expect(html).toContain("Show 4 more clients");
     expect(html).not.toContain("studio items");
   });

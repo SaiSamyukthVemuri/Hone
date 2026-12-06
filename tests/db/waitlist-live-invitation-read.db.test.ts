@@ -1,17 +1,3 @@
-// 0198 — WAIT-LIVE-READ-01. The practitioner can evaluate the database's own
-// liveness predicate.
-//
-// `one_live_per_entry` defines a live invitation as
-//   redeemed_at IS NULL AND expired_at IS NULL
-//   AND released_at IS NULL AND declined_at IS NULL
-//
-// An authenticated owner could read three of those four. `declined_at` was added
-// by 0192 and granted to nobody, so the surface's (already correct) query raised
-// 42501 and a DECLINED invitation was indistinguishable from a LIVE one.
-//
-// These cases prove the predicate now resolves, and — just as importantly — that
-// nothing else became readable.
-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
@@ -40,7 +26,6 @@ async function seedEntry(s: SeededStudio): Promise<string> {
   return id;
 }
 
-/** An invitation in a named lifecycle state. `live` closes nothing. */
 async function seedInvitation(
   s: SeededStudio,
   entryId: string,
@@ -65,7 +50,6 @@ async function seedInvitation(
   return id;
 }
 
-/** THE DATABASE'S OWN PREDICATE, run as the authenticated owner. */
 const liveForEntry = (userId: string, entryId: string) =>
   asUser(userId, (query) =>
     query(
@@ -181,14 +165,6 @@ describe("nothing else became readable", () => {
   });
 
   it("the granted inventory is EXACTLY the fourteen operational columns", async () => {
-    // TWELVE AT 0198, FOURTEEN AT 0200. WAIT-P1-EXIT grants `closed_at` and
-    // `closed_by_practitioner_id` — the operator close on a redeemed cycle that
-    // never became a booking. Same class as the four lifecycle stamps this file
-    // already lists, and this exact-set equality is precisely the guard that
-    // forces each widening to be a decision someone wrote down.
-    //
-    // 0198'S OWN CLAIM IS UNCHANGED: `declined_at` is still granted, and nothing
-    // credential-bearing joined it.
     const r = await q<{ column_name: string }>(
       `select column_name from information_schema.column_privileges
         where table_schema='public' and table_name='new_client_waitlist_invitations'

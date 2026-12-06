@@ -13,22 +13,6 @@ import {
   posthogUpstreamUrl,
 } from "@/lib/observability/egress-proxy";
 
-// ===========================================================================
-// #828 G-07/G-26 + G-08: what the same-origin /ingest (PostHog) and
-// /monitoring (Sentry) proxies actually put ON THE WIRE.
-//
-// A real local HTTP server stands in for the upstream. fetch is stubbed only
-// to point the request at it: the handler's method, headers and body go out
-// over a real socket, and the server records exactly what arrived. Requests
-// come "from" pages whose URLs carry record ids, with the headers a browser
-// sends on a same-origin request (Referer = the full page URL, Origin, the
-// Supabase auth cookie) plus Authorization and the client IP.
-//
-// NEGATIVE CONTROL: the same request through Next's own rewrite proxy (the
-// code path a bare next.config.ts rewrite to an external origin takes) arrives
-// at the upstream WITH the Referer and Cookie. All values are SYNTHETIC.
-// ===========================================================================
-
 const CLIENT = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
 const SESSION = "0a1b2c3d-4e5f-4061-8273-8495a6b7c8d9";
 const APPT = "11111111-2222-4333-8444-555555555555";
@@ -88,7 +72,6 @@ afterEach(() => {
   upstreamUrls.length = 0;
 });
 
-/** Point the handler's outbound fetch at the capture server, unchanged otherwise. */
 function routeFetchToCapture(): void {
   vi.stubGlobal("fetch", (input: string | URL, init?: RequestInit) => {
     const u = new URL(String(input));
@@ -199,7 +182,6 @@ describe("/monitoring (Sentry tunnel): only the envelope body leaves, only for H
       expect(res.status).toBe(200);
       expect(res.headers.get("set-cookie")).toBeNull();
       expect(res.headers.get("x-internal-upstream")).toBeNull();
-      // The SDK's back-off signals come through (Codex P2 4304118573).
       expect(res.headers.get("x-sentry-rate-limits")).toBe("60:transaction:key");
       expect(res.headers.get("retry-after")).toBe("60");
       expect(upstreamUrls).toEqual([`https://${SENTRY_DSN_HOST}/api/${SENTRY_PROJECT_ID}/envelope/`]);

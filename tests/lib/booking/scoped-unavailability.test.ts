@@ -7,17 +7,9 @@ import {
   type ScopeLoad,
 } from "@/lib/booking/scoped-unavailability";
 
-// PR B Part 3E-5 — the migration-order-safe SCOPED loaders. Legacy queries
-// practitioner_id IS NULL; studio-default loads everything; a practitioner
-// scope loads studio-wide + that practitioner; fall back to the legacy unscoped
-// query ONLY on the undefined-column error; FAIL CLOSED on anything else.
-
 type Res = { data: unknown; error: { code: string } | null };
 const P1 = "11111111-1111-4111-8111-111111111111";
 
-// Records every filter call so a test can assert HOW the scope was applied,
-// and returns queued {data,error} on each terminal await so we can drive the
-// scoped-then-legacy fallback path.
 function mockQueue(results: Res[]) {
   let i = 0;
   const filters: Array<{ m: string; args: unknown[] }> = [];
@@ -54,7 +46,7 @@ describe("getScopedUpcomingTimedBlocksSafe — scope construction", () => {
       mode: "legacy",
     });
     expect(rows).toEqual([{ id: "b1" }]);
-    expect(q.used("is")).toBe(true); // .is("practitioner_id", null)
+    expect(q.used("is")).toBe(true);
     expect(q.used("or")).toBe(false);
     expect(q.calls()).toBe(1);
   });
@@ -162,7 +154,7 @@ describe("getPractitionerDirectory + scopeLabel", () => {
       "s1",
     );
     expect(dir.practitionerDirectory).toHaveLength(2);
-    expect(dir.selectablePractitioners.map((p) => p.id)).toEqual([P1]); // Bo excluded
+    expect(dir.selectablePractitioners.map((p) => p.id)).toEqual([P1]);
     expect(dir.byId.get("p2")?.active).toBe(false);
   });
 

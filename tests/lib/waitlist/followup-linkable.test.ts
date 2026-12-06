@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadLinkableAppointments } from "@/lib/waitlist/followup-linkable";
 import type { FollowUpRow } from "@/lib/waitlist/followups-owner";
 
-// A fake that honours only the filters the helper uses, and records the column each `in` filtered on.
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-11-09T12:00:00.000Z");
 
@@ -50,7 +49,6 @@ describe("link-booking candidates", () => {
   const world = (clientNormalized: string) =>
     fake({
       new_client_waitlist_entries: [{ id: "e1", studio_id: STUDIO, email: "  Pat@Example.TEST " }],
-      // the stored email keeps its original case; normalized_email is the generated, case-folded, trimmed column (0032)
       clients: [{ id: "c1", studio_id: STUDIO, email: "Pat@Example.TEST", normalized_email: clientNormalized }],
       appointments: [{ id: "a1", studio_id: STUDIO, client_id: "c1", starts_at: "2026-11-12T15:00:00.000Z", created_at: "2026-11-01T09:00:00.000Z", status: "scheduled" }],
     });
@@ -112,7 +110,6 @@ describe("every displayed open follow-up is linkable, not just the first 20", ()
     void w;
     const out = await loadLinkableAppointments(w2.db, STUDIO, rows, "UTC", NOW);
     expect(out.get("f2")?.items[0].id).toBe("a2");
-    // person 0 is bounded to the cap and told there are more; person 2 is not
     expect(out.get("f0")?.items).toHaveLength(10);
     expect(out.get("f0")?.more).toBe(true);
     expect(out.get("f2")?.more).toBe(false);
@@ -135,7 +132,7 @@ describe("the booking just made is always offered (Codex P2, contract step 6)", 
     const out = await loadLinkableAppointments(w.db, STUDIO, [row()], "UTC", NOW);
     const ids = out.get("f1")?.items.map((a) => a.id);
     expect(ids).toContain("just-made");
-    expect(ids?.[0]).toBe("just-made"); // most recently booked first
+    expect(ids?.[0]).toBe("just-made");
     expect(out.get("f1")?.more).toBe(false);
   });
   it("the per-person bound holds: at most 10 shown, one extra row read to know there are more, and the note is raised", async () => {

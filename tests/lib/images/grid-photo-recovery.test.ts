@@ -12,17 +12,12 @@ import {
   type RemintRequest,
 } from "@/lib/images/grid-photo-recovery";
 
-// FETT photos (HON-43): a photo cell recovers from an EXPIRED signed URL by
-// re-minting; a re-mint that times out or rejects is retried ONCE, then the
-// variant is given up. Bounded: never more than four re-mints, never a loop.
-
 const BOTH: GridPhotoUrls = { previewUrl: "orig-1", thumbUrl: "thumb-1" };
 
 describe("initial state", () => {
   it("prefers the derivative, falls back to the original, and is unavailable without an original", () => {
     expect(initialGridPhoto(BOTH)).toMatchObject({ stage: "thumb", src: "thumb-1", pending: null });
     expect(initialGridPhoto({ previewUrl: "orig-1", thumbUrl: null })).toMatchObject({ stage: "original", src: "orig-1" });
-    // PERF-IMG-03: availability keys off the ORIGINAL, never the derivative.
     expect(initialGridPhoto({ previewUrl: null, thumbUrl: "thumb-1" })).toMatchObject({ stage: "broken", src: null });
   });
 
@@ -98,32 +93,29 @@ describe("BOUNDED PENDING: a re-mint that never completes", () => {
   });
 
   it("a REJECTED re-mint takes the SAME path as a timeout (both are onGridPhotoRemintFailed)", () => {
-    // The hook routes a rejected promise and an expired timer to the same
-    // transition; the machine cannot tell them apart, by design.
     const e = onGridPhotoError(initialGridPhoto(BOTH), BOTH);
     expect(onGridPhotoRemintFailed(e.state, BOTH, "thumb", 1).remint).toEqual({ variant: "thumb", attempt: 2 });
   });
 
   it("a late SUCCESS from the superseded attempt 1 is STILL USED while the cell waits on that variant", () => {
     let s = onGridPhotoError(initialGridPhoto(BOTH), BOTH).state;
-    s = onGridPhotoRemintFailed(s, BOTH, "thumb", 1).state; // now waiting on attempt 2
+    s = onGridPhotoRemintFailed(s, BOTH, "thumb", 1).state;
     const landed = onGridPhotoRemint(s, BOTH, "thumb", "thumb-from-attempt-1");
     expect(landed).toMatchObject({ stage: "thumb", src: "thumb-from-attempt-1", pending: null });
-    // ...and attempt 2 landing afterwards is ignored (the cell has moved on).
     expect(onGridPhotoRemint(landed, BOTH, "thumb", "thumb-from-attempt-2")).toBe(landed);
   });
 
   it("a late result is IGNORED once the cell has moved on to another variant", () => {
     let s = onGridPhotoError(initialGridPhoto(BOTH), BOTH).state;
     s = onGridPhotoRemintFailed(s, BOTH, "thumb", 1).state;
-    s = onGridPhotoRemintFailed(s, BOTH, "thumb", 2).state; // gave up: showing the original
+    s = onGridPhotoRemintFailed(s, BOTH, "thumb", 2).state;
     expect(onGridPhotoRemint(s, BOTH, "thumb", "thumb-too-late")).toBe(s);
   });
 
   it("a late FAILURE from a superseded attempt is IGNORED, so it cannot cut the retry short", () => {
     let s = onGridPhotoError(initialGridPhoto(BOTH), BOTH).state;
-    s = onGridPhotoRemintFailed(s, BOTH, "thumb", 1).state; // waiting on attempt 2
-    const stale = onGridPhotoRemintFailed(s, BOTH, "thumb", 1); // attempt 1 rejects late
+    s = onGridPhotoRemintFailed(s, BOTH, "thumb", 1).state;
+    const stale = onGridPhotoRemintFailed(s, BOTH, "thumb", 1);
     expect(stale.state).toBe(s);
     expect(stale.remint).toBeNull();
   });
@@ -136,10 +128,6 @@ describe("BOUNDED PENDING: a re-mint that never completes", () => {
 
 describe("BOUNDED: no retry loop, at most four re-mints", () => {
   type Outcome = "never" | "reject" | "null" | "fresh-but-failing";
-  /**
-   * Drive a cell where every LOAD fails and every re-mint has the given outcome.
-   * "never"/"reject" go through onGridPhotoRemintFailed (timer or rejection).
-   */
   function drive(urls: GridPhotoUrls, outcome: Outcome) {
     let state: GridPhotoState = initialGridPhoto(urls);
     const remints: RemintRequest[] = [];

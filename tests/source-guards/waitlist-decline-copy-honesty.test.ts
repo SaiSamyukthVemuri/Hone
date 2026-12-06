@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-// A decline writes an invitation and an entry row (0192) and nothing else: no email, no owner card, no dashboard item.
-// So the declined screen must not say the studio was told. Spelling-based tripwire on the DeclinedView text, not proof that
-// no notification exists elsewhere; if a notification is ever built, change this guard and the copy together.
-
 const SRC = readFileSync("app/features/waitlist-invitation/InvitationScreen.tsx", "utf8");
 const start = SRC.indexOf("function DeclinedView");
 const view = SRC.slice(start, SRC.indexOf("\n}\n", start));

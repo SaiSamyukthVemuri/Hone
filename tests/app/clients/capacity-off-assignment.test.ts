@@ -2,9 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// Sam 1 Nov: an OWNER can choose the assigned practitioner in BOTH capacity modes. Capacity OFF changes
-// nothing about collision (the slot search stays studio-wide) and service eligibility is a capacity-ON rule.
-
 const ctx = vi.hoisted(() => ({
   role: "owner" as string,
   capacity: false,
@@ -68,7 +65,6 @@ describe("slot search and booking keep collision studio-wide", () => {
     const src = read("app/(app)/clients/[id]/booking-actions.ts");
     expect(src).toContain('if (practitioner.role === "owner" && params.practitionerId) {');
     expect(src).toContain("capacityOn ? target : null,");
-    // service eligibility is gated on capacity
     expect(src).toMatch(/if \(capacityOn\) \{\s*const \{ data: elig, error: eligErr \}/);
   });
   it("the staff booking action sends an owner's chosen target to the command in both modes and nobody else's", () => {

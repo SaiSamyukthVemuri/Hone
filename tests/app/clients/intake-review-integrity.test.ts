@@ -1,36 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ISSUED_QUESTIONNAIRE } from "@/lib/intake/questionnaire";
 
-// F-CLIN-004 — behavioural proof that markIntakeReviewedAction's conditional
-// UPDATE is the single authority for an intake review transition.
-//
-// These are NOT source greps. The real server action is invoked against an
-// in-memory fake that implements PostgREST's filter semantics (.eq / .is /
-// .not("col","is",null)) over real rows, applies the patch only to rows that
-// match EVERY filter, and returns the affected rows from .select(). So a test
-// that says "blocked" is asserting that the row genuinely did not change and
-// that zero rows came back — not that some string appears in a file.
-//
-// Scope reminder: this proves the APPLICATION path. The database boundary for
-// F-CLIN-004 is still open (migration 0118 does not guard an incoming
-// in_progress -> reviewed transition); see tests/db/intake-review-db-boundary
-// notes in docs/production/known-limitations.md L22.
-
-// ---------------------------------------------------------------------------
-// Fake PostgREST update builder
-// ---------------------------------------------------------------------------
-
 type Row = Record<string, unknown>;
 
 type TableState = {
   rows: Row[];
-  // Independent read failure: never confuse an unreadable catalogue with NULL legacy.
   readFailure?: { message: string; code?: string } | null;
-  // One-shot interleaving after a detached read snapshot, before the UPDATE.
   afterRead?: () => void;
-  // When set, the next update rejects with this PostgREST-shaped error.
   failWith?: { message: string; code?: string } | null;
-  // Records each update's resolved filter set for assertions.
   updates: Array<{ patch: Row; matched: number }>;
 };
 
@@ -44,7 +21,6 @@ function makeFakeSupabase(state: TableState) {
         return chain;
       },
       is(col: string, val: unknown) {
-        // PostgREST .is(col, null) => col IS NULL
         predicates.push((r) => r[col] === val);
         return chain;
       },
@@ -55,9 +31,6 @@ function makeFakeSupabase(state: TableState) {
         }
         throw new Error(`fake supabase: unsupported .not(${col}, ${op})`);
       },
-      // .select() terminates the chain and performs the update, exactly like
-      // PostgREST's "UPDATE ... RETURNING". It is deliberately the ONLY way to
-      // execute: an action that forgets .select() gets no rows back at all.
       async select(cols: string) {
         if (state.failWith) {
           const err = state.failWith;
@@ -65,7 +38,6 @@ function makeFakeSupabase(state: TableState) {
           return { data: null, error: err };
         }
         const matched = state.rows.filter((r) => predicates.every((p) => p(r)));
-        // Apply the patch atomically to every matched row (single statement).
         for (const r of matched) Object.assign(r, patch);
         state.updates.push({ patch, matched: matched.length });
         const projection = cols.split(",").map((c) => c.trim());
@@ -76,9 +48,6 @@ function makeFakeSupabase(state: TableState) {
           error: null,
         };
       },
-      // A chain that is awaited WITHOUT .select() resolves with no data. This
-      // models the pre-fix behaviour and makes the "must prove one row"
-      // negative control fail loudly rather than silently pass.
       then(resolve: (v: { data: null; error: null }) => void) {
         if (state.failWith) {
           const err = state.failWith;
@@ -140,10 +109,6 @@ function makeFakeSupabase(state: TableState) {
   };
 }
 
-// ---------------------------------------------------------------------------
-// Module mocks
-// ---------------------------------------------------------------------------
-
 const STUDIO = "studio-1";
 const OTHER_STUDIO = "studio-2";
 const PRACTITIONER = "prac-1";
@@ -177,10 +142,6 @@ import {
   markIntakeReviewedAction,
   saveIntakeNotesAction,
 } from "@/app/(app)/clients/[id]/intake/actions";
-
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
 
 function submittedRow(over: Partial<Row> = {}): Row {
   return {
@@ -227,8 +188,6 @@ beforeEach(() => {
   });
 });
 
-// The single generic failure string. Every non-success outcome must be
-// indistinguishable, so the practitioner cannot probe existence/ownership.
 const GENERIC =
   "This intake can only be reviewed after this client submits it. Refresh and check the current intake status.";
 
@@ -242,14 +201,11 @@ describe("F-CLIN-004 / 1. the happy path still works", () => {
     expect(res).toEqual({ ok: true });
     const r = row();
     expect(r.status).toBe("reviewed");
-    // reviewed_by is the AUTHENTICATED practitioner, not anything the browser sent.
     expect(r.reviewed_by).toBe(PRACTITIONER);
-    // reviewed_at is server-generated and lands inside the call window.
     expect(typeof r.reviewed_at).toBe("string");
     const at = new Date(r.reviewed_at as string).getTime();
     expect(at).toBeGreaterThanOrEqual(before);
     expect(at).toBeLessThanOrEqual(after);
-    // Exactly one row was affected by exactly one statement.
     expect(state.updates).toHaveLength(1);
     expect(state.updates[0].matched).toBe(1);
   });
@@ -275,7 +231,6 @@ describe("F-CLIN-004 / 2. in-progress is blocked", () => {
     expect(r.submitted_at).toBeNull();
     expect(r.reviewed_at).toBeNull();
     expect(r.reviewed_by).toBeNull();
-    // The notes were not written either — a blocked review writes nothing.
     expect(r.practitioner_notes).toBeNull();
     expect(state.updates.reduce((total, update) => total + update.matched, 0)).toBe(0);
   });
@@ -286,11 +241,6 @@ describe("F-CLIN-004 / 2. in-progress is blocked", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
-  // ISOLATES THE status PREDICATE. The ordinary in_progress fixture also has a
-  // NULL submitted_at, so the submitted_at predicate alone would block it and
-  // the status predicate could be deleted without this suite noticing (found by
-  // negative control 1). This row is in_progress but DOES carry a submitted_at,
-  // so ONLY `.eq("status","submitted")` can refuse it.
   it("an in_progress row that nonetheless carries a submitted_at is still blocked", async () => {
     state.rows = [
       submittedRow({
@@ -307,9 +257,6 @@ describe("F-CLIN-004 / 2. in-progress is blocked", () => {
     expect(state.updates.reduce((total, update) => total + update.matched, 0)).toBe(0);
   });
 
-  // Same isolation for the already-reviewed case: a reviewed row has a
-  // submitted_at, so only the status predicate stands between a second request
-  // and an attribution rewrite.
   it("a reviewed row with a submitted_at is blocked by the status predicate alone", async () => {
     state.rows = [
       submittedRow({
@@ -356,7 +303,6 @@ describe("F-CLIN-004 / 4. an already-reviewed intake is blocked", () => {
 
 describe("F-CLIN-004 / 5. same studio, different client is blocked", () => {
   it("a forged client_id cannot review another client's intake; BOTH rows unchanged", async () => {
-    // The displayed route is CLIENT; the target intake belongs to OTHER_CLIENT.
     const target = submittedRow({ id: OTHER_INTAKE, client_id: OTHER_CLIENT });
     const displayed = submittedRow();
     state.rows = [displayed, target];
@@ -365,10 +311,8 @@ describe("F-CLIN-004 / 5. same studio, different client is blocked", () => {
     const res = await markIntakeReviewedAction(f);
 
     expect(res).toEqual({ ok: false, error: GENERIC });
-    // Target intake untouched.
     expect(row(OTHER_INTAKE).status).toBe("submitted");
     expect(row(OTHER_INTAKE).reviewed_by).toBeNull();
-    // Displayed intake untouched too — the action did not fall back to it.
     expect(row(INTAKE).status).toBe("submitted");
     expect(row(INTAKE).reviewed_by).toBeNull();
   });
@@ -378,7 +322,6 @@ describe("F-CLIN-004 / 5. same studio, different client is blocked", () => {
     const res = await markIntakeReviewedAction(fd({ client_id: OTHER_CLIENT }));
     expect(res).toEqual({ ok: false, error: GENERIC });
     expect(row().status).toBe("submitted");
-    // Critically: no revalidation of the FORGED client route.
     expect(revalidatePath).not.toHaveBeenCalledWith(`/clients/${OTHER_CLIENT}`);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
@@ -395,7 +338,6 @@ describe("F-CLIN-004 / 6. a different studio is blocked", () => {
 
   it("the studio is taken from the session, never from FormData", async () => {
     state.rows = [submittedRow({ studio_id: OTHER_STUDIO })];
-    // Even if a caller injects a studio_id field, it must be ignored.
     const f = fd();
     f.set("studio_id", OTHER_STUDIO);
     const res = await markIntakeReviewedAction(f);
@@ -503,7 +445,6 @@ describe("F-CLIN-004 / 12. zero returned rows never reports success", () => {
       const res = await markIntakeReviewedAction(fd());
       if (!res.ok) messages.add(res.error);
     }
-    // Also the "row does not exist at all" case.
     state.rows = [];
     const missing = await markIntakeReviewedAction(fd());
     if (!missing.ok) messages.add(missing.error);
@@ -530,7 +471,6 @@ describe("F-CLIN-004 / 13. database errors are sanitized", () => {
       expect(res.error).toBe(
         "Could not mark this intake reviewed. Please try again.",
       );
-      // The raw Postgres text must not appear anywhere in the returned value.
       expect(res.error).not.toMatch(/duplicate key/i);
       expect(res.error).not.toMatch(/constraint/i);
       expect(res.error).not.toMatch(/23505/);
@@ -558,7 +498,6 @@ describe("F-CLIN-004 / 13. database errors are sanitized", () => {
       expect(logged).not.toContain(value);
     expect(logged).toMatch(/intake_review_update_failed/);
     expect(logged).toMatch(/42501/);
-    // No identifiers, no answers, no notes in the log line.
     expect(logged).not.toContain(CLIENT);
     expect(logged).not.toContain(INTAKE);
     expect(logged).not.toContain(PRACTITIONER);
@@ -580,7 +519,6 @@ describe("F-CLIN-004 / 14. concurrency — exactly one transition", () => {
     expect(fails).toHaveLength(1);
     expect(fails[0]).toEqual({ ok: false, error: GENERIC });
 
-    // Exactly one transition happened.
     expect(row().status).toBe("reviewed");
     const matchedCounts = state.updates.map((u) => u.matched).sort();
     expect(matchedCounts).toEqual([0, 1]);
@@ -592,7 +530,6 @@ describe("F-CLIN-004 / 14. concurrency — exactly one transition", () => {
     const firstAt = row().reviewed_at;
     const firstBy = row().reviewed_by;
 
-    // A second practitioner, arriving later, must not overwrite the record.
     getCurrentPractitionerWithStudio.mockResolvedValue({
       practitioner: { id: "prac-second", active: true },
       studio: { id: STUDIO },
@@ -609,13 +546,11 @@ describe("F-CLIN-004 / 14. concurrency — exactly one transition", () => {
 describe("F-CLIN-004 / 15. a stale submitted page settles safely", () => {
   it("a page rendered as submitted, reviewed elsewhere, fails safely without rewriting", async () => {
     state.rows = [submittedRow()];
-    // Another request reviews it first.
     await markIntakeReviewedAction(fd());
     const attributedAt = row().reviewed_at;
     const attributedBy = row().reviewed_by;
     revalidatePath.mockClear();
 
-    // The stale tab now submits its own review.
     const res = await markIntakeReviewedAction(fd());
 
     expect(res).toEqual({ ok: false, error: GENERIC });
@@ -647,7 +582,6 @@ describe("F-CLIN-004 / 16. browser-supplied review fields are ignored", () => {
     );
     expect(r.studio_id).toBe(STUDIO);
 
-    // The patch itself must contain ONLY server-derived keys.
     expect(Object.keys(state.updates[0].patch).sort()).toEqual([
       "practitioner_notes",
       "reviewed_at",
@@ -670,10 +604,6 @@ describe("F-CLIN-004 / 16. browser-supplied review fields are ignored", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Notes action
-// ---------------------------------------------------------------------------
-
 const NOTES_GENERIC =
   "Could not save these notes. Refresh and check the current intake status.";
 
@@ -683,7 +613,6 @@ describe("F-CLIN-004 / notes action hardening", () => {
     const res = await saveIntakeNotesAction(fd());
     expect(res).toEqual({ ok: true });
     expect(row().practitioner_notes).toBe("looks fine");
-    // Product behaviour preserved: notes stay editable before submission.
     expect(row().status).toBe("in_progress");
   });
 
@@ -764,7 +693,6 @@ describe("F-CLIN-004 / notes action hardening", () => {
     expect(r.submitted_at).toBe("2026-07-01T10:00:00.000Z");
     expect(r.reviewed_at).toBe("2026-07-02T09:00:00.000Z");
     expect(r.reviewed_by).toBe("prac-original");
-    // The patch touches practitioner_notes and nothing else.
     expect(Object.keys(state.updates[0].patch)).toEqual(["practitioner_notes"]);
   });
 
@@ -839,9 +767,6 @@ describe("F-CLIN-004 / notes action hardening", () => {
   });
 });
 
-
-// Existing0246 contract: known non-NULL provenance must decode or hold writes.
-// This adds no review-certification/manual-review policy and does not change notes.
 describe("0246 review transition respects saved questionnaire authority", () => {
   const altered = structuredClone(ISSUED_QUESTIONNAIRE);
   altered.catalogue.steps[0].questions[0].label = "PRIVATE altered issue wording";
@@ -896,9 +821,6 @@ describe("0246 review transition respects saved questionnaire authority", () => 
   });
 });
 
-
-// A scoped catalogue pre-read is not UPDATE authorization. Force valid reads
-// followed by changes so removing an atomic predicate still makes a test RED.
 describe("0246 pre-read cannot replace the atomic review UPDATE guards", () => {
   it.each([
     ["client changes", { client_id: OTHER_CLIENT }],
@@ -919,8 +841,6 @@ describe("0246 pre-read cannot replace the atomic review UPDATE guards", () => {
     expect(interleaved, "the race did not reach the read/write boundary").toBe(true);
     expect(result).toEqual({ ok: false, error: GENERIC });
     expect(state.rows).toEqual([{ ...before, ...change }]);
-    // Unlike a static refusal, this MUST reach the conditional UPDATE and
-    // prove its own predicates matched nothing after the pre-read succeeded.
     expect(state.updates).toHaveLength(1);
     expect(state.updates[0].matched).toBe(0);
     expect(revalidatePath).not.toHaveBeenCalled();

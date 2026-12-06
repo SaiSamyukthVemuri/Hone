@@ -7,21 +7,15 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Multi-studio-user robustness. A user may be an active practitioner in more
-// than one studio (unique key is (studio_id, user_id), NOT user_id). This proves
-// that 2+ active memberships is a REACHABLE state (so the app must not 500 on it)
-// and that RLS still isolates studios the user does not belong to (no weakening).
-
 let a: SeededStudio;
 let b: SeededStudio;
 let c: SeededStudio;
 
 beforeAll(async () => {
-  a = await seedStudio("msa"); // a.userId owns studio a
-  b = await seedStudio("msb"); // b.userId owns studio b
-  c = await seedStudio("msc"); // c.userId owns studio c (a is NOT a member)
+  a = await seedStudio("msa");
+  b = await seedStudio("msb");
+  c = await seedStudio("msc");
 
-  // Give user a a SECOND active membership: an active practitioner row in b.
   await adminQuery(
     `insert into public.practitioners
        (id, studio_id, user_id, display_name, email, role, active)
@@ -69,8 +63,6 @@ describe("RLS is unchanged (no weakening)", () => {
 });
 
 describe("switch-action membership verification (RLS-enforced)", () => {
-  // Mirrors switchStudioAction's guard: it only sets the cookie if this query
-  // (run as the signed-in user) returns a row.
   async function verifySwitch(userId: string, studioId: string) {
     return asUser(userId, (q) =>
       q(

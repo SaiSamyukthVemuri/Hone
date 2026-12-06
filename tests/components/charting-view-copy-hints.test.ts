@@ -6,7 +6,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { ChartingViewContext } from "@/components/charting-view-context";
 import { NewViewHint } from "@/components/charting-view-context";
 
-// The New view copy: guidance lines that exist ONLY in New view. Display only.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;

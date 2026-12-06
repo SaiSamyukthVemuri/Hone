@@ -16,17 +16,9 @@ import { NINE } from "./support/key-oracle";
 import { coherenceViolations, confirmViolations, keyPool } from "./support/row1-properties";
 import { budgetGuard } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — ENG-LOOP V1 05A row 1, one coherent key per pass.
-// Oracle: PR-SNAPSHOT-01 §3 (K0 / bound reads / K1, coherent iff equal), §4 (one
-// bounded retry, pr_key_moved, a failed key read is not a key change, a confirming
-// pass gets no retry and a key difference is pr_key_moved, never unstable_snapshot),
-// §7 (a terminal pass reads nothing else), §15 (isDraft) and SPEC-05A §0.
-// ===========================================================================
-
 const pool = keyPool(parsePrKey);
-const BASE = pool[0]; // open, non-draft #800-like key (three equal objects)
-const FIELD_GROUPS = pool.slice(1); // each differs from BASE in one key field (or state)
+const BASE = pool[0];
+const FIELD_GROUPS = pool.slice(1);
 
 describe("row 1 verify: collectCoherent against the pass-boundary model", () => {
   it("matches the model on 1500 random scripts with moves at random points, read failures and exceptions", () => {
@@ -85,10 +77,6 @@ describe("row 1 verify: collectCoherent against the pass-boundary model", () => 
 });
 
 describe("row 1 verify: every reader result is re-checked (§1 as amended; §0 nothing throws)", () => {
-  // [label, answer, reason when returned by readKey, reason when returned by readBody]
-  // §1: a key result whose key fails isPrKey -> malformed, even repeated; a body result
-  // without an own, defined value -> read_failed; a failure naming a reason outside the
-  // closed set, or anything that is not a result -> read_failed.
   const inherited = Object.assign(Object.create({ value: 1 }), { ok: true });
   const CASES: Array<[string, unknown, string, string]> = [
     ["undefined", undefined, "read_failed", "read_failed"],

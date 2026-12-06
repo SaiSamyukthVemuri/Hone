@@ -2,30 +2,6 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// ===========================================================================
-// 0171 — FAILURE-INJECTION ATOMICITY + REAL GOOGLE LINK REBIND
-// ===========================================================================
-//
-// WHY THIS FILE EXISTS. The concurrency suite proves that a caller-issued
-// ROLLBACK undoes the command — which is ordinary Postgres, not evidence about
-// the command. What matters is that a failure of a MANDATORY INTERNAL STEP,
-// after earlier statements in the same command have already executed, rolls the
-// whole thing back: original still confirmed, its reservation intact, no
-// successor, no audits, no acknowledgement, no partial lineage, no Google churn.
-//
-// HOW THE FAILURES ARE INJECTED. Test-only triggers, created inside the test
-// and dropped in afterEach. They fire only on a synthetic row belonging to the
-// test's own fixture, raise a uniquely identifiable SQLSTATE, and touch nothing
-// in the migration. No production GUC or bypass is introduced, and
-// `snapshot_appointment_buffer` — which is DRIFTED in production and must never
-// be redefined from repo source — is not touched.
-//
-// The Google half seeds a REAL outbound-intent configuration so
-// `enqueue_calendar_outbound` runs its live branches for the first time: the
-// deployed trigger suppresses the delete on cancellation_kind='rescheduled' and
-// REBINDS the predecessor's calendar_event_links row onto a successor carrying
-// rescheduled_from_appointment_id. Nothing calls Google; the worker stays off.
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 const INJECT_SQLSTATE = "HB999";
 
@@ -108,14 +84,8 @@ async function call(f: Fixture, newStart: string, ack = true, presented: string 
   return r.rows[0];
 }
 
-// --- test-only failure injection -------------------------------------------
-
 const injected: string[] = [];
 
-/**
- * Installs a test-only trigger that raises INJECT_SQLSTATE, scoped to rows of
- * ONE studio so no other test is affected. Dropped in afterEach.
- */
 async function inject(
   name: string,
   table: string,
@@ -152,7 +122,6 @@ afterAll(async () => {
   await closePool();
 });
 
-/** Full rollback invariant: nothing the command would have written survives. */
 async function expectFullRollback(f: Fixture): Promise<void> {
   const orig = (
     await adminQuery(`select * from public.appointments where id = $1`, [f.originalId])
@@ -205,8 +174,6 @@ async function expectFullRollback(f: Fixture): Promise<void> {
   expect(outbox.rows[0].n).toBe(0);
 }
 
-// ===========================================================================
-
 describe("0171 — mandatory-step failure injection rolls the whole command back", () => {
   it("STEP D — original cancellation UPDATE fails", async () => {
     const f = await seed("stepD");
@@ -231,9 +198,6 @@ describe("0171 — mandatory-step failure injection rolls the whole command back
       `new.rescheduled_from_appointment_id = '${f.originalId}'::uuid`,
     );
     await expect(call(f, at(11, 10, 0))).rejects.toThrow(/injected failure: t_fail_insert/);
-    // Proof the earlier statement HAD executed before the injected failure:
-    // the trigger only fires on an INSERT carrying the lineage the command sets
-    // in step E, which is reachable only after step D's UPDATE ran.
     await expectFullRollback(f);
   });
 
@@ -274,7 +238,6 @@ describe("0171 — mandatory-step failure injection rolls the whole command back
       `new.id = '${f.originalId}'::uuid and new.rescheduled_to_appointment_id is not null`,
     );
     await expect(call(f, at(11, 10, 0))).rejects.toThrow(/injected failure: t_fail_reverse_lineage/);
-    // The successor existed at the moment this fired — it must be gone.
     await expectFullRollback(f);
   });
 
@@ -323,17 +286,8 @@ describe("0171 — mandatory-step failure injection rolls the whole command back
   });
 });
 
-// ===========================================================================
-// GOOGLE CALENDAR — the deployed transition, exercised for the first time.
-// ===========================================================================
-
 type GoogleFixture = Fixture & { connectionId: string; linkId: string | null };
 
-/**
- * Seeds outbound INTENT (studio flag + owner connection + write calendar), and
- * optionally an active predecessor link. The WORKER stays off — enqueue intent
- * does not require worker execution, and nothing here contacts Google.
- */
 async function seedGoogle(
   label: string,
   opts: { withPredecessorLink: boolean },
@@ -381,8 +335,6 @@ describe("0171 Google — G1: the predecessor link is REBOUND onto the successor
     const out = await call(f, at(11, 10, 0));
     expect(out.result).toBe("success");
 
-    // The original is cancelled as a RESCHEDULE, which is what suppresses the
-    // delete branch of enqueue_calendar_outbound.
     const orig = (
       await adminQuery(
         `select status, cancellation_kind from public.appointments where id = $1`,
@@ -399,7 +351,6 @@ describe("0171 Google — G1: the predecessor link is REBOUND onto the successor
     );
     expect(deletes.rows[0].n).toBe(0);
 
-    // THE REBIND: same row id, now pointing at the successor.
     const links = await adminQuery(
       `select * from public.calendar_event_links where studio_id = $1`,
       [f.studioId],
@@ -409,7 +360,6 @@ describe("0171 Google — G1: the predecessor link is REBOUND onto the successor
     expect(after.id).toBe(f.linkId);
     expect(after.hone_entity_id).toBe(out.new_appointment_id);
     expect(after.deleted_at).toBeNull();
-    // External identity preserved — the client's calendar event is not recreated.
     expect(after.google_event_id).toBe("hone1evt_predecessor");
     expect(after.google_calendar_id).toBe("cal_harness");
     expect(after.connection_id).toBe(f.connectionId);
@@ -441,7 +391,6 @@ describe("0171 Google — G2: the exact successor operation", () => {
     );
     expect(ops.rows[0].payload.sync_version).toBe(succ.sync_version);
 
-    // No create for the successor and no delete for the original.
     const kinds = await adminQuery(
       `select op_type, count(*)::int n from public.calendar_sync_outbox
         where studio_id = $1 group by op_type`,
@@ -464,7 +413,6 @@ describe("0171 Google — G3: no predecessor link", () => {
          from public.calendar_event_links where studio_id = $1`,
       [f.studioId],
     );
-    // Exactly one placeholder link, for the SUCCESSOR, never for the original.
     expect(links.rows).toHaveLength(1);
     expect(links.rows[0].hone_entity_id).toBe(out.new_appointment_id);
     expect(links.rows[0].google_event_id).toBeNull();
@@ -481,8 +429,6 @@ describe("0171 Google — G4: rollback AFTER the rebind has happened", () => {
   it("restores the predecessor link and the outbox when a later mandatory step fails", async () => {
     const f = await seedGoogle("g4", { withPredecessorLink: true });
 
-    // Fail the SECOND audit — which runs after the successor INSERT has already
-    // driven the link rebind and the outbox insert.
     await inject(
       "t_fail_after_rebind",
       "appointment_audit",
@@ -492,7 +438,6 @@ describe("0171 Google — G4: rollback AFTER the rebind has happened", () => {
     );
     await expect(call(f, at(11, 10, 0))).rejects.toThrow(/injected failure: t_fail_after_rebind/);
 
-    // The link is back on the ORIGINAL, at its original version.
     const link = (
       await adminQuery(`select * from public.calendar_event_links where id = $1`, [f.linkId])
     ).rows[0];
@@ -513,7 +458,7 @@ describe("0171 Google — G4: rollback AFTER the rebind has happened", () => {
 
 describe("0171 Google — G5: outbound intent OFF", () => {
   it("creates no outbox row and no link", async () => {
-    const f = await seed("g5"); // flag stays false, no connection
+    const f = await seed("g5");
     const out = await call(f, at(11, 10, 0));
     expect(out.result).toBe("success");
 

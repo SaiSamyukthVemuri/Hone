@@ -33,13 +33,6 @@ import { modelRequiredJobs } from "./support/spec-model";
 import { H810, JOB, REAL, REAL_810_FILES, RUN_810, WORKFLOW_ID, ownRun, sha40, type World } from "./support/world";
 import { budgetGuard, SLOW_ROW_MS } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — ENG-LOOP V1 05A row 3: applicable CI, the V1 model.
-// Oracle: SPEC-05A §3 (b5f3affb), CAP-01 §4/§15 (the single-response listing law,
-// fixtures L1-L9) and CI-ATTEST-01 §5 (the closed run-state table). Scenario rows
-// carry their own provenance (real / synthetic) and negative-control label.
-// ===========================================================================
-
 const IMPL: Impl = {
   parsePrKey,
   parseCompare,
@@ -65,9 +58,6 @@ const realJobsRaw = () => REAL.verify("jobs-810-run-latest.json");
 const runsOf = (runs: any[], total = runs.length) => ({ total_count: total, workflow_runs: runs });
 const runN = (i: number, over: any = {}) => ({ ...clone(realRuns().workflow_runs[0]), id: 40_000_000_000 + i, run_number: 5000 + i, ...over });
 
-// ---------------------------------------------------------------------------
-// §3.1 parseWorkflowRuns — CAP-01 single-response listing law
-// ---------------------------------------------------------------------------
 describe("row 3 verify: parseWorkflowRuns (§3.1, CAP-01 L1-L9)", () => {
   it("real answers parse: #810's pull_request run and production's push run (the parser does not filter)", () => {
     expect(parseWorkflowRuns(realRuns()).ok).toBe(true);
@@ -202,9 +192,6 @@ describe("row 3 verify: parseWorkflowRuns (§3.1, CAP-01 L1-L9)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §3.2 parseRunJobs
-// ---------------------------------------------------------------------------
 describe("row 3 verify: parseRunJobs (§3.2)", () => {
   const job = (i: number, over: any = {}) => ({ ...clone(realJobsRaw().jobs[0]), id: 1_000 + i, name: `job ${i}`, ...over });
 
@@ -294,9 +281,6 @@ describe("row 3 verify: parseRunJobs (§3.2)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §3.3 requiredJobs
-// ---------------------------------------------------------------------------
 describe("row 3 verify: requiredJobs (§3.3)", () => {
   const FLAGS = ["docs_only", "database", "security", "full_matrix_required", "payment", "mobile", "google_calendar"];
 
@@ -327,9 +311,6 @@ describe("row 3 verify: requiredJobs (§3.3)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §3.4 bindCi — the scenario table, through the real parsers and binders
-// ---------------------------------------------------------------------------
 const label = (s: Scenario) => `${s.id}${s.nc ? ` [${s.nc}]` : ""}${s.rule !== undefined ? ` (rule ${s.rule})` : ""}: ${s.title} — ${s.source}`;
 
 describe("row 3 verify: bindCi scenario table (§3.4, §3.5 negative controls NC1-NC6)", () => {
@@ -356,9 +337,6 @@ describe("row 3 verify: rule order — the first rule that fires decides (55 pai
   });
 });
 
-// ---------------------------------------------------------------------------
-// §3.4 bindCi — metamorphic properties
-// ---------------------------------------------------------------------------
 describe("row 3 verify: bindCi metamorphic properties", { timeout: SLOW_ROW_MS }, () => {
   const outcome = (w: World) => {
     const r = evaluate(w, IMPL).result;
@@ -437,7 +415,6 @@ describe("row 3 verify: bindCi metamorphic properties", { timeout: SLOW_ROW_MS }
     const bad: string[] = [];
     for (const s of SCENARIOS) {
       const r0 = evaluate(s.world(), IMPL);
-      // only worlds whose pipeline reaches step 8 with applicable runs: rules 1-7 passed
       if (!r0.result.ok || r0.result.outcome === "NO_RUN") continue;
       for (const [field, ev] of [
         ["forcePush", { timestamp: "2026-01-02T03:04:05Z", before: sha40(5), after: sha40(6) }],
@@ -519,8 +496,6 @@ describe("row 3 verify: bindCi input shapes (§3.4 'Inputs', as amended)", () =>
     ["null arguments", () => null],
   ];
 
-  // f75ca255 §3.4: "requiredJobNames must be a non-empty list of distinct §3.3 job names that includes both
-  // always-required jobs", and §0 "Binders check their inputs first … a Map where a plain object is specified".
   const ALL7 = [JOB.changes, JOB.aggregator, JOB.validate, JOB.db, JOB.payment, JOB.mobile, JOB.google];
   const NAMES: Array<[string, unknown]> = [
     ["an empty array", []],
@@ -547,7 +522,6 @@ describe("row 3 verify: bindCi input shapes (§3.4 'Inputs', as amended)", () =>
     }
   });
 
-  // f75ca255 §3.4: "The shapes are checked BEFORE rule 1, so malformed wins over every rule below."
   const WINS: Array<[string, (a: any) => any]> = [
     ["a fork key (rule 1) with an empty requiredJobNames", (a) => ({ ...a, key: { ...a.key, headRepoId: 4242 }, requiredJobNames: [] })],
     ["a capped diff (rule 2) with jobsByRunId as a Map", (a) => ({ ...a, base: { ...a.base, filesCapped: true }, jobsByRunId: new Map() })],
@@ -570,8 +544,6 @@ describe("row 3 verify: bindCi input shapes (§3.4 'Inputs', as amended)", () =>
     });
   }
 
-  // f75ca255 step 8: "a listing whose capped or events is malformed never gets here: it is malformed before
-  // rule 1" — the pass-2 ambiguity is resolved, so these are strictly malformed.
   const HISTORY: Array<[string, () => any]> = [
     ["activity without branchCreation (the pre-amendment shape)", () => with_((a) => ({ ...a, activity: { forcePush: a.activity.forcePush, branchDeletion: a.activity.branchDeletion } }))],
     ["a listing whose events is not an array", () => with_((a) => ({ ...a, activity: { ...a.activity, forcePush: { events: null, capped: false } } }))],
@@ -595,9 +567,6 @@ describe("row 3 verify: bindCi input shapes (§3.4 'Inputs', as amended)", () =>
 });
 
 describe("row 3 verify: LIVE stacked PR (read-only GraphQL, 2026-10-07)", () => {
-  // associatedPullRequests(f75ca255) = [810, 815]: #815 (05B, draft) is stacked on #810's branch, so every 05A
-  // commit belongs to both PRs. §3.4 rule 5 then reads #810 as shared_head for as long as #815 is open. Safe
-  // (never a pass), but the bottom PR of every stack is UNKNOWN in V1 — a liveness consequence of rule 5.
   it("a PR whose head commit is also in a stacked PR's branch is shared_head, whatever its CI says (§7 R-STACK)", () => {
     const w = SCENARIOS[0].world();
     w.prContext.associated = [810, 815];
@@ -605,13 +574,6 @@ describe("row 3 verify: LIVE stacked PR (read-only GraphQL, 2026-10-07)", () => 
     expect(matches(e.result, { reason: "shared_head" }), JSON.stringify(e.result)).toBe(true);
   });
 
-  // R-STACK's safety half (an operator decision): with the associated-PR clause satisfied, as if it were absent,
-  // do rule 5's head-branch list and rule 7's filters still keep every foreign run from granting? Facts used
-  // (read-only, 2026-10-07): GitHub's schema describes Commit.associatedPullRequests as "The merged Pull Request
-  // that introduced the commit to the repository. If the commit is not present in the default branch,
-  // additionally returns open Pull Requests associated with the commit" (so a closed, unmerged PR is never in it);
-  // closed PRs whose head branch was deleted stay in pulls?head=<owner>:<ref>&state=all (#601, #596); and GitHub's
-  // docs say renaming the head branch of an open PR closes that PR.
   const noClause = () => {
     const w = SCENARIOS[0].world();
     w.prContext.associated = [810];

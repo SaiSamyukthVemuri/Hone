@@ -1,19 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-// FETT photos (HON-43): GET /api/clients/[clientId]/images/[imageId]/signed-url,
-// the photo-cell re-mint (Codex P1 4307807754 moved it off server actions).
-//
-// It returns signed URLs, so it must be NEVER WEAKER than the action it
-// replaces for re-mints. Called DIRECTLY here, so these cases prove the
-// handler's own defence in depth; the session middleware refuses the same
-// requests earlier, and e2e/fett-photos-thumbnail-recovery.spec.ts proves that
-// through the real middleware. Every refusal case has a positive control: the
-// same request, made by the right owner for the right client, gets a URL.
-//
-// The table mock applies the signer's own query filters, so a dropped filter
-// changes what it returns.
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const OTHER_STUDIO = "99999999-9999-9999-9999-999999999999";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
@@ -44,8 +31,6 @@ vi.mock("@/lib/ops/alerts", () => ({
 }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: vi.fn(async () => {
-    // The real helper redirects (anonymous) or throws (no active
-    // practitioner: a receptionist, an uninvited account).
     if (!signedIn) throw new Error("NEXT_REDIRECT");
     if (!practitioner) throw new Error("No active practitioner found for the signed-in user.");
     return { practitioner: { id: PRACT, active: true }, studio: { id: STUDIO } };
@@ -124,7 +109,7 @@ describe("positive controls", () => {
     const { status, text } = await call(CLIENT, IMG, "thumb");
     expect(status).toBe(200);
     expect(JSON.parse(text)).toEqual({ url: `https://storage.test/sign/${THUMB}?token=t` });
-    expect(signed).toEqual([PATH, THUMB]); // authorization ceiling: the original signs first
+    expect(signed).toEqual([PATH, THUMB]);
   });
 
   it("…and the ORIGINAL with variant=original", async () => {
@@ -207,14 +192,14 @@ describe("no oracle, no cache, no CORS, no logged secrets", () => {
 
   it("EVERY response, success or refusal, is no-store and carries no Access-Control-* header", async () => {
     const responses: Response[] = [];
-    responses.push((await call()).res); // 200
-    responses.push((await call(CLIENT, IMG, "x")).res); // 400
+    responses.push((await call()).res);
+    responses.push((await call(CLIENT, IMG, "x")).res);
     table = [];
-    responses.push((await call()).res); // 404
+    responses.push((await call()).res);
     practitioner = false;
-    responses.push((await call()).res); // 403
+    responses.push((await call()).res);
     signedIn = false;
-    responses.push((await call()).res); // 401
+    responses.push((await call()).res);
     expect(responses.map((r) => r.status)).toEqual([200, 400, 404, 403, 401]);
     for (const r of responses) {
       expect(r.headers.get("cache-control")).toBe("no-store, private");
@@ -227,9 +212,9 @@ describe("no oracle, no cache, no CORS, no logged secrets", () => {
       vi.spyOn(console, m).mockImplementation(() => {}),
     );
     try {
-      await call(); // success: a signed URL exists in memory
+      await call();
       table = [row({ storage_path: `${STUDIO}/${OTHER_CLIENT}/${IMG}.png` })];
-      await call(); // rejected path: raises an ops alert
+      await call();
       expect(alerts.calls.length).toBe(1);
       const logged = JSON.stringify([...spies.flatMap((s) => s.mock.calls), alerts.calls]);
       expect(logged).not.toMatch(/storage\.test|token=|\.png|\.webp/);

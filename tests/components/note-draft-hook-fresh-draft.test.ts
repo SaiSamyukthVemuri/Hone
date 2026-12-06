@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Codex P2 on #1879: after a Save or Discard the registry marks the key "no draft". New text typed afterwards is a NEW draft and must not be
-// dropped by a remount because of that old marker.
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -25,7 +23,7 @@ describe("useNoteDraft", () => {
     const host = document.createElement("div");
     const root = createRoot(host);
     await act(async () => root.render(createElement(Probe)));
-    api.settle(); // the real note was saved: the registry says "no draft"
+    api.settle();
     expect(latestDraft(key, null, "p1:s1")).toBeNull();
     await act(async () => api.change({ body: "a new draft after the save" }));
     expect(latestDraft(key, null, "p1:s1")?.fields).toEqual({ body: "a new draft after the save" });
@@ -44,10 +42,6 @@ describe("useNoteDraft", () => {
     expect(latestDraft(key, null, "p1:s1")).toBeNull();
     await act(async () => root.unmount());
   });
-
-
-
-
 
   it("autosave off (enabled=false): an inert API, NO entry, and another page's retained text is untouched", async () => {
     const other = { clientId: "c9", kind: "consultation" as const, target: "new" };
@@ -68,7 +62,7 @@ describe("useNoteDraft", () => {
     await act(async () => root.render(createElement(Off)));
     expect(off.state.phase).toBe("idle");
     expect(off.generation()).toBeNull();
-    expect(await off.discard()).toBe(true); // a no-op, not a server call
+    expect(await off.discard()).toBe(true);
     expect(latestDraft(other, null, "p1:s1")?.fields).toEqual({ body: "retained on another page" });
     await act(async () => root.unmount());
   });

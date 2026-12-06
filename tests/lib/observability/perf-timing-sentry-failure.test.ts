@@ -1,46 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// The telemetry backend is allowed to fail. The page is not.
-//
-// perf-timing runs the instrumented callback inside a Sentry span when the
-// SDK is available. Three things can go wrong with that, and each has a
-// different correct answer:
-//
-//   * the SDK is absent          -> run the work unmeasured;
-//   * it throws BEFORE our work  -> run the work unmeasured, exactly once;
-//   * it throws AFTER our work   -> the work already produced its result, so
-//                                   return it. Do NOT re-run the work, and do
-//                                   NOT surface the telemetry error.
-//
-// The third case is the subtle one, and it is why the implementation captures
-// the callback's own promise rather than merely recording that the callback
-// started. A naive try/catch that falls back to `fn()` runs a page's database
-// reads twice; one that re-throws on "already started" fails a page that had
-// already succeeded, purely because of a telemetry bug. The captured promise
-// separates "the work failed" from "the SDK failed after the work succeeded".
-// ===========================================================================
-
 const state = vi.hoisted(() => ({
   mode: "throw-before" as "throw-before" | "throw-after" | "missing",
-  /** How the BRACKET form's inactive-span API should behave. */
   inactive: "ok" as "ok" | "throws" | "missing",
-  /** Names of inactive spans that were started, then ended. */
   started: [] as string[],
   ended: [] as string[],
 }));
 
 vi.mock("@sentry/nextjs", () => ({
-  // Getters, so a single mocked module can present each API as a function or
-  // as absent, which is how the "SDK not present" branches are reached
-  // without a second mock file.
   get startSpan() {
     if (state.mode === "missing") return undefined;
     return <T>(_options: unknown, callback: () => Promise<T>): Promise<T> => {
       if (state.mode === "throw-before") {
         throw new Error("sentry unavailable");
       }
-      // throw-after: the SDK invoked our callback and then failed.
       void callback();
       throw new Error("sentry failed after invoking");
     };
@@ -95,9 +68,6 @@ describe("Sentry span creation failing", () => {
     state.mode = "throw-after";
     const fn = vi.fn(async () => "work ran");
 
-    // The page succeeded. A telemetry failure afterwards must neither discard
-    // that result nor re-run the work: this wrapper sits on the app shell, so
-    // surfacing the SDK's error here would fail EVERY authenticated route.
     await expect(timed("clients.domain", fn)).resolves.toBe("work ran");
     expect(fn).toHaveBeenCalledTimes(1);
   });
@@ -109,8 +79,6 @@ describe("Sentry span creation failing", () => {
       throw failure;
     });
 
-    // Containment must not swallow a real error: the callback's own outcome
-    // is authoritative in both directions.
     await expect(timed("clients.domain", fn)).rejects.toBe(failure);
     expect(fn).toHaveBeenCalledTimes(1);
   });
@@ -126,9 +94,6 @@ describe("Sentry span creation failing", () => {
 
 describe("bracketed spans reach Sentry too", () => {
   it("opens and closes an inactive span for a bracketed region", () => {
-    // The `.domain` windows are the main page-work phases. Before this, they
-    // appeared in the structured log but were missing from every trace, so the
-    // waterfall could not show the thing it exists to show.
     const handle = startPerfSpan("records.domain");
     expect(state.started).toEqual(["records.domain"]);
     expect(state.ended).toEqual([]);

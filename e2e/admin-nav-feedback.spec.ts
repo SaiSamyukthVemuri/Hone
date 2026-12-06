@@ -3,14 +3,6 @@ import { seedOperatorAuthUser } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
 
-// HON-124 item 7, the admin header: its six controls (Overview, New studio, Rollouts, Ops alerts, Exit to app and the Sign out button) take the shared
-// navigation-row feedback on the dark bar. Each must show THREE distinct, measurable states (a mouse hovers, a finger only presses, a keyboard only focuses),
-// be at least 44px tall, and at 390 px the row must wrap without a horizontal scroll.
-//   hover   : background differs from rest
-//   pressed : (mouse button held) background differs from BOTH rest and hover
-//   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not, and the ring's colour contrasts with the dark bar behind it (>= 3:1), so it is visible
-// Sign out is only pressed, never released on the control, so the session stays.
-
 const NAMES = ["Overview", "New studio", "Rollouts", "Ops alerts", "Exit to app", "Sign out"] as const;
 
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
@@ -39,7 +31,7 @@ async function threeStates(page: Page, row: Locator, label: string) {
   expect(hover, `${label}: hover differs from rest`).not.toBe(rest);
   await page.mouse.down();
   const pressed = await bg(row);
-  await page.mouse.move(1, 1); // release off the control: a press that ends elsewhere is not a click
+  await page.mouse.move(1, 1);
   await page.mouse.up();
   expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
   expect(pressed, `${label}: pressed differs from rest`).not.toBe(rest);
@@ -48,7 +40,6 @@ async function threeStates(page: Page, row: Locator, label: string) {
 
 type Rgb = [number, number, number];
 
-/** Computed colours are not always rgb(): Tailwind v4 colours (bg-neutral-900) compute as oklch(). The browser itself converts any CSS colour to sRGB when it is painted on a canvas pixel. */
 async function toSrgb(page: Page, css: string): Promise<[number, number, number, number]> {
   return page.evaluate((c) => {
     const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
@@ -61,7 +52,6 @@ async function toSrgb(page: Page, css: string): Promise<[number, number, number,
   }, css);
 }
 
-/** The first non-transparent colour in a computed box-shadow (Tailwind's empty layers come first), as sRGB. */
 async function firstVisibleColour(page: Page, value: string): Promise<Rgb> {
   for (const m of value.matchAll(/(?:rgba?|oklch|oklab|lab|lch|hsla?|hwb|color)\([^)]*\)/g)) {
     const [r, g, b, a] = await toSrgb(page, m[0]);
@@ -78,7 +68,6 @@ const contrast = (a: Rgb, b: Rgb) => {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
 };
-/** The colour the bar paints behind the row: the nearest ancestor with a non-transparent background. */
 const barColour = (l: Locator) =>
   l.evaluate((e) => {
     for (let n = e.parentElement; n; n = n.parentElement) {
@@ -93,11 +82,11 @@ async function focusRing(page: Page, row: Locator, label: string) {
   const rest = await ring(row);
   await row.focus();
   await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab"); // arrive by keyboard, so :focus-visible applies
+  await page.keyboard.press("Tab");
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   const drawn = await ring(row);
   expect(drawn, `${label}: keyboard focus draws a ring`).not.toBe(rest);
-  const ringColour = await firstVisibleColour(page, drawn); // the ring layer of the box-shadow
+  const ringColour = await firstVisibleColour(page, drawn);
   const bar = await firstVisibleColour(page, await barColour(row));
   expect(ringColour.every(Number.isFinite) && bar.every(Number.isFinite), `${label}: the ring and bar colours parse (${drawn})`).toBe(true);
   expect(ringColour, `${label}: the ring colour differs from the bar`).not.toEqual(bar);

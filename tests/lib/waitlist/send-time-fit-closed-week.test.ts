@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// A closed week is a real ZERO; a failed lookup is not. Both used to come back as the same `{ ok: false }`, so a studio with no open weekday was told
-// "We couldn't check availability" and could not invite anyone beyond the estimate.
-
 const h = vi.hoisted(() => ({
   range: { ok: true, slots: [], scanned: [], skippedOutsideHorizon: [] } as Record<string, unknown>,
   studio: { data: { slug: "s", timezone: "UTC", buffer_minutes: 0 }, error: null } as { data: unknown; error: unknown },

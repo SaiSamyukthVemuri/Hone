@@ -3,20 +3,6 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 
-// HON-48 simultaneous booking. Several actors (the owner, a second practitioner,
-// a receptionist) try to book the SAME time at the same moment, on separate
-// connections, through the three real writers: create_internal_appointment_v2
-// (practitioner / owner) and receptionist_create_appointment (front desk, as an
-// authenticated user). The contract proved here, for BOTH capacity modes:
-//   * exactly ONE booking per contested resource survives (OFF: the whole
-//     studio is one resource; ON: one per practitioner);
-//   * every loser gets an HONEST refusal: a named refusal result or the
-//     exclusion error the app maps to "that time is no longer available"
-//     (23P01). Never a second booking, never a deadlock (40P01), a
-//     serialisation failure (40001), a lock timeout (55P03) or any other error;
-//   * ground truth in the table and the audit agrees with the winners.
-// Synthetic data on the run's own stack only.
-
 let B: SynthStudio;
 let serviceId: string;
 let deskUserId: string;
@@ -30,8 +16,6 @@ const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 type Outcome = { kind: "created" | "refused" | "error"; detail: string };
 type Racer = { name: string; run: (start: string) => Promise<Outcome> };
 
-// Refusals a loser may honestly return. buffer_conflict is the soft-gap refusal;
-// 23P01 is the hard actual-overlap exclusion (the app maps it to "slot taken").
 const HONEST_REFUSALS = new Set(["buffer_conflict", "23P01"]);
 
 async function setup(capacity: boolean) {
@@ -73,7 +57,6 @@ const classify = (e: unknown): Outcome => {
   return { kind: HONEST_REFUSALS.has(code) ? "refused" : "error", detail: code };
 };
 
-// A practitioner (or owner) booking through the service-role command.
 const practitionerBooks =
   (name: string, actor: () => string, target: () => string, outside = false): Racer => ({
     name,
@@ -92,7 +75,6 @@ const practitionerBooks =
     },
   });
 
-// The front desk, as the authenticated user the app presents to Postgres.
 const receptionistBooks = (name: string, target: () => string): Racer => ({
   name,
   run: async (start) => {
@@ -148,7 +130,6 @@ afterAll(async () => {
 });
 
 const ROUNDS = 6;
-// Rounds are 3 hours apart: a 60-minute visit plus the 30-minute soft buffer must not touch the next round's contested times.
 const HOURS = ["00", "03", "06", "09", "12", "15"];
 
 for (const capacity of [false, true]) {
@@ -162,7 +143,6 @@ for (const capacity of [false, true]) {
     it("two practitioners and the front desk booking the SAME time at once: exactly one booking per resource, honest refusals for the rest", async () => {
       for (let i = 0; i < ROUNDS; i += 1) {
         const start = T(`${HOURS[i]}:00`);
-        // Owner books the owner, the second practitioner books themself, the desk books each of them.
         const racers = [
           practitionerBooks("owner->owner", owner, owner),
           practitionerBooks("member->member", member, member),
@@ -173,7 +153,6 @@ for (const capacity of [false, true]) {
         const created = results.filter((r) => r.outcome.kind === "created");
         const errors = results.filter((r) => r.outcome.kind === "error");
         expect(errors, `round ${i}: ${JSON.stringify(results)}`).toHaveLength(0);
-        // OFF: one studio-wide resource -> 1. ON: one per practitioner -> 2.
         const expected = capacity ? 2 : 1;
         expect(created, `round ${i}: ${JSON.stringify(results)}`).toHaveLength(expected);
         expect(await confirmedAt(start)).toBe(expected);
@@ -218,7 +197,6 @@ for (const capacity of [false, true]) {
             [B.studioId, owner(), T(`${hh}:00`), T(`${HOURS[i]}:59`)],
           )
         ).rows[0].n as number;
-        // On capacity OFF the booking is studio-wide; either way it is a single row for the owner's window.
         expect(n).toBeLessThanOrEqual(1);
       }
     });
@@ -227,7 +205,7 @@ for (const capacity of [false, true]) {
       for (let i = 0; i < ROUNDS; i += 1) {
         const hh = Number(HOURS[i]);
         const first = `${String(hh).padStart(2, "0")}:00`;
-        const second = `${String(hh + 1).padStart(2, "0")}:00`; // touches the end of the first; inside the 30-minute gap
+        const second = `${String(hh + 1).padStart(2, "0")}:00`;
         const a = practitionerBooks("owner->owner early", owner, owner);
         const b = receptionistBooks("desk->owner late", owner);
         const [ra, rb] = await Promise.all([a.run(T(first)), b.run(T(second))]);

@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Supabase returns { data: null, error } instead of throwing, so a failed WRITE looked like success. These pin the real error
-// shape ({ error }) for each connection-store write: it must surface (throw ConnectionWriteError, or a closed result) and never be
-// reported as success, and a failed read must not lead to a "connected" row without a verified token.
-
 type Res = { data: unknown; error: unknown };
 const h = vi.hoisted(() => ({
   ops: [] as Array<{ table: string; op: string; payload?: unknown }>,
@@ -160,7 +156,6 @@ describe("persistConnectedFromCallback (P-1): no token returned", () => {
     expect(statuses).toEqual(["connected", "reconnect_required"]);
     const demote = writes("calendar_connections").find((w) => w.op === "update")!.payload as { last_error_code: string };
     expect(demote.last_error_code).toBe("secret_store_failed");
-    // O-2: the log argument is a fixed string, never an id, message or error object.
     const calls = (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls;
     expect(calls.map((c) => c.length)).toEqual(calls.map(() => 1));
     expect(calls.map((c) => c[0])).toEqual(["google_calendar_error:oauth_persist:store_secret"]);

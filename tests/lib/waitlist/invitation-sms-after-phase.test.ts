@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
-// MUST stay the first Next import: it is what Next's own server bootstrap runs
-// before any request exists. Without it Next's request storage is an inert stub
-// that throws on use, and nothing below would be Next's real behaviour.
 import "next/dist/server/node-environment-baseline";
 import { after } from "next/server";
 import { cookies, headers } from "next/headers";
@@ -10,26 +7,6 @@ import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
 import { createWorkStore } from "next/dist/server/async-storage/work-store";
 import { createRequestStoreForRender } from "next/dist/server/async-storage/request-store";
-
-// ===========================================================================
-// SMS-01 — the invitation text must not change the Invite to book Server
-// Action's request (Codex P2 4212846620; the SENTRY-AFTER-01 mechanism).
-//
-// In Next 15.5 a CALLBACK handed to after() enrols the request's own work-unit
-// store. When the HTTP response closes -- the practitioner navigates away
-// while the invitation email is still sending -- Next sets that SHARED store's
-// phase to "after". The action then returns, revalidates and re-renders, and
-// every cookies()/headers() call throws `used "cookies" inside "after(...)"`.
-// A started PROMISE is waitUntil only: it keeps the invocation alive and never
-// touches the phase.
-//
-// Everything Next-side here is real: after(), cookies(), headers(), the store
-// factories and onClose/waitUntil wired as its app-page handler wires them
-// (see tests/lib/analytics/server-after-phase.test.ts). The adapter is the real
-// one; its database, session and both channel senders are substituted. The
-// CONTROL reproduces the production error first, so the case asserting its
-// absence cannot pass vacuously.
-// ===========================================================================
 
 const RAW = "r".repeat(64);
 const ADMITTED = {
@@ -43,7 +20,6 @@ const ADMITTED = {
 
 const rpc = vi.fn();
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
-    // The admission round is plumbing (lib/waitlist/auto-round.ts); this suite is about the admit call.
     rpc: (name: string, args: unknown) =>
       name === "open_new_client_waitlist_admission_round"
         ? Promise.resolve({ data: [{ result: "opened" }], error: null })
@@ -81,7 +57,6 @@ type RequestStoreArgs = Parameters<typeof createRequestStoreForRender>;
 
 const opened: Array<{ settle(): Promise<void> }> = [];
 
-/** One authenticated Server Action request, wired as Next wires a real one. */
 function openRequest() {
   const response = new EventEmitter();
   const keptAlive: Array<Promise<unknown>> = [];
@@ -128,7 +103,6 @@ function openRequest() {
       return workAsyncStorage.run(workStore, () => workUnitAsyncStorage.run(requestStore, fn));
     },
     closeSubscribers: () => response.listenerCount("close"),
-    /** The practitioner goes away while the action is still running. */
     async clientGoesAway(): Promise<void> {
       response.emit("close");
       await new Promise((resolve) => setImmediate(resolve));
@@ -142,7 +116,6 @@ function openRequest() {
   return request;
 }
 
-/** What the rest of the action (revalidate + re-render) does with the request. */
 async function readRequest(): Promise<{ session?: string; cookieHeader: string | null }> {
   const jar = await cookies();
   const requestHeaders = await headers();
@@ -207,12 +180,10 @@ describe("the invitation text and the Server Action's request phase", () => {
 
     const pending = request.run(() => invite());
     await vi.waitFor(() => expect(sendWaitlistInvitationEmail).toHaveBeenCalledTimes(1));
-    // The email is still sending when the practitioner navigates away.
     await request.run(() => request.clientGoesAway());
     releaseEmail();
     await expect(pending).resolves.toMatchObject({ state: "committed", delivery: "accepted" });
 
-    // inviteToBookAction now revalidates and Next re-renders in the SAME store.
     await request.run(async () => {
       expect(request.requestStore.phase).toBe("action");
       await expect(readRequest()).resolves.toEqual({
@@ -220,9 +191,7 @@ describe("the invitation text and the Server Action's request phase", () => {
         cookieHeader: `${SESSION_COOKIE_NAME}=${SESSION_COOKIE_VALUE}`,
       });
     });
-    // Nothing waited on the response closing...
     expect(request.closeSubscribers()).toBe(0);
-    // ...and the text was kept alive by after() and sent once.
     expect(request.keptAlive).toHaveLength(1);
     await Promise.all(request.keptAlive);
     expect(sendWaitlistInvitationSms).toHaveBeenCalledTimes(1);

@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// 0319 app wiring — SOURCE guards. Behaviour is proved in
-// tests/db/waitlist-times-unsuitable.db.test.ts.
-
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const ACTIONS = read("app/invitation/[token]/actions.ts");

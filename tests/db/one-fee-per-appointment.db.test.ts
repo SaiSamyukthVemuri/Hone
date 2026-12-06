@@ -2,11 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, closePool, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// Migration 0338: ONE manual fee per appointment, across BOTH fee types, enforced by a partial unique index over
-// (appointment_id, stripe_livemode) for status in (ready, pending_stripe, succeeded). Real database, real concurrency
-// (separate pooled connections), synthetic rows only. Failed and cancelled attempts free the appointment; a refunded fee is
-// still `succeeded` and still holds it; session_payment is outside the index; test and live modes are independent.
-
 const INDEX = "payment_charge_attempts_one_fee_per_appointment_uniq";
 type Reason = "no_show_fee" | "late_cancellation_fee";
 let s: SeededStudio;
@@ -21,7 +16,6 @@ afterAll(async () => {
 
 async function seedAppointment(): Promise<string> {
   const id = randomUUID();
-  // A distinct calendar day per appointment (date arithmetic: a month-day counter overflows past 31).
   const day = new Date(Date.UTC(2031, 0, 1 + slot++)).toISOString().slice(0, 10);
   await adminQuery(
     `insert into public.appointments
@@ -154,7 +148,7 @@ describe("concurrency: two prepares of DIFFERENT types, real parallel connection
     const first = adminTx(async (q) => {
       await q(INSERT, args(randomUUID(), a, "late_cancellation_fee", "ready", false));
       firstInserted();
-      await gate; // hold the transaction open: the row is not yet visible to anyone else
+      await gate;
     });
     await inserted;
     let secondSettled = false;

@@ -60,8 +60,6 @@ describe("Fact<T> — known zero is a value, every absence is a cause", () => {
     const b = unknownBecause<number>("unavailable");
     const out = combineFacts(a, b, (x, y) => x + y);
     expect(out.known).toBe(false);
-    // The owner reads the sentence for the thing that actually went wrong,
-    // not for whichever operand happened to be second.
     if (!out.known) expect(out.cause).toBe("not_recorded");
   });
 
@@ -94,15 +92,11 @@ describe("the five causes are five different sentences", () => {
   });
 
   it("NO DISPOSITION RECORDED is not the same claim as a READ FAILURE", () => {
-    // The whole reason this type exists. One is the studio's state; the other
-    // is Hone's. Collapsing them was the design review's rejected proposal.
     expect(UNKNOWN_LABEL.not_recorded).not.toBe(UNKNOWN_LABEL.unavailable);
     expect(UNKNOWN_EXPLANATION.not_recorded).not.toBe(UNKNOWN_EXPLANATION.unavailable);
   });
 
   it("HISTORICALLY UNKNOWABLE is not the same claim as CURRENTLY UNAVAILABLE", () => {
-    // One will never have an answer; the other might on the next request. Only
-    // one of them is worth offering the owner an action for.
     expect(UNKNOWN_LABEL.unknowable).not.toBe(UNKNOWN_LABEL.unavailable);
     expect(UNKNOWN_EXPLANATION.unknowable).not.toBe(UNKNOWN_EXPLANATION.unavailable);
     expect(UNKNOWN_ACTION.unknowable).toBeUndefined();

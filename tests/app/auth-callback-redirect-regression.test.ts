@@ -1,18 +1,6 @@
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// SEC-001 regression map (Privacy, 2026-10-24). tests/app/auth-callback-redirect.test.ts
-// (#971) is the original 17-case proof and is left unchanged. This file adds
-// the cases it does not execute:
-//   - the framework request type: Next hands the route a NextRequest, not a
-//     plain Request, so the hostile matrix runs through NextRequest too;
-//   - WHATWG URL normalization: tab, CR and LF are stripped while parsing, so
-//     "/\t/host" becomes the protocol-relative "//host" after the
-//     startsWith("/") check has already passed;
-//   - a callback with no code keeps a hostile `next` on the login error page;
-//   - the invitation statuses that keep the caller's destination ("linked" /
-//     "already_linked" without a studio choice) still validate it.
-
 const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), identify: vi.fn(), capture: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   auth: { exchangeCodeForSession: h.exchange }, rpc: h.reconcile,

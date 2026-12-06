@@ -4,21 +4,10 @@ import { adminQuery, asRole, asUser, closePool, seedStudio } from "./helpers/har
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// HON-7 C1 — the capacity panel's invitation count, against REAL GRANTS.
-//
-// The first version read new_client_waitlist_invitations through the admin
-// (service_role) client. 0188 grants SELECT on that table to `authenticated`
-// alone, behind the owner policy, so service_role was refused (42501) and the
-// panel always answered "couldn't check". The unit tests mocked past the
-// grants. This runs the SAME select the action issues, as the roles involved.
-// ===========================================================================
-
 afterAll(async () => {
   await closePool();
 });
 
-// The exact filter chain in window-capacity-actions.ts.
 const COUNT = `
   select count(*)::int as n
     from public.new_client_waitlist_invitations

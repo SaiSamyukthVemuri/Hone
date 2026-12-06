@@ -19,20 +19,8 @@ import {
 } from "@/lib/sessions/point-of-care-memory";
 import { buildAreaMinutesBreakdown } from "@/lib/treatment-time/area-bucket";
 
-// Point-of-care treatment memory, proven against the REAL migrated local
-// database as the `authenticated` role — so RLS, the 0128 structured-area
-// child rows, the soft-delete columns and the actual stored types are all
-// exercised, not mocked.
-//
-// The SQL below mirrors the loader's PostgREST select exactly (same columns,
-// same filters, same join). The rows it returns are fed through the SAME pure
-// builders the application uses, so what is asserted is the end-to-end result
-// a practitioner sees.
-
 let s: SeededStudio;
 let other: SeededStudio;
-// Same studio, different client — the isolation control that studio scoping
-// alone would not catch.
 let otherClientId: string;
 
 const CHARTED_AT = "2026-01-01T10:00:00Z";
@@ -42,14 +30,10 @@ const CURRENT_AT = "2026-07-01T10:00:00Z";
 let chartedSessionId: string;
 let emptySessionId: string;
 let currentSessionId: string;
-// A fully-charted session belonging to a DIFFERENT studio, newer than the real
-// treatment — the cross-tenant control.
 let foreignSessionId = "";
 let multiAreaBlockId: string;
 let singleAreaBlockId: string;
 
-// The loader's select, as SQL. Kept in lockstep with BLOCK_COLUMNS in
-// lib/sessions/last-treatment-loader.ts.
 const BLOCK_SQL = `
   select b.id, b.session_id, b.sort_order, b.block_name, b.primary_area, b.side,
          b.mode, b.apilus_modality, b.energy_level, b.minutes_performed,
@@ -93,13 +77,6 @@ type Counted = {
   blockReads: () => number;
 };
 
-// Wraps a harness query fn so a test can prove the read is bounded.
-//
-// `count` alone would be vacuous — loadMemory contains three literal calls, so
-// it can only ever return 3 no matter how the data grows. `blockReads` is the
-// assertion that means something: it counts executions of the BATCHED block
-// statement, which is where an N+1 (one read per session, per block or per
-// area) would actually show up.
 function counting(query: UserQuery): Counted {
   let n = 0;
   let blocks = 0;
@@ -147,8 +124,6 @@ beforeAll(async () => {
     [otherClientId, s.studioId, "Other client, same studio"],
   );
 
-  // 1. The REAL previous treatment: one multi-area block (Cheek/left +
-  //    Sideburn/right) with one stored duration, plus a single-area block.
   chartedSessionId = await insertSession(s, s.clientId, CHARTED_AT);
   await adminQuery(
     "update public.sessions set next_session_note = $2 where id = $1",
@@ -194,8 +169,6 @@ beforeAll(async () => {
     [singleAreaBlockId],
   );
 
-  // Two live passes on the multi-area block (hairs are summable), plus one
-  // soft-deleted pass that must never be counted.
   await adminQuery(
     `insert into public.electrolysis_entries
        (session_id, block_id, area, mode, hairs_treated,
@@ -214,15 +187,10 @@ beforeAll(async () => {
     [deletedEntryId, chartedSessionId, multiAreaBlockId],
   );
 
-  // 2. A NEWER session with nothing charted on it — the exact row that used to
-  //    win `order started_at desc limit 1` and hide the treatment above.
   emptySessionId = await insertSession(s, s.clientId, EMPTY_AT);
 
-  // 3. The session being charted right now.
   currentSessionId = await insertSession(s, s.clientId, CURRENT_AT);
 
-  // 4. Cross-client and cross-studio noise, both newer than the real
-  //    treatment, both fully charted.
   const otherClientSession = await insertSession(s, otherClientId, EMPTY_AT);
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area, minutes_performed)
@@ -241,9 +209,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// The whole read path, as the application performs it: sessions (already in
-// memory on the real page), one batched blocks read, entries from the same
-// already-loaded sessions.
 async function loadMemory(opts: {
   userId: string;
   studioId: string;
@@ -302,9 +267,6 @@ async function loadMemory(opts: {
       };
     }
 
-    // On the real page these arrive with the sessions read; here they are a
-    // third statement so the fixture stays readable. The count assertion below
-    // accounts for that explicitly.
     const entries = (await c.query(ENTRY_SQL, [[selected.id]])).rows;
     const byBlock = new Map<string, typeof entries>();
     for (const e of entries) {
@@ -362,7 +324,6 @@ describe("1-2. the newest CHARTED session wins over a newer empty one", () => {
       before: CURRENT_AT,
       excludeSessionId: currentSessionId,
     });
-    // The empty session is the newest candidate but not the selected one.
     expect(r.selected?.id).toBe(chartedSessionId);
     expect(r.selected?.started_at).toBe(new Date(CHARTED_AT).toISOString());
   });
@@ -380,7 +341,6 @@ describe("3-4. a multi-area block's duration is credited exactly once", () => {
     const combined = r.breakdown.filter((b) => b.area === "Cheek · Sideburn");
     expect(combined).toHaveLength(1);
     expect(combined[0].minutes).toBe(30);
-    // Never once per area.
     expect(r.breakdown.find((b) => b.area === "Cheek")).toBeUndefined();
     expect(r.breakdown.find((b) => b.area === "Sideburn")).toBeUndefined();
   });
@@ -402,7 +362,7 @@ describe("3-4. a multi-area block's duration is credited exactly once", () => {
     );
     expect(total).toBe(stored.rows[0].total);
     expect(total).toBe(42);
-    expect(total).not.toBe(72); // 30 credited twice + 12
+    expect(total).not.toBe(72);
   });
 
   it("a single-area block still buckets under its bare area", async () => {
@@ -472,7 +432,6 @@ describe("5-6. the memory view model carries the fields that were missing", () =
     const reading = memory.areas[0].readings.find(
       (r) => r.field === "thermolysisDurationSeconds",
     );
-    // PostgREST/pg hands `numeric` back as a string; the builder coerces.
     expect(reading?.value).toBe("0.733 seconds");
   });
 
@@ -503,8 +462,6 @@ describe("7. cross-client and cross-studio rows cannot enter the summary", () =>
     });
     expect(JSON.stringify(r)).not.toMatch(/FORBIDDEN-OTHER-STUDIO/);
 
-    // Belt and braces: even asking for the foreign studio's blocks directly
-    // returns nothing for this user.
     const leak = await asUser(s.userId, (q) =>
       q(BLOCK_SQL, [other.studioId, [foreignSessionId]]),
     );
@@ -521,9 +478,6 @@ describe("7. cross-client and cross-studio rows cannot enter the summary", () =>
   });
 });
 
-// Every place a deleted pass's number could surface in the memory: a numeric
-// field equal to it or summed with it (anything >= it), or the number as a
-// whole token in display text once UUIDs (ids and keys) are removed.
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
 function deletedPassLeaks(value: unknown, n: number, at = "memory"): string[] {
   if (typeof value === "number") return value >= n ? [`${at} = ${value}`] : [];
@@ -538,7 +492,7 @@ function deletedPassLeaks(value: unknown, n: number, at = "memory"): string[] {
 }
 
 describe("8a. the deleted-pass check reads values, not a string full of UUIDs (HON-73)", () => {
-  const id = "3f2c9999-1a2b-4c3d-8e4f-0a1b2c3d4e5f"; // a valid v4 UUID that contains 9999
+  const id = "3f2c9999-1a2b-4c3d-8e4f-0a1b2c3d4e5f";
   const clean = { sessionId: id, totalHairs: 65, areas: [{ key: `${id}:cheek`, hairs: 65, passCount: 2, readings: [{ value: "40" }] }] };
 
   it("the old string check fails on a clean memory whose UUID contains 9999; the value check passes", () => {
@@ -590,13 +544,8 @@ describe("8. soft-deleted blocks and entries are excluded", () => {
       before: CURRENT_AT,
       excludeSessionId: currentSessionId,
     });
-    // 40 + 25 live; the 9999-hair deleted pass is excluded.
     expect(r.memory?.areas[0].hairs).toBe(65);
     expect(r.memory?.totalHairs).toBe(65);
-    // The deleted pass's number appears in no field. Asserted on the values,
-    // not on JSON.stringify(memory): that string carries random UUIDs, and a
-    // UUID containing "9999" failed this check at random (HON-73, DB lane of
-    // run 47477060507, with totalHairs correctly 65).
     expect(deletedPassLeaks(r.memory, 9999)).toEqual([]);
   });
 
@@ -631,14 +580,8 @@ describe("9. the read is bounded — no N+1 per session, per block or per area",
       before: CURRENT_AT,
       excludeSessionId: currentSessionId,
     });
-    // THE meaningful assertion: the batched block statement executes exactly
-    // ONCE for the whole candidate window, with its structured areas joined in.
-    // Two blocks, three structured areas and three passes were seeded; an N+1
-    // per session / per block / per area would push this above 1.
     expect(r.blockReads).toBe(1);
     expect(r.memory?.areas).toHaveLength(2);
-    // sessions + blocks(+areas) + entries. On the real page the sessions and
-    // entries arrive with getClientById, so the panel costs ONE query.
     expect(r.queries).toBe(3);
   });
 
@@ -667,7 +610,6 @@ describe("9. the read is bounded — no N+1 per session, per block or per area",
       studioId: isolated.studioId,
       clientId: isolated.clientId,
     });
-    // 8 sessions, 8 blocks, 16 structured areas — still ONE block read.
     expect(r.blockReads).toBe(1);
     expect(r.queries).toBe(3);
   });
@@ -700,8 +642,6 @@ describe("fail-soft", () => {
       "insert into public.laser_entries (session_id, zone) values ($1,'Chin')",
       [laser],
     );
-    // The loader reads laser content from the session's embedded entries, which
-    // the harness fixture supplies explicitly here.
     const sessions = await asUser(isolated.userId, (q) =>
       q(SESSION_SQL, [isolated.studioId, isolated.clientId]),
     );

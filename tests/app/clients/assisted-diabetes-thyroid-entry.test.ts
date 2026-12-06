@@ -1,18 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The diabetes / thyroid subtype on the PRACTITIONER-ASSISTED path (#525/#527).
-//
-// A practitioner sitting with the client may record what the client tells them
-// about their health history — the subtype is health history, so it belongs to
-// them. What must NOT change is the boundary that work established: the
-// client's own first-person confirmations stay the client's, provenance is
-// still derived on the server from the session, and nothing a practitioner does
-// here is presented as the client's consent.
-//
-// The real server action runs against an in-memory fake with PostgREST filter
-// semantics, so "stored" means the row genuinely changed and "refused" means it
-// genuinely did not.
-
 type Row = Record<string, unknown>;
 
 type DbState = {
@@ -73,8 +60,6 @@ function makeFakeSupabase(state: DbState) {
         const matched = rowsFor(table).filter((r) => matches(r, predicates));
         for (const r of matched) {
           Object.assign(r, patch);
-          // The 0015 trigger bumps updated_at on every update; modelling it is
-          // what makes the optimistic-concurrency token real.
           r.updated_at = new Date(
             Date.parse(String(r.updated_at)) + 1000,
           ).toISOString();
@@ -93,8 +78,6 @@ function makeFakeSupabase(state: DbState) {
   }
 
   return {
-    // Existing unit facade: only the governed CAS command, not a generic admin
-    // write. Actual PostgreSQL locks/ACLs/profile atomicity remain DB proof.
     async rpc(fn: string, args: Record<string, unknown>) {
       if (fn !== "write_intake_revision") throw new Error("unexpected writer");
       const matched = state.intakes.filter((r) => r.id === args.p_intake_id && r.studio_id === args.p_studio_id && r.client_id === args.p_client_id && !r.deleted_at);
@@ -255,8 +238,6 @@ describe("1. a practitioner can record the subtype", () => {
   });
 
   it("survives a later save that does not resend it", async () => {
-    // The merge is existing-first, so an answer recorded on one step is not
-    // lost when a subsequent step saves.
     await save({ medical_conditions: ["diabetes"], diabetes_type: "type_2" });
     const second = await save({ legal_name: "Dana Reyes" });
 
@@ -266,8 +247,6 @@ describe("1. a practitioner can record the subtype", () => {
   });
 
   it("persists EVERY canonical value, catch-alls included", async () => {
-    // The assisted editor renders the same option list, so every value a client
-    // can choose must also be recordable by a practitioner sitting with them.
     for (const [key, condition] of [
       ["diabetes_type", "diabetes"],
       ["thyroid_type", "thyroid"],
@@ -319,7 +298,6 @@ describe("2. the assisted path is not the soft way in", () => {
     });
 
     expect(res.ok).toBe(false);
-    // Nothing landed — not the bad value, and not the parent answer alongside it.
     expect(storedResponses().diabetes_type).toBeUndefined();
     expect(storedResponses().medical_conditions).toBeUndefined();
     expect(currentIntake().updated_at).toBe(T0);
@@ -337,8 +315,6 @@ describe("2. the assisted path is not the soft way in", () => {
   });
 
   it("still allows an incomplete save — a work in progress is normal", async () => {
-    // Recording the condition now and the type in a moment must not be refused;
-    // only a PRESENT value that is not on the list is.
     const res = await save({ medical_conditions: ["diabetes"] });
 
     expect(res.ok).toBe(true);
@@ -357,7 +333,6 @@ describe("3. the client-owned boundary is exactly where it was", () => {
     expect(res.ok).toBe(true);
     const prov = storedResponses()[PROV] as Record<string, unknown>;
     expect(prov).toBeDefined();
-    // Attribution comes from the session, never from the payload.
     expect(JSON.stringify(prov)).toContain(PRAC_A);
   });
 
@@ -368,15 +343,11 @@ describe("3. the client-owned boundary is exactly where it was", () => {
       ack_accurate: true,
     });
 
-    // The save itself is refused, because it would CHANGE a client-owned
-    // answer. Either way the confirmation must not be stored.
     expect(res.ok).toBe(false);
     expect(storedResponses().ack_accurate).toBeUndefined();
   });
 
   it("keeps the subtype out of the client-owned set", async () => {
-    // Two-way: the subtype is practitioner-recordable, the confirmations are
-    // not. If this ever inverts, the tests above stop meaning what they say.
     expect(CLIENT_OWNED_RESPONSE_KEYS.has("diabetes_type")).toBe(false);
     expect(CLIENT_OWNED_RESPONSE_KEYS.has("thyroid_type")).toBe(false);
     expect(CLIENT_OWNED_RESPONSE_KEYS.has("ack_accurate")).toBe(true);

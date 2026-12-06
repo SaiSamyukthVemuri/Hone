@@ -11,10 +11,6 @@ import {
   cleanupFakeStripeFiles,
 } from "@/lib/stripe/e2e-fake-ledger";
 
-// Security + behaviour proof for the guarded cross-process fake-Stripe ledger.
-// Every operation requires the fake-Stripe activation guard to pass; paths are
-// tmpdir + validated-run-id only; stored data is test-safe.
-
 const RUN = () => `run-${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 const savedEnv = { ...process.env };
 function enableFake(runId: string) {
@@ -46,7 +42,7 @@ const call = (over = {}) => ({
 
 describe("ledger is fail-closed (guard required for every op)", () => {
   it("append/read/config/cleanup all throw when fake mode is OFF", () => {
-    const r = RUN(); // fake mode not enabled
+    const r = RUN();
     expect(() => appendFakeCallToLedger(r, call())).toThrow();
     expect(() => readFakeStripeCalls(r)).toThrow();
     expect(() => setFakeStripeBehavior(r, null, "decline")).toThrow();
@@ -78,10 +74,8 @@ describe("path safety", () => {
     enableFake(r);
     try {
       appendFakeCallToLedger(r, call());
-      // The written file must live directly under tmpdir with the fixed prefix.
       const calls = readFakeStripeCalls(r);
       expect(calls).toHaveLength(1);
-      // Sanity: tmpdir is where we operate.
       expect(tmpdir().length).toBeGreaterThan(0);
     } finally {
       cleanupFakeStripeFiles(r);
@@ -105,7 +99,6 @@ describe("append + read + behaviour", () => {
         currency: "cad",
         resultId: "pi_test_e2e_x_1",
       });
-      // No forbidden fields anywhere in the serialized ledger.
       const raw = JSON.stringify(calls);
       for (const bad of ["email", "@", "last4", "name", "signature", "secret", "sk_"]) {
         expect(raw.toLowerCase()).not.toContain(bad);
@@ -119,11 +112,11 @@ describe("append + read + behaviour", () => {
     const r = RUN();
     enableFake(r);
     try {
-      expect(readFakeOutcome(r, "sel-A")).toBe("success"); // no config yet
+      expect(readFakeOutcome(r, "sel-A")).toBe("success");
       setFakeStripeBehavior(r, "sel-A", "decline");
-      setFakeStripeBehavior(r, null, "processing"); // default
+      setFakeStripeBehavior(r, null, "processing");
       expect(readFakeOutcome(r, "sel-A")).toBe("decline");
-      expect(readFakeOutcome(r, "sel-B")).toBe("processing"); // falls to default
+      expect(readFakeOutcome(r, "sel-B")).toBe("processing");
       clearFakeStripeBehavior(r);
       expect(readFakeOutcome(r, "sel-A")).toBe("success");
     } finally {
@@ -144,7 +137,6 @@ describe("run isolation + cleanup", () => {
       expect(readFakeStripeCalls(a)).toHaveLength(1);
       expect(readFakeStripeCalls(b)).toHaveLength(1);
       expect(readFakeStripeCalls(a)[0].resultId).toBe("pi_a");
-      // Cleaning A leaves B.
       enableFake(a);
       cleanupFakeStripeFiles(a);
       expect(readFakeStripeCalls(a)).toHaveLength(0);

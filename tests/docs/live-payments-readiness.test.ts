@@ -2,13 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 
-// PR #168. Docs-level guarantees for the live-payments readiness
-// review. These tests pin that the readiness document exists, that
-// it declares the strict conclusion, and that the related runbook
-// + deployment docs stay in sync with the doc's claims. The
-// machine-enforcement on the actual Stripe guards lives in
-// tests/lib/billing/live-mode-blockers.test.ts.
-
 function readDoc(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
@@ -27,10 +20,6 @@ describe("docs/16 readiness doc exists and declares the conclusion", () => {
     expect(exists).toBe(true);
   });
 
-  // AMENDED 2026-07-27: the name asserted a CURRENT conclusion while the string it
-  // pinned is the DATED 2026-06-10 verdict. Live session payments are now enabled for
-  // approved studios and production-exercised. The guard now requires the verdict to be
-  // present AND explicitly marked historical, so it can never again read as current.
   it("its dated headline verdict is retained but explicitly marked historical", () => {
     expect(READINESS).toMatch(/Status:\s*NOT READY FOR LIVE PAYMENTS/i);
     expect(READINESS).toMatch(/\[HISTORICAL[^\]]*\]\s*Status: NOT READY FOR LIVE PAYMENTS/i);
@@ -42,9 +31,6 @@ describe("docs/16 readiness doc exists and declares the conclusion", () => {
     expect(READINESS).toMatch(/2026-06-08/);
   });
 
-  // AMENDED 2026-07-27: Guard 3 (the payment_charge_attempts_livemode_false_check DB
-  // CHECK) was DROPPED by migration 0101. This guard now pins the historical three-guard
-  // model as a record of the pre-live posture, not as current mechanism.
   it("documents the three independent dormancy guards as the historical pre-live model", () => {
     expect(READINESS).toMatch(/Guard 1:.*key gate/i);
     expect(READINESS).toMatch(/Guard 2:.*early return|Guard 2:.*manual fee/i);
@@ -68,8 +54,6 @@ describe("docs/16 names every blocker that must be closed", () => {
 
   for (const blocker of REQUIRED_BLOCKERS) {
     it(`mentions blocker keyword "${blocker}"`, () => {
-      // Case-insensitive substring match; the doc is long and
-      // structured, this only proves the blocker is referenced.
       expect(READINESS.toLowerCase()).toContain(blocker.toLowerCase());
     });
   }
@@ -91,9 +75,6 @@ describe("docs/16 names every blocker that must be closed", () => {
   });
 
   it("the doc lists all 7 'Test mode only' UI copy locations", () => {
-    // The exact filenames are pinned by the live-mode-blockers
-    // test; here we just check the readiness doc names each one
-    // so an operator reading docs/16 knows where to look.
     for (const f of [
       "PortalPaymentMethodForm.tsx",
       "PortalCardOnFileCard.tsx",
@@ -124,10 +105,6 @@ describe("docs/16 documents what is already production-safe", () => {
 
 describe("docs/16 honest-non-claims block exists", () => {
   it("declares that no live payments are enabled by this PR", () => {
-    // The non-claims block opens with "does NOT do any of the
-    // following:" and then bullets "Enable live payments." several
-    // lines below. We match both anchors with a [\s\S]* between
-    // them so the regex crosses newlines.
     expect(READINESS).toMatch(
       /does NOT[\s\S]{0,300}Enable live payments/,
     );
@@ -138,7 +115,6 @@ describe("docs/16 honest-non-claims block exists", () => {
   });
 
   it("declares that no UI copy was changed in this PR", () => {
-    // The block says: "the 7 'Test mode only' strings remain"
     expect(READINESS).toMatch(/(seven|7)[\s\S]{0,40}Test mode only[\s\S]{0,40}remain/i);
   });
 });
@@ -165,10 +141,6 @@ describe("docs/10 deployment doc reaffirms the dormancy posture", () => {
 
 describe("docs/14 AI handoff references the PR #168 readiness review", () => {
   it("the status line names a current PR (PR #168 or later)", () => {
-    // The doc's "Current production status (as of PR #N)" line
-    // rolls forward with each docs PR. We assert it is at PR #168
-    // or higher so PR #168's contract holds without locking
-    // future PRs to back-edit this file.
     const m = HANDOFF.match(/Current production status \(as of PR #(\d+)\)/);
     expect(m).not.toBeNull();
     if (m) {
@@ -178,9 +150,6 @@ describe("docs/14 AI handoff references the PR #168 readiness review", () => {
   });
 
   it("the PR #168 readiness decision is still referenced in the handoff", () => {
-    // Even when the status line rolls forward, the PR #168
-    // decision (live payments NOT enabled) must remain
-    // searchable in the handoff bullet list.
     expect(HANDOFF).toMatch(/PR #168/);
     expect(HANDOFF).toMatch(/Live payments are NOT enabled/);
   });

@@ -5,10 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeskCalendar } from "@/app/(desk)/desk/DeskCalendar";
 import type { DeskScheduleRow } from "@/lib/desk/read";
 
-// A view or date change on the receptionist calendar can commit LATE: the response lands after the receptionist has already opened "Find an
-// opening" and started filling it in. The new period must replace the calendar underneath, never the open panel or what was typed into it.
-// (Re-rendering DeskCalendar with new date/view props is exactly what the router's late commit does.)
-
 vi.mock("@/app/(desk)/desk/contact-actions", () => ({ getDeskAppointmentContactAction: vi.fn() }));
 vi.mock("@/app/(desk)/desk/booking-actions", () => ({
   getDeskBookingOptionsAction: vi.fn(), findDeskOpeningsAction: vi.fn(), bookDeskOpeningAction: vi.fn(), searchDeskBookingClientsAction: vi.fn(),
@@ -66,7 +62,7 @@ describe("a late view or date change", () => {
     expect(time.value).toBe("pm");
     expect(from.value).toBe("2099-06-20");
 
-    render(NEXT_MONTH, "month"); // the slow Month response finally commits
+    render(NEXT_MONTH, "month");
 
     expect(panel(), "the panel was remounted").toBe(section);
     expect(panel().textContent).toContain("Search availability");

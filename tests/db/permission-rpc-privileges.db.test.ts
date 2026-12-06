@@ -3,21 +3,8 @@ import { RPC_NAMES, RPC_PRIVILEGES } from "../security/permission-coverage.regis
 import { rpcPrivilegeDrift } from "../security/rpc-privilege-drift";
 import { adminQuery, closePool } from "./helpers/harness";
 
-// The permission engine function may be absent on a database built from the repository migrations alone (local and CI
-// stacks) and is then not counted as drift; only that row is exempt (tests/security/rpc-privilege-drift.ts). Every other
-// command is always compared, including the two that exist only on the hosted database, which are recorded as ABSENT.
-//
-// Reads the REAL execute privileges of every database command the app calls by name, from a migrated database, and
-// requires them to equal what permission-coverage.registry.ts records. A grant that widens (an `anon` or `authenticated`
-// letter appearing) fails here and is reviewed. Local database only, read only.
-
 afterAll(closePool);
 
-// One letter per role (a anon, u authenticated, s service_role, "-" when it cannot run it), then D for security
-// definer or I for invoker; a second group after a comma is a second overload. A name with NO function in the public
-// schema is "ABSENT". The absence must be tested on the joined row (count of matching functions), not on the letters:
-// has_function_privilege on a missing row is NULL, which reads as "-", so a missing function would otherwise look like
-// an invoker function nobody can run ("---I").
 export async function readRpcPrivileges(names: readonly string[]): Promise<Record<string, string>> {
   const { rows } = await adminQuery(
     `select n.name,

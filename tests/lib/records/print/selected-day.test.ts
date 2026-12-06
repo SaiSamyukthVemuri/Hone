@@ -54,7 +54,6 @@ describe("selectedDayBounds (studio-local day -> half-open UTC interval)", () =>
 
 describe("zones that skip midnight (America/Santiago, 2026-09-06: 00:00 -> 01:00)", () => {
   const SCL = "America/Santiago";
-  // 00:00 -04 on 6 Sep does not exist; the first real instant is 01:00 -03 = 04:00Z.
   it("the selected day starts at the first real instant, not an hour into the day before", () => {
     expect(selectedDayBounds("2026-09-06", SCL)).toEqual({
       fromUtc: "2026-09-06T04:00:00.000Z",
@@ -68,8 +67,8 @@ describe("zones that skip midnight (America/Santiago, 2026-09-06: 00:00 -> 01:00
     });
   });
   it("a visit in the hour the old mapping stole belongs to the day before, and only to it", () => {
-    const lateFifth = s("late-5th", "2026-09-06T03:30:00.000Z"); // 23:30 -04 on 5 Sep
-    const firstSixth = s("first-6th", "2026-09-06T04:00:00.000Z"); // 01:00 -03 on 6 Sep
+    const lateFifth = s("late-5th", "2026-09-06T03:30:00.000Z");
+    const firstSixth = s("first-6th", "2026-09-06T04:00:00.000Z");
     const rows = [lateFifth, firstSixth];
     expect(ids(selectSessionsForDay(rows, scope("2026-09-05", SCL)))).toEqual(["late-5th"]);
     expect(ids(selectSessionsForDay(rows, scope("2026-09-06", SCL)))).toEqual(["first-6th"]);
@@ -113,7 +112,7 @@ describe("malformed input is unavailable, never an empty day (Privacy Q-3, Q-6)"
 });
 
 describe("selectSessionsForDay: midnight boundaries", () => {
-  const day = "2026-05-10"; // [04:00Z, next 04:00Z) in Toronto
+  const day = "2026-05-10";
   it("includes the first instant of the local day and excludes the last instant of the previous one", () => {
     expect(ids(selectSessionsForDay([s("prev", "2026-05-10T03:59:59.999Z"), s("first", "2026-05-10T04:00:00.000Z")], scope(day)))).toEqual(["first"]);
   });
@@ -121,7 +120,7 @@ describe("selectSessionsForDay: midnight boundaries", () => {
     expect(ids(selectSessionsForDay([s("last", "2026-05-11T03:59:59.999Z"), s("next", "2026-05-11T04:00:00.000Z")], scope(day)))).toEqual(["last"]);
   });
   it("a late-evening local visit is on its local date even though its UTC date is the next day", () => {
-    const evening = s("evening", "2026-05-11T02:30:00.000Z"); // 22:30 on 10 May in Toronto
+    const evening = s("evening", "2026-05-11T02:30:00.000Z");
     expect(ids(selectSessionsForDay([evening], scope("2026-05-10")))).toEqual(["evening"]);
     expect(selectSessionsForDay([evening], scope("2026-05-11")).kind).toBe("empty");
   });

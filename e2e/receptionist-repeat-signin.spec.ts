@@ -2,10 +2,6 @@ import { test, expect } from "@playwright/test";
 import { prepareDeskPage, signInWithMagicLink } from "./helpers/desk";
 import { createLocalAuthUser, seedE2eStudio, sql } from "./helpers/seed";
 
-// A receptionist who has ALREADY accepted signs in again. reconcile_my_pending_invitation has nothing left to do (no_invitation), so the callback used to
-// keep /dashboard, which sends a user with no practitioner membership to /no-access and its paid-signup form ("Start your studio"). They belong on the desk.
-// Unit coverage: tests/app/auth-callback-receptionist-repeat-signin.test.ts. This proves it through the real callback and session.
-
 test("a receptionist signing in again lands on the desk and is never shown the paid-signup page", async ({ page }) => {
   test.setTimeout(240_000);
   const studio = await seedE2eStudio();

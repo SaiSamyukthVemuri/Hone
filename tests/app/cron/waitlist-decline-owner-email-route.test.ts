@@ -57,8 +57,7 @@ describe("the backstop route", () => {
   it("declares a literal maxDuration equal to the constant the sweep budget was derived from, and the budget leaves room for one slow row", async () => {
     const { DECLINE_OWNER_EMAIL_ROUTE_MAX_DURATION_SECONDS, DECLINE_OWNER_EMAIL_SWEEP_BUDGET_MS } = await import("@/lib/waitlist/decline-owner-email-gate");
     expect(read("app/api/cron/waitlist-decline-owner-email/route.ts")).toContain(`export const maxDuration = ${DECLINE_OWNER_EMAIL_ROUTE_MAX_DURATION_SECONDS};`);
-    expect(DECLINE_OWNER_EMAIL_ROUTE_MAX_DURATION_SECONDS).toBeLessThanOrEqual(60); // Hobby
-    // worst case for one row: a 15s provider timeout, retried once under the same key
+    expect(DECLINE_OWNER_EMAIL_ROUTE_MAX_DURATION_SECONDS).toBeLessThanOrEqual(60);
     expect(DECLINE_OWNER_EMAIL_SWEEP_BUDGET_MS + 30_000).toBeLessThan(DECLINE_OWNER_EMAIL_ROUTE_MAX_DURATION_SECONDS * 1000);
   });
   it("is scheduled in vercel.json", () => {

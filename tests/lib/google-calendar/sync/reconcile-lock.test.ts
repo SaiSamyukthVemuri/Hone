@@ -7,11 +7,6 @@ import {
   type LockRedis,
 } from "@/lib/google-calendar/sync/reconcile-lock";
 
-// Phase B2.3-b — the per-studio reconciliation lock + the route coordinator. The
-// critical property is FAIL-CLOSED: with no backend (or a throwing one) acquire must
-// report 'unavailable' so the caller never sweeps unlocked. Release/renew/cursor are
-// ownership-token guarded (compare-token).
-
 function okRedis(over: Partial<LockRedis> = {}): LockRedis {
   return {
     get: vi.fn(async () => null),
@@ -76,7 +71,7 @@ describe("renew (compare-token PEXPIRE)", () => {
     expect(await lock.renew!("s", "t")).toBe(true);
     const call = (redis.eval as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(call[0]).toContain("pexpire");
-    expect(call[2]).toEqual(["t", 100000]); // ttl ms
+    expect(call[2]).toEqual(["t", 100000]);
   });
 
   it("returns false when ownership lost (pexpire -> 0)", async () => {
@@ -109,12 +104,11 @@ describe("coordinator — global lock + durable studio cursor", () => {
     const coord = createReconcileCoordinator(redis);
     expect(await coord.writeCursor("ct", "studio-3")).toBe(true);
     const call = (redis.eval as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(call[0]).toContain("redis.call('get', KEYS[1]) == ARGV[1]"); // guards on the coordinator token
+    expect(call[0]).toContain("redis.call('get', KEYS[1]) == ARGV[1]");
     expect(call[2]).toEqual(["ct", "studio-3"]);
-    expect(await coord.writeCursor("ct", null)).toBe(true); // clear path
+    expect(await coord.writeCursor("ct", null)).toBe(true);
     const clearCall = (redis.eval as ReturnType<typeof vi.fn>).mock.calls[1];
     expect(clearCall[0]).toContain("del");
-    // stale token (eval -> 0) cannot advance the cursor
     expect(await createReconcileCoordinator(okRedis({ eval: vi.fn(async () => 0) })).writeCursor("stale", "x")).toBe(false);
   });
 
@@ -126,7 +120,6 @@ describe("coordinator — global lock + durable studio cursor", () => {
     await dead.writeCursor("dt", "studio-7");
     const cursorCall = (redis.eval as ReturnType<typeof vi.fn>).mock.calls[0];
     expect(cursorCall[1]).toEqual([RECONCILE_DEAD_ALERT_LOCK_KEY, RECONCILE_DEAD_ALERT_CURSOR_KEY]);
-    // The two namespaces are distinct — no collision with the main coordinator.
     expect(RECONCILE_DEAD_ALERT_LOCK_KEY).not.toBe("gcal_reconcile:coordinator:lock");
     expect(RECONCILE_DEAD_ALERT_CURSOR_KEY).not.toBe("gcal_reconcile:studio_cursor");
   });

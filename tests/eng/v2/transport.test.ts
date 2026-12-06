@@ -16,17 +16,6 @@ import { BLOB_PATHS, POLICY, createReaders } from "../../../scripts/eng/v2/adapt
 import { gitBlobSha, loadLocalCi, tablePinnedTo } from "../../../scripts/eng/v2/adapter/local-ci.mjs";
 import { fakeGitHub } from "./support/fake-github";
 
-// ===========================================================================
-// ENG-LOOP V1 05A: the transport (CAP-01 §4) and the dedicated credential.
-//
-//   * no dedicated token -> no request at all, and the operator's session is
-//     never a fallback;
-//   * the child environment is built from nothing: an empty config dir and
-//     home, the dedicated token, and no inherited credential;
-//   * the token is never an argument, a result, a detail or a statistic;
-//   * every reader refuses an out-of-type parameter before any request.
-// ===========================================================================
-
 const DEDICATED = "github_pat_DEDICATEDdedicatedDEDICATED0123456789";
 const OPERATOR = "gho_OPERATORsessionOPERATOR0123456789abcd";
 

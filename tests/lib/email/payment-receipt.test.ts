@@ -4,12 +4,6 @@ import {
   chargeReasonLabel,
 } from "@/lib/email/templates/payment-receipt";
 
-// PR #175. The payment receipt template is the truthful content
-// pinned for the receipt path. The disclaimers are the load-
-// bearing piece: live mode is structurally disabled and the
-// body must say so unambiguously while test mode is the only
-// mode that can produce a receipt.
-
 const FIXTURE = {
   studioName: "Willow Electrolysis",
   studioContactEmail: "studio@example.test",
@@ -65,10 +59,6 @@ describe("buildPaymentReceiptEmail: body disclaimers (load-bearing)", () => {
   });
 
   it("text body says the practitioner can issue a test-mode refund in Hone (PR #181)", () => {
-    // PR #181. Replaced the stale "Refund handling is not enabled in
-    // Hone yet" copy (pre-PR-#178) because PR #178 shipped a
-    // test-mode manual refund path. The new copy stays test-mode-
-    // truthful and names the practitioner (Hone-only audience).
     const out = buildPaymentReceiptEmail(FIXTURE);
     expect(out.text).toMatch(
       /If this test payment needs to be refunded, the practitioner can issue a test-mode refund in Hone\./,

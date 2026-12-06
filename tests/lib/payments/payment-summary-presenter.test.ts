@@ -10,10 +10,6 @@ import {
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
 import type { SessionPaymentExistingAttemptSummary } from "@/lib/billing/session-payment-types";
 
-// Pure presenter for the compact practitioner payment card. No PHI in fixtures
-// (synthetic emails/ids only). These lock the privacy + state contract that the
-// component relies on.
-
 function attempt(
   over: Partial<SessionPaymentExistingAttemptSummary> = {},
 ): SessionPaymentExistingAttemptSummary {
@@ -53,7 +49,6 @@ describe("maskReceiptEmail — never reveals the full address", () => {
     expect(maskReceiptEmail("jo@studio.care")).toBe("j•••@studio.care");
   });
   it("bullet count grows with the local part (never fewer than three)", () => {
-    // "practitioner" = 12 chars → first char + 11 bullets.
     expect(maskReceiptEmail("practitioner@example.com")).toBe(
       `p${"•".repeat(11)}@example.com`,
     );
@@ -65,8 +60,8 @@ describe("maskReceiptEmail — never reveals the full address", () => {
     expect(maskReceiptEmail("not-an-email")).toBe("");
     expect(maskReceiptEmail("@example.com")).toBe("");
     expect(maskReceiptEmail("a@")).toBe("");
-    expect(maskReceiptEmail("a@localhost")).toBe(""); // no dot in domain
-    expect(maskReceiptEmail("a b@example.com")).toBe(""); // whitespace
+    expect(maskReceiptEmail("a@localhost")).toBe("");
+    expect(maskReceiptEmail("a b@example.com")).toBe("");
   });
   it("never returns the original full local part", () => {
     const out = maskReceiptEmail("secretname@example.com");
@@ -121,12 +116,9 @@ describe("derivePaymentSummary — one current headline per state", () => {
       derivePaymentSummary(attempt({ receiptStatus: "failed" })),
     ).toMatchObject({ kind: "paid_receipt_failed", headline: "Paid" });
   });
-  // Photos e1 (#1427 @ c543c48ab): a PARTIAL refund the provider reports succeeded (5000 of 15000) read "Refunded · $150.00" in the
-  // header while the panel said "Amount refunded: $50.00". Headline and amount now state the partial; money controls unchanged.
   it("e1: a partial succeeded refund (ours + provider succeeded, 5000 of 15000) says 'Partly refunded' with the refunded amount, never 'Refunded' with the charge", () => {
     const row = attempt({ amountCents: 15000, refundStatus: "succeeded", stripeRefundStatus: "succeeded", refundAmountCents: 5000, refundedAt: "2026-07-13T10:00:00Z" });
     expect(derivePaymentSummary(row)).toMatchObject({ kind: "refunded", headline: "Partly refunded", amountCents: 5000, currency: "cad" });
-    // provider silent behaves the same
     expect(derivePaymentSummary({ ...row, stripeRefundStatus: null })).toMatchObject({ headline: "Partly refunded", amountCents: 5000 });
   });
   it("e1: a FULL refund still reads 'Refunded' with the charge amount; the cumulative-receipt case too", () => {
@@ -157,17 +149,13 @@ describe("derivePaymentSummary — one current headline per state", () => {
       });
     }
     expect(derivePaymentSummary(attempt({ ...ok, stripeRefundStatus: "pending" }))).toMatchObject({ kind: "refund_pending" });
-    // N2: requires_action must say action is needed, not "processing"
     expect(derivePaymentSummary(attempt({ ...ok, stripeRefundStatus: "requires_action" }))).toMatchObject({
       kind: "refund_action",
       headline: "Refund needs action at Stripe",
     });
-    // no readable refund amount, or an unknown value: not "Refunded"
     expect(derivePaymentSummary(attempt({ refundStatus: "succeeded" }))).toMatchObject({ kind: "refund_review" });
     expect(derivePaymentSummary(attempt({ refundStatus: "weird" }))).toMatchObject({ kind: "refund_review" });
-    // a provider trace on a refund that did not complete: needs review, not "Paid"
     expect(derivePaymentSummary(attempt({ refundStatus: "failed", stripeRefundStatus: "failed" }))).toMatchObject({ kind: "refund_review" });
-    // our plain failed refund with no trace keeps the charge headline (money stayed, retry allowed)
     expect(derivePaymentSummary(attempt({ refundStatus: "failed" }))).toMatchObject({ kind: "paid" });
   });
   it("failed → issue tone", () => {

@@ -13,8 +13,6 @@ import {
   WAITLIST_SEARCH_PATH,
 } from "@/lib/waitlist/paths";
 
-// Pin public URLs used by the owner workspace and the existing stored bell links.
-
 describe("the owner waitlist uses its canonical workspace URLs", () => {
   it("the six paths", () => {
     expect(WAITLIST_PATH).toBe("/waitlist");

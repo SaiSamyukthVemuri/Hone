@@ -1,6 +1,3 @@
-// 05C independent verification, in process: the real `runShepherdCli` export with an injected fake `gh` spawn
-// (README contract: runShepherdCli({ argv, env, out, err, now, spawn, local, toolVersion, receiptsDir })).
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import path from "node:path";

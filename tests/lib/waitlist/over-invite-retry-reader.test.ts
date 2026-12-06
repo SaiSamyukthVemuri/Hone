@@ -16,8 +16,6 @@ vi.mock("@/lib/waitlist/over-invite-port", async (orig) => ({
 
 const { retryByKind } = await import("@/lib/waitlist/over-invite-run");
 
-// The retry's replace answer carries no address, so the address must come from the OWNER'S session reader. This is the only unit test that
-// sees the reader reach the delivery step.
 describe("retryByKind hands the owner's reader to delivery", () => {
   it("the very reader passed in is the 4th argument of deliverIssued", async () => {
     const row = { state: "failed", reason_class: "delivery_refused", invitation_id: "old" };

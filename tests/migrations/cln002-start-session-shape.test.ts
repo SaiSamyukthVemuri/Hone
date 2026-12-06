@@ -6,15 +6,6 @@ import {
   resolveStartSessionShape,
 } from "../db/helpers/start-session-shape";
 
-// CLN-002 characterization is schema-aware (tests/db/cln002-coalesce-
-// characterization.db.test.ts): it asks the database which start_session it runs.
-// This pins the detector on BOTH shapes, without a database, so a wrong detector
-// cannot make the DB test pass for the wrong reason.
-//
-//   0181  the REAL migration text in this repo (the production chain's body).
-//   0241  a verbatim fixture of the body from #1035 head bfd266d9 (0241 is not in
-//         this repo until #1035 merges; the fixture header carries its sha256).
-
 const ROOT = path.resolve(__dirname, "../..");
 
 function body0181(): string {
@@ -24,7 +15,6 @@ function body0181(): string {
   const open = sql.indexOf("as $$\n", start);
   const close = sql.indexOf("\n$$;", open);
   const text = sql.slice(open + "as $$\n".length, close);
-  // The five-argument function, not the four-argument wrapper that follows it.
   expect(text).toContain("p_studio_id");
   expect(text).toContain("pg_advisory_xact_lock");
   return text;

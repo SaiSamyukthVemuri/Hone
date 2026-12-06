@@ -3,20 +3,12 @@ import { describe, expect, it } from "vitest";
 import { countVersion, migrationVersions } from "./helpers/migration-state";
 import { grantedRoles, revokedRoles, REQUIRED_REVOKES, BLANKET_FUNCTION_GRANT } from "./helpers/grant-posture";
 
-// 0375 · a separate private client IDENTIFICATION-PHOTO
-// store. Source contract only; behaviour (default OFF, consent, access, deletion,
-// the closed 0231 bypass) is proved against a real database in
-// tests/db/client-id-photo.db.test.ts.
-
 const VERSION = "0375";
 const FILE = "supabase/migrations/0375_client_identification_photo_store.sql";
 const sql = readFileSync(FILE, "utf8");
-/** Executable SQL only: line comments stripped before block comments. */
 const EXECUTABLE = sql.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ");
-/** Top level only (function bodies blanked). */
 const TOP_LEVEL = EXECUTABLE.replace(/\$\$[\s\S]*?\$\$/g, " <body> ");
 
-/** Authenticated commands and the RLS predicate: revoked from all four, granted to authenticated only. */
 const AUTHENTICATED: Array<[string, string]> = [
   ["client_id_photo_can_read", "uuid, uuid"],
   ["client_id_photo_wording_current", "uuid"],
@@ -27,12 +19,10 @@ const AUTHENTICATED: Array<[string, string]> = [
   ["remove_client_id_photo", "uuid"],
   ["reserve_client_id_photo_path", "uuid"],
 ];
-/** The deletion queue is drained by the SERVER only: revoked from all four, granted to service_role only. */
 const SERVICE_ROLE_ONLY: Array<[string, string]> = [
   ["pending_client_id_photo_object_deletions", "integer"],
   ["ack_client_id_photo_object_deletion", "text"],
 ];
-/** Granted to NOBODY: internal helpers, operator commands and trigger functions. */
 const NOBODY: Array<[string, string]> = [
   ["client_id_photo_actor", "uuid"],
   ["client_id_photo_switch_on", "uuid"],
@@ -45,7 +35,6 @@ const NOBODY: Array<[string, string]> = [
   ["client_id_photo_queue_object", ""],
   ["client_id_photo_on_client_archive", ""],
   ["clients_portrait_pointer_frozen", ""],
-  // the 0231 setter is retired
   ["set_client_portrait", "uuid, uuid, uuid"],
 ];
 
@@ -59,7 +48,6 @@ const TABLES = [
   "client_id_photo_pending_object_deletions",
 ];
 
-/** Every function this migration creates, with its body. */
 function createdFunctions(): Array<{ name: string; body: string }> {
   const out: Array<{ name: string; body: string }> = [];
   const re = /create or replace function public\.(\w+)\([\s\S]*?\$\$([\s\S]*?)\$\$;/g;
@@ -69,7 +57,6 @@ function createdFunctions(): Array<{ name: string; body: string }> {
 
 describe("0375 sits correctly in the migration sequence", () => {
   it("is present exactly once, above the migrations it builds on", () => {
-    // NO isRepoMax pin: it is a claim about the tree, and goes red in composition.
     expect(countVersion(VERSION)).toBe(1);
     const versions = migrationVersions();
     expect(versions, "clients_id_studio_id_unique").toContain("0001");
@@ -193,8 +180,6 @@ describe("0375 reservation, drain, consent and bucket rules", () => {
   });
 
   it("the reserve cap is five LIVE reservations for this client, each held fifteen minutes", () => {
-    // Offline pin for the cap that tests/db/client-id-photo.db.test.ts proves on a stack: raising or lowering it, or counting other
-    // clients' or expired reservations, must change this.
     const reserve = createdFunctions().find((f) => f.name === "reserve_client_id_photo_path")!.body;
     expect(reserve).toMatch(
       /select count\(\*\) from public\.client_id_photo_pending_object_deletions q\s+where q\.reserved_client_id = p_client_id and q\.reservation and q\.delete_after > now\(\)\) >= 5 then/,
@@ -224,8 +209,6 @@ describe("0375: cancelling an in-flight upload keeps its queue entry until the r
       expect(body, name).toMatch(
         /update public\.client_id_photo_pending_object_deletions\s+set reservation = false, reserved_client_id = null\s+where reserved_client_id = (p_client_id|new\.id) and reservation;/,
       );
-      // The race: a cancelled row made due at once can be drained and acknowledged while the upload is still running, and the object
-      // that then lands has no queue entry. Nothing in a cancel path may set the due time.
       expect(body, `${name} must not set delete_after`).not.toMatch(/delete_after\s*=/);
     }
   });
@@ -233,7 +216,6 @@ describe("0375: cancelling an in-flight upload keeps its queue entry until the r
   it("no statement in the migration sets delete_after to now(), and the only place that sets a window end is the reservation", () => {
     expect(EXECUTABLE).not.toMatch(/delete_after\s*=\s*now\(\)/);
     const setters = [...EXECUTABLE.matchAll(/delete_after\s*=/g)];
-    // The drain and the ack READ delete_after with <=; no assignment exists at all (the column default makes ordinary deletions due at once).
     expect(setters).toHaveLength(0);
   });
 
@@ -248,7 +230,6 @@ describe("0375: cancelling an in-flight upload keeps its queue entry until the r
     const reserve = createdFunctions().find((f) => f.name === "reserve_client_id_photo_path")!.body;
     const windows = [...reserve.matchAll(/now\(\) \+ interval '([^']+)'/g)].map((m) => m[1]);
     expect(windows).toEqual(["15 minutes"]);
-    // The invariant that bounds the window is stated in the header (the migration cannot enforce it; there is no upload path here).
     const header = sql.split("\nbegin;")[0].replace(/\n--\s*/g, " ");
     expect(header).toMatch(/THE UPLOAD-LIFETIME INVARIANT/);
     expect(header).toMatch(/unable to create the object after the reservation's delete_after/);
@@ -285,7 +266,6 @@ describe("0375 keeps ID photos apart from treatment photos and closes the 0231 b
   });
 });
 
-// The rollback. Behaviour (refusals, a real up / down / up, the restored grants) is proved in tests/db/client-id-photo-roundtrip.db.test.ts.
 const DOWN_FILE = "supabase/rollbacks/0375_client_identification_photo_store.down.sql";
 const down = readFileSync(DOWN_FILE, "utf8");
 const DOWN_EXECUTABLE = down.replace(/--[^\n]*/g, " ");
@@ -303,7 +283,6 @@ describe("0375 rollback", () => {
     expect(head, "no session-level set is recommended").not.toMatch(/^--\s+set hone\./m);
     expect(head.replace(/\n--\s*/g, " ")).toMatch(/NEVER put this setting in alter database \.\.\. set or alter role \.\.\. set/);
     expect(head).toMatch(/STAYS REVOKED from public, anon, authenticated and\s+--\s+service_role/);
-    // The accepted consequence of dropping the pointer guard, in plain words (line breaks and comment markers ignored).
     const flat = head.replace(/\n--\s*/g, " ");
     expect(flat).toContain(
       "After the down, the pointer column is writable through the clients table as it was before this migration; the old setter stays revoked and the portrait stays off in the application.",
@@ -328,8 +307,6 @@ describe("0375 rollback", () => {
   });
 
   it("refuses on a stored photo row and on a queued storage deletion, each as a real condition that raises (not a constant)", () => {
-    // The behaviour is proved in tests/db/client-id-photo-roundtrip.db.test.ts; these pin the conditions offline, so replacing either one
-    // with `if false` (or dropping its raise) goes red here and not only on a stack.
     expect(DOWN_EXECUTABLE).toMatch(
       /if exists \(select 1 from public\.client_id_photos\) then\s+raise exception 'down refused: stored identification photos still exist[^']*' using errcode = 'P0375';\s+end if;/,
     );

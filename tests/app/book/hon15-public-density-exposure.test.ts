@@ -2,14 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-15 (BOOK-PRIVACY-01), exposure baseline. SYNTHETIC data only.
-//
-// What an UNAUTHENTICATED visitor can learn about schedule density from the two
-// public server actions, with no login, token or client record. It pins today's
-// behaviour (including the gaps) so a repair is measured against it; it changes
-// nothing. The rate limiter is mocked open here on purpose: the limiter's own
-// shape is pinned separately by source reads below.
-
 const queries: Array<{ table: string; op: string }> = [];
 
 const scenario = {
@@ -46,9 +38,6 @@ vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => scenario.studio,
 }));
 
-// The bulk loaders are counted, not reimplemented: they are the two reads the
-// range pass makes for the WHOLE window, so their call count is the headline
-// number this file is about.
 vi.mock("@/lib/booking/studio-wide-availability", () => ({
   getStudioWideDefaultsSafe: async () => {
     queries.push({ table: "studio_availability_default", op: "bulk" });
@@ -114,8 +103,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 
-// Everything below is imported for module load only — this suite calls exactly
-// one action and must not send anything.
 vi.mock("@/lib/email/send-appointment", () => ({
   sendBookingConfirmationToClient: async () => ({ ok: true }),
   sendBookingNotificationToStudio: async () => ({ ok: true }),
@@ -131,7 +118,6 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({
 vi.mock("@/lib/intake/queries", () => ({
   ensureIntakeForClient: async () => ({ id: "i", url: "https://x/i" }),
 }));
-
 
 const { fetchNextAvailableDateAction, fetchPublicSlotsAction } = await import("@/app/book/[slug]/actions");
 
@@ -157,10 +143,9 @@ beforeEach(() => {
   scenario.reservationError = null;
   scenario.defaultsThrow = false;
   vi.useFakeTimers();
-  vi.setSystemTime(new Date("2026-10-05T12:00:00.000Z")); // Monday 08:00 Toronto
+  vi.setSystemTime(new Date("2026-10-05T12:00:00.000Z"));
 });
 
-// Full-day reservation on a Toronto local date, plus a partly busy day.
 const full = (d: string) => ({ starts_at: `${d}T04:00:00.000Z`, ends_at: `${d}T23:59:00.000Z`, source_kind: "appointment", source_id: "a" });
 const part = (d: string, fromUtc: string, toUtc: string) => ({ starts_at: `${d}T${fromUtc}:00.000Z`, ends_at: `${d}T${toUtc}:00.000Z`, source_kind: "appointment", source_id: "p" });
 
@@ -180,18 +165,15 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
       from = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
       if (calls > 200) throw new Error("runaway");
     }
-    // Every date from 2026-10-06 to the horizon edge that is not busy was learned,
-    // so the complement (the busy days) is learned exactly.
     const all = new Set(found);
     for (const b of busyDays) expect(all.has(b), `${b} is busy and absent`).toBe(false);
     expect(all.has("2026-10-06")).toBe(true);
     expect(all.has("2026-10-09")).toBe(true);
     expect(found.length).toBeGreaterThan(60);
-    expect(calls).toBe(found.length + 1); // one call per open date, plus the closing null
+    expect(calls).toBe(found.length + 1);
   });
 
   it("EXPOSED: a day's slot list reveals each booked interval exactly (a missing slot is a booking)", async () => {
-    // 2026-10-06, 09:00-17:00 Toronto (EDT = UTC-4). Booked 11:00-13:00 local.
     scenario.reservations = [part("2026-10-06", "15:00", "17:00")];
     const r = await fetchPublicSlotsAction({ ...CALL, date: "2026-10-06" });
     expect(r.ok).toBe(true);
@@ -236,7 +218,6 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(rl).toContain("60 req / 60 s per (IP, slug)");
     expect(fn).toContain("if (!limiter) return { allowed: true }; // disabled when env unset");
     expect(fn).toContain("return { allowed: true }; // fail open");
-    // there is no cumulative or per-day budget: the key is IP + slug only
     expect(fn).toContain("limiter.limit(`${hashId(ip)}:${args.slug}`)");
   });
 

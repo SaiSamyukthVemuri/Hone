@@ -11,36 +11,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// LINT-CLINICAL: cross-studio proof for the authenticated SECURITY DEFINER
-// clinical commands the Supabase linter flags (OPS 20261025T0029Z, Privacy).
-// ===========================================================================
-//
-// Every function below is SECURITY DEFINER and executable by `authenticated`,
-// so it bypasses RLS and must re-establish the tenant boundary itself. For each
-// one this file proves, with synthetic data only:
-//
-//   POSITIVE CONTROL  a member of studio A, using A's ids, succeeds AND the
-//                     data snapshot changes (so a refusal below is not the
-//                     harness being broken, and the snapshot is able to see a
-//                     write). Run for an OWNER and for a plain PRACTITIONER.
-//   CROSS-STUDIO      the same member with studio B's ids (and, where the
-//                     function takes a caller-supplied studio id, both
-//                     `p_studio_id = B` and `p_studio_id = A`) is refused with
-//                     that function's own refusal shape, and the snapshot of
-//                     BOTH studios is byte-identical afterwards: a thrown error
-//                     alone proves nothing about a write that happened first.
-//   NO MEMBERSHIP     an authenticated user with no practitioners row anywhere
-//                     (the structural stand-in for a receptionist, who is a
-//                     studio_receptionists row, never a practitioners row) is
-//                     refused on A's OWN ids, with no write.
-//   ANON / SERVICE    anon and service_role are refused on A's own ids.
-//
-// No role distinction is asserted between owner and practitioner: the product
-// lets every ACTIVE practitioner chart (HON-44 shares clinical notes across
-// providers), and the owner-only rules (finance, price, pinned-caution delete)
-// belong to other functions.
-
 const CHECK_VIOLATION = "23514";
 
 type Ids = {
@@ -61,13 +31,9 @@ type Call = { label: string; sql: string; params: unknown[]; expect: Expect };
 
 type Case = {
   fn: string;
-  /** A succeeding call by a member of `own`'s studio, on its own ids. */
   positive: (own: Ids) => { sql: string; params: unknown[] };
-  /** Refusals: `foreign` is the OTHER studio. The FIRST one is also the refusal an outsider gets. */
   refused: (own: Ids, foreign: Ids) => Call[];
-  /** Read-only functions never change the snapshot; a positive control checks the result instead. */
   readOnly?: boolean;
-  /** Extra check of the positive result (e.g. an id, not NULL). */
   verify?: (rows: Array<Record<string, unknown>>) => void;
 };
 
@@ -107,7 +73,6 @@ async function fixture(studio: SeededStudio): Promise<Ids> {
   };
 }
 
-/** One hash over every row the clinical commands can touch, for both studios. */
 async function snapshot(): Promise<string> {
   const r = await adminQuery(
     `with s as (select id from public.sessions where studio_id = any($1::uuid[]))
@@ -178,11 +143,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
-// ---------------------------------------------------------------------------
-// Argument shapes (copied from the existing per-migration tests, so the
-// positive controls are valid calls).
-// ---------------------------------------------------------------------------
 
 const J = (v: unknown) => JSON.stringify(v);
 const REASON = "synthetic removal reason";
@@ -319,13 +279,11 @@ const CASES: Case[] = [
     ],
   },
   {
-    // 4-argument overload: the studio is DERIVED from the client.
     fn: "start_session(4)",
     positive: (o) => ({ sql: "select * from public.start_session($1,'electrolysis',null,0)", params: [o.studio.clientId] }),
     refused: (_o, f) => [{ label: "B's client", sql: "select * from public.start_session($1,'electrolysis',null,0)", params: [f.studio.clientId], expect: { kind: "raise", code: CHECK_VIOLATION } }],
   },
   {
-    // 5-argument overload: the studio is CALLER-SUPPLIED.
     fn: "start_session(5)",
     positive: (o) => ({ sql: "select * from public.start_session($1,'electrolysis',null,0,$2)", params: [o.studio.clientId, o.studio.studioId] }),
     refused: (o, f) => [
@@ -376,7 +334,6 @@ const CASES: Case[] = [
   },
 ];
 
-/** studio id -> an EMPTY draft electrolysis target session that has an eligible earlier source. */
 const DESCRIPTOR_TARGET = new Map<string, string>();
 
 async function descriptorTarget(studio: SeededStudio): Promise<string> {
@@ -405,8 +362,6 @@ beforeAll(async () => {
   DESCRIPTOR_TARGET.set(B.studioId, await descriptorTarget(B));
 });
 
-// ---------------------------------------------------------------------------
-
 describe("LINT-CLINICAL: the harness can see a write (non-vacuity of every refusal below)", () => {
   it("the snapshot changes when studio A's data changes and not otherwise", async () => {
     const before = await snapshot();
@@ -428,9 +383,6 @@ describe.each(CASES)("LINT-CLINICAL $fn", (c) => {
     const out = await attempt(who(), call.sql, call.params);
     expect("rows" in out, `positive control must succeed: ${JSON.stringify(out)}`).toBe(true);
     if (!("rows" in out)) return;
-    // void-returning commands answer with one row holding an empty value, so
-    // "a row came back" is the portable success signal; the NULL-returning
-    // refusal shapes (image archive/note) additionally must return an id.
     expect(out.rows.length, "a positive control must return a row").toBeGreaterThanOrEqual(1);
     if (c.verify) c.verify(out.rows);
     if (!c.readOnly) expect(await snapshot(), "the positive control must write").not.toBe(before);

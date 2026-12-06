@@ -15,16 +15,6 @@ import { REVIEW_EVIDENCE_QUERY } from "../../../../scripts/eng/v2/adapter/intern
 // @ts-expect-error - .mjs utility ships without type declarations
 import { ROLLUP_QUERY } from "../../../../scripts/eng/v2/adapter/internal/github/parse-rollup.mjs";
 
-// ---------------------------------------------------------------------------
-// A STRICT fake of the transport's `request` function for the 05A collector.
-//
-// It answers only the exact requests it was scripted with — a REST route string,
-// or a GraphQL label plus canonical variables — so a reader that builds the
-// wrong route or variables gets "unexpected request" and the test fails. Every
-// request is logged, and a fault hook can replace any answer by position, which
-// is how interruption, permission and malformed-answer faults are injected.
-// ---------------------------------------------------------------------------
-
 const F = path.join(__dirname, "..", "fixtures");
 export const load = (p: string) => JSON.parse(readFileSync(path.join(F, p), "utf8"));
 export const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -42,7 +32,6 @@ const canonical = (v: any): string =>
           .map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`)
           .join(",")}}`;
 
-/** The identity of one request: its REST route, or its GraphQL label and variables. */
 export const requestId = (req: Req) => req.rest ?? `${req.label} ${canonical(req.variables ?? {})}`;
 
 export type Routes = Record<string, (call: number) => unknown>;
@@ -64,12 +53,6 @@ export function fakeGitHub(routes: Routes, fault?: (req: Req, position: number) 
   return { request, log };
 }
 
-// ---------------------------------------------------------------------------
-// #800 as recorded on 2026-10-07: open draft at fe62f51f, base production at
-// 6cdd830b, one successful pull_request run, docs only. Rules are a parameter:
-// production is unprotected today, so the protected answer is synthetic (the
-// operator's Option A).
-// ---------------------------------------------------------------------------
 export const OWNER = "SaiSamyukthVemuri";
 export const REPO_PATH = `repos/${OWNER}/Hone`;
 export const PROD = "claude/build-hone-saas-hOex7";
@@ -106,7 +89,6 @@ export function routes800({ rules = PROTECTED_RULES as unknown }: { rules?: unkn
   };
 }
 
-/** #809, merged: a terminal key reads nothing else. */
 export function routes809(): Routes {
   return { [gql("pr-key", { n: 809 })]: () => load("pr-key/pr-809-merged.json") };
 }
@@ -118,11 +100,6 @@ const LABEL_BY_QUERY: Record<string, string> = {
   [ROLLUP_QUERY]: "commit-rollup",
 };
 
-/**
- * A fake `gh` at the PROCESS level, for the real primitive: it decodes the exact
- * argument vector `gh api` would receive back into a request identity and
- * answers from the same routes. An unscripted request is gh's 404.
- */
 export function fakeGhSpawn(routes: Routes) {
   const calls: Array<{ args: string[]; env: Record<string, string> }> = [];
   const counts: Record<string, number> = {};

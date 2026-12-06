@@ -55,7 +55,7 @@ describe("source guards", () => {
   const LIB = read("lib/waitlist/reply-contact.ts")
     .split("\n")
     .filter((l) => !l.trim().startsWith("//"))
-    .join("\n"); // code only: the header comment may say what it does NOT do
+    .join("\n");
   const PAGE = read("app/(app)/settings/waitlist/replies/page.tsx");
   it("reads through the owner's own session, never the service role, and never writes", () => {
     expect(LIB).toContain('from "@/lib/supabase/server"');

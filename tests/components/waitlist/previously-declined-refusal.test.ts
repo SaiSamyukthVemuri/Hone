@@ -14,10 +14,6 @@ import {
   type AdapterCapabilities,
 } from "@/lib/waitlist/invite-to-book-contract";
 
-// A person who declined THIS window (same service, dates and days) is refused at issue (0192, `already_declined_offer`, which the contract
-// normalises to `previously_declined`). The refusal used to fall through to "Please try again", which is untrue (retrying the identical window can
-// never succeed) and, because the only notice sat above the whole queue, was not even in view of the Send button that was pressed.
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const COPY =
@@ -50,7 +46,6 @@ let root: ReturnType<typeof createRoot>;
 const action = vi.fn<(f: FormData) => Promise<InviteOutcomeResult>>();
 
 beforeEach(() => {
-  // jsdom has no layout, so no scrollIntoView; the scroll describe below replaces this with a spy.
   Element.prototype.scrollIntoView = vi.fn() as never;
   action.mockReset();
   host = document.createElement("div");
@@ -83,7 +78,6 @@ const press = async (n = 0) => {
     send(n).form!.requestSubmit(send(n));
   });
 };
-// jsdom's form reset after an action leaves the select on its placeholder; a browser keeps the controlled value. Put it back before pressing again.
 const reselectService = () => host.querySelectorAll<HTMLSelectElement>('select[name="service_id"]').forEach((el) => (el.value = "svc-1"));
 const inline = (n = 0) => host.querySelectorAll<HTMLElement>('[data-testid="composer-outcome"]')[n] ?? null;
 
@@ -98,7 +92,6 @@ describe("the refusal is announced beside Send", () => {
     expect(el.getAttribute("role")).toBe("alert");
     expect(el.textContent).toBe(COPY);
     expect(el.closest("form")).toBe(send(0).form);
-    // The composer is still mounted and Send is usable again.
     expect(send(0).disabled).toBe(false);
   });
   it("precedes the Send button, so it is read before the next press", async () => {
@@ -148,7 +141,6 @@ describe("the refusal is announced beside Send", () => {
     });
     await act(async () => release(REFUSED));
     expect(inline(0)).toBeNull();
-    // The boundary's own notice still reports the answer to the window that was sent.
     expect(host.querySelector('[data-testid="invite-outcome"]')!.textContent).toContain(COPY);
   });
   it("Cancel does not capture a window: pressing it after an edit does not bring the answer back", async () => {
@@ -215,7 +207,6 @@ describe("the answer and Send are brought into view (phone: the alert pushes Sen
     await mount();
     const pair = host.querySelector<HTMLElement>('[data-testid="composer-answer-pair"]')!;
     const cls = pair.className.split(/\s+/);
-    // jsdom computes no Tailwind, so the contract is the classes; Photos hit-tests the geometry at 390px.
     expect(cls).toContain("scroll-mt-[calc(var(--settings-top,4.5rem)+4rem)]");
     expect(cls).toContain("min-[700px]:scroll-mt-[calc(var(--settings-top,4.5rem)+1rem)]");
     expect(cls).toContain("scroll-mb-4");

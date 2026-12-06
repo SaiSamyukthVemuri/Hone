@@ -3,47 +3,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
-// ===========================================================================
-// CI-HARDEN-POSTTEST — a verification step must not be SKIPPED behind an
-// earlier failure.
-// ===========================================================================
-//
-// A GitHub step with no `if:` inherits `success()`, so it does not run once an
-// earlier step in the same job has failed. It is not reported as failed and not
-// meaningfully reported as skipped: the job is already red for the other
-// reason, so nobody looks.
-//
-// MEASURED CONSEQUENCE, which is why this file exists. In `db-integration`,
-// `npm run check:db-types` sits after `npm run test:db`. Every branch of the G1
-// stack fails `test:db` on an inherited pending-suffix hole, so the drift check
-// had NEVER executed there — while it had a real drift to report the whole
-// time (0222 adds `practitioners.last_public_assignment_at`; the hand-rolled
-// `Practitioner` type did not carry it). It surfaced only when a composed
-// branch happened to make `test:db` pass. The guard was not weak; it was
-// unreachable.
-//
-// So the general rule, and what this file pins: in every job, a step that can
-// fail the job on its own and runs AFTER the job's test step must carry a
-// condition that still runs after a failure.
-//
-// WHAT THIS FILE IS NOT. It does not check that the conditions are
-// semantically ideal, and it deliberately says nothing about artifact, upload,
-// diagnostic or cleanup steps — those have deliberate retention/cleanup
-// conditions and are not verification. See the limitations note
-// at the bottom for what a future step could do to slip past this.
-
 const ROOT = path.resolve(__dirname, "../..");
 const CI_PATH = path.join(ROOT, ".github/workflows/ci.yml");
 const CI_BODY = readFileSync(CI_PATH, "utf8");
 const NIGHTLY_BODY = readFileSync(path.join(ROOT, ".github/workflows/nightly.yml"), "utf8");
 
-// Same mechanism, and the same reasoning, as tests/ci/ci-config.test.ts:
-// js-yaml is present transitively (via @eslint/eslintrc), ships no type
-// declarations, and promoting it to an explicit devDependency is a dependency
-// change this change is not authorised to make. If ESLint ever drops it this
-// file fails to LOAD, which is loud and fail-closed rather than silently
-// green — and the first test below states that requirement rather than
-// assuming it.
 const nodeRequire = createRequire(path.resolve("package.json"));
 const yaml = nodeRequire("js-yaml") as { load(src: string): unknown };
 
@@ -67,16 +31,6 @@ function jobs(body: string): Array<[string, Job]> {
   return Object.entries(doc.jobs).map(([id, j]) => [id, (j ?? {}) as Job]);
 }
 
-/**
- * A step that EXECUTES the suite.
- *
- * `npm test` IS included, and that is not a detail: `validate`'s test step runs
- * exactly that, not `npm run test`. My first version of this predicate matched
- * only `npm run test…`, so it never found validate's test step and silently
- * swept NONE of its three later checks — the file passed while policing one job
- * instead of two. The non-vacuity assertion below is what caught it, which is
- * the whole reason it is written as a floor rather than as a comment.
- */
 function isTestStep(s: Step): boolean {
   const run = s.run ?? "";
   return (
@@ -88,14 +42,6 @@ function isTestStep(s: Step): boolean {
   );
 }
 
-/**
- * A step that can FAIL THE JOB ON ITS OWN and exists to assert something —
- * as opposed to uploading an artifact, printing diagnostics or cleaning up.
- *
- * Matched by the shape the repository actually uses for these: an `npm run
- * check…` / `verify…` / `lint` script, or an explicit `--check` flag. See the
- * limitations note for the shapes this does NOT see.
- */
 function isVerificationStep(s: Step): boolean {
   const run = s.run ?? "";
   if (!run) return false;
@@ -106,30 +52,10 @@ function isVerificationStep(s: Step): boolean {
   );
 }
 
-/**
- * Does `success()` appear as a REQUIREMENT in this expression?
- *
- * Codex P2 4307482784. `success()` is FALSE once an earlier step in the job has
- * failed, so `${{ success() && !cancelled() }}` is skipped exactly as an absent
- * `if:` would be — while containing the token this file used to accept. Matching
- * `!cancelled()` as a substring was therefore adjacent to the property, not the
- * property: the suite would have stayed green while the failure-hiding it
- * exists to prevent was reintroduced verbatim.
- *
- * `!success()` is not a requirement of success, so the negative form is
- * excluded.
- */
 function requiresSuccess(normalized: string): boolean {
   return /(?:^|[^!A-Za-z0-9_])success\(\)/.test(normalized);
 }
 
-/**
- * The bounded grammar used by these workflow guards: status atoms and step
- * outcome comparisons joined by &&. Unknown syntax (including OR, grouped
- * expressions and negated comparisons) fails closed, rather than treating a
- * mentioned status/prerequisite as mandatory. This is not a general Actions
- * expression evaluator. Quoted values are validated before normalization.
- */
 function guardConjuncts(cond: string | undefined): string[] | null {
   if (!cond) return null;
   let expression = cond.trim();
@@ -153,42 +79,27 @@ function guardConjuncts(cond: string | undefined): string[] | null {
   return atoms;
 }
 
-/** Does this condition run after either success or failure of earlier steps? */
 function survivesFailure(cond: string | undefined): boolean {
   const atoms = guardConjuncts(cond);
   if (!atoms?.some((a) => a === "!cancelled()" || a === "always()")) return false;
-  // success()/!failure() hide failures; failure()/!success() hide clean runs.
   return !atoms.some((a) =>
     requiresSuccess(a) || ["!failure()", "failure()", "!success()"].includes(a),
   );
 }
 
-/**
- * Is `id`'s outcome required to be SUCCESS by this condition?
- *
- * Codex P2 4307482788. Asserting only that a condition MENTIONS the reset step
- * is satisfied by `steps.db_chain.outcome == 'failure'`, which would run the
- * drift check against a FAILED reset and skip it after a successful one — the
- * inversion of the production fix, with the fence still green. So the
- * comparison itself is read, not merely the step name.
- */
 function requiresStepSuccess(cond: string | undefined, id: string): boolean {
   const atoms = guardConjuncts(cond) ?? [];
   const comparisons = atoms.filter((a) => a.startsWith(`steps.${id}.`));
-  // Every comparison must require success. A success atom alongside failure,
-  // cancelled or skipped (even on the other property) makes the guard dead.
   return comparisons.length > 0 && comparisons.every((a) =>
     a === `steps.${id}.outcome=='success'` || a === `steps.${id}.conclusion=='success'`,
   );
 }
 
-/** The step ids a condition reads, e.g. `steps.db_chain.outcome`. */
 function referencedStepIds(cond: string | undefined): string[] {
   if (!cond) return [];
   return [...cond.matchAll(/steps\.([A-Za-z0-9_-]+)\./g)].map((m) => m[1]!);
 }
 
-/** A prerequisite must identify exactly one earlier step in this job. */
 function isEarlierDeclaredStep(job: Job, guarded: Step, id: string): boolean {
   const steps = job.steps ?? [];
   const targets = steps.filter((s) => s.id === id);
@@ -197,13 +108,6 @@ function isEarlierDeclaredStep(job: Job, guarded: Step, id: string): boolean {
     steps.indexOf(targets[0]!) < guardedIndex;
 }
 
-/**
- * A condition may require a PREREQUISITE to have succeeded — that is correct,
- * and `check:db-types` needs it. What it must never require is the success of
- * a TEST step, because that is the hiding this file exists to prevent, and
- * `!cancelled() && steps.<the tests>.outcome == 'success'` would smuggle it
- * back in while still containing `!cancelled()`.
- */
 function gatesOnATestStep(job: Job, cond: string | undefined): boolean {
   const ids = referencedStepIds(cond);
   if (ids.length === 0) return false;
@@ -214,15 +118,6 @@ function gatesOnATestStep(job: Job, cond: string | undefined): boolean {
   });
 }
 
-/**
- * THE MIRROR: every TEST step that runs after a VERIFICATION step, with
- * whether it is guarded.
- *
- * The same defect in the other direction, and it costs more when it bites: a
- * red `check:fresh-managed` used to skip the ENTIRE DB/RLS suite, and a lint
- * failure used to skip the entire unit suite. One check's failure should not
- * cost every test result in the lane.
- */
 function postVerificationTestSteps(body: string): Array<{
   job: string;
   step: string;
@@ -245,7 +140,6 @@ function postVerificationTestSteps(body: string): Array<{
   return out;
 }
 
-/** Is this condition gated on some VERIFICATION step's success? */
 function gatesOnAVerificationStep(job: Job, cond: string | undefined): boolean {
   const steps = job.steps ?? [];
   return referencedStepIds(cond).some((id) => {
@@ -254,7 +148,6 @@ function gatesOnAVerificationStep(job: Job, cond: string | undefined): boolean {
   });
 }
 
-/** Every post-test verification step, with whether it is guarded. */
 function postTestVerificationSteps(body: string): Array<{
   job: string;
   step: string;
@@ -284,16 +177,11 @@ describe("the instrument works at all", () => {
   });
 
   it("finds the post-test verification steps it claims to police", () => {
-    // NON-VACUITY. An empty sweep would make every assertion below pass while
-    // policing nothing — the exact way an absence assertion lies.
     const found = postTestVerificationSteps(CI_BODY);
     expect(found.length).toBeGreaterThanOrEqual(4);
   });
 
   it("CONTROL: an UNGUARDED post-test check is detected", () => {
-    // The detector must be able to FAIL. This synthetic workflow has the
-    // defect this file exists to prevent; if the predicate ever stops seeing
-    // it, the sweep above is worthless.
     const synthetic = [
       "name: synthetic",
       "on: push",
@@ -314,9 +202,6 @@ describe("the instrument works at all", () => {
   });
 
   it("CONTROL: `npm test` counts as the test step, not just `npm run test`", () => {
-    // The exact shape that defeated the first version of isTestStep: validate
-    // runs `npm test`. If this regresses, that job's checks stop being swept
-    // and this file goes quietly back to policing one job.
     const npmTest = [
       "name: synthetic",
       "on: push",
@@ -446,11 +331,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 
   it("EVERY post-test verification step carries a condition that survives failure", () => {
-    // THE GENERAL ASSERTION, deliberately not a hardcoded list of the four
-    // steps this change fixed: a NEW check appended after a test step in any
-    // job is caught here without anyone remembering to update this file. A
-    // hardcoded list is the failure mode where a fifth unguarded step is added
-    // and nothing notices.
     const unguarded = postTestVerificationSteps(CI_BODY)
       .filter((s) => !s.guarded)
       .map((s) => `${s.job}: ${s.step}`);
@@ -464,8 +344,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     const drift = steps.find((s) => (s.run ?? "").includes("npm run check:db-types"));
     expect(drift, "the generated-types drift step must exist").toBeTruthy();
     expect(survivesFailure(drift?.if)).toBe(true);
-    // ...and it must still come AFTER the tests. Moving it before them would
-    // also "fix" the symptom, by changing what the job proves.
     const testIdx = steps.findIndex(isTestStep);
     const driftIdx = steps.findIndex((s) => (s.run ?? "").includes("npm run check:db-types"));
     expect(testIdx).toBeGreaterThanOrEqual(0);
@@ -473,10 +351,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 
   it("no post-test check is gated on a TEST step's success", () => {
-    // The hole in `survivesFailure` on its own: a condition can contain
-    // `!cancelled()` and STILL be hidden behind the tests, by requiring the
-    // test step's own outcome. That would reintroduce the defect while passing
-    // the sweep above, so it is checked separately.
     const offenders: string[] = [];
     for (const [id, job] of jobs(CI_BODY)) {
       const steps = job.steps ?? [];
@@ -491,35 +365,23 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 
   it("the drift check requires the migration chain to have applied", () => {
-    // Codex P2 4307392979. `scripts/check-db-types.mjs` declares its own
-    // prerequisite (`supabase db start && supabase db reset --local`), so
-    // running it against an absent or half-migrated database reports BOGUS
-    // drift — a misleading second failure on top of the real one.
     const dbJob = jobs(CI_BODY).find(([id]) => id === "db-integration")?.[1];
     const steps = dbJob?.steps ?? [];
     const drift = steps.find((s) => (s.run ?? "").includes("npm run check:db-types"));
     const ids = referencedStepIds(drift?.if);
     expect(ids.length, "the drift check must name a prerequisite step").toBeGreaterThan(0);
-    // The referenced step must be the one that APPLIES THE CHAIN, and it must
-    // really exist — a typo'd id silently evaluates to an empty outcome and
-    // would skip the check forever.
     const prereqs = ids.map((id) => steps.find((s) => s.id === id));
     expect(prereqs.every(Boolean), `unknown step id in: ${drift?.if}`).toBe(true);
     expect(
       prereqs.some((s) => /db reset --local/.test(s?.run ?? "")),
       "the gate must be the migration-chain step",
     ).toBe(true);
-    // AND THE COMPARISON MUST REQUIRE SUCCESS (Codex P2 4307482788). Naming the
-    // step is not enough: `outcome == 'failure'` names it too, and inverts the
-    // fix while leaving this fence green.
     for (const id of ids) {
       expect(
         requiresStepSuccess(drift?.if, id),
         `steps.${id} must be required to have SUCCEEDED, not merely mentioned: ${drift?.if}`,
       ).toBe(true);
     }
-    // ...and that prerequisite must NOT itself be a verification or a test, or
-    // we are back to one check hiding another.
     for (const s of prereqs) {
       expect(isTestStep(s!)).toBe(false);
       expect(isVerificationStep(s!)).toBe(false);
@@ -527,9 +389,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 
   it("CONTROL: a bare !cancelled() on the drift check is NOT sufficient", () => {
-    // Proves the assertion above can fail: the previous revision of this
-    // change carried exactly this condition, and the reviewer was right that
-    // it runs the check against a database that may not exist.
     const bare = [
       "name: synthetic",
       "on: push",
@@ -549,25 +408,17 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     ].join("\n");
     const steps = jobs(bare).find(([id]) => id === "db-integration")?.[1].steps ?? [];
     const drift = steps.find((s) => (s.run ?? "").includes("check:db-types"));
-    // It survives a test failure...
     expect(survivesFailure(drift?.if)).toBe(true);
-    // ...but names no prerequisite, which is the defect the finding named.
     expect(referencedStepIds(drift?.if)).toEqual([]);
   });
 
   it("MIRROR: no TEST is hidden behind a verification's failure", () => {
-    // `Fresh-managed extension proof` precedes the DB/RLS suite and `Lint`
-    // precedes the unit suite. Unguarded, a red check there cost every test
-    // result in that lane — a far bigger loss than the drift check this PR
-    // started from.
     const found = postVerificationTestSteps(CI_BODY);
     expect(found.length, "the mirror sweep must find the test steps it polices").toBeGreaterThanOrEqual(2);
     expect(found.filter((s) => !s.guarded).map((s) => `${s.job}: ${s.step}`)).toEqual([]);
   });
 
   it("MIRROR: and no test is gated on a verification's success either", () => {
-    // Gating the tests on the check that precedes them would satisfy the
-    // sweep above while preserving the defect exactly.
     const offenders: string[] = [];
     for (const [id, job] of jobs(CI_BODY)) {
       const steps = job.steps ?? [];
@@ -582,8 +433,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 
   it("CONTROL: an unguarded test after a verification IS detected", () => {
-    // The shape db-integration had before this change: a check, then the
-    // suite, with no condition — so the check's failure skipped the suite.
     const synthetic = [
       "name: synthetic",
       "on: push",
@@ -603,8 +452,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 
   it("CONTROL: a test gated on the preceding CHECK is caught as an offender", () => {
-    // Distinct from the control above: this one DOES carry `!cancelled()`, so
-    // it passes the guarded sweep and must still be rejected.
     const sneaky = [
       "name: synthetic",
       "on: push",
@@ -627,14 +474,12 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 
   it("CONTROL: prerequisite references resolve to one earlier declaration in their own job", () => {
-    // Reuse the real workflow's declarations, preserving its mandatory deps gate.
     const job = jobs(CI_BODY).find(([id]) => id === "validate")![1];
     const steps = job.steps!;
     const unit = steps.find((s) => s.run === "npm test")!;
     expect(unit).toBeTruthy();
     expect(isEarlierDeclaredStep(job, unit, "deps")).toBe(true);
     expect(isEarlierDeclaredStep(job, unit, "dep")).toBe(false);
-    // A valid ID in another job is still unknown in this one.
     expect(isEarlierDeclaredStep(job, unit, "db_chain")).toBe(false);
     const identifiedUnit = { ...unit, id: "unit" };
     const selfJob = { steps: steps.map((s) => s === unit ? identifiedUnit : s) };
@@ -658,8 +503,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 
   it("EVERY gated step requires its prerequisite to have SUCCEEDED", () => {
-    // The general form of 4307482788, so the drift check is not the only step
-    // protected from an inverted comparison.
     const offenders: string[] = [];
     for (const [jobId, job] of jobs(CI_BODY)) {
       const steps = job.steps ?? [];
@@ -680,41 +523,26 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 
   it("CONTROL: `success() && !cancelled()` is NOT guarded", () => {
-    // Codex P2 4307482784. GitHub skips this exactly as an absent `if:` does,
-    // because `success()` is false after an earlier failure — yet it contains
-    // the token the old predicate matched on.
     expect(survivesFailure("${{ success() && !cancelled() }}")).toBe(false);
     expect(survivesFailure("${{ !cancelled() && success() }}")).toBe(false);
-    // The forms that really do survive:
     expect(survivesFailure("${{ !cancelled() }}")).toBe(true);
     expect(survivesFailure("${{ always() }}")).toBe(true);
     expect(survivesFailure("${{ !cancelled() && steps.db_chain.outcome == 'success' }}")).toBe(true);
-    // ...and `steps.<id>.outcome == 'success'` must NOT be mistaken for the
-    // `success()` function, or every prerequisite gate would read as unguarded.
     expect(requiresSuccess("!cancelled()&&steps.db_chain.outcome=='success'")).toBe(false);
     expect(requiresSuccess("success()&&!cancelled()")).toBe(true);
   });
 
   it("CONTROL: an INVERTED prerequisite is rejected", () => {
-    // Codex P2 4307482788: this names the reset step, so a mention-only check
-    // passes it, while the drift check would run after a FAILED reset and skip
-    // after a successful one.
     const inverted = "${{ !cancelled() && steps.db_chain.outcome == 'failure' }}";
     expect(survivesFailure(inverted), "it does survive a test failure...").toBe(true);
     expect(referencedStepIds(inverted), "...and it does name the step...").toEqual(["db_chain"]);
     expect(requiresStepSuccess(inverted, "db_chain"), "...but it is still rejected").toBe(false);
-    // The real form passes.
     expect(
       requiresStepSuccess("${{ !cancelled() && steps.db_chain.outcome == 'success' }}", "db_chain"),
     ).toBe(true);
   });
 
   it("only the browser matrix retains retry diagnostics after a completed successful job", () => {
-    // A failed attempt followed by a passing retry still has useful traces.
-    // This exact matrix upload is one of two retention exceptions; other uploads
-    // remain failure-only, and diagnostic/cleanup steps retain always().
-    // The second is the refused-Sentry-envelope upload: React #418 surfaced in a
-    // run whose every test PASSED, so a failure-only upload could never capture it.
     const conds: string[] = [];
     let matrixUploads = 0;
     let egressUploads = 0;
@@ -741,9 +569,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
               "if-no-files-found": "ignore", "retention-days": 7,
             });
           } else if (n === "upload test timing report (junit)") {
-            // HON-73 step 1: the third retention exception. A failed run's timings are exactly the ones worth keeping, so this one is
-            // always() (a cancelled run has nothing to say, and always() keeps the report anyway). It is a report only: the exact
-            // pinned action, the one JUnit directory, no token or secret, a short retention, and a missing file is not an error.
             expect(s.if, `${jobId}: ${s.name}`).toBe("always()");
             expect(s.uses).toBe("actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a");
             expect(Object.keys(s.with ?? {}).sort()).toEqual(["if-no-files-found", "name", "path", "retention-days"]);
@@ -763,7 +588,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
     }
     expect(matrixUploads).toBe(1);
     expect(egressUploads).toBe(1);
-    // Exactly one timing upload in every job that runs Vitest for the unit and db lanes or Playwright, each under its own artifact name.
     expect(timingUploads).toEqual({
       validate: "junit-vitest-unit",
       "db-integration": "junit-vitest-db",
@@ -781,24 +605,6 @@ describe("ci.yml: no verification step is hidden behind an earlier failure", () 
   });
 });
 
-// ---------------------------------------------------------------------------
-// STATED LIMITATIONS — what this file does NOT catch.
-//
-// 1. A verification step whose `run` uses a shape `isVerificationStep` does not
-//    match: a bare `node scripts/foo.mjs`, a `npx` invocation, or an inline
-//    shell assertion with no `--check`. Such a step could sit unguarded after
-//    the tests and this file would stay green. Broadening the predicate to
-//    "any run: step" was rejected because it would sweep in the cleanup and
-//    diagnostic steps that are correctly conditioned otherwise.
-// 2. Job-level ordering via `needs:`. A whole JOB that depends on a failed job
-//    is skipped, and that is GitHub's model working as intended, not this
-//    defect. This file is about steps inside one job.
-// 3. Whether a guarded check's own assertions are any good. That is the
-//    check's own tests' business; this only establishes that it RUNS.
-// ---------------------------------------------------------------------------
-
-// HON-73 step 1 (CI records per-test timings): every Playwright config that CI uses, and both Vitest configs, write a JUnit report in
-// CI; and NOTHING about which tests run changed with it. A job that runs Playwright must have a timing upload (the test above pins them).
 describe("the JUnit timing reports", () => {
   it("every CI Playwright config writes JUnit beside list and html, and Vitest writes JUnit only when CI is set", () => {
     for (const f of ["playwright.config.ts", "playwright.google.config.ts", "playwright.mobile.config.ts", "playwright.payment.config.ts"]) {
@@ -813,8 +619,6 @@ describe("the JUnit timing reports", () => {
     expect(readFileSync(path.join(ROOT, ".gitignore"), "utf8")).toContain("/junit-results/");
   });
 
-  // A command-line --reporter REPLACES the configured reporters, so an invocation that names one silently loses the JUnit report the config adds.
-  // Returns the steps whose command line names a reporter list that lacks junit, or names junit without an output file in the step's env.
   function reporterOverridesWithoutJunit(body: string): string[] {
     const bad: string[] = [];
     for (const [jobId, job] of jobs(body)) {
@@ -855,14 +659,11 @@ describe("the JUnit timing reports", () => {
   });
 });
 
-// HON-73: the nightly full matrix runs the same Playwright configs, so each browser lane already writes a JUnit report; this pins that every
-// browser lane keeps it, passed or failed, under its own readable artifact name, with the same report-only shape as ci.yml's timing uploads.
 describe("the nightly JUnit timing upload", () => {
   type Lane = { lane?: string; needs_browsers?: boolean; timing_artifact?: string };
   type MatrixJob = Job & { strategy?: { matrix?: { include?: Lane[] } } };
   const TIMING = "upload test timing report (junit)";
 
-  // Returns every way the nightly full-matrix job fails to keep its browser lanes' timings; [] means it keeps them all.
   function nightlyTimingProblems(body: string): string[] {
     const bad: string[] = [];
     const job = jobs(body).find(([id]) => id === "full-matrix")?.[1] as MatrixJob | undefined;
@@ -871,7 +672,6 @@ describe("the nightly JUnit timing upload", () => {
     const uploads = steps.filter((s) => (s.name ?? "").toLowerCase() === TIMING);
     if (uploads.length !== 1) return [`expected exactly one timing upload, found ${uploads.length}`];
     const s = uploads[0];
-    // always(): a failed lane's timings are the ones worth keeping. Only the browser lanes run Playwright.
     if (s.if !== "always() && matrix.needs_browsers") bad.push(`if: ${s.if}`);
     if (s.uses !== "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a") bad.push(`uses: ${s.uses}`);
     const want = { name: "${{ matrix.timing_artifact }}", path: "junit-results/", "if-no-files-found": "ignore", "retention-days": 14 };
@@ -903,7 +703,6 @@ describe("the nightly JUnit timing upload", () => {
       "mobile completion e2e": "junit-nightly-playwright-mobile",
       "google e2e (fake google)": "junit-nightly-playwright-google",
     });
-    // The traces upload is untouched: still failure-only.
     expect(NIGHTLY_BODY).toMatch(/- name: Upload traces on failure\n\s+if: failure\(\) && matrix\.needs_browsers\n/);
   });
 

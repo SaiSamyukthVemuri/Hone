@@ -4,13 +4,10 @@ vi.mock("server-only", () => ({}));
 const S = vi.hoisted(() => ({ rpc: vi.fn(), alerts: [] as Array<Record<string, unknown>>, alertKept: true as boolean }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: (n: string, a: unknown) => S.rpc(n, a) }) }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlertDurably: async (a: Record<string, unknown>) => { S.alerts.push(a); return S.alertKept; } }));
-// The default fetcher is never reached in these tests: each case passes its own, and an event without an account never fetches.
 vi.mock("@/lib/stripe/webhook-platform", () => ({ webhookStripe: () => { throw new Error("unit tests pass their own fetcher"); } }));
 
 import { flagChargeRefunds, flagStandaloneRefund, noRow, recordBilledRefundOperatorAlert, REFUND_REVIEW_ALERT_ROUTE } from "@/lib/billing/refund-review-flag";
 import type Stripe from "stripe";
-
-// Synthetic ids only. The webhook hands the database RAW closed values and learns "billed" from the answer; it decides nothing before the lock.
 
 const event = { id: "evt_1", created: 1700000000 } as unknown as Stripe.Event;
 const charge = (refunds: unknown) => ({ id: "ch_1", refunds }) as unknown as Stripe.Charge;
@@ -60,8 +57,6 @@ describe("flagChargeRefunds", () => {
   });
 });
 
-// Stripe API versions from 2022-11-15 OMIT the refund list from charge.refunded. The complete list is then read from Stripe (bound account) and
-// every refund is placed under the visit lock, exactly as if the event had carried it. A list the event carries but marks incomplete still fails closed.
 describe("flagChargeRefunds when the event OMITS the refund list", () => {
   const acctEvent = (id = "evt_1") => ({ id, created: 1700000000, account: "acct_1" }) as unknown as Stripe.Event;
   const omitted = () => ({ id: "ch_1" }) as unknown as Stripe.Charge;

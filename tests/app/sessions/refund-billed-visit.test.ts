@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 
-// HON-123 (Codex P1): a card payment on a split bill is refunded through the split refund command. The older whole-payment refund writes only the attempt's own columns (the
-// 0393 mirror then makes a legacy row), so the action refuses a billed attempt and never reaches Stripe. A legacy single-payment attempt is unchanged.
-
 const practitioner = { id: "prac-1", role: "owner", active: true };
 const studio = { id: "studio-1", timezone: "America/Toronto" };
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner, studio }) }));

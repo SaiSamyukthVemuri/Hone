@@ -2,10 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR: practitioner Send/Copy portal link + resend rate-limiting. vitest env is
-// "node" (no DOM), and the issuance touches the DB/email transport — so the
-// wiring + security invariants are verified by source pins + the email unit
-// test (tests/lib/portal/magic-link.test.ts). No real email is sent.
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -31,8 +27,6 @@ describe("issuance reuses the secure primitives (hashed, studio-scoped, no raw t
     expect(ISSUE).toMatch(/buildPortalMagicLinkEmail\(\{ studioName, magicLink \}\)/);
   });
   it("the RAW token is only in the emailed URL — never logged", () => {
-    // rawToken appears in the magicLink URL construction, but no log statement
-    // includes rawToken / magicLink.
     expect(ISSUE).toMatch(/portal\/verify\/\$\{rawToken\}/);
     const logLines = ISSUE.split("\n").filter((l) => /console\.(log|error)/.test(l) || l.includes("event:"));
     for (const l of logLines) {
@@ -62,7 +56,6 @@ describe("practitioner send action: studio-scoped + rate-limited + reuses issuan
 describe("Copy login URL copies a NON-token studio portal address", () => {
   it("copies the /portal/login?studio=... URL, never a token", () => {
     expect(CARD).toMatch(/copyText\(portalLoginUrl\)/);
-    // the URL prop is the studio login page (built in page.tsx from the slug)
     expect(CARD).toMatch(/portalLoginUrl: string; \/\/ \/portal\/login\?studio=SLUG/);
     expect(CARD).not.toMatch(/verify\/|rawToken|token_hash/);
   });
@@ -85,7 +78,6 @@ describe("public login enumeration safety + flow are UNCHANGED", () => {
   it("the public self-request action still returns a generic (enumeration-safe) success", () => {
     expect(PUBLIC_LOGIN).toMatch(/GENERIC_SUCCESS/);
     expect(PUBLIC_LOGIN).toMatch(/If that email is on file/);
-    // the practitioner action does NOT touch the public login file
     expect(ACTION).not.toMatch(/GENERIC_SUCCESS/);
   });
   it("no SMS + no Stripe in the new portal-link surfaces", () => {
@@ -95,7 +87,6 @@ describe("public login enumeration safety + flow are UNCHANGED", () => {
   });
 });
 
-
 const portal = vi.hoisted(() => ({
   identity: vi.fn(), limit: vi.fn(), lookup: vi.fn(), from: vi.fn(), send: vi.fn(), write: vi.fn(),
   filters: [] as Array<[string, unknown]>,
@@ -104,7 +95,7 @@ vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: por
 vi.mock("@/lib/rate-limit/public", () => ({ limitPractitionerClientEmail: portal.limit }));
 vi.mock("@/lib/email/send-appointment", () => ({ sendEmailSafely: portal.send }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: portal.from }) }));
-vi.mock("@/lib/portal/portal-access-gate", () => ({ studioPortalAccess: async () => ({ allowed: true, studioName: "Studio" }) })); // HON-47: portal ON for these cases; the portal-off refusal is tests/app/clients/portal-message-portal-off.test.ts
+vi.mock("@/lib/portal/portal-access-gate", () => ({ studioPortalAccess: async () => ({ allowed: true, studioName: "Studio" }) }));
 vi.mock("@/lib/email/studio-identity", () => ({ resolveReplyTo: vi.fn(), studioClientContactEmail: vi.fn() }));
 vi.mock("@/lib/email/templates/portal-message-notification", () => ({ buildPortalMessageNotificationEmail: vi.fn() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.example.test" }));

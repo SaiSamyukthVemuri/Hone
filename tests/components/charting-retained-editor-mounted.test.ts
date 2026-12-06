@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// P1 of the charting New view: an editor opted in with `retainKey` keeps its unsaved values across an unmount/mount under one
-// provider (a layout switch), and a switch sends nothing. Without `retainKey` nothing is retained.
-// (Header mocks copied from the leave-guard mounted test.)
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push, refresh: vi.fn() }),
@@ -30,7 +27,6 @@ const { act } = await import("react");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-
 const { ChartingStateProvider } = await import("@/components/charting-state-provider");
 
 const BLOCK = {
@@ -56,7 +52,6 @@ const BLOCK = {
   updated_at: "2026-11-06T10:00:00.000Z",
   deleted_at: null,
 };
-
 
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;

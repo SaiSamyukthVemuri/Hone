@@ -4,8 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AdmissionActions } from "@/components/waitlist/admission-row";
 import { CANCEL_CAN_BE_RETURNED, RETURN_TO_WAITLIST_NOTE, type AdapterCapabilities } from "@/lib/waitlist/invite-to-book-contract";
 
-// The exit controls say where the person goes and how to undo it. The sentences are pinned word for word, and they promise NO retention period:
-// how long anything is kept is not decided, so a day count here would be an invented fact.
 const CONNECTED: AdapterCapabilities = { enforcesScope: true, canResend: true, canCancel: true, canReturnToWaitlist: true, canRemove: true };
 const html = (status: "released" | "expired" | "invited") =>
   renderToStaticMarkup(AdmissionActions({ entryId: "e1", entryName: "Sarah Jones", status, context: { invitationElapsed: false, invitationRedeemed: false }, capabilities: CONNECTED }) as never);

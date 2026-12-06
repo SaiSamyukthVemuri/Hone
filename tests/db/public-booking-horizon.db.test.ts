@@ -6,10 +6,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Migration 0112 widens studios.public_booking_horizon_months from CHECK (3,4,6)
-// to (1..12). Proves the constraint accepts every whole month 1..12, keeps the
-// legacy 3/4/6 valid, and rejects below-floor (0) and above-ceiling (13).
-
 let s: SeededStudio;
 
 beforeAll(async () => {

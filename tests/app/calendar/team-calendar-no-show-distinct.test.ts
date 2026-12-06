@@ -11,23 +11,12 @@ import {
 } from "@/app/(app)/calendar/appointment-display-status";
 import type { AppointmentWithPractitionerColor } from "@/lib/booking/queries";
 
-// The week column mounts its drawers, which call useRouter; a static render
-// has no app router, so supply an inert one.
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
 }));
 
-// HON-48: no-show stays distinguishable on the TEAM calendar, with practitioner
-// colours present. Done, Completed and No-show all render dimmed, and a team
-// calendar splits a column into narrow lanes for overlapping practitioners, so
-// a trailing "No-show" is the first text truncated and the card would read as
-// Done. A no-show therefore carries a dashed edge (neither colour nor text) and
-// its label LEADS the line. Synthetic data only.
-
 const TZ = "America/Los_Angeles";
-// 2030-03-01 is PST (UTC-8). The clock sits on the next day so every card is
-// past: a confirmed one derives "done".
 const NOW = "2030-03-02T20:00:00Z";
 
 function appt(id: string, status: string, startHourUtc: number, minutes: number, practitioner: number) {
@@ -45,7 +34,6 @@ function appt(id: string, status: string, startHourUtc: number, minutes: number,
   } as unknown as AppointmentWithPractitionerColor;
 }
 
-// One practitioner each, so a no-show sits beside a done and a completed card.
 const DAY = [
   appt("noshow", "no_show", 18, 60, 0),
   appt("done", "confirmed", 19, 60, 1),
@@ -53,7 +41,6 @@ const DAY = [
   appt("noshowshort", "no_show", 21, 30, 1),
 ];
 
-// The rendered element for one card: from its href/title marker to the next card.
 function cardOf(html: string, marker: string): string {
   const at = html.indexOf(marker);
   expect(at).toBeGreaterThan(-1);
@@ -120,9 +107,6 @@ describe("mobile team day: a no-show is never just a dimmed card", () => {
 
 describe("desktop team week column: the same cues", () => {
   const DAYCOL = readFileSync(path.resolve(__dirname, "../../../app/(app)/calendar/DayColumn.tsx"), "utf8");
-  // Before the column measures a fine pointer (always, in a static render) every
-  // card uses the touch/narrow single-appointment button, whose body is
-  // OverlapAppointmentSummary. That path is rendered here.
   const html = () => renderToStaticMarkup(createElement(DayColumn, {
     date: "2030-03-01", appts: DAY, timedBlocks: [], recurringBreaks: [],
     blocked: false, tz: TZ, timeFormat: "12h", isOwner: true,

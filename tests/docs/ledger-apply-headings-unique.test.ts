@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Each migration's apply record is ONE section of the ledger. A merge that carries a section across twice leaves two identical
-// copies, which reads as two applies; this fails on the second copy (the heading carries the migration number).
 const LEDGER = readFileSync(join(__dirname, "..", "..", "docs/production/migration-ledger.md"), "utf8");
 
 describe("the migration ledger: apply sections", () => {

@@ -7,18 +7,6 @@ import {
 } from "@/lib/dashboard/dashboard-prep-summary";
 import { resolveDayNextAction } from "@/lib/dashboard/day-next-action";
 
-// TODAY CARRIES TWO INDEPENDENT EVIDENCE SOURCES.
-//
-//   A. the Before-Today workflow  (boolean, no truncation channel, no void
-//      filter, discards read errors)
-//   B. the appointment-prep loader (three-state, void-filtered, reports
-//      truncation)
-//
-// They can disagree. Once B renders on its own authority — which is what makes
-// a future day useful — the unguarded form could print
-// "New client · No charted history yet" directly above "Last treatment: …" for
-// the same person, and route her through the brand-new-client action.
-
 const PAGE = readFileSync(
   join(process.cwd(), "app/(app)/dashboard/page.tsx"),
   "utf8",
@@ -27,9 +15,6 @@ const CODE = PAGE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 describe("the disclosure projection cannot carry the plan note", () => {
   it("drops `remember` AT RUNTIME, not merely in the type", () => {
-    // The RSC serializer follows the OBJECT, not the annotation. Narrowing
-    // only the type would leave the note on the wire while the code looked
-    // correct.
     const full = toDashboardPrepSummary({
       memory: null,
       unavailable: false,
@@ -103,7 +88,6 @@ describe("the TODAY ACTION MATRIX — four cases, no false claim", () => {
     ...over,
   });
 
-  // Mirrors the page's expression so the matrix is exercised, not just read.
   function historyFor(
     historyAsked: boolean,
     workflowHasHistory: boolean | null,
@@ -129,8 +113,6 @@ describe("the TODAY ACTION MATRIX — four cases, no false claim", () => {
   });
 
   it("3. workflow false + prep PROVED a treatment -> NOT routed as new", () => {
-    // The contradiction case. The prep loader proved history; the workflow's
-    // boolean cannot be allowed to override proof.
     const h = historyFor(true, false, summary({ hasTreatment: true }));
     expect(h).toEqual({ asked: true, hasHistory: true });
     expect(resolveDayNextAction({ ...base, history: h }).label).toBe(
@@ -139,16 +121,12 @@ describe("the TODAY ACTION MATRIX — four cases, no false claim", () => {
   });
 
   it("4. workflow false + prep UNAVAILABLE -> not asked, neutral action", () => {
-    // An unanswered read is not evidence of a new client, so the question is
-    // treated as unposed rather than answered "no".
     const h = historyFor(true, false, summary({ unavailable: true }));
     expect(h).toEqual({ asked: false });
     expect(resolveDayNextAction({ ...base, history: h }).label).toBe("Open client");
   });
 
   it("workflow TRUE survives an unavailable prep read", () => {
-    // Its own authority already proved history; a failed second read must not
-    // downgrade it.
     const h = historyFor(true, true, summary({ unavailable: true }));
     expect(h).toEqual({ asked: true, hasHistory: true });
   });

@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// 0319 owner surface — SOURCE guards (Privacy C6). Behaviour is in the DB tests.
-
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const LIB = read("lib/waitlist/times-feedback-owner.ts");
@@ -35,8 +33,6 @@ describe("0319 owner replies surface", () => {
     expect(read("lib/waitlist/needs-attention.ts")).not.toMatch(/times_feedback/);
   });
 
-  // TREE-WIDE: the allowlist says this module is imported only by the owner-gated
-  // pages. That is enforced here, by walking every source file, not asserted.
   it("listTimesFeedback is imported ONLY by the replies page; the count only by the two owner pages", () => {
     const files: string[] = [];
     const walk = (dir: string) => {

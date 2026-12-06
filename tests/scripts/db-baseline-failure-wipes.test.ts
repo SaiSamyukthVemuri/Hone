@@ -6,11 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { computeKey } from "../../scripts/db-baseline/key.mjs";
 
-// Behavioural: runs the real cli.mjs against a FAKE `docker` on PATH that records every call and can be told to fail
-// the ACL or the trigger replay. Once a restore has begun dropping schemas, ANY failure must leave the stack wiped
-// (the schemas dropped again), because a half-restored stack carries the target's default ACLs, for example PUBLIC
-// execute on functions the chain revoked.
-
 let root: string;
 let log: string;
 const CLI = path.join(process.cwd(), "scripts/db-baseline/cli.mjs");
@@ -43,7 +38,6 @@ beforeEach(() => {
   writeFileSync(path.join(root, "bin", "docker"), FAKE_DOCKER);
   chmodSync(path.join(root, "bin", "docker"), 0o755);
   writeFileSync(log, "");
-  // A sealed cache entry for exactly this checkout's inputs.
   const cache = path.join(root, "cache");
   const dir = path.join(cache, computeKey().key);
   mkdirSync(dir, { recursive: true });

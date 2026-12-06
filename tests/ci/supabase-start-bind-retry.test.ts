@@ -4,12 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// CI-BIND-RETRY-01. `supabase start` on a fresh runner occasionally dies with a
-// host-port bind collision before any test runs (run 38490241652, job
-// 115613879102, port 54324). The wrapper retries the START step once, and only
-// for that signature. These cases drive the real script against a fake
-// `supabase` whose behaviour is scripted per attempt.
-
 const ROOT = path.resolve(__dirname, "../..");
 const SCRIPT = path.join(ROOT, "scripts/ci/supabase-start-bind-retry.sh");
 
@@ -38,7 +32,6 @@ exit "$(cat "${dir}/rc$n" 2>/dev/null || echo 0)"
 `,
   );
   chmodSync(fake, 0o755);
-  // Keep the diagnostics off the host's real Docker.
   const docker = path.join(dir, "docker");
   writeFileSync(docker, "#!/usr/bin/env bash\nexit 0\n");
   chmodSync(docker, 0o755);
@@ -111,9 +104,6 @@ describe("supabase start bind-collision retry", () => {
   });
 });
 
-// Codex P2 4354172124: the first start runs as a direct CLI call while the
-// ghcr.io credential is held; this mode decides the retry from that start's
-// log AFTER the logout, so no checked-out script ever sees the credential.
 describe("--after-failed-start: the retry decision from a prior start's log", () => {
   function prior(text: string) {
     const f = path.join(mkdtempSync(path.join(tmpdir(), "bind-prior-")), "start.log");
@@ -166,7 +156,6 @@ describe("workflow wiring", () => {
         if (d) firsts.push(d[1]);
         if (r) retries.push(r[1]);
       }
-      // Same args, same order: each retry is for the start right above it.
       expect(retries, file).toEqual(firsts);
       expect(text, file).toContain(LOG);
       direct += firsts.length;

@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Kept as the migration-test reader of the capability manifest: the change
-// classifier's dependency scan (tests/ci/classify-changes.test.ts) names this
-// file as the real edge that proves a docs JSON edit selects its reader.
 describe("0160 — capability manifest", () => {
   it("the capability manifest reports the corrected hosted max", () => {
     const manifest = JSON.parse(

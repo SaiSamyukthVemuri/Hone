@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #190 (clinical memory). Pins the create/edit wiring for the
-// structured client-response fields on session blocks: both combined
-// actions validate and write the columns, the form captures them
-// optionally, edit round-trips stored values, and invalid values are
-// rejected server-side before any DB write.
-
 const ROOT = path.resolve(__dirname, "../../..");
 const ACTIONS = readFileSync(
   path.join(
@@ -59,9 +53,6 @@ describe("block actions: response validation and persistence", () => {
   });
 
   it("CREATE validates the response before the write and carries the columns", () => {
-    // L18 Phase 2: the write is `create_block_with_entry` (migration 0166), not
-    // a direct insert. The ordering property is unchanged — validation still
-    // precedes the write — so it is asserted against the RPC call site.
     const createBody = ACTIONS_CODE.slice(
       ACTIONS_CODE.indexOf("export async function createTreatmentAreaWithEntryAction"),
       ACTIONS_CODE.indexOf("export type UpdateAreaWithEntryInput"),
@@ -70,7 +61,6 @@ describe("block actions: response validation and persistence", () => {
     const writeIdx = createBody.indexOf('"create_block_with_entry"');
     expect(checkIdx).toBeGreaterThan(-1);
     expect(writeIdx).toBeGreaterThan(checkIdx);
-    // The validated columns still reach the write, via the shared block bag.
     expect(createBody).toMatch(/\.\.\.responseCheck\.columns,/);
     expect(createBody).toMatch(/p_block: blockFields/);
   });
@@ -80,10 +70,6 @@ describe("block actions: response validation and persistence", () => {
       ACTIONS_CODE.indexOf("export async function updateTreatmentAreaWithEntryAction"),
     );
     const checkIdx = updateBody.indexOf("normalizeClinicalResponse(input)");
-    // Migration 0129 put the columns in the shared blockFields bag; L18 Phase 2
-    // routes that same bag through `update_block_with_entry` (migration 0166)
-    // for BOTH the single-area and area-set paths, so there is no longer a
-    // direct `.update(blockFields)` branch to assert.
     const colsIdx = updateBody.indexOf("...responseCheck.columns,");
     expect(checkIdx).toBeGreaterThan(-1);
     expect(colsIdx).toBeGreaterThan(checkIdx);
@@ -93,8 +79,6 @@ describe("block actions: response validation and persistence", () => {
   });
 
   it("both input types accept the optional response fields", () => {
-    // Three declarations: ClinicalResponseInput (the validator's own
-    // type) plus CreateAreaWithEntryInput and UpdateAreaWithEntryInput.
     const hits = ACTIONS.match(/toleranceRating\?: number \| null;/g) ?? [];
     expect(hits.length).toBe(3);
   });
@@ -104,8 +88,6 @@ describe("block form: optional capture, round-trip on edit", () => {
   it("renders tolerance + observations; area-level caution UI is gone but data round-trips (PR #199 shape)", () => {
     expect(FORM).toMatch(/Client tolerance/);
     expect(FORM).toMatch(/How did the client tolerate this area\?/);
-    // PR #199: no per-area caution checkbox or note input; the saved
-    // values still load into the draft and save back unchanged.
     expect(FORM).not.toMatch(/Caution for next session/);
     expect(FORM).not.toMatch(/Anything to watch next time\?/);
     expect(FORM).toMatch(/cautionForNextSession: block\.caution_for_next_session \?\? false/);
@@ -130,20 +112,13 @@ describe("block form: optional capture, round-trip on edit", () => {
 
 describe("blocks view: old null records render without clutter", () => {
   it("response lines are gated on recorded values", () => {
-    // Charting unification: tolerance is its OWN concept, gated on a recorded
-    // value (Client tolerance line), and the LEGACY-labeled line (un-migrated
-    // reaction_type not already a chip, and/or legacy reaction_notes) returns null
-    // when neither is present — old all-null records still render nothing.
     expect(VIEW).toMatch(/\{block\.tolerance_rating != null && \(/);
     expect(VIEW).toMatch(/Client tolerance: /);
     expect(VIEW).toMatch(
       /if \(!legacyReaction && !block\.reaction_notes\) return null;/,
     );
-    // legacyReaction is derived from the recorded reaction_type value and only
-    // shown when not already a chip (no double-show of a migrated reaction).
     expect(VIEW).toMatch(/isReactionType\(block\.reaction_type\)/);
     expect(VIEW).toMatch(/Legacy skin response: /);
-    // The caution line is unchanged: still gated on a recorded caution flag/note.
     expect(VIEW).toMatch(
       /\{\(block\.caution_for_next_session \|\| block\.caution_note\) && \(/,
     );

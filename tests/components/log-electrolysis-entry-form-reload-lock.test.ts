@@ -2,9 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AREAS } from "@/lib/constants";
 
-// CLINICAL. The legacy electrolysis entry form is not mounted today, but a second Add after a lost or unverified answer would DUPLICATE a clinical
-// entry. An "unverified" result (the row was inserted but could not be read back) and a thrown/lost answer both mean the entry MAY have saved: Add locks,
-// what was typed stays, and the submit handler itself refuses a second press (Enter in a field bypasses the disabled button).
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { LogElectrolysisEntryForm } = await import("@/components/log-electrolysis-entry-form");
@@ -52,7 +49,7 @@ describe("legacy electrolysis entry form: a possibly-saved entry cannot be added
     expect(addButton(h).disabled, "Add is disabled").toBe(true);
     expect(h.textContent).toContain("Reload the session before adding it again");
     expect((h.querySelector("textarea") as HTMLTextAreaElement | null)?.value ?? "typed note", "typed values are kept").toBe("typed note");
-    await submitForm(h); // Enter in a field
+    await submitForm(h);
     expect(action, "the handler itself refuses a second submit").toHaveBeenCalledTimes(1);
   });
 

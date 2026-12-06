@@ -119,27 +119,25 @@ describe("persistence: URL param plus a per-viewer local preference, no DB write
     expect(s.m.get(SELECTION_STORAGE_PREFIX + "studio-1:viewer-d")).toBe("p1,p2");
     expect(readStoredSelection(s, "studio-1", "viewer-d")).toBe("p1,p2");
     expect(readStoredSelection(s, "studio-2", "viewer-d")).toBeNull();
-    writeStoredSelection(s, "studio-1", "viewer-d", undefined); // everyone
+    writeStoredSelection(s, "studio-1", "viewer-d", undefined);
     expect(readStoredSelection(s, "studio-1", "viewer-d")).toBe("all");
   });
   it("a second viewer on the same browser never reads the first viewer's choice (Photos O4)", () => {
     const s = mem();
     writeStoredSelection(s, "studio-1", "viewer-d", "p-d");
     expect(readStoredSelection(s, "studio-1", "viewer-e")).toBeNull();
-    // First visit for E: nothing stored, so E lands on E's own column, not D's.
     expect(firstVisitParam(readStoredSelection(s, "studio-1", "viewer-e"), "p-e", ["p-d", "p-e"])).toBe("p-e");
-    // E's own later choice is E's alone and D's is untouched.
     writeStoredSelection(s, "studio-1", "viewer-e", "p-d,p-e");
     expect(readStoredSelection(s, "studio-1", "viewer-e")).toBe("p-d,p-e");
     expect(readStoredSelection(s, "studio-1", "viewer-d")).toBe("p-d");
   });
   it("the pre-fix per-studio key is never read or written, so nobody inherits it and D's later choice is unaffected", () => {
     const s = mem();
-    s.setItem(SELECTION_STORAGE_PREFIX + "studio-1", "p-d"); // left by an older build
+    s.setItem(SELECTION_STORAGE_PREFIX + "studio-1", "p-d");
     expect(readStoredSelection(s, "studio-1", "viewer-e")).toBeNull();
     expect(readStoredSelection(s, "studio-1", "viewer-d")).toBeNull();
     writeStoredSelection(s, "studio-1", "viewer-d", "p-x");
-    expect(s.m.get(SELECTION_STORAGE_PREFIX + "studio-1")).toBe("p-d"); // untouched
+    expect(s.m.get(SELECTION_STORAGE_PREFIX + "studio-1")).toBe("p-d");
     expect(readStoredSelection(s, "studio-1", "viewer-d")).toBe("p-x");
   });
   it("without a usable viewer id nothing is read or written (no shared fallback key)", () => {
@@ -204,8 +202,6 @@ describe("small helpers", () => {
   });
 });
 
-// The selection is VIEW-ONLY: pin that it is never imported by slot generation, conflict checks,
-// booking or any server action.
 describe("view-only invariant", () => {
   function files(dir: string, out: string[] = []): string[] {
     for (const name of readdirSync(dir)) {
@@ -283,7 +279,6 @@ describe("first visit opens on the viewer's own column (a default, never an acce
 describe("an explicit choice in this mount is never undone by the first-visit default, even with storage blocked (Codex P2, #1424)", () => {
   const LISTED = ["p1", "p2", "p3"];
   const blocked = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
-  // The caller's in-memory flag, driven the way the sidebar effect drives it.
   function mount() {
     let decided = false;
     return (hasParam: boolean, ownFirstId: string | null) => {
@@ -294,14 +289,14 @@ describe("an explicit choice in this mount is never undone by the first-visit de
   }
   it("explicit ?people= link, then ticking everyone removes the param: nothing is reinstated", () => {
     const effect = mount();
-    expect(effect(true, "p1")).toBeNull(); // the link carries the selection
-    expect(effect(false, "p1")).toBeNull(); // everyone ticked, param removed, storage unreadable
+    expect(effect(true, "p1")).toBeNull();
+    expect(effect(false, "p1")).toBeNull();
   });
   it("a plain first visit applies the own default once; unticking back to everyone then stays everyone", () => {
     const effect = mount();
-    expect(effect(false, "p1")).toBe("p1"); // first visit, nothing stored (blocked)
-    expect(effect(true, "p1")).toBeNull(); // the URL now carries it
-    expect(effect(false, "p1")).toBeNull(); // viewer chose everyone: no re-apply
+    expect(effect(false, "p1")).toBe("p1");
+    expect(effect(true, "p1")).toBeNull();
+    expect(effect(false, "p1")).toBeNull();
   });
   it("a new mount (reload) with storage blocked applies the default again: that is the first visit, by design", () => {
     expect(mount()(false, "p1")).toBe("p1");
@@ -341,7 +336,7 @@ describe("the pre-fix per-studio key is removed once, unread (Privacy N1, #1424)
         SELECTION_STORAGE_PREFIX + "studio-2",
       ].sort(),
     );
-    expect(s.reads).toEqual([]); // never inspected
+    expect(s.reads).toEqual([]);
   });
   it("does not widen what the per-viewer key stores, and a later choice still round-trips", () => {
     const s = store({ [SELECTION_STORAGE_PREFIX + "studio-1"]: "p-d" });

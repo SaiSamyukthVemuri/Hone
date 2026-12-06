@@ -2,11 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Decision (platform operator, #1483): an explicitly recorded client-specific $0 price takes precedence over a positive
-// menu price. The resolver is SHARED, so this changes SESSION PAYMENTS too: the visit becomes `free`. These tests drive the
-// REAL session loader and the real decision functions every money-moving consumer uses, and pin that `free` means "no
-// attempt row, no Stripe call" here exactly as FREE-01 does for a $0 menu price.
-
 type Rows = { data: unknown; error: unknown };
 const responses: Record<string, Rows> = {};
 

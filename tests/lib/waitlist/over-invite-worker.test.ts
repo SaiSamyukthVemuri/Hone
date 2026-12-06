@@ -12,7 +12,6 @@ const issued: IssuedInvitation = { invitationId: "inv", rawToken: "TOKEN", issue
 function deps(over: Partial<WorkerDeps> & { items?: ClaimedItem[] } = {}) {
   const calls: string[] = [];
   const seen: { itemId: string; studioId: string; entryId: string }[] = [];
-  // Like the real claim, a leased item is not handed out again: the first call returns the items, later calls find nothing.
   let served = false;
   const d: WorkerDeps = {
     claim: async () => {

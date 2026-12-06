@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const unavailableState = vi.hoisted(() => ({ check: null as unknown })); // null: the real loader runs; set only by the render tests below
+const unavailableState = vi.hoisted(() => ({ check: null as unknown }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ practitioner: { id: "p" }, studio: { id: "s", name: "Studio", timezone: "UTC" } }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () => ({ select: () => ({ eq: () => ({}) }) }) }) }));
@@ -15,9 +15,6 @@ vi.mock("@/lib/notifications/disinfectant-alerts", async (orig) => ({ ...(await 
 import { checkOverdueDisinfectantAlerts, computeOverdueDisinfectantAlerts, loadOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
 import { DUE_SOON_DAYS, disinfectantDueStatus } from "@/lib/record-keeping/disinfectant-status";
 import { localDateString } from "@/lib/booking/tz";
-
-// HON-12 (records lifecycle): deterministic clock boundaries for usable / due soon / due today / overdue / discarded. The existing suite checks one example
-// per state; this file pins the EDGES, and the one place the clock enters (the studio-timezone "today" the callers hand to the pure helper). Synthetic data.
 
 const rec = (due: string | null, discarded: string | null = null) => ({ date_discarded: discarded, discard_due_date: due });
 
@@ -37,15 +34,14 @@ describe("the day edges, around a fixed studio today", () => {
   });
   it("month, year and leap-day boundaries count whole days (no off-by-one across them)", () => {
     expect(disinfectantDueStatus(rec("2026-03-01"), "2026-02-28")).toBe("due_soon");
-    expect(disinfectantDueStatus(rec("2028-02-29"), "2028-02-22")).toBe("due_soon"); // leap day, 7 days
-    expect(disinfectantDueStatus(rec("2028-02-29"), "2028-02-21")).toBe("scheduled"); // 8 days
-    expect(disinfectantDueStatus(rec("2027-01-02"), "2026-12-26")).toBe("due_soon"); // across the new year, 7 days
+    expect(disinfectantDueStatus(rec("2028-02-29"), "2028-02-22")).toBe("due_soon");
+    expect(disinfectantDueStatus(rec("2028-02-29"), "2028-02-21")).toBe("scheduled");
+    expect(disinfectantDueStatus(rec("2027-01-02"), "2026-12-26")).toBe("due_soon");
     expect(disinfectantDueStatus(rec("2026-12-31"), "2027-01-01")).toBe("overdue");
   });
   it("time passing is NOT a discard: only an explicit date_discarded makes it 'replaced', however old the due date", () => {
     expect(disinfectantDueStatus(rec("2000-01-01"), TODAY)).toBe("overdue");
     expect(disinfectantDueStatus(rec("2000-01-01", "2026-03-10"), TODAY)).toBe("replaced");
-    // a blank or unparseable discard date is not a discard either
     expect(disinfectantDueStatus(rec("2026-03-09", ""), TODAY)).toBe("overdue");
   });
   it("a due date carrying a time part is judged by its day only", () => {
@@ -55,8 +51,7 @@ describe("the day edges, around a fixed studio today", () => {
 });
 
 describe("the studio-timezone midnight edge, where the clock actually enters", () => {
-  // The same instant is a different calendar day in different studios; the helper is only as right as the "today" its caller derives.
-  const instant = new Date("2026-03-10T03:30:00.000Z"); // 22:30 on 9 March in Toronto (EST, UTC-5); 14:30 on 10 March in Sydney
+  const instant = new Date("2026-03-10T03:30:00.000Z");
   it("derives the studio's own day, not the server's", () => {
     expect(localDateString(instant, "America/Toronto")).toBe("2026-03-09");
     expect(localDateString(instant, "Australia/Sydney")).toBe("2026-03-10");
@@ -68,8 +63,8 @@ describe("the studio-timezone midnight edge, where the clock actually enters", (
     expect(disinfectantDueStatus(record, localDateString(instant, "Australia/Sydney"))).toBe("overdue");
   });
   it("a daylight-saving change does not move the day edge (Toronto, 8 March 2026 spring-forward)", () => {
-    const justBeforeMidnightEdt = new Date("2026-03-09T03:59:59.000Z"); // 23:59:59 on 8 March, EDT already (UTC-4)
-    const justAfter = new Date("2026-03-09T04:00:00.000Z"); // 00:00:00 on 9 March
+    const justBeforeMidnightEdt = new Date("2026-03-09T03:59:59.000Z");
+    const justAfter = new Date("2026-03-09T04:00:00.000Z");
     expect(localDateString(justBeforeMidnightEdt, "America/Toronto")).toBe("2026-03-08");
     expect(localDateString(justAfter, "America/Toronto")).toBe("2026-03-09");
   });

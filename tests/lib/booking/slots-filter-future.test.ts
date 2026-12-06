@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { filterFutureSlots, type Slot } from "@/lib/booking/slots";
 
-// PR #149: the shared past-time filter for public booking + public
-// reschedule slot lists. The tests below pin down the contract so
-// the two public surfaces cannot silently drift apart again.
-
 function makeSlot(iso: string): Slot {
   return {
     start: iso,
@@ -59,8 +55,6 @@ describe("filterFutureSlots", () => {
   });
 
   it("defaults `now` to the current clock when omitted", () => {
-    // A slot that started one minute ago must always be dropped, no
-    // matter when the test runs.
     const aMinuteAgo = new Date(Date.now() - 60_000).toISOString();
     const inThreeMinutes = new Date(Date.now() + 3 * 60_000).toISOString();
     const out = filterFutureSlots([makeSlot(aMinuteAgo), makeSlot(inThreeMinutes)]);

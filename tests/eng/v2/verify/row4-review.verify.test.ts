@@ -38,12 +38,6 @@ import {
 } from "./support/rows456";
 import { budgetGuard } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — ENG-LOOP V1 05A rows 4-5: trusted review provenance and
-// review threads. Oracle: SPEC-05A §0, §4.1, §4.2 (203ed1f4, amended f75ca255 and 63bd3b6e); ARCH-01 §17-§22, §24
-// (05A computes qualifiesAtHead and carries identities; trust is 05B's); CAP-01 §17.
-// ===========================================================================
-
 const IMPL: Impl456 = { parsePrKey, parseReviewEvidence, bindReviews, parseRollup, bindExternal, policy: REVIEW_POLICY };
 const failsWith = (r: any, reasons: string[], label = "") => {
   expect(r?.ok, `${label} should fail closed`).toBe(false);
@@ -52,9 +46,6 @@ const failsWith = (r: any, reasons: string[], label = "") => {
 };
 
 describe("rows 4-5 verify: 05A's review policy is the spec's (§4.2, amended 63bd3b6e)", () => {
-  // §4.2: "`policy` is required and is exactly `{ cleanPrefix }`, a non-empty string; the collector passes
-  // `{ cleanPrefix: \"Codex Review: Didn't find any major issues.\" }` … Whom to trust — the Codex bot and the human
-  // resolvers — is 05B's policy (SPEC-05B §3), never 05A's." The ids (Codex 199175422, resolver 26781116) are 05B's.
   it("REVIEW_POLICY is exactly { cleanPrefix } with the §4.2 prefix, frozen, and carries no trust ids", () => {
     expect(REVIEW_POLICY).toEqual({ cleanPrefix: CLEAN_PREFIX });
     expect(Object.keys(REVIEW_POLICY)).toEqual(["cleanPrefix"]);
@@ -75,8 +66,6 @@ describe("rows 4-5 verify: review evidence table (real answers and synthetic edi
 
 describe("rows 4-5 verify: parseReviewEvidence properties (§0, §4.1)", () => {
   it("logins never enter the record: every author, resolver and opener is exactly { id, type } or null", () => {
-    // Bodies are kept verbatim and may mention a user (the real Vercel comment links ?owner=<login>);
-    // the rule is about actor identity fields, which must never carry a login.
     for (const n of [800, 809, 776] as const) {
       const r = parseReviewEvidence(reviewAnswer(n), { expectedNumber: n });
       expect(r.ok, `#${n}`).toBe(true);
@@ -118,7 +107,6 @@ describe("rows 4-5 verify: parseReviewEvidence properties (§0, §4.1)", () => {
     for (const m of muts) {
       const out = noThrow(() => parseReviewEvidence(m.raw, { expectedNumber: 809 }));
       expect(out.threw, `${m.label}: threw`).toBe(false);
-      // a missing `author` / `resolvedBy` / `commit` key is still a missing field, never a deleted actor
       const envelope = ["repository", "pullRequest"].includes(m.deletedKey ?? "");
       failsWith((out as any).value, envelope ? ["malformed", "read_failed"] : ["malformed"], m.label);
     }
@@ -180,9 +168,6 @@ describe("rows 4-5 verify: bindReviews properties (§4.2; ARCH-01 §24)", () => 
     expect(artifactSummary(v2.value)).toContain(`${CLEAN_COMMENT_809}|CLEAN_COMMENT|CLEAN|Bot:${CODEX_ID}|true`);
   });
 
-  // §0 "Binders check their inputs first … An input outside them — null, a partial key, a Map where a plain
-  // object is specified, a missing flag — is malformed, never a pass"; §4.2 (63bd3b6e): "A missing, empty or
-  // extended policy is malformed".
   const key809 = () => keyAt(IMPL, 809, H809);
   for (const [label, args] of [
     ["null arguments", () => null],
@@ -225,9 +210,6 @@ describe("rows 4-5 verify: bindReviews properties (§4.2; ARCH-01 §24)", () => 
   });
 });
 
-// ---------------------------------------------------------------------------
-// f75ca255 §4.1/§4.2: a comment's lastEditedAt, the record's `edited`, and R4-EDIT
-// ---------------------------------------------------------------------------
 describe("rows 4-5 verify: comment edits (§4.1 lastEditedAt, §4.2 channel B requires edited: false)", () => {
   const commentNode = (raw: any, id: number) => raw.data.repository.pullRequest.comments.nodes.find((x: any) => x.databaseId === id);
 
@@ -304,7 +286,6 @@ describe("rows 4-5 verify: comment edits (§4.1 lastEditedAt, §4.2 channel B re
   });
 
   it("an edit does not touch channel A: a review's qualification is commit and marker only", () => {
-    // reviews carry no lastEditedAt in §4.1's query; an edited review body is still bound by its immutable commit
     const raw = reviewAnswer(809);
     const r = parseReviewEvidence(raw, { expectedNumber: 809 });
     for (const rev of r.record.reviews) expect(Object.keys(rev).sort()).toEqual(["author", "body", "commitOid", "id", "state"]);

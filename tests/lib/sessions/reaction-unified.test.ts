@@ -14,22 +14,7 @@ import {
   type ClinicalSummaryBlock,
 } from "@/lib/sessions/clinical-summary";
 
-// Charting UNIFICATION — patient-safety regression coverage. Reactions come from
-// the union of legacy session_blocks.reaction_type AND canonical reaction chips
-// in electrolysis_entries.observation_chips. These prove every reaction-driven
-// surface reads the unified representation, with severity + "no visible reaction"
-// semantics preserved and no reaction guessed from ordinary observation chips.
-
 describe("unified reaction helpers", () => {
-  // SUPERSEDED BY Chloe Session 1A. This test previously asserted that
-  // "Redness (erythema)" and "Sensitive skin" are ordinary observation chips and
-  // yield NO response signal — which was the defect: they sit in the same merged
-  // findings box, describe a real skin response, and were invisible to every
-  // safety surface. They are now safety-relevant response labels.
-  //
-  // The half of the guarantee that MUST survive is the other half: a chip that
-  // describes hair or follicle morphology is never a clinical response, and
-  // nothing is string-guessed.
   it("classifies responses by the EXPLICIT contract — coded labels plus the safety-relevant labels", () => {
     expect(
       reactionLabelsFromChips(["Coarse hair", "Redness (erythema)", "Sensitive skin"]),
@@ -56,10 +41,6 @@ describe("unified reaction helpers", () => {
   });
 
   it("never substring-matches a clinically distinct label into a response", () => {
-    // The laser vocabulary's "Follicular erythema" / "Follicular edema" are
-    // DIFFERENT findings. They are not canonical electrolysis chips at all, so
-    // normalizeChips drops them — and they must never be folded into
-    // "Redness (erythema)" / "Slight swelling (edema)" by a substring test.
     expect(reactionLabelsFromChips(["Follicular erythema"])).toEqual([]);
     expect(reactionLabelsFromChips(["Follicular edema"])).toEqual([]);
   });
@@ -86,9 +67,7 @@ describe("unified reaction helpers", () => {
   it("(5) 'No visible reaction' is never notable and never suppresses a real reaction", () => {
     expect(notableReactionLabel("none", [])).toBeNull();
     expect(notableReactionLabel(null, [["No visible reaction"]])).toBeNull();
-    // none + a real reaction → the real reaction still surfaces.
     expect(notableReactionLabel(null, [["No visible reaction", "Swelling"]])).toBe("Swelling");
-    // effective label doesn't get stuck on "No visible reaction" alone.
     expect(unifiedReactionLabels(null, [["No visible reaction", "Swelling"]])).toEqual([
       "No visible reaction",
       "Swelling",
@@ -103,10 +82,8 @@ describe("unified reaction helpers", () => {
   });
 
   it("(7) attention picks the HIGHEST-severity notable by the explicit enum order (not wording)", () => {
-    // enum order: mild_redness < moderate_redness < swelling < sensitivity < irritation
     expect(notableReactionLabel(null, [["Moderate redness", "Irritation"]])).toBe("Irritation");
     expect(notableReactionLabel("moderate_redness", [["Swelling"]])).toBe("Swelling");
-    // mild_redness is NOT notable.
     expect(notableReactionLabel("mild_redness", [])).toBeNull();
   });
 
@@ -114,13 +91,6 @@ describe("unified reaction helpers", () => {
     expect(effectiveReactionLabel("mild_redness", [["Swelling"]])).toBe("Mild redness");
     expect(effectiveReactionLabel(null, [["Swelling", "Irritation"]])).toBe("Swelling");
   });
-
-  // -------------------------------------------------------------------------
-  // Chloe Session 1A — SAFETY-RELEVANT RESPONSE LABELS
-  // -------------------------------------------------------------------------
-  // These three sit in the same merged findings box as the coded reactions and
-  // describe a real skin response. Before this contract they were classified as
-  // ordinary observations and reached NO safety surface.
 
   it("A1 each safety-relevant label is a clinical response signal", () => {
     for (const label of [
@@ -135,37 +105,28 @@ describe("unified reaction helpers", () => {
   });
 
   it("A2 severity follows the EXISTING enum ordering via each label's coded peer", () => {
-    // Slight swelling (edema) -> swelling; Sensitive skin -> sensitivity.
-    // enum order: ... swelling(3) < sensitivity(4) < irritation(5)
     expect(notableReactionLabel(null, [["Slight swelling (edema)"]])).toBe(
       "Slight swelling (edema)",
     );
     expect(notableReactionLabel(null, [["Sensitive skin"]])).toBe("Sensitive skin");
-    // Sensitivity outranks swelling, so the sensitive-skin label wins.
     expect(
       notableReactionLabel(null, [["Slight swelling (edema)", "Sensitive skin"]]),
     ).toBe("Sensitive skin");
-    // Irritation still outranks both.
     expect(
       notableReactionLabel(null, [["Sensitive skin", "Irritation"]]),
     ).toBe("Irritation");
   });
 
   it("A3 Redness (erythema) is a response but NOT notable — it maps to mild_redness", () => {
-    // Visible on the response surfaces...
     expect(hasAnyReaction(null, [["Redness (erythema)"]])).toBe(true);
     expect(unifiedReactionLabels(null, [["Redness (erythema)"]])).toEqual([
       "Redness (erythema)",
     ]);
-    // ...but it does NOT raise a dashboard alert, exactly as the coded
-    // "Mild redness" chip already behaves. Promoting an unqualified redness
-    // chip to "moderate" would assert an intensity nobody recorded.
     expect(notableReactionLabel(null, [["Redness (erythema)"]])).toBeNull();
     expect(notableReactionLabel("mild_redness", [])).toBeNull();
   });
 
   it("A4 legacy spellings resolve through the alias map and classify identically", () => {
-    // Stored legacy tokens, pre-relabel.
     expect(reactionLabelsFromChips(["Erythema"])).toEqual(["Redness (erythema)"]);
     expect(reactionLabelsFromChips(["Redness"])).toEqual(["Redness (erythema)"]);
     expect(reactionLabelsFromChips(["Slight edema"])).toEqual([
@@ -174,15 +135,12 @@ describe("unified reaction helpers", () => {
     expect(reactionLabelsFromChips(["Slight swelling"])).toEqual([
       "Slight swelling (edema)",
     ]);
-    // ...and the alias form is notable exactly like its canonical form.
     expect(notableReactionLabel(null, [["Slight edema"]])).toBe(
       "Slight swelling (edema)",
     );
   });
 
   it("A5 'No visible reaction' never suppresses a safety-relevant response", () => {
-    // Historical contradictory data: legacy block says none, the entry chip
-    // records a real response. The real response must win.
     expect(
       notableReactionLabel("none", [["Slight swelling (edema)"]]),
     ).toBe("Slight swelling (edema)");
@@ -192,7 +150,6 @@ describe("unified reaction helpers", () => {
     expect(
       effectiveReactionLabel(null, [["No visible reaction", "Sensitive skin"]]),
     ).toBe("Sensitive skin");
-    // Alone, it is still not a response signal and not an alert.
     expect(effectiveReactionLabel("none", [])).toBe("No visible reaction");
     expect(notableReactionLabel("none", [])).toBeNull();
   });
@@ -213,20 +170,12 @@ describe("unified reaction helpers", () => {
   });
 
   it("A8 prose is never guessed into a response; an exact legacy token is not prose", () => {
-    // Legacy hydration splits on commas and matches EXACT whole tokens. Prose is
-    // never promoted — "client mentioned some redness after" stays free text —
-    // and no substring match ever fires.
     const { chips, freeText } = hydrateLegacyChips(
       "Redness (erythema), Coarse hair, client mentioned some redness after",
     );
-    // The three safety-relevant labels only ever existed as COMMON_COMMENTS
-    // chips written by the old picker, so an exact token IS the practitioner's
-    // recorded selection and stays a pill (see the note in hydrateLegacyChips).
     expect(chips).toEqual(["Redness (erythema)", "Coarse hair"]);
     expect(freeText).toBe("client mentioned some redness after");
 
-    // The seven CODED labels had their own column, so a matching comment token
-    // is NOT promoted — that would fabricate a coded reaction from prose.
     const coded = hydrateLegacyChips("Swelling, Coarse hair");
     expect(coded.chips).toEqual(["Coarse hair"]);
     expect(coded.freeText).toBe("Swelling");
@@ -269,12 +218,11 @@ describe("legacy comments hydration NEVER string-guesses a reaction from free te
   });
   it("a free-text token equal to a reaction label stays as free-text, not a coded reaction", () => {
     const r = hydrateLegacyChips("Swelling, tender");
-    expect(r.chips).toEqual([]); // "Swelling" NOT promoted to a reaction chip
+    expect(r.chips).toEqual([]);
     expect(r.freeText).toContain("Swelling");
   });
 });
 
-// ---- Consumer builders read the unified representation ----------------------
 const SESSION = {
   id: "s1",
   client_id: "c1",
@@ -304,8 +252,6 @@ describe("Clients needing attention — unified", () => {
     expect(r.clients[0]?.notableReactionLabel).toBe("Irritation");
   });
 
-  // Chloe Session 1A — the whole point of the widened contract: these chips
-  // were being recorded and reaching NO safety surface.
   it("D1 a safety-relevant NOTABLE response flags the client", () => {
     for (const label of ["Slight swelling (edema)", "Sensitive skin"]) {
       const r = buildClientsNeedingAttention(
@@ -393,7 +339,6 @@ describe("Treatment intelligence — unified", () => {
         }),
       ],
     });
-    // Both responses retained, ordinary observation excluded.
     expect(intel.latestReactionLabel).toBe("Redness (erythema), Sensitive skin");
   });
 });
@@ -435,10 +380,6 @@ describe("Clinical summary — unified reaction line", () => {
     expect(s.areas[0]?.reactionLine).toBe("Irritation");
   });
 
-  // Session B owns lib/sessions/clinical-summary.ts. This PR changes NOTHING in
-  // that file — it changes the shared helper the file already calls, so the
-  // prior-visit response line picks the three labels up automatically. This test
-  // proves that flow-through rather than the file's internals.
   it("D5 the prior-visit response line picks up safety-relevant responses", () => {
     const s = buildLastSessionSummary({
       blocks: [

@@ -1,11 +1,3 @@
-// Realistic GitHub worlds: the recorded #800 bodies (tests/eng/v2/fixtures/) with targeted, realistic edits.
-// Each world states the decision SPEC-05B §2-§3 requires for it, derived by hand from the recorded facts:
-//   #800 at fe62f51f, production 6cdd830b, behind 0, one completed/success ci.yml run (37673706298) whose two
-//   always-required jobs succeeded (docs-only diff), production unprotected (rules []), no force push/deletion,
-//   creation 2026-05-16; a Codex PR_REVIEW COMMENTED at fe62f51f with marker `fe62f51f0f`; 12 Codex threads resolved
-//   by the operator (26781116, User) and one unresolved Codex thread (4211046602); external: Vercel + Vercel
-//   Preview Comments, both success.
-
 import { world800 } from "./fake-gh.mjs";
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -64,11 +56,9 @@ export const edits = {
     });
     fixCount(conn);
   },
-  /** A string in a GitHub-controlled field that flows into the report (a failing context's name). */
   vercelContextName: (w, name) => {
     for (const n of rollupNodes(w)) if (n.__typename === "StatusContext") n.context = name;
   },
-  /** The PR is based on a branch other than production; its base tip is that branch's, not production's. */
   featureBase: (w, sha = "1111111111111111111111111111111111111111") => {
     const p = pr(w);
     p.baseRefName = "feat/other-base";
@@ -87,7 +77,6 @@ export function world(...steps) {
   return w;
 }
 
-/** Worlds with the decision SPEC-05B requires (hand-derived from the facts above). */
 export const WORLDS = [
   { name: "recorded #800 (draft)", steps: [], decision: "DRAFT_HOLD" },
   { name: "ready, production unprotected", steps: ["ready"], decision: "UNKNOWN", reason: "base_history_unverified" },
@@ -122,7 +111,6 @@ export const WORLDS = [
   { name: "PR based on a feature branch", steps: ["ready", "featureBase"], decision: "UNKNOWN", reason: "base_ref" },
 ];
 
-/** Collection failures (SPEC-05A §5.3): a failed read, a moving key, an unstable second pass. */
 export const FAILING_WORLDS = [
   {
     name: "PR key read fails",
@@ -141,7 +129,6 @@ export const FAILING_WORLDS = [
     reason: "unstable_snapshot",
   },
   {
-    // GitHub serves the moved head consistently (its rollup echoes the new oid), so only the key differs.
     name: "head moves between passes",
     build: () => {
       const a = world("ready", "protectedRules");

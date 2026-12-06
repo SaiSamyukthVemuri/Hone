@@ -2,12 +2,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// ===========================================================================
-// #828 G-26 slice 1: these server files log through safeLog (record ids
-// removed) and must not regain a raw console call, which would send ids to
-// Vercel runtime logs again. Later slices add files to CONVERTED.
-// ===========================================================================
-
 const CONVERTED: readonly string[] = [
   "app/(app)/clients/[id]/portal-messages-actions.ts",
   "app/(app)/clients/[id]/actions.ts",
@@ -18,14 +12,10 @@ const CONVERTED: readonly string[] = [
   "app/(app)/clients/[id]/booking-actions.ts",
 ];
 
-/** Source with line and block comments removed, so a comment that mentions
- *  console does not trip the guard, and a commented-out call is not counted. */
 function code(src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
 }
 
-/** Raw console calls in source, however written: console.error(...),
- *  console["warn"](...), a destructured or aliased console. */
 function rawConsoleUses(src: string): string[] {
   const c = code(src);
   const hits: string[] = [];

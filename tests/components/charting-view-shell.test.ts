@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// The Current / New view switch over the REAL form, the real connected wrapper and panel. Synthetic records.
-// (Fixtures follow block-setup-auto-select-mounted.test.ts.)
 const prefAction = vi.hoisted(() => ({ setChartingViewAction: vi.fn(async () => ({ ok: true })) }));
 vi.mock("@/app/(app)/charting-view-actions", () => prefAction);
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
@@ -116,7 +114,6 @@ const BLOCK = {
   updated_at: "2026-11-06T10:00:00.000Z", deleted_at: null,
 };
 
-
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -133,8 +130,6 @@ function tree(initialView: "current" | "new") {
     null,
     createElement("h1", null, "Electrolysis session"),
     createElement(ChartingViewToggle),
-    // A real form with a real submit control, like the page's next-visit and notes forms: if the switch ever submitted
-    // "a form", this is one it could reach.
     createElement(
       "form",
       { "data-testid": "sibling-form", onSubmit: (e: { preventDefault: () => void }) => e.preventDefault() },
@@ -278,7 +273,6 @@ describe("switching never loses or sends anything", () => {
     await mount();
     const lot = host!.querySelector<HTMLInputElement>('[data-testid="probe-lot-input"]');
     if (lot === null) {
-      // The lot field appears once a probe is chosen: choose the first available probe.
       const probe = host!.querySelector<HTMLSelectElement>("select[name='probeKey'], [data-testid='probe-picker'] select");
       expect(probe, "a probe picker is present").not.toBeNull();
     }
@@ -350,7 +344,6 @@ describe("switching never loses or sends anything", () => {
   });
 });
 
-// ---- Block editing in New view: the same editor, the New order, nothing remounted ----------------------------------
 const step = (n: number) => host!.querySelector(`[data-testid="new-view-step-${n}"]`);
 const areasEl = () => host!.querySelector('[data-testid="selected-areas"]') as HTMLElement;
 const machineOpenEl = () => host!.querySelector('[data-testid="machine-first-open"]') as HTMLElement;
@@ -586,7 +579,7 @@ describe("the This visit card follows the open form", () => {
     document.body.appendChild(host);
     root = createRoot(host);
     const A = { ...BLOCK, id: "bA", studio_machine_id: "room-9", machine_profile_id: "fixture:mounted", machine_mode_key: "galvanic" };
-    const B = null; // a NEW block form beside the saved one
+    const B = null;
     const form = (b: unknown) => createElement(BlockSetupForm, { key: b ? (b as { id: string }).id : "new", sessionId: "s1", clientId: "c1", previousBlock: null, block: b as never, firstEntry: null, onCancel: () => undefined });
     await act(async () =>
       root!.render(
@@ -603,7 +596,6 @@ describe("the This visit card follows the open form", () => {
       await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
     }
     expect(host.querySelectorAll('[data-testid="machine-select"]').length, "both panels open").toBe(2);
-    // The new block's unit is picked explicitly (create mode applies a pick at once and writes nothing).
     const sels = Array.from(host.querySelectorAll<HTMLSelectElement>('[data-testid="machine-select"]'));
     const newSel = sels[sels.length - 1];
     const setSel = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
@@ -823,7 +815,6 @@ describe("block editing in New view", () => {
     expect(idsNew).toContain("cancel-treatment-area");
   });
 });
-
 
 describe("blockNothingToSave: the terms", () => {
   it.each([

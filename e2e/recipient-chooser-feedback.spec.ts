@@ -3,18 +3,6 @@ import { loginAsOwner } from "./helpers/flows";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 import { getE2eServiceId, seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 
-// HON-124 item 7, the over-invite recipient chooser (components/waitlist/recipient-chooser.tsx): its six buttons take the shared secondary-button feedback.
-// Each must show THREE distinct, measurable states (a mouse hovers, a finger only presses, a keyboard only focuses) and be tall enough to tap.
-//   hover   : background differs from rest
-//   pressed : (mouse button held) differs from BOTH rest and hover
-//   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not
-// Reached states (one studio, signed in as the owner, 52 synthetic waiting clients so there are two pages of 50): "Select this page", "Clear this page",
-// "Select all 52 listed", "Clear everything", "Next" (page 1) and, after one real click of Next, "Previous" (page 2). "Previous" on page 1 and "Next" on page 2 are DISABLED
-// and must show no hover or pressed change at all.
-// Every press is released off the control. The one real click is Next: it only turns the chooser's page. The page's own "Send invitations" button is never touched.
-// Afterwards nobody is selected, no batch or invitation row exists, the waiting entries are identical (whole rows) and the fake mail ledger saw nothing.
-// Each state is read after the 120-180ms transition has settled, or a half-finished hover would differ from the held press by itself.
-
 const T = 30_000;
 const SETTLE = 400;
 const WAITING = 52;
@@ -32,7 +20,7 @@ async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.down();
   await page.waitForTimeout(SETTLE);
   const pressed = await look(row);
-  await page.mouse.move(1, 1); // release off the control: a press that ends elsewhere is not a click
+  await page.mouse.move(1, 1);
   await page.mouse.up();
   expect(pressed, `${label}: pressed differs from rest`).not.toBe(rest);
   expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
@@ -55,7 +43,7 @@ async function focusRing(page: Page, row: Locator, label: string) {
   const rest = await ring(row);
   await row.focus();
   await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab"); // arrive by keyboard, so :focus-visible applies
+  await page.keyboard.press("Tab");
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
@@ -106,7 +94,6 @@ async function walk(page: Page) {
     await focusRing(page, el, label);
   }
   await noChange(page, chooser.getByRole("button", { name: "Previous", exact: true }), "Previous (page 1)");
-  // the one real click: Next turns the chooser to page 2, where Previous is live and Next is disabled
   await chooser.getByRole("button", { name: "Next", exact: true }).click();
   await expect(chooser.getByTestId("chooser-range")).toContainText("51–52 of 52");
   const previous = chooser.getByRole("button", { name: "Previous", exact: true });

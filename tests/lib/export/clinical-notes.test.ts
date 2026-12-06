@@ -6,18 +6,6 @@ import {
 } from "@/lib/export/clinical-notes";
 import { rowsToCsv } from "@/lib/csv";
 
-// `client_clinical_notes` (0126/0127) is the authoritative append-only store
-// for the consultation and skin/hair-analysis narrative. It was visible and
-// printable in the product but absent from the studio export — a records
-// portability defect.
-//
-// These tests drive the REAL builder and the REAL rowsToCsv chokepoint, then
-// parse the emitted CSV back with an independent RFC-4180 reader. A source
-// grep could not prove that a note containing a comma, a quotation mark and a
-// line break survives a round trip; this does.
-
-// A deliberately independent RFC-4180 parser. Written here rather than reusing
-// any project helper so the test cannot pass by sharing a bug with the writer.
 function parseCsv(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -96,7 +84,6 @@ function note(over: Partial<ClinicalNoteExportSource> = {}): ClinicalNoteExportS
   };
 }
 
-/** Emit through the real writer and read back as a record per row. */
 function roundTrip(
   notes: ReadonlyArray<ClinicalNoteExportSource>,
 ): Record<string, string>[] {
@@ -143,9 +130,6 @@ describe("clinical notes export — both kinds are present and distinct", () => 
 
 describe("clinical notes export — history, not a snapshot", () => {
   it("(4) every revision is retained, not just the newest", () => {
-    // Three generations of the same consultation. An export that kept only the
-    // current one would silently discard clinical history the append-only
-    // table deliberately preserves.
     const rows = roundTrip([
       note({ id: "v3", body: "third", supersedes_note_id: "v2" }),
       note({ id: "v2", body: "second", supersedes_note_id: "v1" }),
@@ -165,7 +149,6 @@ describe("clinical notes export — history, not a snapshot", () => {
       rows.map((r) => [r.id, r.supersedes_note_id]),
     );
     expect(bySupersedes).toEqual({ v3: "v2", v2: "v1", v1: "" });
-    // Walk the chain back to its root using only exported columns.
     let cur = "v3";
     const chain = [cur];
     while (bySupersedes[cur]) {
@@ -197,17 +180,11 @@ describe("clinical notes export — safe serialization of free text", () => {
   });
 
   it("a formula-triggering note body is neutralized but still readable", () => {
-    // OWASP CSV injection: the value must not execute in a spreadsheet, and
-    // lib/csv.ts guards it with a leading apostrophe. The content itself is
-    // preserved — nothing is dropped.
     const evil = '=HYPERLINK("http://evil","click")';
     const csv = rowsToCsv(
       CLINICAL_NOTES_CSV_HEADERS,
       buildClinicalNoteExportRows([note({ body: evil })], MAPS),
     );
-    // Asserted on the PARSED cell, not the raw text: the cell also contains
-    // commas and quotes, so RFC-4180 wraps it and doubles the inner quotes —
-    // a raw substring match would be testing the quoting, not the guard.
     const [, first] = parseCsv(csv);
     const bodyIdx = CLINICAL_NOTES_CSV_HEADERS.indexOf("body");
     expect(first[bodyIdx]).toBe(`'${evil}`);
@@ -259,9 +236,6 @@ describe("clinical notes export — attribution and honesty", () => {
   });
 
   it("(8) the builder filters NOTHING — the table has no soft-delete to honour", () => {
-    // sessions.csv filters `deleted_at is null`; client_clinical_notes has no
-    // such column (0126 is append-only), so exporting every row IS the existing
-    // policy applied honestly rather than a widening of it.
     const input = [
       note({ id: "a" }),
       note({ id: "b", kind: "skin_hair_analysis" }),

@@ -4,9 +4,6 @@ import { buildCensus, stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, normalizeSql, revokedRoles } from "./helpers/grant-posture";
 import { countVersion, fileForVersion } from "./helpers/migration-state";
 
-// 0408: the redesigned client portal is the default and the classic portal is an explicit stored choice.
-// Source contract; behaviour is proved in tests/db/portal-presentation.db.test.ts.
-// NO isRepoMax pin: 0405-0407 are reserved by open PRs, so a pin here goes red in composition.
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0408")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0408_portal_redesign_default.down.sql", "utf8");
 const ORIGINAL = readFileSync("supabase/migrations/0398_studio_portal_presentations.sql", "utf8");

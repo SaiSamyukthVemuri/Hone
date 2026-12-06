@@ -6,11 +6,6 @@ import {
   isDisinfectantAlert,
 } from "@/lib/record-keeping/disinfectant-status";
 
-// PR #280 (Chloe record-keeping feedback): read-time due/overdue status for a
-// disinfectant batch's discard/replace-by date. Pure + deterministic ("today"
-// is passed in as a studio-tz YYYY-MM-DD), so it is naturally idempotent — a
-// computed display, never a stored or sent reminder.
-
 const TODAY = "2026-06-29";
 
 describe("disinfectantDueStatus", () => {
@@ -86,9 +81,6 @@ describe("isDisinfectantAlert / labels", () => {
   });
   it("alert labels are human + factual", () => {
     expect(disinfectantStatusLabel("overdue")).toMatch(/overdue/i);
-    // Exact pin: the loose /overdue/i above survives any punctuation change, so
-    // it could not catch the label drifting. The browser spec asserts this
-    // exact text, so the producer and that assertion must agree.
     expect(disinfectantStatusLabel("overdue")).toBe("Overdue: replace now");
     expect(disinfectantStatusLabel("due_today")).toBe("Due today");
     expect(disinfectantStatusLabel("due_soon")).toBe("Due soon");

@@ -8,11 +8,6 @@ import {
   insurerPacketIdentity,
 } from "@/lib/clinical-records/insurer-field-gaps";
 
-// HON-46: the insurer-facing packet must flag missing information rather than
-// fabricate it. These tests pin the disclosure, and tie it to the schema so it
-// cannot keep saying "not recorded" after a column for the field exists.
-
-// Synthetic only. No real client, studio or identifier.
 const SYNTHETIC_CLIENT = { name: "Test Client A" };
 
 describe("insurer field gaps", () => {
@@ -39,8 +34,6 @@ describe("insurer field gaps", () => {
     }
   });
 
-  // The intake form collects a legal name, so the disclosure may only say it is
-  // missing from the client profile and this packet, never from Hone.
   it("scopes the legal-name gap to the client profile, not to all of Hone", () => {
     const legal = INSURER_FIELD_GAPS.find((g) => g.key === "legal_identity");
     expect(legal?.reason).toMatch(/^Not on the client profile/);
@@ -80,9 +73,6 @@ describe("insurerPacketIdentity", () => {
   });
 });
 
-// The disclosure is only true while the schema has no column for these fields.
-// `Client` in lib/types/database.ts is kept equal to the live schema by the
-// generated-types drift check, so reading it here tracks the migrations.
 describe("schema tether", () => {
   function clientColumns(): string[] {
     const source = readFileSync(join(process.cwd(), "lib/types/database.ts"), "utf8");
@@ -106,22 +96,11 @@ describe("schema tether", () => {
   });
 
   it("ties the legal-name wording to the intake form that collects it", () => {
-    // If intake stops asking for a legal name, the scoped wording in
-    // lib/clinical-records/insurer-field-gaps.ts should be revisited.
     const keys = INTAKE_STEPS.flatMap((step) => step.questions.map((q) => q.key));
     expect(keys).toContain("legal_name");
   });
 
   it("has no column for any field the disclosure calls missing", () => {
-    // If this fails, HON-58 or HON-60 added the field: revisit
-    // lib/clinical-records/insurer-field-gaps.ts so the packet prints the
-    // recorded value instead of "Not recorded".
-    // HON-58 (0258) added `preferred_name`, which is not one of the insurer
-    // fields (the legal identity lives in its own table, never a clients
-    // column), so it is the one allowed name here. A `legal_*` column on
-    // clients would still be a revisit. 0281 added `preferred_name_revision`, the
-    // database-stamped change counter for that same preferred name: bookkeeping, never a
-    // value and never an insurer field, so it is allowed with it.
     const suspicious = clientColumns().filter(
       (key) =>
         key !== "preferred_name" &&

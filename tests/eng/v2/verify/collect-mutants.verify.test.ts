@@ -16,16 +16,8 @@ import { fakeGhKit, primitiveRows, type FakeGhKit } from "./support/fake-gh";
 import { primitiveHomes } from "./support/temp-home";
 import { budgetGuard, SLOW_HOOK_MS, SLOW_ROW_MS } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — mutation detection for the collector (SPEC-05A §5).
-// Each mutant WRAPS the builder's real collect, readers or primitive with one
-// intentionally unsafe change (no implementation source is read or edited). A
-// mutant is detected when a named row that the real code satisfies breaks.
-// ===========================================================================
-
 const REAL: CollectSut = { collect, createReaders };
 
-/** Wraps every reader; `hook(name, args, call, state)` decides what the collector sees. */
 function wrapReaders(hook: (name: string, args: any[], call: () => any, st: { keyReads: number; memo: Map<string, any>; lastHead?: string }) => any) {
   return (opts: any) => {
     const real = createReaders(opts);
@@ -35,13 +27,11 @@ function wrapReaders(hook: (name: string, args: any[], call: () => any, st: { ke
     return Object.freeze(out);
   };
 }
-/** the 3rd key read opens the confirming pass (no retry happens in these rows' first pass) */
 const inConfirm = (name: string, st: { keyReads: number }) => {
   if (name === "readPrKey") st.keyReads += 1;
   return st.keyReads > 2;
 };
 
-// Two mutants call a SECOND real reader from inside another one.
 function jobsForEveryRun(opts: any) {
   const real = createReaders(opts);
   const out: any = { ...real };
@@ -68,7 +58,6 @@ function rollupBeforeReview(opts: any) {
   };
   return Object.freeze(out);
 }
-/** A reader that builds a different route (§7 R-ECHO-Q: no REST answer echoes its query parameters). */
 const rewriteRoutes = (f: (rest: string) => string) => (opts: any) =>
   createReaders({ ...opts, request: (req: any) => opts.request(req && typeof req.rest === "string" ? { ...req, rest: f(req.rest) } : req) });
 
@@ -189,7 +178,6 @@ describe("collector mutation detection: the real collector, mutated, is rejected
 });
 
 describe("primitive mutation detection (SPEC-05A §5.1)", { timeout: SLOW_ROW_MS }, () => {
-  // every primitive built here (real or through a mutant) is tracked and closed after each test
   const homes = primitiveHomes();
   const createPrimitive = homes.wrap(realCreatePrimitive);
   afterEach(() => homes.closeAll());

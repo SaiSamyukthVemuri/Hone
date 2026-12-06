@@ -3,21 +3,6 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 import { resolveAuthoritativeSessionPaymentAmount } from "@/lib/billing/session-payment-amount";
 
-// PAY-SETTLE / 0187 — THE SERVICE-VALUE SNAPSHOT IS THE DATABASE'S, NOT THE
-// CALLER'S — AND IT MUST AGREE WITH THE RESOLVER THE CARD PATH USES.
-//
-// quoted_amount_cents used to be a PARAMETER of commands granted to
-// `authenticated`, so any practitioner could call PostgREST directly and store
-// an invented service value in the column FIN-01A divides by. The parameter is
-// gone and the database derives it.
-//
-// That only helps if the derivation is the SAME law. Two implementations of one
-// pricing rule is how a collection rate quietly stops matching what Checkout
-// displayed, so every case below runs BOTH: the SQL helper against real rows,
-// and the pure TypeScript resolver against the same facts. They are asserted to
-// agree, case by case, rather than each being asserted against a hand-written
-// expectation that could drift with them.
-
 const created: string[] = [];
 afterAll(async () => {
   for (const id of created) {
@@ -35,7 +20,6 @@ async function studio(label: string): Promise<SeededStudio> {
   return s;
 }
 
-/** Studio-local today, read from the database so both sides use one clock. */
 async function studioToday(studioId: string): Promise<string> {
   const r = await adminQuery(
     `select to_char((now() at time zone s.timezone)::date, 'YYYY-MM-DD') d
@@ -88,7 +72,6 @@ async function addPricing(
   );
 }
 
-/** The DB's answer. */
 async function dbQuoted(studioId: string, appointmentId: string): Promise<number | null> {
   const r = await adminQuery(
     `select public.appointment_quoted_amount_cents($1,$2) q`,
@@ -97,7 +80,6 @@ async function dbQuoted(studioId: string, appointmentId: string): Promise<number
   return r.rows[0].q as number | null;
 }
 
-/** The resolver's answer, mapped onto the same "one number or nothing" shape. */
 async function tsQuoted(
   studioId: string,
   appointmentId: string,
@@ -126,7 +108,6 @@ async function tsQuoted(
   return null;
 }
 
-/** Every case asserts the two agree AND that the shared answer is the expected one. */
 async function bothAgree(
   studioId: string,
   appointmentId: string,
@@ -220,14 +201,11 @@ describe("the DB snapshot and the pure resolver agree on the price law", () => {
     await addPricing(s, serviceName!, 7000, d);
     await addPricing(s, serviceName!, 8000, d);
     await bothAgree(s.studioId, appointmentId, null);
-    // Repeated reads never start picking one: it is not a race, it is a refusal.
     for (let i = 0; i < 5; i++) {
       expect(await dbQuoted(s.studioId, appointmentId)).toBeNull();
     }
   });
 
-  // 0354. Decision (platform operator, #1483): an explicitly recorded $0 custom price is a decided price and beats a positive
-  // menu price, in BOTH implementations.
   it("a current $0 custom price is an AUTHORITATIVE zero over a positive menu price (0354)", async () => {
     const s = await studio("zero-custom");
     const { appointmentId, serviceName } = await seedAppointment(s, { servicePriceCents: 9000 });
@@ -259,7 +237,6 @@ describe("the DB snapshot and the pure resolver agree on the price law", () => {
     await addPricing(s, "Newest Zero", 6000, isoDaysFromToday(today, -30));
     await addPricing(s, "Newest Zero", 0, isoDaysFromToday(today, -2));
     await bothAgree(s.studioId, a.appointmentId, 0);
-    // A second studio: one client cannot hold two overlapping appointments.
     const s2 = await studio("zero-newest-2");
     const b = await seedAppointment(s2, { servicePriceCents: 9000, serviceName: "Newest Positive" });
     await addPricing(s2, "Newest Positive", 0, isoDaysFromToday(today, -30));
@@ -313,7 +290,6 @@ describe("the DB snapshot and the pure resolver agree on the price law", () => {
       serviceName: "Shared Name",
     });
     const today = await studioToday(a.studioId);
-    // Same service NAME, same effective date, another tenant entirely.
     await addPricing(b, "Shared Name", 100, isoDaysFromToday(today, -1), b.clientId);
     await bothAgree(a.studioId, appointmentId, 9000);
   });
@@ -340,16 +316,6 @@ describe("the DB snapshot and the pure resolver agree on the price law", () => {
 });
 
 describe("a resolved price outside the snapshot's domain is a CLOSED refusal", () => {
-  // appointment_settlements.quoted_amount_cents is bounded 0..200000, but
-  // services.price_cents and client_pricing.price_cents are bounded only by
-  // >= 0. So a studio can legitimately record a $2,500 service, the helper
-  // resolves it perfectly well, and the INSERT then trips the CHECK — which
-  // surfaced to the practitioner as an authorization failure.
-  //
-  // NOT CLAMPED to 200000: that would fabricate the service value in the number
-  // FIN-01A divides by. NOT nulled: NULL means the price could not be resolved,
-  // and this one resolved fine. A closed business result instead, decided
-  // BEFORE any write.
   async function settle(s: SeededStudio, appointmentId: string) {
     return asUser(s.userId, async (q) => {
       const r = await q(
@@ -391,7 +357,6 @@ describe("a resolved price outside the snapshot's domain is a CLOSED refusal", (
   it("250000 is a closed refusal, not a CHECK error", async () => {
     const s = await studio("bound-over-2");
     const { appointmentId } = await seedAppointment(s, { servicePriceCents: 250000 });
-    // The point is that this RESOLVES and is then refused in business terms.
     expect(await dbQuoted(s.studioId, appointmentId)).toBe(250000);
     expect((await settle(s, appointmentId)).result).toBe("invalid_input");
     expect(await settlementCount(s.studioId)).toBe(0);
@@ -407,8 +372,6 @@ describe("a resolved price outside the snapshot's domain is a CLOSED refusal", (
   });
 
   it("an out-of-range price does NOT retire a prepared card attempt", async () => {
-    // The refusal is decided before retirement, so a practitioner is never left
-    // with a cancelled charge AND no settlement.
     const s = await studio("bound-ready");
     const { appointmentId } = await seedAppointment(s, { servicePriceCents: 250000 });
     const sessionId = randomUUID();
@@ -510,11 +473,6 @@ describe("the caller has nothing left to forge", () => {
   it("the recorded snapshot is the DERIVED value, not the practitioner's amount", async () => {
     const s = await studio("derived");
     const { appointmentId } = await seedAppointment(s, { servicePriceCents: 9000 });
-    // The practitioner attests she collected $12 in cash on a $90 service. Both
-    // are true, and they are different facts: amount_cents is what happened,
-    // quoted_amount_cents is what the service is worth.
-    // Through the real authority boundary: the command re-derives the actor
-    // from auth.uid(), so an admin connection cannot stand in for one.
     await asUser(s.userId, (q) =>
       q(`select * from public.record_appointment_settlement($1,$2,'paid_cash',1200,null,false)`, [
         s.studioId,

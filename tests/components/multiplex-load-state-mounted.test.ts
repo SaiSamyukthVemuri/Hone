@@ -2,9 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { multiplexPill as multiplexPillOf, ensureThermolysis, chooseMultiplex, modeButton } from "./helpers/multiplex-modality";
 
-// THE HOST'S MULTIPLEX LOAD STATE, mounted. The real BlockSetupForm and the real Save visit control; the machine panel is a stand-in the test drives
-// by hand (it settles, applies, refuses and unmounts exactly when told), so every transition and every Save/Save visit outcome is reached on purpose.
-// The REAL panel's own sequences (Choose machine adoption, route-less retry) are in xcell-mode-control-mounted.test.ts.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -97,7 +94,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     await mount();
     expect(token()).toBeNull();
     await clickPill();
-    // token 1 is minted by pressing Thermolysis (any mode press invalidates the load state); the MultiPlex choice under it is token 2
     expect(token()).toBe(2);
     expect(saveButton().disabled).toBe(true);
     expect(saveButton().textContent).toContain("Loading MultiPlex");
@@ -154,7 +150,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     await clickPill();
     await settle("ok");
     await outcome("applied");
-    // the stand-in reports no chosen device, so the form does not show MultiPlex as selected: pressing the pill selects again (re-select -> loading)
     await clickPill();
     expect(token()).toBe(3);
   });
@@ -217,7 +212,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     expect(create).not.toHaveBeenCalled();
     expect(alertText()).toBe(FAILED);
     expect(noteValue()).toBe("still here");
-    // and it is retryable once the panel is back
     await act(async () => { panel.show(); });
     await clickPill();
     expect(token()).toBe(3);

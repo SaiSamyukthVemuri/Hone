@@ -6,11 +6,8 @@ import {
   isGoogleTokenCryptoConfigured,
 } from "@/lib/google-calendar/token-crypto";
 
-// Dedicated-key, versioned AES-256-GCM for Google OAuth secrets. The module
-// reads env lazily inside each call, so the tests just set/clear env vars.
-
-const KEY_A = "a".repeat(64); // 32-byte hex
-const KEY_B = "b".repeat(64); // different 32-byte hex
+const KEY_A = "a".repeat(64);
+const KEY_B = "b".repeat(64);
 
 function setEnv(key: string | undefined, version: string | undefined) {
   if (key === undefined) delete process.env.GOOGLE_TOKEN_ENCRYPTION_KEY;
@@ -61,7 +58,7 @@ describe("google token-crypto — round-trip + versioned format", () => {
     const parts = r.ciphertext.split(":");
     expect(parts).toHaveLength(5);
     expect(parts[0]).toBe("v1");
-    expect(parts[1]).toBe("1"); // key version embedded
+    expect(parts[1]).toBe("1");
     expect(r.keyVersion).toBe(1);
     expect(r.last4).toBe("oken");
 
@@ -94,7 +91,6 @@ describe("google token-crypto — fail-closed", () => {
     const r = encryptGoogleSecret("secret");
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    // Same version number, different key material -> auth tag check fails.
     setEnv(KEY_B, "1");
     const d = decryptGoogleSecret(r.ciphertext);
     expect(d.ok).toBe(false);
@@ -103,7 +99,7 @@ describe("google token-crypto — fail-closed", () => {
   it("fails to decrypt a blob whose key version has no key available", () => {
     const r = encryptGoogleSecret("secret");
     if (!r.ok) return;
-    const bumped = r.ciphertext.replace(/^v1:1:/, "v1:2:"); // no key for v2
+    const bumped = r.ciphertext.replace(/^v1:1:/, "v1:2:");
     const d = decryptGoogleSecret(bumped);
     expect(d.ok).toBe(false);
   });

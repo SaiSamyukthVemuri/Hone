@@ -3,11 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { isE2eFakeGoogleEnabled } from "@/lib/google-calendar/e2e/fake-google-guard";
 
-// Proves the fake Google system cannot be reached in a production build: the fake
-// authorize route is guarded (404 when the guard fails), the network seam only
-// routes to the fake when the fail-closed guard passes, the fake modules are
-// server-only, and no browser-selectable (NEXT_PUBLIC_*) flag exists.
-
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 
 describe("fake Google — not exposed in a production build", () => {
@@ -15,13 +10,11 @@ describe("fake Google — not exposed in a production build", () => {
     const src = read("app/api/google-calendar/e2e/authorize/route.ts");
     expect(src).toMatch(/assertE2eFakeGoogleAllowed\(process\.env\)/);
     expect(src).toMatch(/status:\s*404/);
-    // The redirect only happens AFTER the guard assertion (guard precedes it).
     expect(src.indexOf("assertE2eFakeGoogleAllowed")).toBeLessThan(src.indexOf("NextResponse.redirect"));
   });
 
   it("the network seam routes to the fake ONLY when the fail-closed guard passes", () => {
     const src = read("lib/google-calendar/google-transport.ts");
-    // Guard-gated: fake only when isE2eFakeGoogleEnabled(); otherwise the real fetch.
     expect(src).toMatch(/if \(isE2eFakeGoogleEnabled\(\)\) return fakeGoogleFetch\(/);
     expect(src).toMatch(/return fetch\(input, init\)/);
     expect(src.indexOf("isE2eFakeGoogleEnabled()")).toBeLessThan(src.indexOf("return fetch(input, init)"));
@@ -56,7 +49,6 @@ describe("fake Google — not exposed in a production build", () => {
   });
 
   it("is OFF by default in this (non-E2E) runtime", () => {
-    // The unit-test process sets no HONE_E2E_FAKE_GOOGLE marker → fake is inert.
     expect(isE2eFakeGoogleEnabled(process.env)).toBe(false);
   });
 });

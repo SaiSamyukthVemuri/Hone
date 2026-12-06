@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { refused, shapeOf, vacuityPlan } from "../db/receptionist-callable-surface.classify";
 
-// The classifier decides whether a call counted as a refusal. It must fail closed: a response that carries data next to a denial word is data.
 const kind = (j: unknown) => shapeOf([{ j }], false);
 
 describe("receptionist surface classifier", () => {

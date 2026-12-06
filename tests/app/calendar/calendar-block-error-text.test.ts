@@ -2,13 +2,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// A failed drag-to-block insert must never hand the database's own text to the
-// UI or to a log line. Photos F3: the action used to return
-// `Failed to add block: ${error.message}`. That text can quote a value, an
-// address or a constraint name. The UI gets one fixed sentence per known SQLSTATE
-// and a generic one otherwise; the log gets the closed code only.
-// Synthetic hostile text only.
-
 const HOSTILE = {
   address: "88 Fakeville Road, Unit 4",
   phone: "+1 555 010 0199",
@@ -95,7 +88,6 @@ describe("a failed block insert never carries the database's text", () => {
       expect(r).toEqual({ ok: false, error: GENERIC });
       expect(leaks(JSON.stringify(r))).toEqual([]);
       expect(leaks(logged.join("\n"))).toEqual([]);
-      // a code that is not exactly a SQLSTATE or PostgREST code is logged as "unknown"
       const line = JSON.parse(logged[0]);
       expect(["XX000", "P0001", "PGRST116", "unknown"]).toContain(line.code);
       expect(line.code).not.toContain(HOSTILE.constraint);

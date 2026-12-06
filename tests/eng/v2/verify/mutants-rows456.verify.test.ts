@@ -29,17 +29,9 @@ import {
 } from "./support/rows456";
 import { budgetGuard } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — mutation detection for rows 4-6, through the REAL
-// functions. Each mutant wraps the builder's code with one intentionally UNSAFE
-// change. It is caught when a row the real implementation satisfies breaks, and
-// every mutant names the rows that must catch it.
-// ===========================================================================
-
 const REAL: Impl456 = { parsePrKey, parseReviewEvidence, bindReviews, parseRollup, bindExternal, policy: REVIEW_POLICY };
 const TOKEN = /(\*\*Reviewed commit:\*\* `)([^`]*)(`)/g;
 
-/** apply f to every review and comment body of an evidence record (a clone; records are frozen) */
 const editBodies = (evidence: any, f: (body: string) => string) => {
   const ev = clone(evidence);
   for (const x of [...(ev?.reviews ?? []), ...(ev?.comments ?? [])]) if (typeof x.body === "string") x.body = f(x.body);

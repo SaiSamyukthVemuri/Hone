@@ -1,15 +1,3 @@
-// 0196 — THE RECORDED DELIVERY OUTCOME.
-//
-// The disposition used to live only in React state, so three separate findings
-// were three different ways to unmount it. This writes it down, on the row it
-// belongs to, and these cases pin the properties that make that safe:
-//
-//   * NULL is NOT `unknown` — one means nothing reported back, the other is an
-//     observed verdict;
-//   * first observation wins, a contradicting repeat is REFUSED without writing;
-//   * one studio cannot read or mutate another's;
-//   * recording cannot alter admission or invitation truth.
-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
@@ -29,12 +17,8 @@ let B: SeededStudio;
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-/** A minimal invitation row, written directly: these cases are about the
- *  RECORDING command, not about how an invitation comes to exist. */
 async function seedInvitation(s: SeededStudio): Promise<string> {
   const entry = randomUUID();
-  // `invited` carries cycle evidence by constraint: claimed_at,
-  // claimed_by_practitioner_id and invited_at must all be present.
   await q(
     `insert into public.new_client_waitlist_entries
        (id, studio_id, name, email, status,
@@ -108,7 +92,6 @@ describe("repeat writes are governed deterministically", () => {
     await q(RECORD, [A.studioId, id, "accepted"]);
     const first = await readRow(id);
     expect((await q<{ r: string }>(RECORD, [A.studioId, id, "accepted"]))[0]!.r).toBe("unchanged");
-    // Including the timestamp: a no-op does not restamp.
     expect(String((await readRow(id)).delivery_recorded_at)).toBe(String(first.delivery_recorded_at));
   });
 
@@ -189,9 +172,9 @@ describe("recording cannot alter invitation or admission truth", () => {
       [id],
     );
     await q(RECORD, [A.studioId, id, "accepted"]);
-    await q(RECORD, [A.studioId, id, "refused"]);       // conflict
-    await q(RECORD, [B.studioId, id, "unknown"]);        // not_found
-    await q(RECORD, [A.studioId, id, "nonsense"]);       // invalid_disposition
+    await q(RECORD, [A.studioId, id, "refused"]);
+    await q(RECORD, [B.studioId, id, "unknown"]);
+    await q(RECORD, [A.studioId, id, "nonsense"]);
 
     const lifecycleAfter = await q<Record<string, unknown>>(
       `select entry_id, studio_id, token_hash, issued_at, expires_at,
@@ -201,7 +184,6 @@ describe("recording cannot alter invitation or admission truth", () => {
     );
     expect(lifecycleAfter).toEqual(lifecycleBefore);
 
-    // And the entry's own status is untouched by any of it.
     const entry = await q<{ status: string }>(
       `select e.status from public.new_client_waitlist_entries e
          join public.new_client_waitlist_invitations i on i.entry_id = e.id

@@ -6,9 +6,6 @@ import {
   buildRescheduledText,
 } from "@/lib/notifications/notification-text";
 
-// The builders are the ONE place a studio-facing notification's words are made. These tests assert the PROPERTY directly: the text is exactly the
-// wording below, it contains the parameters it is given and no other content, and a hostile value only ever appears where its field belongs.
-
 describe("buildBookedText", () => {
   it("builds the exact studio-facing wording", () => {
     expect(buildBookedText({ clientName: "Kit", serviceName: "Consultation", dayLabel: "Tue, 1 Dec", timeLabel: "5:00 PM" })).toEqual({
@@ -68,7 +65,6 @@ describe("buildCancelledText", () => {
 });
 
 describe("the builders add no content of their own", () => {
-  // Each output, with every parameter value removed, must be fixed words only: a field that sneaks in (a note, an address, an id) would survive.
   const SENTINELS = { a: "ZZA", b: "ZZB", c: "ZZC", d: "ZZD" };
   const strip = (text: string) => Object.values(SENTINELS).reduce((t, v) => t.split(v).join(""), text);
 

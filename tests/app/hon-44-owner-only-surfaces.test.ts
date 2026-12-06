@@ -2,17 +2,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// HON-44 / Sam decision 12. The server actions are the authority (see
-// hon-44-owner-only-actions.test.ts); these pins hold the SURFACES: a non-owner
-// is neither offered a control that would be refused nor made to run a financial
-// read for a card that is not shown. Source contracts, like the repo's other
-// page-level pins, because these pages are server components.
-
 const read = (p: string) => readFileSync(path.resolve(__dirname, "../..", p), "utf8");
 
 describe("dashboard roster", () => {
   const src = read("app/(app)/dashboard/page.tsx");
-  // The read may be wrapped in the HON-109 timing span, but only INSIDE the owner branch: the owner-only ternary stays outermost and still picks the read.
   it("never loads payment state for a non-owner", () => {
     expect(src).toMatch(
       /const paymentStatesPromise = settleLater\(\s*isOwner\s*\?\s*(?:timed\("dashboard\.payment-states",\s*\(\)\s*=>\s*)?getAppointmentPaymentStates\([^)]*\)\)?\s*:\s*Promise\.resolve\(new Map<string, AppointmentPaymentState>\(\)\)/,
@@ -26,7 +19,6 @@ describe("dashboard roster", () => {
   });
   it("renders the checkout cell for the owner only, from a server-derived flag", () => {
     expect(src).toMatch(/const isOwner = practitioner\.role === "owner";/);
-    // Dashboard: the cell is handed to VisitActionRow ONLY when isOwner; a non-owner gets null (no Checkout at all).
     expect(src).toMatch(/checkout=\{isOwner \? \(\s*<AppointmentCheckoutCell[\s\S]*?\) : null\}/);
     expect(src).toMatch(/isOwner=\{isOwner\}/);
   });
@@ -38,7 +30,6 @@ describe("appointment detail page", () => {
     expect(src).toMatch(/const showManualFeeCard =\s*isOwner && \(data\.status === "cancelled" \|\| data\.status === "no_show"\);/);
   });
   it("loads checkout payment state and renders the Payment section only for the owner", () => {
-    // Owner-only is unchanged; the state read now keeps the whole map so the billed marker travels with it (Manage payments).
     expect(src).toMatch(/const checkoutStates =\s*isOwner && typedStatus === "completed"/);
     expect(src).toMatch(/\{isOwner && typedStatus === "completed" && \(/);
   });
@@ -87,7 +78,7 @@ describe("the unreachable non-owner branches inside the payment card are KEPT as
   it("the owner-only amount hint is the non-owner branch of the final-charge field", () => {
     const card = read("components/session-payment-prepare-card.tsx");
     expect(card).toContain('data-testid="owner-only-amount-hint"');
-    expect(card).toMatch(/isOwner = false,/); // the prop defaults CLOSED
+    expect(card).toMatch(/isOwner = false,/);
   });
   it("TechnicalPaymentDetails renders nothing for a non-owner, whatever it is given", () => {
     expect(read("components/payment/technical-payment-details.tsx")).toMatch(/if \(!isOwner\) return null;/);

@@ -1,10 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-// The Settings rail is a server-evaluated registry (lib/settings/nav-registry.ts).
-// These resolve the REAL registry for each role. The waitlist entry's own
-// visibility rule is proved separately in waitlist-nav-visibility.test.ts, so
-// its dependencies are stubbed to "not visible" here.
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/booking/new-client-admission", () => ({
   getNewClientAdmissionMode: async () => ({ ok: true, mode: "open", source: "persisted" }),
@@ -22,7 +17,6 @@ import { SETTINGS_NAV } from "@/lib/settings/nav-registry";
 import type { Studio } from "@/lib/types/database";
 
 const studio = { id: "s", slug: "x" } as unknown as Studio;
-// Every route the rail would offer: a flat entry's own route and each child view.
 const hrefs = async (role: "owner" | "practitioner") =>
   (await resolveSettingsNav(SETTINGS_NAV, { role, studio })).flatMap((i) =>
     i.children.length ? i.children.map((c) => c.href) : [i.href],
@@ -78,7 +72,6 @@ describe("settings nav registry", () => {
       "/settings/integrations/marketing",
       "/settings/forms/postcare",
       "/settings/forms/cancellation-policy",
-      // HON-44: Client forms & care is studio-wide and owner-managed.
       "/settings/forms/intake-preview",
       "/settings/import",
       "/settings/data",

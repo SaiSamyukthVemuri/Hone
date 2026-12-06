@@ -3,10 +3,6 @@ import { Client } from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 
-// PR B Part 4 (migration 0149, Item 2) — the full-week availability save is now
-// ONE atomic transaction under the studios-row + capacity advisory lock: no
-// half-applied week, and it serializes with booking / retirement. Studio B.
-
 let B: SynthStudio;
 const P = (i: number) => B.practitioners[i].practitionerId;
 
@@ -50,13 +46,11 @@ describe("0149 — atomic full-week availability save", () => {
 
   it("is ATOMIC: a bad day rolls the WHOLE week back, leaving the prior week intact", async () => {
     expect(await save(null, week("09:00", "17:00"))).toBe("ok");
-    // Second save: all days 10:00–16:00 EXCEPT day 3 is invalid (16:00 >= 10:00).
     const bad = week("10:00", "16:00").map((d) =>
       d.day_of_week === 3 ? { ...d, open_time: "16:00", close_time: "10:00" } : d,
     );
-    await expect(save(null, bad)).rejects.toMatchObject({ code: "23514" }); // CHECK violation
+    await expect(save(null, bad)).rejects.toMatchObject({ code: "23514" });
     const rows = await rowsFor(null);
-    // Untouched — still the first week, NOT a half-applied 10:00–16:00.
     expect(rows.every((r) => r.o === "09:00:00" && r.c === "17:00:00")).toBe(true);
   });
 
@@ -83,14 +77,14 @@ describe("0149 — atomic full-week availability save", () => {
     let finished = false;
     try {
       await c1.query("begin");
-      await c1.query(`select 1 from public.studios where id=$1 for update`, [B.studioId]); // holds the row lock
+      await c1.query(`select 1 from public.studios where id=$1 for update`, [B.studioId]);
       const savePromise = save(null, week("09:00", "17:00")).then((r) => {
         finished = true;
         return r;
       });
       await new Promise((r) => setTimeout(r, 200));
-      expect(finished).toBe(false); // still blocked behind c1's studios-row lock
-      await c1.query("commit"); // release
+      expect(finished).toBe(false);
+      await c1.query("commit");
       expect(await savePromise).toBe("ok");
     } finally {
       await c1.end();

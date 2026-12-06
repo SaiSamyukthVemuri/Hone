@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-75: two owners saving the same consent template at once must not both write version N+1 with different texts. The update names the version it read; zero
-// rows updated means someone edited first, and nothing is overwritten.
 const state = vi.hoisted(() => ({ currentVersion: 3, updateMatches: true, updates: [] as Record<string, unknown>[], filters: [] as [string, unknown][], dbError: null as unknown }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: "owner", active: true }, studio: { id: "studio-1" } }) }));

@@ -7,12 +7,6 @@ import { waitUntilBlocked } from "./helpers/waitlist-concurrency";
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// 0319 — "these times don't work" vs the 0313 redeem-and-book. Each case parks
-// one participant on a real lock (pg_stat_activity), lets the other commit, and
-// requires a closed answer and NO deadlock (40P01).
-// ===========================================================================
-
 const BOOK = `select * from public.redeem_and_book_waitlist_invitation(
   $1,$2,$3,null,'Prospect',$4,'+15555550123',null,$5,$6::timestamptz,$7,false,null,null)`;
 
@@ -20,8 +14,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// Per-run salt: the cancellation hash is unique across the whole database, so a
-// fixed seed collides with another suite or a re-run.
 const tokenHash = (seed: string): string => {
   const salted = `${seed}-${randomUUID()}`;
   return Array.from({ length: 64 }, (_, i) => "0123456789abcdef"[(salted.charCodeAt(i % salted.length) + i) % 16]).join("");
@@ -60,7 +52,6 @@ async function slots(f: Fixture, n: number): Promise<string[]> {
   throw new Error("no legal slots");
 }
 
-/** Admit and prove, but do NOT redeem: the app now redeems inside the command. */
 async function provenEntry(f: Fixture, label: string) {
   const email = `b3-${label}-${f.studioId.slice(0, 8)}@example.com`;
   const e = await q<any>(

@@ -2,15 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #193. Pins the standalone critical-alert operator email module:
-// the env-gated, cycle-free, never-throwing notification layer on
-// top of the durable ops_alerts row.
-
-// Behavioural canary (#828 G-24): the bare Resend client is replaced so the
-// exact email the operator would receive can be inspected. Nothing is sent.
 const sent: Array<{ to: string[]; subject: string; text: string }> = [];
 vi.mock("@/lib/email/client", () => {
-  // ONE transport object behind both names, so a spy on `resend.emails` also sees what getResendTransport() hands the module (HON-127).
   const transport = {
     emails: {
       send: async (msg: { to: string[]; subject: string; text: string }) => {
@@ -75,8 +68,6 @@ describe("env gating and failure behavior", () => {
 
 describe("email content safety", () => {
   it("takes ids + message only as input (no safe_details, card fields or tokens); the G-24 cases below prove no id is rendered", () => {
-    // The input type carries ids + message only: no safe_details
-    // blob, no card fields, no tokens.
     expect(SOURCE).toMatch(/event: string;\s*\n\s*message: string;/);
     expect(CODE).not.toMatch(/safe_details|safeDetails/);
     expect(CODE).not.toMatch(/card|cvc|pan/i);
@@ -103,7 +94,6 @@ describe("severity gating (in alerts.ts)", () => {
       ALERTS.indexOf('if (input.severity === "critical")'),
     );
     expect(dispatchBlock).toMatch(/notifyCriticalOpsAlert\(/);
-    // Exactly one dispatch call site, inside the critical branch.
     const calls = ALERTS.match(/notifyCriticalOpsAlert\(/g) ?? [];
     expect(calls.length).toBe(1);
   });
@@ -114,7 +104,6 @@ describe("severity gating (in alerts.ts)", () => {
 });
 
 describe("#828 G-24: the alert email carries no record identifiers", () => {
-  // Synthetic values only.
   const STUDIO = "11111111-2222-4333-8444-555555555555";
   const APPT = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
   const CLIENT = "ABCDEF12-3456-4789-8ABC-DEF012345678";
@@ -126,7 +115,6 @@ describe("#828 G-24: the alert email carries no record identifiers", () => {
   beforeEach(() => {
     sent.length = 0;
     process.env.OPS_ALERT_EMAILS = "ops@example.test";
-    // CI sets a localhost app origin (labelled non-production); these tests pin the production wording unless a test stubs its own origin.
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "");
   });
   afterEach(() => {
@@ -273,12 +261,6 @@ describe("#828 G-24: the alert email carries no record identifiers", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// THE GUARANTEE for encodings: no string or key, after ASCII percent-decoding
-// to a fixed point, contains a UUID. The oracle below decodes the OUTPUT fully
-// and searches it; inputs are fuzzed per character (raw, %XX, %25XX, either
-// case), glued to letters, with a fixed seed so a failure reproduces.
-// ---------------------------------------------------------------------------
 function oracleDecode(text: string): string {
   let cur = text;
   for (let i = 0; i < 16; i += 1) {
@@ -326,7 +308,6 @@ describe("THE GUARANTEE for encodings (ASCII percent-decoding to a fixed point)"
   beforeEach(() => {
     sent.length = 0;
     process.env.OPS_ALERT_EMAILS = "ops@example.test";
-    // CI sets a localhost app origin (labelled non-production); these tests pin the production wording unless a test stubs its own origin.
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "");
   });
   afterEach(() => {
@@ -345,12 +326,7 @@ describe("THE GUARANTEE for encodings (ASCII percent-decoding to a fixed point)"
   });
 });
 
-
-// PRIVACY-EMAIL-FAILURE-01: provider diagnostics may echo payload content.
-// The existing email client mock guarantees these cases never call Resend.
 describe("provider failure log privacy", () => {
-  // HON-84: a thrown send is now ambiguous and retried (bounded) under the same key, so both modes end in the one fixed-field
-  // send_failed record; the provider's text never reaches it.
   it.each([
     ["returned", { outcome: "refused", code: "validation_error", attempts: 1 }],
     ["thrown", { outcome: "may_have_been_sent", code: null, attempts: 3 }],

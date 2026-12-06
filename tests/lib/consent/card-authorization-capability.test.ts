@@ -1,23 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// THE CAPABILITY READER — three outcomes, and BOTH failure classes contained
-// ===========================================================================
-//
-// The Dashboard asks this before it says anything about any client's card. Two
-// live defects motivated it, and each is pinned below:
-//
-//   * `createAdminClient()` THROWS synchronously when its env is absent. The
-//     Dashboard reads capability inside a `Promise.all`, so an escaping throw
-//     replaced the entire Today roster.
-//   * A query error collapsed to "no templates", which a boolean caller read
-//     as "this studio has no card route" — hiding the whole card UX from a
-//     studio that has one.
-//
-// The mock FILTERS like PostgREST, so every predicate is load-bearing: drop
-// one from the reader and a test here goes red rather than passing on rows
-// that were never filtered.
-
 const h = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   error: null as unknown,
@@ -133,8 +115,6 @@ describe("UNKNOWN — both failure classes are contained, neither becomes ABSENT
   it("a SYNCHRONOUS construction throw does not escape, and is not 'no route'", async () => {
     h.throwOnAdmin = true;
     const err = vi.spyOn(console, "error").mockImplementation(() => {});
-    // The whole point: this must RESOLVE, not reject. A rejection here escapes
-    // the Dashboard's Promise.all and replaces the Today roster.
     const result = await getCardAuthorizationCapability(STUDIO);
     expect(result).toEqual({ ok: false });
     expect(result).not.toEqual({ ok: true, enabled: false });

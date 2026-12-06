@@ -2,11 +2,6 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// HELD (Sam, 2026-10-28): client identification portrait use is OFF until an
-// explicit enabling input exists. Behavioural proof of the policy and of the
-// action gate, source proof of the render gates, and a guard that no caller
-// bypasses the policy.
-
 const rpc = vi.fn();
 const createClient = vi.fn(async () => ({ rpc }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: () => createClient() }));
@@ -84,7 +79,6 @@ describe("render gates", () => {
     expect(imagesPage).toMatch(/const portraitEnabled = clientPortraitEnabled\(\);/);
     expect(imagesPage).toMatch(/portraitImageId=\{portraitEnabled \? \(client\.portrait_image_id \?\? null\) : null\}/);
     expect(imagesPage).toMatch(/portraitEnabled=\{portraitEnabled\}/);
-    // Fail closed: the manager defaults to OFF if a caller forgets the prop.
     expect(manager).toMatch(/portraitEnabled = false,/);
     expect(manager).toMatch(/\{portraitEnabled && <PortraitControl /);
   });
@@ -110,7 +104,6 @@ describe("source guard: every portrait caller goes through the policy", () => {
     const rpcFiles = files.filter((f) => /rpc\(\s*"set_client_portrait"/.test(read(f)));
     const signFiles = callers(/signedClientPortraitUrl\s*\(/, ["lib/images/client-portrait.ts"]);
     expect(rpcFiles).toEqual(["app/(app)/clients/[id]/images/actions.ts"]);
-    // The profile page no longer signs a portrait; the images route is the only gated surface.
     expect(signFiles).toEqual([]);
     for (const f of [...rpcFiles, ...signFiles]) {
       const src = read(f);

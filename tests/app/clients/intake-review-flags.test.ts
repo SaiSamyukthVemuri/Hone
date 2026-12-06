@@ -2,14 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// PR #266. Source-grep pins for the practitioner-only intake review flags:
-//   * the deriver is pure (no DB / supabase client);
-//   * the flags module + the review page use ONLY allowed wording and never
-//     the forbidden clinical-decision language (scoped to the new code, not
-//     the whole repo — older intake comments legitimately contain some terms);
-//   * the card is mounted on the practitioner intake review page and is NOT on
-//     the public client-facing /intake/[token] route.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -18,8 +10,6 @@ const MODULE = read("lib/intake/review-flags.ts");
 const PAGE = read("app/(app)/clients/[id]/intake/page.tsx");
 const PUBLIC_INTAKE = read("app/intake/[token]/page.tsx");
 
-// Strip comments so doc-comments that ENUMERATE forbidden terms (explaining
-// what the feature must NOT do) don't trip the wording checks.
 const codeOnly = (src: string): string =>
   src
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -34,7 +24,6 @@ describe("review-flags deriver is pure", () => {
 
   it("derives only from existing intake question keys (no new field, no _notes parsing)", () => {
     expect(MODULE).toMatch(/@\/lib\/intake\/questions/);
-    // Free-text companions must never be inspected (would be inference).
     expect(codeOnly(MODULE)).not.toMatch(/_notes/);
   });
 });
@@ -90,7 +79,6 @@ describe("practitioner-only surface", () => {
   });
 });
 
-// PR #267. Modality/category badges.
 describe("modality badges (PR #267)", () => {
   it("the module exposes the allowed chart badge wording", () => {
     expect(MODULE).toMatch(/Review before thermolysis/);

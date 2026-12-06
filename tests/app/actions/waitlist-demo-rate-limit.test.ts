@@ -2,23 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #187. submitWaitlistEntry and submitDemoRequest are anonymous
-// landing-page actions that save into waitlist / demo_requests; before
-// PR #187 they had no rate limit and could be scripted to fill the
-// database. These source-grep tests pin: both actions route through the
-// shared lib/rate-limit/public.ts limiter, the check runs AFTER
-// validation but BEFORE the database write, the limiter key uses the
-// normalized email, the refusal copy is the shared generic message, and
-// the new limiter buckets are namespaced with the windows decided in the
-// PR (5/h per IP, 2/d per email).
-//
-// LEAD-ALERT-01 (#826) moved the write itself into the 0213 commands
-// (record_platform_early_access_signup / record_platform_demo_request),
-// which save the lead and its operator alert together. The behaviour is
-// proved against a real database in
-// tests/db/platform-lead-alert-actions.db.test.ts; these pins keep the
-// ORDER: validate, limit, write, and only then schedule the alert.
-
 const ROOT = path.resolve(__dirname, "../../..");
 const WAITLIST = readFileSync(
   path.join(ROOT, "app/actions/waitlist.ts"),
@@ -139,7 +122,6 @@ describe("limiter module: marketing form buckets", () => {
 
   it("namespaces prefixes per form so buckets never collide", () => {
     expect(LIMITER_CODE).toMatch(/prefix: `rl:\$\{form\}_\$\{dimension\}`/);
-    // The booking/portal prefixes are distinct strings, so no overlap.
     expect(LIMITER_CODE).toMatch(/prefix: "rl:public_book_ip"/);
     expect(LIMITER_CODE).toMatch(/prefix: "rl:portal_login_ip"/);
   });
@@ -188,9 +170,7 @@ describe("PR #187 boundaries", () => {
       const scheduled = code.match(/schedulePlatformLeadAlert\(alertId\)/g) ?? [];
       expect(scheduled).toHaveLength(1);
       expect(code.indexOf("schedulePlatformLeadAlert(alertId)")).toBeGreaterThan(code.indexOf(write));
-      // Codex P2 4249961225: never a callback handed to after() (SENTRY-AFTER-01).
       expect(code).not.toMatch(/\bafter\(/);
-      // The anonymous form never writes the tables directly any more.
       expect(code).not.toMatch(/\.from\("(waitlist|demo_requests)"\)/);
     }
   });

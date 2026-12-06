@@ -1,9 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// 0382 closes receptionist_client_directory and receptionist_client_contacts_v2 by privilege only. SOURCE contract; the behaviour is proved by
-// tests/db/receptionist-older-commands-closed.db.test.ts on a real database.
-
 const UP = readFileSync("supabase/migrations/0382_receptionist_close_older_contact_commands.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0382_receptionist_close_older_contact_commands.down.sql", "utf8");
 const S0380 = readFileSync("supabase/migrations/0380_receptionist_name_rule.sql", "utf8");
@@ -31,7 +28,6 @@ describe("0382 is shaped like a sealed migration", () => {
     for (const f of FNS) expect(pre).toContain(`'${f}'`);
     expect(pre).toMatch(/refuses to run/);
     expect(pre).toMatch(/apply 0380 first/);
-    // the md5s are the ones 0380's own after-check records
     for (const m of MD5) expect(S0380).toContain(`'${m}'`);
   });
 });

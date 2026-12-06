@@ -74,7 +74,6 @@ import { requestReplacementPortalLink, verifyPortalMagicLinkAction } from "@/app
 function form(token = TOKEN) {
   const data = new FormData();
   data.set("token", token);
-  // Browser-supplied identity and address must never select a recipient.
   data.set("email", "unrelated@example.test");
   data.set("studio_id", "other-studio");
   data.set("client_id", "other-client");

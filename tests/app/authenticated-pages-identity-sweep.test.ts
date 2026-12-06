@@ -8,38 +8,6 @@ import {
   isHTTPAccessFallbackError,
 } from "next/dist/client/components/http-access-fallback/http-access-fallback";
 
-// ===========================================================================
-// SENTRY-IDENTITY-01 — the identity boundary of EVERY authenticated page AND
-// layout, proved by behaviour.
-// ===========================================================================
-//
-// The Sentry group "No active practitioner found for the signed-in user." on
-// /calendar/[id] was a page throwing on an identity state it could not serve.
-// Next renders a route's layouts and its page in parallel, and a soft
-// navigation does not re-render the shell layout at all, so no layout guard
-// protects a page: each page must turn every identity state it cannot serve
-// into a controlled navigation ITSELF. The same holds for every layout (and
-// template): it renders beside its page, so a layout that throws on an expected
-// identity state is the same failure, reached from the other side.
-//
-// This sweep renders every page and every layout/template under app/(app)/ for
-// real — its own module, its own imports, and the REAL resolvers in
-// lib/supabase/queries.ts — against a fake Supabase client, in each identity
-// state, and asserts what the module DID:
-//
-//   no active membership           -> redirect("/no-access")
-//   2+ memberships, no selection   -> redirect("/no-access?reason=multiple-studios")
-//   no auth user                   -> redirect("/login")
-//   the membership read FAILS      -> a loud error (never a quiet "no access")
-//
-// and that nothing but the identity read itself ran first: no domain table, no
-// RPC, no service-role client. Because it observes behaviour, the syntax a
-// module uses to reach identity does not matter — an aliased, parenthesised,
-// forwarded or wrapped call to the throwing backstop still throws here, and a
-// module that resolves no identity at all still renders or reads here; either
-// fails the expectation. tests/source-guards/server-render-identity-guard.test.ts
-// is the fast syntactic hint; this file is the authority for pages and layouts.
-
 const ROOT = path.resolve(__dirname, "../..");
 const APP_GROUP = path.join(ROOT, "app", "(app)");
 const ANY_ID = "00000000-0000-4000-8000-000000000000";
@@ -49,8 +17,6 @@ const state = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   membershipError: null as { message: string } | null,
   selectedStudioId: null as string | null,
-  // Everything the page touched, in order: "practitioners" is the identity
-  // read itself; anything else ran before (or instead of) the boundary.
   touched: [] as string[],
 }));
 
@@ -75,8 +41,6 @@ vi.mock("@/lib/supabase/selected-studio", async (importOriginal) => ({
 }));
 
 vi.mock("@/lib/supabase/server", () => {
-  // A PostgREST-shaped builder: every chain method returns the builder, and
-  // awaiting it settles. Only the identity read returns rows.
   const builder = (table: string) => {
     const settle = () =>
       table === "practitioners"
@@ -140,9 +104,6 @@ async function outcomeOf(render: () => Promise<unknown>): Promise<Outcome> {
   }
 }
 
-// Any route param reads as a well-formed id; no search params. A layout or
-// template is handed no children: everything it renders after its own identity
-// read is beside the point here.
 const PARAMS = new Proxy({}, { get: (_t, key) => (typeof key === "string" ? ANY_ID : undefined) });
 
 type SegmentModule = {
@@ -177,17 +138,10 @@ function walk(dir: string, file: RegExp, out: string[] = []): string[] {
   return out;
 }
 
-// The E2E failure-injection fixture is a plain 404 that reads NOTHING unless
-// its server-only activation marker is set; with it set, it is an ordinary
-// authenticated page. Both halves are asserted below.
 const E2E_FIXTURE = "app/(app)/e2e-fault/[case]/page.tsx";
 const PAGES = walk(APP_GROUP, /^page\.(tsx|ts|jsx|js)$/).sort();
-// The segments that WRAP a page and render beside it.
 const LAYOUTS = walk(APP_GROUP, /^(layout|template)\.(tsx|ts|jsx|js)$/).sort();
 
-// Load every module ONCE, up front: importing one pulls in its whole module
-// graph, and that one-time cost must not be charged to whichever identity
-// assertion happens to run first.
 beforeAll(async () => {
   for (const rel of [...PAGES, ...LAYOUTS]) {
     loaded.set(rel, (await import(path.join(ROOT, rel))) as SegmentModule);
@@ -212,10 +166,6 @@ beforeEach(() => {
   state.selectedStudioId = null;
   state.touched = [];
   vi.unstubAllEnvs();
-  // The fault fixture is swept as the ordinary authenticated page it is under
-  // its marker (its unmarked 404 is asserted separately below). Every deployed-
-  // runtime signal it checks is held empty so the marker is honoured on any
-  // runner, never mistaken for a deployment.
   vi.stubEnv("HONE_E2E_ROUTE_FAULT", "1");
   for (const signal of ["VERCEL", "VERCEL_ENV", "AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST"]) {
     vi.stubEnv(signal, "");
@@ -267,14 +217,12 @@ describe("the E2E fault fixture without its activation marker", () => {
 
 describe("anti-vacuity: the sweep can see what it rules out", () => {
   it("covers the authenticated app's pages, including the incident page", () => {
-    // A floor, not a pin: adding a page must not red this file.
     expect(PAGES.length).toBeGreaterThan(30);
     expect(PAGES).toContain("app/(app)/calendar/[id]/page.tsx");
     expect(PAGES).toContain(E2E_FIXTURE);
   });
 
   it("covers the authenticated app's layouts, including the shell", () => {
-    // Floors, not pins: adding a layout must not red this file.
     expect(LAYOUTS).toContain("app/(app)/layout.tsx");
     expect(LAYOUTS).toContain("app/(app)/settings/layout.tsx");
   });
@@ -289,8 +237,6 @@ describe("anti-vacuity: the sweep can see what it rules out", () => {
   it("with a usable identity a page goes on to read its domain data (the recorder works)", async () => {
     state.rows = [membership("s1")];
     const outcome = await render("app/(app)/calendar/[id]/page.tsx");
-    // The fake answers every domain read with nothing, so the appointment is
-    // not found — but only AFTER identity resolved and the page read on.
     expect(outcome).toEqual({ kind: "notFound" });
     expect(state.touched).toContain("appointments");
   });

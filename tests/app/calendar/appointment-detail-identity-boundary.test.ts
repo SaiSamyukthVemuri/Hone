@@ -6,23 +6,6 @@ import {
   isHTTPAccessFallbackError,
 } from "next/dist/client/components/http-access-fallback/http-access-fallback";
 
-// SENTRY-IDENTITY-01. The production Sentry group
-//
-//   "No active practitioner found for the signed-in user."   /calendar/[id]
-//
-// is this page throwing on an EXPECTED identity state. Next renders a page in
-// parallel with its layouts, so the shell layout's redirect does not stop the
-// page from running, and the page's throw is still handed to
-// `onRequestError = Sentry.captureRequestError`. On a soft navigation the shell
-// layout is not re-rendered at all, so the throw is what the practitioner sees.
-//
-// This drives the REAL page module and the REAL identity resolver in
-// lib/supabase/queries.ts against a fake Supabase client, and classifies what
-// the page does with Next's own redirect / not-found helpers (the real
-// `redirect()` and `notFound()` run; nothing in next/navigation is mocked).
-// Each identity state must end in the controlled navigation it means, and a
-// genuine read failure must stay a loud error.
-
 const APPOINTMENT_ID = "6b2f9c64-27a1-4f0e-8f0a-1f4f6f1c2d3e";
 
 type Recorded = { table: string; select?: string; filters: Array<[string, unknown]> };
@@ -53,9 +36,6 @@ vi.mock("@/lib/supabase/server", () => ({
             ? { data: null, error: state.membershipError }
             : { data: state.rows, error: null };
         }
-        // The appointment is never in the resolved studio in these cases: the
-        // page must reach this read only once identity resolved, and then
-        // answer with notFound().
         if (table === "appointments") return { data: null, error: null };
         throw new Error(`unexpected read of ${table}`);
       };

@@ -3,20 +3,6 @@ import https from "node:https";
 import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// #828 G-26 row 18 (R18-1): server-side PostHog properties are checked by
-// VALUE, not only by key. An allowed key carrying the wrong shape (a client id
-// in `source`, a non-UUID `studio_id`, free text in `modality`) drops the
-// WHOLE event, as a non-UUID distinctId already does. The event name must be
-// one of the supported server event constants.
-//
-// WIRE-LEVEL: the REAL posthog-node client (built by lib/posthog-server.ts)
-// sends through a capturing fetch; every body it would put on the wire is
-// recorded and decoded. ZERO NETWORK: a dummy key, a .invalid host, and
-// http(s).request trapped and asserted unused, with a positive control.
-// All ids are SYNTHETIC.
-// ===========================================================================
-
 const STUDIO = "11111111-2222-4333-8444-555555555555";
 const PRACTITIONER = "22222222-3333-4444-8555-666666666666";
 const CLIENT = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
@@ -64,8 +50,6 @@ beforeEach(() => {
 });
 
 async function settle(): Promise<void> {
-  // captureServerEvent schedules on a later macrotask and flushes with a
-  // bounded race; give it time, then read what reached the wire.
   for (let i = 0; i < 40 && wire.length === 0; i += 1) await new Promise((r) => setTimeout(r, 25));
   await new Promise((r) => setTimeout(r, 50));
 }

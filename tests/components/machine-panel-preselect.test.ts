@@ -46,7 +46,6 @@ describe("the preselect counts exactly what the picker renders", () => {
   ];
   it.each(cases)("%s", (_name, run) => {
     const { onlyChoice, options, value } = run();
-    // A preselect exists exactly when the picker renders ONE entry, and it is that entry.
     expect(options.length, "control: the case renders at least one entry").toBeGreaterThan(0);
     expect(onlyChoice !== null, `rendered ${options.map((o) => o.value).join(",")}`).toBe(options.length === 1);
     if (onlyChoice) expect(value).toBe(options[0].value);

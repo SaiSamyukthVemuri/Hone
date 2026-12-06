@@ -7,11 +7,6 @@ import {
   parseClientBudgetLevel,
 } from "@/lib/budget/levels";
 
-// The budget vocabulary is the one place the UI chips, the server action, the
-// export and the DB CHECK constraint all have to agree. These tests pin the
-// vocabulary itself; tests/migrations/0183-client-budget-context.test.ts pins
-// it against the constraint in the migration file.
-
 describe("client budget vocabulary", () => {
   it("is exactly three levels, in render order", () => {
     expect(CLIENT_BUDGET_LEVELS).toEqual([
@@ -28,8 +23,6 @@ describe("client budget vocabulary", () => {
   });
 
   it("does NOT claim a client has unlimited resources", () => {
-    // "No stated limit" records what the practitioner was told. "Unlimited"
-    // would assert a fact about the client's finances that nobody verified.
     for (const label of Object.values(CLIENT_BUDGET_LEVEL_LABELS)) {
       expect(label).not.toMatch(/unlimited/i);
     }
@@ -77,8 +70,6 @@ describe("parseClientBudgetLevel", () => {
       [],
       true,
     ]) {
-      // Note the action distinguishes "absent" from "present but invalid";
-      // this function returns null for both and the action refuses the latter.
       expect(parseClientBudgetLevel(input as unknown)).toBeNull();
     }
   });

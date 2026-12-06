@@ -2,9 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// The owner's decision: after Hone records a declined session payment failed, close the ORIGINAL Stripe attempt. Verify first,
-// retry only the cancel, never touch a replacement payment. Fake Stripe, synthetic rows, no network, no database.
-
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
 const REPLACEMENT = "99999999-9999-4999-8999-999999999999";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
@@ -151,7 +148,6 @@ describe("closing the original attempt of a failed, declined session payment", (
     expect(await run()).toEqual({ outcome: "canceled" });
     expect(h.rows[REPLACEMENT]).toEqual(REPLACEMENT_ROW);
     expect(touchedReplacement()).toBe(false);
-    // and an event naming the REPLACEMENT's intent against the old attempt is not applicable
     h.cancelIds = [];
     expect(await run({ eventPaymentIntentId: NEW_PI })).toEqual({ outcome: "not_applicable" });
     expect(h.cancelIds).toEqual([]);
@@ -293,8 +289,6 @@ describe("retry only the cancel, bounded, with an alert on final failure", () =>
 });
 
 describe("the reasons survive the alert redactor", () => {
-  // Found on the browser lane: a reason of 32 or more token characters is treated as a secret-shaped value and stored as
-  // "[redacted]", which left an operator with no reason. Every reason string the helper can emit must come back unchanged.
   it("every reason literal passes redactOpsAlertDetails unchanged", async () => {
     const { redactOpsAlertDetails } = await import("@/lib/ops/redact");
     const src = readFileSync(path.join(__dirname, "../../..", "lib/billing/cancel-declined-session-intent.ts"), "utf8");

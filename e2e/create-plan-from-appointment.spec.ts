@@ -9,10 +9,6 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// "Create treatment plan" from an appointment (Chloe): the CTA on the appointment
-// briefing opens the client's Treatment Plans tab with the EXISTING create form
-// already open + focused; opening/cancelling creates nothing; only Save creates.
-
 async function noOverflow(page: Page, label: string) {
   const w = await page.evaluate(() => ({ s: document.documentElement.scrollWidth, c: document.documentElement.clientWidth }));
   expect(w.s, `${label}: no horizontal overflow (${w.s} vs ${w.c})`).toBeLessThanOrEqual(w.c);
@@ -36,7 +32,6 @@ test("appointment CTA opens the create form (focused, no auto-create) on iPhone"
     await noOverflow(page, "appointment @390");
     await cta.click();
 
-    // Landed on the treatment tab with the create form open + focused.
     await expect(page).toHaveURL(/\/clients\/[0-9a-f-]+\?tab=treatment&create_plan=1&returnTo=/i);
     const nameInput = page.getByPlaceholder("e.g. Chin treatment plan");
     await expect(nameInput).toBeVisible({ timeout: 20_000 });
@@ -44,10 +39,8 @@ test("appointment CTA opens the create form (focused, no auto-create) on iPhone"
     await expect(page.getByRole("link", { name: "Back to appointment" })).toBeVisible();
     await noOverflow(page, "treatment tab @390 (form open)");
 
-    // A) Opening created NOTHING.
     expect(await getTreatmentPlanCount(clientId)).toBe(0);
 
-    // B) Cancel: form closes, URL drops the deep-link params, refresh keeps it closed, count 0.
     await page.getByRole("button", { name: /^Cancel$/ }).click();
     await expect(page).toHaveURL(new RegExp("/clients/" + clientId + "\\?tab=treatment$"));
     await expect(nameInput).toHaveCount(0);
@@ -55,7 +48,6 @@ test("appointment CTA opens the create form (focused, no auto-create) on iPhone"
     await expect(page.getByPlaceholder("e.g. Chin treatment plan")).toHaveCount(0);
     expect(await getTreatmentPlanCount(clientId)).toBe(0);
 
-    // C) Save exactly one plan via the CTA + the EXISTING createTreatmentPlanAction.
     await page.goto(`/calendar/${apptId}`);
     await page.getByRole("link", { name: "Create treatment plan" }).click();
     const nameC = page.getByPlaceholder("e.g. Chin treatment plan");
@@ -64,7 +56,6 @@ test("appointment CTA opens the create form (focused, no auto-create) on iPhone"
     await page.getByRole("button", { name: /^Create plan$/ }).click();
     await expect.poll(() => getTreatmentPlanCount(clientId), { timeout: 15_000 }).toBe(1);
     await noOverflow(page, "treatment tab @390 (after save)");
-    // Refresh must NOT create another.
     await page.reload();
     expect(await getTreatmentPlanCount(clientId)).toBe(1);
     await noOverflow(page, "treatment tab @390 (after refresh)");

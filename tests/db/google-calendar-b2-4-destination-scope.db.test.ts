@@ -2,10 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, purgeAppointmentAudit, seedStudio, closePool, type SeededStudio } from "./helpers/harness";
 
-// B2.4 (migration 0131) DB contract: the destination-aware required-scope function
-// and the destination-aware, empty-array-fail-closed readiness predicate. Runs
-// against the migrated local Postgres (CI db-integration lane).
-
 const APP_CREATED = "https://www.googleapis.com/auth/calendar.app.created";
 const EVENTS_OWNED = "https://www.googleapis.com/auth/calendar.events.owned";
 const EVENTS_BROAD = "https://www.googleapis.com/auth/calendar.events";

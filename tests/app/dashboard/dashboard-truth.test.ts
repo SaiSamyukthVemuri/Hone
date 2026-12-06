@@ -16,11 +16,8 @@ const LIST = read("app/(app)/dashboard/todo-list.tsx");
 const LIST_CODE = codeOnly(LIST);
 const SNAPSHOT = codeOnly(read("app/(app)/dashboard/practice-snapshot.tsx"));
 
-// DASH-TRUTH-02 — hidden work is expandable in place, never dead text.
 describe("DASH-TRUTH-02 disclosure", () => {
   it("M5 the dead '+ N more not shown' text is gone", () => {
-    // codeOnly: the comment above the new control deliberately quotes the old
-    // string to explain what was removed and why.
     expect(LIST_CODE).not.toMatch(/more not shown/);
   });
 
@@ -33,7 +30,6 @@ describe("DASH-TRUTH-02 disclosure", () => {
   });
 
   it("M2/M3 expansion slices the SAME ordered list, so order and links survive", () => {
-    // One source of rows; expansion only changes how many of them render.
     expect(LIST_CODE).toMatch(/expanded \? todo\.items : todo\.items\.slice\(0, TODO_COMPACT_COUNT\)/);
     expect(LIST_CODE).toMatch(/visible\.map\(\(item\)/);
     expect(LIST_CODE).toMatch(/href=\{item\.action\.href\}/);
@@ -60,7 +56,6 @@ describe("DASH-TRUTH-02 disclosure", () => {
   });
 });
 
-// DASH-TRUTH-03 — plumbing is not a KPI.
 describe("DASH-TRUTH-03 practice snapshot", () => {
   it("S1/S2 neither prepared label renders", () => {
     expect(SNAPSHOT).not.toMatch(/Payments prepared/);
@@ -79,7 +74,6 @@ describe("DASH-TRUTH-03 practice snapshot", () => {
   });
 });
 
-// DASH-TRUTH-04 — the daily product does not email the founder.
 describe("DASH-TRUTH-04 pilot feedback is off the Dashboard", () => {
   it("B1/B2 no PilotFeedbackPrompt renders anywhere on the Dashboard", () => {
     expect(PAGE).not.toMatch(/<PilotFeedbackPrompt/);
@@ -93,7 +87,6 @@ describe("DASH-TRUTH-04 pilot feedback is off the Dashboard", () => {
   });
 });
 
-// Preservation of already-shipped Chloe fixes.
 describe("previously shipped Dashboard fixes are preserved", () => {
   it("R2 completed booking setup stays off the Dashboard", () => {
     for (const s of [/Booking page ready/i, /Your public booking page is live/i]) {
@@ -107,9 +100,6 @@ describe("previously shipped Dashboard fixes are preserved", () => {
   });
 
   it("R1 the previous treatment opens inline", () => {
-    // The e2e spec (dashboard-treatment-memory-inline) is the browser
-    // authority. This pins that the component still owns the inline
-    // disclosure and this tranche did not reintroduce calendar navigation.
     const MEM = read("app/(app)/dashboard/dashboard-treatment-memory.tsx");
     expect(MEM).toMatch(/Last visit details/i);
     expect(codeOnly(MEM)).not.toMatch(/href=\{?["\`]\/calendar/);

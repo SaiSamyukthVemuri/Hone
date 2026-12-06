@@ -2,13 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { emailBookingReference } from "@/lib/email/booking-reference";
 import { plainTextPreview, simulatedPreview } from "./helpers/email-preview";
 
-// HON-50: the "appointment updated" email names where the appointment is, as
-// the confirmation and both reminders already do (studios.address, the public
-// address set under Settings > Booking). A studio with no address (home-based)
-// gets exactly the email it gets today. The address sits in the body under the
-// details, never in the subject or the preview window (#828, #1049). Every
-// value is synthetic.
-
 const sent = vi.hoisted(() => [] as Array<{ subject: string; html: string; text: string }>);
 const selects = vi.hoisted(() => [] as string[]);
 

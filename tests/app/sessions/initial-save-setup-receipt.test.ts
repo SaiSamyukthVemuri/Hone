@@ -1,37 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// A SETTINGS SAVE IS NOT CONFIRMED WITHOUT ITS RECEIPT (Codex, #860 4309128376)
-// ===========================================================================
-//
-// THE DEFECT. `createTreatmentAreaWithEntryAction` returned SUCCESS as soon as
-// a `block_id` came back, whatever `setup` held. The form treats `ok: true` as
-// the save closing: it clears the retry key, unfreezes, and dismisses. So a
-// response carrying a block but a missing or malformed setup receipt discarded
-// every entered setting SILENTLY - nothing on screen to retry, and no
-// confirmation that the submission exists.
-//
-// WHY NULL IS ANOMALOUS ON THIS PATH, verified in 0223 rather than assumed.
-// The fresh path builds the receipt only when the groups array is non-empty,
-// which is exactly when `withSetup` is true. The one place 0223 yields a null
-// receipt is an ABSORBED RETRY whose original claim has `submission_id is
-// null` - the original recorded no settings - and a retry that carried
-// settings would have a different payload digest and be refused outright. So a
-// same-digest retry cannot produce a null receipt for a save that had
-// settings.
-//
-// WHY UNRESOLVED AND NOT A FAILURE. The block id came back, so the area and
-// possibly the settings may be committed. A definitive failure would unfreeze
-// the draft and drop the retry key, and a later save would append a SECOND
-// area with a second copy of the settings. Same law as 4308887493: only an
-// authoritative answer for the same key may settle the question.
-//
-// DRIVEN THROUGH THE ACTION, not through its predicate. The predicate alone
-// would prove a string check; what matters is the OUTCOME the form receives,
-// because `unresolved` is what keeps the draft and the key.
-//
-// Synthetic ids only. Nothing here corresponds to anything real.
-
 const rpc = vi.fn();
 const single = vi.fn();
 
@@ -88,21 +56,6 @@ vi.mock("@/lib/machines/studio-devices", () => ({
   }),
 }));
 
-// A FIXTURE CATALOGUE, AND THE GATE IS LEFT ALONE.
-//
-// The first version of this test reached for the synthetic profile and stubbed
-// `HONE_SYNTHETIC_MACHINE_PROFILE=1`. That is not enough and should not be
-// made enough: `syntheticProfileEnabled` requires THREE conditions - no
-// deployed-environment signal, a local Supabase URL, and the exact flag - and
-// stubbing all three in a unit test is defeating a deliberate safety gate
-// rather than using it. Every REAL catalogue profile is blocked or
-// legacy-only, so a fixture built on one would be refused by the validator for
-// an unrelated reason and this test would pass for the wrong cause.
-//
-// So the catalogue is injected the same way `validate-submitted-readings.test.ts`
-// does it, and the VALIDATOR stays real - the point of this test is the
-// response handling, and stubbing validation would let a change there pass
-// unnoticed here.
 const FIELD_KEY = "current";
 const MODE_KEY = "m";
 
@@ -206,9 +159,6 @@ beforeEach(() => {
 
 describe("ANTI-VACUITY: the harness really reaches the response handling", () => {
   it("a VALID receipt is reported as success, so the fixture is not failing early", () => {
-    // Without this, every unresolved assertion below could be the action
-    // refusing for an unrelated reason - a bad fixture, a validation error, a
-    // missing device - and would look exactly like the defect being caught.
     return withReceipt({
       submission_id: "22222222-2222-4222-8222-222222222222",
       groups: 1,
@@ -255,9 +205,6 @@ describe("a block without a usable setup receipt is UNRESOLVED", () => {
 
 describe("and the message is the one the form holds the draft on", () => {
   it("it is the shared unresolved sentence, not a new string", () => {
-    // The form decides to freeze from `unresolved`, and shows this sentence.
-    // A bespoke message here would read as a different event to the
-    // practitioner for what is the same one.
     return withReceipt(null).then((out) => {
       expect(out.ok).toBe(false);
       if (!out.ok) expect(out.error).toBe(INITIAL_SAVE_UNRESOLVED);
@@ -283,18 +230,6 @@ it("initial save preserves exact text in the governed atomic payload", async () 
   }
 });
 
-// ===========================================================================
-// MIGRATION-FIRST ORDER CAN SLIP (0301)
-// ===========================================================================
-//
-// The app now calls an identity-recording wrapper that exists only after 0301.
-// If the database does not have it (PGRST202 / 42883) NOTHING ran, so:
-//   * a save WITH settings goes to the 0223 command, as before, minus the
-//     identity argument, and the settings are recorded;
-//   * a save that carries ONLY a machine choice is refused with a visible
-//     "can't save the machine choice yet" and writes nothing: never "saved".
-// Both directions are driven through the action, and the negative controls
-// show an ordinary refusal does NOT fall back.
 describe("0301 not applied yet: the app degrades safely", () => {
   const GOOD = {
     block_id: "block-1",
@@ -322,7 +257,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
     expect(fallbackArgs.p_setup_idempotency_key).toBe(input.initialSetup.idempotencyKey);
   });
 
-  // A keyed BARE create (no settings) takes the same fallback with its retry key and empty groups intact.
   it("a keyed bare create falls back to create_block_with_initial_setup carrying p_setup_idempotency_key and no groups", async () => {
     rpc.mockImplementation(async (name: string) =>
       name === "create_block_with_initial_setup_and_identity"
@@ -366,8 +300,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
     expect(rpc.mock.calls.map((c) => c[0])).toEqual(["create_block_with_initial_setup_and_identity"]);
   });
 
-  // The identity command only checks the unit is this studio's and not retired, so the action applies
-  // the remembered-choice contract first. A refusal here has sent nothing.
   it("an identity-only save with a mode the unit's model does not offer is REFUSED before any command, with clear copy", async () => {
     rpc.mockResolvedValue({ data: GOOD, error: null });
     single.mockResolvedValue({ data: BLOCK_ROW, error: null });
@@ -383,8 +315,6 @@ describe("0301 not applied yet: the app degrades safely", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  // A unit that is merely unavailable NOW is left to the receipt-aware command, so a same-key retry of a
-  // create whose answer was lost still recovers after the unit is retired; a NEW write to it is refused by the command.
   it("a unit retired since: the command answers the repeated key from its receipt and the save recovers", async () => {
     rpc.mockResolvedValue({ data: GOOD, error: null });
     single.mockResolvedValue({ data: BLOCK_ROW, error: null });

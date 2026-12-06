@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The owner's deactivate/reactivate action. The owner
-// is resolved on the server; the browser supplies only the receptionist id and
-// the desired state; the 0216 command is called only after the owner check.
-
 const ctx = vi.hoisted(() => ({
   role: "owner" as "owner" | "practitioner",
   rpc: vi.fn(),
@@ -55,7 +51,6 @@ describe("setReceptionistActiveAction", () => {
 
   it("refuses a non-owner before any database call", async () => {
     ctx.role = "practitioner";
-    // HON-124 item 20: refusals are RETURNED sentences (a thrown message is redacted in production).
     expect(await setReceptionistActiveAction(form({ id: "rec-1", active: "true" }))).toEqual({ ok: false, error: "Only the studio owner can manage the team." });
     expect(ctx.rpc).not.toHaveBeenCalled();
   });
@@ -67,7 +62,6 @@ describe("setReceptionistActiveAction", () => {
     ctx.role = "owner";
     expect(await setReceptionistActiveAction(form({ id: "rec-1", active: "yes" }))).toMatchObject({ ok: false });
     expect(ctx.adminCreated).not.toHaveBeenCalled();
-    // POSITIVE CONTROL: the owner's valid call does construct it, once, so the zero above is not a broken counter.
     await setReceptionistActiveAction(form({ id: "rec-1", active: "false" }));
     expect(ctx.adminCreated).toHaveBeenCalledTimes(1);
   });

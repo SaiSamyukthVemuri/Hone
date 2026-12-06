@@ -21,10 +21,6 @@ import {
   type ExistingClient,
 } from "@/lib/import/quick-import";
 
-// PR #257: Quick Import V1 — pure pipeline tests. Heavy here because this is
-// where parsing/normalization/grouping/dedup/mapping safety lives; the action
-// + e2e prove the owner gate and the real writes.
-
 describe("delimited parsing", () => {
   it("detects TSV (spreadsheet paste) vs CSV", () => {
     expect(detectDelimiter("a\tb\tc\n1\t2\t3")).toBe("\t");
@@ -95,9 +91,9 @@ describe("value normalization", () => {
 
   it("parses unambiguous dates and leaves ambiguous ones null", () => {
     expect(parseDateLoose("2024-11-02")).toBe("2024-11-02");
-    expect(parseDateLoose("25/12/2024")).toBe("2024-12-25"); // day>12 => D/M/Y
-    expect(parseDateLoose("12/25/2024")).toBe("2024-12-25"); // day>12 => M/D/Y
-    expect(parseDateLoose("03/04/2024")).toBeNull(); // ambiguous
+    expect(parseDateLoose("25/12/2024")).toBe("2024-12-25");
+    expect(parseDateLoose("12/25/2024")).toBe("2024-12-25");
+    expect(parseDateLoose("03/04/2024")).toBeNull();
     expect(parseDateLoose("last spring")).toBeNull();
   });
 
@@ -188,7 +184,6 @@ describe("existing-client duplicate detection (create-only, never overwrite)", (
 
   it("skips a confident phone duplicate by default", () => {
     const plan = planFor("client_name,phone\nJordan L,(555) 010-0\n");
-    // phone normalizes to 5550100 — matches c-phone 555-0100
     expect(plan.groups[0].action).toBe("skip_duplicate");
     expect(plan.groups[0].duplicateOf?.reason).toMatch(/phone/i);
   });

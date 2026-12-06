@@ -2,21 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #289. The calendar feed URL is a BEARER secret stored by third-party
-// calendar providers (Google / Apple / Outlook) along with the event
-// contents. The default ICS must therefore expose NO client PII and NO
-// treatment context — only the practitioner's busy/free times. This proves
-// the rendered feed leaks none of the planted sensitive fields and keeps the
-// generic, importable shape.
-
-// ---------------------------------------------------------------------------
-// Behavioral: render the actual route output and assert no PII leaks.
-// ---------------------------------------------------------------------------
 const APP_ORIGIN = "https://hone.care";
 
-// A chainable + thenable Supabase query mock. Chain methods return the same
-// builder; `.maybeSingle()` resolves the table result; awaiting the builder
-// directly (the appointments query ends with `.order(...)`) resolves it too.
 function tableBuilder(result: { data: unknown; error: unknown }) {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "in", "gte", "order"]) {
@@ -28,8 +15,6 @@ function tableBuilder(result: { data: unknown; error: unknown }) {
   return b;
 }
 
-// Planted "as if the DB returned them" sensitive values. After the fix the
-// route does not SELECT or render these, so none may appear in the feed.
 const PLANTED = {
   clientFirst: "Janet",
   clientLast: "Quibblesworth",
@@ -56,7 +41,6 @@ function makeAdminMock() {
           id: APPT_ID,
           starts_at: "2026-07-01T15:00:00.000Z",
           ends_at: "2026-07-01T15:30:00.000Z",
-          // Extra sensitive fields the route must ignore:
           status: "confirmed",
           client: { name: PLANTED.clientName, email: PLANTED.email, phone: PLANTED.phone },
           service: { modality: PLANTED.modality },
@@ -136,7 +120,6 @@ describe("calendar feed default ICS: no PII leaks", () => {
     expect(body).not.toMatch(/[?&]token=/);
     expect(body).not.toMatch(/object\/sign|treatment-images/);
     expect(body).not.toMatch(/pi_[A-Za-z0-9]+_secret_|sk_(live|test)_|whsec_/);
-    // The only URL is the auth-gated /calendar/<id> deep link (no token).
     expect(body).toContain(`${APP_ORIGIN}/calendar/${APPT_ID}`);
   });
 
@@ -154,9 +137,6 @@ describe("calendar feed default ICS: no PII leaks", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Source-grep: the route must not re-introduce client/treatment fields.
-// ---------------------------------------------------------------------------
 describe("calendar feed route source: no client/treatment fields (PR #289)", () => {
   const ROUTE = readFileSync(
     path.resolve(__dirname, "../../../app/calendar-feed/[token]/route.ts"),

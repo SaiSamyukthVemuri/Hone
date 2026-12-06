@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-8 (Insurance P2): the offer on a legacy area with a MultiPlex look-alike. "Finish" lists the readings to be retired and calls the RETIRE-ONLY action, never
-// the create. "Keep both areas" dismisses it and calls nothing.
 const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => nav }));
 const acts = vi.hoisted(() => ({ finishMultiplexSwitchAction: vi.fn(), areaPhotoCountAction: vi.fn(), convertAreaToMultiplexAction: vi.fn() }));

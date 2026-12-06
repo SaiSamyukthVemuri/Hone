@@ -3,20 +3,6 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { adminQuery, closePool, seedSession, seedStudio } from "./helpers/harness";
 
-// ===========================================================================
-// GOLDEN READ-BACK OF EXISTING xCell Pur (LEGACY) CHARTING RECORDS.
-//
-// A legacy record carries NO machine identity: no machine id, no catalogue id,
-// no model column on session_blocks or electrolysis_entries. These rows are
-// written the way production rows are shaped (synthetic values, real columns)
-// and read back column for column. The machine-selector change must leave every
-// one of these reads unchanged, so this file is committed on the unchanged base
-// and has to keep passing afterwards.
-//
-// Only the LEGACY columns are compared. Any column a later change adds is
-// outside the golden, and a separate test asserts it is NULL on these rows.
-// ===========================================================================
-
 afterAll(async () => {
   await closePool();
 });

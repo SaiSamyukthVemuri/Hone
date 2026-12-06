@@ -1,16 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-// Insurance PEER-0254-CALLERS-DELTA C1. Since migration 0254 the three money
-// tables are owner-readable only, so for a non-owner an RLS-filtered SELECT
-// returns ZERO ROWS AND NO ERROR. The loaders' query-error guard cannot see
-// that, and "RLS hid the rows" reads exactly like "there is no payment": a paid
-// visit would render chargeable. Both loaders therefore take the caller's
-// explicit owner context and answer a non-owner with an explicit "not visible"
-// state, without issuing a query.
-
 const h = vi.hoisted(() => ({
   rows: {} as Record<string, Array<Record<string, unknown>>>,
-  // What the 0254 policy does: a non-owner session sees none of the money rows.
   rlsHidesMoney: false,
   reads: [] as string[],
 }));
@@ -52,7 +43,6 @@ vi.mock("@/lib/supabase/server", () => ({
   }))(),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  // 0303: client_pricing reads run on the service role; serve the same fake as the user client.
   createAdminClient: () => (globalThis as { __mkSb?: () => unknown }).__mkSb!(),
 }));
 
@@ -112,7 +102,7 @@ describe("getAppointmentPaymentStates: explicit owner context", () => {
 
   it("a NON-OWNER call cannot render 'no payment' or 'chargeable' for a paid visit", async () => {
     paidVisit();
-    h.rlsHidesMoney = true; // the 0254 policy, as the database would apply it
+    h.rlsHidesMoney = true;
     const out = await getAppointmentPaymentStates(STUDIO, [APPT], TZ, false);
     expect(out.get(APPT)).toBe("unavailable");
     expect(out.get(APPT)).not.toBe("no_session");
@@ -137,7 +127,6 @@ describe("getAppointmentPaymentStates: explicit owner context", () => {
   });
 
   it("PREMISE: with RLS hiding the rows and no error, the owner path cannot tell the difference", async () => {
-    // This is why the owner context must be explicit: the rows vanish silently.
     paidVisit();
     h.rlsHidesMoney = true;
     const out = await getAppointmentPaymentStates(STUDIO, [APPT], TZ, true);

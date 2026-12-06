@@ -6,7 +6,6 @@ import { adminQuery, closePool, seedStudio } from "@/tests/db/helpers/harness";
 
 vi.mock("server-only", () => ({}));
 
-// getResendTransport() builds a fresh fake per call; share one so sends are countable.
 const sdk = vi.hoisted(() => ({ send: vi.fn(), shared: null as unknown }));
 vi.mock("@/lib/email/client", async (orig) => {
   const actual = await orig<typeof import("@/lib/email/client")>();
@@ -21,11 +20,6 @@ vi.mock("@/lib/email/client", async (orig) => {
     },
   };
 });
-
-// 0247 compatibility, caller side, on a REAL migrated database: the application's
-// operation caller sends one reminder through the sealed 0247 authority (offline
-// fake Resend, no egress), settles it, and cannot send it twice. Runs only where
-// 0247 exists; on a database without it the mode test proves the legacy side.
 
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
@@ -60,7 +54,7 @@ async function fixture(label: string) {
 
 describe("operation caller against the sealed 0247 authority", () => {
   it("sends once, settles the reminder, and a second call cannot send it again", async () => {
-    if (!has0247) return; // legacy database: covered by reminder-authority-mode.db.test.ts
+    if (!has0247) return;
     const { sendAppointmentReminderOperation } = await import("@/lib/email/send-appointment");
     sdk.send.mockClear();
     const { studio, appointmentId } = await fixture("op-caller-once");

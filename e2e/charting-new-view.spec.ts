@@ -17,17 +17,6 @@ import { sessionPaymentRegion } from "../e2e-payment/helpers/checkout-flow";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
 
-// HON-80: the optional charting "New view" switch, in a real browser on the LOCAL stack, with a LOCAL SYNTHETIC studio only (seedE2eStudio makes the
-// studio, the owner and the client; nothing hosted is read, copied or touched).
-//
-// THE ROLLOUT IS A DATABASE ROW, not an environment variable. The switch is shown only for a studio the platform rollout enables, and the app reads that
-// per request. This spec sets the row to "all" on the OWNED LOCAL stack before its tests and back to "off" after them (the files run serially, one worker),
-// so no other spec ever sees the switch and no restart is needed. No deployed environment is involved. The first test below proves the row took effect,
-// and fails loudly if it did not, rather than skipping or passing without the switch.
-//
-// What it proves: the switch is a real control outside any form; a switch sends no charting request and moves no DOM node, so unsaved values stay
-// exactly where they are; the same record saves from either view and opens in the other; the choice is remembered; steps 1-5 and the "This visit"
-// summary exist only in New view; and neither view overflows horizontally. DB rows are ground truth.
 test.beforeAll(async () => { await setPlatformRolloutMode("all"); });
 test.afterAll(async () => { await setPlatformRolloutMode("off"); });
 
@@ -39,15 +28,12 @@ async function expectNoHorizontalOverflow(page: Page) {
   expect(scrollW, `no horizontal scroll (scrollWidth ${scrollW} vs clientWidth ${clientW})`).toBeLessThanOrEqual(clientW);
 }
 
-// Reviewer screenshots. Opt-in: only when HONE_E2E_SHOTS_DIR names a directory. They capture the charting region only (the element, never the browser chrome,
-// so no address bar, path or host), on the synthetic seed. Nothing is taken from a trace.
 async function shot(page: Page, info: TestInfo, name: string) {
   const dir = process.env.HONE_E2E_SHOTS_DIR;
   if (!dir) return;
   await root(page).screenshot({ path: path.join(dir, `${info.project.name}-${name}.png`) });
 }
 
-// Touch floor and overflow, asserted in every key state on every device project.
 async function expectTouchFloorAndNoOverflow(page: Page, state: string) {
   const toggleBox = await page.getByTestId("charting-view-toggle").boundingBox();
   expect(toggleBox, `${state}: the switch is on screen`).not.toBeNull();
@@ -126,9 +112,7 @@ test("the switch: Current by default, steps and summary only in New, unsaved val
     const before = page.url();
     await toggle.click();
     await expect(root(page)).toHaveAttribute("data-charting-view", "new", { timeout: T });
-    // The only thing a switch may ask the server for is to remember the choice: at most ONE action request, never a charting save.
     await expect.poll(() => posts.length, { timeout: T }).toBe(1);
-    // That one request is the preference action (a server action carrying only the closed value "new"), and no block row exists.
     expect(posts[0].action, "the POST is a server action").toBeTruthy();
     expect(JSON.parse(posts[0].body ?? "null")).toEqual(["new"]);
     await page.waitForTimeout(500);
@@ -236,7 +220,6 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
 test("history: sessions saved before the machine-first model, and an older machine block, open and read the same in both views", async ({ page }) => {
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
-  // An old-style block with only an area (no machine, no profile version), and an older thermolysis machine block.
   await seedE2eLegacyBlock(seed, sessionId, { primaryArea: "Chin", sortOrder: 0 });
   await seedE2eChartedThermolysisBlock(seed, sessionId, {
     primaryArea: "Upper lip", energyLevel: 3, machineFrequency: "13.56 MHz", thermolysisIntensityPercent: 40, thermolysisDurationSeconds: 2, pulseCount: 1, minutesPerformed: 7,
@@ -245,9 +228,7 @@ test("history: sessions saved before the machine-first model, and an older machi
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
   await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the platform rollout row must be set to all").toBeVisible({ timeout: T });
-  // CONTENT, not counts: the text of every saved block section (area, machine, settings) is read in each view and must be identical.
   const read = async () => {
-    // The nearest enclosing section of each Edit button is that block's own section, so view furniture around the list is not compared.
     const sections = page.getByTestId(/^edit-area-/).locator("xpath=ancestor::section[1]");
     return {
       edits: await page.getByTestId(/^edit-area-/).count(),
@@ -298,7 +279,6 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
 });
 
 test("roles: a practitioner sees no payment or price in either view; a receptionist cannot open the chart at all", async ({ page }) => {
-  // Three magic-link sign-ins in one test: WebKit needs more than the 120 s default (the Chromium projects finish well inside it).
   test.setTimeout(240_000);
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -316,12 +296,9 @@ test("roles: a practitioner sees no payment or price in either view; a reception
     await expectTouchFloorAndNoOverflow(page, `${view}, practitioner`);
   }
 
-  // A receptionist has no practitioner row: the same page sends them to /no-access, in both stored preferences.
   const r = await seedNoStudioAuthUser();
   const uid = (await sql<{ id: string }>(`select id from auth.users where lower(email) = lower($1)`, [r.email]))[0]!.id;
   await sql(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Synthetic Front Desk', true)`, [seed.studioId, uid]);
-  // The receptionist signs in on the SAME page after the practitioner's cookies are cleared. A second browser context does not behave like the project's own
-  // under WebKit (its stylesheet and scripts never load), so the proven context is reused.
   await page.context().clearCookies();
   await page.goto("/login");
   await page.getByLabel("I am using my invited email address").check();
@@ -329,7 +306,6 @@ test("roles: a practitioner sees no payment or price in either view; a reception
   const seen = await listMessageIds(r.email);
   await page.getByRole("button", { name: /send magic link/i }).click();
   await page.goto(await waitForMagicLink(r.email, E2E_APP_ORIGIN, { excludeIds: seen }));
-  // An active receptionist signing in lands on the front desk (#1980); the chart itself is still refused below.
   await page.waitForURL(/\/desk/, { timeout: 30_000 });
   await page.goto(url);
   await page.waitForURL(/\/no-access/, { timeout: 30_000 });

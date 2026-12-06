@@ -21,7 +21,6 @@ const A = "a".repeat(32);
 const B = "b".repeat(32);
 const C = "c".repeat(32);
 
-/** Drives the machine and records every effect, like the component does. */
 function rig(baseline = A, t0 = 0) {
   let state: PollerState = initialPollerState(baseline, t0);
   const effects: string[] = [];
@@ -65,8 +64,8 @@ describe("when it probes", () => {
     const r = rig();
     r.send(tick(PROBE_INTERVAL_MS));
     r.send(transient(2_000));
-    r.send(transient(2_001)); // late duplicate is ignored: not in flight
-    expect(r.state.nextProbeAtMs).toBeGreaterThan(2_500); // backed off: the next scheduled probe is later than the return below
+    r.send(transient(2_001));
+    expect(r.state.nextProbeAtMs).toBeGreaterThan(2_500);
     expect(r.send({ type: "returned", nowMs: 2_500, env: OK })).toEqual(["probe"]);
   });
 });
@@ -75,7 +74,7 @@ describe("when it refreshes", () => {
   it("only when the server fingerprint differs from the baseline", () => {
     const r = rig();
     r.send(tick(PROBE_INTERVAL_MS));
-    expect(r.send(ok(1_600, A))).toEqual([]); // same: nothing
+    expect(r.send(ok(1_600, A))).toEqual([]);
     expect(r.effects).not.toContain("refresh");
   });
   it("on a change it refreshes once", () => {
@@ -86,7 +85,7 @@ describe("when it refreshes", () => {
   it("a new render's fingerprint becomes the baseline: the same value is then no change", () => {
     const r = rig();
     r.send(tick(PROBE_INTERVAL_MS));
-    r.send(ok(1_600, B)); // refresh fired
+    r.send(ok(1_600, B));
     r.send({ type: "baseline", fingerprint: B });
     r.send(tick(4_000));
     expect(r.send(ok(4_100, B))).toEqual([]);
@@ -109,7 +108,7 @@ describe("hold-offs keep a change pending, never drop it", () => {
       r.send(tick(PROBE_INTERVAL_MS, env));
       expect(r.send(ok(1_600, B, env))).toEqual([]);
       expect(r.state.pending).toBe(B);
-      expect(r.state.baseline).toBe(A); // baseline never advances early
+      expect(r.state.baseline).toBe(A);
       expect(nextWakeDelayMs(r.state, 1_700, env)).toBe(HOLD_OFF_RECHECK_MS);
       expect(r.send(tick(2_200, env))).not.toContain("refresh");
       expect(r.send(tick(2_700, OK))).toContain("refresh");
@@ -178,26 +177,25 @@ describe("the refresh loop it is built against", () => {
     for (let i = 0; i < 20; i += 1) {
       r.send(tick(now));
       refreshes += r.send(ok(now + 50, B)).filter((e) => e === "refresh").length;
-      // the render came back still carrying A (a disagreement between page and probe)
       r.send({ type: "baseline", fingerprint: A });
       now += 2_000;
     }
     expect(refreshes).toBe(1);
   });
   it("B -> local change C -> another session returns the server to B: that real change is NOT suppressed", () => {
-    const r = rig(); // baseline A
+    const r = rig();
     r.send(tick(PROBE_INTERVAL_MS));
-    expect(r.send(ok(1_600, B))).toEqual(["refresh"]); // another session's change; handled
-    r.send({ type: "baseline", fingerprint: B }); // the render caught up
-    r.send({ type: "baseline", fingerprint: C }); // this session's own action moved what it shows
+    expect(r.send(ok(1_600, B))).toEqual(["refresh"]);
+    r.send({ type: "baseline", fingerprint: B });
+    r.send({ type: "baseline", fingerprint: C });
     r.send(tick(4_000));
-    expect(r.send(ok(4_100, B))).toEqual(["refresh"]); // the server is back at B, which differs from C: refresh
+    expect(r.send(ok(4_100, B))).toEqual(["refresh"]);
   });
   it("a persistent mismatch (the render keeps carrying the same baseline) still costs only one refresh", () => {
     const r = rig();
     r.send(tick(PROBE_INTERVAL_MS));
     expect(r.send(ok(1_600, B))).toEqual(["refresh"]);
-    r.send({ type: "baseline", fingerprint: A }); // same baseline as held: nothing caught up
+    r.send({ type: "baseline", fingerprint: A });
     r.send(tick(4_000));
     expect(r.send(ok(4_100, B))).toEqual([]);
   });
@@ -210,7 +208,7 @@ describe("the refresh loop it is built against", () => {
       const next = `${(i + 1).toString(16).padStart(2, "0")}${"1".repeat(30)}`;
       r.send(tick(now));
       refreshes += r.send(ok(now + 50, next)).filter((e) => e === "refresh").length;
-      r.send({ type: "baseline", fingerprint: next }); // the render caught up to what was handled
+      r.send({ type: "baseline", fingerprint: next });
       expect(r.state.suspendedUntilMs).toBe(0);
       prev = next;
       now += 2_000;
@@ -220,14 +218,13 @@ describe("the refresh loop it is built against", () => {
     expect(r.effects).not.toContain("log");
   });
   it("a render that lands on an UNRELATED third value does not fulfil the refresh: it still counts", () => {
-    const r = rig(); // baseline A
+    const r = rig();
     r.send(tick(PROBE_INTERVAL_MS));
-    expect(r.send(ok(1_600, B))).toEqual(["refresh"]); // fired for B; the latest server value is B
+    expect(r.send(ok(1_600, B))).toEqual(["refresh"]);
     expect(r.state.refreshTimesMs).toHaveLength(1);
-    const unrelated = "d".repeat(32); // neither the fired value (B) nor the latest server value (B), and not the old baseline (A)
+    const unrelated = "d".repeat(32);
     r.send({ type: "baseline", fingerprint: unrelated });
-    expect(r.state.refreshTimesMs).toHaveLength(1); // not fulfilled: it still counts
-    // ...and so a page that keeps landing on unrelated values is still bounded by the breaker
+    expect(r.state.refreshTimesMs).toHaveLength(1);
     const loop = rig();
     let now = PROBE_INTERVAL_MS;
     const seen: string[] = [];
@@ -268,7 +265,6 @@ describe("the refresh loop it is built against", () => {
     expect(seen.filter((e) => e === "log")).toHaveLength(1);
     expect(r.state.suspendedUntilMs).toBeGreaterThan(0);
     expect(nextWakeDelayMs(r.state, now, OK)).toBeGreaterThan(0);
-    // after the suspension it resumes
     const later = r.state.suspendedUntilMs + 1;
     expect(r.send(tick(later))).toContain("probe");
     expect(LOOP_SUSPEND_MS).toBeGreaterThanOrEqual(60_000);

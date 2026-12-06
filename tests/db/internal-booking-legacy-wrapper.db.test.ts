@@ -3,25 +3,6 @@ import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
 
-// B6 / 0175 — REFRAMED, NOT DELETED.
-//
-// This suite was written for migration 0147, when the old 9-arg
-// create_internal_appointment became a deployment-compatible wrapper around v2.
-// B6 RETIRED that wrapper after a zero-caller census, so its forwarding
-// contract no longer exists and the "stale deployment" premise is void.
-//
-// What does NOT go away is the set of guarantees the wrapper existed to prove,
-// several of which are covered nowhere else: v2's duration AUTHORITY (a
-// non-owner may not send an override at all; an owner may, within shape),
-// invalid_service, per-practitioner working hours on booking, booking pause,
-// and the GiST collision authority. Those are properties of the governed
-// command, so the suite now exercises v2 directly.
-//
-// The one thing deliberately dropped is the wrapper's argument FORWARDING —
-// there is no wrapper left to forward. tests/migrations/0175-* pins the exact
-// DROP and tests/db/appointment-transition-integrity.db.test.ts proves the
-// function is absent, so no third copy is added here. Studio B, cap ON, UTC.
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
@@ -59,11 +40,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// v2 directly, preserving the retired wrapper's duration MAPPING so each test
-// keeps its original meaning: the wrapper forwarded an override ONLY when the
-// requested length differed from the service default, and passed null when it
-// matched. Collapsing that to "always send the override" would turn every
-// member booking into not_authorized and silently destroy these tests.
 const SERVICE_DEFAULT_MINUTES = 30;
 const legacyBook = (actor: string, target: string, start: string, durationMinutes: number) =>
   adminQuery(
@@ -102,10 +78,8 @@ describe("v2 duration authority, hours, pause and collision (was: 0147 wrapper s
   });
 
   it("the old command still honours booking pause and the GiST collision authority", async () => {
-    // Collision: book, then a second overlapping booking rolls back with 23P01.
     expect((await legacyBook(member(), member(), T("10:00"), 30)).result).toBe("created");
     await expect(legacyBook(owner(), member(), T("10:00"), 30)).rejects.toMatchObject({ code: "23P01" });
-    // Pause: cap ON, booking OFF → booking_paused.
     await adminQuery(`update public.studios set practitioner_capacity_booking_enabled=false where id=$1`, [B.studioId]);
     expect((await legacyBook(member(), member(), T("11:00"), 30)).result).toBe("booking_paused");
   });
@@ -121,7 +95,6 @@ describe("v2 duration authority, hours, pause and collision (was: 0147 wrapper s
          practitioner_capacity_enabled=false where id=$1`,
       [B.studioId],
     );
-    // 03:00 is outside 09–17 but Legacy has no per-practitioner availability → books.
     expect((await legacyBook(member(), member(), T("03:00"), 30)).result).toBe("created");
   });
 });

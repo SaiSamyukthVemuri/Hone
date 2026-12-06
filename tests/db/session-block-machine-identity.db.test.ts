@@ -12,18 +12,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// 0301: THE TREATMENT AREA'S SAVED MACHINE IDENTITY.
-//
-// The refresh defect: a machine and mode chosen with no value entered were
-// stored nowhere, so reopening the area could not restore them. These cases
-// prove the identity is saved WITH the area (one transaction), that NULL still
-// means "not recorded", that existing xCell Pur (legacy) rows are untouched,
-// and that the commands refuse another studio's or a retired unit.
-//
-// SYNTHETIC PROFILE IDS THROUGHOUT. No real model is activated.
-// ===========================================================================
-
 const PROFILE = "fixture:db-identity";
 const XCELL = "dectro-apilus:xcell";
 const VERSION = 1;
@@ -114,7 +102,6 @@ async function save(
       over.groups === undefined ? null : JSON.stringify(over.groups),
       over.profile ?? null,
     ].map((v, i) => {
-      // A legacy-style entry (an area with a mode, plus a thermolysis reading when given) rides the same call.
       if (over.legacyEntry) {
         if (i === 5) return true;
         if (i === 6) return "Upper lip";
@@ -225,9 +212,6 @@ describe("0301: the identity is saved with the area", () => {
   });
 });
 
-// 0223's create claim hashes only its own arguments, and a profile id with no registered unit is not one of
-// them. The same key with the profile changed from nothing to xCell used to be answered as a successful replay while the
-// choice was never recorded. The identity of the original save is its receipt; a different identity under the key is refused.
 describe("0301: a create replay must ask for the identity the original save recorded", () => {
   const areas = (studioId: string) =>
     adminQuery(`select count(*)::int as n from public.session_blocks where studio_id = $1 and deleted_at is null`, [studioId]).then((r) => r.rows[0].n as number);
@@ -271,9 +255,6 @@ describe("0301: a create replay must ask for the identity the original save reco
     await expect(save(studio, sessionId, { profile: XCELL, key: "create-key-0004", groups: groups("7") })).rejects.toThrow();
   });
 
-  // THE RULE THE APPLICATION RELIES ON. A create whose key already has a receipt is replayed rather than refused when a rollout is Off, which
-  // is only safe if the command never lets a key that already exists carry a DIFFERENT unit. So under an existing key a new unit must create
-  // NO block and record NOTHING, whichever kind of create the original was.
   it("a key that already created an area WITHOUT a unit cannot carry a registered unit: refused, no second area, no block holds the unit", async () => {
     const studio = await seedStudio("create-replay-new-unit");
     const { sessionId } = await seedSession(studio);
@@ -428,11 +409,6 @@ describe("0301: an existing area", () => {
   });
 });
 
-// ===========================================================================
-// THE HELD VERSION IS CHECKED, AND THE NEW ONE RETURNED, INSIDE THE WRITE'S OWN
-// TRANSACTION. A read taken around the write could be
-// overtaken by a second tab; the command's own `UPDATE ... RETURNING` cannot.
-// ===========================================================================
 describe("0301: the block version token is checked and returned in the write transaction", () => {
   const version = async (blockId: string) =>
     (await adminQuery(`select updated_at::text as t from public.session_blocks where id = $1`, [blockId])).rows[0].t as string;
@@ -481,7 +457,6 @@ describe("0301: the block version token is checked and returned in the write tra
     await adminQuery(`update public.session_blocks set block_notes = 'edited in another tab' where id = $1`, [blockId]);
     expect(await version(blockId)).not.toBe(t1);
     await expect(stamp(studio, sessionId, blockId, machine, t1)).rejects.toThrow(/stale_block_version/);
-    // POSITIVE CONTROL: with the version the other tab left, the same write goes through.
     const t2 = await stamp(studio, sessionId, blockId, machine, await version(blockId));
     expect(t2).toBe(await version(blockId));
   });
@@ -526,9 +501,6 @@ describe("0301: the block version token is checked and returned in the write tra
   });
 });
 
-// Record_treatment_setup_submission takes FOR SHARE on the block and the identity write takes
-// FOR UPDATE later in the same transaction, so two concurrent submissions on one block could each hold SHARE
-// and wait on the other's upgrade (deadlock 40P01). The wrapper now takes FOR UPDATE first.
 describe("0301: two concurrent submissions on one block do not deadlock", () => {
   const ROUNDS = 12;
   it("both submissions commit, in either order, round after round", async () => {
@@ -603,18 +575,12 @@ describe("0301: legacy rows", () => {
   });
 });
 
-// ===========================================================================
-// An area that already holds xCell Pur readings never gets a NATIVE identity
-//. The refusal is in the one writer, so every command reaches it.
-// ===========================================================================
 describe("0301: a saved area with xCell Pur readings takes no native machine", () => {
   const REFUSED = /already holds xCell Pur readings/;
   const record = (studio: SeededStudio, sessionId: string, blockId: string, profile: string | null, machine: string | null, mode: string | null) =>
     asUser(studio.userId, (q) =>
       q(`select public.record_block_machine_identity($1,$2,$3,$4,$5,$6,$7)`, [blockId, sessionId, studio.clientId, profile, machine, mode, `idk-${randomUUID()}`]),
     );
-  // The legacy columns are written by the older block commands, and a direct UPDATE needs an authenticated practitioner with column
-  // rights this fixture does not need to reproduce: set the value as the owner, in one transaction, with the row triggers off.
   const setBlock = (_studio: SeededStudio, blockId: string, sets: string, params: unknown[] = []) =>
     adminTx(async (q) => {
       await q("set local session_replication_role = replica");
@@ -663,8 +629,6 @@ describe("0301: a saved area with xCell Pur readings takes no native machine", (
     const studio = await seedStudio("identity-lock-profile");
     const { sessionId, blockId } = await seedSession(studio);
     await setBlock(studio, blockId, `energy_level = 3`);
-    // 0310 refuses a unitless non-xCell profile at its contract check, before the xCell-readings check is reached, so the
-    // refusal is the 0310 one exactly (a regression to the 0301 path would answer differently) and nothing is stored.
     await expect(record(studio, sessionId, blockId, PROFILE, null, null)).rejects.toThrow(
       /A machine without a registered unit must be the xCell Pur machine\./,
     );
@@ -747,8 +711,6 @@ describe("0301: a saved area with xCell Pur readings takes no native machine", (
   });
 });
 
-// Assert_session_writable (0166, frozen) never looks at sessions.deleted_at, and soft_delete_session leaves the
-// blocks alone, so a direct call could change the identity of a block in a REMOVED session. Every identity command now refuses.
 describe("0301: a soft-deleted session takes no identity", () => {
   const GONE = /Session not found or not writable/;
   async function retire(sessionId: string) {
@@ -835,7 +797,6 @@ describe("0301: a soft-deleted session takes no identity", () => {
     }
   });
 
-  // 0310 redefines the core, so the order must hold for ITS body too, and the unit is locked LAST.
   it("source order, 0310 core: live session lock, then the block lock, then the unit FOR SHARE", () => {
     const sql = readFileSync("supabase/migrations/0310_block_machine_identity_mode_contract.sql", "utf8");
     const i = sql.indexOf("create or replace function public.apply_block_machine_identity(");

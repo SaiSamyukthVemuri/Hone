@@ -1,10 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// HON-58 names slice (current schema): the dashboard's appointment list shows
-// the preferred name through the shared display helper and reads it fail-soft,
-// so it works before 0258. Source contract; the helper itself is covered by
-// tests/lib/clients/identity.test.ts and the fail-soft read by the upcoming-list test.
 const DASH = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
 
 describe("dashboard appointment names", () => {

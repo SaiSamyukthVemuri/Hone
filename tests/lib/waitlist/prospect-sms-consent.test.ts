@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { selectHoneSuppressionTargets } from "@/lib/sms/suppression";
 
-/** A number already proven to reach the person, so tests below isolate consent. */
 const VERIFIED = "2026-09-01T00:00:00.000Z";
 import {
   commitPointFromDurableFlag,
@@ -27,14 +26,8 @@ import {
   parseSmsConsentAnswer,
 } from "@/lib/waitlist/prospect-sms-consent";
 
-// WAIT-04A makes mobile REQUIRED, which is exactly the change that makes
-// "we have a number" and "we may text it" easy to conflate. This file is the
-// proof that they stay separate.
-
 describe("possession is not consent", () => {
   it("the send decision does not take a phone number at all", () => {
-    // Structural: a phone is not an argument, so it cannot be part of the
-    // decision. Consent alone authorises.
     expect(prospectMayReceiveSms({ sms_consent_at: null, sms_opted_out_at: null, mobile_verified_at: VERIFIED })).toBe(
       false,
     );
@@ -48,8 +41,6 @@ describe("possession is not consent", () => {
   });
 
   it("opt-out DOMINATES consent", () => {
-    // Same law as lib/sms/suppression.ts honeSuppressionAllowsSend: a STOP came
-    // later and means more than whatever a consent column says.
     expect(
       prospectMayReceiveSms({
         sms_consent_at: "2026-09-08T10:00:00.000Z",
@@ -57,9 +48,6 @@ describe("possession is not consent", () => {
         mobile_verified_at: VERIFIED,
       }),
     ).toBe(false);
-    // Even an opt-out that PRE-dates the consent still blocks: this function
-    // reads state, and re-consenting is an act that must clear the opt-out
-    // explicitly rather than be inferred from two timestamps.
     expect(
       prospectMayReceiveSms({
         sms_consent_at: "2026-09-09T10:00:00.000Z",
@@ -104,8 +92,6 @@ describe("what a decline stores", () => {
       commitPoint: "durable_record",
     });
     expect(declined).toEqual(NO_SMS_CONSENT);
-    // The instant is NOT carried over into the column that authorises sending:
-    // a reader checking for presence would read it as agreement.
     expect(declined.sms_consent_at).toBeNull();
     expect(prospectMayReceiveSms({ ...declined, sms_opted_out_at: null, mobile_verified_at: VERIFIED })).toBe(false);
   });
@@ -144,7 +130,6 @@ describe("what an agreement stores", () => {
       consentedAt: "2020-01-01T00:00:00.000Z",
       commitPoint: "durable_record",
     });
-    // A module-captured or browser-supplied time would be evidence of nothing.
     expect(a.sms_consent_at).toBe("2020-01-01T00:00:00.000Z");
   });
 
@@ -179,16 +164,8 @@ describe("the wording the person agrees to", () => {
 });
 
 describe("the label promises STOP, so the model must be able to honour it", () => {
-  // waitlist-label-promise-rule: a control's label may only promise what its
-  // command delivers. SMS_OPERATIONAL_CONSENT_LABEL says "Reply STOP at any
-  // time to opt out", so an opt-out must be REPRESENTABLE on the entry — and
-  // it must reach the one phone-wide selector that already exists, rather than
-  // a second rule that can drift from it.
 
   it("the stored state carries opt-out and verification, not just consent", () => {
-    // The gap this closes: prospectMayReceiveSms reads `sms_opted_out_at` AND
-    // `mobile_verified_at`, so a record type missing either describes a shape
-    // the decision cannot be made from.
     expect(Object.keys(NO_SMS_STATE).sort()).toEqual(
       [
         "sms_consent_at",
@@ -221,8 +198,6 @@ describe("the label promises STOP, so the model must be able to honour it", () =
     };
     const selection = selectHoneSuppressionTargets({
       candidates: [prospectSuppressionCandidate(entry)],
-      // Canonicalisation is the selector's job and it already does it: a stored
-      // "647-555-1234" and an inbound "+16475551234" are the same person.
       fromPhone: "+16475551234",
     });
     expect(selection.targets).toEqual([{ id: "entry-1", studio_id: "studio-1" }]);
@@ -276,10 +251,6 @@ describe("the label promises STOP, so the model must be able to honour it", () =
 });
 
 describe("THE DURABLE CLARIFICATION — consent needs an entry to live on", () => {
-  // Consent lives on the waitlist entry. An entry only exists on the WAIT-02
-  // durable path; the WAIT-01 notification path emails the studio and writes
-  // nothing at all. So a consent record built for a submission that produces no
-  // row has nowhere to go.
 
   it("refuses to build a consent record on the notification path", () => {
     const onNotificationPath = buildProspectSmsConsentRecord({
@@ -311,15 +282,11 @@ describe("THE DURABLE CLARIFICATION — consent needs an entry to live on", () =
   });
 
   it("the commit point is a READING of the shipped flag, not a new one", () => {
-    // isNewClientWaitlistDurableEnabled(studio.slug) already answers this; the
-    // helper only gives its boolean a name. No second flag system.
     expect(commitPointFromDurableFlag(true)).toBe("durable_record");
     expect(commitPointFromDurableFlag(false)).toBe("studio_notification");
   });
 
   it("refusing to store is FAIL-CLOSED, not a silent partial record", () => {
-    // All five limbs null together: no half-written evidence of an agreement
-    // that was never stored.
     const refused = buildProspectSmsConsentRecord({
       consented: true,
       source: "prospect_link",
@@ -332,10 +299,6 @@ describe("THE DURABLE CLARIFICATION — consent needs an entry to live on", () =
   });
 });
 
-// ---------------------------------------------------------------------------
-// 0208 — THE SIGNUP ANSWER, AND THE OWNER'S RECORD
-// ---------------------------------------------------------------------------
-
 describe("0208 — the signup answer is explicit, and only two values are answers", () => {
   it("reads exactly `yes` and `no`", () => {
     expect(SMS_CONSENT_ANSWER_FIELD).toBe("sms_consent_answer");
@@ -344,8 +307,6 @@ describe("0208 — the signup answer is explicit, and only two values are answer
   });
 
   it("everything else is NOT ANSWERED, never a silent No", () => {
-    // `null` is what the server refuses. Reading any of these as false would
-    // join someone on an answer they did not give, and as true would text them.
     for (const value of [null, undefined, "", " yes", "YES", "No", "on", "true", "1", "false"]) {
       expect(parseSmsConsentAnswer(value), String(value)).toBeNull();
     }
@@ -385,7 +346,6 @@ describe("0208 — an owner's record of consent given outside Hone", () => {
         consentGivenOn: null,
       },
     });
-    // A stray day beside "unknown" is not quietly adopted.
     const stray = parse({ givenOn: "2026-03-01" });
     expect(stray.ok && stray.value.consentGivenOn).toBeNull();
   });
@@ -444,8 +404,6 @@ describe("0208 — an owner's record of consent given outside Hone", () => {
   });
 
   it("the record never carries a wording version: the owner did not show one", () => {
-    // 0208's shape: a practitioner record has no text_version. The parser has
-    // no field that could carry one, so a form cannot smuggle one in.
     const result = parse({});
     expect(result.ok && Object.keys(result.value).sort()).toEqual(
       ["consentDateKnown", "consentGivenOn", "evidenceRef", "scope"],

@@ -10,27 +10,6 @@ import { buildPolicySnapshot } from "@/lib/booking/policy-acknowledgement";
 
 const ROOT = resolve(__dirname, "../..");
 
-// ===========================================================================
-// 0171 — public.reschedule_appointment_v2, proven on the real migrated DB.
-// ===========================================================================
-//
-// The legacy reschedule_appointment accepted a caller-supplied end time AND
-// duration, validated only broad time ordering, never checked the horizon,
-// availability window, blockouts or slot membership, never wrote lineage or
-// cancellation_kind, and left the policy acknowledgement to a detached
-// post-commit statement in the route. This command owns all of it in one
-// transaction.
-//
-// GOTCHA that shaped this file, inherited from 0170: the command enforces the
-// public booking horizon (public_booking_horizon_months * 31 days), so the
-// repository's usual fixed far-future instant (2031-09-15) is REFUSED with
-// 'outside_horizon'. Every instant below is computed relative to now().
-//
-// SECOND GOTCHA: the studio is seeded open 00:00-23:59 every weekday, so the
-// hourly fallback family (FALLBACK_GRANULARITY_MINUTES = 60) makes every whole
-// UTC hour a candidate. Any test that wants a NON-candidate must pick an
-// off-hour minute (e.g. :17), not merely a different hour.
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 
 type Fixture = {
@@ -43,7 +22,6 @@ type Fixture = {
   originalStart: string;
 };
 
-/** An instant `days` from now at `hh:mm` UTC, millisecond-clean. */
 function at(days: number, hh: number, mm = 0): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + days);
@@ -93,9 +71,6 @@ async function seed(
       opts.noShowPolicy ?? null,
     ],
   );
-  // Only the six charge-attempt cases opt into this synthetic verified pair.
-  // Real studio creation stays UNKNOWN; use the governed command before any
-  // priced configuration/account/money, never bypass its insert guard.
   if (opts.verifiedPaymentJurisdiction === true) {
     const verified = await adminQuery(
       `select * from public.set_studio_payment_jurisdiction($1,'CA','cad',$2,$3,false,$4)`,
@@ -180,7 +155,6 @@ async function reschedule(
   return r.rows[0] as CommandRow;
 }
 
-/** The canonical hash of a studio's CURRENT policy text, via the TS helper. */
 async function currentPolicyHash(studioId: string): Promise<string> {
   const r = await adminQuery(
     `select cancellation_policy_text, no_show_policy_text from public.studios where id = $1`,
@@ -196,8 +170,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// ---------------------------------------------------------------------------
-
 describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
   it("cancels the original, creates exactly one successor, and writes complete lineage", async () => {
     const f = await seed("happy");
@@ -209,7 +181,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     expect(out.new_appointment_id).toBeTruthy();
     expect(out.original_appointment_id).toBe(f.originalId);
 
-    // --- the ORIGINAL ---
     const orig = (
       await adminQuery(`select * from public.appointments where id = $1`, [f.originalId])
     ).rows[0];
@@ -218,10 +189,8 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     expect(orig.cancellation_kind).toBe("rescheduled");
     expect(orig.cancelled_at).not.toBeNull();
     expect(orig.rescheduled_to_appointment_id).toBe(out.new_appointment_id);
-    // The original keeps its own token; only the successor gets the new one.
     expect(orig.cancellation_token_hash).toBe(f.originalHash);
 
-    // --- the SUCCESSOR ---
     const succ = (
       await adminQuery(`select * from public.appointments where id = $1`, [out.new_appointment_id])
     ).rows[0];
@@ -239,26 +208,21 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     expect(succ.cancellation_reason).toBeNull();
     expect(succ.booked_outside_availability).toBe(false);
 
-    // Preserved booking context the LEGACY RPC silently dropped.
     expect(succ.notes).toBe("original notes");
     expect(succ.referral_source).toBe("instagram");
 
-    // Authoritative times: end is derived from the ORIGINAL duration.
     expect(new Date(succ.starts_at).toISOString()).toBe(target);
     expect(succ.duration_minutes).toBe(45);
     expect(
       new Date(succ.ends_at).getTime() - new Date(succ.starts_at).getTime(),
     ).toBe(45 * 60_000);
 
-    // Trigger-derived fields are present and correct.
     expect(succ.sync_version).toBe(1);
     expect(succ.buffer_minutes_snapshot).toBe(15);
     expect(new Date(succ.blocked_ends_at).getTime()).toBe(
       new Date(succ.ends_at).getTime() + 15 * 60_000,
     );
 
-    // Send state is FRESH — nothing inherited, so the successor can send its
-    // own confirmation.
     expect(succ.confirmation_sent_at).toBeNull();
     expect(succ.confirmation_send_attempts).toBe(0);
     expect(succ.confirmation_claimed_at).toBeNull();
@@ -267,7 +231,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
     expect(succ.reminder_24h_sent_at).toBeNull();
     expect(succ.postcare_email_sent_at).toBeNull();
 
-    // Exactly ONE successor.
     const successors = await adminQuery(
       `select count(*)::int n from public.appointments
         where rescheduled_from_appointment_id = $1`,
@@ -303,7 +266,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
   it("the original portal identity sees exactly the replacement at its new time after rescheduling", async () => {
     const f = await seed("portal-reschedule", { tz: "America/Toronto" });
     const other = await seed("portal-other");
-    // 01:00 UTC is still the previous calendar day in this studio.
     const target = at(12, 1);
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", E2E_SUPABASE_URL);
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", E2E_SERVICE_ROLE_KEY);
@@ -392,7 +354,6 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
       [out.new_appointment_id],
     );
     expect(succRes.rows).toHaveLength(1);
-    // Capacity OFF -> resource_key is the studio. Actual interval, no buffer.
     expect(succRes.rows[0].resource_key).toBe(f.studioId);
     expect(succRes.rows[0].studio_id).toBe(f.studioId);
     expect(new Date(succRes.rows[0].starts_at).toISOString()).toBe(
@@ -404,12 +365,9 @@ describe("0171 reschedule_appointment_v2 — the successful reschedule", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
 describe("0171 — duration authority (the drift defect)", () => {
   it("preserves the ORIGINAL 45-minute duration after the service default changes to 60", async () => {
     const f = await seed("drift", { durationMinutes: 45, serviceDefaultMinutes: 45 });
-    // The studio lengthens the service AFTER the client booked.
     await adminQuery(
       `update public.services set default_duration_minutes = 60 where id = $1`,
       [f.serviceId],
@@ -417,9 +375,6 @@ describe("0171 — duration authority (the drift defect)", () => {
 
     const target = at(11, 13, 0);
 
-    // The SQL candidate generator offers the slot at the ORIGINAL duration.
-    // Queried BEFORE the mutation: afterwards the successor owns that interval
-    // and correctly blocks it.
     const cands = await adminQuery(
       `select count(*)::int n from public.public_reschedule_slot_candidates($1, $2::date, 45, $3, $4) c
         where c = $5::timestamptz`,
@@ -430,7 +385,6 @@ describe("0171 — duration authority (the drift defect)", () => {
     const out = await reschedule(f, target);
     expect(out.result).toBe("success");
 
-    // The command's own return, and the persisted row, both say 45.
     expect(out.duration_minutes).toBe(45);
     const succ = (
       await adminQuery(`select duration_minutes, starts_at, ends_at from public.appointments where id = $1`, [
@@ -443,8 +397,6 @@ describe("0171 — duration authority (the drift defect)", () => {
     ).toBe(45 * 60_000);
   });
 });
-
-// ---------------------------------------------------------------------------
 
 describe("0171 — exact replacement-slot membership", () => {
   it("rejects an off-grid start the page would never offer", async () => {
@@ -478,7 +430,6 @@ describe("0171 — exact replacement-slot membership", () => {
 
   it("refuses the SAME time as a no-op even though the exclusion makes it free", async () => {
     const f = await seed("sametime");
-    // Proof the exclusion really does re-offer the original's own start.
     const isCandidate = await adminQuery(
       `select count(*)::int n from public.public_reschedule_slot_candidates($1, $2::date, 45, $3, $4) c
         where c = $5::timestamptz`,
@@ -502,8 +453,6 @@ describe("0171 — exact replacement-slot membership", () => {
     );
     expect(withExclusion.rows[0].n).toBe(1);
 
-    // NEGATIVE CONTROL: without the exclusion the original's own start is
-    // blocked by its own reservation, which is exactly the bug this closes.
     const withoutExclusion = await adminQuery(
       `select count(*)::int n from public.public_reschedule_slot_candidates($1, $2::date, 45, null, $3) c
         where c = $4::timestamptz`,
@@ -525,13 +474,10 @@ describe("0171 — exact replacement-slot membership", () => {
     );
 
     const out = await reschedule(f, blockerStart);
-    // Another appointment already owns that exact interval.
     expect(["time_unavailable", "not_a_public_slot"]).toContain(out.result);
     await expectUnchanged(f);
   });
 });
-
-// ---------------------------------------------------------------------------
 
 describe("0171 — policy freshness", () => {
   it("requires no acknowledgement and writes no row when the studio has no policy", async () => {
@@ -547,12 +493,6 @@ describe("0171 — policy freshness", () => {
     expect(acks.rows[0].n).toBe(0);
   });
 
-  // REGRESSION: the SQL requirement predicate must match JavaScript
-  // String.prototype.trim(), not Postgres btrim(). btrim() with no second
-  // argument strips ONLY spaces, so a policy of "   \n\t  " survived it
-  // non-empty while hasAnyPolicy() trimmed it to "". The page would then render
-  // NO checkbox while the command demanded one — public rescheduling
-  // permanently broken for that studio, unsatisfiable by the visitor.
   it.each([
     ["spaces only", "     "],
     ["space + LF + tab", "   \n\t  "],
@@ -565,12 +505,10 @@ describe("0171 — policy freshness", () => {
     const f = await seed(`wspolicy-${randomUUID().slice(0, 8)}`, {
       cancellationPolicy: ws,
     });
-    // The TypeScript authority says "no policy"...
     const { hasAnyPolicy } = await import("@/lib/booking/policy-acknowledgement");
     expect(
       hasAnyPolicy({ cancellationPolicyText: ws, noShowPolicyText: null }),
     ).toBe(false);
-    // ...so the command must not demand an acknowledgement either.
     const out = await reschedule(f, at(11, 10, 0), { ack: false, presentedHash: null });
     expect(out.result).toBe("success");
     expect(out.policy_acknowledgement_id).toBeNull();
@@ -596,7 +534,7 @@ describe("0171 — policy freshness", () => {
 
   it("returns policy_changed when the studio edits the policy after the page rendered", async () => {
     const f = await seed("changed", { cancellationPolicy: "Version A." });
-    const presented = await currentPolicyHash(f.studioId); // hash A, as displayed
+    const presented = await currentPolicyHash(f.studioId);
 
     await adminQuery(
       `update public.studios set cancellation_policy_text = 'Version B.' where id = $1`,
@@ -639,7 +577,6 @@ describe("0171 — policy freshness", () => {
     expect(acks).toHaveLength(1);
     expect(acks[0].id).toBe(out.policy_acknowledgement_id);
     expect(acks[0].action).toBe("reschedule");
-    // Linked to the ORIGINAL — "the client accepted before rescheduling X".
     expect(acks[0].appointment_id).toBe(f.originalId);
     expect(acks[0].client_id).toBe(f.clientId);
     expect(acks[0].cancellation_policy_text_snapshot).toBe("Cancel 24h ahead.");
@@ -648,8 +585,6 @@ describe("0171 — policy freshness", () => {
     expect(acks[0].policy_snapshot_hash).toHaveLength(64);
   });
 });
-
-// ---------------------------------------------------------------------------
 
 describe("0171 — SQL/TypeScript policy hash parity", () => {
   const CASES: Array<[string, string | null, string | null]> = [
@@ -673,7 +608,6 @@ describe("0171 — SQL/TypeScript policy hash parity", () => {
       noShowPolicyText: noShow,
     }).policySnapshotHash;
 
-    // The EXACT expression migration 0171 uses.
     const sql = await adminQuery(
       `select encode(
                 extensions.digest(
@@ -684,15 +618,12 @@ describe("0171 — SQL/TypeScript policy hash parity", () => {
     );
     expect(sql.rows[0].h).toBe(ts);
 
-    // And Node's own crypto, as a third independent witness.
     const node = createHash("sha256")
       .update(`${cancellation ?? ""}\n---\n${noShow ?? ""}`, "utf8")
       .digest("hex");
     expect(sql.rows[0].h).toBe(node);
   });
 });
-
-// ---------------------------------------------------------------------------
 
 describe("0171 — token and lifecycle refusals", () => {
   it("collapses an unknown appointment id", async () => {
@@ -785,46 +716,17 @@ describe("0171 — token and lifecycle refusals", () => {
       `select count(*)::int n from public.appointments where studio_id = $1`,
       [f.studioId],
     );
-    expect(n.rows[0].n).toBe(2); // original + exactly one successor
+    expect(n.rows[0].n).toBe(2);
 
     const acks = await adminQuery(
       `select count(*)::int n from public.appointment_audit
         where appointment_id in ($1, $2)`,
       [f.originalId, first.new_appointment_id],
     );
-    expect(acks.rows[0].n).toBe(2); // no duplicate audits
+    expect(acks.rows[0].n).toBe(2);
   });
 });
 
-// ---------------------------------------------------------------------------
-
-// ===========================================================================
-// FINANCIAL SAFETY — the gate must FAIL CLOSED, and these tests must be able
-// to fail.
-// ===========================================================================
-//
-// An earlier revision of the appointment_payments test wrapped its fixture in a
-// `.catch()` that fell back to asserting an ORDINARY successful reschedule, and
-// then returned early when the payment row was absent. That test could pass
-// without the `exists (select 1 from appointment_payments ...)` arm ever being
-// evaluated — a vacuous pass dressed as coverage. A fixture failure must FAIL
-// the test, never convert it into a passing alternate path.
-//
-// So `seedAppointmentPayment` seeds the real FK lineage, with no catch:
-//   studio_payment_settings(studio_id, stripe_account_id, stripe_livemode)
-//     <- pending_booking_payment_sessions(id, client_id, studio_id,
-//          stripe_account_id, stripe_livemode, stripe_customer_id)
-//     <- payment_consents(id, pending_booking_payment_session_id, client_id,
-//          studio_id)
-//     <- appointment_payments
-// and every test asserts the row EXISTS before invoking the command.
-
-/**
- * Seeds the Stripe account + customer lineage every payment table hangs off:
- *   studio_payment_settings(studio_id, stripe_account_id, stripe_livemode)
- *   client_stripe_customers(client_id, studio_id, account, mode, customer)
- * Returns the identifiers so callers can build on it. Throws on any FK failure.
- */
 async function seedStripeLineage(
   f: Fixture,
 ): Promise<{ acct: string; cus: string }> {
@@ -846,7 +748,6 @@ async function seedStripeLineage(
   return { acct, cus };
 }
 
-/** Seeds a genuinely valid appointment_payments row. Throws on any FK failure. */
 async function seedAppointmentPayment(
   f: Fixture,
   paymentStatus = "method_saved",
@@ -901,10 +802,8 @@ describe("0171 — financial safety fails closed (appointment_payments)", () => 
     "disputed",
   ])("refuses when a VALID appointment_payments row exists with status %s", async (status) => {
     const f = await seed(`paid-${status}`);
-    // No .catch(): a fixture failure fails the test.
     await seedAppointmentPayment(f, status);
 
-    // The gate cannot be vacuous — the row is proven present first.
     const exists = await adminQuery(
       `select count(*)::int n from public.appointment_payments where appointment_id = $1`,
       [f.originalId],
@@ -915,7 +814,6 @@ describe("0171 — financial safety fails closed (appointment_payments)", () => 
     expect(out.result).toBe("payment_state_requires_studio");
     await expectUnchanged(f);
 
-    // And no evidence of a partial mutation.
     const audits = await adminQuery(
       `select count(*)::int n from public.appointment_audit where appointment_id = $1`,
       [f.originalId],
@@ -974,13 +872,6 @@ describe("0171 — financial safety fails closed (payment_charge_attempts)", () 
 });
 
 describe("0171 — financial safety fails closed (manual_fee_charge_attempts)", () => {
-  // The full lineage this table demands, seeded for real:
-  //   studio_payment_settings + client_stripe_customers (via seedStripeLineage)
-  //     <- client_consent_signatures      (card authorization)
-  //     <- client_payment_methods         (customer lineage FK)
-  //     <- appointment_policy_acknowledgements
-  //     <- manual_fee_charge_attempts
-  // No .catch() anywhere: a fixture failure fails the test.
   async function seedManualFee(f: Fixture, status: string) {
     const { acct, cus } = await seedStripeLineage(f);
     const sigId = randomUUID();
@@ -1058,9 +949,6 @@ describe("0171 — financial safety fails closed (manual_fee_charge_attempts)", 
 
 describe("0171 — the financial census is complete", () => {
   it("no OTHER table carrying live appointment-bound money is missing from the gate", async () => {
-    // Every table with an appointment_id FK, minus the ones the gate covers and
-    // the ones that are provably not payment state. If this list grows, the
-    // gate (or this justification) must be revisited.
     const r = await adminQuery(
       `select distinct c.conrelid::regclass::text as t
          from pg_constraint c
@@ -1070,11 +958,9 @@ describe("0171 — the financial census is complete", () => {
     const referencing = r.rows.map((x: { t: string }) => x.t).sort();
     expect(referencing).toEqual(
       [
-        // Covered BY THE GATE:
         "appointment_payments",
         "manual_fee_charge_attempts",
         "payment_charge_attempts",
-        // Not payment state:
         "appointment_audit", //            evidence, stays on the original
         "appointment_policy_acknowledgements", // evidence, stays on the original
         "appointments", //                 the lineage self-reference
@@ -1085,21 +971,9 @@ describe("0171 — the financial census is complete", () => {
         "sms_outbound_messages", //        SMS-00 delivery ledger, ON DELETE CASCADE; no money
         "email_outbound_messages", //      0212 email delivery ledger, ON DELETE CASCADE; no money
         "delivery_concerns", //            0221 owner-reported delivery concern, ON DELETE CASCADE; no money
-        // 0313 invitation-to-appointment link (appointment_id, ON DELETE CASCADE). Holds ids
-        // only, no amount, no payment reference, no client text. It records which
-        // appointment a waitlist invitation produced so a reopened link can say so;
-        // it is evidence, not payment state, and stays on the ORIGINAL appointment
-        // (a free consultation at a waitlist studio is cancel-only, never rescheduled).
         "waitlist_invitation_bookings",
-        // 0325 owner follow-up (appointment_id, ON DELETE RESTRICT, set only when a follow-up is closed as
-        // booked). Ids and dates only, no amount, no payment reference, no client text; evidence of the link, not payment state.
         "waitlist_followups",
-        // APPOINTMENT-BOUND MONEY THAT THIS GATE STRUCTURALLY CANNOT MEET
-        // (PAY-SETTLE / 0187):
         "appointment_settlements", //      see the justification below
-        // 0393 split payments (HON-123): a bill and its cash/transfer payments are appointment-bound money. They are met by the SAME structural
-        // argument as the settlement above: ensure_visit_bill (0394) refuses anything that is not `completed`, and a payment can only be written
-        // onto a live bill, so neither can exist on a `confirmed` appointment, the only status the reschedule command acts on.
         "visit_bills",
         "visit_external_payments",
       ].sort(),
@@ -1107,21 +981,6 @@ describe("0171 — the financial census is complete", () => {
   });
 
   it("a settlement can never coexist with a reschedulable appointment, by STATUS", async () => {
-    // appointment_settlements IS appointment-bound money, so leaving it out of
-    // the gate needs a real argument rather than a comment.
-    //
-    // THE ARGUMENT IS STRUCTURAL, AND BOTH HALVES ARE ASSERTED HERE so it
-    // cannot rot silently:
-    //
-    //   * the reschedule command refuses anything that is not `confirmed`
-    //     (0171: `if v_orig.status <> 'confirmed' ... then` refuse);
-    //   * every 0187 settlement command refuses anything that is not
-    //     `completed` (`not_completed`).
-    //
-    // The two sets are disjoint, so a live settlement cannot exist on an
-    // appointment this command will act upon. If EITHER guard is ever widened,
-    // this test fails and the gate must be revisited — which is exactly the
-    // service the census is here to perform.
     const reschedule171 = readFileSync(
       join(ROOT, "supabase/migrations/0171_public_reschedule_command_v2.sql"),
       "utf8",
@@ -1135,12 +994,8 @@ describe("0171 — the financial census is complete", () => {
     const notCompleted = [
       ...settlement187.matchAll(/v_status is distinct from 'completed'/g),
     ];
-    // record, waive. (supersede acts on an EXISTING settlement, which by
-    // induction is already on a completed appointment.)
     expect(notCompleted.length).toBeGreaterThanOrEqual(2);
 
-    // 0393/0394: the same disjointness for the split-payment ledger. A bill is only ever created on a completed visit, and every payment
-    // is written onto a live bill (the table guard refuses one that does not match it), so no ledger row can exist on a confirmed appointment.
     const commands394 = readFileSync(join(ROOT, "supabase/migrations/0394_visit_payment_commands.sql"), "utf8");
     const ensureBill = commands394.slice(commands394.indexOf("create function public.ensure_visit_bill("), commands394.indexOf("create function public.record_visit_external_payment("));
     expect(ensureBill).toMatch(/if v_status is distinct from 'completed' then[\s\S]{0,80}'not_completed'/);
@@ -1148,8 +1003,6 @@ describe("0171 — the financial census is complete", () => {
     expect(ledger393).toMatch(/not exists \(select 1 from public\.visit_bills b[\s\S]{0,200}b\.superseded_at is null\)/);
   });
 });
-
-// ---------------------------------------------------------------------------
 
 describe("0171 — practitioner continuity", () => {
   it("preserves a NULL practitioner under capacity OFF", async () => {
@@ -1170,8 +1023,6 @@ describe("0171 — practitioner continuity", () => {
 
   it("never reassigns to a newly-added owner — the ORIGINAL practitioner is kept", async () => {
     const f = await seed("noreassign");
-    // A second, newer active owner appears. A "current active owner" lookup
-    // could pick either; the command must pick neither.
     const otherUser = randomUUID();
     const otherPract = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [
@@ -1190,25 +1041,12 @@ describe("0171 — practitioner continuity", () => {
     expect(out.practitioner_id).not.toBe(otherPract);
   });
 
-  // ==========================================================================
-  // CAPACITY-OFF HISTORICAL ASSIGNMENT — the parity contract.
-  // ==========================================================================
-  //
-  // The capacity-OFF slot loader generates from STUDIO-WIDE availability and
-  // STUDIO-WIDE reservations and never consults practitioner activity or
-  // service_practitioners. An earlier revision of validate_public_reschedule_slot
-  // gated membership/eligibility on `p_practitioner_id is not null` (0170's form,
-  // correct for booking), which meant a capacity-OFF studio whose original
-  // practitioner had since been deactivated — or dropped from the service's
-  // eligibility list — had the page offer slots the validator refused EVERY one
-  // of. Public rescheduling was permanently unsatisfiable for that client.
   it("capacity OFF: preserves an INACTIVE historical practitioner and still reschedules", async () => {
     const f = await seed("offinactive");
     await adminQuery(`update public.practitioners set active = false where id = $1`, [f.ownerId]);
 
     const target = at(11, 10, 0);
 
-    // The validator must clear the slot the page would offer.
     const verdict = await adminQuery(
       `select public.validate_public_reschedule_slot($1,$2,$3,$4::timestamptz,
                 $4::timestamptz + make_interval(mins => 45), $5) as v`,
@@ -1218,7 +1056,6 @@ describe("0171 — practitioner continuity", () => {
 
     const out = await reschedule(f, target);
     expect(out.result).toBe("success");
-    // The inactive practitioner is CARRIED THROUGH, not dropped and not swapped.
     expect(out.practitioner_id).toBe(f.ownerId);
     const succ = (
       await adminQuery(`select practitioner_id from public.appointments where id = $1`, [
@@ -1241,7 +1078,6 @@ describe("0171 — practitioner continuity", () => {
        values ($1,$2,$3,'Other','oe@harness.local','practitioner',true)`,
       [otherPract, f.studioId, otherUser],
     );
-    // Non-empty eligibility list that EXCLUDES the original practitioner.
     await adminQuery(
       `insert into public.service_practitioners (studio_id, service_id, practitioner_id)
        values ($1,$2,$3) on conflict do nothing`,
@@ -1297,11 +1133,6 @@ describe("0171 — practitioner continuity", () => {
        values ($1,$2,$3,'Elig','e@harness.local','practitioner',true)`,
       [otherPract, f.studioId, otherUser],
     );
-    // The service now has an eligibility list that EXCLUDES the original owner.
-    // The service already HAS an eligibility list (rows are fanned out when a
-    // practitioner/service is created), so make it exclude the original owner
-    // by removing their row — leaving the list non-empty, which is the
-    // precondition the eligibility gate keys on.
     await adminQuery(
       `insert into public.service_practitioners (studio_id, service_id, practitioner_id)
        values ($1,$2,$3)
@@ -1323,8 +1154,6 @@ describe("0171 — practitioner continuity", () => {
     await expectUnchanged(f);
   });
 });
-
-// ---------------------------------------------------------------------------
 
 describe("0171 — Google Calendar invariants", () => {
   it("enqueues NOTHING while outbound intent is OFF", async () => {
@@ -1363,8 +1192,6 @@ describe("0171 — Google Calendar invariants", () => {
     expect(orig.status).toBe("cancelled");
     expect(orig.cancellation_kind).toBe("rescheduled");
 
-    // enqueue_calendar_outbound returns early on exactly this pair, so even
-    // with a connection present no event.delete could be produced.
     const deletes = await adminQuery(
       `select count(*)::int n from public.calendar_sync_outbox
         where hone_entity_id = $1 and op_type = 'event.delete'`,
@@ -1387,21 +1214,9 @@ describe("0171 — Google Calendar invariants", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
-// ===========================================================================
-// SUCCESSOR TOKEN HASH COLLISION
-// ===========================================================================
-//
-// appointments.cancellation_token_hash carries a partial unique index. The
-// generated token is high entropy so a real collision is vanishingly unlikely,
-// but the FAILURE CONTRACT still has to be explicit rather than accidental:
-// there is deliberately NO automatic retry (a retry would have to prove the
-// original was not already mutated, which is a design this PR does not add).
 describe("0171 — successor token hash collision", () => {
   it("rolls the whole command back and leaves the original untouched", async () => {
     const f = await seed("collision");
-    // Park the hash on another appointment so the successor INSERT collides.
     const takenHash = hash64();
     await adminQuery(
       `insert into public.appointments
@@ -1412,23 +1227,18 @@ describe("0171 — successor token hash collision", () => {
       [f.studioId, f.ownerId, f.clientId, f.serviceId, at(30, 9, 0), takenHash],
     );
 
-    // The unique violation must surface as a RAISED error (23505) that rolls
-    // back, not as a closed result code that pretends the reschedule happened.
     await expect(
       reschedule(f, at(11, 10, 0), { newHash: takenHash }),
     ).rejects.toThrow(/duplicate key|unique/i);
 
     await expectUnchanged(f);
 
-    // No audit, no acknowledgement, no successor.
     const audits = await adminQuery(
       `select count(*)::int n from public.appointment_audit where appointment_id = $1`,
       [f.originalId],
     );
     expect(audits.rows[0].n).toBe(0);
 
-    // The colliding hash still belongs to exactly ONE appointment — the other
-    // one — so nothing was overwritten.
     const owners = await adminQuery(
       `select count(*)::int n from public.appointments where cancellation_token_hash = $1`,
       [takenHash],
@@ -1443,9 +1253,6 @@ describe("0171 — successor token hash collision", () => {
   });
 });
 
-// ===========================================================================
-// SUCCESS-ROW INTEGRITY — the contract the application's parser relies on.
-// ===========================================================================
 describe("0171 — a success row is structurally non-null", () => {
   it("populates every field the application requires", async () => {
     const f = await seed("successshape");
@@ -1470,7 +1277,7 @@ describe("0171 — a success row is structurally non-null", () => {
 
   it("a REFUSAL row carries nulls in every field but result", async () => {
     const f = await seed("refusalshape");
-    const out = await reschedule(f, f.originalStart); // same_time
+    const out = await reschedule(f, f.originalStart);
     expect(out.result).toBe("same_time");
     for (const field of [
       "original_appointment_id",
@@ -1531,18 +1338,7 @@ describe("0171 — privilege boundary", () => {
     },
   );
 
-  // RETIRED (B6 / 0175). This asserted the legacy v1 `reschedule_appointment`
-  // remained INSTALLED for deployment skew. B6 dropped it by exact signature
-  // after a zero-caller census, so the claim is not merely false — the object
-  // it referred to is gone. Its
-  // absence is proven in tests/db/appointment-transition-integrity.db.test.ts,
-  // so no replacement assertion is added here.
-
   it("after 0172 the appointments table leaves both browser roles with SELECT only", async () => {
-    // Was "revokes NOTHING from the appointments table". 0171 itself still
-    // revokes nothing. What changed is
-    // the CHAIN this suite runs against: migration 0172 (appointment boundary
-    // B3) now applies after 0171, so the observed posture inverts.
     const r = await adminQuery(
       `select r.rolname,
               has_table_privilege(r.oid,'public.appointments','INSERT') ins,
@@ -1565,9 +1361,6 @@ describe("0171 — privilege boundary", () => {
   });
 
   it("the reschedule command itself keeps its service_role EXECUTE after 0172", async () => {
-    // The reschedule path writes appointments as service_role. If 0172 had
-    // reached service_role or the function layer, every public reschedule in
-    // production would start failing.
     const r = await adminQuery(
       `select has_function_privilege('service_role', p.oid, 'EXECUTE') svc
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -1578,12 +1371,6 @@ describe("0171 — privilege boundary", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
-/**
- * The rollback invariant, asserted after every refusal: the original is still
- * confirmed with its original token and reservation, and NO successor exists.
- */
 async function expectUnchanged(f: Fixture): Promise<void> {
   const orig = (
     await adminQuery(`select * from public.appointments where id = $1`, [f.originalId])

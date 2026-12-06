@@ -2,20 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// ===========================================================================
-// 0170 — public.create_public_appointment, proven on the real migrated DB.
-// ===========================================================================
-//
-// The public booking route used to INSERT the appointment itself and then write
-// its appointment_audit row in a SEPARATE statement whose error was discarded.
-// This command owns both halves in one transaction and derives every
-// authoritative value from database state.
-//
-// GOTCHA that shaped this file: the command enforces the public booking horizon
-// (public_booking_horizon_months * 31 days). The repository's usual DB-test
-// convention of a fixed far-future instant like 2031-09-15 is therefore REFUSED
-// with 'outside_horizon'. Every instant below is computed relative to now().
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 
 type Studio = {
@@ -25,7 +11,6 @@ type Studio = {
   serviceId: string;
 };
 
-/** A studio open 00:00-23:59 studio-wide, every weekday, with one active service. */
 async function seedPublicStudio(
   label: string,
   opts: { buffer?: number; tz?: string; durationMinutes?: number } = {},
@@ -69,7 +54,6 @@ async function seedPublicStudio(
   return { studioId, ownerId, clientId, serviceId };
 }
 
-/** An in-horizon instant: `days` from now at `hh:mm` UTC. */
 function at(days: number, hh: number, mm = 0): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + days);
@@ -128,9 +112,7 @@ describe("success — the appointment and its audit row are created together", (
     expect(a.duration_minutes).toBe(60);
     expect(new Date(a.ends_at).getTime() - new Date(a.starts_at).getTime()).toBe(60 * 60_000);
     expect(a.practitioner_id).toBe(A.ownerId);
-    // The caller cannot request the owner-only override; it must stay false.
     expect(a.booked_outside_availability).toBe(false);
-    // Trigger-derived columns are populated.
     expect(a.capacity_enabled).toBe(false);
     expect(a.buffer_minutes_snapshot).toBe(15);
     expect(a.blocked_ends_at).not.toBeNull();
@@ -151,7 +133,6 @@ describe("success — the appointment and its audit row are created together", (
     expect(d.action).toBe("created");
     expect(d.details.source).toBe("public_booking");
     expect(d.details.notes).toBe("hello");
-    // The email is READ FROM the client row inside the command, never passed in.
     expect(d.details.email).toBe(`client-${A.studioId.slice(0, 8)}@harness.local`);
   });
 
@@ -176,7 +157,6 @@ describe("success — the appointment and its audit row are created together", (
     );
     expect(res.rowCount).toBe(1);
     expect(res.rows[0].source_kind).toBe("appointment");
-    // capacity OFF -> the resource is the studio.
     expect(res.rows[0].resource_key).toBe(A.studioId);
   });
 });
@@ -244,12 +224,10 @@ describe("availability contract — enforced with capacity OFF", () => {
 
   it("rejects a closed weekday", async () => {
     const s = await seedPublicStudio("closed-day");
-    // Close every day, then try to book.
     await adminQuery(`update public.studio_availability_default set is_open = false where studio_id = $1`, [
       s.studioId,
     ]);
     const r = await book(s, at(3, 10));
-    // Readiness gate fires first: no open weekly day means not publicly bookable.
     expect(r.result).toBe("public_booking_unavailable");
   });
 
@@ -259,7 +237,7 @@ describe("availability contract — enforced with capacity OFF", () => {
       `update public.studio_availability_default set open_time='09:00', close_time='17:00' where studio_id=$1`,
       [s.studioId],
     );
-    const r = await book(s, at(3, 20)); // 20:00 UTC, window closes 17:00
+    const r = await book(s, at(3, 20));
     expect(r.result).toBe("outside_availability");
   });
 
@@ -308,16 +286,15 @@ describe("availability contract — enforced with capacity OFF", () => {
 
   it("rejects a buffer-conflicting appointment", async () => {
     const s = await seedPublicStudio("buffer", { buffer: 30 });
-    expect((await book(s, at(7, 10))).result).toBe("created"); // 10:00-11:00
-    // 11:15 starts inside the 30-minute gap after 11:00.
+    expect((await book(s, at(7, 10))).result).toBe("created");
     const r = await book(s, at(7, 11, 15));
     expect(r.result).toBe("time_unavailable");
   });
 
   it("accepts a slot exactly one buffer after the previous end", async () => {
     const s = await seedPublicStudio("buffer-edge", { buffer: 30 });
-    expect((await book(s, at(8, 10))).result).toBe("created"); // 10:00-11:00
-    const r = await book(s, at(8, 11, 30)); // touching the protected end
+    expect((await book(s, at(8, 10))).result).toBe("created");
+    const r = await book(s, at(8, 11, 30));
     expect(r.result).toBe("created");
   });
 });
@@ -345,7 +322,6 @@ describe("the caller cannot request privileged behaviour", () => {
 
   it("assigns the single active owner", async () => {
     const s = await seedPublicStudio("owner-assign");
-    // A second, non-owner practitioner must never be chosen.
     const other = randomUUID();
     const otherUser = randomUUID();
     await adminQuery(`insert into auth.users (id,email) values ($1,$2)`, [
@@ -375,7 +351,7 @@ describe("atomicity", () => {
               (select count(*) from public.studio_calendar_reservations where studio_id=$1) r`,
       [s.studioId],
     );
-    const r = await book(s, at(200, 10)); // outside horizon
+    const r = await book(s, at(200, 10));
     expect(r.result).toBe("outside_horizon");
     const after = await adminQuery(
       `select (select count(*) from public.appointments where studio_id=$1) a,
@@ -397,14 +373,8 @@ describe("atomicity", () => {
   });
 
   it("a true overlap is refused by the pre-check before the GiST exclusion is reached", async () => {
-    // NOTE the honest scope: the friendly pre-check fires FIRST, so this proves
-    // the pre-check, not the 23P01 path. The exclusion constraint remains the
-    // race-safe backstop for the interleaving no serial test can produce, and
-    // the command deliberately installs no exception handler (pinned by the
-    // migration structural test) so it must roll the transaction back.
     const s = await seedPublicStudio("gist", { buffer: 0 });
     expect((await book(s, at(10, 10))).result).toBe("created");
-    // With buffer 0 the pre-check still rejects a true overlap first.
     const r = await book(s, at(10, 10));
     expect(r.result).toBe("time_unavailable");
   });
@@ -473,15 +443,6 @@ describe("privileges", () => {
   });
 
   it("migration 0172 has revoked every appointment write verb from both browser roles", async () => {
-    // Was "THIS PR does not revoke any appointment table grant", asserting TRUE
-    // while the revocation was still a later PR. That PR is B3 / migration 0172
-    // and it has now landed, so the expectation inverts.
-    //
-    // All seven revoked verbs are probed, not just the three the old test knew
-    // about: a partial revoke that left TRUNCATE or MAINTAIN behind would
-    // otherwise pass here. The full behavioural proof — including the
-    // privilege-vs-RLS message discriminator, which an ACL read cannot give —
-    // lives in tests/db/appointment-boundary-revocation.db.test.ts.
     const r = await adminQuery(
       `select r.rolname,
               has_table_privilege(r.oid,'public.appointments','INSERT') ins,
@@ -494,8 +455,6 @@ describe("privileges", () => {
               has_table_privilege(r.oid,'public.appointments','SELECT') sel
          from pg_roles r where r.rolname in ('anon','authenticated') order by 1`,
     );
-    // The old loop was vacuously green on an empty result set. It happened to be
-    // safe, but this is the assertion the whole migration rests on.
     expect(r.rowCount, "both browser roles must be probed").toBe(2);
     for (const row of r.rows) {
       expect(row.ins, `${row.rolname} INSERT`).toBe(false);
@@ -505,15 +464,11 @@ describe("privileges", () => {
       expect(row.refs, `${row.rolname} REFERENCES`).toBe(false);
       expect(row.trig, `${row.rolname} TRIGGER`).toBe(false);
       expect(row.maint, `${row.rolname} MAINTAIN`).toBe(false);
-      // SELECT is deliberately RETAINED — ~22 authenticated read sites depend on
-      // it, and its survival is what makes `revoke all` forbidden.
       expect(row.sel, `${row.rolname} SELECT must be retained`).toBe(true);
     }
   });
 
   it("0172 left the public booking command's own privileges untouched", async () => {
-    // 0172 revokes TABLE privileges from browser roles only. If it had reached
-    // the function layer, this command would stop working in production.
     const r = await adminQuery(
       `select has_function_privilege('service_role', p.oid, 'EXECUTE') svc
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -526,18 +481,9 @@ describe("privileges", () => {
 
 describe("regressions from adversarial review", () => {
   it("P1: a practitioner-scoped availability row must NOT override the studio-wide window", async () => {
-    // The public loader reads studio-wide rows ONLY
-    // (lib/booking/studio-wide-availability.ts filters practitioner_id IS NULL).
-    // A studio that ever ran practitioner capacity retains scoped rows, and both
-    // rows can coexist. If the command preferred the scoped row it would refuse
-    // every slot the page offers — permanently, for every visitor.
     const s = await seedPublicStudio("scoped-availability");
-    const target = at(3, 10); // 10:00 UTC, studio-wide window is 00:00-23:59
+    const target = at(3, 10);
     const dow = new Date(target).getUTCDay();
-    // Model the real lifecycle: scoped rows can only be written while capacity
-    // is ON (guard_availability_practitioner_scope, 0135), and they are RETAINED
-    // when it is switched back OFF — which is precisely the state that made this
-    // a live hazard.
     await adminQuery(
       `update public.studios set practitioner_capacity_enabled = true where id = $1`,
       [s.studioId],
@@ -581,9 +527,6 @@ describe("regressions from adversarial review", () => {
   });
 
   it("preserves pre-0170 behaviour: a studio with no active owner can still book", async () => {
-    // The old route inserted `practitioner_id: owner?.id ?? null` and SUCCEEDED.
-    // Refusing here would take public booking down while the page still offers
-    // slots, so a null practitioner must remain bookable.
     const s = await seedPublicStudio("no-active-owner");
     await adminQuery(`update public.practitioners set active = false where studio_id = $1`, [
       s.studioId,
@@ -600,49 +543,35 @@ describe("regressions from adversarial review", () => {
   });
 
   it("enforces the window correctly in a NON-UTC timezone", async () => {
-    // Coverage gap the review found: every other case here runs at UTC, so the
-    // UTC -> local projection was never actually exercised.
     const s = await seedPublicStudio("toronto", { tz: "America/Toronto" });
     await adminQuery(
       `update public.studio_availability_default
           set open_time='09:00', close_time='17:00' where studio_id=$1`,
       [s.studioId],
     );
-    // 14:00 UTC is 09:00/10:00 Toronto depending on DST — inside the window.
     const inside = await book(s, at(6, 14));
     expect(inside.result).toBe("created");
-    // 04:00 UTC is 23:00/00:00 Toronto the previous day — outside it.
     const outside = await book(s, at(7, 4));
     expect(["outside_availability", "studio_closed"]).toContain(outside.result);
   });
 
   it("the trailing buffer may extend past closing time, as the loader allows", async () => {
-    // lib/booking/slots.ts:324-327 fits `start + duration <= close` and lets the
-    // trailing buffer spill past close. Checking ends_at + buffer would reject
-    // the last slot of every day.
     const s = await seedPublicStudio("close-edge", { buffer: 30 });
     await adminQuery(
       `update public.studio_availability_default
           set open_time='09:00', close_time='17:00' where studio_id=$1`,
       [s.studioId],
     );
-    const r = await book(s, at(8, 16)); // 16:00-17:00, buffer would reach 17:30
+    const r = await book(s, at(8, 16));
     expect(r.result).toBe("created");
   });
 });
 
 describe("practitioner attribution is resolved by the command, under the lock", () => {
   it("returns the owner active AT COMMAND TIME, not one resolved earlier", async () => {
-    // The route used to pre-fetch "the current active owner" before the RPC and
-    // then use that object for every notification. This proves the command's own
-    // resolution is the authoritative one: change ownership after the point a
-    // caller would have pre-fetched, and the command must still return the
-    // practitioner it actually assigned.
     const s = await seedPublicStudio("owner-swap");
     const ownerA = s.ownerId;
 
-    // Introduce owner B and retire owner A — exactly the window that produced
-    // the stale-attribution defect.
     const bUser = randomUUID();
     const ownerB = randomUUID();
     const bEmail = `ownerb-${ownerB.slice(0, 8)}@harness.local`;
@@ -678,13 +607,6 @@ describe("practitioner attribution is resolved by the command, under the lock", 
 });
 
 describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
-  // The schema does not guarantee one active owner per studio. An earlier
-  // revision used `order by created_at asc limit 1`, silently inventing a
-  // product rule ("the oldest active owner receives all public bookings") that
-  // nothing declares and that would decide attribution, the notification
-  // recipient and the client-facing name by row creation order. The pre-0170
-  // route used `.maybeSingle()`, which errors on multiple rows and left the
-  // practitioner null — i.e. it already treated ambiguity as "no practitioner".
 
   async function addOwner(studioId: string, label: string, createdAt?: string) {
     const id = randomUUID();
@@ -727,9 +649,6 @@ describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
   });
 
   it("created_at ordering does NOT decide the winner", async () => {
-    // The defective rule was `order by created_at asc limit 1`. Seed a SECOND
-    // owner that is deliberately OLDER than the first; the result must still be
-    // null, not the older row.
     const s = await seedPublicStudio("owners-created-at");
     const older = await addOwner(s.studioId, "older", "2020-01-01T00:00:00Z");
     const r = await book(s, at(13, 16));
@@ -772,8 +691,6 @@ describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
   });
 
   it("THREE active owners -> NULL (the bounded limit 2 still detects ambiguity)", async () => {
-    // The resolution reads at most two rows, because the decision only
-    // distinguishes zero / one / more-than-one. Three must behave like two.
     const s = await seedPublicStudio("owners-three");
     await addOwner(s.studioId, "b");
     await addOwner(s.studioId, "c");
@@ -784,19 +701,12 @@ describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
 });
 
 describe("precision — public booking accepts ONLY exact-millisecond instants", () => {
-  // Postgres keeps microseconds; a browser ISO string never does. An earlier
-  // revision TRUNCATED inside the membership comparison but then derived,
-  // persisted and returned the RAW p_starts_at — so `...123999Z` matched the
-  // legitimate `...123000Z` candidate and was stored as `...123999Z`, an instant
-  // the browser never offered. Sub-millisecond input is now REJECTED.
 
-  /** A real conflict-derived candidate carrying a non-zero millisecond fraction. */
   async function candidateWithFraction(label: string) {
     const s = await seedPublicStudio(label, { buffer: 30 });
     const day = new Date();
     day.setUTCDate(day.getUTCDate() + 6);
     const d = day.toISOString().slice(0, 10);
-    // A timed block ending at a .123 boundary makes its raw end an offered start.
     await adminQuery(
       `insert into public.studio_timed_blocks (studio_id, starts_at, ends_at, category, practitioner_id)
        values ($1, ($2 || 'T11:00:00.000Z')::timestamptz, ($2 || 'T12:00:00.123Z')::timestamptz, 'admin', null)`,
@@ -835,13 +745,11 @@ describe("precision — public booking accepts ONLY exact-millisecond instants",
       [r.appointment_id],
     );
     const row = raw.rows[0];
-    // Raw textual proof — Date.getTime() would truncate and hide microseconds.
     for (const [k, v] of Object.entries(row)) {
       expect(String(v).slice(-3), `${k} must have zero microsecond remainder`).toBe("000");
     }
     expect(row.a_start).toBe(row.r_start);
     expect(row.a_end).toBe(row.r_end);
-    // And the persisted value equals the validated candidate exactly.
     expect(row.a_start).toBe(candidate.replace("Z", "000").replace(/\.(\d{3})000$/, ".$1000"));
   });
 
@@ -888,7 +796,6 @@ describe("precision — public booking accepts ONLY exact-millisecond instants",
                 ($4::timestamptz + interval '456 microseconds') + make_interval(mins => 60)) as v`,
       [s.studioId, s.ownerId, s.serviceId, candidate],
     );
-    // Specifically invalid_time — NOT not_a_public_slot.
     expect(r.rows[0].v).toBe("invalid_time");
   });
 
@@ -916,7 +823,6 @@ describe("precision — public booking accepts ONLY exact-millisecond instants",
       [token],
     );
     expect(used.rows[0].n).toBe(0);
-    // The same token still works on a legitimate submission.
     const ok = await adminQuery(
       `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
       [s.studioId, s.clientId, s.serviceId, candidate, token],

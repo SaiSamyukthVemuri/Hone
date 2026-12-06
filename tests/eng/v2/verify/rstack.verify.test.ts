@@ -21,19 +21,8 @@ import { matches, show, type Expect } from "./support/scenarios";
 import { REAL, RUN_810, TARGET_REPO_ID, allGreenJobs, golden, ownRun, type RunSpec, type World } from "./support/world";
 import { budgetGuard } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — R-STACK (SPEC-05A §7), operator gate of 2026-10-08.
-// Question: with rule 5's associated-PR clause removed from §3.4, can a run that
-// passes every remaining rule have been triggered by a pull request other than
-// K0's? The written proof, its premises and its verdict are R-STACK-PROOF.md.
-// Evidence: fixtures/real/rstack/*.json (read-only GETs and GraphQL queries,
-// 2026-10-08) and the GitHub docs passages quoted in R-STACK-PROOF.md.
-// ===========================================================================
-
 const REAL_IMPL: Impl = { parsePrKey, parseCompare, parsePrContext, parseHeadBranchPrs, parseBranchRules, parseActivity, parseWorkflowRuns, parseRunJobs, bindBase, requiredJobs, bindCi };
-/** §3.4 with rule 5's associated-PR clause removed: the clause can never fire. */
 const NO_CLAUSE: Impl = { ...REAL_IMPL, bindCi: (a: any) => REAL_IMPL.bindCi({ ...a, base: { ...a.base, associatedPrNumbers: [a.key.prNumber] } }) };
-/** Mutant: rule 5's head-branch clause removed as well (headBranchPrs always reads exactly [prNumber]). */
 const NO_CLAUSE_NO_HEAD_LIST: Impl = {
   ...REAL_IMPL,
   bindCi: (a: any) => NO_CLAUSE.bindCi({ ...a, headBranchPrs: { numbers: [a.key.prNumber], capped: false } }),
@@ -42,9 +31,8 @@ const NO_CLAUSE_NO_HEAD_LIST: Impl = {
 const EV = (f: string) => REAL.verify(`rstack/${f}`);
 const OTHER_PR = 702;
 const FOREIGN = 37_900_000_001;
-const FORK_ID = EV("public-run-identity.json").forkPullRequest.prHeadRepoId as number; // a real fork's repository id
+const FORK_ID = EV("public-run-identity.json").forkPullRequest.prHeadRepoId as number;
 
-/** A run triggered by another PR: green, at our head SHA, recorded with the given identity fields. */
 const foreignRun = (over: Partial<RunSpec> = {}): RunSpec => ownRun({ id: FOREIGN, runNumber: 2900, createdAt: "2026-10-01T10:00:00Z", ...over });
 const withRuns = (w: World, runs: RunSpec[]) => {
   w.runs = runs;
@@ -65,7 +53,6 @@ interface Vector {
   premise: string;
   world: () => World;
   expect: Expect;
-  /** the remaining head-branch clause is what excludes this vector */
   headListLoadBearing?: boolean;
 }
 
@@ -306,22 +293,11 @@ describe("R-STACK mutant: drop rule 5's head-branch clause as well — it must b
   });
 });
 
-// ---------------------------------------------------------------------------
-// The blockers (R-STACK-PROOF.md §5). Each is the same world: a run triggered by
-// another PR, recorded with our head branch, repository and SHA, whose PR is NOT
-// in the head-branch listing the read-only token sees. B1: GitHub rewrote the old
-// PR's head label when its branch was renamed (UNPROVEN either way). B2: the PR
-// was archived, which the docs say hides it from everyone but repository
-// administrators (whether the read-only token sees it: UNPROVEN). B3: the PR was
-// permanently deleted (UNPROVEN). These rows pin what §3.4 DOES there, with and
-// without the clause: the clause does not exclude them either, because
-// associatedPullRequests never returns a closed, unmerged PR (schema, live).
-// ---------------------------------------------------------------------------
 describe("R-STACK blockers B1-B3: what the rules do if the foreign PR is missing from the listing", () => {
   const hidden = (ours: RunSpec[]) =>
     world((w) => {
       w.headBranchPrs = [{ number: 810, state: "open" }];
-      w.prContext.associated = [810]; // a closed, unmerged PR is never in associatedPullRequests
+      w.prContext.associated = [810];
       withRuns(w, [foreignRun(), ...ours]);
     });
   for (const [label, impl] of [
@@ -353,8 +329,7 @@ describe("R-STACK on the live stack: #810 beneath #815 (recorded 2026-10-08)", (
   const stack = () => {
     const w = golden();
     w.pr.headSha = head810;
-    w.prContext.associated = [810, 815]; // live: associatedPullRequests(H) while #815 is stacked
-    // #810's real run at its head (conclusion set to success: synthetic), and #815's real runs re-pointed to #810's head SHA
+    w.prContext.associated = [810, 815];
     const ours = ownRun({ id: run810.id, headSha: head810, headBranch: live.p810.head.ref });
     const theirs = live.runs815.map((r: any, i: number) => ownRun({ id: r.id, runNumber: 3000 + i, headSha: head810, headBranch: r.head_branch, createdAt: r.created_at }));
     return withRuns(w, [ours, ...theirs]);
@@ -377,7 +352,7 @@ describe("R-STACK evidence: the recorded observations say what the proof's premi
     for (const d of hone.deletedBranch) {
       expect(d.branchExists).toBe(false);
       expect(d.headListing).toEqual([d.pr]);
-      for (const r of d.runs) expect([r.head_branch, r.head_repository_id]).toEqual([d.headRef, TARGET_REPO_ID]); // runs keep the name
+      for (const r of d.runs) expect([r.head_branch, r.head_repository_id]).toEqual([d.headRef, TARGET_REPO_ID]);
     }
     expect(hone.deletedThenRestored.headListing).toEqual([495]);
     expect(hone.mergedStillListed.headListing).toEqual([809]);

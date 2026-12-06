@@ -3,13 +3,6 @@ import { describe, expect, it } from "vitest";
 import { MACHINE_CATALOGUE } from "../../../lib/machines/catalogue";
 import { planContractPublication } from "../../../lib/machines/contract-publication";
 
-// HON-8 re-scope (4 Nov 2026): the Junior/Senior work must not change xCell support in any way. This pins the xCell catalogue entry
-// to the exact bytes it has on production (7936f5b2a), so any edit to its fields, modes, evidence or availability fails here.
-// If an xCell change is ever wanted on purpose, that is a separate decision and this hash is updated in that change, not in HON-8's.
-//
-// HON-71 (18 Nov 2026), a DELIBERATE and reviewed change to this guard: a separate `dectro-apilus:xcell-pur` profile now exists (blocked when it landed, ENABLED by the evidence change)
-// beside the xCell entry (lib/machines/xcell-pur.ts). The guard therefore expects TWO profiles matching /xcell/i instead of one. The xCell
-// entry itself is still pinned to the same hash, byte for byte: it was selected by its exact id, not by position, and not changed.
 const XCELL_ENTRY_SHA256 = "96702e7aeae76762f4536e71740de5e1c39403c87e7f44b521f060216f518dce";
 
 describe("xCell catalogue entry is unchanged by HON-8", () => {
@@ -48,8 +41,6 @@ describe("xCell catalogue entry is unchanged by HON-8", () => {
   });
 });
 
-// HON-71 enablement: the published Senior/Junior 3G contracts and the rows the plan publishes for every OTHER profile are pinned byte for
-// byte, as measured on the production branch before xCell Pur was enabled. Enabling xCell Pur adds its own rows and changes none of these.
 const THREE_G_SHA256: Record<string, string> = {
   "dectro-apilus:senior-3g@1": "bd8441a4089f6faeaf09f36af1572d551a9c17620af2bfe4fc7d317e9099744c",
   "dectro-apilus:junior-3g@1": "b63a5b16d3ab4cb726754a953ee1dd015078f4b26e25ca2cf0d484a4b3c433c4",

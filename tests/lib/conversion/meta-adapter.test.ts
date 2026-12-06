@@ -79,7 +79,7 @@ describe("meta adapter — send() (token via ctx; no global env)", () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     const p = metaAdapter.buildPayload(event(), config)!;
-    const res = await metaAdapter.send(p, config); // no ctx.token
+    const res = await metaAdapter.send(p, config);
     expect(res).toEqual({ ok: false, retryable: false, errorSafe: "missing_token" });
     expect(fetchSpy).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
@@ -93,9 +93,9 @@ describe("meta adapter — send() (token via ctx; no global env)", () => {
     expect(res).toEqual({ ok: true, providerEventId: null });
     const [url, init] = fetchSpy.mock.calls[0];
     expect(String(url)).toContain("/PX1/events");
-    expect(String(url)).not.toContain("SECRET_TOKEN"); // token NOT in URL
+    expect(String(url)).not.toContain("SECRET_TOKEN");
     const body = JSON.parse((init as unknown as RequestInit).body as string);
-    expect(body.access_token).toBe("SECRET_TOKEN"); // token in body
+    expect(body.access_token).toBe("SECRET_TOKEN");
     vi.unstubAllGlobals();
   });
 

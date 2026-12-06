@@ -4,33 +4,11 @@ import { describe, expect, it } from "vitest";
 import { buildCardChangeNotification } from "@/lib/billing/card-change-notification";
 import { WAITLIST_OFFER_DECLINED_BODY, WAITLIST_OFFER_DECLINED_TITLE } from "@/lib/notifications/waitlist-offer-declined";
 
-// Privacy rule. RLS lets every studio member READ every row of practitioner_notifications (and, until the UPDATE policy is column-limited, rewrite
-// one), so what a notification SAYS stays minimal. It may carry: the client's display name, a service name, a time, a staff display name, and for
-// owner-only card events a card brand and last four. It must NEVER carry a block's private note, a legal name, clinical text or an intake answer.
-//
-// HOW THIS IS PINNED (deliberately CONSERVATIVE: a false positive is acceptable, a miss is not):
-//   1. WRITERS ARE DISCOVERED, not listed from memory: every source file outside tests that names the table, or any writer function, anywhere in the
-//      repository (app, lib, components, scripts, supabase/functions, root files). A file outside the reviewed set fails.
-//   2. An `as` alias of a writer function fails (the call would no longer be found by name).
-//   3. Each reviewed writer file is scanned for forbidden fields in (a) every writer call IN FULL, with no field-order assumption, and (b) every
-//      declaration those calls refer to (`const body = ...`, `const base = {...}`, spreads) plus any title/body/base/message declaration in the file.
-//   4. Every migration that inserts into the table is discovered and the full list is pinned.
-// NOTE: discovery reads `git ls-files`, so an UNCOMMITTED new file is invisible to a local run (CI runs on the committed tree). This is a TRIPWIRE, not proof.
-// The functions are pure over a {path: source} map so the negative controls at the bottom run the SAME scan over forged sources.
-//
-// RESIDUAL LIMITS OF THE ARGUMENT SCAN (known, deliberately unfixed: a scanner that chases every spelling only invites the next miss). The scan
-// follows `await name(...)` and `await a.b.name(...)`, so a private field handed to a name loader is seen. It does NOT see: an optional-chained
-// call (`names?.load(row.legal_given_name)`), a call on an awaited expression (`(await getLoader()).load(...)`), a `.then` chain, or a name
-// assigned in two steps (`let x; x = await load(...)`). The durable fix is structural, not a better regex: the notification wording is now made
-// by pure builders (lib/notifications/notification-text.ts) whose parameters are the only content, and which tests/lib/notifications/
-// notification-text.test.ts pins by behaviour. Prefer extending those builders over extending this scan.
-
 export type Sources = Record<string, string>;
 
 const FN_NAMES = ["recordPractitionerNotification", "recordPractitionerNotificationAndWait", "ensurePractitionerNotification"];
 const TABLE = "practitioner_notifications";
 
-// Reviewed. WRITERS emit text; READERS only select/update (asserted: no insert/upsert in them); the HELPER is the one module that inserts.
 const REVIEWED_WRITERS = [
   "app/book/[slug]/actions.ts",
   "app/intake/[token]/actions.ts",
@@ -48,7 +26,6 @@ const REVIEWED_READERS = [
   "lib/export/resource-registry.ts",
   "lib/notifications/owner-only-events.ts",
 ];
-// The ONLY migrations that insert into the table (SQL writers). 0325 writes a fixed title and an empty body.
 const REVIEWED_INSERTING_MIGRATIONS = ["supabase/migrations/0325_waitlist_decline_followups.sql"];
 
 const FORBIDDEN = [
@@ -81,7 +58,6 @@ const LEGAL_IDENTITY_READS = [
 
 const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/[^\n]*/g, "$1");
 
-// Index just past a string/template literal that starts at `i`.
 function skipLiteral(src: string, i: number): number {
   const q = src[i];
   i++;
@@ -105,7 +81,6 @@ function skipLiteral(src: string, i: number): number {
   return i;
 }
 
-// Text from the bracket at `open` to its matching close, honouring literals.
 function balanced(src: string, open: number): string {
   const close: Record<string, string> = { "{": "}", "(": ")", "[": "]" };
   const stack: string[] = [];
@@ -126,7 +101,6 @@ function balanced(src: string, open: number): string {
   return src.slice(open);
 }
 
-// One statement from `start`: up to the first `;` at bracket depth 0.
 function statement(src: string, start: number): string {
   let i = start;
   while (i < src.length) {
@@ -143,17 +117,15 @@ const CALL = new RegExp(`\\b(?:${FN_NAMES.join("|")})\\s*\\(`, "g");
 
 function callObjects(code: string): string[] {
   const out: string[] = [];
-  for (const m of code.matchAll(CALL)) out.push(balanced(code, (m.index ?? 0) + m[0].length - 1)); // the WHOLE argument list
+  for (const m of code.matchAll(CALL)) out.push(balanced(code, (m.index ?? 0) + m[0].length - 1));
   return out;
 }
 
-// Every declaration the calls refer to (spreads, `title: x`, `body: x`) plus every title/body/base/message declaration in the file.
 const RESERVED = new Set("if else for while switch catch function return await async new typeof void try do case default with of in".split(" "));
 
 function resolvedDeclarations(code: string, calls: string[]): string[] {
   const wanted = new Set<string>(["title", "body", "base", "message", "text", "payload", "content"]);
   const grab = (t: string) => {
-    // Conservative: EVERY identifier in the scanned text is followed to its declaration (spreads, `body: x`, and anything interpolated).
     for (const m of t.matchAll(/[A-Za-z_$][\w$]*/g)) wanted.add(m[0]);
     // (a read, `await ...`, `.from(`, `.select(`, `.rpc(`, is data access and not message text: it is skipped when scanned below, not followed.)
   };
@@ -165,17 +137,12 @@ function resolvedDeclarations(code: string, calls: string[]): string[] {
       if (done.has(name) || RESERVED.has(name)) continue;
       done.add(name);
       const esc = name.replace(/\$/g, "\\$");
-      // const/let/var declarations
       for (const m of code.matchAll(new RegExp(`\\b(?:const|let|var)\\s+${esc}\\b[^=;]*=`, "g"))) {
         const stmt = statement(code, m.index ?? 0);
-        // Only genuine data reads are skipped; an awaited call is followed (its identifiers are queued by grab below).
         if (/\.from\(|\.select\(|\.rpc\(/.test(stmt)) continue;
         if (/\bawait\b/.test(stmt)) {
-          // An awaited call: its arguments are data, not text. Follow the CALLED identifier (its definition is scanned), not the statement.
           for (const c of stmt.matchAll(/\bawait\s+([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)\s*\(/g)) {
             wanted.add(c[1].split(".").pop() as string);
-            // The result of this call flows into a name that reaches a notification, so what is PASSED IN matters too: a private
-            // field handed to a name loader (`await loadName(admin, id, row.legal_given_name)`) is scanned and its identifiers followed.
             const open = (c.index ?? 0) + c[0].length - 1;
             const args = balanced(stmt, open);
             found.push(args);
@@ -186,13 +153,12 @@ function resolvedDeclarations(code: string, calls: string[]): string[] {
         found.push(stmt);
         grab(stmt);
       }
-      // function declarations and class/object-method builders: `function name(...) {...}`, `async function name`, `name(...) {...}`
       for (const m of code.matchAll(new RegExp(`(?:\\bfunction\\s+${esc}\\b|^[ \\t]*(?:async\\s+)?${esc})\\s*(?:<[^>]*>)?\\(`, "gm"))) {
         const paren = (m.index ?? 0) + m[0].length - 1;
         const params = balanced(code, paren);
         const rest = code.slice(paren + params.length);
         const brace = rest.match(/^\s*(?::[^{;]+)?\{/);
-        if (!brace) continue; // a call, not a definition
+        if (!brace) continue;
         const bodyText = balanced(code, paren + params.length + brace[0].length - 1);
         const text = `${params}${bodyText}`;
         found.push(text);
@@ -225,7 +191,6 @@ const migrationsInserting = (files: Sources) =>
     .filter((p) => p.startsWith("supabase/migrations/") && INSERT_INTO_TABLE.test(files[p]))
     .sort();
 
-// A migration that BUILDS the table name (concatenation) or runs dynamic SQL (`execute`) that names it is not pinnable by the insert match: flag it.
 const migrationsBuildingTheName = (files: Sources) =>
   Object.keys(files)
     .filter((p) => {
@@ -327,7 +292,6 @@ describe("notification content: no private, legal, clinical or intake text (real
   });
 });
 
-// NEGATIVE CONTROLS: the same scan over FORGED sources. Each must be flagged; if one passes, the guard has a hole.
 describe("negative controls: forged writers are caught", () => {
   const clean: Sources = Object.fromEntries([...REVIEWED_WRITERS, HELPER, ...REVIEWED_READERS].map((p) => [p, ""]));
   const migOk = { "supabase/migrations/0325_waitlist_decline_followups.sql": "insert into public.practitioner_notifications (a) values (1)" };

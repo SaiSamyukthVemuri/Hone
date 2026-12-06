@@ -2,25 +2,11 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-// DESIGN.md LAW 6 (contract row 9): focus indicators use `focus-visible:`, never a
-// bare `focus:` variant, and hide the outline with `outline-hidden`, never
-// `outline-none` (Tailwind v4's hard removal, which leaves no forced-colors
-// fallback). `tests/components/ui-foundations.test.ts` holds components/ui at zero.
-// Everywhere else the debt is large, so this is a SHRINK-ONLY ratchet: no file may
-// gain a site, no new file may add one, and a file that loses sites must lower its
-// recorded count so the debt cannot grow back.
-//
-// Regenerate the baseline after fixing sites:
-//   FOCUS_RATCHET_WRITE=1 npx vitest run tests/components/focus-styling-ratchet.test.ts
-
 const ROOT = path.resolve(__dirname, "../..");
 const BASELINE = path.join(__dirname, "fixtures/focus-styling-ratchet.json");
 const SCAN = ["app", "components"];
-const EXEMPT_DIR = "components/ui/"; // held at zero by ui-foundations.test.ts
+const EXEMPT_DIR = "components/ui/";
 
-// A class token starts after whitespace, a quote, a backtick, `{` or `(`, and may
-// carry variant prefixes (`md:`, `hover:`). `focus:` must be the whole variant name,
-// so `focus-visible:` and `group-focus:` do not count.
 const OUTLINE_NONE = /(?<=^|[\s"'`{(])(?:[\w[\]&-]+:)*outline-none(?![\w-])/gm;
 const BARE_FOCUS = /(?<=^|[\s"'`{(])(?:[\w[\]&-]+:)*focus:[^\s"'`]+/gm;
 
@@ -53,7 +39,6 @@ function currentCounts(): Counts {
   return counts;
 }
 
-/** Every way `now` differs from `recorded`; empty means the ratchet holds exactly. */
 export function ratchetProblems(recorded: Counts, now: Counts): string[] {
   const problems: string[] = [];
   for (const file of Object.keys({ ...recorded, ...now }).sort()) {

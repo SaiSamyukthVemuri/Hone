@@ -10,18 +10,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// PR #222 (migration 0088): exposure incident owner access tier,
-// proven on the REAL migrated local database. The seeded studio
-// owner (role 'owner') and an additional non-owner practitioner
-// (role 'practitioner') exercise both sides of the tier:
-//
-//   SELECT  owner-only      UPDATE  owner-only
-//   INSERT  any member      DELETE  nobody (no policy)
-//
-// plus the audit carve-out: exposure-incident audit rows (which
-// carry old/new field values) are owner-only to read, while other
-// record types stay member-readable.
-
 let s: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let ownerIncidentId: string;

@@ -38,7 +38,6 @@ const reader = (answer: { data: unknown; error: unknown }) => {
 
 beforeEach(() => { h.deliveries = []; h.readerCalls = []; h.deliverState = "accepted"; h.studio = { id: "s", name: "S", postcare_contact_email: null, owner_email: null }; });
 
-// deliverIssued is mocked in every other unit test, so these are the only ones that pin where the recipient address comes from.
 describe("deliverIssued: where the recipient address comes from", () => {
   it("uses the address the admit command returned, and reads nothing else", async () => {
     expect(await deliverIssued("s", issued("a@b.co"), "e", reader({ data: { email: "other@b.co" }, error: null }))).toBe("accepted");

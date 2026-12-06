@@ -10,10 +10,6 @@ import {
 import { loadOpenWikiIgnore } from "../../scripts/openwiki/paths.mjs";
 import { cleanupTmp, createFixture, git, isolateGitConfig, restoreGitConfig, write } from "./helpers";
 
-// WIKI-AUTO-01. The wiki documents the SOURCE HEAD: the newest first-parent
-// production commit whose own change touched a source path. Wiki-only and
-// .openwikiignore'd commits after it must never move it.
-
 beforeAll(isolateGitConfig);
 afterAll(restoreGitConfig);
 afterEach(cleanupTmp);

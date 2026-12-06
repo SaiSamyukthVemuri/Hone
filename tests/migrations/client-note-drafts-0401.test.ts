@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Migration 0401 r2 source contract (HON-130): it re-creates three functions and nothing else, and everything outside the new guards is 0399's body.
 const root = process.cwd();
 const sql = readFileSync(join(root, "supabase/migrations/0401_client_note_drafts_budget_stale_save.sql"), "utf8");
 const m0399 = readFileSync(join(root, "supabase/migrations/0399_client_note_drafts.sql"), "utf8");

@@ -3,11 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 
-// PR #207: inspector-friendly print/export for Record Keeping.
-// Browser-print view under the authenticated (app) layout; history
-// opt-in via ?history=1; "Not recorded" for missing data; no public
-// export route, no file storage, no compliance claims.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -21,7 +16,6 @@ describe("disinfectants print: replace-by date + read-time status (PR #295)", ()
   it("references discard_due_date and renders a 'Replace by' line", () => {
     expect(PRINT).toMatch(/discard_due_date/);
     expect(PRINT).toMatch(/label="Replace by"/);
-    // "Not set" when no replace-by date is recorded (mirrors the in-app screen).
     expect(PRINT).toMatch(/"Not set"/);
   });
 
@@ -35,20 +29,13 @@ describe("disinfectants print: replace-by date + read-time status (PR #295)", ()
   });
 
   it("is read-time/render-only: status uses the studio-timezone 'today', no write/new query", () => {
-    // Same deterministic studio-local "today" the Records screen uses.
     expect(PRINT).toMatch(/todayInTz\(timezone\)/);
-    // RECORDS-SECTION-RECOVERY: sections are called directly so a failed read
-    // is caught on the page; the studio timezone is still what is passed.
     expect(PRINT).toMatch(/timezone: studio\.timezone/);
-    // The disinfectant section still reads via the existing query only — no
-    // insert/update/upsert/delete was introduced anywhere in the print page.
     expect(PRINT).toMatch(/getDisinfectantRecords/);
     expect(PRINT).not.toMatch(/\.insert\(|\.update\(|\.upsert\(|\.delete\(/);
   });
 
   it("introduces no schema / RLS change (display-only over existing columns)", () => {
-    // discard_due_date already exists (migration 0096). The print page is a
-    // render component — it contains no schema/RLS DDL of any kind.
     expect(PRINT).not.toMatch(/alter table|create policy|drop policy|create table /i);
   });
 });
@@ -62,8 +49,6 @@ describe("entry points + protection", () => {
   it("the print route lives under the authenticated (app) layout and resolves the studio server-side", () => {
     expect(PRINT).toMatch(/requirePractitionerWithStudio/);
     expect(PRINT).not.toMatch(/"use client"/);
-    // Same auth posture as /records: anonymous hits redirect via the
-    // (app) layout; there is no parallel public route.
     expect(() =>
       read("app/records/print/page.tsx"),
     ).toThrow();
@@ -164,7 +149,6 @@ describe("print document", () => {
   it("history is opt-in (?history=1) and off by default", () => {
     expect(PRINT).toMatch(/const includeHistory = sp\.history === "1";/);
     expect(PRINT).toMatch(/Include history/);
-    // The Records-page button links WITHOUT history.
     expect(RECORDS).not.toMatch(/records\/print\?section=\$\{section\}&history/);
   });
 });

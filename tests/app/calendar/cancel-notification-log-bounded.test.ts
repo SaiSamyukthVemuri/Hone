@@ -2,16 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildCancellationEmail } from "@/lib/email/templates/appointment";
 import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail } from "../../lib/email/practitioner-name-leak-helpers";
 
-// MSG-LOG-RAW-ERROR (calendar call site). When the client-cancel notification
-// email throws, the cancel still succeeds, and the log line carries a bounded
-// value only: never the thrown message (a provider or transport message can
-// quote the destination), never the raw error object. Synthetic data only.
-
 const { PHONE, EMAIL } = vi.hoisted(() => ({ PHONE: "+1 555 010 0199", EMAIL: "leak.probe@example.test" }));
 
 const state = vi.hoisted(() => ({
   sendCancellationEmail: vi.fn<(params: Record<string, unknown>) => Promise<unknown>>(),
-  // HON-48: the signed-in practitioner who cancels.
   practitioner: { id: "p-1", display_name: "Synthetic Ana" as string | null, email: "ana@example.test", role: "owner" },
 }));
 
@@ -90,8 +84,6 @@ describe("client cancel notification failure log (MSG-LOG-RAW-ERROR)", () => {
     expect(state.sendCancellationEmail).toHaveBeenCalledTimes(1);
     const out = logged(errorSpy);
     expect(out).not.toContain(PHONE);
-    // No fragment of the probe phone (+1 555 010 0199). A bare "555" also matched an
-    // ISO timestamp's milliseconds (e.g. "…:36.555Z") and failed at random.
     expect(out).not.toMatch(/555\D{0,3}010|010\D?0199|5550100199/);
     expect(out).not.toContain(EMAIL);
     expect(out).not.toContain("Invalid recipient");
@@ -134,8 +126,6 @@ describe("client cancel notification failure log (MSG-LOG-RAW-ERROR)", () => {
   });
 });
 
-// HON-48. The client's cancellation email says who cancelled. A blank (or
-// email-shaped) display name never puts the practitioner's address there.
 describe("HON-48 cancellation: the client email never names the cancelling practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     state.practitioner.display_name = displayName;

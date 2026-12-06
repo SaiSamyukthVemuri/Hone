@@ -29,40 +29,6 @@ import {
 import { buildAppointmentMovedEmail } from "@/lib/email/notify-appointment-moved";
 import { FORBIDDEN, plainTextPreview, previewLeaks, simulatedPreview } from "./helpers/email-preview";
 
-// ===========================================================================
-// THE EMAIL SUBJECT SWEEP (#1049 Codex rounds 1–3: 4354990813, 4354990818,
-// 4355048639, 4355360162, 4355360168, 4355360172).
-//
-// Every round found another template whose minimum-necessary subject was
-// identical for two DIFFERENT events to one recipient, so Gmail and Outlook
-// thread them together and bury the newer one. Fixing one template per round
-// does not converge, so this file decides EVERY email at once:
-//
-//   * PER_EVENT: two distinct events can reach the same recipient (two
-//     bookings, two cancellations, a 24h reminder per appointment, ...). The
-//     subject carries a non-sensitive per-event reference
-//     (lib/email/booking-reference.ts), so distinct events have distinct
-//     normalized subjects while one event keeps one subject (a retry does not
-//     fork a thread).
-//   * SUPERSEDES: a newer message makes every older one obsolete (a fresh
-//     sign-in link, a fresh code, a pointer to the same portal inbox, a
-//     re-invite). Threading them is harmless, so the subject stays stable.
-//     The reason is recorded per entry.
-//   * HELD: a decision outside this lane, named with its owner.
-//
-// The LISTS ARE DERIVED FROM THE SOURCE, not maintained by hand. Every
-// exported `build…Email` / `render…Email` in lib/email/templates/** and
-// lib/email/notify-appointment-moved.ts must have a decision here, and every
-// file that SENDS an email must be listed with the builders it uses. A new
-// template or a new send site without a decision fails this file.
-//
-// Every subject is checked against the subject rule (no client name, service,
-// date or time), and every built email's inbox preview (filler-stripping HTML
-// and plain text) at the SHORTEST studio name the product admits (one
-// non-blank character; app/(app)/settings/studio/actions.ts:39-41,
-// lib/studios/new-studio.ts:83-84) and at a long one.
-// ===========================================================================
-
 const ROOT = path.resolve(__dirname, "../../..");
 const SHORTEST = "Q";
 const LONG = "Synthetic Studio of the Northern Riverside Wellness Collective";
@@ -72,9 +38,6 @@ const TZ = "America/Toronto";
 const START = new Date("2031-03-04T20:45:00Z");
 const END = new Date("2031-03-04T21:30:00Z");
 
-// The subject rule: no client name, service, date or time (relative dates too).
-// "Appointment cancelled" may stand in a subject, so the attendance word list
-// of the preview rule is not applied to subjects.
 const SUBJECT_FORBIDDEN: RegExp[] = [
   /Zephyrine/,
   /Electrolysis|Upper Lip/i,
@@ -93,12 +56,6 @@ type Decision =
   | { kind: "SUPERSEDES"; build: (studio: string) => Email; why: string }
   | { kind: "HELD"; why: string; owner: string };
 
-/**
- * Entries whose fix lives on the stacked #1051 (fix/email-minimum-necessary-remaining),
- * which owns these templates. The decision is RECORDED here; it is ENFORCED
- * there, where this set is emptied.
- */
-// Emptied on #1051, which owns the waitlist templates: every decision is enforced.
 const ENFORCED_ON_1051 = new Set<string>([]);
 
 const reminderProps = (studio: string, ref: string) => ({
@@ -147,7 +104,6 @@ const moved = (kind: "moved" | "reassigned" | "moved_and_reassigned") => (studio
     bookingReference: ref,
   });
 
-/** The decision for every builder, keyed by its exported name. */
 const DECISIONS: Record<string, Decision[]> = {
   buildClientConfirmationEmail: [{
     kind: "PER_EVENT", event: "each booking",
@@ -236,7 +192,6 @@ const DECISIONS: Record<string, Decision[]> = {
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],
 };
 
-/** Every file that sends email, and the builders it renders (or why it renders none). */
 const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "lib/email/send-appointment.ts": [
     "buildClientConfirmationEmail", "buildPractitionerNotificationEmail", "buildCancellationEmail",
@@ -298,10 +253,6 @@ function discoveredSendSites(): string[] {
 const normalized = (s: string) =>
   s.replace(/^\s*((re|fwd?|aw|sv)\s*:\s*)+/i, "").replace(/\s+/g, " ").trim().toLowerCase();
 
-// The preview rule's list, except that the SERVICE is matched by the synthetic
-// service's distinctive words: staff emails describe Hone itself as "the
-// charting tool for electrolysis and laser practitioners", which is product
-// copy, not a client's service.
 const GENERIC_SERVICE = String(/Electrolysis|Upper Lip/i);
 function previewRest(html: string, text: string, subject: string): string[] {
   const leaks: string[] = [];

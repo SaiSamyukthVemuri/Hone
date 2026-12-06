@@ -2,52 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// ===========================================================================
-// PAY-ZERO-ROW-RACE-01 — THE WEBHOOK WINS THE SUCCEEDED ROW
-// ===========================================================================
-//
-// THE REAL INCIDENT THIS PINS. 2026-09-27, livemode, 150.00 CAD,
-// pi_3UKQ8hFFVFNfy7qR07fa7N4i:
-//
-//   22:01:45.282  payment_intent.succeeded webhook starts processing
-//   22:01:45.398  reconcile_card_payment_succeeded stamps the row (DB clock)
-//   22:01:45.448  webhook finishes cleanly
-//   22:01:47.524  writeSucceededOutcome's conditional UPDATE matches ZERO rows
-//                 -> CRITICAL "manual reconciliation required"
-//
-// The ledger was already perfect. The alert was true about the zero rows and
-// false about everything an operator would act on, and it woke somebody at
-// 22:01 for nothing.
-//
-// TWO THINGS WERE WRONG, and the second is the dangerous one:
-//
-//   1. A false CRITICAL on a correct ledger.
-//   2. A RECEIPT WAS OWED AND ALMOST LOST. Automatic receipts require
-//      `committedNow === true`, the webhook path sends no receipts at all, and
-//      in the race `committedNow` is true ZERO times for a charge that really
-//      moved money. In the incident a human noticed and clicked Send receipt 13
-//      seconds later; nothing in the system would have.
-//
-// WHY THIS FILE DRIVES THE REAL RUNNER. A source-shape test cannot tell whether
-// the classifier is REACHED, and the previous release of this area was caught by
-// exactly that gap. So Stripe and the admin client are faked, the webhook is
-// simulated by making the conditional UPDATE match zero rows, and the real
-// `runSessionPaymentCharge` decides. Every mutation control below flips one fact
-// in the re-read and proves the verdict changes.
-
 class Tripwire extends Error {}
 
 const h = vi.hoisted(() => ({
-  /** Rows the conditional succeeded UPDATE reports back. [] simulates the race. */
   succeededUpdateRows: [] as Array<{ id: string }>,
-  /** What the authoritative re-read returns. null simulates an unreadable row. */
   recheckRow: null as Record<string, unknown> | null,
   recheckError: null as { code: string } | null,
   alerts: [] as Array<{ severity: string; event: string; details: unknown }>,
   stripeCalls: [] as string[],
   updates: [] as Array<Record<string, unknown>>,
   rows: {} as Record<string, unknown>,
-  /** Which claim result the RPC reports. Only "claimed" owns the receipt. */
   claimResult: "claimed" as string,
 }));
 
@@ -129,21 +93,14 @@ vi.mock("@/lib/consent/current-card-authorization", () => ({
   }),
 }));
 
-// The admin client. Reads resolve from `h.rows`; the succeeded UPDATE reports
-// `h.succeededUpdateRows`, which is how the webhook's win is simulated; and the
-// re-read after a zero-row update answers from `h.recheckRow`.
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
       const q: Record<string, unknown> = {};
       let isUpdate = false;
       let updatePayload: Record<string, unknown> | null = null;
-      /** Set once the query has been narrowed to a single attempt id. */
       let selectedColumns = "";
       const read = () => {
-        // The RE-READ is the only select that asks for cancelled_at/refund_status
-        // together, so it is distinguishable from the runner's earlier reads
-        // without depending on call ordering.
         if (
           table === "payment_charge_attempts" &&
           selectedColumns.includes("cancelled_at") &&
@@ -207,12 +164,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
             stripe_payment_intent_id: null,
             stripe_idempotency_key: "idem-1",
             status_before_claim: "ready",
-            // RECENT, DELIBERATELY. With a stale timestamp an `already_pending`
-            // claim carrying no PaymentIntent id is refused by the
-            // reconciliation-window guard as `stale_pending_no_pi` — which is
-            // correct behaviour, and would have made the duplicate-creator tests
-            // below pass for the wrong reason by never reaching
-            // paymentIntents.create at all.
             updated_at: new Date().toISOString(),
           },
         ],
@@ -257,7 +208,6 @@ const HEALTHY_ATTEMPT = {
   updated_at: "2026-08-01T00:00:00.000Z",
 };
 
-/** The row as the webhook's reconcile command would leave it. */
 const WEBHOOK_STAMPED_ROW = {
   id: ATTEMPT,
   studio_id: STUDIO,
@@ -284,7 +234,7 @@ const critical = () => h.alerts.filter((a) => a.severity === "critical");
 const warnings = () => h.alerts.filter((a) => a.severity === "warning");
 
 beforeEach(() => {
-  h.succeededUpdateRows = []; // the race, by default
+  h.succeededUpdateRows = [];
   h.recheckRow = { ...WEBHOOK_STAMPED_ROW };
   h.recheckError = null;
   h.claimResult = "claimed";
@@ -311,7 +261,6 @@ beforeEach(() => {
       stripe_account_id: HEALTHY_ATTEMPT.stripe_account_id,
       stripe_livemode: false,
     },
-    // Explicit verified synthetic configuration; no runtime country default.
     studio_payment_jurisdictions: { payment_country: "CA", payment_currency: "cad" },
     client_stripe_customers: {
       stripe_customer_id: HEALTHY_ATTEMPT.stripe_customer_id,
@@ -326,9 +275,7 @@ describe("the concurrent writer wins: proven benign, no false critical", () => {
     expect(result).toMatchObject({
       outcome: "succeeded",
       stripePaymentIntentId: PI_ID,
-      // This invocation did NOT write the row...
       committedNow: false,
-      // ...but a verified concurrent writer recorded the identical charge.
       concurrentlyReconciled: true,
     });
     expect(
@@ -387,8 +334,6 @@ describe("THE RECEIPT IS NOT LOST — the half the incident nearly dropped", () 
   });
 
   it("a REPLAY still sends nothing", async () => {
-    // The claim command short-circuited on an already-succeeded row: no
-    // PaymentIntent was created by this invocation, so nothing is owed.
     let sent = 0;
     const outcome = await autoSendReceiptAfterCharge({
       charge: {
@@ -433,12 +378,6 @@ describe("THE RECEIPT IS NOT LOST — the half the incident nearly dropped", () 
   });
 
   it("AT MOST ONE receipt: the same result cannot be replayed into a second send", async () => {
-    // The durable claim lives in sendPaymentChargeReceipt (receipt_status), which
-    // is mocked here — so this asserts the layer this repair owns: one charge
-    // result produces one send per invocation, and the gate is the only thing
-    // that decides. A second call with the SAME result is what a double-submit
-    // looks like from here, and the database claim is what stops it in
-    // production; that is pinned in tests/lib/billing/payment-receipt*.
     const result = await run();
     let sent = 0;
     const send = async () => {
@@ -601,8 +540,6 @@ describe("MUTATION CONTROLS — every one of these must stay CRITICAL", () => {
 
 describe("POSITIVE CONTROL — the harness can reach the clean path", () => {
   it("when OUR update matches a row, it is committedNow and not a race", async () => {
-    // Without this, every assertion above could pass because the fixture never
-    // reached the succeeded write at all.
     h.succeededUpdateRows = [{ id: ATTEMPT }];
     const result = await run();
     expect(result).toMatchObject({
@@ -636,16 +573,7 @@ describe("POSITIVE CONTROL — the harness can reach the clean path", () => {
   });
 });
 
-// ===========================================================================
-// P1 REGRESSIONS FROM REVIEW — each of these shipped broken in 5237aaee
-// ===========================================================================
-
 describe("P1: a refund in flight is NOT benign", () => {
-  // The first predicate was `refund_status !== "succeeded"`, which accepted
-  // `pending_stripe` — a refund already on its way with an unknown Stripe
-  // outcome — and then sent the client an automatic receipt for money going
-  // back. Before the repair every zero-row write stayed fail-closed, so this was
-  // a regression introduced BY the fix, not a pre-existing gap.
   for (const state of ["pending_stripe", "succeeded", "failed", "requested"]) {
     it(`refund_status='${state}' -> critical, and no receipt`, async () => {
       h.recheckRow = { ...WEBHOOK_STAMPED_ROW, refund_status: state };
@@ -679,9 +607,6 @@ describe("P1: a refund in flight is NOT benign", () => {
 });
 
 describe("charge-lineage asymmetry", () => {
-  // A missing PROVIDER charge id cannot prove an arbitrary non-null ROW charge is
-  // this charge. A missing ROW charge id proves nothing either way and is allowed
-  // only because every other identity and money fact must still match.
   const withProviderCharge = (latest: string | null) => {
     fakeStripe.paymentIntents.create = async () => {
       h.stripeCalls.push("paymentIntents.create");
@@ -740,7 +665,6 @@ describe("charge-lineage asymmetry", () => {
   });
 
   it("row NULL does NOT excuse an identity mismatch", async () => {
-    // The null-row allowance is not a general amnesty.
     withProviderCharge(CHARGE_ID);
     h.recheckRow = {
       ...WEBHOOK_STAMPED_ROW,
@@ -756,9 +680,6 @@ describe("charge-lineage asymmetry", () => {
 });
 
 describe("the alert never claims a receipt was delivered", () => {
-  // writeSucceededOutcome runs BEFORE the action layer's sender, so it has no
-  // standing to assert delivery — PDF generation, recipient lookup or the
-  // provider may still fail, or execution may stop first.
   it("the alert asserts no receipt outcome at all", async () => {
     h.claimResult = "claimed";
     const w = (await run(), warnings());
@@ -768,8 +689,6 @@ describe("the alert never claims a receipt was delivered", () => {
     );
     void msg;
     expect(w[0].details).toMatchObject({
-      // The alert makes NO receipt claim: ownership is the durable
-      // receipt_status transition, recorded elsewhere.
       receipt_outcome_recorded_elsewhere: true,
     });
   });
@@ -784,7 +703,6 @@ describe("the alert never claims a receipt was delivered", () => {
     );
     expect(at).toBeGreaterThan(-1);
     const block = src.slice(at, src.indexOf("});", src.indexOf("safeDetails:", at)));
-    // Operator-facing copy only; comments are not persisted.
     const copy = block
       .replace(/\/\*[\s\S]*?\*\//g, " ")
       .replace(/^\s*\/\/.*$/gm, " ");
@@ -796,8 +714,6 @@ describe("the alert never claims a receipt was delivered", () => {
     ]) {
       expect(copy, `alert copy must not claim delivery: ${claim}`).not.toMatch(claim);
     }
-    // It must say where the receipt outcome lives, and claim nothing itself.
-    // Matched as two phrases because the copy is a concatenation of literals.
     expect(copy).toMatch(/owned by the durable/);
     expect(copy).toMatch(/receipt_status claim/);
     expect(copy).toMatch(/asserts no receipt outcome/);

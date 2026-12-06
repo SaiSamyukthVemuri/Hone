@@ -31,7 +31,6 @@ test("owner sets a service's calendar color to violet on iPhone; it persists + r
     const page = await ctx.newPage();
     await loginAsOwner(page, seed);
 
-    // 1) Settings -> Services loads at 390px, no overflow.
     await page.goto("/settings/services");
     await expect(page.getByRole("heading", { name: "Services" })).toBeVisible({ timeout: 20_000 });
     await expectNoHorizontalOverflow(page, "settings/services @390 (loaded)");
@@ -56,8 +55,6 @@ test("owner sets a service's calendar color to violet on iPhone; it persists + r
     await expect(preview).toHaveClass(/bg-violet-100/);
     await editor.getByRole("button", { name: /^Save( changes| service)?$/i }).tap();
 
-    // 3) Persisted as the violet KEY (the canonical map turns it into violet CSS —
-    //    unit-proven in tests/lib/calendar/service-colors.test.ts).
     await expect
       .poll(async () => getServiceCalendarColor(serviceId), { timeout: 15_000 })
       .toBe("violet");

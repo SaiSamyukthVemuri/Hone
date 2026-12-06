@@ -3,12 +3,6 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedHistoricalAppointmentAudit } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
-// 0400 (follow-up to 0393/0394): two Codex P2 findings on #1827. Synthetic values only.
-//   1. flag_payment_refund_review ordered by (event time, status rank): a tied PENDING event never regresses a settled review.
-//   1b. (Codex P2, 0394:681) a failed or canceled event with NO review yet is remembered as a closed row, so an OLDER pending event cannot open an unacknowledgeable review.
-//   2. appointment_has_blocking_dependents counts split-payment money, so outcome repair cannot revert a paid split visit.
-// Every case names the failure it closes. The FIRST describe fails on a database without 0400 (that is the fail-first proof).
-
 type Row = Record<string, unknown>;
 const created: string[] = [];
 let seq = 0;
@@ -61,7 +55,6 @@ const status = async (s: PaymentScenario) => (await adminQuery(`select status fr
 const auditCount = async (s: PaymentScenario) => Number((await adminQuery(`select count(*)::int n from public.appointment_audit where appointment_id=$1`, [s.appointmentId])).rows[0].n);
 const revert = async (s: PaymentScenario) =>
   (await adminQuery(`select public.revert_appointment_outcome($1,$2,$3,'completed',$4) code`, [s.appointmentId, s.studioId, s.practitionerUserId, REASON])).rows[0].code as string;
-/** A repairable, UNCHARTED completed visit: the 72-hour baseline exists and no session hangs off it. */
 async function repairable(withSession = false): Promise<PaymentScenario> {
   const s = await visit({ withSession });
   await seedHistoricalAppointmentAudit({ appointmentId: s.appointmentId, actorType: "practitioner", actorId: s.practitionerId, action: "marked_complete", createdAtSql: "now() - interval '1 hour'" });
@@ -147,7 +140,7 @@ describe("1. what must not change in flag_payment_refund_review", () => {
     expect((await review(a))[0]).toMatchObject({ closed_code: "auto_failed" });
     const id2 = `re_${tok()}`;
     await flag(a, id2, "pending", `evt_${tok()}`, T);
-    expect((await flag(a, id2, "canceled", `evt_${tok()}`, T)).result).toBe("auto_closed"); // tied but a higher rank than pending
+    expect((await flag(a, id2, "canceled", `evt_${tok()}`, T)).result).toBe("auto_closed");
     expect((await review(a)).map((r) => r.closed_code).sort()).toEqual(["auto_canceled", "auto_failed"]);
   });
 
@@ -193,7 +186,6 @@ describe("1b. terminal refund evidence is kept even when no review exists yet (C
   });
   it("a payment already fully refunded: a failed event returns ignored and stores NOTHING for that refund", async () => {
     const { a } = await billedCard();
-    // The setup must succeed (no swallowed error): the attempt carries a full dashboard refund, as the 0394 review tests build it.
     await adminQuery(
       `update public.payment_charge_attempts set refund_status='succeeded', refund_amount_cents=amount_cents, stripe_refund_id=$2, stripe_refund_status='succeeded', stripe_refund_event_id=$3,
          stripe_refund_event_created=extract(epoch from now())::bigint where id=$1`,
@@ -247,7 +239,6 @@ describe("2. outcome repair cannot revert a visit carrying split-payment money (
     expect((await adminQuery(`select count(*)::int n from public.visit_external_payments where appointment_id=$1`, [s.appointmentId])).rows[0].n).toBe(0);
     expect(await blocking(s), "with the chart linked, the older class reports first").toBe("linked_session");
     await adminQuery(`update public.sessions set deleted_at = now() where id = $1`, [s.sessionId]);
-    // Isolate the CARD clause: no bill-less path, no cash, no transfer; only the attempt (and the bill the guard stamped) remain.
     expect(await blocking(s)).toBe("payment_state");
     expect(await revert(s)).toBe("blocked_payment_state");
   });

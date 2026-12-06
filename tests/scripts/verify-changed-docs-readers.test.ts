@@ -4,23 +4,15 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-// verify:changed must run what CI runs for a docs-only diff (CLAUDE.md section 3: one path map, no local drift).
-// CI's canonical-record job runs the unit tests that read the changed documents (docs_reader_tests); locally a
-// docs-only diff ran only tests/docs and migration-state, so a doc edit that broke a reader passed locally and
-// failed in CI.
-
 const SCRIPT = path.resolve(__dirname, "../../scripts/verify-changed.mjs");
 // @ts-expect-error - .mjs utility ships without type declarations
 const { classify, dependenciesFor } = await import("../../scripts/classify-changes.mjs");
-// A document taken FROM the live scan, never named here: a literal path in this file would make it look like a
-// reader of that document.
 const DOC = Object.keys((dependenciesFor() as { docReaders: Record<string, string[]> }).docReaders).sort()[0] as string;
 const scratch: string[] = [];
 afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-// Run the actual CLI, replacing only its external executables (npx, node) with recorders.
 function run(file: string, plan = false) {
   const dir = mkdtempSync(path.join(tmpdir(), "hone-verify-docs-"));
   scratch.push(dir);
@@ -56,7 +48,6 @@ describe("verify:changed runs the unit tests that read a changed document, as CI
     const readers = result.calls.filter((c) => c.startsWith("npx vitest run ") && c !== "npx vitest run tests/docs/");
     expect(readers).toHaveLength(1);
     expect(readers[0].slice("npx vitest run ".length).split(" ")).toEqual(ci.docs_reader_tests);
-    // The existing docs-only checks still run.
     expect(result.calls).toContain("npx vitest run tests/docs/");
     expect(result.calls).toContain("node scripts/migration-state.mjs");
   });

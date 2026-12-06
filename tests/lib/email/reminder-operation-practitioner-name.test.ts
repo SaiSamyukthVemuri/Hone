@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail } from "./practitioner-name-leak-helpers";
 
-// HON-48. The operation-governed 24h/2h reminder renders from a sealed
-// projection that carries the practitioner's display name AND email. A blank or
-// email-shaped display name says "your practitioner"; the email address never
-// reaches the subject, text or html. Synthetic data, no provider call.
-
 function projection(practitioner: { display_name: string | null; email: string | null } | null) {
   return {
     appointment: { id: "appointment", studio_id: "studio", client_id: "client", status: "confirmed", starts_at: "2026-10-23T12:00:00.000Z", ends_at: "2026-10-23T13:00:00.000Z", duration_minutes: 60, service_id: null, practitioner_id: practitioner ? "practitioner" : null },

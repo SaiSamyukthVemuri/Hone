@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { apiUrlInForce, assertLoopbackPair } from "../../db/helpers/owned-pair-core";
 
-// The guard must work in CI's exact environment: no E2E_SUPABASE_URL, the default local stack.
 const DEFAULT_API = "http://127.0.0.1:54321";
 const DEFAULT_DB = "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 

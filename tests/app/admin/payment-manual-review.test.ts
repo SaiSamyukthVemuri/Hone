@@ -13,14 +13,6 @@ import {
   type ReviewAlertRow,
 } from "@/lib/billing/payment-manual-review";
 
-// PR #290. Read-only admin payment manual-review queue. Critical-only alert
-// scope + stuck pending_stripe attempts. This proves the pure selection +
-// safe view-models leak no PII, and (source-grep) the page is admin-only,
-// read-only, and makes no Stripe write / payment mutation.
-
-// ---------------------------------------------------------------------------
-// Pure selection: which events / thresholds are in the queue.
-// ---------------------------------------------------------------------------
 describe("isPaymentManualReviewEvent", () => {
   it("includes the critical payment manual-review events", () => {
     for (const ev of [
@@ -96,9 +88,6 @@ describe("formatAmountLabel", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Safe view-models: no PII leaks even when the row carries sensitive fields.
-// ---------------------------------------------------------------------------
 describe("toStuckAttemptView strips to safe fields only", () => {
   const planted: StuckAttemptRow = {
     id: "attempt-1",
@@ -116,7 +105,6 @@ describe("toStuckAttemptView strips to safe fields only", () => {
     failure_code: "card_declined",
     created_at: "2026-06-30T10:00:00.000Z",
     updated_at: "2026-06-30T10:00:00.000Z",
-    // Planted sensitive fields that must NEVER reach the view:
     client_name: "Janet Quibblesworth",
     notes: "sensitive treatment note",
     failure_message_safe: "raw-ish provider message",
@@ -204,11 +192,8 @@ describe("selectPaymentReviewAlerts: critical + unresolved + payment-event only"
   const rows: ReviewAlertRow[] = [
     { id: "1", severity: "critical", event: "session_payment_succeeded_write_failed", resolved_at: null, ...base },
     { id: "2", severity: "critical", event: "payment_refund_succeeded_write_failed", resolved_at: null, ...base },
-    // warning payment alert — excluded
     { id: "3", severity: "warning", event: "payment_intent_succeeded_no_match", resolved_at: null, ...base },
-    // resolved critical payment alert — excluded
     { id: "4", severity: "critical", event: "session_payment_needs_manual_review", resolved_at: "2026-06-30T11:00:00.000Z", ...base },
-    // non-payment critical — excluded
     { id: "5", severity: "critical", event: "reminder_scheduler_missing", resolved_at: null, ...base },
   ];
 
@@ -249,9 +234,6 @@ describe("selectPaymentReviewAlerts: critical + unresolved + payment-event only"
   });
 });
 
-// ---------------------------------------------------------------------------
-// Source-grep: the page is admin-only, read-only, and makes no Stripe write.
-// ---------------------------------------------------------------------------
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -266,7 +248,6 @@ describe("manual-review page: admin-only access", () => {
   it("inherits the app/admin layout gate (redirects non-admins) and re-checks isAdmin", () => {
     expect(ADMIN_LAYOUT).toMatch(/isAdmin\(/);
     expect(ADMIN_LAYOUT).toMatch(/redirect\("\/login"\)|redirect\("\/dashboard"\)/);
-    // The page re-verifies and 404s a non-admin (defense in depth).
     expect(PAGE).toMatch(/import \{ isAdmin \} from "@\/lib\/admin"/);
     expect(PAGE).toMatch(/auth\.getUser\(\)/);
     expect(PAGE).toMatch(/if \(!user \|\| !isAdmin\(user\.email\)\) notFound\(\)/);
@@ -321,13 +302,11 @@ describe("manual-review page: queue selection mirrors docs/16 §17.7", () => {
   });
 
   it("surfaces a read failure loudly (never a false 'all clear' empty queue) without leaking the provider error", () => {
-    // Both reads capture .error and throw a GENERIC message — a failed query
-    // must not render as an empty queue, and the raw provider message is not leaked.
     expect(PAGE).toMatch(/error: stuckErr/);
     expect(PAGE).toMatch(/error: alertErr/);
     const throwCount = (PAGE.match(/throw new Error\("Could not load the payment manual-review queue\."\)/g) ?? []).length;
     expect(throwCount).toBe(2);
-    expect(PAGE).not.toMatch(/throw new Error\(`?[^"]*\$\{[^}]*Err[^}]*\}/); // no interpolated provider message
+    expect(PAGE).not.toMatch(/throw new Error\(`?[^"]*\$\{[^}]*Err[^}]*\}/);
   });
 });
 

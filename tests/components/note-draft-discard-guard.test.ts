@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Insurance final1716 (HON-130 r4): a second Discard during a slow one must not start a second request or unlock the editor early, and text
-// typed between the two must survive.
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -32,16 +30,16 @@ describe("useNoteDraft.discard re-entry", () => {
     let first!: Promise<boolean>;
     let second!: Promise<boolean>;
     await act(async () => { first = api.discard(); });
-    await act(async () => api.change({ body: "typed between the two" })); // ignored while a Discard is out
+    await act(async () => api.change({ body: "typed between the two" }));
     await act(async () => { second = api.discard(); });
     expect(api.discarding).toBe(true);
     expect(discard).toHaveBeenCalledTimes(1);
     await act(async () => { answer({ ok: false }); });
     expect(await first).toBe(false);
-    expect(await second).toBe(false); // the second caller got the SAME answer
+    expect(await second).toBe(false);
     expect(api.discarding).toBe(false);
     expect(discard).toHaveBeenCalledTimes(1);
-    expect(latestDraft(key, null, "p1:s1")?.fields).toEqual({ body: "typed before" }); // nothing typed during the Discard was taken or lost
+    expect(latestDraft(key, null, "p1:s1")?.fields).toEqual({ body: "typed before" });
     await act(async () => api.change({ body: "typed after" }));
     expect(latestDraft(key, null, "p1:s1")?.fields).toEqual({ body: "typed after" });
     await act(async () => root.unmount());

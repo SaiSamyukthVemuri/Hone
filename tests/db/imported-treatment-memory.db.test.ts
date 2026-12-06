@@ -10,20 +10,7 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// PR #252 (migration 0089): Imported Treatment Memory, proven on the
-// REAL migrated local database.
-//
-//   import_batches / imported_treatment_memories
-//     SELECT  any active member        INSERT  owner only
-//     UPDATE  owner only (soft void)    DELETE  nobody (no policy)
-//   imported_treatment_memory_audit_events
-//     SELECT  any active member; written ONLY by the security-definer
-//     trigger (append-only), studio-scoped, cross-studio isolated.
-//
-// Plus: source_type CHECK, required client_id, and import_batch_id
-// on delete RESTRICT.
-
-let s: SeededStudio; // owner studio
+let s: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let foreign: SeededStudio;
 let batchId: string;
@@ -36,8 +23,6 @@ beforeAll(async () => {
   batchId = randomUUID();
   memoryId = randomUUID();
 
-  // The OWNER imports a batch and a memory (so audit rows carry a real
-  // actor and the rows exist for read/void/cross-studio assertions).
   await userQuery(
     s.userId,
     `insert into public.import_batches
@@ -204,7 +189,6 @@ describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
     expect(audit.rowCount).toBe(1);
     expect(audit.rows[0].changed_fields).toContain("voided_at");
     expect(audit.rows[0].changed_fields).toContain("void_reason");
-    // The acting owner is resolved into the audit event.
     expect(audit.rows[0].actor_practitioner_id).toBe(s.practitionerId);
     expect(audit.rows[0].actor_user_id).toBe(s.userId);
   });
@@ -221,8 +205,6 @@ describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
   });
 
   it("neither member nor owner can hard-DELETE imported memory; the row survives", async () => {
-    // DELETE is revoked from authenticated (privilege layer), so the
-    // attempt errors before RLS — there is no silent no-op delete path.
     await expect(
       userQuery(
         member.userId,
@@ -268,7 +250,6 @@ describe("correction: owner soft-voids (UPDATE), nobody hard-deletes", () => {
         userQuery(member.userId, `truncate ${table} cascade`),
       ).rejects.toThrow(/permission denied/i);
     }
-    // Rows survive the attempts.
     const m = await adminQuery(
       `select id from public.imported_treatment_memories where id = $1`,
       [memoryId],
@@ -296,9 +277,6 @@ describe("audit trail: member-readable, cross-studio isolated, append-only", () 
   });
 
   it("no normal authenticated user can INSERT, UPDATE, or DELETE audit rows (privilege-revoked, trigger-only)", async () => {
-    // INSERT/UPDATE/DELETE are revoked from authenticated on the audit
-    // table, so every direct write errors at the privilege layer; rows are
-    // written ONLY by the security-definer trigger.
     await expect(
       userQuery(
         s.userId,
@@ -349,7 +327,6 @@ describe("constraints: provenance, required client, restricted batch FK", () => 
   });
 
   it("a batch with imported memories cannot be hard-deleted (on delete RESTRICT)", async () => {
-    // Fresh, isolated pair so this never depends on other tests.
     const b = randomUUID();
     const m = randomUUID();
     await adminQuery(

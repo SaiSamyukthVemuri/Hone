@@ -85,7 +85,7 @@ describe("the Overview CSV route", () => {
   });
   it("asks the loader in STRICT mode and passes repeated keys through, so a repeated value is a bad request", async () => {
     await get("?period=previous_month&period=year_to_date");
-    expect(state.loads[0].opts).toEqual({ strict: true, names: false }); // neither the spreadsheet nor the printed page reads client names
+    expect(state.loads[0].opts).toEqual({ strict: true, names: false });
     expect(state.loads[0].raw).toEqual({ period: ["previous_month", "year_to_date"] });
   });
   it("a bad value is 400 and a failed read is 503, both uncached and never a partial file", async () => {
@@ -126,7 +126,7 @@ describe("the Overview print page", () => {
   });
   it("is read in strict mode: a printed page says what it was asked for", async () => {
     await page();
-    expect(state.loads[0].opts).toEqual({ strict: true, names: false }); // neither the spreadsheet nor the printed page reads client names
+    expect(state.loads[0].opts).toEqual({ strict: true, names: false });
     state.result = { access: "granted", ok: false, reason: "bad_request", notices: [] };
     const { tree } = await page();
     expect(JSON.stringify(tree)).toContain("nothing is printed");
@@ -136,7 +136,7 @@ describe("the Overview print page", () => {
     const html = renderToStaticMarkup(tree as never).replace(/&#x27;/g, "'");
     expect(html).toContain("Showing: Ada Example");
     expect(html).not.toContain("Former team member");
-    expect(html).toMatch(/<header[^>]*data-statement-header/); // the header that carries the line is the one print keeps
+    expect(html).toMatch(/<header[^>]*data-statement-header/);
   });
   it("the print DOM carries one link, Back to Analytics: no chart-toggle link is rendered, only hidden", async () => {
     const { tree } = await page();
@@ -145,7 +145,6 @@ describe("the Overview print page", () => {
     expect(hrefs.filter((h) => h.startsWith("/financials/analytics"))).toHaveLength(1);
     expect(hrefs.filter((h) => /series=/.test(h))).toEqual([]);
     expect(html).not.toContain("Chart shows");
-    // the chosen member's id is in the one Back link and nowhere else in the markup
     expect(html.split("pr-1").length - 1).toBe(1);
   });
   it("the title is fixed text and the page carries no controls, no id and the owner-only footer", async () => {

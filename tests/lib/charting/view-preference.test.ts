@@ -36,7 +36,7 @@ describe("the write merges: every other profile key survives", () => {
     const existing = { full_name: "Avery Example", nested: { a: [1, 2], b: null }, flag: false };
     const out = withChartingView(existing, "new");
     expect(out).toEqual({ ...existing, [CHARTING_VIEW_KEY]: "new" });
-    expect(existing).not.toHaveProperty(CHARTING_VIEW_KEY); // the input is not mutated
+    expect(existing).not.toHaveProperty(CHARTING_VIEW_KEY);
   });
   it("replaces only its own previous value", () => {
     expect(withChartingView({ x: 1, [CHARTING_VIEW_KEY]: "new" }, "current")).toEqual({

@@ -3,8 +3,6 @@ import { buildNeedsAttention } from "@/lib/dashboard/needs-attention-model";
 import { buildMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 import type { DashboardTodo, DashboardTodoItem } from "@/lib/dashboard/todo-model";
 
-// Synthetic fixtures only.
-
 const NO_TODO: DashboardTodo = { items: [], hasItems: false, moreCount: 0 };
 
 function todoItem(kind: DashboardTodoItem["kind"], id: string): DashboardTodoItem {
@@ -205,7 +203,6 @@ describe("buildNeedsAttention per-session record details", () => {
     const withGaps = buildNeedsAttention({ assistant: empty(), intakesAwaitingReview: [], todo, recordDetailGaps: [gap] });
     expect(withGaps.others).toEqual([]);
     expect(withGaps.entries).toHaveLength(1);
-    // Without the itemized list the roll-up row is kept, so the gap stays reachable.
     const without = buildNeedsAttention({ assistant: empty(), intakesAwaitingReview: [], todo });
     expect(without.others.map((i) => i.id)).toEqual(["records_details:studio"]);
   });
@@ -233,7 +230,6 @@ describe("buildNeedsAttention preparation tier", () => {
     });
     expect(out.entries[0].id).toBe("intake:c1");
     expect(out.entries[0].tier).toBe("preparation");
-    // c2 has no upcoming visit: it ranks with documentation, newest first.
     expect(out.entries.map((e) => e.id)).toEqual(["intake:c1", "session:c3:s5", "intake:c2"]);
     expect(out.entries.find((e) => e.id === "intake:c2")?.tier).toBe("documentation");
   });

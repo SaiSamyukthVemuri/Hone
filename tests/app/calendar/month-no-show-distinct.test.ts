@@ -3,11 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MonthView } from "@/app/(app)/calendar/MonthView";
 
-// HON-48 (Team review L1 on #1082): in the MONTH view a no-show was told apart
-// from a done or completed visit by nothing but the shared dimming. A no-show
-// chip now carries a dashed edge and a leading "No-show" label, and every
-// terminal status reaches the chip's hover title. Synthetic data only.
-
 const DAY = "2030-03-04";
 const chip = (id: string, status: string, localTime: string, endsAt: string) => ({
   id, status, localTime,
@@ -29,7 +24,6 @@ function render(appts: ReturnType<typeof chip>[]): string {
   }));
 }
 
-// The chip element whose title starts with `time`.
 function chipFor(html: string, time: string): string {
   const at = html.indexOf(`title="${time}`);
   expect(at).toBeGreaterThan(-1);

@@ -2,17 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ISSUED_QUESTIONNAIRE } from "@/lib/intake/questionnaire";
 
-// #1035 Codex P2 4354364701. A non-NULL snapshot the page cannot verify
-// (questionnaireForRow -> kind "invalid", empty steps) already withholds the
-// labelled answers and the Fitzpatrick summary behind the "could not be
-// verified" disclosure. The derived review-flag card still applied the current
-// hard-coded clinical rules to the stored response keys, so the page showed
-// authorization / precaution guidance for answers whose meaning it had just
-// said it could not verify.
-//
-// Behavioural: the real page renders against stubbed data sources. Client
-// components are stubbed out; they are not under test here.
-
 const h = vi.hoisted(() => ({
   intake: null as Record<string, unknown> | null,
 }));
@@ -53,7 +42,6 @@ vi.mock("@/app/(app)/clients/[id]/intake/IntakeHistoryList", () => ({ IntakeHist
 
 const { default: ClientIntakePage } = await import("@/app/(app)/clients/[id]/intake/page");
 
-// Answers that raise an authorization-level flag under the current rules.
 const FLAGGING_RESPONSES = { medical_conditions: ["pacemaker"] };
 const FLAG_CARD = "Intake review needed";
 const UNVERIFIED = "The original questionnaire could not be verified.";

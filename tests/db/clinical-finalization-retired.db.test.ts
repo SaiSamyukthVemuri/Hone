@@ -15,30 +15,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// Migration 0159 — signed/finalized clinical records are PERMANENTLY RETIRED.
-//
-// This replaces tests/db/clinical-finalization.db.test.ts,
-// tests/db/clinical-corrections.db.test.ts and
-// tests/db/clinical-amend-named-args.db.test.ts, which proved the behaviour of a
-// capability Hone has now decided not to offer. Testing that finalization works
-// correctly is no longer meaningful; testing that it CANNOT HAPPEN is.
-//
-// Three things are proven here, against the real migrated database:
-//   A. the capability is unreachable — the flags cannot be turned on, the RPCs
-//      cannot be executed, no session can enter the finalized/void lifecycle, and
-//      no row can be added to any of the three signed-record ledgers;
-//   B. the ONE legacy artifact production still holds stays readable and
-//      completely immutable — the 0119/0120 freeze is deliberately KEPT for it;
-//   C. ordinary treatment charting is fully editable, which is the whole point of
-//      the product decision.
-//
-// Note on fixtures: because 0159 blocks the transition for every role, the legacy
-// state can only be built by disabling the guard as the table OWNER
-// (seedLegacyRecordStatus / insertLegacySnapshot below). That is the proof there is
-// no bypass in the shipped schema — not a loophole in it.
-// ===========================================================================
-
 let a: SeededStudio;
 let b: SeededStudio;
 
@@ -58,11 +34,6 @@ const RETIRED_RPCS = [
   "public.amend_finalized_session(uuid,uuid,text,text,text,jsonb)",
   "public.amend_finalized_session_with_image(uuid,uuid,text,text,text,text,bigint,text,uuid,text)",
   "public.build_session_snapshot(uuid)",
-  // The five correction APPLIERS. 0120 revoked them from anon/authenticated/public
-  // but never from service_role, so Supabase's default grant left them live — and
-  // they are the only leftover of the retired system that still held WRITE
-  // authority. Each is tenant-unaware by design (no is_studio_member check),
-  // because correct_finalized_session validated authority before calling it.
   "public._apply_session_correction(uuid,jsonb)",
   "public._apply_block_correction(uuid,jsonb)",
   "public._apply_electrolysis_correction(uuid,jsonb)",
@@ -76,9 +47,6 @@ const LEDGERS = [
   "clinical_audit_events",
 ] as const;
 
-// Insert a legacy snapshot row the only way that is still possible: as the owner,
-// with the retirement INSERT guard briefly disabled. Mirrors the one row that
-// exists in production from the controlled non-Willow test studio.
 async function insertLegacySnapshot(
   studio: SeededStudio,
   sessionId: string,
@@ -108,13 +76,8 @@ async function insertLegacySnapshot(
   }
 }
 
-// ===========================================================================
-// A. The capability is unreachable.
-// ===========================================================================
 describe("A. retirement — the capability cannot be turned on", () => {
   it("neither clinical flag can be set true, by ANY role including the owner", async () => {
-    // A CHECK constraint, so it binds the owner too — the flag is not something an
-    // operator can be trusted to leave alone.
     for (const col of [
       "clinical_finalization_enabled",
       "clinical_corrections_enabled",
@@ -127,8 +90,6 @@ describe("A. retirement — the capability cannot be turned on", () => {
           q(`update public.studios set ${col} = true where id = $1`, [a.studioId]),
         ),
       ).rejects.toMatchObject({ code: "23514" });
-      // And through the browser path that actually exists today: `authenticated`
-      // holds UPDATE on public.studios under the "owners update" policy.
       await expect(
         asUser(a.userId, (q) =>
           q(`update public.studios set ${col} = true where id = $1`, [a.studioId]),
@@ -160,7 +121,6 @@ describe("A. retirement — the capability cannot be turned on", () => {
         expect({ fn, role, ok: r.rows[0].ok }).toEqual({ fn, role, ok: false });
       }
     }
-    // …and the browser really is refused when it tries.
     const { sessionId } = await seedSession(a);
     await expect(
       userQuery(a.userId, "select * from public.finalize_session($1,$2)", [sessionId, 1]),
@@ -177,9 +137,6 @@ describe("A. retirement — no session can enter the retired lifecycle", () => {
     ]) {
       await expect(attempt()).rejects.toThrow(RETIRED_MSG);
     }
-    // The browser role is refused EARLIER after 0169 — it holds no UPDATE on
-    // sessions at all, so it cannot even reach the retirement guard. Both
-    // refusals are asserted so neither can silently disappear.
     let browserCode: string | undefined;
     try {
       await asUser(a.userId, (q) =>
@@ -229,9 +186,6 @@ describe("A. retirement — no session can enter the retired lifecycle", () => {
 
   it("ordinary session edits are untouched by the retirement guard", async () => {
     const { sessionId } = await seedSession(a);
-    // After 0169 an ordinary edit goes through a 0167 command. The invariant is
-    // unchanged and is the point of the case: an ordinary session is NOT frozen
-    // by the retirement guard, and stays `draft`.
     await userQuery(a.userId, "select public.set_next_session_note($1,$2,$3)", [
       sessionId, a.clientId, "edited freely",
     ]);
@@ -243,9 +197,6 @@ describe("A. retirement — no session can enter the retired lifecycle", () => {
   });
 });
 
-// ===========================================================================
-// B. The ONE legacy artifact stays readable and immutable.
-// ===========================================================================
 describe("B. the legacy finalized artifact is preserved, not deleted", () => {
   let sessionId: string;
   let blockId: string;
@@ -271,10 +222,6 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
   });
 
   it("the 0120 correction GUC no longer unlocks it (permit removed by 0159)", async () => {
-    // REPRODUCED before the fix: set_config on a custom placeholder is available to
-    // ANY role, so once the correction RPCs were EXECUTE-revoked the 0120 permit
-    // stopped being a guarded escape and became an open one — plain `authenticated`
-    // could rewrite the frozen record. 0159 removes the permit branches.
     const c = new Client({ connectionString: resolveLocalDbUrl() });
     await c.connect();
     try {
@@ -284,20 +231,12 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
         JSON.stringify({ sub: a.userId, role: "authenticated" }),
       ]);
       await c.query("select set_config('hone.correction_session_id', $1, true)", [sessionId]);
-      // After 0169 `authenticated` cannot even reach the guard — the privilege
-      // layer refuses first (42501), which closes the original escape earlier
-      // than the trigger did.
-      // A failed statement aborts the transaction, so each probe runs inside its
-      // own savepoint.
       await c.query("savepoint probe_authenticated");
       await expect(
         c.query("update public.session_blocks set energy_level = 99 where id=$1", [blockId]),
       ).rejects.toMatchObject({ code: "42501" });
       await c.query("rollback to savepoint probe_authenticated");
 
-      // The GUARD itself must still refuse the GUC, independently of the grant —
-      // otherwise re-granting the privilege would silently reopen the escape.
-      // Proven as service_role, which retains DML.
       await c.query("reset role");
       await c.query("set local role service_role");
       await c.query("select set_config('hone.correction_session_id', $1, true)", [sessionId]);
@@ -310,7 +249,6 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
       await c.query("rollback").catch(() => undefined);
       await c.end();
     }
-    // …and the permit is gone from the guard body, not merely ineffective here.
     const def = await adminQuery(
       "select pg_get_functiondef('public.guard_finalized_clinical_write'::regproc) as d",
     );
@@ -318,8 +256,6 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
   });
 
   it("all three retired ledgers are immutable to TRUNCATE as well", async () => {
-    // "Fully immutable legacy evidence" was not true for TRUNCATE: it is
-    // statement-level, fires no row trigger and consults no policy.
     for (const t of LEDGERS) {
       for (const role of ["authenticated", "service_role"] as const) {
         await expect(
@@ -394,24 +330,18 @@ describe("B. the legacy finalized artifact is preserved, not deleted", () => {
   });
 
   it("operational (non-clinical) fields remain mutable on it, as before", async () => {
-    // price_paid_cents was deliberately excluded from the signed document; billing
-    // reconciliation must keep working even on an archived record.
     await adminQuery("update public.sessions set price_paid_cents = 12345 where id=$1", [sessionId]);
     const s = await adminQuery("select price_paid_cents from public.sessions where id=$1", [sessionId]);
     expect(s.rows[0].price_paid_cents).toBe(12345);
   });
 });
 
-// ===========================================================================
-// C. Ordinary charting is fully editable — the point of the decision.
-// ===========================================================================
 describe("C. ordinary treatment charting stays editable", () => {
   const AREAS = (arr: Array<{ area: string; laterality: string }>) => JSON.stringify(arr);
 
   it("a normal session can be charted, re-charted and corrected freely", async () => {
     const { sessionId } = await seedSession(a);
 
-    // create a settings block with multiple areas + per-area laterality
     const blockId = (
       await userQuery(
         a.userId,
@@ -428,7 +358,6 @@ describe("C. ordinary treatment charting stays editable", () => {
       )
     ).rows[0].id as string;
 
-    // fix a charting mistake: replace the whole area set and change the settings
     await userQuery(
       a.userId,
       "select public.update_session_block_with_areas($1,$2,$3,$4::jsonb,$5::jsonb,null)",
@@ -451,17 +380,12 @@ describe("C. ordinary treatment charting stays editable", () => {
     );
     expect(blk.rows[0]).toMatchObject({ mode: "thermo", numbing_notes: "1 sachet" });
 
-    // add a pass, then edit it, then remove the area entirely — all ordinary work
     const entryId = randomUUID();
     await adminQuery(
       "insert into public.electrolysis_entries (id, session_id, block_id, area, hairs_treated) values ($1,$2,$3,'Chin',10)",
       [entryId, sessionId, blockId],
     );
-    // The column is unfrozen — which is this case's point. After 0169 the
-    // practitioner reaches it through the 0166 commands, so the direct write is
-    // performed as the owner here purely to prove the column is not read-only.
     await adminTx(async q => {
-      // Owner-only fixture edit with the real synthetic practitioner attribution.
       await q("select set_config('request.jwt.claims', $1, true)", [
         JSON.stringify({ sub: a.userId, role: "authenticated" }),
       ]);
@@ -492,9 +416,6 @@ describe("C. ordinary treatment charting stays editable", () => {
 
   it("nothing about an ordinary session is read-only: notes, next-visit and aftercare all edit", async () => {
     const { sessionId } = await seedSession(a);
-    // Every one of these is reachable by the practitioner AFTER the revocation,
-    // through the 0167 commands — which is the strongest form of this case:
-    // nothing is read-only even with direct DML gone.
     await userQuery(a.userId, "select public.set_next_session_note($1,$2,$3)", [
       sessionId, a.clientId, "next",
     ]);

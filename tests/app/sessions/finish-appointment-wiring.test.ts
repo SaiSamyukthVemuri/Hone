@@ -3,10 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { runPostcareSend } from "@/app/(app)/calendar/postcare-send-presenter";
 
-// Structural contracts for the Finish appointment workflow. The pure states are
-// proven in tests/lib/sessions/finish-appointment.test.ts; these prove the page
-// ORDER, the SHARED controls, and that nothing was duplicated or auto-fired.
-
 const read = (rel: string) =>
   readFileSync(path.resolve(__dirname, "../../..", rel), "utf8");
 
@@ -44,9 +40,6 @@ describe("page order: charting → Finish appointment → session payment", () =
       "sessionId={session.id}",
       "clientId={id}",
       "eligibility={sessionPaymentEligibility}",
-      // F-PAY-001 renamed this prop: the card now receives the SERVER's pricing
-      // decision instead of an editable display default. Placement, wrapper,
-      // anchor and every action prop are unchanged.
       "amountResult={sessionPaymentAmount}",
       'isOwner={practitioner.role === "owner"}',
       "prepareAction={prepareSessionPaymentChargeAction}",
@@ -56,9 +49,7 @@ describe("page order: charting → Finish appointment → session payment", () =
     ]) {
       expect(pay).toContain(prop);
     }
-    // Exactly one payment card and one anchor.
     expect((PAGE.match(/<SessionPaymentPrepareCard/g) ?? []).length).toBe(1);
-    // One rendered anchor DIV (the string also appears in the comment above it).
     expect((PAGE.match(/<div id="session-payment">/g) ?? []).length).toBe(1);
   });
 });
@@ -66,7 +57,6 @@ describe("page order: charting → Finish appointment → session payment", () =
 describe("one control per fact", () => {
   it("exactly ONE practitioner-editable aftercare toggle on the page", () => {
     expect((PAGE.match(/<AftercareExplainedToggle/g) ?? []).length).toBe(1);
-    // ...and it lives inside the Finish section.
     const finish = PAGE.slice(
       PAGE.indexOf('data-testid="finish-appointment"'),
       PAGE.indexOf('id="session-payment"'),
@@ -85,7 +75,6 @@ describe("one control per fact", () => {
   });
 
   it("the safe-exit warning semantics are preserved intact", () => {
-    // Never blocks, never auto-marks: both choices are explicit.
     expect(DONE).toMatch(/Continue without marking/);
     expect(DONE).toMatch(/aftercareExplained/);
     expect(code(DONE)).not.toMatch(/useEffect\([\s\S]{0,200}markAction/);
@@ -103,7 +92,6 @@ describe("shared completion authority", () => {
   });
 
   it("the completion action + RPC logic is NOT duplicated", () => {
-    // Exactly one component calls the action.
     for (const src of [PAGE, CALENDAR_ACTIONS, POSTCARE]) {
       expect(code(src)).not.toMatch(/markAppointmentCompleteAction\(/);
     }
@@ -118,8 +106,6 @@ describe("shared completion authority", () => {
       PAGE.indexOf('data-testid="finish-appointment"'),
       PAGE.indexOf('id="session-payment"'),
     );
-    // Strip comments: the code explains WHY no-show is absent from charting,
-    // and that prose must not be mistaken for a rendered control.
     expect(code(finish)).not.toMatch(/no-show/i);
     expect(code(PAGE)).not.toMatch(/markAppointmentNoShowAction/);
   });
@@ -142,7 +128,6 @@ describe("shared PostcareSection", () => {
       'from "@/components/appointment/postcare-section"',
     );
     expect(PAGE).toContain('from "@/components/appointment/postcare-section"');
-    // The calendar page's local implementation is gone.
     expect(CALENDAR_PAGE).not.toMatch(/function PostcareSection/);
     expect(PAGE).not.toMatch(/function PostcareSection/);
   });
@@ -158,14 +143,11 @@ describe("shared PostcareSection", () => {
   it("the no-client-email state is shared, explicit, and has no send button", () => {
     expect(POSTCARE).toContain("Postcare unavailable: no client email");
     expect(POSTCARE).toMatch(/hasClientEmail/);
-    // Both surfaces pass the email so the shared state can render.
     expect(CALENDAR_PAGE).toMatch(/clientEmail=\{data\.client\?\.email \?\? null\}/);
     expect(PAGE).toMatch(/clientEmail=\{clientData\.client\.email \?\? null\}/);
   });
 
   it("carries no calendar-route coupling into the charting surface", () => {
-    // It may import the send button (a client component) but must not link to,
-    // redirect to, or assume the /calendar/[id] page.
     expect(code(POSTCARE)).not.toMatch(/href="\/calendar/);
     expect(code(POSTCARE)).not.toMatch(/redirect\(|useRouter|usePathname/);
   });
@@ -179,18 +161,6 @@ describe("durable postcare success", () => {
   });
 
   it("...and on the provider-accepted/unrecorded outcome, but NOT on a plain failure", async () => {
-    // B8 / 0177 independent review, P1-1. This previously asserted "refresh
-    // happens ONLY after success", by finding `setError(r.error)` and requiring
-    // a `return;` before `router.refresh()`. That pinned a two-outcome model
-    // which was itself the defect: a provider that ACCEPTED the email while the
-    // database settlement failed was rendered as an ordinary failure, and the
-    // practitioner was invited to retry — duplicating a real email once the
-    // five-minute claim went stale.
-    //
-    // The rule is now three-way and lives in the presenter, so it is asserted
-    // as BEHAVIOUR rather than as statement order in a source string. A plain
-    // failure still must not refresh: nothing changed, and nothing may look as
-    // though it did.
     const run = async (result: unknown) => {
       const refresh = vi.fn();
       await runPostcareSend(
@@ -212,9 +182,6 @@ describe("durable postcare success", () => {
   });
 
   it("'sent' is decided ONLY by postcare_email_sent_at", () => {
-    // The durable label comes from alreadySentAt (the server-rendered
-    // postcare_email_sent_at), never from the transient justSent state, the
-    // claim, or the attempt count.
     expect(SEND_BUTTON).toMatch(/const isResend = alreadySentAt != null;/);
     expect(SEND_BUTTON).toMatch(/isResend \? "Resend postcare" : "Send postcare"/);
     expect(SEND_BUTTON).not.toMatch(/justSent \?[\s\S]{0,40}"Resend postcare"/);
@@ -230,17 +197,13 @@ describe("scope containment", () => {
     expect(
       (actions.match(/export async function sendPostcareEmailAction/g) ?? []).length,
     ).toBe(1);
-    // And no combined one anywhere.
     expect(actions).not.toMatch(/completeAndSendPostcare|finishAppointmentAction/);
   });
 
   it("the appointment is joined by sessions.appointment_id, never by client id", () => {
-    // Taken straight off the session row — never from the billing eligibility.
     expect(PAGE).toMatch(/const linkedAppointmentId = session\.appointment_id \?\? null;/);
     expect(code(PAGE)).not.toMatch(/sessionPaymentEligibility\.appointment/);
-    // The widened read is scoped by that id, the studio AND the client.
     expect(PAGE).toMatch(/\.eq\("id", linkedAppointmentId\)\s*\n\s*\.eq\("studio_id", studio\.id\)/);
-    // No client-id-based appointment lookup.
     expect(code(PAGE)).not.toMatch(/from\("appointments"\)[\s\S]{0,300}eq\("client_id"/);
   });
 
@@ -253,7 +216,6 @@ describe("scope containment", () => {
       PAGE.indexOf('data-testid="finish-appointment"'),
       PAGE.indexOf('id="session-payment"'),
     );
-    // Every mutating control is behind !isFinalized.
     for (const guarded of [
       "<AftercareExplainedToggle",
       "<MarkAppointmentCompleteControl",
@@ -268,23 +230,15 @@ describe("scope containment", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Corrections: the three blockers found on the first head.
-// ---------------------------------------------------------------------------
 describe("BLOCKER 1: the completion control is mounted before it is usable too", () => {
   it("mounts MarkAppointmentCompleteControl for BOTH before_start and ready", () => {
     const finish = PAGE.slice(
       PAGE.indexOf('data-testid="finish-appointment"'),
       PAGE.indexOf('id="session-payment"'),
     );
-    // Mounting only on "ready" meant the self-enabling timer never ran, so the
-    // button could not appear when the boundary passed without a manual
-    // refresh. B6 moved that boundary from ends_at to starts_at; the mounting
-    // rule is unchanged, so the pre-boundary state is now "before_start".
     expect(finish).toMatch(/completion\.kind === "ready" \|\|/);
     expect(finish).toMatch(/completion\.kind === "before_start"/);
     expect(finish).toContain("<MarkAppointmentCompleteControl");
-    // ...and there is exactly ONE mount, so there is exactly one timer.
     expect((finish.match(/<MarkAppointmentCompleteControl/g) ?? []).length).toBe(1);
   });
 
@@ -294,7 +248,6 @@ describe("BLOCKER 1: the completion control is mounted before it is usable too",
       PAGE.indexOf('id="session-payment"'),
     );
     expect(finish).not.toMatch(/setTimeout|setInterval|useEffect/);
-    // The helper text is passed to the control, not rendered a second time.
     expect(finish).toMatch(/notStartedHint=/);
     expect((finish.match(/updates on its own/g) ?? []).length).toBe(1);
   });
@@ -316,7 +269,6 @@ describe("BLOCKER 2: Finish uses sessions.appointment_id, not billing types", ()
   it("no Finish identifier comes from the billing eligibility result", () => {
     const c = code(PAGE);
     expect(c).not.toMatch(/sessionPaymentEligibility\.appointment/);
-    // The eligibility object is still passed to the unchanged payment card.
     expect(c).toMatch(/eligibility=\{sessionPaymentEligibility\}/);
   });
 
@@ -329,8 +281,6 @@ describe("BLOCKER 2: Finish uses sessions.appointment_id, not billing types", ()
 
   it("no appointment is ever recovered by client id alone", () => {
     const c = code(PAGE);
-    // The only client_id filter on appointments is the lineage check that also
-    // pins the appointment id.
     const q = c.slice(c.indexOf('from("appointments")'), c.indexOf(".maybeSingle()"));
     expect(q).toMatch(/\.eq\("id", linkedAppointmentId\)/);
     expect(c).not.toMatch(/from\("appointments"\)[\s\S]{0,400}\.limit\(/);
@@ -364,7 +314,6 @@ describe("BLOCKER 3: charting is modality-aware", () => {
   });
 
   it("pins the upstream behaviour it relies on: getSessionForClient strips deleted entries", () => {
-    // Traced, not assumed: session.laser_entries is already live-only.
     const QUERIES = read("lib/supabase/queries.ts");
     expect(QUERIES).toMatch(/return data \? stripDeletedEntries\(data as SessionWithEntries\) : null;/);
     expect(QUERIES).toMatch(
@@ -381,7 +330,6 @@ describe("the aftercare toggle regression stays fixed", () => {
     );
     expect(finish).toContain("<AftercareExplainedToggle");
     expect(finish).not.toMatch(/finishState\.aftercare === "not_marked" &&\s*\(?\s*<AftercareExplainedToggle/);
-    // The existing control renders both the mark and the "✓ explained" state.
     const FORMS = read("app/(app)/records/record-forms.tsx");
     expect(FORMS).toMatch(/✓ Risks explained and aftercare provided/);
     expect(FORMS).toMatch(/Mark: procedure risks explained/);

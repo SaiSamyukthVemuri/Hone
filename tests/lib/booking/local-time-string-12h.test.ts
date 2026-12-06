@@ -4,11 +4,6 @@ import {
   localTimeString12h,
 } from "@/lib/booking/tz";
 
-// PR #157 patch. The 12h helper backs the AM/PM in every client-
-// facing email (confirmation, reminder, postcare, cancellation). Pin
-// the actual format strings so a future refactor that flips locale
-// or hour12 is caught by `npm test`.
-
 describe("localTimeString12h returns 12-hour AM/PM strings", () => {
   it("renders 11:00 UTC in UTC as 11:00 AM", () => {
     const d = new Date("2026-06-09T11:00:00Z");
@@ -31,18 +26,10 @@ describe("localTimeString12h returns 12-hour AM/PM strings", () => {
   });
 
   it("respects the IANA timezone (15:00 UTC in America/Toronto in summer DST = 11:00 AM)", () => {
-    // 2026-06-09 falls in EDT (UTC-4).
     const d = new Date("2026-06-09T15:00:00Z");
     expect(localTimeString12h(d, "America/Toronto")).toBe("11:00 AM");
   });
 });
-
-// ---------------------------------------------------------------------------
-// 24h helper is unchanged and still used by the practitioner-facing
-// calendar grid + dashboard. Pin it explicitly so a future refactor
-// that decides to converge the two helpers does so deliberately,
-// not by accident.
-// ---------------------------------------------------------------------------
 
 describe("localTimeString stays 24h (practitioner calendar / dashboard contract)", () => {
   it("renders 11:00 UTC in UTC as 11:00", () => {

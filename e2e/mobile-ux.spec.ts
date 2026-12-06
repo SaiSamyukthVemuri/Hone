@@ -12,27 +12,8 @@ import {
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
 
-// PR #228: mobile/iPad UX stabilization smoke. Chloe's report: the
-// authenticated app horizontally scrolled on her phone (the nav row
-// was wider than the viewport) and the calendar created appointment
-// drafts from ordinary touch scrolling. This spec pins the fixes:
-// no page-wide horizontal overflow on the core practitioner pages at
-// iPhone width, a compact mobile menu with every destination plus
-// Sign out, and a calendar where touch gestures are inert and only
-// the explicit per-day "+ Book" button opens the booking drawer.
-//
-// Touch simulation note: Playwright's touchscreen supports taps;
-// continuous native scroll-flick gestures are approximated here by
-// dispatching the same pointer-event sequences (pointerType "touch")
-// the real gesture produces against the grid's handler element. The
-// remaining native-gesture nuance is covered by the docs/12 manual
-// mobile smoke.
-
 test.describe.configure({ mode: "serial" });
 
-// iPhone-12-class emulation, declared explicitly (the devices[]
-// descriptors carry defaultBrowserType webkit, which this chromium-
-// only lane does not install).
 test.use({
   viewport: { width: 390, height: 844 },
   hasTouch: true,
@@ -46,7 +27,6 @@ let seed: E2eSeed;
 let clientId: string;
 let sessionPath: string;
 
-// PR #234: a sheet/panel must sit fully inside the viewport.
 async function expectInsideViewport(
   page: Page,
   locator: ReturnType<Page["locator"]>,
@@ -61,11 +41,6 @@ async function expectInsideViewport(
   ).toBeLessThanOrEqual(viewport.width + 0.5);
 }
 
-// V2-A.1: after a hash navigation the TARGET CONTROL must actually be on
-// screen. Presence in the DOM is not the contract Global Search promises — a
-// result that names one specific setting has to land the practitioner on that
-// setting. This asserts real vertical intersection with the viewport, which is
-// the part expectInsideViewport (horizontal only) cannot see.
 async function expectScrolledIntoView(
   page: Page,
   locator: ReturnType<Page["locator"]>,
@@ -95,10 +70,6 @@ async function expectNoPageOverflow(page: Page, label: string) {
   ).toBeLessThanOrEqual(widths.clientWidth);
 }
 
-// Synthetic pointer phase dispatch. Each phase runs in its own
-// evaluate tick with a pause between, matching real input timing
-// (the grid handlers carry drag state across React renders, so a
-// single synchronous burst would not exercise them faithfully).
 async function syntheticDrag(page: Page, pointerType: "touch" | "mouse") {
   const grid = page
     .getByRole("button", { name: /open quick-book draft/i })
@@ -150,8 +121,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
   });
 
   await test.step("public client surfaces fit a phone (PR #234 sanity pass)", async () => {
-    // Booking + its confirmation already ran in THIS viewport in the
-    // step above; assert the confirmation state explicitly.
     await expectNoPageOverflow(page, "booking confirmation");
 
     const appointments = await getAppointmentsForClient(seed.studioId, clientId);
@@ -176,7 +145,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     for (const [path, label] of publicPages) {
       await page.goto(path);
       await expectNoPageOverflow(page, label);
-      // The authenticated shell must never leak onto public pages.
       await expect(
         page.getByRole("button", { name: "Open navigation menu" }),
         `${label}: no app menu`,
@@ -200,8 +168,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await page.goto("/dashboard");
     await expect(page.getByText("Charted within 24h").first()).toBeVisible();
     await expectNoPageOverflow(page, "dashboard");
-    // PR #238: worklist first. The Today section renders ABOVE the
-    // Practice Snapshot (its Charted-within-24h card is the marker).
     const todayBox = await page
       .getByRole("heading", { name: "Today", exact: true })
       .boundingBox();
@@ -210,9 +176,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       .first()
       .boundingBox();
     expect(todayBox && snapshotBox && todayBox.y < snapshotBox.y).toBe(true);
-    // The Daily Prep Brief list is RETIRED: it re-rendered every appointment a
-    // second time. Its preparation facts now live once, inside the Today card,
-    // which must still fit the phone and state the no-history case calmly.
     await expect(
       page.getByRole("heading", { name: "Daily prep brief" }),
     ).toHaveCount(0);
@@ -222,11 +185,8 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(
       todaySection.getByText(/New client · No charted history yet/).first(),
     ).toBeVisible();
-    // ONE relationship phrasing, not two.
     await expect(page.getByText(/No prior treatment history yet/)).toHaveCount(0);
     await expectNoPageOverflow(page, "dashboard with combined Today workflow");
-    // PR #236: the booked appointment shows ONE obvious action. The
-    // client is brand new (no history yet), so it reads Open client.
     const action = page.getByRole("link", { name: "Open client" }).first();
     await expect(action).toBeVisible();
     await expectInsideViewport(page, action, "today next action");
@@ -247,11 +207,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     const searchInput = page.getByRole("searchbox", { name: "Search Hone" });
     await expect(searchInput).toBeVisible();
 
-    // PR #234: the sheet, its input, and Close are fully on-screen.
     await expectInsideViewport(page, searchInput, "search input");
-    // PR #238: 16px input so iOS Safari does not auto-zoom the page
-    // when the field gains focus (Chloe's retest: the site zoomed in
-    // on tap and stayed zoomed).
     expect(
       await searchInput.evaluate((el) => getComputedStyle(el).fontSize),
     ).toBe("16px");
@@ -260,7 +216,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expectInsideViewport(page, closeButton, "search close");
     await expectNoPageOverflow(page, "mobile search sheet");
 
-    // Close button and Escape both dismiss; reopen for the search.
     await closeButton.click();
     await expect(searchInput).toHaveCount(0);
     await page.getByRole("button", { name: "Search Hone" }).click();
@@ -269,8 +224,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await page.getByRole("button", { name: "Search Hone" }).click();
 
     await searchInput.fill(seed.clientName);
-    // The client result is the one whose subtitle is the email
-    // (appointment results share the client NAME as their title).
     const clientResult = page.getByRole("link", {
       name: new RegExp(seed.clientEmail),
     });
@@ -278,7 +231,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expectNoPageOverflow(page, "mobile search open");
     await clientResult.first().click();
     await page.waitForURL(new RegExp(`/clients/${clientId}`));
-    // Panel closed itself on result tap.
     await expect(searchInput).toHaveCount(0);
   });
 
@@ -293,10 +245,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     });
     const nav = page.getByRole("navigation", { name: "Mobile navigation" });
 
-    // A non-interactive text node well below the right-aligned
-    // panel: a safe "outside" tap target that cannot navigate.
-    // (The wordmark is no longer safe for this: PR #230 made it a
-    // Dashboard link.)
     const outside = page.getByText("Charted within 24h").first();
 
     await menuButton.click();
@@ -305,7 +253,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(nav).toHaveCount(0);
     await expect(page).toHaveURL(/dashboard/);
 
-    // Reliably repeatable: open again, dismiss again, reopen works.
     await menuButton.click();
     await expect(nav).toBeVisible();
     await outside.tap();
@@ -325,9 +272,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
 
     await menuButton.click();
     await expect(menuButton).toHaveAttribute("aria-expanded", "true");
-    // PR #234: the menu sheet is fully inside the viewport.
     await expectInsideViewport(page, nav, "menu sheet");
-    // PR #231: profile/studio block at the top of the panel.
     await expect(nav.getByText(seed.studioName)).toBeVisible();
     await expect(nav.getByText(/· Owner/)).toBeVisible();
     for (const label of [
@@ -341,23 +286,19 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       await expect(nav.getByRole("link", { name: label })).toBeVisible();
     }
     await expect(nav.getByRole("button", { name: "Sign out" })).toBeVisible();
-    // Notifications lives on the bell now, not in the menu.
     await expect(nav.getByRole("link", { name: "Notifications" })).toHaveCount(
       0,
     );
 
-    // Tap Records: the menu must close itself and navigate.
     await nav.getByRole("link", { name: "Records" }).click();
     await page.waitForURL(/records/);
     await expect(nav).toHaveCount(0);
 
-    // Again with Calendar.
     await menuButton.click();
     await nav.getByRole("link", { name: "Calendar" }).click();
     await page.waitForURL(/calendar/);
     await expect(nav).toHaveCount(0);
 
-    // Tapping the CURRENT page's link must also close the menu.
     await menuButton.click();
     await nav.getByRole("link", { name: "Calendar" }).click();
     await expect(nav).toHaveCount(0);
@@ -381,7 +322,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(page.getByText(seed.clientName).first()).toBeVisible();
     await expectNoPageOverflow(page, "client detail");
 
-    // PR #233: header actions are all reachable on a phone.
     await expect(page.getByRole("link", { name: "Edit" }).first()).toBeVisible();
     await expect(
       page.getByRole("link", { name: "+ Log session" }),
@@ -390,11 +330,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       page.getByRole("button", { name: "+ Book appointment" }),
     ).toBeVisible();
 
-    // PR #238: on phones the sections are a stable native select
-    // (the draggable tab row felt unstable in Chloe's retest). All
-    // sections are options; picking one navigates; the select
-    // always shows the active section. Willow PR A added the
-    // "Consultation" section (dedicated consultation + skin/hair notes).
     const sectionSelect = page
       .getByRole("navigation", { name: "Client profile sections" })
       .locator("select");
@@ -410,10 +345,8 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       "Health & Forms",
       "Messages",
       "Notes",
-      // Owner-only; the seeded user here is the studio owner.
       "Billing",
     ]);
-    // 16px-safe: the focused select must not trigger iOS page zoom.
     expect(
       await sectionSelect.evaluate((el) => getComputedStyle(el).fontSize),
     ).toBe("16px");
@@ -427,7 +360,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expectNoPageOverflow(page, "client detail notes tab");
     await page.goto(`/clients/${clientId}`);
 
-    // Pinned notes card (first thing on Overview) fits the viewport.
     await expect(page.getByText(/Pinned notes/i).first()).toBeVisible();
     await expectNoPageOverflow(page, "client detail pinned notes");
   });
@@ -445,20 +377,15 @@ test("mobile: shell, core pages, calendar touch safety", async ({
   });
 
   await test.step("mobile charting: comfortable and complete at 390px (PR #235)", async () => {
-    // Enter charting from the client page action.
     await page.goto(`/clients/${clientId}`);
     await page.getByRole("link", { name: "+ Log session" }).click();
     await page.getByRole("button", { name: /electrolysis/i }).click();
-    // Wait for the CREATED session URL (a UUID), not /sessions/new.
     await page.waitForURL(/\/sessions\/[0-9a-f-]{36}/, { timeout: 20_000 });
     sessionPath = new URL(page.url()).pathname;
     await expectNoPageOverflow(page, "charting page");
 
-    // Charting polish: the settings form no longer auto-opens — open the
-    // compact CTA before reaching for the in-form controls.
     await page.getByTestId("add-settings-block-cta").click({ timeout: 20_000 });
 
-    // Every charting control the workflow needs is reachable.
     const controls: Array<[ReturnType<typeof page.locator>, string]> = [
       [page.getByRole("button", { name: "Chin", exact: true }), "treatment area"],
       [page.getByRole("button", { name: "13.56 MHz" }), "machine frequency"],
@@ -482,7 +409,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       await expectInsideViewport(page, locator, label);
     }
 
-    // Chart for real: area, settings, lot, minutes, response, save.
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await page.getByRole("button", { name: "13.56 MHz" }).click();
     await page.getByPlaceholder("e.g. 460941").fill(`E2E-M-${seed.runId}`);
@@ -496,7 +422,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       timeout: 20_000,
     });
 
-    // Next-visit note + aftercare mark, right on the charting page.
     await page
       .getByPlaceholder(/start lower and check sensitivity/i)
       .fill("E2E mobile caution: check chin sensitivity");
@@ -512,18 +437,12 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     ).toBeVisible({ timeout: 20_000 });
     await expectNoPageOverflow(page, "charting page after save");
 
-    // The Finish appointment workflow answers "how do I finish?": the four
-    // visit-closing states in one place, and a clear exit to the client's
-    // Sessions tab. (This walk-in session has no linked appointment, so the
-    // completion/postcare steps say so rather than offering actions.)
     const finishHeading = page.getByRole("heading", { name: "Finish appointment" });
     await finishHeading.scrollIntoViewIfNeeded();
     await expect(finishHeading).toBeVisible();
     await expect(
       page.getByText(/Review the visit, complete the appointment/),
     ).toBeVisible();
-    // Walk-in: no appointment is linked, so the completion/postcare controls
-    // correctly say so instead of offering an action.
     await expect(page.getByTestId("finish-completion-status")).toHaveText(
       "No booked appointment linked",
     );
@@ -537,9 +456,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await page.waitForURL(/tab=sessions/);
     await expectNoPageOverflow(page, "client sessions after done charting");
 
-    // The memory loop holds: Before Today surfaces the note, with
-    // the PR #237 hierarchy (Remember today band first) fitting the
-    // phone viewport.
     await page.goto(`/clients/${clientId}`);
     await expect(
       page.getByText("E2E mobile caution: check chin sensitivity").first(),
@@ -550,12 +466,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     ).toBeVisible();
     await expectNoPageOverflow(page, "client page Before Today");
 
-    // PR #236: this charting entered from the CLIENT page (no
-    // appointment context), so the session is unlinked and the Today
-    // row's action flips from "Open client" to "Review Before Today"
-    // (the client now has charted history). The linked-session
-    // branches (View session / Continue charting) are covered by the
-    // core spec, which charts with appointment context.
     await page.goto("/dashboard");
     await expect(
       page.getByRole("link", { name: "Review Before Today" }).first(),
@@ -565,8 +475,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
 
   await test.step("calendar: mobile day view loads as ONE day, no page-wide overflow", async () => {
     await page.goto("/calendar");
-    // The mobile single-day timeline renders (its floating +, day controls, and
-    // tap-to-book layer) — NOT the sideways-scrollable 7-day week grid.
     await expect(
       page.getByRole("button", { name: "Add appointment or block time" }),
     ).toBeVisible({ timeout: 15_000 });
@@ -579,7 +487,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(
       page.getByRole("button", { name: /^Book on /i }).first(),
     ).toBeAttached();
-    // The core win: one day, vertical only — no horizontal week-grid panning.
     await expectNoPageOverflow(page, "calendar mobile day view");
   });
 
@@ -589,8 +496,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await page
       .getByRole("button", { name: "Add appointment or block time" })
       .click();
-    // The + now opens a chooser (Book appointment / Block time), not the booking
-    // drawer directly.
     await expect(CHOOSER(page)).toBeVisible({ timeout: 10_000 });
     await expect(
       CHOOSER(page).getByRole("button", { name: "Book appointment" }),
@@ -598,7 +503,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(
       CHOOSER(page).getByRole("button", { name: "Block time" }),
     ).toBeVisible();
-    // Book appointment -> the quick-book drawer; nothing created until submit.
     await CHOOSER(page).getByRole("button", { name: "Book appointment" }).click();
     await expect(DRAWER(page)).toBeVisible({ timeout: 10_000 });
     const after = (await getAppointmentsForClient(seed.studioId, clientId))
@@ -614,8 +518,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       .click();
     await expect(CHOOSER(page)).toBeVisible({ timeout: 10_000 });
     await CHOOSER(page).getByRole("button", { name: "Block time" }).click();
-    // The desktop block-create drawer is reused (no mobile-only model): a date
-    // (prefilled with the selected day), start/end, optional reason, Save block.
     await expect(BLOCK_DRAWER(page)).toBeVisible({ timeout: 10_000 });
     await expect(
       BLOCK_DRAWER(page).getByText(/^\d{4}-\d{2}-\d{2}$/),
@@ -650,13 +552,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(
       ipadPage.getByRole("button", { name: /open quick-book draft/i }).first(),
     ).toBeAttached();
-    // THE COMPACT SHELL OWNS THIS WIDTH. The authenticated header switches at
-    // `lg` (1024px), not `md`: once the owner's primary row gained a fifth item
-    // it needed 830-913px on one line depending on the account name's length,
-    // and this very assertion is what caught it (scrollWidth 830 vs clientWidth
-    // 810). Pinning the MODE here, not only its consequence, means a future
-    // move back to md fails on the shape of the header rather than on whatever
-    // overflow it happens to produce that day.
     await expect(
       ipadPage.getByRole("navigation", { name: "Primary navigation" }),
       "iPad: the desktop primary row must not render below lg",
@@ -666,10 +561,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       "iPad: the compact Menu must be the navigation below lg",
     ).toBeVisible();
     await expectNoPageOverflow(ipadPage, "iPad calendar");
-    // PR #235: the charting page fits iPad width too.
     await ipadPage.goto(sessionPath);
-    // The standalone "Risks & aftercare" section folded into the Finish
-    // appointment workflow, where the same stamp is one of the four states.
     await expect(
       ipadPage.getByRole("heading", { name: "Finish appointment" }),
     ).toBeVisible();
@@ -686,12 +578,10 @@ test("mobile: shell, core pages, calendar touch safety", async ({
   await test.step("desktop: header nav, account dropdown, wordmark, drag-create", async () => {
     const desktop = await browser.newContext({
       viewport: { width: 1280, height: 800 },
-    }); // explicit desktop viewport, no touch
+    });
     const desktopPage = await desktop.newPage();
     await loginAsOwner(desktopPage, seed);
 
-    // Primary nav is the four working surfaces; Settings moved into
-    // the account dropdown (PR #231).
     const header = desktopPage.locator("header");
     for (const label of ["Dashboard", "Clients", "Calendar", "Records"]) {
       await expect(
@@ -701,9 +591,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(
       header.getByRole("link", { name: "Settings", exact: true }),
     ).toHaveCount(0);
-    // ...and the OTHER half of the mode boundary: at 1280 the compact Menu is
-    // gone. Asserted alongside the iPad pin above so both directions of the
-    // switch are covered — a shell stuck in one mode fails one of the two.
     await expect(
       desktopPage.getByRole("button", { name: "Open navigation menu" }),
       "desktop: the compact Menu must not render at lg and above",
@@ -712,8 +599,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       desktopPage.getByRole("link", { name: /^Notifications/ }),
     ).toBeVisible();
 
-    // Global search: input visible, finds the client, page shortcut
-    // works, Escape and outside click close the dropdown.
     const search = desktopPage.getByRole("searchbox", { name: "Search Hone" });
     await expect(search).toBeVisible();
     await search.fill(seed.clientName);
@@ -723,8 +608,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(clientResult.first()).toBeVisible({ timeout: 15_000 });
     await desktopPage.keyboard.press("Escape");
     await expect(clientResult).toHaveCount(0);
-    // V2-A: a navigation result's subtitle is now the destination's own
-    // description rather than the generic "Go to page".
     const gettingStarted = desktopPage.getByRole("link", {
       name: "Getting Started Setup and readiness checklist for your studio",
     });
@@ -733,9 +616,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await desktopPage.getByText("Charted within 24h").first().click();
     await expect(gettingStarted).toHaveCount(0);
 
-    // V2-A: an individual SETTING is findable by terminology that appears
-    // nowhere in the page title. This account is the studio owner, so the
-    // owner-only availability surface is legitimately visible to it.
     await search.fill("hours");
     const availability = desktopPage.getByRole("link", {
       name: /^Availability Weekly hours/,
@@ -745,23 +625,12 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await desktopPage.waitForURL(/\/settings\/availability/);
     await desktopPage.goto("/dashboard");
 
-    // -----------------------------------------------------------------
-    // V2-A.1 — THE REPORTED PRODUCTION FAILURE, in a real browser.
-    //
-    // Sam searched the exact visible setting name "booking horizon" and
-    // Global Search returned nothing: V2-A registered the Booking PAGE and
-    // three of its concepts, and Booking horizon was not one of them. The
-    // unit suite proves the registry resolves it; only the browser can prove
-    // the journey — found by name, clicked, and LANDED ON THE CONTROL.
-    // -----------------------------------------------------------------
     await search.fill("booking horizon");
     const horizonResult = desktopPage.getByRole("link", {
       name: "Booking horizon Choose how far ahead clients can book online",
     });
     await expect(horizonResult).toBeVisible({ timeout: 15_000 });
 
-    // ...and it is the PRECISE control, not the generic page row falling out
-    // of a keyword brush. The Booking page entry must not answer this query.
     await expect(
       desktopPage.getByRole("link", {
         name: /^Booking Public booking page/,
@@ -770,14 +639,11 @@ test("mobile: shell, core pages, calendar touch safety", async ({
 
     await horizonResult.click();
 
-    // Exact pathname AND hash. The hash is the whole point: without it the
-    // practitioner lands at the top of an eight-control form.
     await desktopPage.waitForURL(
       (url) =>
         url.pathname === "/settings/booking/window",
     );
 
-    // The real anchored control, on screen — not merely somewhere in the DOM.
     const horizonControl = desktopPage.locator("#booking-horizon");
     await expect(horizonControl).toBeVisible();
     await expect(horizonControl).toContainText("Booking horizon");
@@ -786,19 +652,12 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       horizonControl,
       "booking horizon control",
     );
-    // The actual form field, not just its label wrapper.
     await expect(
       horizonControl.locator("select[name='public_booking_horizon_months']"),
     ).toBeVisible();
 
-    // Existing contract: choosing a result closes the search panel.
     await expect(horizonResult).toHaveCount(0);
 
-    // -----------------------------------------------------------------
-    // Sibling control on the SAME page resolves to its OWN anchor. This is
-    // what proves href dedupe cannot collapse two controls that share a page
-    // — the failure mode that would silently make one of them unreachable.
-    // -----------------------------------------------------------------
     await desktopPage.goto("/dashboard");
     await search.fill("buffer");
     const bufferResult = desktopPage.getByRole("link", {
@@ -813,8 +672,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(bufferControl).toBeVisible();
     await expect(bufferControl).toContainText("Time between appointments");
     await expectScrolledIntoView(desktopPage, bufferControl, "buffer control");
-    // R2: the destination is the focused view itself, with no hash. The
-    // control is still its own element on the page (#buffer above).
     expect(new URL(desktopPage.url()).hash).toBe("");
 
     await desktopPage.goto("/dashboard");
@@ -824,8 +681,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await desktopPage.waitForURL(new RegExp(`/clients/${clientId}`));
     await desktopPage.goto("/dashboard");
 
-    // Account dropdown: opens, shows profile block + actions, closes
-    // on outside click and on Escape.
     const trigger = desktopPage.getByRole("button", {
       name: "Open account menu",
     });
@@ -848,7 +703,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await desktopPage.keyboard.press("Escape");
     await expect(accountNav).toHaveCount(0);
 
-    // Wordmark goes home on desktop too.
     await desktopPage.goto("/records");
     await desktopPage.getByRole("link", { name: "Go to Dashboard" }).click();
     await desktopPage.waitForURL(/dashboard/);
@@ -859,31 +713,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await desktop.close();
   });
 });
-
-// ===========================================================================
-// MOBILE-UI-01 — the Dashboard appointment card's spatial integrity
-// ===========================================================================
-//
-// WHY THE EXISTING COVERAGE IN THIS FILE COULD NOT SEE THIS
-// ---------------------------------------------------------
-// Everything above proves `scrollWidth <= clientWidth` — no page-wide
-// horizontal overflow. That assertion was TRUE, at 375, 390 and 430, for the
-// entire life of the defect this block pins. A layout can contain itself
-// perfectly and still fall apart: the appointment card's action column was
-// right-aligned (`items-end` / `justify-end`) inside a left-aligned card, and
-// at phone width it wrapped onto its own line starting at the card's
-// content-left — the TIME gutter. Right-aligning variable-width controls then
-// put every control's LEFT edge at `rightEdge - itsOwnWidth`, so the two
-// actions landed at x=107 and x=37 while the body and Before Today sat at 109.
-// Three left edges, none of them wrong individually, all of them disagreeing.
-//
-// So these assertions are about AGREEMENT BETWEEN BOXES, which is the thing a
-// containment check structurally cannot express.
-//
-// The time cell is the second, independent cause: `w-14` is 56px and the
-// widest 12-hour label renders at 65px in the shipped font, so `7:00 AM` broke
-// into two lines. That one is measured as a LINE-BOX COUNT rather than a
-// height, because the cell is a flex item and stretches to its row.
 
 const CARD_WIDTHS = [375, 390, 430] as const;
 
@@ -911,7 +740,6 @@ for (const width of CARD_WIDTHS) {
       const m = await page.evaluate(() => {
         const rowBody = document.querySelector('[data-testid="today-row-body"]');
         if (!rowBody) return { error: "no today-row-body" } as const;
-        // The row body is a direct child of the card since the compact-row layout (no left column wrapper).
         const card = rowBody.parentElement!;
         const timeCell = rowBody.firstElementChild as HTMLElement;
         const textCol = rowBody.children[1] as HTMLElement;
@@ -925,16 +753,9 @@ for (const width of CARD_WIDTHS) {
           return { x: +r.x.toFixed(1), y: +r.y.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1),
                    right: +r.right.toFixed(1), bottom: +r.bottom.toFixed(1) };
         };
-        // A Range reports one client rect per line box — the only honest way to
-        // ask "did this text wrap?" for a flex item that stretches vertically.
         const timeRange = document.createRange();
-        // The start label is the cell's first span; the end time is a deliberate second line beneath it.
         timeRange.selectNodeContents(timeCell.firstElementChild ?? timeCell);
         const actions = [...footer.querySelectorAll("a, button")];
-        // The VISIBLE text edge, not the box edge. A borderless link with
-        // horizontal padding has a box that aligns while its glyphs sit 12px
-        // further in — which is exactly how this card looked wrong while a
-        // box-only assertion passed. A Range reports the glyph run.
         const textLeft = (el: Element | null) => {
           if (!el) return null;
           const r = document.createRange();
@@ -946,7 +767,6 @@ for (const width of CARD_WIDTHS) {
           bodyX: textCol.getBoundingClientRect().x,
           footerX: footer.getBoundingClientRect().x,
           detailsX,
-          // Practitioner feedback (26 Nov): Consultation notes (and Review intake) now live in the ONE action row.
           consultationInGroup: footer.contains(document.querySelector('[data-testid="today-consultation-notes"]')),
           actions: actions.map((a) => ({
             id: a.getAttribute("data-testid"),
@@ -965,14 +785,10 @@ for (const width of CARD_WIDTHS) {
       expect("error" in m ? m.error : null).toBeNull();
       if ("error" in m) return;
 
-      // 1. No page overflow — the claim the old coverage already made, kept.
       expect(m.scrollW).toBeLessThanOrEqual(m.clientW);
 
-      // 2. The complete time label stays on ONE line at every phone width.
       expect(m.timeLineBoxes).toBe(1);
 
-      // The primary group aligns with the client name. Each wrapped line can fit
-      // multiple controls. Secondary links align with the details column.
       expect(m.footerX).toBeCloseTo(m.bodyX, 0);
       expect(m.actions.map(a => a.id)).toEqual(expect.arrayContaining(["today-rebook", "today-chart", "today-consultation-notes"]));
       for (const a of m.actions) {
@@ -980,14 +796,12 @@ for (const width of CARD_WIDTHS) {
       }
       expect(m.consultationInGroup).toBe(true);
 
-      // 5. Actions stay inside the card.
       for (const a of m.actions) {
         expect(a.x, `${a.id} inside card left`).toBeGreaterThanOrEqual(m.card.x - 0.5);
         expect(a.right, `${a.id} inside card right`).toBeLessThanOrEqual(m.card.right + 0.5);
         expect(a.bottom, `${a.id} inside card bottom`).toBeLessThanOrEqual(m.card.bottom + 0.5);
       }
 
-      // 6. No action overlaps another.
       for (let i = 0; i < m.actions.length; i++) {
         for (let j = i + 1; j < m.actions.length; j++) {
           const a = m.actions[i];
@@ -998,52 +812,24 @@ for (const width of CARD_WIDTHS) {
         }
       }
 
-      // 7. UI-01D/UI-01E are not undone: the actions keep their touch floor.
       for (const a of m.actions) {
         expect(a.h, `${a.id} height`).toBeGreaterThanOrEqual(44);
       }
 
-      // 8. The service/meta line is no longer cut off inside its own box.
       expect(m.serviceClipped).toBe(false);
     });
   });
 }
 
-// ===========================================================================
-// MOBILE-UI-01 repair round 1 — the unbroken-token class
-// ===========================================================================
-//
-// WHY THIS BLOCK EXISTS AND THE ONE ABOVE WAS NOT ENOUGH
-// ------------------------------------------------------
-// The block above proved the card's geometry with ORDINARY fixture text, and
-// passed at all three widths while a real overflow shipped. Removing
-// `truncate` from two lines restored their full text — which is the product
-// contract — but `truncate` had also been supplying `overflow: hidden`, and
-// nothing replaced it. An unbroken token then painted straight past the
-// viewport: measured on the To-do detail at 390px, ink 720px wide, document
-// scrollWidth 757 against a clientWidth of 390.
-//
-// So the class is FULL TEXT VISIBLE + NO EXPLICIT WRAP POLICY, and it is
-// invisible to any fixture whose words happen to break. These fixtures do not
-// break: they are single tokens of 200 and 500 characters, which is what a
-// studio-named service or a pasted clinical note can look like.
-//
-// The caution line is included deliberately even though it already carried
-// `break-words` and was never the offender — a proof that only covers the
-// elements known to be broken cannot show the class is closed.
-
 const HOSTILE_WIDTHS = [375, 390, 430] as const;
 
-/** No element may paint outside the viewport, and none inside the card may leave it. */
 async function provesNothingEscapes(page: Page, label: string) {
   const m = await page.evaluate(() => {
     const doc = document.documentElement;
     const escapees: string[] = [];
-    // Ink, not boxes: an unbroken token overflows its box while the box itself
-    // stays put, which is exactly how this defect hid from a box-only sweep.
     for (const el of document.querySelectorAll("span,p,div,a,h1,h2,h3")) {
       if (el.children.length) continue;
-      if (getComputedStyle(el).overflowX === "hidden") continue; // deliberately clipped
+      if (getComputedStyle(el).overflowX === "hidden") continue;
       const r = document.createRange();
       r.selectNodeContents(el);
       for (const q of r.getClientRects()) {
@@ -1082,7 +868,6 @@ for (const width of HOSTILE_WIDTHS) {
       ).toBeVisible({ timeout: 30_000 });
       await provesNothingEscapes(page, "service name");
 
-      // The repair must not have re-broken the layout it was repairing.
       const geo = await page.evaluate(() => {
         const rowBody = document.querySelector('[data-testid="today-row-body"]');
         if (!rowBody) return null;
@@ -1120,9 +905,6 @@ for (const width of HOSTILE_WIDTHS) {
       page,
     }) => {
       const seed = await seedE2eStudio();
-      // One fixture, two members of the class: the caution renders on the card
-      // AND reaches the To-do list as an item detail, which is where the
-      // shipped overflow actually surfaced.
       await seedE2eDashboardMemoryClient(seed, {
         cautionNote: `Lot ${"C".repeat(500)}`,
       });
@@ -1133,7 +915,6 @@ for (const width of HOSTILE_WIDTHS) {
       ).toBeVisible({ timeout: 30_000 });
       await provesNothingEscapes(page, "caution + to-do detail");
 
-      // The caution keeps the break-word contract its own guard asserts.
       const caution = page.locator("span.whitespace-pre-wrap").filter({ hasText: "CCC" }).first();
       await expect(caution).toBeVisible({ timeout: 30_000 });
       expect(

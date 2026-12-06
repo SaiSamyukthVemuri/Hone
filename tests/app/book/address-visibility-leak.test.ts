@@ -4,16 +4,6 @@ import type { AddressInfo } from "node:net";
 import type { ReactNode } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-50. An address marked EMAILS-ONLY (the visibility column is drafted, not
-// yet applied; the harness serves rows that carry it, as they will) must not reach anything
-// the public booking page sends to a visitor: its HTML, the props it hands to
-// the client form (the RSC payload), or its metadata. The real page function
-// runs against a loopback server playing PostgREST through the real
-// createAdminClient (harness from public-booking-read-failure.test.ts). The
-// page exports no metadata/generateMetadata and renders no JSON-LD; the
-// source guard at the end keeps it that way, and keeps the page reading the
-// address only through publicBookingAddress(). All values are synthetic.
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -36,11 +26,6 @@ vi.mock("next/link", async () => {
   };
 });
 
-// The form is a client component whose module graph is the whole set of public
-// booking Server Actions. What matters here is only WHETHER the page chose it.
-// The form is a CLIENT component: every prop it receives is serialized into
-// the page's RSC payload. The stand-in records them verbatim, so the leak
-// assertions below see exactly what would cross to the browser.
 const formProps = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 vi.mock("@/app/book/[slug]/PublicBookForm", async () => {
   const react = await import("react");
@@ -231,7 +216,6 @@ describe("source guards for the public booking tree", () => {
   it("the page renders only the forPublicBookingPage() view of the studio row", () => {
     const page = readFileSync(`${dir}/page.tsx`, "utf8").replace(/\/\/.*$/gm, "");
     expect(page).toMatch(/const studio = forPublicBookingPage\(studioRow\);/);
-    // The raw row is used for nothing but the not-found check and the view.
     expect(page.match(/\bstudioRow\b/g)).toHaveLength(3);
   });
 

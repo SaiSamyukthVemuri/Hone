@@ -2,12 +2,6 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// HON-109 (option e): a Waitlist row's body is hydrated only when the row is reached (components/waitlist/lazy-details.tsx). The cost of that choice
-// is the person who gets there WITHOUT a mouse, or who presses in the same breath as the hover. Both must still do exactly what the row says, once.
-// Each case records one availability on its own synthetic entry and asserts the SERVER effect (one stored preference) and that the page made exactly
-// one POST to /waitlist for it: no lost press, no double submit. Runs on Chromium in CI. WebKit (the engine behind Safari) is local evidence only,
-// run with an untracked config that adds a webkit project; the command is in the PR text.
-
 const T = 30_000;
 
 async function ownerUserId(seed: E2eSeed) {
@@ -45,8 +39,6 @@ const hydrated = (page: Page, entryId: string) =>
     return !!e && Object.keys(e).some((k) => k.startsWith("__reactProps"));
   }, entryId);
 
-// A control OUTSIDE every row (the queue's search form). React marks a node it has hydrated with a __reactProps key; once this one carries it the page
-// has hydrated, so a later "the row has no __reactProps" means the row was LEFT dehydrated and not that nothing has hydrated yet.
 async function pageHydrated(page: Page) {
   await expect
     .poll(() => page.evaluate(() => { const f = document.querySelector('form:has(input[name="q"])'); return !!f && Object.keys(f).some((k) => k.startsWith("__reactProps")); }), {
@@ -75,7 +67,6 @@ test.describe("HON-109 Waitlist rows that hydrate when reached", () => {
     expect(await hydrated(page, target.id), "the page has hydrated but the row body has not, before anyone reaches it").toBe(false);
     expect(await stored(target.id)).toBe(0);
 
-    // Tab (a real key press) from the previous row's summary until the target row's summary has focus.
     await page.locator(`li[data-entry-id="${entries[1]!.id}"] summary`).first().focus();
     let tabs = 0;
     while (!(await activeIs(page, `${row} summary`)) && tabs < 8) { await page.keyboard.press("Tab"); tabs++; }
@@ -83,7 +74,6 @@ test.describe("HON-109 Waitlist rows that hydrate when reached", () => {
 
     await page.keyboard.press("Enter");
     await expect(page.locator(`${row} details`).first()).toHaveAttribute("open", "", { timeout: T });
-    // Tab into the form: the availability select is the next control on the row.
     tabs = 0;
     while (!(await activeIs(page, `${row} select[name="preference"]`)) && tabs < 10) { await page.keyboard.press("Tab"); tabs++; }
     expect(await activeIs(page, `${row} select[name="preference"]`), `Tab reached the availability select (${tabs} presses)`).toBe(true);
@@ -116,12 +106,9 @@ test.describe("HON-109 Waitlist rows that hydrate when reached", () => {
     const summary = page.locator(`${row} summary`).first();
     await summary.scrollIntoViewIfNeeded();
     const box = (await summary.boundingBox())!;
-    // Baseline taken BEFORE the pointer arrives: the page is hydrated, this row's body is not.
     expect(await hydrated(page, target.id), "before the hover: the page has hydrated, the row body has not").toBe(false);
-    // HOVER only (no press): reaching the row with the pointer must hydrate its body, with the row still closed.
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await expect.poll(() => hydrated(page, target.id), { timeout: T, message: "hovering the row hydrated its body" }).toBe(true);
-    // Then press the summary to open it, and Record immediately.
     await page.mouse.down(); await page.mouse.up();
     const select = page.locator(`${row} select[name="preference"]`);
     await expect(select).toBeVisible({ timeout: T });

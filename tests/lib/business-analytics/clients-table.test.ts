@@ -40,8 +40,8 @@ describe("rankClientsTable", () => {
   });
   it("under a failed history read the average-gap sort ignores the raw gaps, so the order is not by a period-only figure", () => {
     const figs = [fig("a", { averageGapDays: 50 }), fig("b", { averageGapDays: 10 }), fig("c", { averageGapDays: 30 })];
-    expect(val(run(figs, { sort: "interval", historyFailure: "read_failed" }))?.rows.map((r) => r.name)).toEqual(["Ben", "Ana", "Cy"].sort()); // all unknown, so visits then name
-    expect(val(run(figs, { sort: "interval" }))?.rows.map((r) => r.name)).toEqual(["Ben", "Cy", "Ana"]); // known gaps, shortest first
+    expect(val(run(figs, { sort: "interval", historyFailure: "read_failed" }))?.rows.map((r) => r.name)).toEqual(["Ben", "Ana", "Cy"].sort());
+    expect(val(run(figs, { sort: "interval" }))?.rows.map((r) => r.name)).toEqual(["Ben", "Cy", "Ana"]);
   });
   it("under a failed history read the last-visit sort still orders by the most recent visit, which needs no history", () => {
     const figs = [fig("a", { lastVisitDate: "2026-11-01" }), fig("b", { lastVisitDate: "2026-11-20" }), fig("c", { lastVisitDate: "2026-11-10" })];
@@ -50,7 +50,7 @@ describe("rankClientsTable", () => {
   it("with the period money unreadable no paid figure, total or unconfirmed count is known, and none is the count of every client", () => {
     const t = val(run([fig("a", { periodPaidCents: null }), fig("b", { periodPaidCents: 500 })], { periodMoneyFailure: "currency_unknown" }));
     expect(t?.rows.map((r) => r.periodPaidCents)).toEqual([null, null]);
-    expect(t?.rows.map((r) => r.name)).toEqual(["Ana", "Ben"]); // the spend sort cannot use a paid figure that is unknown, so it falls to visits then name
+    expect(t?.rows.map((r) => r.name)).toEqual(["Ana", "Ben"]);
     expect(t?.paidAcrossSeenCents).toBeNull();
     expect(t?.seenWithoutConfirmedPayment).toBeNull();
     expect(t?.periodMoney).toEqual({ available: false, reason: "currency_unknown" });

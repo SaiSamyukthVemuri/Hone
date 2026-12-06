@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// HON-7 source contracts from the Privacy and Insurance reads of 0313.
-
 const ROOT = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const strip = (s: string) => s.split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n");
@@ -12,7 +10,6 @@ const ACTIONS = strip(read("app/(app)/settings/waitlist/actions.ts"));
 const PAGE = strip(read("app/(app)/settings/waitlist/page.tsx"));
 const BOOK = strip(read("app/book/[slug]/actions.ts"));
 const CAPACITY = strip(read("app/(app)/settings/waitlist/window-capacity-actions.ts"));
-// The date stepping lives in the one shared fit computation (send and display use the same code).
 const FIT = strip(read("lib/waitlist/send-time-fit.ts"));
 
 describe("L3 — the follow-up resolver's actor comes from the session", () => {
@@ -54,7 +51,6 @@ describe("N3/N4 — the estimate counts every service; a failed resolve is logge
   it("logs a failed resolve by code only", () => {
     const m = ACTIONS.match(/waitlist_followup_resolve_failed[\s\S]*?\}\),/);
     expect(m).not.toBeNull();
-    // The classified code (dbErrorCode), never the raw one: the log contract forbids a raw `.code`.
     expect(m![0]).toMatch(/outcome: dbErrorCode\(resolveError\)/);
     expect(m![0]).not.toMatch(/resolveError\.code/);
     expect(m![0]).not.toMatch(/resolveError\.(message|details|hint)/);
@@ -63,8 +59,6 @@ describe("N3/N4 — the estimate counts every service; a failed resolve is logge
 
 describe("the window estimate action", () => {
   it("estimates over the SAME inclusive studio-local dates the invitation is issued over", () => {
-    // Today through today + windowDays - 1 (windowToDates), stepped as calendar
-    // dates: epoch-millisecond arithmetic shifts or repeats a day across DST.
     expect(FIT).toMatch(/addDays\(first, i\)/);
     expect(FIT).toMatch(/for \(let i = 0; i < input\.windowDays; i \+= 1\)/);
     expect(FIT).not.toMatch(/86_400_000/);

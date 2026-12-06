@@ -8,29 +8,6 @@ import {
 } from "@/e2e/helpers/local-env";
 import { adminQuery, seedStudio, type SeededStudio } from "@/tests/db/helpers/harness";
 
-// ===========================================================================
-// #1172 (HON-12) two-studio regression, through the ACTUAL authenticated paths.
-//
-// Studio A's member holds a REAL GoTrue session (password sign-in, session in
-// the cookie jar that the app's own createClient() reads). Studio B has a
-// disinfectant record. Supplying B's record id must neither read nor edit it:
-//   - getDisinfectantRecordForNotice (the Records page's notice read),
-//   - the RLS-scoped select/update with the same createClient the page and the
-//     action use, WITHOUT any studio filter (RLS alone), and
-//   - updateDisinfectantRecordAction itself, driven with A's session.
-//
-// EXISTING RLS EVIDENCE this builds on (reused, not duplicated):
-//   - policies: supabase/migrations/0085_record_keeping_and_probe_lot_numbers.sql
-//     "record_keeping_disinfectants: members select / insert / update" (all
-//     is_studio_member(studio_id); no delete policy; update has USING + WITH CHECK).
-//   - tests/migrations/0087-clinical-rls-delete-hardening.test.ts (no FOR ALL
-//     policy after 0087; every UPDATE policy has USING and WITH CHECK).
-//   - tests/db/cross-studio-isolation.db.test.ts ("practitioner A cannot read
-//     studio B rows": exposure incidents and audit events, the same helpers).
-//   Missing until this file: the disinfectants table itself read/edited by id.
-// Synthetic data only.
-// ===========================================================================
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -107,7 +84,6 @@ beforeAll(async () => {
     );
   }
 
-  // A's member: a real GoTrue user whose session is what the app's createClient() reads.
   const email = `dis2-${randomUUID().slice(0, 8)}@harness.local`;
   const password = `Pw-${randomUUID()}`;
   const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {

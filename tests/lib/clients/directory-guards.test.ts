@@ -2,10 +2,6 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Privacy S2/S3 and R1: a SOURCE contract over the directory. The forbidden
-// spellings below are the ones that would let a legal-name read, or a helper that
-// matches one, reach the directory; every one has a control proving the scanner
-// catches it.
 const ROOT = process.cwd();
 const DIRECTORY_FILES = [
   "lib/clients/directory-rules.ts",

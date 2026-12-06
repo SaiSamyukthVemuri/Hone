@@ -1,34 +1,3 @@
-// 0212 — DELIVERY-EVENTS-01, against a real database.
-//
-// What these cases pin, each with synthetic fixtures only (no provider, no
-// network, no real address):
-//
-//   * REPLAY: a delivery id is recorded once; a retry or replay of it is
-//     answered `duplicate` and is never applied twice, even when two workers
-//     race the same receipt.
-//   * ORDER: statuses only move forward, so every arrival order of the same
-//     events ends in the same state; late, repeated and lower events are
-//     `stale` and change nothing.
-//   * CRASH RECOVERY: a receipt whose processing never ran, never finished or
-//     failed mid-transaction stays pending, is found again by the sweep and is
-//     applied exactly once; a receipt that keeps failing is quarantined after a
-//     bounded number of attempts instead of retrying forever.
-//   * TENANT ISOLATION: an event reaches a studio only through the ledger row
-//     it matched. An event naming one studio's row but carrying another
-//     message's id changes neither; unmatched, ignored and quarantined
-//     receipts link to no studio; no browser role can read either table or
-//     call any command.
-//   * PROVIDER FAILURE: an ambiguous answer is resolved by the provider's own
-//     report and is never allowed to overwrite one; refusals, bounces,
-//     failures and suppressions are recorded as what they are, with reason
-//     slugs and never the provider's free text.
-//   * MINIMUM METADATA: neither table has anywhere to put an address, a
-//     subject, a body or a payload.
-//
-// Signature rejection and the replay WINDOW are properties of the route, not
-// the database: tests/lib/email/resend-webhook.test.ts and
-// tests/app/api/resend-webhook.test.ts.
-
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
@@ -54,7 +23,6 @@ let B: SeededStudio;
 let apptA: string;
 let apptB: string;
 
-/** Every receipt a case creates, so no case leaves one pending for the next. */
 const created: string[] = [];
 
 let slot = 0;
@@ -82,7 +50,6 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
-  // Finish anything a case left pending, so a later sweep never meets it.
   for (const id of created.splice(0)) {
     await q(`select * from public.process_email_provider_event($1)`, [id]);
   }
@@ -195,7 +162,6 @@ async function processReceipt(id: string): Promise<Processed> {
   return (await q<Processed>(`select * from public.process_email_provider_event($1)`, [id]))[0]!;
 }
 
-/** What the route does with one verified delivery: record, claim, process. */
 async function deliver(e: EventInput): Promise<Processed & { receiptId: string }> {
   const rec = await record(e);
   expect(rec.result).toBe("recorded");
@@ -203,7 +169,6 @@ async function deliver(e: EventInput): Promise<Processed & { receiptId: string }
   return { ...(await processReceipt(rec.receipt_id!)), receiptId: rec.receipt_id! };
 }
 
-/** An accepted attempt with a fresh provider email id. */
 async function acceptedMessage(s: SeededStudio = A, appt: string = apptA): Promise<{ id: string; emailId: string }> {
   const id = await begin(s, appt);
   const e = emailId();
@@ -211,9 +176,6 @@ async function acceptedMessage(s: SeededStudio = A, appt: string = apptA): Promi
   return { id, emailId: e };
 }
 
-/** Move a receipt into the past. received_at is write-once by trigger, so the
- *  trigger is disabled for this one statement, inside one transaction, as the
- *  table owner -- the same deliberately noisy route seedLegacyRecordStatus takes. */
 async function backdateReceived(id: string, seconds: number): Promise<void> {
   await adminTx(async (tx) => {
     await tx(`alter table public.email_provider_events disable trigger email_provider_events_identity_guard`);
@@ -240,8 +202,6 @@ function permutations<T>(items: readonly T[]): T[][] {
     permutations([...items.slice(0, i), ...items.slice(i + 1)]).map((rest) => [item, ...rest]),
   );
 }
-
-// ---------------------------------------------------------------------------
 
 describe("privilege closure: no browser role reaches either table or any command", () => {
   const COMMANDS = [
@@ -395,7 +355,6 @@ describe("REPLAY: one delivery id, one receipt, applied at most once", () => {
     expect((await processReceipt(first.receipt_id!)).result).toBe("applied");
     const late = await record({ delivery, type: "email.bounced", emailId: m.emailId, tag: m.id });
     expect(late).toEqual({ result: "duplicate", receipt_id: first.receipt_id, receipt_state: "applied" });
-    // The replayed delivery could not smuggle a different event in.
     expect((await ledger(m.id)).status).toBe("delivered");
     const count = await q<{ n: string }>(
       `select count(*)::text as n from public.email_provider_events where provider_event_id = $1`,
@@ -470,7 +429,6 @@ describe("ORDER: every arrival order ends in the same state", () => {
       expect(row.status, order.join(" > ")).toBe("bounced");
       expect(row).toMatchObject({ bounce_type: "permanent", provider_reason: "general" });
       expect(outcomes.every((o) => o === "applied" || o === "stale"), order.join(" > ")).toBe(true);
-      // Once bounced arrives, nothing after it applies.
       expect(outcomes.slice(order.indexOf("email.bounced") + 1).every((o) => o === "stale")).toBe(true);
     }
   });
@@ -527,7 +485,6 @@ describe("CRASH RECOVERY: a receipt is finished exactly once, whatever stopped t
   it("finds a receipt whose request died before processing, but only once it is a minute old", async () => {
     const m = await acceptedMessage();
     const rec = await record({ type: "email.delivered", emailId: m.emailId, tag: m.id });
-    // The route died here: recorded, never claimed or processed.
     expect(await claim(null, 50)).not.toContain(rec.receipt_id);
 
     await backdateReceived(rec.receipt_id!, 61);
@@ -543,7 +500,6 @@ describe("CRASH RECOVERY: a receipt is finished exactly once, whatever stopped t
     const rec = await record({ type: "email.sent", emailId: m.emailId, tag: m.id });
     await backdateReceived(rec.receipt_id!, 120);
     expect(await claim(rec.receipt_id)).toEqual([rec.receipt_id]);
-    // The holder crashed mid-attempt. Its claim is still fresh:
     expect(await claim(null, 50)).not.toContain(rec.receipt_id);
     expect(await claim(rec.receipt_id)).toEqual([]);
 
@@ -558,8 +514,6 @@ describe("CRASH RECOVERY: a receipt is finished exactly once, whatever stopped t
     const rec = await record({ type: "email.delivered", emailId: m.emailId, tag: m.id });
     expect(await claim(rec.receipt_id)).toEqual([rec.receipt_id]);
 
-    // Another transaction holds the ledger row, so this attempt times out
-    // after locking the receipt.
     let locked!: () => void;
     let release!: () => void;
     const lockTaken = new Promise<void>((r) => (locked = r));
@@ -599,7 +553,7 @@ describe("CRASH RECOVERY: a receipt is finished exactly once, whatever stopped t
     const rec = await record({ type: "email.delivered", emailId: m.emailId, tag: m.id });
     for (let attempt = 1; attempt <= 5; attempt++) {
       expect(await claim(rec.receipt_id), `attempt ${attempt}`).toEqual([rec.receipt_id]);
-      await backdateClaim(rec.receipt_id!, 121); // each attempt died
+      await backdateClaim(rec.receipt_id!, 121);
     }
     expect(await claim(rec.receipt_id)).toEqual([]);
     expect(await receiptRow(rec.receipt_id!)).toMatchObject({
@@ -695,10 +649,8 @@ describe("PROVIDER FAILURE: answers are recorded for what they are", () => {
     const id = await begin(A, apptA);
     expect(await settle(id, "unknown", null, "timeout")).toBe("settled");
     const e = emailId();
-    // The send DID reach the provider: its event names our row by tag.
     expect(await deliver({ type: "email.sent", emailId: e, tag: id })).toMatchObject({ result: "applied", message_status: "sent" });
     expect(await ledger(id)).toMatchObject({ status: "sent", provider_email_id: e, provider_error: "timeout" });
-    // A second ambiguous answer, or the retry's real one, changes nothing.
     expect(await settle(id, "unknown", null, "network_error")).toBe("already_settled");
     expect(await settle(id, "accepted", e)).toBe("already_settled");
   });
@@ -721,9 +673,6 @@ describe("PROVIDER FAILURE: answers are recorded for what they are", () => {
   it.each([
     ["email.failed", { failureReason: "reached_daily_quota" }, { status: "failed", provider_reason: "reached_daily_quota", bounce_type: null }],
     ["email.suppressed", { suppressionType: "on_account_suppression_list" }, { status: "suppressed", provider_reason: "on_account_suppression_list", bounce_type: null }],
-    // A PERMANENT bounce records its reason slug. A transient bounce is not
-    // terminal since 0227 (Codex P2 4265450918): it is recorded as
-    // delivery_delayed; the following case pins that non-terminal boundary.
     ["email.bounced", { bounceType: "permanent", bounceSubtype: "general" }, { status: "bounced", provider_reason: "general", bounce_type: "permanent" }],
   ] as const)("records %s with its reason slug", async (type, extra, expected) => {
     const m = await acceptedMessage();

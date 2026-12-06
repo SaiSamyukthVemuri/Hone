@@ -4,14 +4,6 @@ import { createHash, createHmac } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-// WAIT-03 B3 — the recipient's server actions.
-//
-// The load-bearing claims:
-//   * possession of the LINK alone never books or declines;
-//   * no action return value can carry the proof code, the capability or the
-//     proofChallengeId -- those are scanned for, not assumed absent;
-//   * out-of-scope slots are never serialised to the browser at all.
-
 const CODE = "c".repeat(64);
 const CAPABILITY = "b".repeat(64);
 const CHALLENGE_ID = "9f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
@@ -25,25 +17,13 @@ process.env.APPOINTMENT_SIGNING_SECRET =
 
 const cookieJar = new Map<string, string>();
 
-/**
- * THE RENDER PHASE, in which cookies cannot be written.
- *
- * Next permits `cookies().set` only when the request store's phase is
- * `"action"`, and throws `ReadonlyRequestCookiesError` otherwise. `page.tsx`
- * renders through `loadInvitationAction`, so any recovery that clears a cookie
- * runs in BOTH phases and must survive the one that refuses. Flipping this
- * reproduces that refusal exactly.
- */
 const cookiesReadonly = { on: false };
 
-/** The cookie value the action itself would write: capability + its binding. */
 function signedCapability(
   token: string,
   capability: string,
-  // Default well inside the database's 30 minutes; tests that care pass their own.
   expiresAt: string = new Date(Date.now() + 20 * 60_000).toISOString(),
 ): string {
-  // Epoch millis, matching the action: an ISO string carries its own dot.
   const ms = String(Date.parse(expiresAt));
   const bound = [
     createHash("sha256").update(token, "utf8").digest("hex"),
@@ -97,19 +77,6 @@ vi.mock("@/app/book/[slug]/actions", () => ({
   publicBookAppointmentAction: (...a: unknown[]) => publicBookAppointmentAction(...a),
 }));
 
-/**
- * The RANGE helper, which is what the offer walk calls now.
- *
- * It replaced per-date `fetchPublicSlotsAction` calls precisely because that
- * action rate-limits itself: a window wider than the allowance drained its own
- * quota and the remaining days came back refused and were silently skipped.
- *
- * The shim keeps every existing per-date expectation working — tests still set
- * `fetchPublicSlotsAction` per date and still read its calls to see WHICH dates
- * were asked for — while the code under test exercises the real one-throttle
- * path. `dates` is what the walk decided to ask about, which is the thing those
- * assertions actually care about.
- */
 const fetchPublicSlotsForDates = vi.fn(
   async ({ dates }: { dates: readonly string[] }) => {
     const slots: Array<{ start: string; end: string }> = [];
@@ -125,7 +92,6 @@ vi.mock("@/lib/booking/public-slot-range", () => ({
     (fetchPublicSlotsForDates as (...x: unknown[]) => unknown)(...a),
 }));
 
-/** Which limiter slugs were gated, and whether the gate let them through. */
 const rateLimitCalls: string[] = [];
 const rateLimitAllows = { allowed: true };
 vi.mock("@/lib/rate-limit/public", () => ({
@@ -133,104 +99,36 @@ vi.mock("@/lib/rate-limit/public", () => ({
     rateLimitCalls.push(slug);
     return { allowed: rateLimitAllows.allowed };
   },
-  // WAIT INTEGRATION-01. Added by the assembly, not by #686.
-  //
-  // #680 ships `limitWaitlistProofRequest` and #686 owns the only call site;
-  // they are siblings off production, so on #686 alone this export does not
-  // exist and this partial mock was complete. Once the assembly wires the
-  // limiter into `requestInvitationProofAction`, a mock without it throws
-  // "No export is defined" before any assertion in this file can run.
-  //
-  // ALLOWED BY DEFAULT, deliberately not configurable here: this file proves
-  // what crosses the ACTION BOUNDARY. The throttle's own behaviour — that a
-  // refusal mints no challenge and sends no mail — is proved against the real
-  // database in tests/db/waitlist-integration-seams.db.test.ts.
   limitWaitlistProofRequest: async () => ({ allowed: true }),
   RATE_LIMIT_MESSAGE: "rate limited",
 }));
 
-/**
- * The invited entry's stored phone.
- *
- * A STRING BY DEFAULT, because that is the ordinary case and every pre-existing
- * test in this file assumes a booking can complete. `null` is the case the
- * public join form makes reachable — it labels the field "Phone (optional)" —
- * and it is exercised explicitly below.
- */
 const entryFixture = { phone: "555 0100" as string | null };
-// P2-D: the studio's zone is what the day filter must resolve against.
-// `horizonMonths` is the studio's OWN configured public-booking horizon. It
-// stays null for every test that does not care -- which is how the studios row
-// actually arrives when nobody has set one -- so those tests keep reading the
-// default. P2-B sets it explicitly, because a horizon the runtime is supposed
-// to READ must not be the same number it would have FALLEN BACK to.
 const studioFixture = {
   managed: false,
   timezone: "America/Toronto",
   horizonMonths: null as number | null,
-  /** The stored admission mode; undefined models a row that carries no admission columns. */
   admissionMode: undefined as string | undefined,
-  /** 0323 marker: applied | absent (not yet applied) | error (any other failure). */
   closedInvitedRule: "absent" as "applied" | "absent" | "error",
 };
-/**
- * The service the invitation is scoped to.
- *
- * ELIGIBLE BY DEFAULT — an active consultation — because that is the journey
- * every other test in this file exercises. P2-A varies it: a waitlist
- * invite-to-book is the new-client CONSULTATION path, so an invitation naming
- * anything else is an offer the booking command can never accept.
- */
 const serviceFixture = {
   name: "Consultation",
   modality: "consultation" as string | null,
   active: true as boolean | null,
 };
 
-/**
- * EVERY CALL TO THE IDENTITY COMMAND, with the secrets it was given.
- *
- * This is how the suite proves the booking seam reads identity through 0192's
- * capability-gated command rather than off the table — and proves WHICH token
- * and capability it presented, since passing the wrong pair would be a real
- * authorisation defect that a shape-only assertion would miss.
- */
 const bookingStateFixture: { rows: Array<Record<string, unknown>> } = { rows: [] };
 const identityRpcCalls: Array<{ fn: string; token: string; capability: string }> = [];
 
-/**
- * What the identity command answers, beyond the capability check the mock does
- * for itself. `resolved` is the ordinary case; a test sets a refusal to model a
- * closed invitation, which the real command reports the same way.
- */
 const identityFixture = {
   result: "resolved" as string,
-  /**
-   * Make a REFUSAL carry identity columns anyway.
-   *
-   * The shipped command never does this — every refusal returns all three
-   * columns null, proved against real PostgreSQL. That is exactly why the
-   * `result` check needs its own test: with a well-behaved database the check
-   * is unreachable, so a mutation that deleted it would pass every other
-   * assertion here. This models a database that stops honouring the contract
-   * and pins that this layer trusts `result`, not the presence of fields.
-   */
   leakOnRefusal: false,
-  /** Model a driver/network failure rather than a refusal the command authored. */
   transportError: false,
 };
 
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    // 0192's gated recipient-identity read. The mock reproduces the ONE rule
-    // that matters at this seam: identity is returned for the CURRENT
-    // capability and for nothing else, and every refusal carries all three
-    // columns null. A bearer, a wrong, a stale or a cross-invitation capability
-    // therefore yields no identity here exactly as it does in the database —
-    // proved against real PostgreSQL in tests/db/waitlist-recipient-proof.
     rpc: async (fn: string, args: Record<string, unknown>) => {
-      // HON-7 / 0313: the reopen lookup. Answered from a fixture, never recorded as
-      // an identity call (it carries no capability).
       if (fn === "waitlist_closed_invited_booking_enabled") {
         if (studioFixture.closedInvitedRule === "applied") return { data: true, error: null };
         return {
@@ -285,11 +183,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           };
     },
     from: (table: string) => {
-      // THE TRIPWIRE. 0185 revokes every table privilege on
-      // new_client_waitlist_entries from service_role by name, so a direct read
-      // returns 42501 in production and strands the booking silently — which is
-      // exactly the defect integration caught. Reintroducing one must be loud
-      // here rather than quiet everywhere, so it throws instead of answering.
       if (table === "new_client_waitlist_entries") {
         throw new Error(
           "forbidden direct read of new_client_waitlist_entries: 0185 revokes it " +
@@ -359,7 +252,6 @@ function liveResolve(weekdays: number[] | null = null) {
   };
 }
 
-/** Every string anywhere in the value, however deeply nested. */
 function allStrings(v: unknown, acc: string[] = []): string[] {
   if (typeof v === "string") acc.push(v);
   else if (Array.isArray(v)) v.forEach((x) => allStrings(x, acc));
@@ -367,13 +259,6 @@ function allStrings(v: unknown, acc: string[] = []): string[] {
   return acc;
 }
 
-// THE CLOCK IS PART OF THE FIXTURE. The invitation fixture is scoped to
-// 2026-10-01..31 (and expires 2026-10-31T12:00Z), and the action resolves "today"
-// against the clock, so a test run against the REAL clock goes red once October
-// is over: P2-D failed on every branch from 26 Oct (Auckland) with no October
-// Monday left, and the out-of-scope tests fail from 1 Nov. Only `Date` is
-// faked (the action awaits real promises, and faking timers wholesale would
-// stall them); the horizon block below sets its own instant on top of this.
 const SUITE_NOW = new Date("2026-10-01T12:00:00.000Z");
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -389,9 +274,6 @@ beforeEach(() => {
   cookiesReadonly.on = false;
   for (const m of [resolveInvitation, beginRecipientProof, completeRecipientProof,
                    declineInvitation, declineWithAnswers, requestWithdrawal, fetchPublicSlotsAction, publicBookAppointmentAction]) m.mockReset();
-  // Calls only — `mockReset` would discard the shim's implementation, and a
-  // test reading `mock.calls[0]` must see THIS test's first call, not a
-  // previous one's.
   fetchPublicSlotsForDates.mockClear();
   rateLimitCalls.length = 0;
   rateLimitAllows.allowed = true;
@@ -412,32 +294,6 @@ beforeEach(() => {
   serviceFixture.active = true;
 });
 
-// ===========================================================================
-// THE PHONE — the field that made every booking impossible
-// ===========================================================================
-//
-// `publicBookAppointmentAction` rejects a new-client submission with no phone
-// at an UNCONDITIONAL gate, before invitation authorization or redemption. This
-// action sent name and email and nothing else, so every recipient booking
-// stopped at "Please enter a phone number" — with no field anywhere on the
-// invitation surface to enter one. The offer, the proof and the scope were all
-// correct and the journey still could not complete.
-
-// ===========================================================================
-// THE ROUTE MUST BE REACHABLE BY THE PEOPLE IT IS FOR
-// ===========================================================================
-//
-// Every recipient is logged out and has never had an account. The auth
-// middleware allowlists public routes EXPLICITLY, and `/invitation/` was
-// missing — so every recipient was redirected to the practitioner `/login`
-// before the page or any of its actions could run, making the whole feature
-// unreachable by its only audience.
-//
-// It survived eight review rounds and every green CI run, because nothing
-// exercised the route as an anonymous visitor: these tests call the server
-// actions directly, which never touches middleware, and no browser spec opens
-// the URL logged out. A source pin is the cheap guard that would have caught it.
-
 describe("the invitation route clears the anonymous-visitor gate", () => {
   const MW = readFileSync(
     path.resolve(__dirname, "../../../lib/supabase/middleware.ts"),
@@ -449,15 +305,10 @@ describe("the invitation route clears the anonymous-visitor gate", () => {
   });
 
   it("NON-VACUITY — the pin can tell a missing entry from a present one", () => {
-    // A route nobody has allowlisted must NOT match, or the assertion above
-    // would pass for any string at all.
     expect(MW).not.toMatch(/pathname\.startsWith\("\/not-a-real-route\/"\)/);
   });
 
   it("sits with the other token-authenticated public flows", () => {
-    // Same shape as /cancel, /reschedule, /manage, /intake: possession of a
-    // signed or bearer token is what the route itself verifies. Reaching the
-    // page is not authorisation.
     for (const sibling of ["/cancel/", "/reschedule/", "/manage/", "/intake/"]) {
       expect(MW.includes(`pathname.startsWith("${sibling}")`), sibling).toBe(true);
     }
@@ -476,13 +327,10 @@ describe("the booking carries a phone, because the engine requires one", () => {
     expect(publicBookAppointmentAction).toHaveBeenCalledTimes(1);
     const fd = publicBookAppointmentAction.mock.calls[0][0] as FormData;
     expect(fd.get("phone")).toBe("555 0100");
-    // NON-VACUITY: the engine's own gate is what this satisfies.
     expect(fd.get("client_type")).toBe("new");
   });
 
   it("PREFERS THE STORED NUMBER over anything the client sends", async () => {
-    // Whoever holds the link must not be able to write a phone onto the client
-    // record this booking creates when the studio already holds the real one.
     cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
     publicBookAppointmentAction.mockResolvedValue({
       ok: true, appointmentId: "a1", manageUrl: "https://x/m", confirmationEmailStatus: "sent",
@@ -496,8 +344,6 @@ describe("the booking carries a phone, because the engine requires one", () => {
   });
 
   it("uses a TYPED number only where the entry has none", async () => {
-    // Joining a waitlist makes the phone optional, so this is an ordinary
-    // entry rather than a broken one.
     entryFixture.phone = null;
     cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
     publicBookAppointmentAction.mockResolvedValue({
@@ -511,9 +357,6 @@ describe("the booking carries a phone, because the engine requires one", () => {
   });
 
   it("NEVER REACHES THE ENGINE with no phone at all", async () => {
-    // The old behaviour: the attempt went through and came back with the public
-    // form's error for a field this surface never showed. Failing before the
-    // call keeps the recipient on the offer they are looking at.
     entryFixture.phone = null;
     cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
 
@@ -541,8 +384,6 @@ describe("the booking carries a phone, because the engine requires one", () => {
     expect(needs.kind).toBe("offer");
     expect((needs as { phoneRequired?: boolean }).phoneRequired).toBe(true);
 
-    // NON-VACUITY, and the rule that matters: an entry that HAS a phone is
-    // never asked for one.
     entryFixture.phone = "555 0100";
     const hasIt = await loadInvitationAction(TOKEN);
     expect(hasIt.kind).toBe("offer");
@@ -550,20 +391,6 @@ describe("the booking carries a phone, because the engine requires one", () => {
   });
 });
 
-// ===========================================================================
-// RECIPIENT IDENTITY — across 0185's revoke, through 0192's gated command
-// ===========================================================================
-//
-// THE DEFECT THIS BLOCK EXISTS FOR. This surface used to read
-// new_client_waitlist_entries directly with the service-role client. 0185
-// revoked every table privilege on that table from service_role BY NAME, so the
-// read returned 42501, the identity was always null, and bookInvitationSlotAction
-// stopped before the booking engine — everywhere, not just locally. No component
-// suite could see it, because offerState tolerates a null identity by design.
-//
-// The repair is a capability-gated 0192 command, never a table grant. What
-// follows pins the seam: that the command is used, WITH WHICH secrets, and that
-// every way of not being the proven recipient yields no identity and no booking.
 describe("recipient identity comes from the gated command, not the table", () => {
   const bookable = () =>
     publicBookAppointmentAction.mockResolvedValue({
@@ -580,9 +407,6 @@ describe("recipient identity comes from the gated command, not the table", () =>
     await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
     const call = identityCall();
     expect(call, "identity must be read through the 0192 command").toBeDefined();
-    // WHICH secrets it presented, not merely that it called something. Handing
-    // the command a different token or a stale capability would be a real
-    // authorisation defect, and a shape-only assertion could not see it.
     expect(call?.token).toBe(TOKEN);
     expect(call?.capability).toBe(CAPABILITY);
   });
@@ -598,26 +422,12 @@ describe("recipient identity comes from the gated command, not the table", () =>
   });
 
   it("BEARER ONLY: it never even asks for an identity, and books nothing", async () => {
-    // Possession of the link must not reach the command at all — asking would
-    // hand the database a bearer request to refuse, when there is nothing here
-    // to ask about.
     const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
     expect(identityRpcCalls, "a bearer must not reach the identity command").toHaveLength(0);
     expect(publicBookAppointmentAction).not.toHaveBeenCalled();
     expect(out.kind).toBe("proof");
   });
 
-  /**
-   * THE LOOP THIS BLOCK EXISTS TO CLOSE.
-   *
-   * A capability the DATABASE has rejected still carries a valid HMAC and a
-   * future signed expiry in the cookie, so this surface kept treating the
-   * browser as proven: the offer rendered as proven, Book hit the same refusal,
-   * and "try again" was the one instruction that could never work. Every proof
-   * refusal must instead drop the cookie and return the recipient to proof —
-   * the same recovery the booking authority's in-scope `invitation_refused`
-   * already used, not a second proof model.
-   */
   const expectProofRecovery = (out: InvitationViewState, why: string) => {
     expect(out.kind, `${why} — must return the proof state`).toBe("proof");
     if (out.kind !== "proof") throw new Error("unreachable");
@@ -627,9 +437,6 @@ describe("recipient identity comes from the gated command, not the table", () =>
       cookieJar.has("wl_proof_capability"),
       `${why} — the dead capability must be dropped`,
     ).toBe(false);
-    // `kind: "proof"` carries no slots at all, so a refused recipient cannot be
-    // shown selectable times — that is a type-level guarantee, not an assertion
-    // this test has to make.
     expect(publicBookAppointmentAction).not.toHaveBeenCalled();
   };
 
@@ -641,10 +448,6 @@ describe("recipient identity comes from the gated command, not the table", () =>
   });
 
   it("CROSS-INVITATION: another invitation's capability restarts proof", async () => {
-    // At this seam a capability minted for a different invitation is simply not
-    // this invitation's current one, which is exactly how the database refuses
-    // it — the cross-invitation and cross-studio cases are proved against real
-    // PostgreSQL in tests/db/waitlist-recipient-proof.db.test.ts.
     cookieJar.set("wl_proof_capability", signedCapability(TOKEN, "f".repeat(64)));
     const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
     expectProofRecovery(out, "another invitation's capability");
@@ -661,12 +464,6 @@ describe("recipient identity comes from the gated command, not the table", () =>
   }
 
   it("ONLY `resolved` yields an identity — a refusal carrying fields is still a refusal", async () => {
-    // The shipped command returns all three columns null on every refusal, so
-    // with a well-behaved database this rule is unreachable and a test that
-    // relied on the nulls would prove nothing about it. The database is made to
-    // break its contract here instead: the refusal arrives WITH a name and an
-    // address, and this layer must still book nothing, because it reads
-    // `result` rather than inferring authorisation from the presence of data.
     prove();
     bookable();
     identityFixture.result = "proof_expired";
@@ -675,13 +472,6 @@ describe("recipient identity comes from the gated command, not the table", () =>
     expectProofRecovery(out, "a refusal carrying identity columns");
   });
 
-  // ---------------------------------------------------------------------
-  // NON-PROOF FAILURES ARE NOT PROOF FAILURES
-  // ---------------------------------------------------------------------
-  //
-  // Telling a recipient whose proof is perfectly good to start over — and
-  // dropping their live capability on the way — is its own defect. Only the
-  // three results that actually speak about proof may reach that recovery.
   for (const other of ["not_live", "invalid_token", "invalid_input", "identity_unavailable"]) {
     it(`${other}: fails closed WITHOUT claiming the proof lapsed`, async () => {
       prove();
@@ -709,12 +499,7 @@ describe("recipient identity comes from the gated command, not the table", () =>
     expect(cookieJar.has("wl_proof_capability")).toBe(true);
   });
 
-  // ---------------------------------------------------------------------
-  // THE RENDER PATH RECOVERS THE SAME WAY
-  // ---------------------------------------------------------------------
   it("RELOAD with a still-signed cookie the DATABASE rejects does not render as proven", async () => {
-    // The exact loop: HMAC valid, signed expiry in the future, capability dead.
-    // Before this repair the offer rendered as proven and every Book failed.
     prove();
     identityFixture.result = "proof_invalid";
     const out = await loadInvitationAction(TOKEN);
@@ -726,11 +511,6 @@ describe("recipient identity comes from the gated command, not the table", () =>
   });
 
   it("and the RENDER recovery survives a phase that cannot write cookies", async () => {
-    // `page.tsx` renders through `loadInvitationAction`, and Next only permits
-    // `cookies().set` in the ACTION phase — it throws otherwise. The recovery
-    // must degrade to a no-op clear rather than turning a stale capability into
-    // a 500 on the invitation page, so the state is still proof-required and
-    // still explains itself.
     prove();
     identityFixture.result = "proof_invalid";
     cookiesReadonly.on = true;
@@ -802,7 +582,6 @@ describe("the link alone is not authorisation", () => {
     const fd = publicBookAppointmentAction.mock.calls[0][0] as FormData;
     expect(fd.get("invitation_token")).toBe(TOKEN);
     expect(fd.get("invitation_capability")).toBe(CAPABILITY);
-    // The invited identity is read server-side; the recipient types no address.
     expect(fd.get("email")).toBe("chloe@example.test");
     expect(fd.get("name")).toBe("Chloe");
     expect(out.kind).toBe("booked");
@@ -828,10 +607,7 @@ describe("secrets never cross the action boundary", () => {
     expect(strings).not.toContain(CAPABILITY);
     expect(strings).not.toContain(CODE);
     expect(strings).not.toContain(CHALLENGE_ID);
-    // The capability went to an httpOnly cookie instead -- signed and bound to
-    // this invitation, so the stored value is not the bare credential either.
     expect(cookieJar.get("wl_proof_capability")).toBe(
-      // Signed over the DATABASE's expiry, which is what the command returned.
       signedCapability(TOKEN, CAPABILITY, "2026-10-07T12:30:00Z"),
     );
   });
@@ -850,17 +626,6 @@ describe("secrets never cross the action boundary", () => {
   });
 
   it("REQUESTING A NEW CODE DROPS THE OLD COOKIE", async () => {
-    // `begin_waitlist_invitation_proof` clears the database capability when it
-    // mints a replacement, but the signed cookie is independent of that: its
-    // HMAC binds a capability to a token and its expiry is the COOKIE's, not
-    // the database's. Leaving it meant a later reload verified the signature,
-    // saw a still-future expiry, and rendered `proven` against a capability the
-    // database would already reject.
-    //
-    // Reachable without anything exotic: a second tab still on the proof form,
-    // or the `decline_unavailable` path that returns the proof screen without
-    // clearing its cookie. Asking for a fresh code is the ordinary move from
-    // either.
     cookieJar.set(
       "wl_proof_capability",
       signedCapability(TOKEN, CAPABILITY, "2026-10-07T12:30:00Z"),
@@ -877,8 +642,6 @@ describe("secrets never cross the action boundary", () => {
   });
 
   it("NON-VACUITY — a failed begin leaves the cookie alone", async () => {
-    // Only a REPLACEMENT invalidates the old capability. Clearing on every
-    // outcome would log out a recipient whose request merely failed to send.
     cookieJar.set(
       "wl_proof_capability",
       signedCapability(TOKEN, CAPABILITY, "2026-10-07T12:30:00Z"),
@@ -891,13 +654,6 @@ describe("secrets never cross the action boundary", () => {
   });
 
   it("PROOF SUBMISSION IS THROTTLED BEFORE THE FIRST DATABASE READ", async () => {
-    // 0192 bounds a challenge to five wrong GUESSES; it does not bound REQUEST
-    // VOLUME, and the two are different protections. Unlimited submissions drove
-    // indexed lookups on a public endpoint for an invalid token — and, with a
-    // VALID one, kept taking the invitation row's lock past the fifth attempt
-    // merely to be told `too_many_attempts`, contending with the real
-    // recipient's verification or redemption. The counter cannot stop that: it
-    // is consulted only once the row has been reached.
     rateLimitAllows.allowed = false;
 
     const out = await submitInvitationProofAction(TOKEN, CODE, {
@@ -906,15 +662,12 @@ describe("secrets never cross the action boundary", () => {
     });
 
     expect(rateLimitCalls).toContain("invitation-proof-submit");
-    // Refused BEFORE any read: the resolve never ran, so a refusal is free.
     expect(resolveInvitation).not.toHaveBeenCalled();
     expect(completeRecipientProof).not.toHaveBeenCalled();
     expect(out.kind).toBe("proof");
   });
 
   it("NON-VACUITY — an allowed submission still reaches the command", async () => {
-    // Without this the assertions above would pass against an action that never
-    // worked at all.
     completeRecipientProof.mockResolvedValue({ kind: "invalid", remainingAttempts: 4 });
 
     await submitInvitationProofAction(TOKEN, CODE, {
@@ -937,7 +690,6 @@ describe("secrets never cross the action boundary", () => {
 describe("out-of-scope slots are never serialised", () => {
   beforeEach(() => {
     cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    // Two candidate instants: a Wednesday and a Sunday, in Toronto.
     fetchPublicSlotsAction.mockResolvedValue({
       ok: true,
       slots: [
@@ -948,7 +700,7 @@ describe("out-of-scope slots are never serialised", () => {
   });
 
   it("drops days the offer does not permit", async () => {
-    resolveInvitation.mockResolvedValue(liveResolve([3])); // Wednesdays only
+    resolveInvitation.mockResolvedValue(liveResolve([3]));
     const out = await loadInvitationAction(TOKEN);
     if (out.kind !== "offer") throw new Error(`expected offer, got ${out.kind}`);
     const dates = out.days.map((d) => d.date);
@@ -968,10 +720,6 @@ describe("terminal states are explicit", () => {
   it.each([
     ["expired", "expired"],
     ["released", "revoked"],
-    // P1 4007891164. `loadInvitationAction` IS the reload path: all it can see
-    // is that the invitation was spent, and that is not appointment evidence.
-    // `already_redeemed` would assert a booking exists and send the recipient
-    // after a confirmation that may never arrive.
     ["already_redeemed", "already_used"],
     ["declined", "declined"],
   ])("a %s invitation closes with reason %s", async (resolved, reason) => {
@@ -988,9 +736,6 @@ describe("terminal states are explicit", () => {
   });
 });
 
-// P2-A. Every booking failure used to re-render the offer with no message and
-// leave the capability in place, so a spent invitation showed live selectable
-// times and an ordinary retry looked like the tap had done nothing.
 describe("P2-A — a refused booking says what happened", () => {
   beforeEach(() => { cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY)); });
 
@@ -1003,7 +748,6 @@ describe("P2-A — a refused booking says what happened", () => {
     expect(out.kind).toBe("closed");
     if (out.kind !== "closed") throw new Error("unreachable");
     expect(out.reason).toBe("consumed_without_booking");
-    // The capability authorises nothing now and must not survive.
     expect(cookieJar.has("wl_proof_capability")).toBe(false);
   });
 
@@ -1013,7 +757,6 @@ describe("P2-A — a refused booking says what happened", () => {
     expect(out.kind).toBe("offer");
     if (out.kind !== "offer") throw new Error("unreachable");
     expect(out.refusal).toBe("slot_taken");
-    // Still usable: the capability survives so the recipient can pick again.
     expect(cookieJar.has("wl_proof_capability")).toBe(true);
   });
 
@@ -1033,10 +776,6 @@ describe("P2-A — a refused booking says what happened", () => {
   });
 });
 
-// P3-A. The first render used to treat the PRESENCE of any 64-hex cookie as
-// proof, so a hand-set value rendered the slot list without proving. The cookie
-// is now signed and bound to one invitation, and verified before anything
-// renders.
 describe("P3-A — the render gate is the authority gate", () => {
   it("an unsigned bare capability does not unlock the times", async () => {
     cookieJar.set("wl_proof_capability", CAPABILITY);
@@ -1067,7 +806,6 @@ describe("P3-A — the render gate is the authority gate", () => {
   });
 });
 
-// P3-B. A failed decline used to return the proof screen with no explanation.
 describe("0325 — an answers command that says the invitation is not live says so neutrally, never 'proof lapsed'", () => {
   beforeEach(() => {
     cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
@@ -1117,8 +855,6 @@ describe("P3-B — a failed decline says why", () => {
     const out = await declineInvitationAction(TOKEN);
     if (out.kind !== "proof") throw new Error("unreachable");
     expect(out.notice).toBe("decline_unavailable");
-    // The request may still have landed; discarding the credential would strand
-    // a recipient who is about to retry.
     expect(cookieJar.has("wl_proof_capability")).toBe(true);
   });
 
@@ -1135,15 +871,11 @@ describe("P3-B — a failed decline says why", () => {
   });
 });
 
-// P2-A. `invitation_refused` is ambiguous at this layer: the booking action
-// emits it both for an out-of-scope slot and for a capability that failed the
-// gate. Treating them alike told a recipient whose proof had lapsed to "choose
-// one of the times shown" and left the dead cookie in place.
 describe("P2-A — a lapsed capability restarts proof; a bad slot does not", () => {
   beforeEach(() => { cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY)); });
 
   it("an IN-SCOPE slot refused means the proof lapsed: clear and re-prove", async () => {
-    resolveInvitation.mockResolvedValue(liveResolve(null)); // every day offered
+    resolveInvitation.mockResolvedValue(liveResolve(null));
     publicBookAppointmentAction.mockResolvedValue({ ok: false, code: "invitation_refused", error: "x" });
     const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
     expect(out.kind).toBe("proof");
@@ -1153,9 +885,8 @@ describe("P2-A — a lapsed capability restarts proof; a bad slot does not", () 
   });
 
   it("an OUT-OF-SCOPE slot refused keeps the offer and the capability", async () => {
-    resolveInvitation.mockResolvedValue(liveResolve([1])); // Mondays only
+    resolveInvitation.mockResolvedValue(liveResolve([1]));
     publicBookAppointmentAction.mockResolvedValue({ ok: false, code: "invitation_refused", error: "x" });
-    // 2026-10-07 is a Wednesday in Toronto.
     const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
     expect(out.kind).toBe("offer");
     if (out.kind !== "offer") throw new Error("unreachable");
@@ -1164,7 +895,6 @@ describe("P2-A — a lapsed capability restarts proof; a bad slot does not", () 
   });
 });
 
-/** Calendar arithmetic on plain YYYY-MM-DD, independent of anything under test. */
 function addDaysUtc(dateStr: string, days: number): string {
   return new Date(Date.parse(`${dateStr}T00:00:00.000Z`) + days * 86_400_000)
     .toISOString()
@@ -1175,39 +905,19 @@ function daysInclusive(fromStr: string, toStr: string): number {
     / 86_400_000 + 1;
 }
 
-// P2-B. The day list used to stop after 21 days with no pagination and no
-// signal, so a longer offer silently lost its tail.
 describe("P2-B — the whole authorised window is reachable", () => {
-  // WHY THE CLOCK IS FROZEN HERE.
-  //
-  // The stop is `min(scope end, studio public-booking horizon)`, and the
-  // horizon is `today + months * 31` — a function of WHEN THE SUITE RUNS. On
-  // the real clock this block's boundary drifted a day per day until, on
-  // 2026-09-13, `today + 93` reached the scope's own end: the horizon stopped
-  // binding, the walk covered the entire 76-day scope, and the bound assertion
-  // went red. No runtime behaviour changed on that day, and none is asserted
-  // differently now. Freezing `now` turns the horizon into a fixture fact, so
-  // the boundary is derivable instead of drifting.
   const FROZEN_NOW = new Date("2026-08-05T12:00:00.000Z");
-  const FROZEN_TODAY = "2026-08-05"; // that instant's America/Toronto calendar date
-  // FOUR, deliberately NOT the default three: the runtime is supposed to read
-  // the STUDIO's configured horizon, and a fixture sitting on the default
-  // cannot tell "read the studio" apart from "fell back".
+  const FROZEN_TODAY = "2026-08-05";
   const HORIZON_MONTHS = 4;
-  const DAYS_PER_HORIZON_MONTH = 31; // lib/booking/horizon's conservative month
+  const DAYS_PER_HORIZON_MONTH = 31;
   const SCOPE_START = "2026-10-01";
-  const SCOPE_END = "2026-12-15"; // 76 days — deliberately reaching PAST the horizon
+  const SCOPE_END = "2026-12-15";
 
-  // Derived by plain calendar arithmetic, NOT by calling `horizonRangeInStudioTz`.
-  // That function is part of the chain under test, so computing the expected
-  // boundary with it would assert only that the code agrees with itself.
   const EXPECTED_SCAN_END = addDaysUtc(FROZEN_TODAY, HORIZON_MONTHS * DAYS_PER_HORIZON_MONTH);
   const EXPECTED_DAYS = daysInclusive(SCOPE_START, EXPECTED_SCAN_END);
-  const RETIRED_CAP_DAYS = 21; // the arbitrary constant this replaced
+  const RETIRED_CAP_DAYS = 21;
 
   beforeEach(() => {
-    // Only `Date` is faked. The action awaits real promises, and faking timers
-    // wholesale would stall them.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(FROZEN_NOW);
     studioFixture.horizonMonths = HORIZON_MONTHS;
@@ -1221,10 +931,6 @@ describe("P2-B — the whole authorised window is reachable", () => {
     vi.useRealTimers();
   });
 
-  // THE FIXTURE MUST ACTUALLY POSE THE QUESTION. If the horizon ever landed on
-  // or past the scope's end, every assertion below would still pass while
-  // proving only that the walk respects `endDate` — which is the precise way
-  // this block went vacuous before. Fail loudly instead.
   it("poses a scope that genuinely OUTRUNS the horizon", () => {
     expect(EXPECTED_SCAN_END < SCOPE_END).toBe(true);
     expect(EXPECTED_DAYS).toBeGreaterThan(RETIRED_CAP_DAYS);
@@ -1246,15 +952,6 @@ describe("P2-B — the whole authorised window is reachable", () => {
   });
 
   it("reaches the final day the studio can actually be BOOKED on", async () => {
-    // NOT blindly `scope.endDate`. The scan is intersected with the studio's
-    // own public booking horizon, because `fetchPublicSlotsAction` refuses a
-    // date beyond it — so a scope reaching past the horizon names dates that
-    // are unbookable by ANY route, and walking them would spend the whole
-    // budget discovering that one refusal at a time.
-    //
-    // The fixture studio configures FOUR months, so the walk stops at that
-    // horizon rather than at the scope's later end — and the last day is
-    // derived from the frozen clock, not day 21 and not a magic date.
     longOffer(null);
     const out = await loadInvitationAction(TOKEN);
     if (out.kind !== "offer") throw new Error("unreachable");
@@ -1268,23 +965,15 @@ describe("P2-B — the whole authorised window is reachable", () => {
   });
 
   it("STOPS AT THE HORIZON, and does not query past it", async () => {
-    // The bound that makes a mistyped `9999-12-31` finite. Without it the walk
-    // allocated every date in the range before the first fetch.
     longOffer(null);
     await loadInvitationAction(TOKEN);
 
-    // The loader is REACHED, once, for a real range — so none of what follows
-    // can be satisfied by an offer that was never bookable in the first place.
     expect(fetchPublicSlotsForDates).toHaveBeenCalledTimes(1);
     const asked = (fetchPublicSlotsForDates.mock.calls[0]![0] as { dates: string[] }).dates;
 
-    // A. MATERIALLY PAST THE RETIRED CAP — not "one more than 21".
     expect(asked.length).toBeGreaterThan(RETIRED_CAP_DAYS * 2);
     expect(asked).toContain(addDaysUtc(SCOPE_START, RETIRED_CAP_DAYS + 1));
 
-    // B. AND IT STOPS AT THE STUDIO'S OWN HORIZON — the exact derived date,
-    // strictly short of the scope it was given. An off-by-one either way, or a
-    // fall back to the default three months, moves this and fails.
     expect(asked[asked.length - 1]).toBe(EXPECTED_SCAN_END);
     expect(asked.length).toBe(EXPECTED_DAYS);
     expect(EXPECTED_SCAN_END < SCOPE_END).toBe(true);
@@ -1292,11 +981,6 @@ describe("P2-B — the whole authorised window is reachable", () => {
   });
 
   it("A THROTTLED READ IS AN ERROR, never an empty diary", async () => {
-    // The rate limiter used to be applied PER DATE inside the action, so a wide
-    // window drained its own quota and the refused days were silently skipped —
-    // truncation again, this time environment-dependent and invisible to any
-    // test without a configured limiter. The surface now gates once, and a
-    // refusal is reported rather than rendered as "nothing is open".
     fetchPublicSlotsForDates.mockResolvedValueOnce({
       ok: false as const,
       error: "rate limited",
@@ -1308,9 +992,6 @@ describe("P2-B — the whole authorised window is reachable", () => {
   });
 
   it("a FAR-FUTURE endDate cannot explode the scan", async () => {
-    // `0192` constrains the scope only to `start <= end`, so this is a legal
-    // invitation. It used to allocate tens of thousands of dates before the
-    // first fetch; `9999-12-31` could exhaust the invocation outright.
     const r = liveResolve(null);
     r.invitation.scope.startDate = SCOPE_START;
     r.invitation.scope.endDate = "9999-12-31";
@@ -1330,10 +1011,9 @@ describe("P2-B — the whole authorised window is reachable", () => {
   });
 
   it("queries only the days the offer permits", async () => {
-    longOffer([1]); // Mondays only
+    longOffer([1]);
     const out = await loadInvitationAction(TOKEN);
     if (out.kind !== "offer") throw new Error("unreachable");
-    // Every rendered day is a Monday, and the reads were not spent on the rest.
     for (const d of out.days) {
       expect(new Date(`${d.date}T12:00:00Z`).getUTCDay()).toBe(1);
     }
@@ -1341,15 +1021,9 @@ describe("P2-B — the whole authorised window is reachable", () => {
   });
 });
 
-// P2-D. The day filter used to build noon UTC and call it "noon in the studio's
-// zone". For a studio at UTC+13/+14 that lands on the NEXT local day, so a
-// Mondays-only offer queried Sundays, skipped Mondays, and rendered empty --
-// silent unavailability, in the very loop rewritten to end silent truncation.
 describe("P2-D — the day filter resolves against the studio's zone", () => {
   beforeEach(() => {
     cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    // 01:00Z on a given date is EARLY AFTERNOON the same day in Auckland, so a
-    // slot returned for date D is genuinely on D in the studio's zone.
     fetchPublicSlotsAction.mockImplementation(async ({ date }: { date: string }) => ({
       ok: true,
       slots: [{ start: `${date}T01:00:00.000Z`, end: `${date}T01:45:00.000Z` }],
@@ -1358,7 +1032,7 @@ describe("P2-D — the day filter resolves against the studio's zone", () => {
 
   it("renders Mondays for a UTC+13 studio", async () => {
     studioFixture.timezone = "Pacific/Auckland";
-    const r = liveResolve([1]); // Mondays only
+    const r = liveResolve([1]);
     r.invitation.scope.startDate = "2026-10-01";
     r.invitation.scope.endDate = "2026-10-31";
     resolveInvitation.mockResolvedValue(r);
@@ -1366,7 +1040,6 @@ describe("P2-D — the day filter resolves against the studio's zone", () => {
     const out = await loadInvitationAction(TOKEN);
     if (out.kind !== "offer") throw new Error(`expected offer, got ${out.kind}`);
     expect(out.days.length, "a Mondays-only Auckland offer must not render empty").toBeGreaterThan(0);
-    // Every rendered day is a Monday IN AUCKLAND.
     for (const d of out.days) {
       const noonLocal = new Date(`${d.date}T01:00:00.000Z`);
       expect(
@@ -1381,7 +1054,6 @@ describe("P2-D — the day filter resolves against the studio's zone", () => {
     r.invitation.scope.startDate = "2026-10-01";
     r.invitation.scope.endDate = "2026-10-31";
     resolveInvitation.mockResolvedValue(r);
-    // Toronto: 14:00Z is mid-morning the same day.
     fetchPublicSlotsAction.mockImplementation(async ({ date }: { date: string }) => ({
       ok: true,
       slots: [{ start: `${date}T14:00:00.000Z`, end: `${date}T14:45:00.000Z` }],
@@ -1392,10 +1064,6 @@ describe("P2-D — the day filter resolves against the studio's zone", () => {
   });
 });
 
-// P3-A. A valid signature proves only that WE minted the cookie for THIS
-// invitation. It said nothing about whether the capability was still live, so a
-// reload inside the cookie's max-age rendered the slot list as proven after the
-// capability had lapsed at the database.
 describe("P3-A — a lapsed capability stops reading as proven", () => {
   it("an EXPIRED capability does not unlock the times", async () => {
     const past = new Date(Date.now() - 60_000).toISOString();
@@ -1420,13 +1088,11 @@ describe("P3-A — a lapsed capability stops reading as proven", () => {
     const live = new Date(Date.now() + 20 * 60_000).toISOString();
     const future = new Date(Date.now() + 9_000_000).toISOString();
     const [cap, , sig] = signedCapability(TOKEN, CAPABILITY, live).split(".");
-    // Same capability, same signature, a later expiry pasted in.
     cookieJar.set("wl_proof_capability", `${cap}.${future}.${sig}`);
     expect((await loadInvitationAction(TOKEN)).kind).toBe("proof");
   });
 
   it("an unreadable expiry is treated as lapsed, not as permission", async () => {
-    // A signature over an unparseable expiry, assembled by hand.
     const badMs = "not-a-date";
     const bound = [createHash("sha256").update(TOKEN, "utf8").digest("hex"), CAPABILITY, badMs].join(".");
     const sig = createHmac("sha256", process.env.APPOINTMENT_SIGNING_SECRET as string).update(bound).digest("hex");
@@ -1440,14 +1106,10 @@ describe("P3-A — a lapsed capability stops reading as proven", () => {
       kind: "verified", rawCapability: CAPABILITY, expiresAt: dbExpiry,
     });
     await submitInvitationProofAction(TOKEN, CODE, { maskedContact: "c•••@e.test", expiresAt: "x" });
-    // Stored as epoch millis, but it is the DATABASE's instant, not a local one.
     expect(cookieJar.get("wl_proof_capability")).toContain(String(Date.parse(dbExpiry)));
   });
 });
 
-// P3-B. Proof succeeded but the capability could not be kept; the action used to
-// claim `proven` anyway and then refuse every Book for want of a cookie it had
-// never written.
 describe("P3-B — proof is not claimed when it cannot be retained", () => {
   const REAL = process.env.APPOINTMENT_SIGNING_SECRET;
   afterEach(() => { process.env.APPOINTMENT_SIGNING_SECRET = REAL; });
@@ -1464,11 +1126,6 @@ describe("P3-B — proof is not claimed when it cannot be retained", () => {
     expect(cookieJar.has("wl_proof_capability")).toBe(false);
   });
 
-  // P3-C. A cookie already in the jar must not survive the failure: `complete_`
-  // has just overwritten the invitation's capability hash, so the old one is
-  // dead at the database -- but its signature is still valid and its expiry has
-  // not passed, so a reload would render it as proven and contradict the message
-  // the recipient was just given.
   it("clears a cookie already in the jar rather than leaving a live-looking one", async () => {
     cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
     delete process.env.APPOINTMENT_SIGNING_SECRET;
@@ -1489,25 +1146,9 @@ describe("P3-B — proof is not claimed when it cannot be retained", () => {
   });
 });
 
-// ===========================================================================
-// P2-A — THE INVITATION SERVICE MUST BE ONE THE BOOKING PATH CAN ACCEPT
-// ===========================================================================
-//
-// A waitlist invite-to-book is the NEW-CLIENT CONSULTATION path. B2's scope
-// evaluation honours `scope_service_id` and answers a different question -- is
-// this slot inside the offered window -- so an invitation naming an ordinary
-// treatment, or a service since deactivated, passed every check this surface
-// made and rendered selectable times the booking command would refuse.
-//
-// The refusal now happens at the START of the journey. These tests assert the
-// ABSENCE of the downstream calls, not just the returned state: a screen that
-// says "closed" while still querying availability, minting proof codes or
-// posting to the booking action would satisfy a state-only assertion.
-
 describe("P2-A — an offer the booking path cannot accept is closed", () => {
   const SLOT = "2026-10-07T14:00:00.000Z";
 
-  /** Every recipient action, so a surface added later cannot skip the check. */
   const everyAction: Array<[string, () => Promise<InvitationViewState>]> = [
     ["load", () => loadInvitationAction(TOKEN)],
     ["request proof", () => requestInvitationProofAction(TOKEN)],
@@ -1517,8 +1158,6 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
     ["book", () => bookInvitationSlotAction(TOKEN, SLOT)],
   ];
 
-  // 0204 `invited_book` refuses even a valid invitation while admission is closed, so the
-  // screen must not list times it cannot book, and a late refusal must not read as "try again".
   describe("new-client admission is CLOSED", () => {
     beforeEach(() => {
       studioFixture.admissionMode = "closed";
@@ -1593,14 +1232,13 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
       const out = await bookInvitationSlotAction(TOKEN, SLOT);
       expect(out.kind).toBe("closed");
       if (out.kind !== "closed") throw new Error("unreachable");
-      // still waitlist on the re-read: not provably closed, so the non-asserting wording
       expect(out.reason).toBe("admission_unreadable");
     });
 
     it("a commit-time refusal that re-reads as closed says closed", async () => {
       studioFixture.admissionMode = "waitlist";
       publicBookAppointmentAction.mockImplementation(async () => {
-        studioFixture.admissionMode = "closed"; // the owner closed it between load and commit
+        studioFixture.admissionMode = "closed";
         return { ok: false, error: "x", code: "new_client_admission_closed" };
       });
       const out = await bookInvitationSlotAction(TOKEN, SLOT);
@@ -1614,7 +1252,6 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
       serviceFixture.name = "Laser — full leg";
       serviceFixture.modality = "laser";
       serviceFixture.active = true;
-      // Proven, so nothing below can be explained away as "they never proved".
       cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
     });
 
@@ -1628,7 +1265,6 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
     it("presents NO slots as bookable — the availability engine is never asked", async () => {
       const out = await loadInvitationAction(TOKEN);
       expect(out.kind).toBe("closed");
-      // The state carries no `days` at all, and nothing walked the window.
       expect(out).not.toHaveProperty("days");
       expect(fetchPublicSlotsForDates).not.toHaveBeenCalled();
       expect(fetchPublicSlotsAction).not.toHaveBeenCalled();
@@ -1652,8 +1288,6 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
     it("SUBSTITUTES NOTHING — the service named is the one refused", async () => {
       const out = await loadInvitationAction(TOKEN);
       if (out.kind !== "closed") throw new Error("unreachable");
-      // The recipient sees what they were actually offered. A studio's real
-      // consultation service is never quietly swapped in behind the name.
       expect(out.presentation?.serviceName).toBe("Laser — full leg");
     });
 
@@ -1665,8 +1299,6 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
     it("does not claim the studio withdrew the offer", async () => {
       const out = await loadInvitationAction(TOKEN);
       if (out.kind !== "closed") throw new Error("unreachable");
-      // `revoked` is a factual claim about the operator's actions. Nothing here
-      // knows it to be true, and the invitation is in fact still live.
       expect(out.reason).not.toBe("revoked");
     });
   });
@@ -1706,8 +1338,6 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
       expect(out.kind).toBe("offer");
     });
 
-    // The name fallback is part of the SHARED rule, not a second one: studios
-    // that never set `modality` are recognised by the booking path the same way.
     it("an unset modality named like a consultation still renders the offer", async () => {
       serviceFixture.modality = null;
       serviceFixture.name = "New Client Consultation";
@@ -1724,15 +1354,12 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
       expect(out.kind).toBe("booked");
     });
 
-    // NON-VACUITY. Without this the suite above could pass because the fixture
-    // never produces a bookable offer at all.
     it("an eligible offer DOES walk the availability window", async () => {
       await loadInvitationAction(TOKEN);
       expect(fetchPublicSlotsForDates).toHaveBeenCalled();
     });
   });
 });
-
 
 describe("HON-7: reopening a spent invitation", () => {
   const BOOKED_ROW = {
@@ -1768,7 +1395,6 @@ describe("HON-7: reopening a spent invitation", () => {
     ["a booking with no link", [{ ...BOOKED_ROW, starts_at: null }]],
     ["a cancelled appointment", [{ ...BOOKED_ROW, state: "booked_cancelled", starts_at: null }]],
   ])("an UNPROVEN holder gets only the neutral 'already used' view, no detail: %s", async (_l, rows) => {
-    // No capability cookie: a link alone proves nothing about who holds it.
     bookingStateFixture.rows = rows as Array<Record<string, unknown>>;
     const view = await loadInvitationAction(TOKEN);
     expect(view).toEqual(ALREADY_USED);
@@ -1801,9 +1427,6 @@ describe("HON-7: reopening a spent invitation", () => {
     expect(await loadInvitationAction(TOKEN)).toEqual(ALREADY_USED);
   });
 
-  // HOW LONG THE PROOF LIVES. The cookie carries the DATABASE's own expiry (30
-  // minutes from the proof), so a proven reopen exists only inside that window,
-  // and only while the cookie survives. A successful booking CLEARS it.
   it("a successful booking clears the capability, so the very next reload of the spent link is UNPROVEN", async () => {
     resolveInvitation.mockResolvedValue({ kind: "live", invitation: { studioId: STUDIO, scope: { serviceId: SERVICE } } });
     prove();
@@ -1844,8 +1467,6 @@ describe("HON-7: reopening a spent invitation", () => {
       .sort()
       .map((f) => ({ f, found: [...readFileSync(path.join(dir, f), "utf8").matchAll(ASSIGN)] }))
       .filter((h) => h.found.length > 0);
-    // NONE is a failure (the source moved), and so is more than one assignment in
-    // the latest file (which one is the TTL?).
     expect(hits.length, "no migration sets the capability expiry").toBeGreaterThan(0);
     const latest = hits[hits.length - 1];
     expect(latest.found.length, `${latest.f} sets the expiry more than once`).toBe(1);
@@ -1859,8 +1480,6 @@ describe("HON-7: reopening a spent invitation", () => {
 
   it("OLD (flag-OFF) PATH, appointment since CANCELLED: no link row exists, so nobody is ever told 'You're booked'", async () => {
     delete process.env.WAITLIST_BOOKING_COMMAND;
-    // The old path never writes a link, so the database answers 'booked' with no
-    // time whether or not the appointment was cancelled afterwards.
     bookingStateFixture.rows = [{ ...BOOKED_ROW, starts_at: null }];
     const unproven = await loadInvitationAction(TOKEN);
     expect(unproven).toEqual(ALREADY_USED);
@@ -1890,7 +1509,6 @@ describe("HON-7: reopening a spent invitation", () => {
     expect(await bookInvitationSlotAction(TOKEN, "2026-10-15T14:00:00.000Z")).toMatchObject(asBefore);
   });
 });
-
 
 describe("studio-managed appointments override invitation authority",()=>{
   it("an old invitation neither lists times, sends proof nor commits a booking while managed",async()=>{

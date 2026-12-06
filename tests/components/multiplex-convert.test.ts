@@ -1,10 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-8 (Sam). A SAVED legacy area (the whole-session copy writes one) cannot take a native MultiPlex identity while it holds legacy readings, so choosing
-// MultiPlex there used to write a label and show no structured fields. Now it opens an EXPLICIT panel: the readings that will be replaced are listed read-only,
-// nothing changes until the button is pressed, Cancel only closes it. MultiPlex is never hidden from the list (the old hide was rejected), so an area saved with
-// the MultiPlex label keeps the option however the draft changes (Codex P2).
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => nav,
@@ -127,7 +123,6 @@ describe("a saved legacy area: MultiPlex asks first, by an explicit step", () =>
 
   it("a saved area with NO readings yet is converted the same way, and says so", async () => {
     await mount({ ...BASE, mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
-    // Sam's own path: Thermolysis first, then Modality.
     const thermo = Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "Thermolysis")!;
     await act(async () => { thermo.click(); });
     await choose("Multiplex");

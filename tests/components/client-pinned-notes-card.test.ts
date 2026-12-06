@@ -13,13 +13,6 @@ import {
 import { PinnedNotesReadonly } from "@/components/pinned-notes-readonly";
 import type { ClientPinnedNote } from "@/lib/types/database";
 
-// HON-9: the FULL pinned note is readable in place. The read surfaces already
-// wrapped (dashboard roster, client card); the edit and add fields were a
-// single-line <input> that scrolled a 200-character note sideways inside one
-// line, and the appointment page's read-only list could be pushed sideways by a
-// long unbroken note. The unit lane is node + static markup (no click-through);
-// auto-grow and the keyboard path are proved in e2e/pinned-note-edit-mobile.
-
 const LONG = `${"Allergic to lidocaine, prefers the right side first, numbs easily on the upper lip; ".repeat(3)}`.slice(0, MAX_LENGTH);
 
 function note(text: string, id = "note-1"): ClientPinnedNote {
@@ -146,8 +139,6 @@ describe("PinnedNotesReadonly: a long unbroken note wraps instead of pushing the
 });
 
 describe("auto-height fits the whole note (source pins; layout is proved in e2e)", () => {
-  // The unit lane cannot measure layout, so the two sizing rules are pinned in
-  // the source; e2e/pinned-note-edit-mobile measures scrollHeight vs clientHeight.
   const src = readFileSync(path.resolve(__dirname, "../../components/client-pinned-notes-card.tsx"), "utf8");
   const code = src.replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
 

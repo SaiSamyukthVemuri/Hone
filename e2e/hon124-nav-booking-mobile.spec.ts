@@ -2,14 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, getClientIdByEmail, getAppointmentsForClient, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// HON-124 PR 1 · mobile navigation + public booking feedback, at iPhone width,
-// by touch AND keyboard. Every assertion is on the property itself: where focus
-// IS after a key, how many appointment rows EXIST after a double press, whether
-// a focused control's box is BELOW the sticky header.
-
 test.describe.configure({ mode: "serial" });
 
-// Same explicit iPhone-class emulation as mobile-ux.spec.ts (chromium lane).
 test.use({
   viewport: { width: 390, height: 844 },
   hasTouch: true,
@@ -29,7 +23,6 @@ async function shot(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` });
 }
 
-/** True when document.activeElement is inside #main-content. */
 const focusInMain = (page: Page) =>
   page.evaluate(() => document.activeElement?.closest("#main-content") != null);
 
@@ -40,20 +33,12 @@ async function expectSkipLinkReachesMain(page: Page) {
   await expect(skip).toBeInViewport();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#main-content$/);
-  // The NEXT tab stop is inside main: the header was bypassed.
   await page.keyboard.press("Tab");
   expect(await focusInMain(page), "Tab after the skip link left focus outside <main>").toBe(true);
 }
 
-/**
- * Item 5. From the LAST control in <main>, Shift+Tab upward (the direction
- * that scrolls a control to the top edge) and require every focused control's
- * box to start below the sticky header.
- */
 async function expectUpwardFocusClearsHeader(page: Page, minChecked = 10) {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    // Start from the LAST focusable in main and Shift+Tab upward: upward focus
-    // is the direction that scrolls a control to the top edge.
     await page.locator("#main-content").evaluate((main) => {
       const all = [...main.querySelectorAll<HTMLElement>("input, select, textarea, button, a[href]")].filter(
         (el) => el.getClientRects().length > 0 && !(el as HTMLInputElement).disabled && (el as HTMLInputElement).type !== "hidden",
@@ -94,7 +79,6 @@ test("marketing shell: skip link and phone menu (keyboard + touch)", async ({ pa
     const dialog = page.getByRole("dialog", { name: "Site navigation" });
     await expect(dialog).toBeVisible();
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
-    // Focus moved INTO the dialog (its Close control).
     await expect(dialog.getByRole("button", { name: "Close" })).toBeFocused();
     const current = dialog.locator('[aria-current="page"]');
     await expect(current).toHaveCount(1);
@@ -144,8 +128,6 @@ test("app shell: skip link, phone menu and sticky header", async ({ page }) => {
   });
 
   await test.step("item 10: Escape from inside the panel returns focus to the trigger", async () => {
-    // Keyboard into the panel: the panel follows the trigger in the DOM, so
-    // the next Tab stop after the trigger is the panel's first destination.
     await trigger.focus();
     await page.keyboard.press("Tab");
     await expect(nav.getByRole("link", { name: "Dashboard" })).toBeFocused();
@@ -228,8 +210,6 @@ test("public booking: progress, one row from a double press, honest success", as
   await page.getByLabel(/phone/i).fill("+1 555 555 0123");
   await shot(page, "booking-step-2-filled");
 
-  // Item 4: two presses in ONE task, before React can re-render the button as
-  // disabled. A plain dblclick() would not discriminate.
   const requests: string[] = [];
   page.on("request", (r) => {
     if (r.method() === "POST" && r.headers()["next-action"]) requests.push(r.url());
@@ -239,7 +219,6 @@ test("public booking: progress, one row from a double press, honest success", as
     btn.click();
   });
 
-  // Item 20: the confirmation appears only once the action answered ok.
   await expect(page.getByRole("heading", { name: /your appointment is booked/i })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("booking-progress")).toHaveText(/step 3 of 3/i);
   await shot(page, "booking-step-3-confirmed");
@@ -248,18 +227,15 @@ test("public booking: progress, one row from a double press, honest success", as
   expect(clientId).not.toBeNull();
   const rows = await getAppointmentsForClient(seed.studioId, clientId!);
   expect(rows, "a double press must leave exactly one appointment row").toHaveLength(1);
-  // And only one booking action was even sent.
   expect(requests.length, `booking actions posted: ${requests.length}`).toBe(1);
 });
 
 test("public booking: a taken time keeps every entry and says what to do", async ({ browser }) => {
-  // Two visitors pick the SAME time; the first books it, the second's submit is refused.
   const ctx = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
   const a = await (await browser.newContext(ctx)).newPage();
   const b = await (await browser.newContext(ctx)).newPage();
   await startNewClientBooking(a);
   const slotsB = await startNewClientBooking(b);
-  // Pick the same slot label on both.
   const label = (await slotsB.last().textContent())!.trim();
   await slotsB.last().click();
   const nameB = `Second Visitor ${Date.now()}`;
@@ -276,18 +252,14 @@ test("public booking: a taken time keeps every entry and says what to do", async
   await expect(a.getByRole("heading", { name: /your appointment is booked/i })).toBeVisible({ timeout: 20_000 });
 
   await b.getByRole("button", { name: /book appointment/i }).click();
-  // Item 19: the message says what happened and what to do next, in a live region.
   await expect(b.getByRole("alert").filter({ hasText: /no longer available/i })).toHaveText(
     /that time is no longer available\. please choose another time\./i,
   );
-  // Item 20: never optimistic.
   await expect(b.getByRole("heading", { name: /your appointment is booked/i })).toHaveCount(0);
   await expect(b.getByTestId("booking-progress")).toHaveText(/step 2 of 3/i);
-  // Every entry is kept.
   await expect(b.getByLabel(/your name/i)).toHaveValue(nameB);
   await expect(b.getByLabel(/^email/i)).toHaveValue(emailB);
   await expect(b.getByLabel(/phone/i)).toHaveValue("+1 555 555 0199");
-  // The taken time is no longer offered as the choice, so "choose another" is possible.
   await expect(b.getByRole("button", { name: label, exact: true })).toHaveCount(0, { timeout: 20_000 });
   if (SHOTS) await b.screenshot({ path: `${SHOTS}/booking-slot-taken-error.png` });
 

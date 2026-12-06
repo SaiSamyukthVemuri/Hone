@@ -89,7 +89,6 @@ describe("portal last-seen failures disclose only operational markers", () => {
   });
 });
 
-
 describe("portal lookup/logout diagnostics omit free-form provider text", () => {
   function expectMarker(log: ReturnType<typeof vi.spyOn>, event: string) {
     expect(log).toHaveBeenCalledOnce();
@@ -128,7 +127,6 @@ describe("portal lookup/logout diagnostics omit free-form provider text", () => 
   });
 });
 
-
 describe("an existing portal session after studio-managed mode is enabled", () => {
   it("does not return client access even though the cookie and session remain valid, and leaves no last-seen trace", async () => {
     const update = vi.fn(() => ({ eq: () => ({ then: (done: (x: unknown) => void) => done({ error: null }) }) }));
@@ -139,7 +137,6 @@ describe("an existing portal session after studio-managed mode is enabled", () =
       }),
     });
     expect(await getCurrentPortalSession()).toBeNull();
-    // A refused session is not stamped as seen (the touch runs only for a session that is used).
     expect(update).not.toHaveBeenCalled();
   });
 });

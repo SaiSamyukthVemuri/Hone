@@ -13,24 +13,6 @@ import {
   isClinicalResponseLabel,
 } from "@/lib/sessions/clinical-response";
 
-// SESSION 1A × SESSION 1B INTEGRATION.
-//
-// Session 1A widened the clinical-response classifier: the three safety-relevant
-// chips — "Redness (erythema)", "Slight swelling (edema)", "Sensitive skin" —
-// carry response meaning even though they have no coded enum member of their
-// own, and they rank through a declared coded PEER.
-//
-// The point-of-care memory card must CONSUME that contract, not re-implement it.
-// It has no classifier of its own: buildPointOfCareMemory calls
-// unifiedReactionLabels, so a change to 1A's central helper flows straight into
-// the card. These tests assert exactly that seam — if the classifier is ever
-// narrowed again, or if the memory card grows a second copy of the vocabulary,
-// they go red.
-//
-// The severity/notability RULES themselves are Session 1A's and are tested in
-// tests/lib/sessions/reaction-unified.test.ts. What is pinned here is that the
-// memory surface reproduces them faithfully.
-
 function entry(over: Partial<PointOfCareEntry> = {}): PointOfCareEntry {
   return {
     created_at: "2026-01-01T10:00:00Z",
@@ -69,9 +51,6 @@ describe("the three Session 1A safety-response chips reach point-of-care memory"
   });
 
   it("Redness (erythema) does NOT become notable merely because it is displayed", () => {
-    // Visibility and notability are separate decisions. Redness's declared peer
-    // is `mild_redness`, which is deliberately not in the attention set, so
-    // surfacing it on the memory card must not escalate the client.
     const chips = ["Redness (erythema)"];
     const m = memoryWith(chips);
     expect(m.areas[0].responseLine).toBe("Redness (erythema)");
@@ -100,8 +79,6 @@ describe("the three Session 1A safety-response chips reach point-of-care memory"
   });
 
   it("covers the WHOLE of Session 1A's declared safety-response set", () => {
-    // Guards against 1A adding a fourth label that the memory card silently
-    // never renders.
     for (const label of SAFETY_RESPONSE_LABELS) {
       const m = memoryWith([label]);
       expect(m.areas[0].responseLine).toBe(label);
@@ -127,8 +104,6 @@ describe("ordinary morphology chips stay out of the response line", () => {
   });
 
   it("never substring-matches a clinically distinct chip", () => {
-    // "Follicular erythema" is a laser-list term and must NEVER be folded in by
-    // an includes("erythema") style check.
     expect(isClinicalResponseLabel("Follicular erythema")).toBe(false);
     const m = memoryWith(["Follicular erythema"]);
     expect(m.areas[0].responseLine).toBeNull();
@@ -138,9 +113,7 @@ describe("ordinary morphology chips stay out of the response line", () => {
 describe("a legacy 'none' never suppresses a real recorded response", () => {
   it("legacy reaction_type='none' + Sensitive skin chip surfaces the real response", () => {
     const m = memoryWith(["Sensitive skin"], { reaction_type: "none" });
-    // Both are retained — the historical coded value AND the real response.
     expect(m.areas[0].responseLine).toContain("Sensitive skin");
-    // And the contradictory "No visible reaction" does not stand alone.
     expect(m.areas[0].responseLine).not.toBe("No visible reaction");
   });
 
@@ -166,7 +139,6 @@ describe("the memory card consumes the shared helper, it does not fork it", () =
   });
 
   it("a widened classifier flows through without touching the memory module", () => {
-    // The seam itself: every label 1A declares a response is one the card shows.
     for (const label of SAFETY_RESPONSE_LABELS) {
       expect(isClinicalResponseLabel(label)).toBe(true);
       expect(unifiedReactionLabels(null, [[label]])).toEqual([label]);

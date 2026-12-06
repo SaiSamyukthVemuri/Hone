@@ -4,10 +4,6 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The dismissals gate (HONE_DASHBOARD_DISMISSALS_ENABLED, default OFF). Migration 0298 is held, so the app must ship and work with the
-// gate OFF: no Dismiss, no Dismissed view, no "could not read" note, none of the three database commands called. The one count in the
-// heading and the unpaid reminders (authoritative amounts, 90 days / All outstanding) do not depend on it.
-
 const rpc = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<{ data: unknown; error: unknown }> => ({ data: { ok: true, changed: true }, error: null })));
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: vi.fn(async () => ({ practitioner: { role: "owner" }, studio: { id: "studio-1" } })),

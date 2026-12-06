@@ -4,10 +4,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeskCalendar } from "@/app/(desk)/desk/DeskCalendar";
 
-// The picked day and the "Booked for" notice belong to ONE calendar period. Leaving a period and coming back to it must start from that period's
-// default day with no old notice (as it did when the period remounted the calendar), while an open booking panel is not touched by a late view change
-// (tests/desk/desk-late-view-change.test.ts). DeskBooking is stubbed here so a completed booking can be driven directly through its onBooked callback.
-
 vi.mock("@/app/(desk)/desk/DeskBooking", () => ({
   DeskBooking: (props: { onBooked: (day: string) => void }) =>
     createElement("button", { type: "button", "data-testid": "book-thursday", onClick: () => props.onBooked("2099-06-18") }, "stub booking"),
@@ -49,7 +45,7 @@ describe("the picked day and the booked notice belong to one period", () => {
 
     render(NEXT_WEEK);
     expect(pressedDay()[0].getAttribute("aria-label")).toMatch(/June 22, 2099/);
-    render(MONDAY_WEEK); // press Next, then press back to the same week
+    render(MONDAY_WEEK);
 
     expect(pressedDay(), "the old pick came back").toHaveLength(1);
     expect(pressedDay()[0].getAttribute("aria-label")).toMatch(/June 15, 2099/);

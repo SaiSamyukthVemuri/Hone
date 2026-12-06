@@ -3,11 +3,6 @@ import { describe, expect, it } from "vitest";
 import { clinicalPacketName } from "@/lib/clients/identity";
 import { readPrintIdentities } from "@/lib/clients/print-identity";
 
-// HON-58 (OPS Q2): a printed clinical record carries the LEGAL name with the
-// preferred name in parentheses; a client with neither prints the name on file;
-// a failed read is reported (so the page can say so), never turned into a
-// claimed legal name. Synthetic names.
-
 type Opts = { hasPreferredColumn?: boolean; failClients?: boolean; failLegal?: boolean; legalTableMissing?: boolean; legalMissingOtherTable?: boolean };
 
 function fake(opts: Opts = {}) {

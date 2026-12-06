@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
 
-// Codex P2 4367401278: the records retry control must re-request the server
-// render (router.refresh()), never navigate to the URL already on screen.
-
 const refresh = vi.fn();
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push, replace: push }) }));

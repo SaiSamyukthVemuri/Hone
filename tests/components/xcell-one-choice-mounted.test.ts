@@ -3,9 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
 
-// HON-71, mounted: ONE xCell choice. The xCell Pur unit is reached through the xCell entry's mode and is never a second selectable
-// "xCell Pur" in the charting selector; the existing xCell settings stay the default; MultiPlex is the added mode.
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -90,7 +87,7 @@ describe("the panel acts on the host form's MultiPlex request (there is no secon
     const onMultiplexOutcome = (seq: number, o: string) => outcomes.push([seq, o]);
     mount({ onSelectMachine, onResolvedChoice: (c: unknown) => seen.push(c), onKindChange: (k: string) => kinds.push(k), onMultiplexOutcome });
     set(machineSelect(), "legacy:xcell");
-    await act(async () => { await Promise.resolve(); }); // the pick settles first: a request during a pending pick is dropped (P1)
+    await act(async () => { await Promise.resolve(); });
     rerender({ onSelectMachine, onResolvedChoice: (c: unknown) => seen.push(c), onKindChange: (k: string) => kinds.push(k), onMultiplexOutcome, multiplexRequest: { seq: 1, want: true } });
     await act(async () => { await Promise.resolve(); });
     expect(outcomes, "an applied request is reported EXACTLY once, under its token").toEqual([[1, "applied"]]);
@@ -128,12 +125,11 @@ describe("the panel acts on the host form's MultiPlex request (there is no secon
     await act(async () => { await Promise.resolve(); });
     expect(kinds.at(-1), "the dropped request is not replayed").toBe("legacy");
   });
-  // INSURANCE (#1603): each half of the freeze guard is pinned on its own, so removing either one fails a test.
   it("HALF 1 (selectionPending): a request made while a machine pick is still pending is dropped", async () => {
     const seen: unknown[] = []; const kinds: string[] = [];
     const common = { onSelectMachine: vi.fn(() => new Promise(() => undefined)), onResolvedChoice: (c: unknown) => seen.push(c), onKindChange: (k: string) => kinds.push(k) };
     mount(common);
-    set(machineSelect(), "legacy:xcell"); // the pick never settles
+    set(machineSelect(), "legacy:xcell");
     const held: unknown[] = [];
     rerender({ ...common, onMultiplexOutcome: (seq: number, o: string) => held.push([seq, o]), multiplexRequest: { seq: 1, want: true } });
     await act(async () => { await Promise.resolve(); });
@@ -156,7 +152,6 @@ describe("the panel acts on the host form's MultiPlex request (there is no secon
     host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
     render({});
     await act(async () => { await Promise.resolve(); });
-    // the machine picker is held while a save is unresolved, so reach legacy through the saved-identity prop instead of the select
     render({ initialLegacyChosen: true });
     await act(async () => { await Promise.resolve(); });
     render({ initialLegacyChosen: true, multiplexRequest: { seq: 1, want: true } });
@@ -197,7 +192,7 @@ describe("Settings > Machines shows no second xCell", () => {
   it("UNPUBLISHED: stays hidden", async () => {
     const { models } = await registerModels((p) => (p.profileId === "dectro-apilus:xcell-pur" ? [] : allPublished(p)), []);
     expect(models.map((m) => m.profileId)).not.toContain("dectro-apilus:xcell-pur");
-    expect(models.length).toBeGreaterThan(0); // the other models are unaffected
+    expect(models.length).toBeGreaterThan(0);
   });
   it("a studio that already has its xCell unit is not offered a second", async () => {
     const { models } = await registerModels(allPublished, [{ profileId: "dectro-apilus:xcell-pur" }]);

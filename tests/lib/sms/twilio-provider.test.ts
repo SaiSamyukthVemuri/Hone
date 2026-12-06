@@ -1,18 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// COMMS-01B — the REAL Twilio adapter, exercised against a stubbed fetch.
-//
-// WHY THIS FILE EXISTS. The fake provider proves the orchestration; it cannot
-// prove the adapter, because a fake does not enforce a provider's parameter
-// grammar. That gap shipped a defect: `isNumberAvailable` sent the E.164`+` to
-// Twilio's `Contains`, which accepts digits and `*`. Every live provisioning
-// attempt would have died on a 400 before any purchase, on a number that was
-// perfectly available -- and every test was green, because nothing checked what
-// the adapter actually put on the wire.
-//
-// So these tests assert the REQUEST, not just the response handling. No network
-// is touched: `fetch` is stubbed and every call is recorded.
-
 type Recorded = { url: string; method: string; body: string | null };
 
 let calls: Recorded[] = [];
@@ -38,7 +25,6 @@ function stubFetch(responses: Array<{ status: number; json: unknown }>) {
   );
 }
 
-// The adapter is server-only and reads credentials at call time.
 beforeEach(async () => {
   calls = [];
   vi.stubEnv("TWILIO_ACCOUNT_SID", "ACtest");
@@ -57,10 +43,6 @@ async function adapter() {
 
 const MG = (c: string) => `MG${c.repeat(32)}`;
 
-// ---------------------------------------------------------------------------
-// isNumberAvailable — the request grammar
-// ---------------------------------------------------------------------------
-
 describe("isNumberAvailable", () => {
   it("sends DIGITS to Contains, never the E.164 plus", async () => {
     stubFetch([
@@ -75,15 +57,12 @@ describe("isNumberAvailable", () => {
     expect(res.ok).toBe(true);
     if (res.ok) expect(res.available).toBe(true);
 
-    // THE ASSERTION THE DEFECT NEEDED. Twilio's Contains matches digits and
-    // `*`; a `+` yields 400 and would have killed every live attempt.
     const url = new URL(calls[0].url);
     expect(url.searchParams.get("Contains")).toBe("14165550100");
     expect(url.searchParams.get("Contains")).not.toContain("+");
   });
 
   it("still compares the RESPONSE in E.164, where the provider does speak it", async () => {
-    // A near-miss number must not count as the chosen one.
     stubFetch([
       { status: 200, json: { available_phone_numbers: [{ phone_number: "+14165550999" }] } },
     ]);
@@ -96,10 +75,6 @@ describe("isNumberAvailable", () => {
     if (res.ok) expect(res.available).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// purchaseNumber — 400 classification
-// ---------------------------------------------------------------------------
 
 describe("purchaseNumber", () => {
   it.each([21421, 21422, 21452])(
@@ -116,8 +91,6 @@ describe("purchaseNumber", () => {
   );
 
   it("does NOT tell the owner to pick another number for an unrelated 400", async () => {
-    // 21649 is a regulatory-bundle failure: it follows the owner to every
-    // number, so "choose another" sends them round a loop that cannot end.
     stubFetch([{ status: 400, json: { code: 21649 } }]);
     const provider = await adapter();
     const res = await provider.purchaseNumber({
@@ -138,16 +111,10 @@ describe("purchaseNumber", () => {
     });
     const body = new URLSearchParams(calls[0].body ?? "");
     expect(body.get("PhoneNumber")).toBe("+14165550100");
-    // AreaCode would let Twilio choose something else -- a silent substitution.
     expect(body.get("AreaCode")).toBeNull();
-    // The claim key rides along as the reconciliation handle.
     expect(body.get("FriendlyName")).toContain("hone-sms-");
   });
 });
-
-// ---------------------------------------------------------------------------
-// lookupResourcesByClaim — pagination must be exhaustive AND strict
-// ---------------------------------------------------------------------------
 
 describe("lookupResourcesByClaim", () => {
   const claimKey = `hone-sms-${"c".repeat(32)}`;
@@ -177,8 +144,6 @@ describe("lookupResourcesByClaim", () => {
     const res = await provider.lookupResourcesByClaim(claimKey);
 
     expect(res.ok).toBe(true);
-    // A first-page-only scan would have reported "no service" and licensed a
-    // duplicate. The account crosses one page at ~100 studios.
     if (res.ok) expect(res.found.messagingServiceSid).toBe(MG("2"));
   });
 
@@ -189,7 +154,6 @@ describe("lookupResourcesByClaim", () => {
     ]);
     const provider = await adapter();
     const res = await provider.lookupResourcesByClaim(claimKey);
-    // Absent metadata is not proof of absence.
     expect(res).toMatchObject({ ok: false, code: "provider_response_unparseable" });
   });
 
@@ -229,17 +193,12 @@ describe("lookupResourcesByClaim", () => {
       },
     ]);
     const provider = await adapter();
-    // Two numbers under one claim is the catastrophe; surfacing it beats guessing.
     expect(await provider.lookupResourcesByClaim(claimKey)).toMatchObject({
       ok: false,
       code: "provider_resource_mismatch",
     });
   });
 });
-
-// ---------------------------------------------------------------------------
-// Credentials
-// ---------------------------------------------------------------------------
 
 describe("credentials", () => {
   it("never puts the Auth Token in a URL or a body", async () => {
@@ -253,11 +212,6 @@ describe("credentials", () => {
   });
 
   it("refuses to call anything at all when unconfigured", async () => {
-    // Stub to EMPTY rather than unstubbing. `vi.unstubAllEnvs()` restores the
-    // ambient environment, and CI's ambient environment HAS Twilio
-    // credentials -- so this test passed locally (no creds) and failed in CI
-    // (creds present, adapter configured, fetch actually called). An assertion
-    // about "unconfigured" must construct that state, not assume it.
     vi.stubEnv("TWILIO_ACCOUNT_SID", "");
     vi.stubEnv("TWILIO_AUTH_TOKEN", "");
     stubFetch([{ status: 200, json: {} }]);
@@ -269,19 +223,9 @@ describe("credentials", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// lookupOwnedNumber — the census, on the wire (WILLOW ADOPTION)
-// ---------------------------------------------------------------------------
-//
-// The fake proves the orchestration reacts correctly to each verdict. It cannot
-// prove the ADAPTER produces the right verdict from a real payload, and that
-// gap is not theoretical: breaking the adapter's fail-closed entry check turned
-// nothing red until these tests existed.
-
 const PN = (c: string) => `PN${c.repeat(32)}`;
 const NUMBER = "+14165550100";
 
-/** One owned number, then a services page, then per-service membership probes. */
 function ownedThen(...rest: Array<{ status: number; json: unknown }>) {
   return [
     { status: 200, json: { incoming_phone_numbers: [{ sid: PN("a"), phone_number: NUMBER }] } },
@@ -324,8 +268,6 @@ describe("lookupOwnedNumber: read-only census", () => {
   });
 
   it("A MALFORMED SERVICE ENTRY FAILS THE CENSUS CLOSED", async () => {
-    // The skipped entry could be the one holding the number, so a census that
-    // ignored it and reported `not_associated` would license an attach.
     stubFetch(
       ownedThen({
         status: 200,
@@ -371,7 +313,6 @@ describe("lookupOwnedNumber: read-only census", () => {
   });
 
   it("A MALFORMED ENTRY NEVER YIELDS not_associated", async () => {
-    // The malformed entry is the holder. This is the exact misclassification.
     stubFetch(
       ownedThen({
         status: 200,
@@ -387,10 +328,6 @@ describe("lookupOwnedNumber: read-only census", () => {
   });
 
   it("a failed services page is a PROVIDER FAILURE, and never absence", async () => {
-    // SUPERSEDED SHAPE, SAME PROPERTY. This once asserted `unavailable`, because
-    // the census swallowed HTTP failures. A 500 is a provider failure and now
-    // keeps that classification -- what must never happen, and still cannot, is
-    // the page failing and the number reading as `not_associated`.
     stubFetch(ownedThen({ status: 500, json: {} }));
     const r = await (await adapter()).lookupOwnedNumber({
       phoneNumber: NUMBER,
@@ -401,8 +338,6 @@ describe("lookupOwnedNumber: read-only census", () => {
   });
 
   it("an unreadable pagination cursor is UNAVAILABLE, never absence", async () => {
-    // Only an EXPLICIT null ends the walk; a cursor we cannot read is not proof
-    // that no further pages exist.
     stubFetch(
       ownedThen({ status: 200, json: { services: [], meta: { next_page_url: 12345 } } }),
     );
@@ -471,8 +406,6 @@ describe("sendProvisioningTest: naming the sender on the wire (WILLOW ADOPTION)"
   });
 
   it("OMITS From entirely when no sender is named — the purchase path", async () => {
-    // The purchase path's service holds exactly one number, so it has nothing to
-    // disambiguate and its request grammar must not change.
     stubFetch([{ status: 201, json: { sid: "SM1", from: NUMBER } }]);
     await (await adapter()).sendProvisioningTest({
       messagingServiceSid: MG("b"),
@@ -485,7 +418,6 @@ describe("sendProvisioningTest: naming the sender on the wire (WILLOW ADOPTION)"
   });
 
   it("a provider rejection of the named From surfaces as a failure", async () => {
-    // Twilio refuses a From that is not in the service's sender pool.
     stubFetch([{ status: 400, json: { code: 21606, message: "From not in pool" } }]);
     const r = await (await adapter()).sendProvisioningTest({
       messagingServiceSid: MG("b"),
@@ -531,17 +463,6 @@ describe("sendProvisioningTest: the reported sender is secondary", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// CODEX P2 — the census must not launder a provider failure into "unavailable"
-// ---------------------------------------------------------------------------
-//
-// "The census could not be completed" and "the provider refused our credentials"
-// are different facts with different consequences. The first invites a retry;
-// the second is non-retryable and needs an operator. Collapsing 401/403 into an
-// incomplete-census result told adoption to persist provider_unavailable and
-// call it retryable, discarding a classification httpError already made
-// correctly.
 
 describe("lookupOwnedNumber: provider failures keep their classification", () => {
   const ownedOk = { status: 200, json: { incoming_phone_numbers: [{ sid: PN("a"), phone_number: NUMBER }] } };
@@ -595,7 +516,6 @@ describe("lookupOwnedNumber: provider failures keep their classification", () =>
   });
 
   it("a 404 membership probe still means 'not in this service'", async () => {
-    // The one status whose absence-meaning the endpoint genuinely defines.
     stubFetch([
       ownedOk,
       { status: 200, json: { services: [{ sid: MG("b") }], meta: { next_page_url: null } } },
@@ -609,8 +529,6 @@ describe("lookupOwnedNumber: provider failures keep their classification", () =>
   });
 
   it("a SUCCESSFUL but incomplete census is still unavailable", async () => {
-    // The distinction that must survive: 200 with unreadable pagination is a
-    // genuine census gap, not a provider failure.
     stubFetch([ownedOk, { status: 200, json: { services: [], meta: { next_page_url: 7 } } }]);
     const r = await (await adapter()).lookupOwnedNumber({
       phoneNumber: NUMBER,

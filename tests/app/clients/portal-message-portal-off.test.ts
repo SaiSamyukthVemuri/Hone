@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-47: createPortalMessageAction must refuse, on the server, when the studio's client portal is off or its policy is
-// unreadable: no message row, no email. The UI may hide or explain the action; this is the authority.
-
 const m = vi.hoisted(() => ({
   access: { allowed: true, studioName: "Studio" } as { allowed: boolean; studioName: string | null },
   inserts: 0,

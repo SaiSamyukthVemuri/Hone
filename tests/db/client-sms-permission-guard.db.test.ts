@@ -11,26 +11,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// 0211 — G3: a studio member cannot manufacture a client's SMS consent or
-// clear their STOP. BEHAVIOUR, against the real migrated database.
-// ===========================================================================
-//
-// Members write through the REAL `authenticated` role with their JWT claims
-// (`asUser`), which is exactly what a raw database API request runs: row-level
-// security applies, and so does the trigger. Trusted paths write as
-// `service_role` (the STOP route and public booking connect that way) or
-// through the real SECURITY DEFINER booking command (0204).
-//
-// What must hold:
-//   * a member never adds, changes or removes consent;
-//   * a member never clears, re-times or re-sources an opt-out, and neither
-//     does anyone else;
-//   * recorded consent evidence is write-once, for everyone;
-//   * a member CAN record a withdrawal: source practitioner, database clock;
-//   * every governed writer, and every ordinary client edit, still works.
-// ===========================================================================
-
 type Sms = {
   sms_consent_at: string | null;
   sms_consent_source: string | null;
@@ -63,7 +43,6 @@ afterAll(async () => {
   await closePool();
 });
 
-/** A client in a given SMS state, written as the privileged test role: a trusted path. */
 async function client(state: Partial<Sms> = {}, studio: SeededStudio = A): Promise<string> {
   const id = randomUUID();
   await adminQuery(
@@ -106,28 +85,22 @@ async function sms(id: string): Promise<Sms> {
   };
 }
 
-/** A raw member write: the authenticated role with that user's JWT, as the database API runs it. */
 const asMember = (userId: string, text: string, params: unknown[] = []) =>
   asUser(userId, (q) => q(text, params));
 const OWNER = () => A.userId;
 const PRACTITIONER = () => memberA.userId;
 
-/** A trusted service_role write that persists: how the STOP route and public booking connect. */
 const asService = (text: string, params: unknown[] = []) =>
   adminTx(async (q) => {
     await q("set local role service_role");
     return q(text, params);
   });
 
-/** Seconds between a stored instant and the database clock now. */
 async function secondsFromNow(iso: string | null): Promise<number> {
   const r = await adminQuery(`select extract(epoch from (now() - $1::timestamptz))::float8 as d`, [iso]);
   return Math.abs(r.rows[0].d);
 }
 
-// ---------------------------------------------------------------------------
-// 1. A raw member write cannot manufacture consent
-// ---------------------------------------------------------------------------
 describe("a raw member write cannot manufacture consent", () => {
   for (const [who, user] of [
     ["the owner", OWNER],
@@ -181,9 +154,6 @@ describe("a raw member write cannot manufacture consent", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 2. A raw member write cannot alter or erase consent evidence
-// ---------------------------------------------------------------------------
 describe("a raw member write cannot alter or erase consent evidence", () => {
   for (const [what, set] of [
     ["erase it", `sms_consent_at = null, sms_consent_source = null`],
@@ -202,9 +172,6 @@ describe("a raw member write cannot alter or erase consent evidence", () => {
   }
 });
 
-// ---------------------------------------------------------------------------
-// 3. A raw member write cannot clear suppression
-// ---------------------------------------------------------------------------
 describe("a raw member write cannot clear suppression", () => {
   for (const [what, set] of [
     ["clear the STOP", `sms_opted_out_at = null, sms_opt_out_source = null`],
@@ -238,9 +205,6 @@ describe("a raw member write cannot clear suppression", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 4. Legitimate withdrawal stays open to members
-// ---------------------------------------------------------------------------
 describe("a member can still record a withdrawal", () => {
   for (const [who, user] of [
     ["the owner", OWNER],
@@ -250,7 +214,6 @@ describe("a member can still record a withdrawal", () => {
       const id = await consenting();
       await asMember(
         user(),
-        // A backdated instant is replaced by the database clock.
         `update public.clients set sms_opted_out_at = '2020-01-01T00:00:00Z', sms_opt_out_source = 'practitioner' where id = $1`,
         [id],
       );
@@ -258,7 +221,6 @@ describe("a member can still record a withdrawal", () => {
       expect(after.sms_opt_out_source).toBe("practitioner");
       expect(after.sms_opted_out_at).not.toBe("2020-01-01T00:00:00.000Z");
       expect(await secondsFromNow(after.sms_opted_out_at)).toBeLessThan(60);
-      // The history of what was agreed is untouched.
       expect(after.sms_consent_at).toBe(CONSENTED_AT);
       expect(after.sms_consent_source).toBe("public_booking");
     });
@@ -311,7 +273,6 @@ describe("a member can still record a withdrawal", () => {
   it("after a withdrawal the client is no longer textable", async () => {
     const id = await consenting();
     await asMember(OWNER(), `update public.clients set sms_opt_out_source = 'practitioner' where id = $1`, [id]);
-    // The senders' rule: consent recorded AND no opt-out (lib/sms/send-appointment.ts).
     const r = await adminQuery(
       `select (sms_consent_at is not null and sms_opted_out_at is null) as textable from public.clients where id = $1`,
       [id],
@@ -320,9 +281,6 @@ describe("a member can still record a withdrawal", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 5. Ordinary member edits are untouched
-// ---------------------------------------------------------------------------
 describe("ordinary member edits are untouched", () => {
   it("a member edits name and phone on a consenting, stopped client; SMS fields stay", async () => {
     const id = await stopped();
@@ -362,9 +320,6 @@ describe("ordinary member edits are untouched", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 6. Every governed path keeps working
-// ---------------------------------------------------------------------------
 describe("every governed path keeps working", () => {
   it("W3, the STOP route (service_role): stamps twilio_stop with its own instant", async () => {
     const id = await consenting();
@@ -437,16 +392,11 @@ describe("every governed path keeps working", () => {
   });
 
   it("privileged fixtures and operator inserts keep their existing shape rules", async () => {
-    // tests/db/sms-stop-read-beyond-row-limit.db.test.ts inserts an opt-out with
-    // no source; only the 0049 source CHECKs bind a privileged writer.
     const id = await client({ sms_opted_out_at: STOPPED_AT });
     expect(await sms(id)).toMatchObject({ sms_opted_out_at: STOPPED_AT, sms_opt_out_source: null });
   });
 });
 
-// ---------------------------------------------------------------------------
-// 7. Tenancy and the trigger's own shape
-// ---------------------------------------------------------------------------
 describe("tenancy and the trigger's own shape", () => {
   it("a member of one studio still reaches no row of another (row-level security)", async () => {
     const id = await client({}, B);
@@ -493,10 +443,6 @@ describe("tenancy and the trigger's own shape", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The minimal studio the 0204 command can book: the shape of
-// tests/db/new-client-admission-commit-authority.db.test.ts, stamped OPEN.
-// ---------------------------------------------------------------------------
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 
 async function bookableStudio(): Promise<{ studioId: string; serviceId: string; slot: string }> {
@@ -539,12 +485,6 @@ async function bookableStudio(): Promise<{ studioId: string; serviceId: string; 
   return { studioId, serviceId, slot: day.toISOString() };
 }
 
-// ---------------------------------------------------------------------------
-// Follow-up (Codex P2 on #827): two overlapping public bookings for one
-// unconsented client. The booking's stamp is now CONDITIONAL
-// (lib/booking/public-consent-stamp.ts); this pins, against the real guard,
-// why that is safe and why the old unconditional write was not.
-// ---------------------------------------------------------------------------
 describe("the public booking's conditional consent stamp under 0211", () => {
   const stampSql = `update public.clients
        set sms_consent_at = $2::timestamptz, sms_consent_source = 'public_booking'

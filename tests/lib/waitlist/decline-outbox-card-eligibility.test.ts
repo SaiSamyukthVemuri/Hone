@@ -26,7 +26,6 @@ import { loadOutboxCounts } from "@/lib/waitlist/decline-owner-email";
 import { declineOwnerEmailRowEligible } from "@/lib/waitlist/decline-owner-email-gate";
 import { emailStatusLine } from "@/lib/waitlist/decline-status-lines";
 
-// The card and the sweep share ONE eligibility rule (declineOwnerEmailRowEligible). These are the card's side of it.
 const NOW = new Date("2026-11-09T12:00:00.000Z");
 const SINCE = "2026-11-09T00:00:00.000Z";
 afterEach(() => {

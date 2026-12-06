@@ -1,23 +1,3 @@
-// 0206 — SMS-00 DELIVERY FOUNDATION, against a real database.
-//
-// What these cases pin:
-//
-//   * the ledger is reachable ONLY through its four service_role commands --
-//     no browser role holds a table privilege or an EXECUTE grant;
-//   * a waitlist invitation can be texted at most once, only while it is live,
-//     only by its own studio, and only when the studio has switched it on;
-//   * a settle records what the provider answered and nothing settles twice;
-//   * delivery-status callbacks only move forward, never cross attempts, and
-//     resolve an ambiguous settle into the provider's own answer;
-//   * the invitation claim holds the invitation row, so a lifecycle command
-//     racing it is either seen (not_live) or waits for it -- never missed;
-//   * claimers of one invitation run one at a time (0207): a claim that waited
-//     behind one that rolled back re-decides, so an invitation that expired
-//     meanwhile is not_live and nothing is written;
-//   * the reminder claim validates status and window and claims in one
-//     transaction: a refusal spends no attempt, and a cancel or move racing
-//     it is waited for and then seen.
-
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -50,8 +30,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// Each appointment gets its own future slot: the studio-wide overlap exclusion
-// constraint is real and would refuse a second row in the same interval.
 let slot = 0;
 async function seedAppointment(s: SeededStudio): Promise<string> {
   const hoursOut = 30 + slot++ * 2;
@@ -76,13 +54,10 @@ type EntrySms = {
   verified?: boolean;
 };
 
-/** An entry and one invitation, written directly: these cases are about the
- *  SMS commands, not about how an invitation comes to exist. */
 async function seedInvitation(
   s: SeededStudio,
   opts: EntrySms & {
     lifecycle?: "live" | "lapsed" | "released";
-    /** A live invitation that expires this many seconds from now, by the DATABASE clock. */
     expiresInSeconds?: number;
   } = {},
 ): Promise<{ invitationId: string; entryId: string }> {
@@ -208,8 +183,6 @@ const COMMANDS = [
   "public.claim_reminder_sms_send(uuid,text,timestamptz,timestamptz)",
 ] as const;
 
-// ---------------------------------------------------------------------------
-
 describe("privilege closure", () => {
   it("no role holds any table privilege on the ledger", async () => {
     for (const role of ["anon", "authenticated", "service_role"]) {
@@ -251,8 +224,6 @@ describe("privilege closure", () => {
   });
 
   it("an authenticated session calling a command is refused by the privilege layer", async () => {
-    // Anti-vacuity: the same statement succeeds for service_role, so the
-    // refusal below is the grant, not a malformed call.
     await expect(
       asRole("service_role", (query) =>
         query(`select public.settle_sms_message($1,'unknown',null,null,null)`, [randomUUID()]),
@@ -339,8 +310,6 @@ describe("claim_waitlist_invitation_sms: at most one text per live invitation", 
   });
 
   it("returns consent facts without deciding them: an opted-out prospect is still claimed", async () => {
-    // The application's prospectMayReceiveSms is the one authority on
-    // consent; the claim reports, and the settle records the decision.
     await setWaitlistSms(A, true);
     const { invitationId } = await seedInvitation(A, { optedOut: true, verified: false });
     const r = await claim(A.studioId, invitationId);
@@ -402,13 +371,13 @@ describe("settle_sms_message", () => {
 
   it("refuses incoherent input and leaves the row claimed", async () => {
     const id = (await begin(A, await seedAppointment(A), "appointment_confirmation"))!;
-    expect(await settle(id, "accepted", null)).toBe("invalid_input"); // no SID
+    expect(await settle(id, "accepted", null)).toBe("invalid_input");
     expect(await settle(id, "accepted", "not-a-sid")).toBe("invalid_input");
-    expect(await settle(id, "refused", sid())).toBe("invalid_input"); // SID on a refusal
-    expect(await settle(id, "skipped")).toBe("invalid_input"); // no reason
-    expect(await settle(id, "skipped", null, null, "+16475550123")).toBe("invalid_input"); // a phone is not a slug
-    expect(await settle(id, "accepted", sid(), 30003)).toBe("invalid_input"); // code on success
-    expect(await settle(id, "delivered", sid())).toBe("invalid_input"); // callbacks own that word
+    expect(await settle(id, "refused", sid())).toBe("invalid_input");
+    expect(await settle(id, "skipped")).toBe("invalid_input");
+    expect(await settle(id, "skipped", null, null, "+16475550123")).toBe("invalid_input");
+    expect(await settle(id, "accepted", sid(), 30003)).toBe("invalid_input");
+    expect(await settle(id, "delivered", sid())).toBe("invalid_input");
     expect((await row(id))!.status).toBe("claimed");
     expect(await settle(randomUUID(), "unknown")).toBe("not_found");
   });
@@ -429,9 +398,9 @@ describe("record_sms_delivery_status", () => {
       status: "sent",
       appointment_id: appt,
     });
-    expect((await report(id, s, "queued")).result).toBe("stale"); // late and out of order
+    expect((await report(id, s, "queued")).result).toBe("stale");
     expect((await report(id, s, "delivered")).result).toBe("updated");
-    expect((await report(id, s, "failed")).result).toBe("stale"); // terminal
+    expect((await report(id, s, "failed")).result).toBe("stale");
     expect((await row(id))!.status).toBe("delivered");
   });
 
@@ -452,8 +421,6 @@ describe("record_sms_delivery_status", () => {
     expect((await report(id, s, "queued")).result).toBe("updated");
     expect((await row(id))!.provider_message_sid).toBe(s);
     expect(await settle(id, "accepted", s)).toBe("already_settled");
-    // An ambiguous settle that arrives after the provider's own report cannot
-    // overwrite it.
     expect(await settle(id, "unknown")).toBe("already_settled");
     expect((await row(id))!.status).toBe("queued");
   });
@@ -519,10 +486,6 @@ describe("identity is write-once even for the table owner", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The claim cannot race a lifecycle command (Codex P2 4211982451).
-// ---------------------------------------------------------------------------
-
 describe("claim_waitlist_invitation_sms waits for, then sees, a racing lifecycle command", () => {
   afterEach(async () => {
     await setWaitlistSms(A, false);
@@ -534,8 +497,6 @@ describe("claim_waitlist_invitation_sms waits for, then sees, a racing lifecycle
     return c;
   }
 
-  /** Hold the invitation row the way a lifecycle command does: an uncommitted
-   *  write to it. Then claim from a second session. */
   async function raceClaimAgainst(outcome: "commit" | "rollback") {
     await setWaitlistSms(A, true);
     const { invitationId } = await seedInvitation(A);
@@ -552,7 +513,6 @@ describe("claim_waitlist_invitation_sms waits for, then sees, a racing lifecycle
         A.studioId,
         invitationId,
       ]);
-      // The claim must PARK on the lifecycle write rather than read past it.
       expect(await waitUntilBlocked(pid), "the claim did not wait for the lifecycle write").not.toBeNull();
       await lifecycle.query(outcome);
       const r = (await pending).rows[0] as ClaimRow;
@@ -576,16 +536,6 @@ describe("claim_waitlist_invitation_sms waits for, then sees, a racing lifecycle
   });
 });
 
-// ---------------------------------------------------------------------------
-// claim_waitlist_invitation_sms: claimers of one invitation run one at a time
-// (0207; Codex P2 4225516723 on #812). Under 0206's FOR SHARE two claims could
-// both pass the liveness and clock check. The second then waited at the
-// per-invitation unique index and, if the first rolled back after expiry,
-// inserted WITHOUT re-deciding and returned 'claimed' for an expired
-// invitation. These are real two-session races; the last case runs the same
-// race against a test-only copy of 0206's exact function, so the first case
-// cannot pass vacuously.
-// ---------------------------------------------------------------------------
 describe("claim_waitlist_invitation_sms: claimers of one invitation run one at a time (0207)", () => {
   const LIVE = "claim_waitlist_invitation_sms";
   const CONTROL = "claim_waitlist_invitation_sms_0206_control";
@@ -600,7 +550,6 @@ describe("claim_waitlist_invitation_sms: claimers of one invitation run one at a
     return c;
   }
 
-  /** Poll the DATABASE clock (never this process's) until the invitation has lapsed. */
   async function waitUntilExpired(invitationId: string): Promise<void> {
     for (let i = 0; i < 150; i++) {
       const [r] = await q<{ expired: boolean }>(
@@ -614,11 +563,6 @@ describe("claim_waitlist_invitation_sms: claimers of one invitation run one at a
     throw new Error("the invitation never expired");
   }
 
-  /**
-   * Session one claims and holds its transaction open; session two claims the
-   * same invitation and must PARK behind it; optionally the invitation's
-   * expires_at passes; then session one commits or rolls back.
-   */
   async function raceTwoClaims(opts: {
     fn: string;
     first: "commit" | "rollback";
@@ -653,8 +597,6 @@ describe("claim_waitlist_invitation_sms: claimers of one invitation run one at a
   }
 
   it("THE REPORTED RACE: the first rolls back after expiry; the waiting claim is not_live and writes nothing", async () => {
-    // rows 0: the refused claim consumed nothing, so the invitation's one claim
-    // is still unspent.
     expect(await raceTwoClaims({ fn: LIVE, first: "rollback", expireWhileWaiting: true })).toEqual({
       second: "not_live",
       rows: 0,
@@ -676,9 +618,6 @@ describe("claim_waitlist_invitation_sms: claimers of one invitation run one at a
   });
 
   it("NEGATIVE CONTROL: 0206's exact FOR SHARE function, run through the same race, claims the expired invitation", async () => {
-    // The control is 0206's function text, verbatim apart from its name, so this
-    // reproduces the defect 0207 corrects. If this ever stops returning
-    // 'claimed', the race above is no longer being exercised.
     const migration = readFileSync(
       path.join(process.cwd(), "supabase/migrations/0206_sms_delivery_foundation.sql"),
       "utf8",
@@ -699,11 +638,6 @@ describe("claim_waitlist_invitation_sms: claimers of one invitation run one at a
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// claim_reminder_sms_send: validate and claim in one transaction (Codex P2
-// 4212576115 on #813 -- a failed post-claim read used to spend an attempt).
-// ---------------------------------------------------------------------------
 
 describe("claim_reminder_sms_send", () => {
   type Rc = { result: string; starts_at: string | null };
@@ -739,7 +673,6 @@ describe("claim_reminder_sms_send", () => {
     expect(r.result).toBe("claimed");
     expect(r.starts_at).not.toBeNull();
     expect(await slot(appt)).toEqual({ attempts: 1, claimed: true, sent: false });
-    // A second claim while the first is fresh is refused and spends nothing.
     expect((await rclaim(appt, "reminder_24h", ws, we)).result).toBe("not_claimed");
     expect((await slot(appt)).attempts).toBe(1);
   });
@@ -757,7 +690,7 @@ describe("claim_reminder_sms_send", () => {
 
   it("a start outside the window is refused, spends NO attempt, and reports the start", async () => {
     const appt = await seedAppointment(A);
-    const [ws, we] = await window(appt, -2, 4); // the window begins after the start
+    const [ws, we] = await window(appt, -2, 4);
     const r = await rclaim(appt, "reminder_24h", ws, we);
     expect(r.result).toBe("outside_window");
     expect(r.starts_at).not.toBeNull();

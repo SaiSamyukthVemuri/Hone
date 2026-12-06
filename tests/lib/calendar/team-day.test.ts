@@ -6,12 +6,7 @@ import { resolveCalendarDayAvailability, resolvePractitionerDayAvailability } fr
 import type { AppointmentWithPractitionerColor, RecurringBreakOccurrenceWithRule } from "@/lib/booking/queries";
 import type { StudioAvailabilityDefault, StudioAvailabilityOverride, StudioTimedBlock } from "@/lib/types/database";
 
-// HON-48 team day view: one column per working practitioner. Five synthetic
-// practitioners in America/Los_Angeles. Synthetic names only.
-
 const TZ = "America/Los_Angeles";
-// 2026-11-17 is a Tuesday in PST (UTC-8): local 00:00 is 08:00Z, and every
-// local time from 16:00 on falls on the NEXT UTC date.
 const DATE = "2026-11-17";
 const TUE = 2;
 
@@ -64,8 +59,6 @@ function ovr(practitionerId: string | null, date: string, open: boolean, from: s
   } as unknown as StudioAvailabilityOverride & { practitioner_id: string | null };
 }
 
-// Studio 09:00-17:00 Tuesday. Bo works 12:00-20:00, Cy is off Tuesdays, Di
-// has a date override 10:00-14:00 for this date only.
 const DEFAULTS = [
   def(null, TUE, true, "09:00:00", "17:00:00"),
   def(P[1], TUE, true, "12:00:00", "20:00:00"),
@@ -88,7 +81,6 @@ const col = (day: ReturnType<typeof build>, id: string | null) => {
 
 describe("buildTeamDay: columns and attribution", () => {
   it("puts simultaneous appointments for different practitioners each in its own column", () => {
-    // 10:00 PST = 18:00Z for Ana, Bo, Di and Ed at once.
     const same = [P[0], P[1], P[3], P[4]].map((id) => appt(id, "2026-11-17T18:00:00Z"));
     const day = build({ appointments: same });
     for (const a of same) {
@@ -174,10 +166,8 @@ describe("buildTeamDay: individual off-time per column", () => {
 
 describe("buildTeamDay: America/Los_Angeles date boundaries", () => {
   it("keeps a late-evening appointment that crosses UTC midnight on its local date", () => {
-    // 21:00 PST on the 17th is 05:00Z on the 18th.
     const late = appt(P[1], "2026-11-18T05:00:00Z");
     expect(col(build({ appointments: [late] }), P[1]).appts.map((x) => x.id)).toEqual([late.id]);
-    // And it is NOT on the 18th's local day.
     const next = buildTeamDay({
       date: "2026-11-18", dayOfWeek: 3, tz: TZ, practitioners: PRACTITIONERS,
       appointments: [late], timedBlocks: [], recurringBreaks: [], defaults: [], overrides: [], capacityEnabled: true,
@@ -186,16 +176,13 @@ describe("buildTeamDay: America/Los_Angeles date boundaries", () => {
   });
 
   it("excludes the previous local evening even though it is the same UTC date", () => {
-    // 23:30 PST on the 16th is 07:30Z on the 17th.
     const previousEvening = appt(P[0], "2026-11-17T07:30:00Z", 30);
-    // 00:00 PST on the 17th is 08:00Z: the first instant that belongs.
     const midnight = appt(P[0], "2026-11-17T08:00:00Z", 30);
     const day = build({ appointments: [previousEvening, midnight] });
     expect(col(day, P[0]).appts.map((x) => x.id)).toEqual([midnight.id]);
   });
 
   it("uses the PDT offset across the spring-forward date", () => {
-    // 2026-03-08 is the US spring-forward Sunday; 20:00 PDT is 03:00Z next day.
     const a = appt(P[0], "2026-03-09T03:00:00Z");
     const day = buildTeamDay({
       date: "2026-03-08", dayOfWeek: 0, tz: TZ, practitioners: PRACTITIONERS,
@@ -205,9 +192,6 @@ describe("buildTeamDay: America/Los_Angeles date boundaries", () => {
   });
 });
 
-// HON-48 compact column: how many columns the day view draws for 1 active, 1 working of 3,
-// 0 working and 5 working. The page sizes each from teamDayGridTemplate, so a lone column is
-// the same compact width as any other, and zero columns is an explicit empty state.
 describe("buildTeamDay: column counts the layout depends on", () => {
   const open = (id: string) => def(id, TUE, true, "09:00:00", "17:00:00");
   const closed = (id: string) => def(id, TUE, false, null, null);
@@ -248,9 +232,6 @@ describe("buildTeamDay: column counts the layout depends on", () => {
   });
 });
 
-// Codex P2 on #1280: a capacity-OFF solo studio can keep personal rows from when capacity was
-// on. The slot engine (lib/booking/slots.ts, OFF branch) and the week grid read STUDIO-WIDE rows
-// only; the Day column must too, or Day says "No practitioner is working" where booking is open.
 describe("buildTeamDay: capacity OFF reads studio-wide hours only (parity with the week grid and slots.ts)", () => {
   const SOLO = [PRACTITIONERS[0]];
   const conflicting = {
@@ -277,8 +258,6 @@ describe("buildTeamDay: capacity OFF reads studio-wide hours only (parity with t
     expect(day.notWorking.map((n) => n.practitionerId)).toEqual([P[0]]);
   });
 
-  // HON-48 (Sam, 4 Dec): the column now also shows the practitioner's own hours, so it is
-  // kept, but the window booking uses (and so the tint) stays closed, as booking does.
   it("personal OPEN, studio CLOSED: capacity OFF keeps booking's window closed (the column shows own hours)", () => {
     const day = run(false, {
       defaults: [def(null, TUE, false, null, null), def(P[0], TUE, true, "10:00:00", "12:00:00")],
@@ -324,13 +303,9 @@ describe("buildTeamDay: capacity OFF reads studio-wide hours only (parity with t
   });
 });
 
-// Codex P2 #2 on #1280: with capacity OFF a practitioner-scoped block or recurring break is
-// DORMANT (0137 writes zero reservations for it), so the slot engine offers that time and the
-// Day column must not draw it as unavailable. Studio-wide ones stay in both modes.
 describe("buildTeamDay: capacity OFF draws studio-wide blocks and breaks only (parity with 0137 and slots.ts)", () => {
   const SOLO = [PRACTITIONERS[0]];
   const hours = [def(null, TUE, true, "09:00:00", "17:00:00")];
-  // 11:00-12:00 PST on DATE.
   const START = "2026-11-17T19:00:00Z";
   const END = "2026-11-17T20:00:00Z";
   const scopedBlock = block(P[0], START, END);
@@ -360,9 +335,7 @@ describe("buildTeamDay: capacity OFF draws studio-wide blocks and breaks only (p
     const offers = (reservations: Array<{ starts_at: string; ends_at: string }>) =>
       buildDaySlots({ dateStr: DATE, tz: TZ, duration: 60, buffer: 0, openTime: "09:00", closeTime: "17:00", reservations })
         .some((s) => Date.parse(s.start) === Date.parse(START));
-    // Capacity OFF, scoped source: dormant, zero reservations, time offered (and not drawn above).
     expect(offers([])).toBe(true);
-    // Capacity OFF, studio-wide source: one reservation, time not offered (and drawn above).
     expect(offers([{ starts_at: START, ends_at: END }])).toBe(false);
   });
 
@@ -374,14 +347,6 @@ describe("buildTeamDay: capacity OFF draws studio-wide blocks and breaks only (p
   });
 });
 
-// HON-48 (Sam, 4 Dec 2026): "Each Day column should show that practitioner's own working
-// hours and availability", capacity on or off. A capacity-OFF studio can only hold personal
-// rows retained from when capacity was on (0135/0138 refuse new ones while it is off), and
-// booking still reads the studio-wide rows (slots.ts OFF branch). So each column carries two
-// things: `hours`, the practitioner's own window (their personal row, else the studio's,
-// labelled as the studio's), which drives the header and the colour band; and `availability`,
-// the window booking uses, which drives the neutral tint. Their own blocks and breaks, which
-// booking does not apply while capacity is off, are drawn apart as `unenforced*` rows.
 describe("buildTeamDay: each column shows the practitioner's own hours, capacity on or off", () => {
   const ROSTER = PRACTITIONERS.slice(0, 4);
   const STUDIO = { isOpen: true, openTime: "09:00", closeTime: "17:00" };
@@ -393,7 +358,6 @@ describe("buildTeamDay: each column shows the practitioner's own hours, capacity
     ],
     overrides: [ovr(P[2], DATE, true, "07:00:00", "13:00:00")],
   };
-  // 14:00-15:00 PST on DATE, Bo only.
   const boBlock = block(P[1], "2026-11-17T22:00:00Z", "2026-11-17T23:00:00Z");
   const boBreak = brk(P[1], "2026-11-17T20:00:00Z", "2026-11-17T20:30:00Z", "Bo lunch");
   const wideBlock = block(null, "2026-11-17T18:00:00Z", "2026-11-17T18:15:00Z");
@@ -461,7 +425,6 @@ describe("buildTeamDay: each column shows the practitioner's own hours, capacity
     expect(col(day, P[0]).hours.source).toBe("studio");
     expect(col(day, P[1]).hours.source).toBe("own");
     expect(col(day, P[1]).timedBlocks.map((b) => b.id)).toEqual([boBlock.id, wideBlock.id]);
-    // Capacity ON booking honours the personal closure, so Di is not working.
     expect(day.notWorking.map((n) => n.practitionerId)).toEqual([P[3]]);
   });
 

@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { acquireEntry, latestDraft, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import type { NoteDraftKey } from "@/lib/note-drafts/types";
 
-// HON-130 (Codex P1 on #1879): module state on the server is shared by every request of an instance. The registry must never be read or written while
-// rendering on the server, and never for a studio where autosave is off.
 const key: NoteDraftKey = { clientId: "c1", kind: "consultation", target: "new" };
 const actions = (scope: string): DraftActions => ({ scope, save: vi.fn(async () => ({ status: "error" as const })), discard: async () => ({ ok: true }) });
 
@@ -20,7 +18,7 @@ describe("draft registry without a browser", () => {
     expect(b.saver).not.toBe(a.saver);
     expect(b.saver.latestFields()).toBeNull();
     const again = acquireEntry(key, null, actions("practitioner-a:studio-1"), () => undefined);
-    expect(again.saver).not.toBe(a.saver); // not even the same practitioner is handed a stored entry on the server
+    expect(again.saver).not.toBe(a.saver);
   });
 
   it("latestDraft returns only what the server page gave, never registry state", () => {

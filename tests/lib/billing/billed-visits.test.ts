@@ -1,12 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-// The studio-live probe (studio_payment_settings has no owner policy) runs on the service role: serve it the same fixture tables.
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => (globalThis as { __fakeAdmin?: unknown }).__fakeAdmin }));
 import { billedPaymentState, readBilledVisits } from "@/lib/billing/billed-visits";
-
-// HON-123 (Codex P1): a billed visit whose card payment was refunded through the attempt itself (the older refund control, or Stripe's dashboard via the webhook) carries a
-// LEGACY mirror row. The roster read must count it for an attempt that is on the bill, as visit_payment_position does, or the refunded visit still reads "paid". Synthetic ids only.
 
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
@@ -18,7 +14,6 @@ function fake(tables: Record<string, unknown[]>) {
     from(table: string) {
       const q: Record<string, unknown> = {};
       const self = () => q;
-      // The studio_has_gone_live probe (.eq("stripe_livemode", true)) finds a LIVE attempt only when the table says so; the fixtures here are test-mode or unflagged.
       let liveProbe = false;
       Object.assign(q, { select: self, eq: (c: string, v: unknown) => { if (c === "stripe_livemode" && v === true) liveProbe = true; return q; }, is: self, not: self, in: self, order: self, range: self, limit: self,
         then: (res: (v: unknown) => unknown) => res({ data: liveProbe ? (tables[table] ?? []).filter((r) => (r as { stripe_livemode?: boolean }).stripe_livemode === true) : tables[table] ?? [], error: null }) });
@@ -58,7 +53,6 @@ describe("a billed visit's roster read counts a legacy full-refund mirror of a b
   });
 });
 
-// v1 refund truth: the same money as payment_refund_money (0393), read in bulk. The attempt's own columns are Stripe's cumulative statement of the whole payment.
 describe("a billed visit's roster read: the dashboard refund of the rest, and an unconfirmed review", () => {
   const withAttempt = (extra: Record<string, unknown>) => ({ ...base, payment_charge_attempts: [{ id: ATT, appointment_id: A, stripe_livemode: true, status: "succeeded", amount_cents: 10000, refund_status: null, refund_amount_cents: null, ...extra }] });
   it("$40 refunded here, then the owner refunds the rest in the dashboard (attempt succeeded/100): returned is $100 (the greater, never the sum), the visit is still paid (a refund never reopens a balance)", async () => {

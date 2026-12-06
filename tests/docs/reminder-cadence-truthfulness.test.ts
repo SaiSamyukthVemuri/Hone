@@ -8,24 +8,6 @@ import {
   uncoveredOffsets,
 } from "@/lib/cron/reminder-schedule";
 
-// ---------------------------------------------------------------------------
-// PR OPS-01. Documentation truthfulness guard for the reminder cadence.
-//
-// The OPS-01 recon found CRON_SETUP.md — deprecated since PR #148 but still
-// sitting at the repository root — instructing an operator to configure the
-// cron-job.org reminder job "every hour (minute 0)". That is not a stylistic
-// drift: an hourly cadence against the 30-minute-wide 2h reminder window
-// silently misses 29 of 60 appointment minute offsets. It also claimed the
-// SELECT had "NO LIMIT" (actual: PER_RUN_LIMIT = 50) and that vercel.json
-// shipped an empty crons array (actual: three registered crons).
-//
-// The file was DELETED rather than rewritten: every live claim in it is
-// already carried by docs/08 + docs/10, and keeping a third source of truth
-// for the cadence is precisely how it drifted in the first place.
-//
-// This guard makes the footgun non-reintroducible.
-// ---------------------------------------------------------------------------
-
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string): string =>
   readFileSync(path.join(ROOT, rel), "utf8");
@@ -36,26 +18,14 @@ describe("the deleted CRON_SETUP.md footgun cannot come back", () => {
   });
 
   it("no doc LINKS to it any more (a tombstone naming it is fine)", () => {
-    // "Points readers at it" means a resolvable link, not any mention of the
-    // name: docs/15 and docs/08 deliberately name it to record that it was
-    // deleted and where its content went, which is the opposite of a footgun.
-    // Frozen historical records are exempt: PRE_STRIPE_HARDENING_NOTES.md is a
-    // point-in-time review log and docs/audits/** are immutable evidence.
     const exempt = [
       "PRE_STRIPE_HARDENING_NOTES.md",
       path.join("docs", "audits"),
     ];
-    // Scoped to the DOCUMENTATION surface — repo-root *.md plus docs/** — not
-    // the whole tree. Several other suites already walk the entire repository
-    // synchronously; adding one more full-tree scan measurably slowed them and
-    // tipped the slowest census tests over their timeouts under a parallel
-    // full-suite run. Documentation is where a reader-facing link can live, so
-    // this scope loses nothing.
     const offenders: string[] = [];
     const check = (full: string): void => {
       const rel = path.relative(ROOT, full);
       if (exempt.some((e) => rel.startsWith(e))) return;
-      // markdown link whose target is the deleted file
       if (/\]\([^)]*CRON_SETUP\.md[^)]*\)/.test(readFileSync(full, "utf8"))) {
         offenders.push(rel);
       }
@@ -97,10 +67,6 @@ describe("canonical cron docs state the real cadence, never hourly", () => {
     expect(read(rel)).toMatch(/every\s+\*{0,2}15\*{0,2}\s*minutes?/i);
   });
 
-  // The specific regression: an instruction to SET UP the reminder job at an
-  // hourly cadence. Historical prose explaining that the OLD hourly assumption
-  // was the bug is legitimate and must stay allowed, so this targets the
-  // imperative form + the cron expression, not the word "hourly".
   it.each(CANONICAL)("%s never instructs an hourly reminder job", (rel) => {
     const src = read(rel);
     expect(src).not.toMatch(
@@ -124,8 +90,6 @@ describe("canonical cron docs state the real cadence, never hourly", () => {
   });
 });
 
-// The reason hourly is forbidden, asserted from the shipped source rather than
-// restated as prose — if the window or cadence ever changes, this moves.
 describe("the arithmetic behind the forbidden hourly cadence", () => {
   it("the shipped schedule is */15", () => {
     expect(APPOINTMENT_REMINDER_CRON_SCHEDULE).toBe("*/15 * * * *");
@@ -144,8 +108,6 @@ describe("the arithmetic behind the forbidden hourly cadence", () => {
     expect(missed.length).toBe(29);
   });
 
-  // The degraded threshold is 2x cadence because that is the exact point the
-  // window guarantee breaks. Proven, not asserted.
   it("30-minute cadence is the last safe one; 31 is not", () => {
     const w = REMINDER_WINDOW_MINUTES["2h"];
     expect(uncoveredOffsets(w.start, w.end, 30)).toEqual([]);
@@ -153,12 +115,6 @@ describe("the arithmetic behind the forbidden hourly cadence", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// PR OPS-01, Phase 6. The human-ownership register must exist and must stay
-// honest. Ticking a box here is an assertion that a person verified something
-// no test can see, so the guard's job is to stop the boxes being marked done
-// by a code change.
-// ---------------------------------------------------------------------------
 describe("scheduler ownership register stays explicitly unverified", () => {
   const DOC = "docs/08_EMAIL_SMS_AND_CRON.md";
 
@@ -183,8 +139,6 @@ describe("scheduler ownership register stays explicitly unverified", () => {
       )?.[0] ?? "";
     expect(register).not.toBe("");
     expect(register).toMatch(/☐ unverified/);
-    // A checked box or a "verified"/"confirmed" status would be a claim no
-    // automated evidence in this repository can support.
     expect(register).not.toMatch(/☑|\[x\]/i);
     expect(register).not.toMatch(/✅\s*verified|status.{0,10}\bverified\b/i);
   });
@@ -201,7 +155,6 @@ describe("scheduler ownership register stays explicitly unverified", () => {
     expect(src).toMatch(/OPERATOR \/ HUMAN FACTS STILL TO VERIFY/);
     expect(src).toMatch(/2026-08-12/);
     expect(src).toMatch(/773dbc7008b5/);
-    // the three observed fires
     for (const t of ["23:00:19Z", "23:15:10Z", "23:30:14Z"]) {
       expect(src).toContain(t);
     }

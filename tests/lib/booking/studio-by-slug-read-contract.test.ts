@@ -2,35 +2,10 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// SENTRY-BOOKING-ERR-01 (B). getStudioBySlug has TWO negative answers and the
-// public booking page depends on them staying apart:
-//
-//   null   - the read completed and no studio has this slug   -> 404
-//   throws - the read did not complete; existence is UNKNOWN   -> retryable 500
-//
-// The Sentry group was "Failed to load studio: TypeError: fetch failed". This
-// file reproduces that exact message with NO mocked client: the real
-// createAdminClient, real supabase-js and real undici talk to a loopback server
-// that plays PostgREST, and for the transport case simply drops every
-// connection. Nothing here fabricates the error text.
-//
-// It also pins the premise of a design decision. supabase-js ALREADY retries an
-// idempotent read after a network error (3 retries, 1s/2s/4s backoff). So when
-// this message surfaces, the transport was down for the whole ~7s window, and
-// an application-level retry on top would only lengthen the visitor's wait.
-// The answer to a sustained failure is the page's retryable unavailable state
-// (app/book/[slug]/error.tsx). If a library upgrade ever stops retrying, the
-// attempt count below goes red and that decision has to be revisited.
-
-// supabase-js constructs its realtime client eagerly and refuses to on Node 20
-// (CI's runtime), which has no global WebSocket. Realtime is never used here;
-// same guard as tests/db/client-profile-read-failure-containment.db.test.ts.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
 
-// queries.ts imports the cookie-bound server client at module scope; nothing
-// here calls it.
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 
 type Mode =
@@ -122,7 +97,6 @@ describe("getStudioBySlug keeps 'absent' and 'unreadable' apart", () => {
       expect((outcome.error as Error).message).toBe(
         "Failed to load studio: fetch_failed",
       );
-      // The premise above: the client already made 1 + 3 attempts.
       expect(studioReads).toBe(4);
       expect(unexpected).toEqual([]);
     },

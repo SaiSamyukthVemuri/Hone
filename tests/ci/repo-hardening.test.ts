@@ -3,18 +3,6 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 
-/**
- * HON-144 repository hardening (audit batch S1).
- *
- * The production ruleset's required checks, CODEOWNERS, Dependabot and the
- * disclosure policy are repository FILES here, so a reviewer can see them in a
- * diff and CI can hold them to the workflow that actually runs. Nothing in this
- * file calls GitHub: the live ruleset is compared by the operator, read-only,
- * with the command recorded in `.github/required-checks.json`.
- */
-
-// js-yaml is reached the same way tests/ci/ci-config.test.ts reaches it (a
-// transitive dev dependency without type declarations).
 const nodeRequire = createRequire(path.resolve("package.json"));
 const yaml = nodeRequire("js-yaml") as { load(src: string): unknown };
 
@@ -31,7 +19,6 @@ const OWNER = "@SaiSamyukthVemuri";
 const ciDoc = yaml.load(readFileSync(CI_PATH, "utf8"));
 const ciJobs: Rec = isRec(ciDoc) && isRec(ciDoc.jobs) ? ciDoc.jobs : {};
 
-/** Every ci.yml job's display name, by job id. A missing `name` displays as the id. */
 const jobNames: Array<{ id: string; name: string }> = Object.entries(ciJobs).map(([id, def]) => ({
   id,
   name: isRec(def) && typeof def.name === "string" ? def.name : id,

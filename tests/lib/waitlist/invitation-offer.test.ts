@@ -15,21 +15,8 @@ import {
 import type { InvitationScope } from "@/lib/booking/waitlist-invitation-scope";
 import type { ResolvedInvitation } from "@/lib/booking/waitlist-invitation";
 
-// WAIT-03 B3 bound to B2's accepted interface.
-//
-// THE BINDING CAUGHT A REAL DEFECT, and these assertions pin it. The pure slice
-// modelled the window itself and read an EMPTY `allowedWeekdays` as "every
-// day". B1's canonical rule is the opposite: NULL means every day, and an empty
-// array authorises NOTHING. An offer carrying `[]` would have rendered every
-// day while the server refused all of them.
-//
-// So the weekday numbering and the window rule are B2's, reached through B2's
-// own `evaluateInvitationScope`. Nothing here restates either.
-
 const TZ = "America/Toronto";
 
-// Studio-local Mondays and Wednesdays. 0 = Sunday is `extract(dow)`, which is
-// B1's stored convention -- quoted here, never decided here.
 const MON = 1;
 const WED = 3;
 
@@ -56,7 +43,6 @@ const INVITATION: ResolvedInvitation = {
   recipientContactHash: "hash",
 };
 
-/** 13:00Z is 09:00 in Toronto, so the studio-local date is unambiguous. */
 function slot(localDate: string): OfferedSlot {
   return {
     start: `${localDate}T13:00:00.000Z`,
@@ -96,11 +82,10 @@ describe("the window rule is B2's, not B3's", () => {
     const open = { ...SCOPE, allowedWeekdays: null };
     expect(slotWithinScope(open, TZ, slot("2026-09-08"))).toBe(true);
     expect(slotWithinScope(open, TZ, slot("2026-09-11"))).toBe(true);
-    expect(slotWithinScope(open, TZ, slot("2026-09-12"))).toBe(false); // still bounded
+    expect(slotWithinScope(open, TZ, slot("2026-09-12"))).toBe(false);
   });
 
   it("an EMPTY weekday list authorises NOTHING — the inverse of the pure slice", () => {
-    // The defect binding caught. `[]` must fail closed, not read as "any day".
     const none = { ...SCOPE, allowedWeekdays: [] as readonly number[] };
     for (const d of ["2026-09-07", "2026-09-08", "2026-09-09", "2026-09-11"]) {
       expect(slotWithinScope(none, TZ, slot(d)), `${d} was admitted by an empty list`).toBe(false);
@@ -108,8 +93,6 @@ describe("the window rule is B2's, not B3's", () => {
   });
 
   it("the weekday is studio-local, not UTC", () => {
-    // 01:00Z Tuesday is still Monday evening in Toronto, so a Mondays-only
-    // offer must admit it. A naive UTC read would refuse.
     const lateMonday: OfferedSlot = {
       start: "2026-09-08T01:00:00.000Z",
       end: "2026-09-08T01:30:00.000Z",
@@ -158,7 +141,6 @@ describe("the view state maps B2's outcomes", () => {
       ctx({ proof: { kind: "required" }, slots: [slot("2026-09-07")] }),
     );
     expect(state.kind).toBe("proof");
-    // The slot list is not even constructed before proof.
     expect(JSON.stringify(state)).not.toContain("9:00 AM");
   });
 
@@ -176,19 +158,12 @@ describe("the view state maps B2's outcomes", () => {
   it("a live invitation with nothing bookable is EMPTY, not closed", () => {
     const state = deriveInvitationViewState(ctx({ slots: [] }));
     expect(state.kind).toBe("offer");
-    // Emptiness is now structural: no days IS empty, with no flag to contradict.
     if (state.kind === "offer") expect(state.days).toEqual([]);
   });
 
   for (const [wire, shown] of [
     ["expired", "expired"],
     ["released", "revoked"],
-    // P1 4007891164. B2's wire word still says the invitation was SPENT, but on
-    // a reload that is all it says — `already_redeemed` would assert an
-    // appointment exists and send the recipient after a confirmation email that
-    // may never arrive. A completed booking is carried by `booked`, which
-    // outranks this verdict (asserted separately below), so nothing reaching
-    // here knows the outcome.
     ["already_redeemed", "booking_outcome_unknown"],
     ["declined", "declined"],
   ] as const) {
@@ -214,8 +189,6 @@ describe("the view state maps B2's outcomes", () => {
   });
 
   it("a completed booking OUTRANKS the resolve verdict", () => {
-    // The resolve after a successful redeem legitimately says already_redeemed.
-    // Showing a dead end to someone who just booked would be a lie.
     const state = deriveInvitationViewState(
       ctx({
         resolve: { kind: "already_redeemed" },
@@ -237,12 +210,8 @@ describe("the proof exchange maps B1.5c's outcomes", () => {
     expect(
       proofStageFromBegin({
         kind: "challenge_issued",
-        // Both server-only fields are present on the outcome and MUST NOT survive
-        // into the view state -- that is exactly what this mapping asserts.
         proofChallengeId: "9f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f",
         rawChallenge: "c".repeat(64),
-        // `issuedAt` joined the server-only set when 0192 began returning its
-        // authoritative mint instant. It is for the delivery layer, never a browser.
         issuedAt: "2026-09-07T12:45:00.000Z",
         expiresAt: "2026-09-07T13:00:00.000Z",
         deliveryContact: "someone@example.com",
@@ -305,14 +274,6 @@ describe("a lapsed proof is recoverable, not a dead end", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// REVIEW P1 — a multi-day offer must not render indistinguishable buttons.
-//
-// "Mondays and Wednesdays" is the ordinary shape, and both days can offer 9:00
-// AM. A flat list renders that as two identical controls and the recipient
-// books the wrong day. The window description gives the RANGE and cannot
-// disambiguate an individual button, so the day travels with the slots.
-// ---------------------------------------------------------------------------
 describe("slots carry their studio-local day", () => {
   it("groups by day, chronologically, and names each one", () => {
     const days = groupSlotsByDay(TZ, [slot("2026-09-09"), slot("2026-09-07")]);
@@ -330,7 +291,6 @@ describe("slots carry their studio-local day", () => {
   });
 
   it("the day is STUDIO-local, not UTC", () => {
-    // 01:00Z Tuesday is Monday evening in Toronto and must file under Monday.
     const lateMonday = { start: "2026-09-08T01:00:00.000Z", end: "x", startLabel: "9:00 PM" };
     expect(groupSlotsByDay(TZ, [lateMonday])[0].date).toBe("2026-09-07");
   });
@@ -351,11 +311,6 @@ describe("slots carry their studio-local day", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// REVIEW P2 — a proof outcome that is terminal must not be rendered as
-// recoverable. The catch-all sent `not_live` and `invalid_token` to the code
-// form, which then said "no longer available" above a live Confirm and Resend.
-// ---------------------------------------------------------------------------
 describe("terminal proof outcomes are terminal", () => {
   const prior = { maskedContact: "s\u2022\u2022\u2022@example.com", expiresAt: "2026-09-07T13:00:00.000Z" };
 
@@ -375,19 +330,11 @@ describe("terminal proof outcomes are terminal", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// REVIEW P2 — the client boundary. The offer state carried B2's whole
-// `ResolvedInvitation` into a `"use client"` component that never read it,
-// shipping a hash of the recipient's email to the browser for nothing.
-// ---------------------------------------------------------------------------
 describe("no invitation authority crosses to the client", () => {
   it("the offer state carries no invitation field at all", () => {
     const state = deriveInvitationViewState(ctx({ slots: [slot("2026-09-07")] }));
     expect(state.kind).toBe("offer");
     if (state.kind !== "offer") return;
-    // A narrower TYPE was not a boundary: structural assignability lets a
-    // caller pass a whole ResolvedInvitation into a narrower slot, and React
-    // serialises every key. A property that does not exist cannot leak.
     expect(Object.keys(state)).not.toContain("invitation");
   });
 
@@ -400,10 +347,6 @@ describe("no invitation authority crosses to the client", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// REVIEW P2 — recovery is an explicit allowlist, so a future terminal outcome
-// cannot become recoverable by omission.
-// ---------------------------------------------------------------------------
 describe("proof-failure recovery is opt-in", () => {
   const prior = { maskedContact: "s\u2022\u2022\u2022@example.com", expiresAt: "2026-09-07T13:00:00.000Z" };
 
@@ -434,10 +377,6 @@ describe("proof-failure recovery is opt-in", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// REVIEW P2 — an empty day is now unrepresentable, so `days.length === 0`
-// genuinely means nothing is bookable.
-// ---------------------------------------------------------------------------
 describe("a day always carries at least one slot", () => {
   it("grouping never emits a day with no slots", () => {
     const days = groupSlotsByDay(TZ, [slot("2026-09-07"), slot("2026-09-09")]);
@@ -455,20 +394,6 @@ describe("a day always carries at least one slot", () => {
   });
 });
 
-// ===========================================================================
-// P1 4007891164 — REDEMPTION IS NOT APPOINTMENT EVIDENCE
-// ===========================================================================
-//
-// On a durable reload the server can see only that the invitation was spent.
-// `already_redeemed` ASSERTS an appointment exists and sends the recipient to
-// look for a confirmation email; selecting it from `redeemed_at` alone told a
-// recipient whose booking never committed that they were booked.
-//
-// SCOPE. This governs the RELOAD interpretation only. A completed booking
-// short-circuits on `ctx.booked` before the resolve switch is consulted, and
-// the original request returns its own precise answer directly — both are
-// asserted below so this repair cannot silently swallow them.
-
 describe("a reloaded redeemed invitation claims neither outcome", () => {
   const presentation = { studioTimezone: "America/Toronto" } as never;
 
@@ -482,17 +407,11 @@ describe("a reloaded redeemed invitation claims neither outcome", () => {
     expect(view.kind).toBe("closed");
     if (view.kind !== "closed") throw new Error("expected a closed view");
     expect(view.reason).toBe("booking_outcome_unknown");
-    // The whole point: it must NOT be the reason whose copy asserts an
-    // appointment exists.
     expect(view.reason).not.toBe("already_redeemed");
-    // And it must not assert the negative either.
     expect(view.reason).not.toBe("consumed_without_booking");
   });
 
   it("does NOT collapse the immediate successful booking response", () => {
-    // NON-VACUITY, and the scope guard. The same resolve verdict follows a
-    // successful redeem; what separates the two is `booked`, which only the
-    // original request holds.
     const view = deriveInvitationViewState({
       resolve: { kind: "already_redeemed" },
       presentation,
@@ -509,8 +428,6 @@ describe("a reloaded redeemed invitation claims neither outcome", () => {
       proof: { kind: "proven" },
       booked: null,
     } as never);
-    // A `closed` view carries no days and no slots by construction — there is
-    // nothing on it to press.
     expect(view.kind).toBe("closed");
     expect((view as unknown as { days?: unknown }).days).toBeUndefined();
     expect((view as unknown as { slots?: unknown }).slots).toBeUndefined();

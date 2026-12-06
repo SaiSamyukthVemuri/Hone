@@ -9,17 +9,6 @@ import {
 } from "@/lib/waitlist/mobile-verification";
 import { prospectMayReceiveSms } from "@/lib/waitlist/prospect-sms-consent";
 
-// ===========================================================================
-// WAIT B2b — POSSESSION PROOF, AND NOTHING ELSE, PROMOTES A MOBILE
-// ===========================================================================
-//
-// The database half is proved against a real database by 0203's own validation
-// (the guard admits one writer, a permit for row A authorizes nothing over row
-// B, a verified instant cannot move or be cleared, and 0202's carried rules
-// still hold). What can only be proved HERE is the ORDER: that the provider is
-// asked first, that every non-approval returns before a write exists to make,
-// and that a submitted code can never construct verified evidence by itself.
-
 type RpcCall = { fn: string; args: Record<string, unknown> };
 
 const h: {
@@ -72,8 +61,6 @@ describe("a challenge is addressed to the ROW, never to the request", () => {
   });
 
   it("refuses a stored value that cannot be addressed", async () => {
-    // A legacy row holding "n/a" or a short landline. Guessing a country code
-    // for it would start a challenge to somebody else entirely.
     expect(await start("n/a")).toEqual({ ok: false, code: "no_destination" });
     expect(await start("12345")).toEqual({ ok: false, code: "no_destination" });
   });
@@ -96,8 +83,6 @@ describe("only the provider's approval writes anything", () => {
   });
 
   it("a code with no live challenge performs zero write", async () => {
-    // `check` before `start`. The fake refuses because nothing was challenged;
-    // the point is that Hone does not treat a submitted code as self-proving.
     expect(await check(FAKE_VERIFICATION_CODE)).toEqual({ ok: false, code: "not_proved" });
     expect(h.calls).toEqual([]);
   });
@@ -124,10 +109,6 @@ describe("only the provider's approval writes anything", () => {
   });
 
   it("an empty code performs zero write and never reaches the provider", async () => {
-    // COUNTED, not assumed. A first version of this test only checked the
-    // outcome, and deleting the guard entirely still passed it -- the fake
-    // rejects "" on its own. The guard exists so a blank submission is not spent
-    // as a provider attempt against a rate limit, so the count is the assertion.
     let asked = 0;
     const counting: MobileVerificationProvider = {
       start: (d) => provider.start(d),
@@ -145,9 +126,6 @@ describe("only the provider's approval writes anything", () => {
   });
 
   it("an unaddressable stored number refuses the CHECK too, not just the start", async () => {
-    // The refusal has to exist on both entry points. Covering it only on `start`
-    // left `check`'s early return untested, and a mutation that turned it into a
-    // success went unnoticed.
     expect(await check(FAKE_VERIFICATION_CODE, null)).toEqual({
       ok: false,
       code: "no_destination",
@@ -176,13 +154,6 @@ describe("only the provider's approval writes anything", () => {
 });
 
 describe("an UNRECOGNIZED provider outcome is an outage, never a rejection", () => {
-  // `not_proved` is a statement about the PERSON'S CODE and only `rejected` earns
-  // it. An earlier revision ended `check` with a catch-all `!== "approved"` ->
-  // `not_proved`, which was right for today's four-value union and wrong for the
-  // two cases that will actually occur: a real adapter returning a status this
-  // module does not map (Twilio Verify has more than four), or a fifth
-  // non-approval outcome added later. Both would have told someone their proof was
-  // rejected when nothing evaluated it.
 
   const withCheck = (value: unknown): MobileVerificationProvider =>
     ({
@@ -215,7 +186,6 @@ describe("an UNRECOGNIZED provider outcome is an outage, never a rejection", () 
   });
 
   it("a near-miss on the approval string cannot promote", async () => {
-    // Guards the one direction that matters: only the exact value writes.
     for (const near of ["approve", "approved ", " approved", "Approved"]) {
       const out = await checkMobileVerification(
         { entryId: ENTRY, storedPhone: STORED, code: "123456" },
@@ -230,7 +200,6 @@ describe("an UNRECOGNIZED provider outcome is an outage, never a rejection", () 
   });
 
   it("start and check agree about unknown outcomes", async () => {
-    // The rule `start` documented is now the rule both paths follow.
     const p = withCheck("who_knows");
     const started = await startMobileVerification({ entryId: ENTRY, storedPhone: STORED }, {
       start: async () => "who_knows",
@@ -250,8 +219,6 @@ describe("an approved proof promotes exactly this row's stored mobile", () => {
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0].fn).toBe("mark_waitlist_mobile_verified");
     expect(h.calls[0].args.p_entry_id).toBe(ENTRY);
-    // AS STORED, not canonicalized: the command compares exactly, so sending
-    // "+16475551234" here would refuse every real proof.
     expect(h.calls[0].args.p_expected_phone).toBe(STORED);
   });
 
@@ -264,8 +231,6 @@ describe("an approved proof promotes exactly this row's stored mobile", () => {
   });
 
   it("a proof for phone A cannot verify a row storing phone B", async () => {
-    // The row moved under us, or the caller resolved the wrong entry. The
-    // command answers `phone_mismatch` and no standing is claimed.
     await start();
     h.reply = "phone_mismatch";
     expect(await check(FAKE_VERIFICATION_CODE)).toEqual({ ok: false, code: "no_destination" });
@@ -296,15 +261,6 @@ describe("an approved proof promotes exactly this row's stored mobile", () => {
 });
 
 describe("THE DEFAULT PROVIDER PROVES NOTHING — no injection, no verification", () => {
-  // THE GAP THAT LET A REAL DEFECT THROUGH. Every other test in this file injects
-  // a provider explicitly, so nothing ever exercised the default -- and the
-  // default was the FAKE, which reports `started` without sending and approves
-  // the exported constant FAKE_VERIFICATION_CODE. An unconfigured production
-  // deployment calling these helpers with no second argument would have promoted
-  // a number to verified with no possession proof behind it.
-  //
-  // These tests call the real entry points with NO provider argument, which is
-  // exactly how a future route in B2b-2 will call them by default.
 
   it("start is unavailable, not started", async () => {
     expect(await startMobileVerification({ entryId: ENTRY, storedPhone: STORED })).toEqual({
@@ -336,8 +292,6 @@ describe("THE DEFAULT PROVIDER PROVES NOTHING — no injection, no verification"
   });
 
   it("the resolver itself never hands back something that can approve", async () => {
-    // Asserted on the resolver, so a future edit that swaps the default back is
-    // caught here even if no entry point happens to be exercised.
     const p = resolveMobileVerificationProvider();
     expect(await p.start({ e164: "+16475551234" })).toBe("unavailable");
     expect(await p.check({ e164: "+16475551234" }, FAKE_VERIFICATION_CODE)).toBe("unavailable");
@@ -346,17 +300,12 @@ describe("THE DEFAULT PROVIDER PROVES NOTHING — no injection, no verification"
 
 describe("the module cannot be asked who a phone belongs to", () => {
   it("exposes no phone-only entry point", () => {
-    // A "start verification for this number" function would be a membership
-    // oracle: a caller who learns a challenge was accepted has learned the
-    // number is on a waitlist. Both entry points require an already-resolved
-    // entry id, and this asserts the shape rather than trusting the prose.
     const src = readFileSync(
       path.join(__dirname, "../../../lib/waitlist/mobile-verification-server.ts"),
       "utf8",
     );
     const exported = [...src.matchAll(/export async function (\w+)\(/g)].map((m) => m[1]);
     expect(exported.sort()).toEqual(["checkMobileVerification", "startMobileVerification"]);
-    // Every exported entry point takes the target type, which carries entryId.
     for (const fn of exported) {
       const sig = src.slice(src.indexOf(`export async function ${fn}(`)).slice(0, 220);
       expect(sig, fn).toMatch(/MobileVerificationTarget/);
@@ -392,8 +341,6 @@ describe("send eligibility: consent and no STOP decide, verification is optional
   });
 
   it("verification AND consent but OPTED OUT is ineligible", () => {
-    // B2a made the opt-out reachable for a prospect; verifying a mobile must
-    // never resurrect sendability for someone who said STOP.
     expect(
       prospectMayReceiveSms({ mobile_verified_at: V, sms_consent_at: C, sms_opted_out_at: V }),
     ).toBe(false);

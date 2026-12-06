@@ -5,12 +5,6 @@ import {
 } from "@/lib/calendar-feed/token";
 import { createHash } from "node:crypto";
 
-// PR #182. Unit tests for the calendar-feed token helpers. The
-// hash function is the load-bearing piece for migration 0079's
-// backfill + the runtime feed route's lookup; if either drifts the
-// existing in-the-wild feed URLs stop resolving on the deploy
-// boundary.
-
 describe("hashCalendarFeedToken: shape", () => {
   it("returns a 64-character string", () => {
     expect(hashCalendarFeedToken("abc")).toHaveLength(64);
@@ -36,10 +30,6 @@ describe("hashCalendarFeedToken: shape", () => {
   });
 
   it("does not trim or normalise the input", () => {
-    // The route's incoming path segment is the canonical token; the
-    // helper must reflect bytes-in -> bytes-hashed. A token with
-    // leading whitespace would not have matched the raw column
-    // either; behavior is preserved.
     const a = hashCalendarFeedToken("token");
     const b = hashCalendarFeedToken(" token");
     expect(a).not.toBe(b);
@@ -47,12 +37,6 @@ describe("hashCalendarFeedToken: shape", () => {
 });
 
 describe("hashCalendarFeedToken: pgcrypto compatibility (load-bearing)", () => {
-  // Migration 0079 backfills the hash column via
-  //   encode(extensions.digest(calendar_feed_token, 'sha256'), 'hex')
-  // which is the same UTF-8 SHA-256 digest in lowercase hex. The
-  // route's lookup uses hashCalendarFeedToken(...) over the same
-  // bytes. These tests pin specific known-good vectors so a future
-  // refactor that accidentally changes the encoding is caught.
   it("hash('') is the empty-string SHA-256", () => {
     expect(hashCalendarFeedToken("")).toBe(
       "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -77,9 +61,6 @@ describe("generateCalendarFeedToken: high-entropy random output", () => {
   });
 
   it("returns 43 characters for 32 input bytes (base64url unpadded)", () => {
-    // 32 bytes encoded as base64url with no padding is exactly 43
-    // characters. A drift here would weaken the entropy + change the
-    // URL shape that Google Calendar polls.
     const token = generateCalendarFeedToken();
     expect(token).toHaveLength(43);
   });

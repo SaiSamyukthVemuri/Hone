@@ -86,7 +86,6 @@ describe("inline dashboard pinned notes", () => {
     expect(edit).not.toHaveBeenCalled();
     expect(host.querySelector("textarea")).toBeNull();
   });
-  // The refreshed page tree after a save can arrive late or never; the saved note must not depend on it.
   it("draws a newly saved pin from the action's result when no refreshed tree ever arrives", async () => {
     render(true, []);
     add.mockResolvedValue({ id: "new-pin", text: "Allergic to adhesive tape.", created_by_practitioner_id: "practitioner" });

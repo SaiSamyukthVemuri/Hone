@@ -7,16 +7,7 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// Opt-in: ~11 min of serial browser time (35 cases, own studios). OPS decides whether a CI lane runs it; locally set CAL_LAYOUT_E2E=1.
 test.skip(process.env.CAL_LAYOUT_E2E !== "1", "opt-in HON-48 day-layout matrix; set CAL_LAYOUT_E2E=1");
-
-// HON-48 team day view, path (b): studios where /calendar?view=day does NOT render the team grid at all.
-// isTeamCalendar(capacity, activePractitioners) is capacity ON and MORE THAN ONE ACTIVE practitioner; otherwise page.tsx redirects
-// to /calendar?day=<date>, which is the WEEK surface on desktop (week-day-column grid) and CalendarMobileDayView on a phone, each with its
-// own scroll container. This spec RECORDS which URL and component render (console line CAL_PATH_B) and ASSERTS what a person needs:
-// slot lines exist, the container really scrolls by wheel / touch, a later time becomes visible, and a slot there opens the booking drawer.
-// Studios: B1 one active practitioner, capacity ON; B2 one active practitioner, capacity OFF; B3 capacity ON, three created, two deactivated
-// (the only way the UI can narrow the active set to one: the toolbar has no practitioner selector). Synthetic data only.
 
 const TZ = "America/Los_Angeles";
 const GRID_START_HOUR = 6;
@@ -26,14 +17,9 @@ const VPS = {
   desktop: { viewport: { width: 1280, height: 800 }, hasTouch: false, isMobile: false, target: "16:00", rx: /^(4\s?PM|16:00)$/i },
   mobile: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, target: "17:00", rx: /^(5\s?PM|17:00)$/i },
 } as const;
-// B4/B5 (Codex P2 on #1280): capacity OFF, ONE active practitioner, the STUDIO open, but the practitioner carries a leftover PERSONAL closed
-// weekday default (B4) or a personal closed override for the day (B5). With capacity off those personal rows are not in force: the Day column
-// and its slot grid must show, and booking must work, not "No practitioner is working".
 const KINDS = {
   B1: { capacity: true, extra: 0, personal: null }, B2: { capacity: false, extra: 0, personal: null }, B3: { capacity: true, extra: 2, personal: null },
   B4: { capacity: false, extra: 0, personal: "closed-default" }, B5: { capacity: false, extra: 0, personal: "closed-override" },
-  // B6 (Codex on #1280): capacity OFF, one active, a PRACTITIONER-SCOPED timed block at 15:00. Scoped blocks and breaks are dormant with
-  // capacity off (0137), so the Day column must not draw it: 15:00 stays bookable and a booking there succeeds.
   B6: { capacity: false, extra: 0, personal: "scoped-block" },
 } as const;
 type Kind = keyof typeof KINDS;
@@ -45,7 +31,6 @@ function getStudio(kind: Kind): Promise<S> {
     const k = KINDS[kind];
     const seed = await seedE2eStudio();
     await setStudioTimezone(seed.studioId, TZ);
-    // availability can only be seeded while capacity is ON; capacity OFF studios are switched off afterwards
     await setStudioCapacityEnabled(seed.studioId, true);
     await setStudioCapacityBookingEnabled(seed.studioId, true);
     const [d] = await sql<{ day: string; dow: number }>(
@@ -67,7 +52,6 @@ function getStudio(kind: Kind): Promise<S> {
     await seedServiceEligibility(seed.studioId, serviceId, ownerId);
     for (let i = 0; i < k.extra; i++) { const m = await seedE2eMember(seed); await setPractitionerActive(m.practitionerId, false); }
     if (!k.capacity) { await setStudioCapacityBookingEnabled(seed.studioId, false); await setStudioCapacityEnabled(seed.studioId, false); }
-    // the drawer's client list loads WITH the page, so the client exists before any page is opened
     const { clientId } = await seedE2eClient(seed);
     const clientName = (await sql<{ name: string }>("select name from public.clients where studio_id=$1 and id=$2", [seed.studioId, clientId]))[0].name;
     return { seed, day: d.day, ownerId, serviceId, clientId, clientName };
@@ -80,7 +64,6 @@ async function shot(page: Page, vp: string, kind: string, state: string): Promis
   await page.screenshot({ path: path.join(SHOTS, `${PHASE}-${vp}-single-${kind}-${state}.png`) });
 }
 
-// Mark and describe the nearest ancestor that really scrolls vertically, else the window.
 async function scroller(page: Page, from: Locator): Promise<"element" | "window"> {
   return from.evaluate((el) => {
     let n: HTMLElement | null = el as HTMLElement;
@@ -92,7 +75,6 @@ async function scroller(page: Page, from: Locator): Promise<"element" | "window"
     return "window" as const;
   });
 }
-// the person scrolled if EITHER the marked box or the page moved (a phone scrolls the page, a desktop the grid's own box)
 const pos = (page: Page, _kind: "element" | "window") =>
   page.evaluate(() => (document.querySelector("[data-cal-scroller]")?.scrollTop ?? 0) + window.scrollY);
 
@@ -128,7 +110,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
 
       test(`${kind}: where ?view=day lands, that the grid has slot lines, that it scrolls, and that a later time can be booked`, async ({ page }) => {
         const s = await getStudio(kind);
-        // B6: the two viewports share one studio, so each books its OWN half hour inside the dormant block (desktop 15:00, phone 15:30)
         const tg = kind === "B6" ? { target: vpName === "desktop" ? "15:00" : "15:30", label: vpName === "desktop" ? "3:00 PM" : "3:30 PM", rx: /^(3\s?PM|15:00)$/i } : { target: vp.target, label: vpName === "desktop" ? "4:00 PM" : "5:00 PM", rx: vp.rx };
         await loginAsOwner(page, s.seed);
         await page.goto(`/calendar?view=day&day=${s.day}`);
@@ -142,7 +123,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
         const surface = present.teamDayView ? "team-day-view" : present.weekDayColumns && vpName === "desktop" ? "week grid" : present.mobileTimeline ? "mobile day timeline" : "unknown";
         await shot(page, vpName, kind, "landed");
 
-        // the surface that must exist: slot lines for the day being looked at
         const dayCol = page.locator(`[data-testid="week-day-column"][data-date="${s.day}"], [data-testid="team-day-column"]`).first();
         const timeline = page.getByTestId("mobile-day-timeline");
         const gridHost = vpName === "mobile" && !present.teamDayView ? timeline : dayCol;
@@ -159,7 +139,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
         console.log("CAL_PATH_B " + JSON.stringify({ viewport: vpName, studio: kind, finalUrl: url.pathname + url.search, surface, present, slotLines: lineCount, scroller: kindOfScroller, scrolledPx: Math.round(moved) }));
 
         expect(surface, "which component renders (recorded)").not.toBe("unknown");
-        // Sam's requirement: ONE active practitioner is shown the DAY view with one compact column, not redirected to the week grid
         await expect(page.getByText(/No practitioner is working/i), "no false 'nobody is working' message").toHaveCount(0);
         await expect(page.getByTestId("team-day-empty"), "no empty state: one practitioner IS working").toHaveCount(0);
         expect(surface, `one active practitioner gets the Day view (landed on ${url.pathname}${url.search} as a ${surface})`).toBe("team-day-view");
@@ -168,10 +147,8 @@ for (const vpName of ["desktop", "mobile"] as const) {
         expect(moved, `${vp.hasTouch ? "touch" : "wheel"} scrolling moves the ${kindOfScroller}`).toBeGreaterThan(100);
         await expect(page.getByText(tg.rx).locator("visible=true").first(), `the ${tg.target} time label becomes visible`).toBeInViewport();
 
-        // B6: the dormant scoped block is not drawn in the Day column (checked BEFORE any drawer opens), so 15:00 is open
         if (kind === "B6") await expect(page.getByTestId("team-day-column").first().getByText(/lunch/i), "a dormant scoped block is not drawn").toHaveCount(0);
 
-        // a slot there opens the booking drawer for this day
         if (vpName === "desktop") {
           const col = present.teamDayView ? page.getByTestId("team-day-column").first() : page.locator(`[data-testid="week-day-column"][data-date="${s.day}"]`);
           const btn = col.getByRole("button", { name: /Open quick-book draft for/ });
@@ -192,7 +169,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
         const chooser = await page.getByRole("dialog", { name: /Choose action|New appointment|Add/ }).first().isVisible().catch(() => false);
         expect(opened || chooser, "selecting a slot (or the add button on a phone) opens a booking dialog").toBe(true);
 
-        // B4/B5/B6: booking really works from here: pick the client, the service and the time in the drawer, book, and the row lands at that local time
         if (KINDS[kind].personal) {
           const drawer = page.getByRole("dialog", { name: "New appointment" });
           await expect(drawer).toBeVisible({ timeout: 20_000 });

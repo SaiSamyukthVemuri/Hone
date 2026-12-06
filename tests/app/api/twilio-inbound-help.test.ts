@@ -1,21 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// HELP / INFO auto-reply on the inbound SMS route (appointment-SMS opt-in)
-// ===========================================================================
-//
-// The booking checkbox says "Reply HELP for help, STOP to opt out", so the route
-// must answer HELP. The reply is a TwiML <Message> to the person who wrote in:
-// it sends nothing proactive, it is sent from the same number STOP is answered
-// from, and it must touch NO data: no client lookup, no consent write, no
-// opt-out, no audit. START / UNSTOP are deliberately NOT handled: re-subscribing
-// changes consent, which is a separate decision, so they keep the existing
-// behaviour (an empty TwiML, nothing stored).
-//
-// WHAT IS REAL: the keyword matcher and the reply text. WHAT IS SUBSTITUTED: the
-// signature validator and the admin client, which throws if it is ever created,
-// so "no database access" is proven by the route not creating it at all.
-
 const h: { validSignature: boolean; adminCreated: number } = { validSignature: true, adminCreated: 0 };
 
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
@@ -101,8 +85,6 @@ describe("nothing else changes", () => {
   }
 
   it("STOP still reaches the opt-out path (it needs the database), not the HELP reply", async () => {
-    // The admin client throws in this file, so reaching the STOP path surfaces
-    // as an error response or a thrown error, never as the HELP text.
     let xml = "";
     try {
       const res = await say("STOP");

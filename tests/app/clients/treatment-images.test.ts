@@ -3,11 +3,6 @@ import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { join } from "node:path";
 
-// PR #271. Security source-grep pins for secure treatment image storage:
-// private bucket + signed-URL-only access, server-side service-role gated by a
-// studio-ownership re-check, NO public URL, NO public/client exposure, NO
-// OCR/AI, NO Jane assets, soft-delete only, exactly one paymentIntents.create.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -20,8 +15,6 @@ function grep(pattern: string, paths: string): string {
     .trim();
 }
 
-// The signer moved into sign-treatment-image.ts (shared with the re-mint route,
-// Codex P1 4307807754); the signed-URL surface is both files together.
 const ACTIONS =
   read("app/(app)/clients/[id]/images/actions.ts") + "\n" + read("app/(app)/clients/[id]/images/sign-treatment-image.ts");
 const LIB = read("lib/images/treatment-images.ts");
@@ -47,8 +40,6 @@ describe("server-side, studio-ownership-gated access", () => {
   });
   it("re-checks the row's studio before signing (never signs a client path)", () => {
     expect(ACTIONS).toMatch(/\.eq\("studio_id", studio\.id\)/);
-    // the signed-url action signs the bucket/path FROM the verified row it
-    // loaded by id + studio — never a client-supplied path.
     expect(ACTIONS).toMatch(/getTreatmentImageSignedUrlAction/);
     expect(ACTIONS).toMatch(/\.from\(row\.storage_bucket\)/);
     expect(ACTIONS).toMatch(/createSignedUrl\(row\.storage_path/);
@@ -73,9 +64,6 @@ describe("no public/client-facing exposure", () => {
     expect(PAGE).toMatch(/Stored privately/);
   });
   it("the practitioner nav links to the images route (PR #272: in the tab bar)", () => {
-    // PR #272 moved the link out of the Health tab into the client tab bar
-    // (a "Treatment Photos" route link), so it is no longer buried.
-    // The client profile redesign made Photos its own tab; it links to the route.
     const page = read("app/(app)/clients/[id]/page.tsx");
     expect(page).toMatch(/Open treatment photos/);
     expect(page).toMatch(/\/clients\/\$\{client\.id\}\/images/);

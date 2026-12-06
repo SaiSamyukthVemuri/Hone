@@ -87,7 +87,6 @@ describe("DAT-001 complete studio-scoped client directories", () => {
   });
 });
 
-
 describe("#9814332907456 mutable directory membership and display order", () => {
   it.each(["archive", "delete", "rename"])("does not skip unread active clients when a prior-page client changes (%s)", async (change) => {
     seed(9); state.cap = 3;
@@ -100,8 +99,6 @@ describe("#9814332907456 mutable directory membership and display order", () => 
       else prior.name = "Z moved after the unread clients";
     };
     const rows = await getClientsForStudio("A");
-    // Earlier response rows are snapshots, not a cross-request transaction;
-    // the regression is losing an untouched unread client after that change.
     expect(rows.map((row) => row.id).sort()).toEqual(Array.from({ length: 9 }, (_, i) => String(i).padStart(5, "0")));
     expect(state.requests.every((q) => q.studio === "A" && !q.archived)).toBe(true);
   });

@@ -29,16 +29,13 @@ const render = (summary: { unavailable: boolean; hasTreatment: boolean; compactS
 describe("the open details load when the row first becomes showable", () => {
   it("reads once when a first unavailable summary is followed by a showable one, and not again on re-render", async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ status: "none" }), { status: 200 }));
-    // First read of the summary failed: the row says so and asks the server for nothing.
     render({ unavailable: true, hasTreatment: false, compactSummary: null });
     expect(fetchMock).not.toHaveBeenCalled();
-    // A later revalidation (for example after adding a pin) makes it showable while the row is open.
     await act(async () => render({ unavailable: false, hasTreatment: true, compactSummary: "electrolysis" }));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(String(fetchMock.mock.calls[0][0])).toBe("/dashboard/prep-memory?appointment_id=appt-1");
     expect(host.textContent).toContain("No previous treatment to show.");
     expect(host.textContent).not.toContain("Loading previous treatment");
-    // Re-rendering with the same summary does not read again.
     await act(async () => render({ unavailable: false, hasTreatment: true, compactSummary: "electrolysis" }));
     await act(async () => render({ unavailable: false, hasTreatment: true, compactSummary: "electrolysis, 20 min" }));
     expect(fetchMock).toHaveBeenCalledTimes(1);

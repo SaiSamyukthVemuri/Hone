@@ -17,7 +17,6 @@ function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
 
-// Every marketing page file (the routes shipped in this PR).
 const PAGE_FILES = [
   "app/page.tsx",
   "app/pricing/page.tsx",
@@ -31,7 +30,6 @@ const PAGE_FILES = [
   "app/resources/moving-an-electrolysis-practice-from-paper-records/page.tsx",
 ];
 
-// All marketing source (pages + components + lib) for the PHI / secret scans.
 const MARKETING_SRC = [
   ...PAGE_FILES,
   "app/_components/DemoForm.tsx",
@@ -55,8 +53,8 @@ describe("internal links: no dead navigation (§8, §25)", () => {
       const src = read(file);
       const hrefs = [...src.matchAll(/href="(\/[^"]*)"/g)].map((m) => m[1]);
       for (const href of hrefs) {
-        const path = href.split("#")[0]; // ignore in-page anchors
-        if (path === "") continue; // pure "#anchor"
+        const path = href.split("#")[0];
+        if (path === "") continue;
         expect(shipped.has(path), `${file}: dead link ${href}`).toBe(true);
       }
     }
@@ -117,7 +115,6 @@ describe("PHI / real-client-data scan", () => {
     for (const file of MARKETING_SRC) {
       const src = read(file);
       expect(src, `${file}: real name`).not.toMatch(/\b(chloe|willow|laura)\b/i);
-      // Only the brand contact addresses are allowed.
       const emails = [...src.matchAll(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi)].map((m) =>
         m[0].toLowerCase(),
       );

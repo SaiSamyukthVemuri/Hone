@@ -18,22 +18,6 @@ import type {
   PointOfCareEntry,
 } from "@/lib/sessions/point-of-care-memory";
 
-// APPOINTMENT PREPARATION MEMORY — behavioural contract.
-//
-// Two halves are proved here:
-//   * SELECTION — that the appointment page asks the shared selector the right
-//     question. The selector's own rules are proved in charted-session.test.ts;
-//     what is new for 1D is the appointment BOUNDARY (strictly before
-//     starts_at) and the linked-session exclusion.
-//   * THE MODEL — that every recorded setting and outcome survives into the
-//     view model, that the narrative is complete, whole, deduplicated and
-//     attributable, and that an absent value is never fabricated into a normal
-//     result.
-//
-// The wiring (which page calls which loader, and what the card renders) is
-// pinned in tests/source-guards/appointment-prep-guards.test.ts. The real
-// database behaviour is proved in tests/db/appointment-prep-memory.db.test.ts.
-
 const APPT_STARTS_AT = "2026-08-06T14:00:00.000Z";
 const APPOINTMENT_ID = "appt-1111";
 
@@ -98,10 +82,6 @@ function memoryOf(
     ...over,
   });
 }
-
-// ---------------------------------------------------------------------------
-// SELECTION — the appointment boundary
-// ---------------------------------------------------------------------------
 
 type Candidate = ChartedSessionCandidate & { appointment_id?: string | null };
 
@@ -186,8 +166,6 @@ describe("selection — the newest CHARTED treatment before this appointment", (
   });
 
   it("8. ignores THIS appointment's linked session, even when it started earlier", () => {
-    // Reachable: the practitioner starts charting a few minutes before the
-    // booked time, so the current visit's started_at is < starts_at.
     const linked = candidate("s-linked", "2026-08-06T13:55:00.000Z", {
       appointment_id: APPOINTMENT_ID,
     });
@@ -201,8 +179,6 @@ describe("selection — the newest CHARTED treatment before this appointment", (
   });
 
   it("8b. excludes EVERY session linked to this appointment, not just one", () => {
-    // sessions.appointment_id carries no unique constraint (0068), so excluding
-    // the single row a limit(1) lookup returned would leave a sibling behind.
     const a = candidate("s-linked-a", "2026-08-06T13:55:00.000Z", {
       appointment_id: APPOINTMENT_ID,
     });
@@ -252,7 +228,6 @@ describe("selection — the newest CHARTED treatment before this appointment", (
 
   it("11. a first-visit client yields no prior treatment at all", () => {
     expect(pick([], new Map())).toBeNull();
-    // And a client whose ONLY session is this appointment's own.
     const linkedOnly = candidate("s-linked", "2026-08-06T13:55:00.000Z", {
       appointment_id: APPOINTMENT_ID,
     });
@@ -271,10 +246,6 @@ describe("selection — the newest CHARTED treatment before this appointment", (
     expect(first.map((s) => s.id)).toEqual(second.map((s) => s.id));
   });
 });
-
-// ---------------------------------------------------------------------------
-// SETTINGS + OUTCOMES
-// ---------------------------------------------------------------------------
 
 describe("settings and outcomes — complete, per area, mode-valid", () => {
   it("13. every structured treatment area appears — never only the first", () => {
@@ -316,7 +287,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
     expect(m.areas.map((a) => a.key)).toEqual(["b1", "b2"]);
     expect(m.areas[0].setup.frequency).toBe("13.56 MHz");
     expect(m.areas[1].setup.frequency).toBe("27.12 MHz");
-    // The first block's setup is never attributed to the second.
     expect(m.areas[0].setup.probeLine).toContain("Ballet F3");
     expect(m.areas[1].setup.probeLine).toContain("Ballet F2");
     expect(m.areas[1].setup.probeLine).not.toContain("Ballet F3");
@@ -324,7 +294,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
     expect(m.areas[0].setup.modeLabel).toBe("Blend");
     expect(m.areas[0].outcome.minutes).toBe(30);
     expect(m.areas[1].outcome.minutes).toBe(12);
-    // Minutes are credited to each block once, never split across its areas.
     expect(m.totalMinutes).toBe(42);
   });
 
@@ -338,7 +307,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
       blocks: [
         block({
           mode: "thermo",
-          // Stale galvanic values left behind by an earlier mode.
           entries: [entry({ mode: "thermo", galvanic_ma: 1.2, units_of_lye: 30 })],
         }),
       ],
@@ -363,7 +331,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
     expect(galvFields).toContain("galvanicMa");
     expect(galvFields).not.toContain("energyLevel");
 
-    // Blend may show both.
     const blendFields = memoryOf().areas[0].setup.readings.map((r) => r.field);
     expect(blendFields).toContain("galvanicMa");
     expect(blendFields).toContain("thermolysisDurationSeconds");
@@ -382,7 +349,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
     expect(byField.unitsOfLye).toBe("30 UL");
     expect(byField.galvanicDurationSeconds).toBe("8s");
     expect(byField.galvanicMa).toBe("1.2 mA");
-    // 3dp exact — a stored 0.733 must never render as 0.73 or 0.
     expect(byField.thermolysisDurationSeconds).toBe("0.733 seconds");
     expect(byField.thermolysisIntensityPercent).toBe("40%");
     expect(byField.pulseCount).toBe("1 pulse");
@@ -405,10 +371,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
   });
 
   it("16d. divergent readings between passes are FLAGGED, not silently dropped", () => {
-    // The readings shown are the canonical (first) pass's — Session 1B's shared
-    // rule. When a later pass differs, the card must say so; preparing to 40%
-    // for a session that ended at 55% is exactly the miss this card exists to
-    // prevent.
     const diverged = memoryOf({
       blocks: [
         block({
@@ -428,7 +390,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
       ],
     });
     expect(diverged.areas[0].settingsChangedDuringSession).toBe(true);
-    // The canonical pass is still what is shown.
     expect(
       diverged.areas[0].setup.readings.find(
         (r) => r.field === "thermolysisIntensityPercent",
@@ -449,7 +410,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
     });
     expect(same.areas[0].passCount).toBe(2);
     expect(same.areas[0].settingsChangedDuringSession).toBe(false);
-    // And a single pass never flags.
     expect(memoryOf().areas[0].settingsChangedDuringSession).toBe(false);
   });
 
@@ -531,8 +491,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
           numbing_notes: null,
           caution_for_next_session: false,
           caution_note: null,
-          // No passes at all: a pass COUNT and a pass NOTE are themselves
-          // recorded outcomes, so a block with entries is not "nothing".
           entries: [],
         }),
       ],
@@ -545,18 +503,11 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
     expect(o.cautionFlag).toBe(false);
     expect(bare.totalMinutes).toBeNull();
     expect(bare.totalHairs).toBeNull();
-    // Not 0, not "none", not "no reaction".
     expect(o.minutes).not.toBe(0);
     expect(o.hairs).not.toBe(0);
     expect(bare.areas[0].outcomeRecorded).toBe(false);
   });
 
-  // KNOWN, INHERITED LIMITATION (adversarial review). Session 1B's buildArea
-  // sums hairs with `if (h != null && h > 0)`, so a pass that genuinely
-  // recorded ZERO hairs reads as "not recorded" rather than as zero. That rule
-  // is shared with the live charting card and changing it is a 1B contract
-  // change, out of scope here. It is asserted rather than left implicit so the
-  // next reader is not misled by test 20b's name.
   it("20a-note. zero HAIRS still read as absent — an inherited 1B rule, stated not hidden", () => {
     const zeroHairs = memoryOf({
       blocks: [block({ entries: [entry({ hairs_treated: 0 })] })],
@@ -586,13 +537,10 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
     const a = memoryOf().areas[0];
     const setupKeys = Object.keys(a.setup);
     const outcomeKeys = Object.keys(a.outcome);
-    // No field appears in both halves.
     expect(setupKeys.filter((k) => outcomeKeys.includes(k))).toEqual([]);
-    // The reproducible recipe.
     expect(setupKeys.sort()).toEqual(
       ["energyLevel", "frequency", "modalityLabel", "modeLabel", "probeLine", "readings"].sort(),
     );
-    // What actually happened.
     expect(outcomeKeys.sort()).toEqual(
       [
         "cautionFlag",
@@ -625,16 +573,11 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
   });
 
   it("21c. a caution FLAG with no note keeps its WARNING, not just a model field", () => {
-    // REGRESSION (adversarial review, P1). The compact summary has always
-    // rendered a note-less flag as "<area>: flagged to watch." inside the
-    // warning band. Collecting only caution_note demoted a safety flag to an
-    // unstyled chip in the same wrap row as "30 min" — below the fold.
     const flagged = memoryOf({
       blocks: [block({ caution_for_next_session: true, caution_note: null })],
     });
     expect(flagged.areas[0].outcome.cautionFlag).toBe(true);
     expect(flagged.areas[0].outcome.cautionNote).toBeNull();
-    // It reaches the warning band.
     expect(flagged.notes.cautions).toHaveLength(1);
     expect(flagged.notes.cautions[0].text).toBe("Flagged to watch.");
     expect(flagged.notes.cautions[0].areaLabel).toBe(
@@ -644,9 +587,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
   });
 
   it("21c-i. an area with only a pass note is NOT reported as 'Not recorded'", () => {
-    // REGRESSION (adversarial review, P2). outcomeRecorded ignored both the
-    // pass count and the pass notes, so the card printed "Not recorded" under
-    // an area whose own narrative sat further down the same card.
     const m = memoryOf({
       blocks: [
         block({
@@ -695,7 +635,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
           entries: [
             {
               ...entry(),
-              // Forged: a caller handing us the retired column must not surface it.
               galvanic_intensity_percent: 88,
             } as PointOfCareEntry,
           ],
@@ -706,10 +645,6 @@ describe("settings and outcomes — complete, per area, mode-valid", () => {
     expect(JSON.stringify(m)).not.toMatch(/88/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// NARRATIVE
-// ---------------------------------------------------------------------------
 
 const MULTILINE =
   "First paragraph about the treatment.\n\nSecond paragraph.\nThird line follows immediately.";
@@ -743,7 +678,6 @@ describe("narrative — complete, whole, grouped, deduplicated", () => {
     const text = m.notes.general[0].text;
     expect(text.split("\n")).toHaveLength(4);
     expect(text).toContain("\n\n");
-    // Never collapsed into one line.
     expect(text).not.toBe(MULTILINE.replace(/\s+/g, " "));
   });
 
@@ -758,19 +692,11 @@ describe("narrative — complete, whole, grouped, deduplicated", () => {
   });
 
   it("25b. the treatment's OWN plan is never replaced by a later visit's plan", () => {
-    // SETTLED CONTRACT (was: the external plan overrode the own plan, and the
-    // own plan then rendered nowhere). Session 1D promises the COMPLETE
-    // narrative from the selected treatment, so its own plan stays. A newer
-    // instruction from another visit is real too — it renders on its own
-    // attributed surface, proved by the provenance truth table rows 2 and 4.
     const m = memoryOf();
     expect(m.notes.forNextVisit?.text).toBe("Start lower on the sideburn");
   });
 
   it("25b-i. the card's plan slot carries no cross-visit provenance field", () => {
-    // Provenance moved to the external surface, where BOTH directions are
-    // stated. The card slot is own-plan only, so the treatment header already
-    // supplies its date and a one-directional field here would be a trap.
     const m = memoryOf();
     expect(m.notes).not.toHaveProperty("forNextVisitFromLaterVisit");
   });
@@ -895,8 +821,6 @@ describe("narrative — complete, whole, grouped, deduplicated", () => {
     expect(m.notes.general[0].text).toHaveLength(4000);
     expect(m.notes.responses[0].text).toHaveLength(4000);
     expect(m.notes.cautions[0].text).toHaveLength(4000);
-    // No ellipsis anywhere — the compact summary's 140-char drop and the
-    // point-of-care card's 180-char excerpt are both absent here.
     expect(JSON.stringify(m)).not.toContain("…");
   });
 
@@ -970,7 +894,6 @@ describe("narrative — complete, whole, grouped, deduplicated", () => {
         { id: "l2", deleted_at: null, zone: "Chin", observation_notes: "some redness" },
       ],
     });
-    // A clinical note is not normalised into a lookalike's duplicate.
     expect(m.additional).toHaveLength(2);
   });
 
@@ -1000,19 +923,12 @@ describe("narrative — complete, whole, grouped, deduplicated", () => {
         next_session_note: null,
       },
     });
-    // The chips are the structured response line...
     expect(m.areas[0].outcome.responseLine).toContain("Redness (erythema)");
-    // ...and no narrative item was manufactured from them.
     expect(m.notes.hasAny).toBe(false);
     expect(m.areas[0].outcome.notes).toEqual([]);
   });
 
   it("32b. a LEGACY pass's comments survive WHOLE — chip hydration must not eat them", () => {
-    // REGRESSION (adversarial review, P1). resolveDisplayChips promotes
-    // canonical tokens out of `comments` into a chip list — but ONLY when
-    // observation_chips is empty, which is exactly when the response line
-    // (built from that same raw column) is empty too. Taking the hydration
-    // REMAINDER therefore deleted text that nothing else on this card renders.
     const m = memoryOf({
       blocks: [
         block({
@@ -1035,9 +951,6 @@ describe("narrative — complete, whole, grouped, deduplicated", () => {
   });
 
   it("32c. a pass whose comments are ENTIRELY canonical tokens is not silently erased", () => {
-    // The worst form of the same bug: every comma token hydrates to a chip, the
-    // remainder is "", hasAny goes false, and the card affirmatively printed
-    // "No notes recorded at the last session." over text that plainly existed.
     const m = memoryOf({
       blocks: [
         block({
@@ -1069,7 +982,6 @@ describe("narrative — complete, whole, grouped, deduplicated", () => {
   });
 
   it("32d. a STRUCTURED pass keeps its chips as response labels AND its note whole", () => {
-    // The anti-double-render intent still holds where it actually applies.
     const m = memoryOf({
       blocks: [
         block({
@@ -1085,7 +997,6 @@ describe("narrative — complete, whole, grouped, deduplicated", () => {
     });
     expect(m.areas[0].outcome.responseLine).toContain("Redness (erythema)");
     expect(m.areas[0].outcome.notes).toEqual(["settled within the hour"]);
-    // The chip label is not ALSO printed as prose.
     expect(m.areas[0].outcome.notes.join()).not.toContain("Redness (erythema)");
   });
 
@@ -1155,24 +1066,16 @@ describe("narrative — complete, whole, grouped, deduplicated", () => {
     for (const item of items) {
       expect(item.label).toBe(NARRATIVE_SOURCE_LABELS[item.source]);
     }
-    // Keys are unique, so React and a browser locator can both rely on them.
     expect(new Set(items.map((i) => i.key)).size).toBe(items.length);
   });
 
   it("33d. non-treatment records are structurally impossible to include", () => {
-    // The builder's ONLY narrative inputs are the session's two note columns,
-    // the blocks it was handed, and the laser entries. There is no path for
-    // intake, consent, payment, cancellation, audit or relationship notes.
     const m = memoryOf();
     expect(JSON.stringify(m)).not.toMatch(
       /intake|consent|refund|cancellation|audit|pinned/i,
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// BLOCKLESS TREATMENTS
-// ---------------------------------------------------------------------------
 
 describe("blockless treatments — truthful, never 'not recorded'", () => {
   const laserEntries: PrepLaserEntry[] = [
@@ -1225,11 +1128,6 @@ describe("blockless treatments — truthful, never 'not recorded'", () => {
   });
 
   it("35b. a BLOCKLESS legacy pass's notes reach the card — they have no other channel", () => {
-    // REGRESSION (adversarial review, P1). Pre-0019 electrolysis charted
-    // straight into entries with block_id NULL. Narrative was harvested only
-    // from areas, and a blockless visit has none — so the card printed the
-    // blockless copy AND "No notes recorded at the last session." while the
-    // text sat in the record.
     const m = memoryOf({
       session: {
         id: "s-legacy",
@@ -1263,15 +1161,10 @@ describe("blockless treatments — truthful, never 'not recorded'", () => {
     const note = m.notes.additional.find((n) => n.source === "entry_comments");
     expect(note?.text).toBe("Legacy pass, no settings block.");
     expect(note?.areaLabel).toBe("Chin");
-    // A soft-deleted orphan contributes nothing.
     expect(JSON.stringify(m)).not.toContain("GONE");
   });
 
   it("35b-i. a pass whose BLOCK was soft-deleted still reaches the notes", () => {
-    // REGRESSION (adversarial review, P2). soft_delete_session_block (0166)
-    // does not cascade to its entries, and the block read filters deleted
-    // blocks out — so a live entry pointing at a dead block reached neither the
-    // area channel nor the orphan channel, and the card said there were none.
     const m = memoryOf({
       session: {
         id: "s",
@@ -1285,7 +1178,6 @@ describe("blockless treatments — truthful, never 'not recorded'", () => {
       electrolysisEntries: [
         {
           id: "e1",
-          // Points at a block that no longer survives the deleted_at filter.
           block_id: "b-soft-deleted",
           deleted_at: null,
           area: "Chin",
@@ -1300,8 +1192,6 @@ describe("blockless treatments — truthful, never 'not recorded'", () => {
   });
 
   it("35c. a pass that DOES belong to a block is not emitted twice", () => {
-    // The page hands the whole entry list to the builder, so the orphan channel
-    // must skip anything a block already carried.
     const m = memoryOf({
       blocks: [
         block({
@@ -1366,23 +1256,15 @@ describe("blockless treatments — truthful, never 'not recorded'", () => {
     );
     expect(laserNote?.text).toBe("Zone cleared well.\nNo adverse response.");
     expect(laserNote?.areaLabel).toBe("Chin");
-    // The soft-deleted laser pass contributes nothing.
     expect(JSON.stringify(m)).not.toContain("GONE");
   });
 });
 
-// ---------------------------------------------------------------------------
-// SAFETY
-// ---------------------------------------------------------------------------
-
 describe("safety", () => {
   it("37. a malformed candidate never produces a broken full-chart link", () => {
-    // A session id is the only thing the link is built from; the model must
-    // always carry the real one it selected.
     const m = memoryOf();
     expect(m.sessionId).toBe("s-charted");
     expect(m.sessionId).toBeTruthy();
-    // A block with no area at all still gets a stable, non-empty key + label.
     const bare = memoryOf({
       blocks: [
         block({
@@ -1422,15 +1304,6 @@ describe("safety", () => {
     expect(memoryOf().supersededByEmptySession).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// THE PROVENANCE TRUTH TABLE
-//
-// Three repair cycles found defects in narrative ownership and provenance. This
-// is the exhaustive contract for buildPrepProvenanceModel, the single authority
-// the render consumes. Every row asserts: which visit owns each item, what text
-// is visible, how many times, and what chronological relationship is claimed.
-// ---------------------------------------------------------------------------
 
 const TREAT = { sessionId: "s-jul20", startedAt: "2026-07-20T10:00:00.000Z" };
 const NEWER_V = { sessionId: "s-aug5", startedAt: "2026-08-05T10:00:00.000Z" };
@@ -1485,9 +1358,6 @@ describe("provenance truth table — treatment + plan", () => {
   });
 
   it("5. NO own plan + OLDER external plan — THE BLOCKER: never unattributed", () => {
-    // Selected Jul 20, plan from Jun 1. Rendering it undated read as "written
-    // at the treatment above", inverting the status of an instruction that may
-    // already have been carried out at Jul 20.
     const r = model({
       selected: TREAT,
       ownPlan: null,
@@ -1505,7 +1375,6 @@ describe("provenance truth table — treatment + plan", () => {
     const r = model({ selected: null, windowPlan: { ...NEWER_V, text: EXT_PLAN } });
     expect(r.owned).toEqual([]);
     expect(texts(r.external)).toEqual([EXT_PLAN]);
-    // No treatment to be before or after.
     expect(r.external[0].chronology).toBe("same");
   });
 });
@@ -1604,7 +1473,6 @@ describe("provenance truth table — combined", () => {
       ownPlan: same,
       windowPlan: { ...NEWER_V, text: same },
     });
-    // Two historical facts with different provenance.
     expect(r.owned).toHaveLength(1);
     expect(r.external).toHaveLength(1);
     expect(r.owned[0].sessionId).not.toBe(r.external[0].sessionId);
@@ -1636,8 +1504,6 @@ describe("provenance truth table — read state", () => {
   });
 
   it("17. block-read failure + external plan — no treatment, plan attributed", () => {
-    // selected === null models a failed block read: no treatment could be
-    // resolved, but the candidate narrative was already fetched.
     const r = model({ selected: null, windowPlan: { ...NEWER_V, text: EXT_PLAN } });
     expect(r.owned).toEqual([]);
     expect(texts(r.external)).toEqual([EXT_PLAN]);

@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-// The directory model reports a failed document build; the loader must treat that as a failed read, never as an empty or partial month.
 vi.mock("@/lib/finance/statement-directory", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/finance/statement-directory")>()),
   buildDirectory: () => ({ ok: false as const, error: "invalid_scope" }),

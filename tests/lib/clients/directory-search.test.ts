@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { matchesDirectoryQuery, normalizeDirectoryQuery, MAX_DIRECTORY_QUERY_LENGTH, directorySortKey } from "@/lib/clients/directory-search";
 import { projectReceptionistRow, projectStaffRow, type DirectorySourceClient } from "@/lib/clients/directory-rules";
 
-// Privacy S1, S5, S8: a search matches only what the row SHOWS.
 const client = (over: Partial<DirectorySourceClient> & Record<string, unknown> = {}): DirectorySourceClient =>
   ({ id: "c1", name: "Jane Smith", preferred_name: "Janie", pronouns: "they/them",
      email: "jane.s@example.test", phone: "+1 (416) 555-0100", archived_at: null, ...over }) as DirectorySourceClient;
@@ -24,7 +23,6 @@ describe("directory search matches the shown name, email and phone", () => {
     const row = staff(client());
     expect(matchesDirectoryQuery(row, "smith")).toBe(false);
     expect(matchesDirectoryQuery(row, "jane smith")).toBe(false);
-    // With no preferred name the stored name IS the display, so it is found.
     const plain = staff(client({ preferred_name: null }));
     expect(matchesDirectoryQuery(plain, "smith")).toBe(true);
     expect(matchesDirectoryQuery(plain, "smith jane")).toBe(true);
@@ -36,7 +34,6 @@ describe("directory search matches the shown name, email and phone", () => {
       expect(matchesDirectoryQuery(row, "zyxwvut")).toBe(false);
       expect(matchesDirectoryQuery(row, "qrstuvw")).toBe(false);
       expect(matchesDirectoryQuery(row, "zyxwvut qrstuvw")).toBe(false);
-      // Positive control on the same fixture.
       expect(matchesDirectoryQuery(row, "janie")).toBe(true);
     }
   });

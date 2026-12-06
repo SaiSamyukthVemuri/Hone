@@ -2,9 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// Rendered-text tests for the owner screens: each assertion is on the TEXT a person sees in a named screen state, from the real
-// component. No assertion here compares a constant with itself or reads source text. Stores and senders are mocked; no database.
-
 const h = vi.hoisted(() => ({ practitioner: vi.fn(), attention: vi.fn(), declined: vi.fn(), capacity: vi.fn() }));
 
 vi.mock("server-only", () => ({}));
@@ -21,8 +18,6 @@ vi.mock("@/app/(app)/settings/waitlist/follow-up-actions", () => ({
   linkAppointmentAction: vi.fn(),
 }));
 
-// A client whose every query resolves to an empty, error-free result, however it is chained.
-// The studio has one bookable consultation service (the page needs one before it asks for an allowance); every other table is empty.
 const SERVICE_ROWS = [{ id: "22222222-2222-4222-8222-222222222222", name: "Consultation", modality: "consultation", active: true }];
 function queryFor(data: unknown[]): unknown {
   const result = { data, error: null, count: data.length };
@@ -49,7 +44,6 @@ import { emptyDraft, initialComposerState, type InviteDraft } from "@/lib/waitli
 import { capacityLines } from "@/lib/waitlist/consultation-capacity";
 import type { FollowUpRow } from "@/lib/waitlist/followups-owner";
 
-/** What a person reads: tags gone, entities decoded to the characters on screen, whitespace collapsed. */
 const readable = (html: string) =>
   html
     .replace(/<script[\s\S]*?<\/script>/g, " ")
@@ -182,7 +176,6 @@ describe("the owner's follow-up rows: Keep on the waitlist", () => {
     expect(page).not.toContain("Keep on the waitlist");
   });
   it("shows the kept state only inside the collapsed Closed group, so it is reachable but not visible until the owner opens that group", () => {
-    // On screen, pressing Keep makes the row leave the open list. "Kept on the waitlist." is what the row says once it sits in Closed.
     const raw = renderToStaticMarkup(
       createElement(DeclineFollowUpSection, {
         rows: [row({ followupId: "44444444-4444-4444-8444-444444444444", entryId: "e2", status: "open" }), row({ status: "kept", closedAt: "2026-11-09T11:00:00Z" })],
@@ -209,11 +202,9 @@ describe("the owner email, as rendered", () => {
       expect(body).toContain("Someone responded to your consultation invitation. Sign in to review their response and follow up.");
       expect(body).toContain("Review response");
     }
-    // The link is an attribute in the html and a line in the text.
     expect(mail.text).toContain("https://app.example.test/waitlist?followup=1#follow-up");
     expect(mail.html).toContain('href="https://app.example.test/waitlist?followup=1#follow-up"');
     expect(readable(mail.html)).not.toMatch(/Synthetic|@|\d{3}[-. ]?\d{4}/);
-    // No answer text and no test-fixture wording in either body, raw or rendered (the template takes no answer input at all).
     for (const body of [mail.text, mail.html, readable(mail.html)]) expect(body).not.toMatch(/Synthetic|mornings/);
   });
 });

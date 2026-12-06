@@ -1,26 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// FREE-01 / review 3777447035 — the EXECUTION permission boundary, exercised
-// for real.
-//
-// WHY THIS FILE IS BEHAVIOURAL AND NOT ANOTHER SOURCE PIN
-// Three review rounds narrowed the same question by hand, and the source pins
-// that guarded them could only ever prove that some text existed near some
-// other text. They could not prove the property that actually matters:
-//
-//     for a session that is not currently chargeable,
-//     runSessionPaymentCharge is called ZERO times.
-//
-// One of those pins was itself vacuous for a while — it sliced to a bare
-// identifier that matched a doc comment and produced an empty string, which
-// matched nothing and passed. So this file invokes the REAL server action
-// against recording stubs and asserts on the calls it actually made.
-//
-// The five pricing kinds are enumerated deliberately: `missing_service`,
-// `missing_price` and `ambiguous_custom_pricing` are all `ok: true` results,
-// which is precisely why they used to fall through to a charge at the stale
-// prepared amount.
-
 const practitioner = { id: "prac-1", role: "owner", active: true };
 const studio = { id: "studio-1", timezone: "America/Toronto" };
 
@@ -31,7 +10,6 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => {} }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 
-// The attempt-row read. `attemptRow` / `attemptRowError` are set per test.
 const attemptLookup: {
   row: { session_id: string | null; currency?: string | null } | null;
   error: unknown;
@@ -53,7 +31,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 
-// The authoritative re-resolve. Set per test.
 let repriced: unknown = {
   ok: true,
   result: { kind: "resolved", amountCents: 12_000, serviceName: "Electrolysis" },
@@ -68,7 +45,6 @@ vi.mock("@/lib/billing/authoritative-session-payment", async (importOriginal) =>
   };
 });
 
-// THE ORACLE. Every blocked case must leave this at zero calls.
 const runCharge = vi.fn(async (_args: Record<string, unknown>) => ({
   ok: true as const,
   outcome: "charged" as const,
@@ -86,9 +62,6 @@ function form(shownCurrency: string | null = "cad"): FormData {
   fd.set("attempt_id", "attempt-1");
   fd.set("confirm_charge", "true");
   if (shownCurrency !== null) fd.set("expected_currency", shownCurrency);
-  // Untrusted context. Deliberately points at a DIFFERENT session than the
-  // attempt row carries, so any implementation that repriced the browser's
-  // session instead of the stored one would be visible here.
   fd.set("client_id", "client-1");
   fd.set("session_id", "sess-FROM-BROWSER");
   return fd;
@@ -123,8 +96,6 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
   });
 
   it("E1b a read ERROR blocks even when a row IS returned", async () => {
-    // Same distinguishing case as M5b: a null row would block regardless, so
-    // only an error alongside a usable row proves the error is honoured.
     attemptLookup.row = { session_id: "sess-1", currency: "cad" };
     attemptLookup.error = { message: "boom" };
     const res = await executeSessionPaymentChargeAction(form());
@@ -140,7 +111,6 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
     expect(res).toMatchObject({ outcome: "blocked" });
     expect(runCharge).toHaveBeenCalledTimes(0);
 
-    // and the same when the row is simply absent
     runCharge.mockClear();
     attemptLookup.row = null;
     const res2 = await executeSessionPaymentChargeAction(form());
@@ -229,11 +199,6 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
   });
 
   it("E9 a resolved price that DIFFERS from the prepared amount is not substituted", async () => {
-    // The current authoritative price is $999.99; the prepared attempt is
-    // whatever it was prepared at. Execution is a PERMISSION check, so the
-    // re-resolved amount must not travel to the runner in any form — the
-    // runner receives only (attemptId, studioId, practitionerId) and reads the
-    // stored row itself.
     repriced = {
       ok: true,
       result: {
@@ -257,9 +222,6 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
   });
 
   it("the repriced session comes from the ATTEMPT ROW, never the browser field", async () => {
-    // The form carries session_id=sess-FROM-BROWSER while the attempt row says
-    // sess-1. If the browser value were trusted, a practitioner could point the
-    // permission check at some other, chargeable session.
     const seen: string[] = [];
     repriced = {
       ok: true,
@@ -268,19 +230,12 @@ describe("execution requires a currently authoritative CHARGEABLE price", () => 
     };
     attemptLookup.row = { session_id: "sess-1", currency: "cad" };
     const res = await executeSessionPaymentChargeAction(form());
-    // free on the STORED session blocks, proving the stored id was the one used
     expect(res).toMatchObject({ outcome: "blocked" });
     expect(runCharge).toHaveBeenCalledTimes(0);
     expect(seen).toEqual([]);
   });
 });
 
-
-// #1035 Codex P1 #4369182087. The confirm step runs the PERSISTED attempt, in
-// the PERSISTED currency; what the card displayed is posted only so the server
-// can refuse a mismatch. runSessionPaymentCharge (which sends the persisted
-// currency to Stripe: tests/lib/billing/session-payment-charge-currency.test.ts)
-// is the oracle: a refusal here leaves it at zero calls.
 describe("execute confirms the persisted attempt currency", () => {
   it("C1 USD attempt, USD shown: runs (control)", async () => {
     attemptLookup.row = { session_id: "sess-1", currency: "usd" };

@@ -16,8 +16,6 @@ const input = { studioId: STUDIO, clientId: CLIENT, email: "patient@example.test
 beforeEach(() => { mocks.send.mockReset(); mocks.send.mockResolvedValue({ ok: true }); });
 afterEach(() => { vi.restoreAllMocks(); });
 
-// HON-47: issuing a link first reads the studio's portal policy. A studio row
-// with no flag column is today's schema and allows the link.
 function studiosOr(links: Record<string, unknown>) {
   return (table: string) =>
     table === "studios"
@@ -26,8 +24,6 @@ function studiosOr(links: Record<string, unknown>) {
 }
 
 function captureLogs() {
-  // Both console levels are captured so the prior console.log path cannot
-  // escape the oracle when the implementation uses safeLog.info.
   return [vi.spyOn(console, "log").mockImplementation(() => {}), vi.spyOn(console, "info").mockImplementation(() => {}), vi.spyOn(console, "error").mockImplementation(() => {})];
 }
 

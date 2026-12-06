@@ -7,11 +7,6 @@ import { selectBrowserGroups, deriveGroupsFromGraph, specsForGroups, BROWSER_GRO
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { buildImportGraph, reachingEntries, isEntry } from "../../scripts/import-graph.mjs";
 
-// CI-SELECT-02. An application file that no path rule names is attributed from the ENTRY POINTS that can execute it (page, route, layout,
-// middleware...), when every one of those entries is itself attributed. This file pins the behaviour, every fail-safe, and re-proves the
-// derivation against the real import graph with a SECOND, independent walk, so the mapping cannot narrow coverage as the code grows.
-// Declared before any suite reads them: describe callbacks run during collection, and a const read before its declaration is a TDZ error
-// under strict ESM (this toolchain's transform happens to hoist it, which is why it did not fail; do not rely on that).
 const ROOT = process.cwd();
 const SOURCE_ROOTS = ["app", "components", "lib", "hooks"];
 const walk = (dir: string, out: string[] = []): string[] => {
@@ -63,7 +58,6 @@ describe("Analytics and the Desk select their own groups; the Dashboard and Chec
 
 describe("FAIL-SAFE: anything the graph cannot prove still runs the extended suite", () => {
   it("a component hosted by an UNAUDITED route is extended: its specs may live in another group (consultation-notes-card, clinical-notes.spec.ts)", () => {
-    // components/consultation-notes-card.tsx is imported only by the calendar's appointment page, yet e2e/clinical-notes.spec.ts (sessions) drives it.
     expect(sel("components/consultation-notes-card.tsx").extended).toBe(true);
     expect(sel("app/(app)/calendar/[id]/page.tsx").extended).toBe(false);
   });
@@ -154,13 +148,9 @@ describe("FAIL-SAFE: anything the graph cannot prove still runs the extended sui
   });
 });
 
-// -- the route audit, proved from the specs' own URLs -----------------------------------------------------------------------------------
-// The ONE payment-lane spec allowed to open an audited route outside BROWSER_GROUPS (see the known gap below). Any other e2e-payment spec that
-// visits an audited route fails the audit, so a new one cannot slip past it.
 const PAYMENT_LANE_EXEMPT = ["e2e-payment/split-money-three-screens.spec.ts"];
 
 describe("VERIFIED_ROUTES: every spec that visits an audited route is in a group its path rule selects", () => {
-  // A spec's visits include those made by the helpers it imports (e2e/helpers/**, followed transitively), not only its own text.
   const textWithHelpers = (abs: string, seen = new Set<string>()): string => {
     if (seen.has(abs) || !existsSync(abs)) return "";
     seen.add(abs);
@@ -193,7 +183,6 @@ describe("VERIFIED_ROUTES: every spec that visits an audited route is in a group
   it("/desk is visited only by calendar or booking specs", () => audit(/["'`]\/desk["'`/?]/, ["calendar", "booking"]));
 });
 
-// -- the independent proof against the real tree -----------------------------------------------------------------------------------------
 describe("the derivation is proved against the real import graph (second, independent walk)", () => {
   const files = SOURCE_ROOTS.flatMap((d) => walk(path.join(ROOT, d)));
   const importers = new Map<string, Set<string>>();
@@ -215,7 +204,6 @@ describe("the derivation is proved against the real import graph (second, indepe
     }
     return [...out];
   };
-  // an entry's own groups: what the path rules say when the entry changes on its own (never through the graph, so no circularity)
   const own = (e: string) => {
     const s = sel(e);
     return s.extended ? null : s.groups.filter((g) => g !== "smoke");
@@ -255,7 +243,6 @@ describe("the derivation is proved against the real import graph (second, indepe
     for (const f of imported) {
       const s = sel(f);
       if (s.extended) continue;
-      // attributed by a path rule is the existing behaviour; it must not come from the graph
       expect(s.reason, f).not.toMatch(/\(import graph\)/);
     }
   });

@@ -3,8 +3,6 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-// HON-109 slice 2: the six Dashboard, Clients and Waitlist controls that gave NO acknowledgement before the result (measured 0.4-0.7 s, 17-20 of 20
-// runs over the 100 ms budget). Source contract: each now goes through the pending vocabulary, and the existing rules around them still hold.
 const read = (f: string) => readFileSync(path.join(process.cwd(), f), "utf8");
 
 describe("HON-109 slice 2: controls that were silent now acknowledge", () => {
@@ -33,7 +31,7 @@ describe("HON-109 slice 2: controls that were silent now acknowledge", () => {
     expect(q).not.toMatch(/<form\b/);
     const n = read("components/waitlist/waitlist-nav-link.tsx");
     expect(n).toContain('data-link-pending="true"');
-    expect(n).toMatch(/<a \{\.\.\.anchorRest\} onClick=\{handleClick\} href=\{href\}/); // still a plain anchor: no soft navigation over an in-flight send
-    expect(n).toMatch(/e\.persisted\) setGoing\(false\)/); // cleared on a bfcache restore
+    expect(n).toMatch(/<a \{\.\.\.anchorRest\} onClick=\{handleClick\} href=\{href\}/);
+    expect(n).toMatch(/e\.persisted\) setGoing\(false\)/);
   });
 });

@@ -3,11 +3,8 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// HON-109 (Codex P2 x2 on #1832): the Period and Team member selects must always show what the figures use. They are uncontrolled, and the same bug
-// came back once per control (series toggle, then sort / chip / page), so the fix is the mechanism: PendingGetForm remounts on EVERY change of the
-// applied address. This loops over every kind of navigation Clients offers and proves each one resets an unsubmitted edit.
 const T = 30_000;
-const CLIENTS = 30; // one more page than CLIENTS_PAGE_SIZE (25), so the page links exist
+const CLIENTS = 30;
 
 const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
 

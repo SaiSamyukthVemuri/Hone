@@ -4,28 +4,12 @@ import type { Breadcrumb, ErrorEvent, Event } from "@sentry/nextjs";
 import { scrubBreadcrumb, scrubErrorEvent, scrubTransactionEvent } from "@/lib/observability/sentry-scrub";
 import { TOKEN_PLACEHOLDER } from "@/lib/security/token-routes";
 
-// ===========================================================================
-// #828 G-25 (part of G-26): clinical and booking record ids never reach
-// Sentry.
-//
-// Hone addresses clients, sessions, appointments, intake forms and studios by
-// UUID. Production kept them in every Sentry surface: request.url, the
-// transaction name (the grouping key), exception messages, breadcrumbs and
-// span descriptions or attributes, so "/clients/<uuid>" left the app.
-//
-// Every value below is SYNTHETIC. The canary sweep serialises each scrubbed
-// event and asserts that none of the record ids survives anywhere, while the
-// route shape ("/clients/[id]") and Sentry's own dashless correlation ids are
-// kept.
-// ===========================================================================
-
 const CLIENT = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
 const SESSION = "0a1b2c3d-4e5f-4061-8273-8495a6b7c8d9";
-const APPT = "ABCDEF12-3456-4789-8ABC-DEF012345678"; // upper case: matched case-insensitively
+const APPT = "ABCDEF12-3456-4789-8ABC-DEF012345678";
 const STUDIO = "11111111-2222-4333-8444-555555555555";
 const IDS = [CLIENT, SESSION, APPT, STUDIO];
 
-// Sentry's own correlation ids are dashless hex: they must survive.
 const TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 const SPAN_ID = "00f067aa0ba902b7";
 const EVENT_ID = "9f2c5e1d7a6b4c3e8f0a1b2c3d4e5f60";
@@ -253,7 +237,7 @@ describe("G-25: ids inside compound identifiers (Codex P2 4301012678)", () => {
   });
 
   it("does not touch a longer hex run that is not a UUID", () => {
-    const notUuid = `a${CLIENT.replace(/-/g, "")}ff`; // dashless hex, like Sentry's own ids
+    const notUuid = `a${CLIENT.replace(/-/g, "")}ff`;
     const out = scrubErrorEvent(errorEvent({ message: `trace ${notUuid}` }));
     expect(out.message).toBe(`trace ${notUuid}`);
   });
@@ -330,12 +314,6 @@ describe("G-25: the final whole-event sweep (backstop for fields no pass lists)"
   });
 });
 
-// ---------------------------------------------------------------------------
-// THE GUARANTEE for encodings: no string or key, after ASCII percent-decoding
-// to a fixed point, contains a UUID. The oracle below decodes the OUTPUT fully
-// and searches it; inputs are fuzzed per character (raw, %XX, %25XX, either
-// case), glued to letters, with a fixed seed so a failure reproduces.
-// ---------------------------------------------------------------------------
 function oracleDecode(text: string): string {
   let cur = text;
   for (let i = 0; i < 16; i += 1) {

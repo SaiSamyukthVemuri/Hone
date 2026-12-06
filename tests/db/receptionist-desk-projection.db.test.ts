@@ -3,10 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 import { closeOlderContactCommands, reopenOlderContactCommands } from "./helpers/older-contact-commands";
 
-// 0274 receptionist desk projection (held, stacked on 0258/0266). Proved on the
-// real migrated database. Synthetic values only.
-
-const LEGAL = "Zyxwq"; // appears only in a legal name
+const LEGAL = "Zyxwq";
 const DIR = "public.receptionist_client_directory(uuid,text,text[],text,integer,integer)";
 const CAL2 = "public.receptionist_calendar_v2(uuid,timestamptz,timestamptz)";
 const TZFN = "public.receptionist_studio_timezone(uuid)";
@@ -42,7 +39,7 @@ const dir = (uid: string, studio: string, q: string | null = null, filters: stri
   asUser(uid, (x) => x(`select * from public.receptionist_client_directory($1,$2,$3,$4,$5,$6)`, [studio, q, filters, sort, offset, limit]));
 
 beforeAll(async () => {
-  await reopenOlderContactCommands(); // closed by 0382; reopened for this file only to prove the reviewed body
+  await reopenOlderContactCommands();
   a = await seedStudio("desk-proj-a");
   b = await seedStudio("desk-proj-b");
   aPrac = await seedMember(a, "desk-proj-prac");
@@ -58,7 +55,7 @@ beforeAll(async () => {
   await addAppt(a, ids.maggie, "confirmed", "2031-03-04T15:00:00Z");
   await addAppt(a, ids.plain, "completed", "2024-01-02T15:00:00Z");
   await addAppt(a, ids.plain, "cancelled", "2025-06-01T15:00:00Z");
-  await addAppt(a, ids.plain, "confirmed", "2023-01-01T15:00:00Z"); // past, still confirmed: never a visit
+  await addAppt(a, ids.plain, "confirmed", "2023-01-01T15:00:00Z");
 });
 
 afterAll(async () => {
@@ -94,9 +91,7 @@ describe("the payload", () => {
     const r = await dir(aDesk, a.studioId);
     const byId = new Map(r.rows.map((x) => [x.client_id, x]));
     expect(byId.get(ids.maggie)).toMatchObject({ display_name: "Maggie", name_on_file: false });
-    // 0380: a client with no preferred name shows the regular client name; the fixed words are only for both blank.
     expect(byId.get(ids.plain)).toMatchObject({ display_name: "Plain Person", name_on_file: false });
-    // The regular name behind a preferred name is not returned.
     expect(JSON.stringify(r.rows)).not.toContain("Margaret");
     expect(JSON.stringify(r.rows)).not.toContain(LEGAL);
     expect(byId.has(ids.archived)).toBe(false);
@@ -108,7 +103,6 @@ describe("the payload", () => {
     expect(await hit("harness.local")).toHaveLength(2);
     expect(await hit("555 0102")).toEqual([ids.plain]);
     expect(await hit("Margaret")).toEqual([]);
-    // 0380: the regular name of a client with NO preferred name is what is shown, so it is searchable; the fixed words are not.
     expect(await hit("Plain Person")).toEqual([ids.plain]);
     expect(await hit("plain pers")).toEqual([ids.plain]);
     expect(await hit("Name on file")).toEqual([]);
@@ -138,7 +132,7 @@ describe("the payload", () => {
       [a.studioId, ids.maggie, tpl, "b".repeat(64)],
     );
     const m = (await dir(aDesk, a.studioId, "maggie")).rows[0];
-    expect(m.consent_signed).toBe(false); // photo consent is not treatment consent
+    expect(m.consent_signed).toBe(false);
     const tpl2 = randomUUID();
     await adminQuery("insert into public.consent_form_templates (id, studio_id, title, body, form_type, version, status, is_live) values ($1,$2,'Treatment consent','body','treatment_consent',1,'active',true)", [tpl2, a.studioId]);
     await adminQuery(
@@ -161,22 +155,17 @@ describe("Insurance D1-D3 (peer review of #1303)", () => {
 
   it("D1: a superseded version, a later denial, and a template that is no longer live never read as signed", async () => {
     const plain = "555 0102";
-    // The earlier case left a live treatment_consent template signed only for another client;
-    // this case tests one template at a time, so retire every earlier live one first.
     await adminQuery("update public.consent_form_templates set is_live = false where studio_id = $1 and form_type = 'treatment_consent'", [a.studioId]);
     const tpl = randomUUID();
     await adminQuery("insert into public.consent_form_templates (id, studio_id, title, body, form_type, version, status, is_live) values ($1,$2,'Treatment v1','body','treatment_consent',1,'active',true)", [tpl, a.studioId]);
     await sign(ids.plain, tpl, 1, "accepted", "2024-02-01T10:00:00Z", "d");
     expect(await consentOf(plain)).toBe(true);
-    // The template moves to version 2: the v1 signature is out of date.
     await adminQuery("update public.consent_form_templates set version = 2 where id = $1", [tpl]);
     expect(await consentOf(plain)).toBe(false);
     await sign(ids.plain, tpl, 2, "accepted", "2024-03-01T10:00:00Z", "e");
     expect(await consentOf(plain)).toBe(true);
-    // A later denial of the current version wins.
     await sign(ids.plain, tpl, 2, "denied", "2024-04-01T10:00:00Z", "f");
     expect(await consentOf(plain)).toBe(false);
-    // Not live: nothing to be signed against.
     await adminQuery("update public.consent_form_templates set is_live = false where id = $1", [tpl]);
     expect(await consentOf(plain)).toBe(false);
   });
@@ -202,9 +191,9 @@ describe("Insurance D1-D3 (peer review of #1303)", () => {
     const original = (await adminQuery("select timezone from public.studios where id = $1", [a.studioId])).rows[0].timezone;
     try {
       await adminQuery("update public.studios set timezone = 'America/Toronto' where id = $1", [a.studioId]);
-      expect(await day()).toBe("2024-01-02"); // 15:00Z = 10:00 local
+      expect(await day()).toBe("2024-01-02");
       await adminQuery("update public.studios set timezone = 'Pacific/Auckland' where id = $1", [a.studioId]);
-      expect(await day()).toBe("2024-01-03"); // 15:00Z = 04:00 next day local
+      expect(await day()).toBe("2024-01-03");
     } finally {
       await adminQuery("update public.studios set timezone = $2 where id = $1", [a.studioId, original]);
     }
@@ -228,7 +217,7 @@ describe("R2: no enumeration", () => {
     await expect(dir(aDesk, a.studioId, "ma", null, "name", 180, 50)).rejects.toMatchObject({ code: "22023" });
     await expect(dir(aDesk, a.studioId, null, null, "id")).rejects.toMatchObject({ code: "22023" });
     await expect(dir(aDesk, a.studioId, null, ["archived"])).rejects.toMatchObject({ code: "22023" });
-    expect((await dir(aDesk, a.studioId, "ma", null, "name", 150, 50)).rowCount).toBe(0); // at the cap, allowed
+    expect((await dir(aDesk, a.studioId, "ma", null, "name", 150, 50)).rowCount).toBe(0);
   });
   it("a studio larger than the cap cannot be walked: the last reachable row is at most 200", async () => {
     for (let i = 0; i < 230; i += 1) {
@@ -277,7 +266,6 @@ describe("Privacy C2 and Insurance L7 (reviews of 0274 at 236e34d6)", () => {
     await addAppt(a, ids.maggie, "cancelled", "2031-03-05T15:00:00Z");
     await adminQuery("update public.appointments set cancellation_reason = $2 where studio_id = $1 and client_id = $3 and status = 'cancelled' and starts_at = '2031-03-05T15:00:00Z'", [a.studioId, MARK[1], ids.maggie]);
     await adminQuery("update public.clients set address = $2, date_of_birth = '1990-01-01' where id = $1", [ids.maggie, MARK[2]]);
-    // positive control: a staff (owner) session reads the planted values, so the markers are really there.
     const staffNotes = await asUser(a.userId, (x) => x("select notes, cancellation_reason from public.appointments where studio_id = $1 and client_id = $2 order by starts_at", [a.studioId, ids.maggie]));
     expect(JSON.stringify(staffNotes.rows)).toContain(MARK[0]);
     expect(JSON.stringify(staffNotes.rows)).toContain(MARK[1]);
@@ -296,7 +284,6 @@ describe("Privacy C2 and Insurance L7 (reviews of 0274 at 236e34d6)", () => {
     await expect(dir(aDesk, b.studioId)).rejects.toMatchObject({ code: "42501" });
     await expect(cal(bDesk, a.studioId)).rejects.toMatchObject({ code: "42501" });
     await expect(cal(aDesk, b.studioId)).rejects.toMatchObject({ code: "42501" });
-    // and each desk sees only its own studio's clients
     const bRows = (await dir(bDesk, b.studioId)).rows.map((x) => x.client_id);
     const aRows = (await dir(aDesk, a.studioId)).rows.map((x) => x.client_id);
     expect(bRows).toContain(ids.other);
@@ -323,11 +310,10 @@ describe("Privacy C2 and Insurance L7 (reviews of 0274 at 236e34d6)", () => {
       [a.studioId, only, a.practitionerId],
     );
     const sessions = await adminQuery("select count(*)::int n from public.sessions where studio_id = $1 and client_id = $2 and deleted_at is null", [a.studioId, only]);
-    expect(sessions.rows[0].n).toBe(1); // the staff-side fact exists
+    expect(sessions.rows[0].n).toBe(1);
     const row = (await dir(aDesk, a.studioId, "Session Only")).rows[0];
     expect(row.client_id).toBe(only);
     expect(row.last_visit_on).toBeNull();
-    // control: a completed appointment is what makes the desk date appear
     await addAppt(a, only, "completed", "2024-03-03T15:00:00Z");
     expect((await dir(aDesk, a.studioId, "Session Only")).rows[0].last_visit_on).not.toBeNull();
   });
@@ -340,9 +326,6 @@ describe("studio clock and duration (Sam decision 4, Privacy C1)", () => {
     try {
       await adminQuery("update public.studios set timezone = 'Pacific/Auckland' where id = $1", [a.studioId]);
       expect((await tz(aDesk, a.studioId)).rows[0].tz).toBe("Pacific/Auckland");
-      // An unknown zone cannot be stored at all: the database itself refuses it ("time zone ... not
-      // recognized"), so the function's validate-or-UTC rule is defence in depth and its fallback is
-      // unreachable through any write path. Pin the refusal and that the stored zone is untouched.
       await expect(adminQuery("update public.studios set timezone = 'Not/AZone' where id = $1", [a.studioId])).rejects.toThrow(/time zone/i);
       expect((await tz(aDesk, a.studioId)).rows[0].tz).toBe("Pacific/Auckland");
     } finally {

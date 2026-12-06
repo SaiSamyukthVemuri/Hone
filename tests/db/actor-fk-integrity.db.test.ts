@@ -2,23 +2,10 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedMember, seedStudio } from "./helpers/harness";
 
-// 0179 — actor FK integrity, proved against a real local PostgreSQL.
-//
-// The static contract (which relationships 0179 may touch) is pinned in
-// tests/migrations/0179-actor-fk-integrity.test.ts. This file proves the
-// BEHAVIOUR that file cannot see: that a cross-studio actor is actually
-// refused, that a non-actor relationship is actually unchanged, and that
-// durable attribution actually survives a practitioner delete attempt.
-//
-// Fixtures are isolated by run-unique identity (seedStudio mints random UUIDs),
-// never by cleanup, so this suite is safe to re-run against the same database.
-
 afterAll(async () => {
   await closePool();
 });
 
-// A cross-studio write must fail with 23503 (foreign_key_violation). Returns
-// the error code so a test can assert the REASON, not merely that it threw.
 async function codeOf(fn: () => Promise<unknown>): Promise<string> {
   try {
     await fn();
@@ -78,8 +65,6 @@ describe("0179 — durable ACTOR attribution is same-studio", () => {
   });
 
   it("rejects a cross-studio actor on the portal access log", async () => {
-    // Named merely practitioner_id, but every non-null writer is the acting
-    // practitioner, so 0179 treats it as an ACTOR column.
     const a = await seedStudio("fk-portal-a");
     const b = await seedStudio("fk-portal-b");
     const code = await codeOf(() =>
@@ -96,10 +81,6 @@ describe("0179 — durable ACTOR attribution is same-studio", () => {
 
 describe("0179 — durable actor attribution survives a practitioner delete", () => {
   it("RESTRICTs deleting a practitioner who authored a clinical note, and the note survives", async () => {
-    // THE SECTION-3 CHANGE. Before 0179 this FK was ON DELETE CASCADE, so
-    // deleting the practitioner would have DESTROYED their clinical notes —
-    // contradicting the 0119 retention contract that historical attribution
-    // survives account deletion.
     const a = await seedStudio("fk-del-a");
     const author = await seedMember(a, "fk-del-author");
     const noteId = randomUUID();
@@ -120,13 +101,10 @@ describe("0179 — durable actor attribution survives a practitioner delete", ()
       [noteId],
     );
     expect(rows.rowCount).toBe(1);
-    // Attribution intact — not nulled, not cascaded away.
     expect(rows.rows[0].practitioner_id).toBe(author.practitionerId);
   });
 
   it("NEGATIVE CONTROL: the same practitioner deletes once the actor row is gone", async () => {
-    // Proves the RESTRICT above is caused by the actor row and not by some
-    // unrelated reference the harness happens to create.
     const a = await seedStudio("fk-del-nc");
     const author = await seedMember(a, "fk-del-nc-author");
     const noteId = randomUUID();
@@ -153,9 +131,6 @@ describe("0179 — durable actor attribution survives a practitioner delete", ()
 
 describe("0179 — NON-actor relationships are behaviourally unchanged", () => {
   it("record_keeping_disinfectants.operator_practitioner_id still accepts a cross-studio value", async () => {
-    // DOMAIN SUBJECT, not the mutating actor: the operator is picked from a
-    // dropdown (app/(app)/records/actions.ts), while created_by_practitioner_id
-    // carries the actor. 0179 must not silently tighten it.
     const a = await seedStudio("fk-op-a");
     const b = await seedStudio("fk-op-b");
     const code = await codeOf(() =>
@@ -198,15 +173,10 @@ describe("0179 — NON-actor relationships are behaviourally unchanged", () => {
         [s.rows[0].id, b.practitionerId],
       ),
     );
-    // Accepted precisely because the table carries no studio_id to check
-    // against. This is the recorded residual limitation, asserted so that
-    // closing it later is a deliberate change and not a silent one.
     expect(code).toBe("NO_ERROR");
   });
 });
 
-// The 39 constraints 0179 owns, pinned by name so the proof below cannot be
-// satisfied by some other migration's constraints happening to be validated.
 const OWNED_0179 = [
   "audit_logs_actor_same_studio_fk",
   "rk_audit_events_actor_same_studio_fk",
@@ -250,11 +220,6 @@ const OWNED_0179 = [
 ];
 
 describe("0179 — a successful apply means 39/39 VALIDATED", () => {
-  // THE BINDING RULE. 0179 aborts rather than commit with an unvalidated actor
-  // relationship, so on any database where it applied, every one of its
-  // constraints must exist AND carry convalidated = true. An aggregate
-  // composite/simple count cannot see this — an unvalidated constraint is still
-  // a composite constraint.
   it("owns exactly 39 named constraints", () => {
     expect(OWNED_0179).toHaveLength(39);
     expect(new Set(OWNED_0179).size).toBe(39);
@@ -284,7 +249,6 @@ describe("0179 — a successful apply means 39/39 VALIDATED", () => {
     const notValidated = res.rows
       .filter((r: { convalidated: boolean }) => !r.convalidated)
       .map((r: { conname: string }) => r.conname);
-    // ZERO 0179 constraints may remain convalidated = false after a successful apply.
     expect(notValidated).toEqual([]);
 
     for (const r of res.rows) {
@@ -294,11 +258,6 @@ describe("0179 — a successful apply means 39/39 VALIDATED", () => {
   });
 
   it("carries the CANONICAL clinical-notes name — no 0179 candidate survives", async () => {
-    // The replacement was added and validated as
-    // client_clinical_notes_practitioner_same_studio_0179 because the old
-    // CASCADE constraint held the canonical name through validation. Section 6
-    // drops the old one and renames the candidate back. RENAME CONSTRAINT is
-    // catalog-only, so the validated state proved in section 5 is preserved.
     const candidates = await adminQuery(
       `select conname from pg_constraint where conname like '%\\_0179'`,
     );
@@ -312,11 +271,10 @@ describe("0179 — a successful apply means 39/39 VALIDATED", () => {
     expect(canonical.rowCount).toBe(1);
     expect(canonical.rows[0].convalidated).toBe(true);
     expect(canonical.rows[0].arity).toBe(2);
-    expect(canonical.rows[0].confdeltype).toBe("r"); // RESTRICT, not CASCADE
+    expect(canonical.rows[0].confdeltype).toBe("r");
   });
 
   it("retains no superseded simple FK on any table 0179 upgraded", async () => {
-    // The 38 simple FKs 0179 supersedes must be gone from the committed catalog.
     const res = await adminQuery(`
       select con.conname
         from pg_constraint con
@@ -364,11 +322,6 @@ describe("0179 — catalog shape", () => {
       where con.contype = 'f' and pt.relname = 'practitioners' and pn.nspname = 'public'
         and array_length(con.conkey, 1) = 1
       order by 1`);
-    // Every remaining simple FK is out of 0179's actor scope by an explicit
-    // ruling: assignee, resource, recipient, domain subject, clinical performer
-    // provenance, or a parent-scoped actor with no local studio lineage.
-    // client_legal_identities.updated_by (0258) and client_identity_audit.changed_by (0281) are nullable audit
-    // pointers ON DELETE SET NULL with no local studio lineage.
     expect(res.rows.map((r: { ref: string }) => r.ref)).toEqual([
       "client_identity_audit.changed_by",
       "client_legal_identities.updated_by",
@@ -396,8 +349,6 @@ describe("0179 — catalog shape", () => {
       order by 1`);
     const cascading = res.rows.map((r: { tbl: string }) => r.tbl);
     expect(cascading).not.toContain("client_clinical_notes");
-    // The CASCADEs that remain are all tenant-scoped configuration or
-    // practitioner-owned resources, never clinical or audit evidence.
     for (const t of cascading) {
       expect([
         "calendar_connections",

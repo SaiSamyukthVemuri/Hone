@@ -11,31 +11,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// client_intake_forms — the INSERT boundary, closed by migration 0163
-// ===========================================================================
-//
-// 0162 closed the review TRANSITION, but its guard is a BEFORE **UPDATE**
-// trigger, so it never fires on INSERT. Until 0163 an authenticated studio
-// member could skip the transition entirely and INSERT a row that was ALREADY
-// `status = 'reviewed'`, with a NULL `submitted_at` and a forged historical
-// `reviewed_at` — a clinical "reviewed" record for a form the client never
-// submitted, created without ever performing the guarded update.
-//
-// 0163 removes the capability outright rather than constraining it, because a
-// caller audit found ZERO legitimate authenticated INSERT paths: both runtime
-// writers (ensureIntakeForClient, createIntakeRequestForClient) use the
-// service-role admin client.
-//
-// SCOPE: this file proves ONE finding. It is not a treatment of L18 —
-// `authenticated` retains direct row DML on the other clinical tables.
-//
-// Everything runs against the real migrated local database. Every row is
-// synthetic and confined to the disposable local database; responses are
-// non-clinical placeholders and no intake answer is ever printed.
-
-// Phase1 is exercised only in a rolled-back catalog/data savepoint. The
-// final248 guard remains installed outside it; no migration history is altered.
 const additiveMigration = readFileSync("supabase/migrations/0243_intake_revision_cas_and_profile_sync.sql", "utf8");
 const additiveStart = additiveMigration.indexOf("create function public.advance_intake_revision()");
 const additiveGuardSql = additiveMigration.slice(additiveStart, additiveMigration.indexOf("\n$$;", additiveStart) + 4)
@@ -52,8 +27,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// PostgreSQL raises 42501 (insufficient_privilege) when the table privilege is
-// gone, and 42501 as well for an RLS row-security violation on INSERT.
 const INSUFFICIENT_PRIVILEGE = "42501";
 
 async function expectInsertDenied(
@@ -88,10 +61,6 @@ async function countFor(studioId: string): Promise<number> {
   return res.rows[0].n as number;
 }
 
-// ---------------------------------------------------------------------------
-// 1-4. Every browser-role INSERT is denied.
-// ---------------------------------------------------------------------------
-
 describe("0163 — authenticated INSERT on client_intake_forms is denied", () => {
   it("1. same-studio INSERT of a normal in_progress row is DENIED", async () => {
     const before = await countFor(A.studioId);
@@ -104,9 +73,6 @@ describe("0163 — authenticated INSERT on client_intake_forms is denied", () =>
 
   it("2. same-studio INSERT of an ALREADY-reviewed row is DENIED (the residual)", async () => {
     const before = await countFor(A.studioId);
-    // This is the exact forgery 0162 could not reach: reviewed on arrival,
-    // submitted_at NULL, reviewed_at backdated, attributed to a real
-    // practitioner of the caller's own studio.
     await expectInsertDenied(
       A.userId,
       A.studioId,
@@ -145,10 +111,6 @@ describe("0163 — authenticated INSERT on client_intake_forms is denied", () =>
   });
 });
 
-// ---------------------------------------------------------------------------
-// 5-7. The legitimate service-role paths still work.
-// ---------------------------------------------------------------------------
-
 describe("0163 — the service-role writers are preserved", () => {
   it("5. service-role INSERT of a normal in_progress row SUCCEEDS", async () => {
     const res = await adminQuery(
@@ -165,8 +127,6 @@ describe("0163 — the service-role writers are preserved", () => {
   });
 
   it("6. the ensureIntakeForClient shape still creates a row", async () => {
-    // ensureIntakeForClient inserts exactly (studio_id, client_id) and lets the
-    // column defaults supply status/current_step/responses.
     const res = await adminQuery(
       `insert into public.client_intake_forms (studio_id, client_id)
        values ($1, $2) returning id, status, current_step`,
@@ -180,8 +140,6 @@ describe("0163 — the service-role writers are preserved", () => {
   });
 
   it("7. the createIntakeRequestForClient reissue shape still creates a row", async () => {
-    // The reissue writer additionally stamps requested_at / requested_by and
-    // ALWAYS inserts a new row, leaving existing rows untouched.
     const existing = await countFor(A.studioId);
     const res = await adminQuery(
       `insert into public.client_intake_forms
@@ -200,10 +158,6 @@ describe("0163 — the service-role writers are preserved", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 8-9. Nothing else regressed.
-// ---------------------------------------------------------------------------
-
 describe("0163 — INSERT denial, phased draft writes and the preserved0162 review guard", () => {
   it("8a. authenticated SELECT of an own-studio intake still works", async () => {
     const seeded = await adminQuery(
@@ -219,7 +173,6 @@ describe("0163 — INSERT denial, phased draft writes and the preserved0162 revi
     );
     expect(res.rowCount, "a member must still read their own studio's intake").toBe(1);
 
-    // ...and cross-studio SELECT is still refused by the member_select policy.
     const cross = await userQuery(
       B.userId,
       `select id from public.client_intake_forms where id = $1`,
@@ -282,8 +235,6 @@ describe("0163 — INSERT denial, phased draft writes and the preserved0162 revi
       [A.studioId, A.clientId],
     );
     const id = seeded.rows[0].id as string;
-    // in_progress -> reviewed must STILL be refused by 0162's trigger (23514),
-    // not accidentally masked or replaced by 0163's privilege change.
     let code: string | undefined;
     try {
       await userQuery(
@@ -309,10 +260,6 @@ describe("0163 — INSERT denial, phased draft writes and the preserved0162 revi
     await adminQuery(`delete from public.client_intake_forms where id = $1`, [id]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// 10. The boundary itself, asserted structurally.
-// ---------------------------------------------------------------------------
 
 describe("0163 — no INSERT privilege or INSERT policy remains", () => {
   it("10a. neither browser role holds the INSERT table privilege", async () => {

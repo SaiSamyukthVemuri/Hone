@@ -6,7 +6,6 @@ import { balanceText } from "@/lib/finance/statement-screen";
 import { CSV_BOM, STATEMENT_CSV_COLUMNS, statementCsvLine, STATEMENT_NOT_AN_INVOICE, decimalAmount, scopeLabel, statementCsv, statementCsvFileName, statementCsvLines } from "@/lib/finance/statement-csv";
 import { UNKNOWN_REASONS, UNKNOWN_REASON_COPY, buildStatementDocument, type BuildDocumentInput, type DocumentVisitInput } from "@/lib/finance/statement-document";
 
-// Synthetic records only.
 const ROOT = path.resolve(__dirname, "../../..");
 let n = 0;
 const visit = (over: Partial<DocumentVisitInput> = {}): DocumentVisitInput => {
@@ -41,7 +40,7 @@ const doc = (visits: DocumentVisitInput[], over: Partial<BuildDocumentInput> = {
   if (!r.ok) throw new Error(r.error);
   return r.document;
 };
-const HDR = 14; // header block rows incl. the totals, the blank line and the column header (no off-document note)
+const HDR = 14;
 const parse = (csv: string) => csv.replace(CSV_BOM, "").trimEnd().split("\n");
 
 describe("the header block", () => {
@@ -103,7 +102,6 @@ describe("spreadsheet formulas never run from a name or a title", () => {
   it.each(evil)("a client name, studio name and service title beginning %j is neutralised", (e) => {
     const d = doc([visit({ serviceName: e })], { client: { id: "client-SECRET-1", name: e }, identity: { studioName: e, legalEntityName: null, address: null, contactEmail: null } });
     const csv = statementCsv(d);
-    // every field that came from a person starts with an apostrophe, so no cell begins with a formula trigger
     for (const line of csv.replace(CSV_BOM, "").split("\n")) for (const cell of line.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)) expect(cell.replace(/^"/, "")).not.toMatch(/^[=+\-@\t\r]/);
     expect(csv).toContain("'");
   });
@@ -120,7 +118,7 @@ describe("a negative amount stays a number (so the file sums to the screen), eve
   it("a pure signed decimal in a MONEY column is written plainly; the same text elsewhere is neutralised", () => {
     expect(statementCsvLine(["x", "-60.00"], money)).toBe("x,-60.00");
     expect(statementCsvLine(["x", "60.00"], money)).toBe("x,60.00");
-    expect(statementCsvLine(["-60.00", "x"], money)).toBe("'-60.00,x"); // a text column is never exempt
+    expect(statementCsvLine(["-60.00", "x"], money)).toBe("'-60.00,x");
   });
   it("a money cell that is not exactly a signed two-place decimal is still neutralised", () => {
     for (const v of ["-1+1", "=1", "+1.00", "-60", "-60.0", "-60.000", "1e3", "-60.00 ", "=1+1.00", "@SUM(1)", "-.50"]) {
@@ -147,7 +145,7 @@ describe("a negative amount stays a number (so the file sums to the screen), eve
     const d = doc([visit({ serviceName: "-60.00" })], { client: { id: "client-SECRET-1", name: "=1" } });
     const csv = statementCsv(d);
     expect(csv).toContain("Client,'=1");
-    expect(csv).toContain(",'-60.00,"); // the service column
+    expect(csv).toContain(",'-60.00,");
   });
 });
 
@@ -173,7 +171,6 @@ describe("what the file never carries", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0][[...STATEMENT_CSV_COLUMNS].indexOf("paid")]).toBe("60.00");
     expect(rows[1][[...STATEMENT_CSV_COLUMNS].indexOf("state")]).toBe("Payment not confirmed");
-    // the reasons are the screen's plain words, never the model's enum names
     const reasons = rows[1][[...STATEMENT_CSV_COLUMNS].indexOf("reasons")];
     expect(reasons).toBe("No payment recorded");
     expect(reasons).not.toMatch(/_/);

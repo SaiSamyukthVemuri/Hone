@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-124 item 19 (payments form, held for #1821's onboarding rework). A thrown onboarding or dashboard error must render a FIXED sentence
-// that names the next step, never the thrown error's own text; a Next redirect signal must still propagate so the navigation happens.
 const S = vi.hoisted(() => ({
   connect: vi.fn<() => Promise<void>>(),
   dashboard: vi.fn<() => Promise<void>>(),

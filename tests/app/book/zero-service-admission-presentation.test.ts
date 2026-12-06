@@ -6,16 +6,6 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 
 const { publicBookFormSurface } = await import("@/lib/booking/new-client-admission");
 
-// NEW-CLIENT-MODE-01 P2-A: zero active services must not erase admission state.
-//
-// THE REGRESSION. `PublicBookForm` asked `services.length === 0` at the very
-// top — ahead of the new/existing chooser and ahead of every admission branch —
-// and returned the generic "isn't accepting bookings yet" copy. So page.tsx
-// correctly resolved WAITLIST / CLOSED / UNKNOWN, correctly chose the
-// admission-aware component, and the component discarded it. No single
-// condition was wrong; the ORDER was, which is why a per-branch test could not
-// see it and the cross-product can.
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 
@@ -43,8 +33,6 @@ describe("THE REGRESSION: zero services never hides a new client's admission sta
     });
 
     it(`${mode} + zero services + NEW is the SAME surface as with services`, () => {
-      // Service count is a fact about booking. For these three it must not
-      // change the answer at all.
       expect(
         publicBookFormSurface({ clientType: "new", newClientAdmission: mode, servicesCount: 0, structurallyBookable: false }),
       ).toBe(
@@ -81,15 +69,11 @@ describe("the full cross-product: 4 modes x {0,3} services x {new, existing, unc
             seen.add(`${clientType}:${mode}:${servicesCount}:${structurallyBookable}`);
 
             if (clientType == null) {
-              // THE CHOOSER SURVIVES EVERY COMBINATION. This is the constraint
-              // that forbids "just show the admission surface first": doing so
-              // would strand an existing client with no way to say so.
               expect(surface).toBe("chooser");
               return;
             }
 
             if (clientType === "existing") {
-              // ADMISSION NEVER GOVERNS AN EXISTING CLIENT.
               expect(surface).toBe(
                 servicesCount === 0
                   ? "existing_no_services"
@@ -167,8 +151,6 @@ describe("the component takes this decision rather than re-deriving it", () => {
   });
 
   it("no longer returns on services.length BEFORE a client type exists", () => {
-    // The exact shape of the regression: a top-level zero-services return
-    // sitting above the chooser.
     const chooserAt = FORM.indexOf('surface === "chooser"');
     const head = FORM.slice(0, chooserAt);
     expect(chooserAt).toBeGreaterThan(-1);

@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// 0351: rollback file contract. Behaviour is proved against a real database in tests/db/studio-manual-fee-settings.db.test.ts.
-
 const root = join(__dirname, "..", "..");
 const NAME = "0351_studio_manual_fee_settings";
 const exec = (sql: string) => sql.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");

@@ -2,12 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// 0313 / Vercel Security Review 01M6WR22TXXCQPVTFJB1J98JJM. With WAITLIST_BOOKING_COMMAND=1 the
-// invitation CAPABILITY is proved only inside redeem_and_book_waitlist_invitation, so NO write may
-// happen before that command returns a committed booking. Drives the REAL publicBookAppointmentAction
-// (scaffold copied from sec-004-public-booking-no-attach.test.ts) and records the ORDER of writes
-// and commands.
-
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
@@ -39,14 +33,11 @@ function resetTripwires() {
 
 const scenario = {
   existingClientOnFile: false,
-  // The studio the matching clients row belongs to. The fake HONOURS the
-  // lookup's studio_id filter, so a row in another studio can never match.
   clientStudioId: STUDIO_ID,
   clientSmsConsentAt: null as string | null,
   rpcResult: "created" as string,
   rpcClientId: null as string | null,
   rpcError: null as { code: string; message: string } | null,
-  /** 0323 marker: applied | absent (not yet applied) | error (any other failure). */
   marker: "absent" as "applied" | "absent" | "error",
 };
 let markerReads = 0;
@@ -122,7 +113,6 @@ function makeChain(table: string) {
 const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string) => {
-    // The 0323 marker is a read, not a command: answered from the scenario, never recorded as one.
     if (fn === "waitlist_closed_invited_booking_enabled") {
       markerReads += 1;
       if (scenario.marker === "applied") return { data: true, error: null };
@@ -138,13 +128,6 @@ const admin = {
   },
 };
 
-// NEW-CLIENT-MODE-01: the admission authority now performs the read these
-// suites used to make via the env predicate. Delegating to the REAL
-// `resolveAdmission` with no stored value routes it through the transition
-// bridge, so every `stubEnv` below keeps meaning exactly what it meant.
-// A test-set admission state, for the cases that must drive the FOUR modes
-// directly rather than through the env bridge. `null` keeps the historical
-// behaviour, so every pre-existing `setEnv` case below is untouched.
 let admissionOverride:
   | import("@/lib/booking/new-client-admission").NewClientAdmission
   | null = null;
@@ -167,10 +150,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   };
 });
 
-// The invitation authority is mocked so the ORDER can be observed: under
-// `closed` or an unreadable mode the admission refusal must come back WITHOUT
-// this ever being called, which is what makes "refuses before authorisation"
-// a behavioural fact rather than a reading of the source.
 const authorizeCalls: unknown[] = [];
 let authorizeResult: "authorized" | "scope_refused" = "authorized";
 let consumeRefused = false;
@@ -214,8 +193,6 @@ vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://studio
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => ({
     id: STUDIO_ID,
-    // THE SERVER-RESOLVED SLUG. The gate must consult this, never the posted
-    // one, so a forged test below posts a different value.
     slug: SLUG,
     name: "Waitlisted Studio",
     owner_email: "owner@studio.test",
@@ -272,7 +249,6 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: (p: unknown) => { practitionerNotifications.push(p); },
 }));
 
-
 const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
 
 function form(overrides: Record<string, string> = {}): FormData {
@@ -321,7 +297,6 @@ function expectNothingMutated() {
   expect(analyticsEvents).toEqual([]);
 }
 
-
 const INVITED = { invitation_token: "raw-token", invitation_capability: "cap-under-test" };
 const CLIENT_CONSENT_WRITE = "write:clients:update";
 
@@ -331,7 +306,7 @@ function invitedForm(extra: Record<string, string> = {}) {
 
 describe("0313 command path: no write precedes proof of the capability", () => {
   beforeEach(() => {
-    scenario.existingClientOnFile = true; // the invited person is already a client, matching phone
+    scenario.existingClientOnFile = true;
     vi.stubEnv("WAITLIST_BOOKING_COMMAND", "1");
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -446,10 +421,6 @@ describe("0323: a CLOSED studio books an invited person through publicBookAppoin
     },
   );
 
-  // The both-halves check is a PRESENCE check, not proof. A real token with a garbage capability
-  // reaches the proof, which refuses; nothing is written on either path. What is pinned HERE is the
-  // app side only (no write, no email, no SMS, no conversion after a refusal); the real redeem's
-  // refusal of a garbage capability is pinned by the 0313 DB tests.
   it("marker applied + a real token but a GARBAGE capability, flag ON: the command refuses and nothing is written", async () => {
     admissionOverride = CLOSED;
     scenario.marker = "applied";

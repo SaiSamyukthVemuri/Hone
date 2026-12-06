@@ -3,8 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
 
-// After the practitioner confirms Leave in the app's own dialog, the confirmed navigation is a full document load, which
-// fires beforeunload, and the browser asked a SECOND time. A confirmed departure must pass; an unconfirmed one must still be held.
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -39,19 +37,15 @@ describe("a confirmed departure is not asked about twice", () => {
     await act(async () => {
       root!.render(createElement(Probe, { onLeave: (p) => (proceed = p) }));
     });
-    // Held while dirty (the control for the pass below).
     expect(unload()).toBe(true);
-    // A click on an in-app link asks the app's dialog, not the browser.
     await act(async () => host!.querySelector<HTMLAnchorElement>("#x")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })));
     expect(proceed).not.toBeNull();
-    // Confirm: the full-document load's beforeunload must not prompt.
     try {
       proceed!();
     } catch {
       /* jsdom does not implement navigation */
     }
     expect(unload()).toBe(false);
-    // The navigation never happened: the guard re-arms.
     await act(async () => {
       vi.advanceTimersByTime(2500);
     });

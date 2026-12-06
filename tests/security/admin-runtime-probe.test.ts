@@ -1,15 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-// HON-57: GET /api/admin/runtime, the platform-operator Node runtime probe.
-//
-// The REAL gate runs here: lib/admin.ts isAdmin with a synthetic ADMIN_EMAILS
-// under NODE_ENV=production, the real lib/supabase/server.ts createClient, and
-// the real middleware. Only the external boundaries are stubbed (@supabase/ssr
-// and next/headers), so a renamed or missing export in our own modules fails
-// here instead of hiding behind a mock. The stubs are created with vi.hoisted
-// because vi.mock factories are hoisted above every top-level const.
-
 const h = vi.hoisted(() => ({
   getUser: vi.fn(),
   cookies: vi.fn(),
@@ -81,7 +72,6 @@ beforeEach(() => {
   h.createServerClient.mockImplementation(fakeSupabase);
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("ADMIN_EMAILS", ` ${OPERATOR.toUpperCase()} , other@platform.test `);
-  // lib/admin.ts logs once when ADMIN_EMAILS is missing in production.
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 

@@ -5,21 +5,12 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ClinicalNoteWithAuthor } from "@/lib/types/database";
 
-// HON-44 (a), audit attribution: shared clinical notes and sessions show their
-// ORIGINAL author. No author resolves to the honest "Unknown author", never to
-// the viewer ("You"). Three cases, each through the real loader or component:
-//   1. practitioner B views a note or session practitioner A wrote;
-//   2. A has since been deactivated (still in the studio roster, inactive);
-//   3. a legacy row whose author cannot be resolved.
-
 const db = vi.hoisted(() => ({
   tables: {} as Record<string, unknown[]>,
   filters: [] as Array<{ table: string; column: string; value: unknown }>,
   reads: [] as string[],
 }));
 
-// A PostgREST-shaped fake: every chain resolves to the table's rows, and each
-// .eq() is recorded so a test can see whether a loader filtered on `active`.
 function fakeClient() {
   return {
     from(table: string) {
@@ -151,8 +142,6 @@ describe("sessions: original author and performer", () => {
     db.tables.practitioners = [AUTHOR_A, DEACTIVATED_C];
     const loaded = await getClientById(STUDIO, CLIENT);
     expect(loaded?.attributionRoster.map((p) => p.id).sort()).toEqual(["prac-a", "prac-c"]);
-    // The picker list stays active-only, and both come from ONE roster read,
-    // so the profile's per-tab query budget does not grow.
     expect(loaded?.practitioners.map((p) => p.id)).toEqual(["prac-a"]);
     expect(db.reads.filter((t) => t === "practitioners")).toHaveLength(1);
   });

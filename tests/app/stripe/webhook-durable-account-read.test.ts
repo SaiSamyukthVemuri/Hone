@@ -2,22 +2,6 @@ import Stripe from "stripe";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OpsAlertInput } from "@/lib/ops/alerts";
 
-// PAY-WEBHOOK-01. DURABLE EVENT LOSS ON A FAILED STUDIO-BINDING READ.
-//
-// THE BUG THIS EXISTS TO PREVENT
-// The route resolves which studio owns a connected account by reading
-// studio_payment_settings. That read discarded its PostgREST error, so a
-// database failure and a genuine "this account belongs to no studio" both
-// produced studioId = null. With a null studio the account.updated /
-// capability.updated arm returns `unboundAccount` WITHOUT syncing, the route
-// marks the event processed, and answers 200. Stripe treats 200 as terminal and
-// never redelivers, so the local Connect status keeps whatever it last held --
-// including charges_enabled = true after Stripe had disabled charges.
-//
-// These are BEHAVIOURAL, not source pins. The previous coverage for this route
-// was entirely readFileSync + regex, which is exactly why the defect survived:
-// a source pin cannot observe that mark_stripe_event_processed was called.
-
 const CONSTRUCT_EVENT = vi.fn();
 const RECORD_OPS_ALERT = vi.fn<(input: OpsAlertInput) => Promise<void>>(async () => {});
 const NOTIFY_CRITICAL_OPS_ALERT = vi.fn(async () => {});
@@ -40,9 +24,6 @@ vi.mock("@/lib/stripe/server", async (importActual) => {
   };
 });
 vi.mock("@/lib/ops/alert-email", () => ({ notifyCriticalOpsAlert: NOTIFY_CRITICAL_OPS_ALERT }));
-// Execute the real alert writer/redactor/critical-dispatch decision; stub only
-// its final operator-email transport. Positive genuine-error controls below
-// prove these durable-row and email detectors actually fire.
 vi.mock("@/lib/ops/alerts", async (importActual) => {
   const actual = await importActual<typeof import("@/lib/ops/alerts")>();
   return { ...actual, recordOpsAlert: async (input: OpsAlertInput) => {
@@ -54,8 +35,6 @@ vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: CAPTURE_EVENT }))
 vi.mock("@/lib/billing/card-change-notification", () => ({ ensureCardChangeNotification: ENSURE_CARD_NOTIFICATION }));
 
 const ADMIN = { current: null as ReturnType<typeof makeAdmin> | null };
-// W-O1: an ops_alerts insert that FAILS, as PostgREST reports it (an error
-// result, not a throw). Null means the insert succeeds.
 const OPS_INSERT_ERROR = { current: null as null | { code: string; message: string } };
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ADMIN.current!.admin,
@@ -63,12 +42,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 
 type ReadResult = { data: unknown; error: unknown };
 
-/**
- * Fake admin client that records every rpc() by name. Reads are queued PER
- * TABLE because studio_payment_settings is read twice on the account arm (the
- * studio binding, then preserve-first-completion) and the two must be able to
- * fail independently.
- */
 function makeAdmin(reads: Record<string, ReadResult[]>, rpcs: Record<string, ReadResult | Error | ((args: Record<string, unknown>) => ReadResult)> = {}) {
   const rpcCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const eqCalls: Array<{ table: string; column: string; value: unknown }> = [];
@@ -109,11 +82,7 @@ function makeAdmin(reads: Record<string, ReadResult[]>, rpcs: Record<string, Rea
       const result = typeof configured === "function" ? configured(args) : configured;
       if (result instanceof Error) throw result;
       if (result) return result;
-      // A legacy visit: the billed-payment review flag answers not_billed and the older path runs unchanged.
       if (name === "flag_payment_refund_review") return { data: [{ result: "not_billed" }], error: null };
-      // Like the real 0214 RPC for a bound account: the observation persists.
-      // A reply that stored nothing now fails the event (#1035 P2), so a
-      // healthy-path test must not inherit a null reply by default.
       if (name === "record_stripe_account_jurisdiction") {
         return { data: [{ out_result: "recorded", out_account_country: args.p_country,
           out_payment_country: args.p_country, out_matches: true }], error: null };
@@ -237,7 +206,6 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
 
   it("2. a genuinely unbound account is still recorded and acknowledged, without syncing", async () => {
     CONSTRUCT_EVENT.mockReturnValue(accountEvent());
-    // Query SUCCEEDED with zero rows. This must keep its existing behaviour.
     ADMIN.current = makeAdmin(
       { studio_payment_settings: [{ data: null, error: null }] },
       { claim_stripe_event: CLAIM_OK },
@@ -245,7 +213,6 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
     const res = await callRoute();
     expect(res.status).toBe(200);
     expect(names(ADMIN.current.rpcCalls)).not.toContain("sync_studio_account_status");
-    // Still terminal: an unbound account is a real answer, not a failure.
     expect(names(ADMIN.current.rpcCalls)).toContain("mark_stripe_event_processed");
   });
 
@@ -260,7 +227,6 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
       { claim_stripe_event: CLAIM_OK },
     );
     const res = await callRoute();
-    // Retryable failure, not a 2xx acknowledgement.
     expect(res.status).toBe(500);
   });
 
@@ -277,10 +243,7 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
     await callRoute();
     const called = names(ADMIN.current.rpcCalls);
     expect(called).not.toContain("mark_stripe_event_processed");
-    // Nothing is recorded at all: the failure is raised BEFORE the claim, so the
-    // next delivery starts from a clean slate.
     expect(called).not.toContain("claim_stripe_event");
-    // And the stale local status was never touched.
     expect(called).not.toContain("sync_studio_account_status");
   });
 
@@ -298,10 +261,7 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
     const res = await callRoute();
     expect(res.status).toBe(500);
     const called = names(ADMIN.current.rpcCalls);
-    // The retry/release path is reachable...
     expect(called).toContain("release_stripe_event_claim_with_error");
-    // ...and the event is NOT terminal, and the status was NOT overwritten with
-    // a fabricated first-completion timestamp.
     expect(called).not.toContain("mark_stripe_event_processed");
     expect(called).not.toContain("sync_studio_account_status");
   });
@@ -349,13 +309,11 @@ describe("PAY-WEBHOOK-01: a failed studio-binding read must not be an unbound ac
       { claim_stripe_event: CLAIM_OK },
     );
     const res = await callRoute();
-    // No match for the PI is a legitimate terminal answer for that family.
     expect(res.status).toBe(200);
     expect(names(ADMIN.current.rpcCalls)).toContain("mark_stripe_event_processed");
   });
 });
 
-// PAY-001: signature verification authenticates Stripe, not this attempt's owner.
 describe("PAY-001 durable payment event identity", () => {
   const attempt = {
     id: "attempt-1", studio_id: "studio-1", client_id: "client-1",
@@ -442,7 +400,6 @@ describe("PAY-002 signed refund status wiring", () => {
         currency: "cad", refund_status: "pending_stripe", stripe_refund_id: "re_1", ...attemptOverride }, error: null }],
     }, { claim_stripe_event: CLAIM_OK, reconcile_bound_payment_event: { data: [{ result: "refund_pending" }], error: null } });
   }
-  // Codex P1 on #1827: a PARTIAL refund's status event ($40 of a $50 payment) must reach the locked command (it updates or closes the review), not be refused as a money mismatch.
   it.each(["succeeded", "failed", "canceled", "pending"])("a partial refund (%s) of the payment reaches the ordered command with its own amount", async (status) => {
     prepareRefund(status, {}, { amount: 4000 });
     const response = await callRoute();
@@ -482,7 +439,6 @@ describe("PAY-002 signed refund status wiring", () => {
   );
 });
 
-// PAY-006 app half only: the allocated SQL command must order under its lock.
 describe("PAY-006 signed setup success ordering orchestration", () => {
   function prepareSetup(outcome = "inserted", eventOverride: Record<string, unknown> = {}, cardId: string | null = ["inserted", "idempotent"].includes(outcome) ? "card-1" : null, existingCard: Record<string, unknown> | null = null) {
     const setupEvent = { id: "evt_setup_success", created: 1770000200,
@@ -582,7 +538,6 @@ describe("PAY-006 signed setup success ordering orchestration", () => {
   });
   it("an existing removed card cannot bypass ordered stale adjudication to notify", async () => {
     prepareSetup("stale_event", {}, null, { id: "removed-a", status: "removed" });
-    // The legacy read would see this row and notify; the new route never reads it.
     expect((await callRoute()).status).toBe(200);
     expect(names(ADMIN.current!.rpcCalls)).toContain("save_client_card_on_file_ordered");
     expect(ENSURE_CARD_NOTIFICATION).not.toHaveBeenCalled();
@@ -695,7 +650,6 @@ describe("PAY-005 capability retrieval stays retryable", () => {
   });
 });
 
-// PAY-001: signature verification authenticates Stripe, not this attempt's owner.
 describe("PAY-001 durable payment event identity", () => {
   const attempt = {
     id: "attempt-1", studio_id: "studio-1", client_id: "client-1",
@@ -745,9 +699,6 @@ describe("PAY-001 durable payment event identity", () => {
   });
 });
 
-// Exercise all three existing payment writers through the real route. Scripted
-// reads deliberately may return a row despite its filters, so the independent
-// identity guard is tested too; positive cases prove the write detector works.
 describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded"] as const)(
   "PAY-001 app-first %s binding",
   (type) => {
@@ -828,9 +779,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
       ]));
     });
     it("early event waits for original PI persistence, then the SAME event reconciles on redelivery", async () => {
-      // The existing create(confirm:true) request has claimed the attempt but
-      // has not yet persisted the returned provider identity. Do not spend the
-      // event while that original identity is still unavailable.
       prepareBound({ row: { status: "pending_stripe", stripe_payment_intent_id: null } });
       const first = ADMIN.current!;
       const response = await callRoute();
@@ -851,8 +799,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
       ]);
       expect(ACCOUNTS_RETRIEVE).not.toHaveBeenCalled();
 
-      // A separate request writes the original binding; this retry only reads
-      // it and processes the very same signed event. It creates no PI/refund.
       prepareBound();
       expect((await callRoute()).status).toBe(200);
       expect(CONSTRUCT_EVENT.mock.results.at(-1)!.value).toEqual(originalEnvelope);
@@ -983,7 +929,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
   },
 );
 
-
 describe("production failed-attempt status boundary", () => {
   function prepare(status: unknown, error: unknown = { type: "card_error", code: "card_declined" }, original: string | null = "pi_1", row: Record<string, unknown> = {}) {
     CONSTRUCT_EVENT.mockReturnValue({ id: "evt_failed_status", created: 1770000000, type: "payment_intent.payment_failed", account: "acct_test_1", livemode: false,
@@ -1102,9 +1047,6 @@ describe("production failed-attempt status boundary", () => {
     expect(names(ADMIN.current!.rpcCalls)).toContain("release_stripe_event_claim_with_error");
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
   });
-  // The cleanup of a declined session payment retries through Stripe's redelivery. That is an EXPECTED retry (the cleanup
-  // itself raises one warning per retry and one critical alert when it gives up), so the route must not also raise a
-  // critical processing alert on every redelivery. It recognizes the exact class, never the message or name.
   it("the dedicated cleanup-retry class releases the claim and answers 500 with NO processing alert", async () => {
     prepare("requires_payment_method");
     const { PaymentDeclineCleanupRetryError } = await import("@/lib/billing/payment-webhook-reconciliation");
@@ -1134,7 +1076,6 @@ describe("production failed-attempt status boundary", () => {
 
 });
 
-// Existing metadata refusals must precede classification as an expected binding race.
 describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded"] as const)(
   "pending binding metadata order (future owner): %s", (type) => {
     function prepareMetadata(metadata: Record<string, string>, original: string | null = null) {
@@ -1199,7 +1140,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
   },
 );
 
-// Known money contradictions are not an expected original-binding race.
 describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded", "refund.created", "refund.updated", "refund.failed"] as const)("pending binding money order (future owner): %s", (type) => {
   function prepareMoney(objectOverride: Record<string, unknown> = {}, metadataOverride: Record<string, string> = {}) {
     const row = { id: "attempt-1", studio_id: "studio-1", client_id: "client-1", charge_reason: "session_payment",
@@ -1259,7 +1199,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
   });
 });
 
-// Existing metadata refusals must precede classification as an expected binding race.
 describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded"] as const)(
   "pending binding metadata order: %s", (type) => {
     function prepareMetadata(metadata: Record<string, string>, original: string | null = null) {
@@ -1330,7 +1269,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
   },
 );
 
-// Known money contradictions are not an expected original-binding race.
 describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "charge.refunded"] as const)("pending binding money order: %s", (type) => {
   function prepareMoney(objectOverride: Record<string, unknown> = {}, metadataOverride: Record<string, string> = {}) {
     const row = { id: "attempt-1", studio_id: "studio-1", client_id: "client-1", charge_reason: "session_payment",
@@ -1393,10 +1331,6 @@ describe.each(["payment_intent.succeeded", "payment_intent.payment_failed", "cha
   });
 });
 
-// #1035 Codex P1 4352197747 (P1-B), the webhook half. account.updated and
-// capability.updated hold an authoritative Account for a bound account, and
-// must record its country through record_stripe_account_jurisdiction, or
-// studio_payment_settings.stripe_account_country stays NULL forever.
 describe("P1-B: the account arm records the Account's country", () => {
   const US_ACCOUNT = { ...ACCOUNT_OBJECT, country: "US", default_currency: "usd" };
   const RECORDED = {
@@ -1452,8 +1386,6 @@ describe("P1-B: the account arm records the Account's country", () => {
     expect(record()).toBeUndefined();
   });
 
-  // #1035 Codex P2 4352568927. No observation was stored for these, so
-  // acknowledging the event would drop the only delivery that could record it.
   it.each([
     ["not_bound", { data: [{ out_result: "not_bound", out_account_country: null, out_payment_country: "US", out_matches: null }], error: null }],
     ["invalid_input", { data: [{ out_result: "invalid_input", out_account_country: null, out_payment_country: null, out_matches: null }], error: null }],
@@ -1483,14 +1415,6 @@ describe("P1-B: the account arm records the Account's country", () => {
   });
 });
 
-// ===========================================================================
-// W-O1: a governed-path refund REFUSAL is never both unrecorded and final.
-// Ports #1081's durable behaviour (review M1) onto 0240's governed path: the
-// refusal answers 200 only when its critical ops_alerts row was written; if the
-// insert fails, the route releases the claim, answers 500 and Stripe redelivers.
-// The REAL alert writer runs; only its insert result is scripted, because
-// recordOpsAlert never throws and a mocked throw would prove nothing.
-// ===========================================================================
 describe("W-O1 governed refund refusal through the route, real alert writer", () => {
   function prepareCharge(refunds: unknown, refundStatus: string | null = "pending_stripe", rowOverride: Record<string, unknown> = {}, rpcExtra: Record<string, ReadResult | ((args: Record<string, unknown>) => ReadResult)> = {}) {
     const row = {
@@ -1543,9 +1467,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
   });
 
-  // A current Stripe API version omits the charge's refund list. When the row has ALREADY recorded the full refund (succeeded, the
-  // whole amount, a refund id) and Stripe's charge totals agree, the event is a no-op: no alert, no write, processed. Every other
-  // shape below still takes the fail-closed refusal and its critical alert.
   const recorded = { refunded_at: "2026-12-02T21:38:11Z", stripe_refund_id: "re_1" };
   it("omitted refund list + row already records the full refund: no alert, nothing written, processed", async () => {
     prepareCharge(undefined, "succeeded", recorded);
@@ -1569,10 +1490,7 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     ]));
   });
 
-  // A SPLIT-PAYMENT (billed) visit's full refund whose event OMITS the refund list (current Stripe API versions): Hone reads the complete list from
-  // Stripe on the event's account and places each refund under the visit lock, so no false billed_refund_list_incomplete alert is raised.
   describe("billed full refund with the refund list omitted by Stripe", () => {
-    // Like the real command on a billed payment: the write-free probe (no refund) answers "billed"; a refund is placed ("flagged").
     const billed = { flag_payment_refund_review: (a: Record<string, unknown>) => ({ data: [{ result: a.p_stripe_refund_id == null ? "billed" : "flagged" }], error: null }) };
     const fetched = (has_more = false) => ({ object: "list", has_more, data: [{ object: "refund", id: "re_dash", amount: 5000, currency: "cad",
       charge: "ch_1", payment_intent: "pi_1", status: "succeeded", metadata: {} }] });
@@ -1584,7 +1502,7 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
       prepareCharge(undefined, null, {}, billed);
       expect((await callRoute()).status).toBe(200);
       expect(REFUNDS_LIST).toHaveBeenCalledWith(expect.objectContaining({ charge: "ch_1" }), { stripeAccount: "acct_test_1" });
-      expect(flagCalls()).toEqual(["list_incomplete", "partial_dashboard_refund"]); // the write-free billed probe, then the one refund
+      expect(flagCalls()).toEqual(["list_incomplete", "partial_dashboard_refund"]);
       expect(ADMIN.current!.opsRows).toEqual([]);
       expect(completionWrites()).toEqual([]);
       expect(names(ADMIN.current!.rpcCalls)).toContain("mark_stripe_event_processed");
@@ -1599,7 +1517,7 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
         placed.push(...ADMIN.current!.rpcCalls.filter((c) => c.name === "flag_payment_refund_review" && c.args.p_stripe_refund_id === "re_dash").map((c) => c.args.p_event_id));
         expect(ADMIN.current!.opsRows).toEqual([]);
       }
-      expect(placed).toEqual(["evt_refund_refused", "evt_refund_refused"]); // the same refund, under the same event id: the database's idempotent decision
+      expect(placed).toEqual(["evt_refund_refused", "evt_refund_refused"]);
     });
 
     it("GENUINELY incomplete evidence (Stripe's own list has more): the operator-only billed alert, nothing placed", async () => {
@@ -1627,8 +1545,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     });
   });
 
-  // Insurance F1: only refund_evidence_refused goes to the flag call as the evidence reason. The other three refusals keep their durable alert (legacy: studio alert as before;
-  // billed: operator-only alert with no studio, client or visit), and nothing is flagged or placed.
   describe.each(["identity_mismatch", "invalid_input", "terminal_refund_mismatch"])("a standalone refund refused by the bound command with %s", (code) => {
     const prepareRefused = (flag: "not_billed" | "billed") => {
       CONSTRUCT_EVENT.mockReturnValue({ id: "evt_refund_refused_" + code, created: 1770000000, type: "refund.updated",
@@ -1647,8 +1563,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
       prepareRefused("not_billed");
       expect((await callRoute()).status).toBe(200);
       expect(ADMIN.current!.opsRows).toEqual([expect.objectContaining({ event: "stripe_webhook_bound_command_refused", severity: "critical" })]);
-      // The legacy alert is the SAME alert the writer always produced for this event (the webhook passes the studio); whether the stored row is studio-attributed or operator-only is
-      // the writer's own rule (HON-125, routeOperatorOnly), so this test does not pin the row's studio_id.
       const flags = ADMIN.current!.rpcCalls.filter((c) => c.name === "flag_payment_refund_review");
       expect(flags.map((c) => c.args.p_reason_code)).toEqual(["refund_evidence_refused"]);
       expect(flags[0].args.p_stripe_refund_id ?? null).toBeNull();
@@ -1687,8 +1601,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
   });
 
-  // Anti-vacuity: the same failing sink does not block a CONFIRMED refund, so
-  // the 500s above come from the refusal, not from the sink alone.
   it("control: with the same failing alert insert, a confirmed refund still completes (200)", async () => {
     prepareCharge(oneRefund("succeeded"));
     failInsert();
@@ -1697,10 +1609,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(names(ADMIN.current!.rpcCalls)).toContain("mark_stripe_event_processed");
   });
 
-  // W-O2 is NOT in this change (Codex P2 4368957763 scope is W-O1 only). At this
-  // head an already-refunded row with the default payload still reaches the
-  // cumulative refusal, so with a failing sink it is retryable like any other
-  // refusal: never final without its alert, and it writes nothing.
   it("already-refunded row, default payload, failing sink: retryable (500), nothing written", async () => {
     prepareCharge(undefined, "succeeded");
     failInsert();
@@ -1709,12 +1617,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
   });
 
-  // Codex P2 4368957763, end to end across deliveries of ONE event id:
-  // (1) the alert insert fails -> 500, claim released with an error, not processed;
-  // (2) Stripe's redelivery with a healthy sink -> the alert persists, the event
-  //     is marked processed exactly once, 200;
-  // (3) a further duplicate after that success -> the claim reports
-  //     already_processed: no handler, no second alert, no second mark.
   it.each(refusals)("redelivery sequence for %s: fail -> retry succeeds once -> duplicate is a no-op", async (_l, refunds, alert) => {
     prepareCharge(refunds);
     failInsert();
@@ -1748,12 +1650,6 @@ describe("W-O1 governed refund refusal through the route, real alert writer", ()
   });
 });
 
-// ===========================================================================
-// A SIGNED PARTIAL REFUND IS NOT RECORDED TODAY (HON-49). These pin TODAY'S behaviour, named as such, so that
-// the day partial refunds are recorded (HON-49) they fail on purpose and are REWRITTEN with the new rule, never loosened.
-// What is pinned: a signed charge.refunded for less than the whole charge raises a critical alert, changes NO row, is
-// acknowledged as processed (200), and leaves the panel and the balance reading "not refunded".
-// ===========================================================================
 describe("PINNED TODAY (HON-49): a partial refund recorded in Stripe is not recorded in Hone", () => {
   const attemptRow = () => ({
     id: "attempt-1", studio_id: "studio-1", client_id: "client-1", charge_reason: "session_payment",
@@ -1762,8 +1658,6 @@ describe("PINNED TODAY (HON-49): a partial refund recorded in Stripe is not reco
     amount_cents: 5000, currency: "cad", charged_at: null, refund_status: null,
     refund_amount_cents: null, refunded_at: null, stripe_refund_id: null,
   });
-  // One fake database for a whole test, with enough queued reads for `deliveries` webhook calls, so everything the route did is
-  // visible together (a fresh fake per call would hide the earlier calls).
   function startDatabase(deliveries: number) {
     ADMIN.current = makeAdmin({
       studio_payment_settings: Array.from({ length: deliveries }, () => ({ data: { studio_id: "studio-1" }, error: null })),
@@ -1788,9 +1682,6 @@ describe("PINNED TODAY (HON-49): a partial refund recorded in Stripe is not reco
     return post(payload, webhooks.generateTestHeaderString({ payload, secret: "whsec_test" }));
   }
   const alerts = () => ADMIN.current!.opsRows.filter((r) => r.event === "charge_refunded_partial_out_of_band");
-  // The only database commands a partial refund may run: claim the event, ask the billed-payment review flag whether this is a split-payment visit
-  // (a READ of the visit's billing state that answers not_billed here and writes nothing), then mark it processed. Any other command (a different
-  // one that writes the row, for example) fails the exact-list checks below.
   const ONLY_CLAIM_AND_MARK = ["claim_stripe_event", "flag_payment_refund_review", "mark_stripe_event_processed"];
 
   it("one signed partial refund (2000 of 5000): critical alert, no row change, only claim and mark commands, acknowledged", async () => {

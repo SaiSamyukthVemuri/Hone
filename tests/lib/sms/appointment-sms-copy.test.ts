@@ -148,7 +148,6 @@ describe("the read-only copies are renderable from a SERVER page (no event handl
       const dc = src.indexOf("defaultChecked: false", start);
       expect(start, f).toBeGreaterThan(-1);
       expect(dc, f).toBeGreaterThan(start);
-      // Everything from the spread's opening to the preview object's end must carry no handler.
       expect(src.slice(start, src.indexOf("}", dc)), f).not.toMatch(/onChange/);
     });
   }
@@ -178,7 +177,6 @@ describe("preview renders carry no function-valued prop on any host element (the
     if (!node || typeof node !== "object") return out;
     const { type, props = {} } = node as { type: unknown; props?: Record<string, unknown> };
     if (typeof type === "function") {
-      // A component element: expand it so its host output is checked too.
       try { offenders((type as (p: unknown) => El)(props), out); } catch { /* a component needing a runtime is not expanded */ }
       return out;
     }

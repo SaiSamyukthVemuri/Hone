@@ -89,7 +89,6 @@ it.each([
   await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true })));
   const dialog = host.querySelector<HTMLDialogElement>("dialog[open]")!;
   const link = dialog.querySelector<HTMLAnchorElement>(`a[href="${to}"]`)!;
-  // Suppress jsdom's native navigation. The router commits in the next render.
   link.addEventListener("click", event => event.preventDefault(), { once: true });
   await act(async () => link.click());
   expect(dialog.open).toBe(true);

@@ -7,20 +7,10 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// PR #220 suite E: the double-booking exclusion constraint
-// (no_overlapping_active_appointments_per_studio, GiST on
-// studio_id + tstzrange(starts_at, blocked_ends_at) where
-// status = 'confirmed'), proven by actually colliding two inserts.
-
 let s: SeededStudio;
 
 beforeAll(async () => {
   s = await seedStudio("overlap");
-  // A BEFORE trigger (snapshot_appointment_buffer) recomputes
-  // blocked_ends_at = ends_at + the studio's buffer_minutes on every
-  // insert, a behavior this harness discovered the static tests
-  // never proved. Pin the buffer to 0 so the range math below is
-  // exact; the buffer behavior itself gets its own test.
   await adminQuery(`update public.studios set buffer_minutes = 0 where id = $1`, [
     s.studioId,
   ]);
@@ -54,8 +44,6 @@ function insertAppointment(input: {
 }
 
 describe("E: overlapping confirmed appointments are structurally impossible", () => {
-  // Fixed local-test timestamps; the studio id is unique per run so
-  // there is no collision with rows from earlier runs.
   const T10 = "2030-01-15T10:00:00Z";
   const T11 = "2030-01-15T11:00:00Z";
   const T1030 = "2030-01-15T10:30:00Z";
@@ -81,7 +69,6 @@ describe("E: overlapping confirmed appointments are structurally impossible", ()
   });
 
   it("a back-to-back appointment (touching, not overlapping) is allowed", async () => {
-    // [10:00,11:00) and [11:00,12:00) do not overlap under '[)'.
     const second = await insertAppointment({
       studioId: s.studioId,
       clientId: s.clientId,
@@ -104,11 +91,6 @@ describe("E: overlapping confirmed appointments are structurally impossible", ()
       endsAt: T11,
     });
     expect(first.rowCount).toBe(1);
-    // Actual overlap is the only HARD constraint now; the 15-min buffer is a
-    // SOFT proximity rule enforced for normal writers by the enforce_appointment_buffer
-    // trigger. A back-to-back 11:00 booking does NOT actually overlap [10:00,11:00)
-    // but sits inside the 15-min buffer, so this direct (non-override) insert is
-    // rejected by the trigger with HB001 — not the hard 23P01 exclusion.
     await expect(
       insertAppointment({
         studioId: buffered.studioId,

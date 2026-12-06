@@ -22,7 +22,6 @@ const ME = "aaaaaaaaaaaaaaaa";
 const OTHER = "bbbbbbbbbbbbbbbb";
 const ok = (unread: number, ids: string[] = [], viewer = ME): ProbeResult => ({ kind: "ok", summary: { unread, ids, viewer } });
 
-/** Start a machine, fire its first probe, and return the in-flight state. */
 function inFlight(persisted = 0, seen: string[] = [], viewer: string | null = seen.length ? ME : null) {
   const s = initialLivePollerState(persisted, 0, seen, viewer);
   const out = stepLivePoller(s, { type: "tick", nowMs: 0, env: VISIBLE });
@@ -101,7 +100,7 @@ describe("failures", () => {
     expect(s.unauthStrikes).toBe(0);
     s = next({ kind: "unauthenticated" }, 3);
     s = next({ kind: "unauthenticated" }, 4);
-    expect(s.stopped).toBe(false); // two since the reset, not three
+    expect(s.stopped).toBe(false);
     s = next({ kind: "unauthenticated" }, 5);
     expect(s.stopped).toBe(true);
   });
@@ -130,7 +129,7 @@ describe("a fresh server render is authoritative (revision), and a stale answer 
     const rendered = stepLivePoller(started.state, { type: "baseline", persistedUnread: 0, revision: 8 });
     expect(rendered.state.persistedUnread).toBe(0);
     expect(rendered.state.generation).toBe(1);
-    expect(rendered.effects).toEqual([{ type: "abort" }]); // the request that read before the render is dropped
+    expect(rendered.effects).toEqual([{ type: "abort" }]);
     const late = stepLivePoller(rendered.state, { type: "probed", nowMs: 1_000, env: VISIBLE, result: ok(5, [id(1)]), jitter: 0.5, generation: 0 });
     expect(late.state.persistedUnread).toBe(0);
     expect(late.state.seen).toEqual([]);
@@ -138,12 +137,12 @@ describe("a fresh server render is authoritative (revision), and a stale answer 
 
   it("even when the abort loses the race and a NEW probe is in flight, the OLD generation's answer is ignored", () => {
     let s = stepLivePoller(initialLivePollerState(0, 0), { type: "tick", nowMs: 0, env: VISIBLE }).state;
-    s = stepLivePoller(s, { type: "baseline", persistedUnread: 0, revision: 1 }).state; // aborts + generation 1
-    s = stepLivePoller(s, { type: "returned", nowMs: 10, env: VISIBLE }).state; // a new probe starts under generation 1
+    s = stepLivePoller(s, { type: "baseline", persistedUnread: 0, revision: 1 }).state;
+    s = stepLivePoller(s, { type: "returned", nowMs: 10, env: VISIBLE }).state;
     expect(s.inFlight).toBe(true);
     const stale = stepLivePoller(s, { type: "probed", nowMs: 20, env: VISIBLE, result: ok(5, [id(1)]), jitter: 0.5, generation: 0 });
     expect(stale.state.persistedUnread).toBe(0);
-    expect(stale.state.inFlight).toBe(true); // still waiting for the current generation's answer
+    expect(stale.state.inFlight).toBe(true);
     const fresh = stepLivePoller(s, { type: "probed", nowMs: 30, env: VISIBLE, result: ok(2, [id(2)]), jitter: 0.5, generation: 1 });
     expect(fresh.state.persistedUnread).toBe(2);
   });
@@ -166,10 +165,10 @@ describe("a fresh server render is authoritative (revision), and a stale answer 
 
   it("an unrelated server render while a probe is in flight costs ONE extra probe, at once: the aborted probe is replaced, never lost", () => {
     const started = stepLivePoller(initialLivePollerState(2, 0, [], null, 1), { type: "tick", nowMs: 0, env: VISIBLE }).state;
-    const rendered = stepLivePoller(started, { type: "baseline", persistedUnread: 2, revision: 2 }); // e.g. a revalidation from an unrelated action
+    const rendered = stepLivePoller(started, { type: "baseline", persistedUnread: 2, revision: 2 });
     expect(rendered.effects).toEqual([{ type: "abort" }]);
     expect(rendered.state.inFlight).toBe(false);
-    expect(nextLiveWakeDelayMs(rendered.state, 5, VISIBLE)).toBe(0); // the wake is immediate: nothing waits out the interval
+    expect(nextLiveWakeDelayMs(rendered.state, 5, VISIBLE)).toBe(0);
     const next = stepLivePoller(rendered.state, { type: "tick", nowMs: 5, env: VISIBLE });
     expect(next.effects).toEqual([{ type: "probe", generation: 1 }]);
   });
@@ -206,14 +205,12 @@ describe("the count and dedupe by event id", () => {
     const first = answer(inFlight(0, [id(5)]), ok(1, [id(5)])).state;
     let s = answer(stepLivePoller(first, { type: "returned", nowMs: 2_000, env: VISIBLE }).state, ok(2, [id(5), id(6)]), 2_000).state;
     expect(s.arrivals).toEqual([id(6)]);
-    // the same event delivered by a retry after a failure
     s = answer(stepLivePoller(s, { type: "returned", nowMs: 3_000, env: VISIBLE }).state, { kind: "transient" }, 3_000).state;
     s = answer(stepLivePoller(s, { type: "returned", nowMs: 3_001, env: VISIBLE }).state, ok(2, [id(5), id(6)]), 3_001).state;
     expect(s.arrivals).toEqual([id(6)]);
   });
 
   it("dedupe is by id, never by text: two arrivals with the same wording are two arrivals", () => {
-    // the summary carries no text at all, so identical-looking events can only be told apart by id
     const a = applyIds({ primed: true, seen: [], arrivals: [] }, [id(1), id(2)]);
     expect(a.fresh).toEqual([id(1), id(2)]);
   });
@@ -228,12 +225,12 @@ describe("the seen set belongs to ONE viewer (a sign-out and sign-in as someone 
   it("a set remembered for another viewer is discarded: the first person's ids are not carried over, and the first answer only primes", () => {
     const s = answer(inFlight(0, [id(1), id(2)], OTHER), ok(2, [id(1), id(2)], ME)).state;
     expect(s.viewer).toBe(ME);
-    expect(s.seen).toEqual([id(1), id(2)]); // re-primed from THIS viewer's own answer, not inherited
+    expect(s.seen).toEqual([id(1), id(2)]);
     expect(s.arrivals).toEqual([]);
   });
 
   it("an id the previous person had seen is NOT suppressed for the new person once they have arrived", () => {
-    let s = answer(inFlight(0, [id(9)], OTHER), ok(0, [], ME)).state; // new person primes with nothing
+    let s = answer(inFlight(0, [id(9)], OTHER), ok(0, [], ME)).state;
     expect(s.seen).toEqual([]);
     s = answer(stepLivePoller(s, { type: "returned", nowMs: 2_000, env: VISIBLE }).state, ok(1, [id(9)], ME), 2_000).state;
     expect(s.arrivals).toEqual([id(9)]);

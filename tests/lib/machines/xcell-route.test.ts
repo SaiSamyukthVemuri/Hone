@@ -5,9 +5,6 @@ import type { StudioDevice } from "../../../lib/machines/selection";
 import { xcellMultiplexRoute } from "../../../lib/machines/xcell-route";
 import { XCELL_PUR_PROFILE_ID } from "../../../lib/machines/xcell-pur";
 
-// HON-71: MultiPlex is a MODE of the studio's one xCell choice. The route exists only when MultiPlex can really be saved, and no surface
-// ever shows a second, separately selectable "xCell Pur".
-
 const unit = (over: Partial<StudioDevice> = {}): StudioDevice => ({
   deviceId: "unit-1", studioId: "s", profileId: XCELL_PUR_PROFILE_ID, profileVersion: 1, displayName: "Dectro xCell", installedOptions: [], retiredAt: null, ...over,
 });
@@ -90,7 +87,6 @@ describe("one xCell, one name", () => {
     const has = registrableProfiles(MACHINE_CATALOGUE, [{ profileId: XCELL_PUR_PROFILE_ID }], true).map((p) => p.profileId);
     expect(has).not.toContain(XCELL_PUR_PROFILE_ID);
     expect(has.length).toBe(MACHINE_CATALOGUE.length - 1);
-    // another model's unit does not hide it
     expect(registrableProfiles(MACHINE_CATALOGUE, [{ profileId: "dectro-apilus:senior-3g" }], true).map((p) => p.profileId)).toContain(XCELL_PUR_PROFILE_ID);
   });
   it("a studio NOT on the rollout allowlist is never offered the xCell, whatever else is true", () => {

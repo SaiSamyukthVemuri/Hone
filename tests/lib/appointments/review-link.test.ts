@@ -2,25 +2,20 @@ import { describe, expect, it } from "vitest";
 import { CANDIDATE_LIMIT, MAX_CANDIDATE_IDS, MAX_SESSION_PAGES, SESSION_PAGE, shouldShowReviewLink } from "@/lib/appointments/review-link";
 import { classifyForCheck, type OpenAppointment, type PractitionerLite } from "@/lib/appointments/check-practitioner";
 
-// Sam 2 Nov: the review link is hidden for a solo owner with nothing to review, shown once another practitioner is ACTIVE, and shown in a
-// solo studio that still has rows the review page would list. Pending invitations and receptionists are not practitioner rows.
-// Insurance V-1 / Privacy L1: the solo check is a count plus bounded candidate reads, never a page-through of every appointment.
 type Prac = { id: string; role: string; active: boolean; display_name: string; email: string | null };
 type Sess = { performed_by_practitioner_id: string | null; started_at: string | null; deleted_at: string | null };
 type Flat = Sess & { appointment_id: string } & Record<string, unknown>;
 type Appt = { id: string; status?: string; starts_at: string; practitioner_id: string | null; created_by_practitioner_id: string | null; sessions: Sess[] };
 
-// A small in-memory PostgREST: it applies the filters the helper sends (top-level and embedded `sessions.*`), so the test exercises the
-// query's meaning and not just its shape.
 function db(opts: { pracs: Prac[] | Error; appts?: Appt[] | Error }) {
   const log: { table: string; select: string; head: boolean }[] = [];
-  const inSizes: number[] = []; // the FINAL read's id filter (the one that carries starts_at)
-  const confirmSizes: number[] = []; // the status-confirmation reads on session hits
+  const inSizes: number[] = [];
+  const confirmSizes: number[] = [];
   const fromAppointments = (select: string, o?: { count?: string; head?: boolean }) => {
     const top: ((a: Appt) => boolean)[] = [];
     const emb: ((s: Sess) => boolean)[] = [];
     let limit = Infinity;
-    let statusIs: string | null = null; // applied only when the query asks for it, so a dropped status filter shows
+    let statusIs: string | null = null;
     const inner = select.includes("sessions!inner");
     log.push({ table: "appointments", select, head: o?.head === true });
     const col = (c: string, f: (v: unknown) => boolean) => {
@@ -44,7 +39,6 @@ function db(opts: { pracs: Prac[] | Error; appts?: Appt[] | Error }) {
     };
     return chain;
   };
-  // sessions, flattened from the fixtures, answering the sessions-driven A2 scan (keyset on appointment_id, like the real index order)
   const fromSessions = () => {
     const f: ((r: Flat) => boolean)[] = [];
     let limit = Infinity;
@@ -127,7 +121,7 @@ describe("shouldShowReviewLink", () => {
     expect(t.log.map((x) => x.table)).toEqual(["practitioners"]);
   });
   it("(d)(e) pending invitations and receptionists are not practitioner rows, so a solo owner is still hidden", async () => {
-    const t = db({ pracs: [owner] }); // the helper reads neither pending_invitations nor studio_receptionists
+    const t = db({ pracs: [owner] });
     expect(await shouldShowReviewLink("s", t.client)).toBe(false);
     expect(t.log.every((x) => x.table === "practitioners" || x.table === "appointments" || x.table === "sessions")).toBe(true);
   });
@@ -139,18 +133,15 @@ describe("shouldShowReviewLink", () => {
     const many = Array.from({ length: 3000 }, (_, i) => appt({ id: `a${i}`, sessions: [sess("o")] }));
     const t = db({ pracs: [owner], appts: many });
     expect(await shouldShowReviewLink("s", t.client)).toBe(false);
-    // one count, one sessions scan that finds nobody else's chart (so no confirmation read), and the sole practitioner's own-chart read
     expect(t.log.filter((x) => x.table === "appointments")).toHaveLength(2);
     expect(t.log.filter((x) => x.table === "sessions")).toHaveLength(1);
     expect(t.log.filter((x) => x.head)).toHaveLength(1);
   });
   it("V-2b: the candidate limit bounds the final id filter, so its URL stays far under the gateway line limit", async () => {
-    // worst case: both reads return LIMIT - 1 distinct rows. A uuid is 36 characters; PostgREST joins them with commas (%2C when encoded).
     const worst = `id=in.(${Array.from({ length: MAX_CANDIDATE_IDS }, () => "00000000-0000-4000-8000-000000000000").join(",")})`;
     expect(MAX_CANDIDATE_IDS).toBe(2 * (CANDIDATE_LIMIT - 1));
-    expect(encodeURIComponent(worst).length).toBeLessThan(4096); // half of a typical 8 KB gateway line limit
+    expect(encodeURIComponent(worst).length).toBeLessThan(4096);
     expect(CANDIDATE_LIMIT).toBeLessThanOrEqual(50);
-    // and the code really sends no more ids than that: 49 + 49 distinct candidates (one short of a full page each)
     const gone = Array.from({ length: CANDIDATE_LIMIT - 1 }, (_, i) => appt({ id: `x${i}`, practitioner_id: "gone", created_by_practitioner_id: "other", sessions: [sess("o")] }));
     const other = Array.from({ length: CANDIDATE_LIMIT - 1 }, (_, i) => appt({ id: `y${i}`, sessions: [sess("gone")] }));
     const t = db({ pracs: [owner], appts: [...gone, ...other] });
@@ -170,8 +161,6 @@ describe("shouldShowReviewLink", () => {
   });
 });
 
-// ---- V-1b option B: the sessions-driven A2 must pick the same candidates as the appointments-driven shape it replaced ----
-// The previous implementation, kept verbatim as the reference (HEAD before the V-1b change). Same fake, same final classifier.
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const SELECT_FULL = "id, starts_at, practitioner_id, created_by_practitioner_id, sessions(performed_by_practitioner_id, started_at, deleted_at)";
 async function legacyShouldShowReviewLink(studioId: string, client: never): Promise<boolean> {
@@ -189,7 +178,6 @@ async function legacyShouldShowReviewLink(studioId: string, client: never): Prom
   if (active.length > 1) return true;
   const soleId = active[0]?.id ?? null;
 
-  // Solo owner: show the link only while the review page would still list something.
   const none = await supabase
     .from("appointments")
     .select("id", { count: "exact", head: true })
@@ -208,7 +196,6 @@ async function legacyShouldShowReviewLink(studioId: string, client: never): Prom
       .is("sessions.deleted_at", null)
       .not("sessions.performed_by_practitioner_id", "is", null)
       .limit(CANDIDATE_LIMIT);
-  // Charted by anyone but the sole active practitioner, or charted by them on an appointment that belongs to someone else.
   const reads = soleId
     ? [candidates().neq("sessions.performed_by_practitioner_id", soleId), candidates().neq("practitioner_id", soleId).eq("sessions.performed_by_practitioner_id", soleId)]
     : [candidates()];
@@ -217,7 +204,7 @@ async function legacyShouldShowReviewLink(studioId: string, client: never): Prom
   for (const r of results) {
     if (r.error) return true;
     const rows = (r.data ?? []) as unknown as { id: string }[];
-    if (rows.length >= CANDIDATE_LIMIT) return true; // could not read every candidate: do not hide
+    if (rows.length >= CANDIDATE_LIMIT) return true;
     for (const row of rows) ids.add(row.id);
   }
   if (ids.size === 0) return false;
@@ -277,7 +264,6 @@ describe("V-1b B: sessions-driven A2 is equivalent to the appointments-driven sh
     let hidden = 0;
     for (let seed = 1; seed <= 400; seed++) {
       const n = [0, 1, 3, 8, 20, 60][seed % 6]!;
-      // thin out the mix so both outcomes occur: most seeds keep only "clean" rows, some keep the full mix
       const full = mixedStudio(seed, n);
       const clean = full.map((a) => ({ ...a, status: "confirmed", practitioner_id: "o", created_by_practitioner_id: "o", sessions: a.sessions.filter((x) => x.performed_by_practitioner_id === "o" || x.deleted_at) }));
       const appts = seed % 3 === 0 ? full : clean;

@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// SAVE VISIT while the first MultiPlex choice is still loading. The real form, the real connected panel, the real Save visit control, one held loader.
-// Save visit runs the same `runSave` path as the button: while the load is pending it must send NO save request and say why; once it settles the area
-// saves as MultiPlex, and a failed load refuses with the plain message and keeps the draft.
 const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: nav.refresh }),

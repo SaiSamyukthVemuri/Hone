@@ -12,12 +12,6 @@ import { BLOB_CI, BLOB_CLASSIFY, gitBlob } from "./support/collector";
 import { REAL_810_FILES } from "./support/world";
 import { budgetGuard } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — SPEC-05A §5.2 (f75ca255): the CI definition the shepherd
-// executes. The blob vectors below were computed with `git hash-object --stdin`
-// (git 2.x, 2026-10-07), not with the code under test.
-// ===========================================================================
-
 const ROOT = path.resolve(__dirname, "..", "..", "..", "..");
 const JOB_NAMES = [
   "changed-path detection",

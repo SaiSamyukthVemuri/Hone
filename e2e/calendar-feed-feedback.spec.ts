@@ -3,20 +3,6 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { getOwnerPractitionerId, seedE2eStudio, sql } from "./helpers/seed";
 
-// HON-124 item 7, Settings > Profile > Calendar feed (CalendarFeedCard.tsx): its buttons take the shared feedback. Each must show THREE distinct, measurable states
-// (a mouse hovers, a finger only presses, a keyboard only focuses) and be tall enough to tap.
-//   hover   : background differs from rest
-//   pressed : (mouse button held) differs from BOTH rest and hover
-//   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not
-// The feed URL is a SECRET LINK, so this spec is built never to make or show one:
-//   * a studio WITH a feed has a seeded placeholder hash (the card then offers Regenerate and Disable, and never shows a link); a studio WITHOUT one offers Generate;
-//   * Generate, Regenerate's confirm and Disable are only hovered, pressed and focused. Every press is released off the control, so none is clicked. The one real click
-//     is the first "Regenerate feed URL", which only opens the confirm step (no write); "Cancel" then closes it;
-//   * afterwards the seeded hash is read back and must be byte-identical (and a studio with no feed must still have none);
-//   * the page never shows a feed link (its shape is asserted absent), and nothing here screenshots or prints one.
-// "Copy feed URL" only exists beside a freshly generated link, so it is not exercised here; it shares the secondary button style with the three below.
-// Each state is read after the 120-180ms transition has settled, or a half-finished hover would differ from the held press by itself.
-
 const T = 20_000;
 const SETTLE = 400;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
@@ -38,7 +24,7 @@ async function threeStates(page: Page, row: Locator, label: string) {
   await page.waitForTimeout(SETTLE);
   const pressed = await bg(row);
   const pressedText = await row.evaluate((e) => getComputedStyle(e).textDecorationLine + getComputedStyle(e).color);
-  await page.mouse.move(1, 1); // release off the control: a press that ends elsewhere is not a click
+  await page.mouse.move(1, 1);
   await page.mouse.up();
   expect(pressed !== rest || pressedText !== restText, `${label}: pressed differs from rest`).toBe(true);
   expect(pressed !== hover || pressedText !== hoverText, `${label}: pressed differs from hover`).toBe(true);
@@ -50,7 +36,7 @@ async function focusRing(page: Page, row: Locator, label: string) {
   const rest = await ring(row);
   await row.focus();
   await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab"); // arrive by keyboard, so :focus-visible applies
+  await page.keyboard.press("Tab");
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
@@ -59,11 +45,9 @@ async function expectNoFeedLink(page: Page) {
   expect(await page.locator("main").innerText(), "no feed link is ever shown").not.toMatch(/calendar-feed\/[^\s]+\.ics/);
 }
 
-/** A studio's owner, signed in on Settings > Profile. `withFeed` seeds a placeholder hash, so the card is in its "active, link not shown" state. */
 async function openProfile(page: Page, withFeed: boolean): Promise<{ practitionerId: string; seededHash: string | null }> {
   const seed = await seedE2eStudio();
   const practitionerId = await getOwnerPractitionerId(seed.studioId);
-  // The column only accepts a SHA-256 digest (64 lowercase hex), so the placeholder is the digest of a run-scoped string: a valid hash of nothing anyone holds.
   const seededHash = withFeed ? createHash("sha256").update(`e2e-seeded-feed-${seed.runId}`).digest("hex") : null;
   if (seededHash) await sql("update public.practitioners set calendar_feed_token_hash = $2 where id = $1", [practitionerId, seededHash]);
   await loginAsOwner(page, seed);
@@ -85,7 +69,7 @@ async function walkActive(page: Page) {
     await threeStates(page, el, label);
     await focusRing(page, el, label);
   }
-  await regenerate(page).click(); // only opens the confirm step: nothing is written until the confirm is pressed
+  await regenerate(page).click();
   await expect(confirmBtn(page)).toBeVisible({ timeout: T });
   for (const [label, el] of [["This will break the old subscribed URL", confirmBtn(page)], ["Cancel", cancel(page)]] as Array<[string, Locator]>) {
     await el.scrollIntoViewIfNeeded();

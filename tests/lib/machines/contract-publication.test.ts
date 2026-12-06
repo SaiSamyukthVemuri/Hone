@@ -90,7 +90,6 @@ describe("deployment contract publication selection", () => {
 
   it("keeps both required Apilus models separate and blocked with no invented Junior modes", () => {
     const plan = planContractPublication();
-    // First slice: only the named v3 modes publish; v2 native contracts stay held.
     expect(plan.publish.map((m) => `${m.p_machine_profile_id}@${m.p_machine_profile_version}:${m.p_mode_key}`)).toEqual([
       ...["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"].map((k) => `dectro-apilus:senior-3g@3:${k}`),
       ...["flash", "blend", "electrolysis"].map((k) => `dectro-apilus:junior-3g@3:${k}`),

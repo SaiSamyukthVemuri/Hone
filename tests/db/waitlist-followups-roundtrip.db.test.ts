@@ -3,11 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
 
-// This file replays 0325's down and up on the shared test database, which puts 0325's bodies of the transition guard, the event trigger
-// and the 9-argument admit back. Later migrations that REDEFINE those functions must be re-applied after it (fileParallelism false), or
-// every file that runs later sees a database that does not match the migration head (and two admit overloads make 9-argument calls
-// ambiguous). NAMED, not discovered: a directory walk is refused by the "no DB suite walks a whole source root" guard, and a renumbering
-// makes this fail loudly.
 const REAPPLY_AFTER_ROUNDTRIP = ["0363_waitlist_batch_and_replace.sql"];
 afterAll(async () => {
   for (const f of REAPPLY_AFTER_ROUNDTRIP) {
@@ -48,17 +43,14 @@ describe("0325 down file (T4, D2, D3)", () => {
 
 describe("0325 up / down / up", () => {
   it("down REFUSES while an open follow-up or answer text exists, destroying nothing", async () => {
-    // Other suites' answers would make the down refuse for answers first; clear them so the open-follow-up refusal is what we read.
     await q(`delete from public.waitlist_decline_answers`);
     try {
       const st = await seedStudio("rt");
       const studio = st.studioId;
       const ent = (await adminQuery(`select * from public.create_practitioner_waitlist_entry($1,$2,'RT',$3,null,null)`, [studio, st.userId, `rt-${studio.slice(0, 8)}@example.com`])).rows[0].entry_id;
-      // Open follow-up, no answers: D2.
       const fu = (await q(`insert into public.waitlist_followups (studio_id, entry_id, kind) values ('${studio}','${ent}','withdrawal') returning id`))[0].id;
       await q(`update public.waitlist_followups set status='open' where id='${fu}'`);
       await expect(q(down)).rejects.toThrow(/open follow-ups exist/);
-      // Answer text present: H1 (close the follow-up first so only the answers refuse).
       await q(`update public.waitlist_followups set status='kept', closed_at=now() where id='${fu}'`);
       const fu2 = (await q(`insert into public.waitlist_followups (studio_id, entry_id, kind, status, closed_at) values ('${studio}','${ent}','decline','handled',now()) returning id`))[0].id;
       await q(`insert into public.waitlist_decline_answers (followup_id, studio_id, why_not_work, better_times) values ('${fu2}','${studio}','x','y')`);
@@ -72,13 +64,12 @@ describe("0325 up / down / up", () => {
   });
 
   it("with nothing open and no answers, down restores 0324's admit, keeps the erase records, and up re-applies (re-applied in finally)", async () => {
-    // Other suites' data: close what is open and drop answers so the down's own refusals do not apply.
     await q(`update public.waitlist_followups set status = case kind when 'decline' then 'handled' else 'kept' end, closed_at = now() where status = 'open'`);
     await q(`delete from public.waitlist_decline_answers`);
     const kept = (await q(`select count(*)::int n from public.waitlist_erase_records`))[0].n;
     try {
       await q(down);
-      expect(await tables()).toBe(1); // only waitlist_erase_records survives
+      expect(await tables()).toBe(1);
       expect((await q(`select count(*)::int n from public.waitlist_erase_records`))[0].n).toBe(kept);
       expect(await admitSrc()).not.toContain("pending_owner_review");
       expect(await admitSrc()).toContain("if v_competing + 1 > p_fit then");

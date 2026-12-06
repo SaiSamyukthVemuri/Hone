@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Synthetic ids only.
 const fx = vi.hoisted(() => ({
   eqs: [] as Array<[string, string, unknown]>,
   fail: null as string | null,

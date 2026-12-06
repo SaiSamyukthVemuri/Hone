@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// HON-124 item 20: a save is confirmed only AFTER the server returned ok, and the confirmation names what happened. A refusal is a returned sentence.
 const state = { role: "owner" as "owner" | "practitioner", writes: 0, dbError: null as null | { code: string; message: string } };
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn(), useRouter: () => ({ refresh: vi.fn() }) }));

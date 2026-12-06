@@ -1,15 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 
-// FETT photos (HON-43): thumbnail recovery after a signed URL expires.
-//
-// The grid re-mints an expired derivative through getTreatmentImageSignedUrlAction
-// with `variant: "thumb"`. That variant must carry EXACTLY the authorization of
-// the original: the same studio-scoped, unarchived row read and the same path
-// validation, and it signs the original before the derivative (authorization
-// ceiling). Proved behaviourally against an in-memory table that applies the
-// action's own query filters, so a dropped filter changes what the mock returns.
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const OTHER_STUDIO = "99999999-9999-9999-9999-999999999999";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
@@ -34,7 +25,6 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn(async () => undefined) }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: vi.fn(async () => {
-    // A non-member never gets past the auth gate (the real one redirects).
     if (!member) throw new Error("NEXT_REDIRECT");
     return { practitioner: { id: PRACT, active: true }, studio: { id: STUDIO } };
   }),
@@ -169,7 +159,6 @@ describe("source contract: the grid recovers through GridPhoto", () => {
   it("the action delegates to the ONE shared signer (the route uses the same one)", () => {
     const actions = readFileSync(`${DIR}/actions.ts`, "utf8");
     expect(actions).toMatch(/return signTreatmentImageUrl\(studio\.id, \{ imageId: input\.imageId, variant: input\.variant \}\);/);
-    // The action stays studio-scoped: it passes no clientId.
     expect(actions).not.toMatch(/signTreatmentImageUrl\([^)]*clientId/);
   });
 });
@@ -199,11 +188,8 @@ describe("source contract: the shared recovery hook (abortable re-mint + hydrati
     expect(ctl).toMatch(/a\.timer = setTimeout\(\(\) => \{\s*a\.ac\.abort\(\);\s*fail\(\);\s*\}, timeoutMs\);/);
     expect(ctl).toMatch(/timeoutMs = deps\.timeoutMs \?\? GRID_PHOTO_REMINT_TIMEOUT_MS/);
     expect(hook).toMatch(/controller\.activate\(\);\s*return \(\) => controller\.dispose\(\);/);
-    // StrictMode's replay (dispose → activate) re-issues a stranded attempt (Codex 4308035620).
     expect(ctl).toMatch(/activate\(\) \{[\s\S]{0,800}?const p = read\(\)\.pending;\s*if \(p && attempts\.size === 0\) issue\(p\);/);
     expect(hook).toMatch(/if \(!state\.pending\) controller\.settle\(\);/);
-    // ...and settle is gated on the LIVE state, so a stale render's effect can
-    // never cancel a re-mint an earlier effect just started (Codex P2 4307931365).
     expect(ctl).toMatch(/settle\(\) \{[\s\S]{0,600}?if \(read\(\)\.pending\) return;\s*for \(const a of \[\.\.\.attempts\]\)/);
   });
 
@@ -212,8 +198,6 @@ describe("source contract: the shared recovery hook (abortable re-mint + hydrati
     expect(hook).toMatch(/el\.addEventListener\("error", onNativeError\);/);
     expect(hook).toMatch(/return \(\) => el\.removeEventListener\("error", onNativeError\);/);
     expect(hook).toMatch(/\}, \[state\.src, handleError\]\);/);
-    // React's onError and the native listener get the SAME event: one
-    // delivery path per event (Codex 4308035614).
     expect(hook).toMatch(/const handleError = useMemo\(\(\) => oncePerErrorEvent\(\(\) => controller\.onImageError\(\)\), \[controller\]\);/);
     expect(hook).toMatch(/const onNativeError = \(e: Event\) => handleError\(e\);/);
     expect(hook).toMatch(/return \{ state, imgRef, onError: handleError \};/);

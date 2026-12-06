@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// PR #318: supervised pilot readiness checklist + inspection-artifact fixes.
-// Source/doc-pinned (RSC + markdown; no browser E2E harness).
-
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
 const BOOK = read("app/book/[slug]/PublicBookForm.tsx");
@@ -17,7 +14,6 @@ describe("returning-client booking copy no longer promises booking", () => {
   });
   it("uses accurate manage-only wording + a non-booking CTA to the portal", () => {
     expect(BOOK).toMatch(/manage your upcoming\s+appointments/i);
-    // The existing-client card still routes to the portal, labelled as sign-in.
     expect(BOOK).toMatch(/portal\/login\?studio=/);
     expect(BOOK).toMatch(/Sign in to client portal/i);
   });

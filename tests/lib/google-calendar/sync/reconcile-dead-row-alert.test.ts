@@ -1,9 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Phase B2.3-b §8 — the dead-row operational alert recorder: creation, dedupe,
-// resolution/reappearance, and fail-open sabotage. createAdminClient + recordOpsAlert
-// are mocked so the recorder's dedupe logic is exercised without a network call.
-
 const { recordOpsAlert, createAdminClient } = vi.hoisted(() => ({
   recordOpsAlert: vi.fn(async (_input?: unknown) => {}),
   createAdminClient: vi.fn(),
@@ -14,7 +10,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient }));
 import { DEAD_ROW_EVENT, recordCalendarDeadRowAlert, sweepCalendarDeadRowAlerts } from "@/lib/google-calendar/sync/reconcile-heartbeat";
 import type { ReconcileCoordinator } from "@/lib/google-calendar/sync/reconcile";
 
-// A fake admin whose ops_alerts lookup resolves to `rows`.
 function adminReturning(rows: unknown[]) {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "is", "limit"]) b[m] = () => b;
@@ -63,7 +58,6 @@ describe("recordCalendarDeadRowAlert", () => {
   });
 });
 
-// A paginating fake over the queue-health view (immutable studio_id cursor).
 function pagingStore(rows: { studioId: string; deadCount: number }[]) {
   const sorted = rows.slice().sort((a, b) => (a.studioId < b.studioId ? -1 : 1));
   return {
@@ -72,8 +66,6 @@ function pagingStore(rows: { studioId: string; deadCount: number }[]) {
   };
 }
 
-// A single-slot dead-alert coordinator with a DURABLE cursor (persists across a test's
-// invocations). Token-aware writeCursor proves ownership atomicity.
 class FakeDeadCoordinator implements ReconcileCoordinator {
   private heldNow = false;
   private ownerToken: string | null = null;
@@ -117,7 +109,7 @@ describe("sweepCalendarDeadRowAlerts — coordinator + durable cursor + outcome 
     expect(r.outcome).toBe("completed");
     expect(r.studios).toBe(3);
     expect(r.alerted).toBe(3);
-    expect(coord.cursor).toBeNull(); // cleared on completion
+    expect(coord.cursor).toBeNull();
   });
 
   it("studio cap -> deferred; cursor persisted at the last processed studio", async () => {
@@ -127,15 +119,14 @@ describe("sweepCalendarDeadRowAlerts — coordinator + durable cursor + outcome 
     const r = await sweepCalendarDeadRowAlerts(store, coord, { pageSize: 5, maxStudios: 2 });
     expect(r.outcome).toBe("deferred");
     expect(r.studios).toBe(2);
-    expect(coord.cursor).toBe("s2"); // persisted for the next invocation
+    expect(coord.cursor).toBe("s2");
   });
 
   it("durable cursor resumes strictly after; later studios never starve", async () => {
     createAdminClient.mockReturnValue(adminReturning([]));
     const store = pagingStore([{ studioId: "s1", deadCount: 1 }, { studioId: "s2", deadCount: 2 }, { studioId: "s3", deadCount: 3 }]);
-    const coord = new FakeDeadCoordinator(); // SHARED across invocations
+    const coord = new FakeDeadCoordinator();
     const processed: string[] = [];
-    // patch the store to record what each invocation examines
     let done = false;
     let guard = 0;
     while (!done && guard++ < 10) {
@@ -149,7 +140,7 @@ describe("sweepCalendarDeadRowAlerts — coordinator + durable cursor + outcome 
       const r = await sweepCalendarDeadRowAlerts(spy, coord, { pageSize: 1, maxStudios: 1 });
       done = r.outcome === "completed";
     }
-    expect(processed).toEqual(["s1", "s2", "s3"]); // each once, in order, resumed after the cursor
+    expect(processed).toEqual(["s1", "s2", "s3"]);
     expect(coord.cursor).toBeNull();
   });
 

@@ -48,7 +48,6 @@ describe("the summary on the page", () => {
     expect(value(html, "booked-cancelled")).toBe("unavailable");
     expect(value(html, "attribution-unavailable")).toBe("unavailable");
     expect(html).toMatch(/data-testid="invitation-people">Not available</);
-    // the outcomes that do not need the command still show
     expect(value(html, "declined")).toBe("3");
   });
   it("shows the remainder as Other or not attributable, with a count", () => {

@@ -15,24 +15,6 @@ import {
   simulatedPreview,
 } from "./helpers/email-preview";
 
-// HIPAA-READY-01 (#828), extended to the waitlist family that #1049 left out.
-// Same rule and same whole-word preview window as
-// preheader-minimum-necessary.test.ts: the inbox / lock-screen preview, in a
-// client that keeps the preheader filler, one that strips it, and a
-// plain-text client, names only the studio.
-//
-// These four emails also carry facts the shared list does not name, and each
-// is held to its own extra patterns:
-//   * the invitation's link is a BEARER CREDENTIAL (the raw token);
-//   * the proof email's code is a CREDENTIAL, and its template already states
-//     that the code must not reach a lock-screen notification;
-//   * the studio notification carries the prospect's email and phone.
-//
-// Every value is synthetic and deliberately distinctive.
-
-// Codex P1 4355048631 on #1049: run at the SHORTEST admissible studio name
-// (one non-blank character: app/(app)/settings/studio/actions.ts:39-41 and
-// lib/studios/new-studio.ts:83-84), the usual one and a long one.
 const STUDIO_NAMES = ["Q", "Synthetic Studio", "Synthetic Studio of the Northern Riverside Wellness Collective"];
 const CLIENT = "Zephyrine Synthetic-Client";
 const CLIENT_EMAIL = "zephyrine@synthetic.invalid";
@@ -57,7 +39,6 @@ const casesFor = (STUDIO: string): Case[] => [
         invitationUrl: `https://hone.care/invitation/${TOKEN}`,
         expiresAtLabel: "on Thursday, March 6, 2031 at 3:45 PM UTC",
       }),
-    // The template sanitizes (and length-caps) the name before using it.
     clientPreheader(sanitizeStudioDisplayName(STUDIO) ?? ""),
     [new RegExp(TOKEN), /hone\.care\/invitation/],
   ],
@@ -92,8 +73,6 @@ const leaks = (subject: string, preview: string, extra: RegExp[]) => [
   ...extra.filter((re) => re.test(preview)).map(String),
 ];
 
-// When the neutral preheader is longer than the window, the window is a prefix
-// of it; otherwise it opens with it and the remainder is checked.
 function afterPreheader(preview: string, preheader: string): string | null {
   if (preheader.startsWith(preview)) return "";
   if (preview.startsWith(preheader)) return preview.slice(preheader.length);

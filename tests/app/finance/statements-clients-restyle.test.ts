@@ -12,8 +12,6 @@ vi.mock("next/link", () => ({
 import { ClientsView } from "@/app/(app)/financials/statements/clients-view";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 
-// The Clients tab, restyled to the approved layout: the same chrome as the Studio tab, a spacious grid, green client links, the visit count in words, and the
-// amount with its payment status beneath. Presentation only: every figure and every status sentence is the directory's own. Synthetic records only.
 const row = (over = {}) => ({ clientId: "c1", name: "Ada Lovelace", visitCount: 2, paidCents: 123456, awaitingCount: 0, unconfirmedFeeCount: 0, ...over });
 const reconciliation = { clientsSpendCents: 0, offDocumentCollectedCents: 0, studioCollectedCents: 0, offDocumentWithMoney: 0, reconciled: true };
 const dir = (rows = [row()]) => ({
@@ -48,9 +46,9 @@ describe("the Clients tab matches the Studio tab's chrome and the approved grid"
     const out = render([row({ paidCents: 123456 }), row({ clientId: "c2", name: "Grace Hopper", paidCents: 5000, awaitingCount: 1 })]);
     expect(out).toMatch(/<span class="block font-medium text-fg">\$1,234\.56<\/span><span class="block text-xs text-fg-muted">All confirmed<\/span>/);
     expect(out).toMatch(/\$50\.00<\/span><span class="block text-xs text-fg-muted">1 visit awaiting payment confirmation<\/span>/);
-    expect(out).not.toContain("Payment status"); // the column is gone; the words moved under the amount
+    expect(out).not.toContain("Payment status");
     const list = out.slice(out.indexOf("<tbody"), out.indexOf("</table>"));
-    expect(list).not.toContain("CAD"); // no currency suffix on a row, as on the Studio tab (CAD stays in the footnote totals line)
+    expect(list).not.toContain("CAD");
   });
   it("the reference draws no column heads: they are visually hidden (sr-only) but stay for assistive technology; one row per client", () => {
     const out = render([row(), row({ clientId: "c2", name: "Grace Hopper" })]);
@@ -61,7 +59,7 @@ describe("the Clients tab matches the Studio tab's chrome and the approved grid"
   });
   it("the page keeps its content area on the white ground, no tint (source guard) and formats money with thousands separators", () => {
     const src = readFileSync("app/(app)/financials/statements/page.tsx", "utf8");
-    expect(src).toContain('<div className="bg-surface min-[1140px]:-mx-[45px]">'); // the same breakout width as the Studio tab
+    expect(src).toContain('<div className="bg-surface min-[1140px]:-mx-[45px]">');
     expect(src).toContain("formatStatementMoney(c, currency)");
   });
 });
@@ -167,7 +165,6 @@ describe("the Clients tab header and footnote follow the reference without dropp
     const { finderOptionLine } = await import("@/lib/finance/statement-screen");
     expect(finderOptionLine({ monthLabel: "November 2026", monthVisitCount: null, sameNameAsAnother: false, lastVisit: undefined, lastVisitsLoaded: false, showMonthCount: false })).toBe("");
     expect(finderOptionLine({ monthLabel: "November 2026", monthVisitCount: null, sameNameAsAnother: true, lastVisit: undefined, lastVisitsLoaded: false, showMonthCount: false })).toBe("Same name as another client");
-    // unchanged where counts are loaded: an unreadable month still says so on the Clients tab
     expect(finderOptionLine({ monthLabel: "November 2026", monthVisitCount: null, sameNameAsAnother: false, lastVisit: undefined, lastVisitsLoaded: false })).toBe("Visit count for November 2026 unavailable");
   });
 });

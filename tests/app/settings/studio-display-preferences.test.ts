@@ -2,10 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// Settings redesign D1: the studio-wide display preferences (birthday colour,
-// time format) are written by their own OWNER-ONLY action, and the studio-details
-// action no longer reads or writes them.
-
 const scenario = { role: "owner" as "owner" | "practitioner" };
 type Update = { table: string; values: Record<string, unknown>; id: unknown };
 const updates: Update[] = [];
@@ -54,7 +50,6 @@ beforeEach(() => {
 
 describe("updateStudioAction (studio details)", () => {
   it("a studio-details save leaves non-default time format and birthday colour untouched", async () => {
-    // The form no longer sends them, and a crafted POST that does must be ignored.
     await updateStudioAction(
       form({
         name: "Studio",
@@ -76,7 +71,6 @@ describe("updateStudioAction (studio details)", () => {
 
   it("still refuses a practitioner", async () => {
     scenario.role = "practitioner";
-    // HON-124 item 19: a returned refusal (a thrown message is redacted in production).
     expect(await updateStudioAction(form({ name: "Studio" }))).toEqual({
       ok: false,
       error: "Only the studio owner can change studio settings.",
@@ -100,7 +94,6 @@ describe("updateStudioDisplayPreferencesAction", () => {
       form({ birthday_reminder_color: "blue", time_format: "24h" }),
     );
     expect(result).toEqual({ ok: true });
-    // ONE statement carrying both columns: atomic, never "colour saved, time format not".
     expect(updates.map((u) => u.values)).toEqual([
       { birthday_reminder_color: "blue", time_format_preference: "24h" },
     ]);
@@ -124,7 +117,6 @@ describe("updateStudioDisplayPreferencesAction", () => {
       form({ birthday_reminder_color: "green", time_format: "12h" }),
     );
     expect(result.ok).toBe(false);
-    // No colour-only fallback write: nothing is stored under a "Saved" message.
     expect(updates).toHaveLength(1);
   });
 
@@ -134,11 +126,9 @@ describe("updateStudioDisplayPreferencesAction", () => {
       form({ birthday_reminder_color: "green", time_format: "12h" }),
     );
     expect(result.ok).toBe(false);
-    // HON-124 item 19: a sentence with the next step, never the code or the raw message.
     const err = (result as { error: string }).error;
     expect(err).toMatch(/permission to save the display preferences/);
     expect(err).not.toMatch(/42501|permission denied|Failed to update/);
-    // Only the single combined attempt ran; there is no second, colour-only write.
     expect(updates).toHaveLength(1);
   });
 });

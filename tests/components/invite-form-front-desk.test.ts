@@ -2,9 +2,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-// HON-44: while Front Desk is off for the studio, the owner's invite form must not offer a receptionist invitation the database will refuse.
-// When the state could not be read the option stays offered, and the server's refusal message covers it.
-
 vi.mock("@/app/(app)/settings/team/actions", () => ({ invitePractitionerAction: vi.fn() }));
 
 const { InviteForm } = await import("@/app/(app)/settings/team/InviteForm");

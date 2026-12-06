@@ -4,15 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
 
-// HON-8 ONE MACHINE SELECTOR, mounted: the existing workflow as an option in THE selector, the kind reported to the host,
-// a machine the panel resolves on its own carried to a new area's Save, and a saved area's pick written as its record.
-//
-// The sibling suites render with react-dom/server, which never runs effects, so
-// "the hold dies with the entry that owned it" was guarded only by a source
-// regex (machine-setting-draft.test.ts). This mounts the real component in
-// jsdom (this file only; every other suite stays on the node environment) and
-// watches what the host is told and what the controls do. Synthetic records.
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -59,7 +50,6 @@ const DEVICE: StudioDevice = {
   retiredAt: null,
 };
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
-
 
 let host: HTMLElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
@@ -155,7 +145,6 @@ describe("one selector for the units and the existing workflow", () => {
   });
 });
 
-// The kind comes from the SAVED identity, not from selectability.
 describe("a saved area whose native unit is no longer selectable is still a native area", () => {
   const RETIRED = { ...DEVICE, retiredAt: "2026-10-01T00:00:00Z" };
 
@@ -173,7 +162,6 @@ describe("a saved area whose native unit is no longer selectable is still a nati
 
   it("NEGATIVE CONTROL: an identity-less SAVED legacy area with a retired REMEMBERED unit keeps its legacy form: kind none, no unavailable note", () => {
     const kinds: string[] = [];
-    // A pre-0301 saved area: blockId set, NO saved unit on its record, while the practitioner's remembered preference names a retired unit.
     mount({ devices: [RETIRED], blockId: "b1", savedDeviceId: null, initialDeviceId: "room-9", initialModeKey: "galvanic", legacyMachine: null, onKindChange: (k: string) => kinds.push(k) });
     expect(kinds.at(-1), "no saved native unit, so the host keeps the existing fields").toBe("none");
     expect(host!.querySelector('[data-testid="machine-saved-unavailable"]')).toBeNull();

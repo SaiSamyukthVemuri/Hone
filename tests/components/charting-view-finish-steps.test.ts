@@ -23,7 +23,6 @@ describe("NewViewOnlyStep", () => {
   });
 });
 
-// The page: steps 4 and 5 sit before the existing sections they head, in the existing order, and those sections are the existing controls.
 const page = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
 const at = (needle: string) => {
   const i = page.indexOf(needle);

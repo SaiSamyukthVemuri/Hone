@@ -1,7 +1,3 @@
-// 0281: identity revisions, the identity audit, and the atomic profile save (update_client_profile_if_unchanged). Synthetic values only.
-// Part 1: update_client_profile_if_unchanged (the atomic profile save). Part 2: M1's revisions, audit and grants.
-// Negative controls (run in the slot, in this order): (a) on the baseline stack (no 0281) every test here fails; (b) the "interim
-// read-compare-write" control below documents the gap this function closes and MUST pass on every stack (it asserts the lost update).
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
@@ -10,8 +6,8 @@ afterAll(closePool);
 
 const FN = "public.update_client_profile_if_unchanged(uuid, uuid, jsonb, jsonb)";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const LONG_ALLERGIES = "latex; " + "x".repeat(24_980) + " end"; // 24,991 characters
-const LONG_ADDRESS = "1 Test Road, " + "y".repeat(29_980) + " end"; // 29,997 characters
+const LONG_ALLERGIES = "latex; " + "x".repeat(24_980) + " end";
+const LONG_ADDRESS = "1 Test Road, " + "y".repeat(29_980) + " end";
 
 const save = (s: SeededStudio, patch: Record<string, unknown>, expected: Record<string, unknown>, studioId = s.studioId, clientId = s.clientId) =>
   asUser(s.userId, async (q) =>
@@ -115,7 +111,6 @@ describe("0281 part 1: update_client_profile_if_unchanged", () => {
     const r = await row(s.clientId);
     expect(r.allergies.length).toBe(LONG_ALLERGIES.length + 1);
     expect(r.address.length).toBe(LONG_ADDRESS.length + 1);
-    // One differing character at the very END of a long baseline is still stale (exact comparison, not a prefix or a hash of a prefix).
     expect(await save(s, { allergies: "replaced" }, { allergies: LONG_ALLERGIES })).toBeNull();
     expect((await row(s.clientId)).allergies.length).toBe(LONG_ALLERGIES.length + 1);
   });
@@ -126,7 +121,6 @@ describe("0281 part 1: update_client_profile_if_unchanged", () => {
     const id = await save(b, { phone: "555-0199" }, { phone: "555-0100" }, a.studioId, a.clientId);
     expect(id).toBeNull();
     expect((await row(a.clientId)).phone).toBe("555-0100");
-    // And with the right client but the wrong studio id in the call.
     expect(await save(a, { phone: "555-0199" }, { phone: "555-0100" }, b.studioId, a.clientId)).toBeNull();
   });
 
@@ -137,9 +131,6 @@ describe("0281 part 1: update_client_profile_if_unchanged", () => {
     await expect(save(s, { email: "dup-atomic@example.test" }, { email: null })).rejects.toMatchObject({ code: "23505" });
   });
 
-  // ---- the race ---------------------------------------------------------------------------------------------------------------------
-  // A: another staff member's transaction has changed the field and not yet committed. B: this person's stale save arrives. B must WAIT
-  // for A and then re-evaluate its WHERE clause against A's committed row, so it matches zero rows (nothing written, A's change kept).
   it("deterministic: a save that waits on a concurrent committed change re-checks and writes nothing", async () => {
     const s = await seedClient("atomic-race", { allergies: LONG_ALLERGIES });
     let bPid: number | null = null;
@@ -183,15 +174,12 @@ describe("0281 part 1: update_client_profile_if_unchanged", () => {
     }
   });
 
-  // CONTROL: the interim app behaviour for a long field (read the current value, compare in the app, then write with no condition) loses
-  // an update that lands between the read and the write. This documents the gap Sam does not accept; it passes on every stack, because
-  // it asserts the LOST UPDATE. It is what the atomic function replaces.
   it("CONTROL: the interim read-compare-write overwrites a change made between its read and its write", async () => {
     const s = await seedClient("atomic-control", { allergies: LONG_ALLERGIES });
     const current = (await adminQuery(`select allergies from public.clients where id = $1`, [s.clientId])).rows[0].allergies;
     expect(current, "the app's read matches its baseline, so it proceeds").toBe(LONG_ALLERGIES);
-    await adminQuery(`update public.clients set allergies = 'changed by someone else' where id = $1`, [s.clientId]); // lands in the gap
-    await adminQuery(`update public.clients set allergies = $2 where id = $1`, [s.clientId, "mine, written blind"]); // the unconditioned write
+    await adminQuery(`update public.clients set allergies = 'changed by someone else' where id = $1`, [s.clientId]);
+    await adminQuery(`update public.clients set allergies = $2 where id = $1`, [s.clientId, "mine, written blind"]);
     expect((await row(s.clientId)).allergies, "someone else's change was silently lost").toBe("mine, written blind");
   });
 
@@ -265,7 +253,7 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
   it("removing the practitioner who made a change is not blocked, and the audit row keeps existing with changed_by null", async () => {
     const s = await seedClient("m1-actor-delete");
     const m = await seedMember(s, "m1-actor");
-    await adminQuery(`update public.clients set name = 'Actor Probe Synthetic' where id = $1`, [s.clientId]); // admin: no actor
+    await adminQuery(`update public.clients set name = 'Actor Probe Synthetic' where id = $1`, [s.clientId]);
     await asUser(m.userId, (q) => q(`update public.clients set name = 'Actor Probe Two Synthetic' where id = $1`, [s.clientId]));
     const before = (await adminQuery(`select changed_by from public.client_identity_audit where client_id = $1 order by revision`, [s.clientId])).rows;
     expect(before.map((r) => r.changed_by)).toContain(m.practitionerId);
@@ -316,11 +304,9 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
     expect(r.name_revision).toBe(2);
     const n = (await adminQuery(`select count(*)::int as n from public.client_identity_audit where client_id = $1`, [s.clientId])).rows[0].n;
     expect(n).toBe(1);
-    // A stale name save writes nothing and bumps nothing.
     expect(await save(s, { name: "Stale Synthetic" }, { name: cur })).toBeNull();
     expect((await row(s.clientId)).name_revision).toBe(2);
   });
-  // ---- Privacy AT1/AT2/AT3/AT5/AT6, Insurance CB-1/CB-2/CB-3 ----
   const seedReceptionist = async (s: SeededStudio) => {
     const userId = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [userId, `m1-recept-${userId.slice(0, 8)}@harness.local`]);
@@ -360,7 +346,6 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
     );
     const i = await row(ins.rows[0].id);
     expect([i.name_revision, i.preferred_name_revision]).toEqual([1, 1]);
-    // The audit shows exactly the one real change.
     const a = (await adminQuery(`select concept, revision from public.client_identity_audit where client_id = $1`, [s.clientId])).rows;
     expect(a).toEqual([{ concept: "name", revision: 2 }]);
   });
@@ -379,12 +364,9 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
     expect(await rev(), "not even the table owner can seed a revision").toBe(1);
   });
 
-  // Codex P2 on #1358: a client whose stored name is ALREADY over 200 characters (older data) must still save other fields.
-  // The shape rule applies when the name is written or changed, never to an unrelated update.
   it("legacy over-length name: an unrelated edit, the atomic profile save and re-sending the same name all succeed; a changed name is still checked", async () => {
     const s = await seedClient("m1-legacy-long");
     const LONG = "L".repeat(250);
-    // Create the legacy shape the way older data has it: the trigger is switched off for this one transaction.
     await adminTx(async (q) => {
       await q(`alter table public.clients disable trigger clients_identity_guard`);
       await q(`update public.clients set name = $2 where id = $1`, [s.clientId, LONG]);
@@ -392,21 +374,17 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
     });
     expect((await row(s.clientId)).name).toBe(LONG);
     const before = await row(s.clientId);
-    // 1) unrelated direct update as a practitioner
     await asUser(s.userId, (q) => q(`update public.clients set phone = '555-0199' where id = $1`, [s.clientId]));
     let r = await row(s.clientId);
     expect([r.phone, r.name, r.name_revision]).toEqual(["555-0199", LONG, before.name_revision]);
-    // 2) the atomic profile save, patching another field only
     const saved = await asUser(s.userId, async (q) =>
       (await q(`select public.update_client_profile_if_unchanged($1,$2,$3::jsonb,$4::jsonb) as id`, [s.studioId, s.clientId, JSON.stringify({ pronouns: "they/them" }), JSON.stringify({ pronouns: r.pronouns })])).rows[0].id,
     );
     expect(saved).toBe(s.clientId);
-    // 3) re-sending the SAME over-length name is not a name change
     await asUser(s.userId, (q) => q(`update public.clients set name = $2, email = 'legacy-long@example.test' where id = $1`, [s.clientId, LONG]));
     r = await row(s.clientId);
     expect([r.name, r.email, r.name_revision]).toEqual([LONG, "legacy-long@example.test", before.name_revision]);
     expect((await adminQuery(`select count(*)::int n from public.client_identity_audit where client_id = $1`, [s.clientId])).rows[0].n, "no name change, no audit row").toBe(0);
-    // 4) CHANGING the name is still checked: another over-length name is refused, a valid one is saved and bumps the revision once
     await expect(asUser(s.userId, (q) => q(`update public.clients set name = $2 where id = $1`, [s.clientId, "M".repeat(251)]))).rejects.toMatchObject({ code: "23514" });
     await asUser(s.userId, (q) => q(`update public.clients set name = 'Short Synthetic' where id = $1`, [s.clientId]));
     r = await row(s.clientId);
@@ -420,7 +398,6 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
       return (await q(`select name_revision from public.clients where id = $1`, [s.clientId])).rows[0].name_revision;
     });
     expect(out).toBe(2);
-    // asRole rolls back, so prove the audit inside the same transaction by repeating through adminTx.
     await adminTx(async (q) => {
       await q(`set local role service_role`);
       await q(`update public.clients set name = 'Service Synthetic' where id = $1`, [s.clientId]);
@@ -445,7 +422,6 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
   });
 
   it("AT3/CB-3: every code path that inserts a client is listed here; each refuses a blank or over-200 name and accepts a valid one", async () => {
-    // The census: any function whose source inserts into public.clients. A NEW path must be added here WITH its own check below.
     const fns = (await adminQuery(
       `select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'public' and p.prosrc ~* 'insert\\s+into\\s+(public\\.)?clients\\y' order by 1`,
@@ -458,15 +434,12 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
     ]);
     const s = await seedStudio("m1-insert-paths");
     const BAD = ["", "   ", "x".repeat(201)];
-    // Direct table insert: the three staff paths (new client form, calendar quick-create, quick import) all use this as an authenticated practitioner.
     for (const name of BAD) {
       await expect(asUser(s.userId, (q) => q(`insert into public.clients (studio_id, name) values ($1, $2)`, [s.studioId, name])), `direct insert ${JSON.stringify(name.slice(0, 5))}`).rejects.toMatchObject({ code: "23514" });
     }
     const ok = await asUser(s.userId, async (q) => (await q(`insert into public.clients (studio_id, name) values ($1, $2) returning name_revision`, [s.studioId, "y".repeat(200)])).rows[0].name_revision);
     expect(ok).toBe(1);
-    // Bulk statement (quick import inserts many rows in one statement): one bad row refuses the whole statement.
     await expect(asUser(s.userId, (q) => q(`insert into public.clients (studio_id, name) values ($1,'Bulk A Synthetic'), ($1, $2)`, [s.studioId, "z".repeat(201)]))).rejects.toMatchObject({ code: "23514" });
-    // Public booking: find-or-create, both variants.
     for (const fn of ["find_or_create_client_for_booking", "find_or_create_client_for_booking_payment_strict"]) {
       for (const name of BAD) {
         await expect(adminQuery(`select * from public.${fn}($1, $2, $3, $4)`, [s.studioId, `${fn}-bad@example.test`, name, null]), `${fn} ${JSON.stringify(name.slice(0, 5))}`).rejects.toMatchObject({ code: "23514" });
@@ -476,9 +449,6 @@ describe("0281 part 2: M1 revisions, audit, grants", () => {
     }
   });
 
-  // Privacy CD2: the two booking commands that create a client inside the appointment transaction get the SAME refusal
-  // cases as the find-or-create pair above. The public form limits the name first (client-name-length.test.ts), so a
-  // customer never sees 23514 raw; this proves the database still refuses if anything ever reaches it.
   it("CD2: create_public_appointment_for_new_client and _v2 refuse a blank, spaces-only or over-200 name and write nothing; a valid name books", async () => {
     const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
     const studioId = randomUUID();

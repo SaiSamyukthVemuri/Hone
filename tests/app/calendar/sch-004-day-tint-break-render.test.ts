@@ -14,15 +14,8 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-// SCH-004 E-gap: the per-day neutral tint and the recurring-break overlay,
-// RENDERED by the child components from what the resolver hands them. Until
-// now these were covered only through resolveCalendarDayAvailability itself.
-// Each case runs the resolver exactly as page.tsx does, passes its
-// `availability` / `closedDay` into DayColumn (week) or its closed lookup into
-// groupMonthBlockedByDate (month), and asserts what is drawn. Synthetic data.
-
 const TZ = "UTC";
-const DATE = "2030-03-04"; // a Monday
+const DATE = "2030-03-04";
 const DOW = 1;
 const P1 = "practitioner-one";
 const P2 = "practitioner-two";
@@ -40,7 +33,6 @@ const open = (practitioner_id: string | null, from: string, to: string): Row =>
 const closed = (practitioner_id: string | null): Row =>
   ({ practitioner_id, is_open: false, open_time: null, close_time: null });
 
-// A standing 12:00-12:30 lunch break materialized for this date.
 const LUNCH: RecurringBreakOccurrenceWithRule = {
   id: "break-1", rule_id: "rule-1", studio_id: "studio-1", occurrence_date: DATE,
   starts_at: `${DATE}T12:00:00Z`, ends_at: `${DATE}T12:30:00Z`, created_at: "",
@@ -65,7 +57,6 @@ function renderDay(resolved: ReturnType<typeof resolve>) {
   } as unknown as Parameters<typeof DayColumn>[0]));
 }
 
-/** Every drawn tint as "top+height" in px (1 px = 1 minute). */
 function tints(html: string): string[] {
   return [...html.matchAll(/data-availability-tint=""[^>]*style="top:(\d+)(?:px)?;height:(\d+)(?:px)?"/g)].map((m) => `${m[1]}+${m[2]}`);
 }

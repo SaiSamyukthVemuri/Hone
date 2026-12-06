@@ -8,20 +8,12 @@ import {
   OBSERVATION_CHIP_ALIASES,
 } from "@/lib/observation-chips";
 
-// Vocabulary cleanup (Chloe complaint #9): erythema/redness and edema/swelling
-// read as redundant. The two jargon-only electrolysis chips now pair plain
-// language with the medical term ("Redness (erythema)", "Slight swelling
-// (edema)"). This is a canonical LABEL change; legacy stored values must keep
-// resolving via aliases with NO backfill and NO row rewrite.
-
 describe("preferred observation labels", () => {
   it("the picker offers the paired labels and no bare jargon duplicate", () => {
     expect(COMMON_COMMENTS).toContain("Redness (erythema)");
     expect(COMMON_COMMENTS).toContain("Slight swelling (edema)");
-    // The old jargon-only labels are no longer separate picker options.
     expect(COMMON_COMMENTS).not.toContain("Erythema");
     expect(COMMON_COMMENTS).not.toContain("Slight edema");
-    // One option per concept — no duplicate redness/swelling entries.
     const redness = COMMON_COMMENTS.filter((c) => /redness|erythema/i.test(c));
     const swelling = COMMON_COMMENTS.filter((c) => /swelling|edema/i.test(c));
     expect(redness).toHaveLength(1);
@@ -49,8 +41,6 @@ describe("legacy hydration (no backfill, no data rewrite)", () => {
 
 describe("clinical distinctness preserved (no over-merging)", () => {
   it("does NOT merge the laser 'Follicular erythema'/'Follicular edema' concepts", () => {
-    // Those are separate laser chips (not in COMMON_COMMENTS); as electrolysis
-    // tokens they are unknown and stay free-text rather than collapsing to redness.
     expect(normalizeChips(["Follicular erythema"])).toEqual([]);
     expect(normalizeChips(["Follicular edema"])).toEqual([]);
     const { chips, freeText } = hydrateLegacyChips("Follicular erythema");

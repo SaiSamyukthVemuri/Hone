@@ -8,13 +8,6 @@ import {
   type TodayIntakeRow,
 } from "@/lib/dashboard/today-intake";
 
-// "Review intake" from Today. Chloe's working screen must open the client's
-// intake directly instead of routing her through
-// Today -> client profile -> Health & Forms -> intake.
-//
-// The pure rules are tested directly; the dashboard/appointment wiring, the
-// no-N+1 read shape and the narrow projection are source-pinned below.
-
 const PAGE = readFileSync(
   join(process.cwd(), "app/(app)/dashboard/page.tsx"),
   "utf8",
@@ -32,9 +25,6 @@ const INTAKE_QUERIES = readFileSync(
   "utf8",
 );
 
-// Comment lines legitimately NAME the things the code must not do (e.g. "no
-// `responses`"), so read-width and wording assertions run over executable
-// lines only.
 function executableOnly(source: string): string {
   return (
     source
@@ -55,21 +45,14 @@ function executableOnly(source: string): string {
   );
 }
 
-// A whole top-level function body, including nested blocks. A naive
-// /function X\([\s\S]*?\n\}/ truncates at the first column-0 `}`, which for a
-// destructured-props component is the `}: {` of its own type annotation.
 function functionSource(source: string, name: string): string {
   const start = source.indexOf(`function ${name}(`);
   if (start === -1) return "";
   const after = source.slice(start);
-  // Ends at the next top-level `function ` / section divider, or EOF.
   const end = after.search(/\n(?:\/\/ -{10,}|(?:export )?(?:async )?function )/);
   return end === -1 ? after : after.slice(0, end);
 }
 
-// ---------------------------------------------------------------------------
-// 1-4. The state matrix. The CTA must be truthful.
-// ---------------------------------------------------------------------------
 describe("resolveTodayIntakeAction — state matrix", () => {
   it("submitted intake: Review intake, to the practitioner review route", () => {
     expect(
@@ -81,8 +64,6 @@ describe("resolveTodayIntakeAction — state matrix", () => {
     expect(
       resolveTodayIntakeAction({ status: "reviewed", clientId: "c1" }),
     ).toEqual({ label: "Review intake", href: "/clients/c1/intake" });
-    // Submitted and reviewed differ only in the pill; the destination is one
-    // canonical surface, never two.
     expect(
       resolveTodayIntakeAction({ status: "reviewed", clientId: "c1" })?.href,
     ).toBe(
@@ -91,8 +72,6 @@ describe("resolveTodayIntakeAction — state matrix", () => {
   });
 
   it("in_progress intake: NOT labelled Review intake — no action at all", () => {
-    // The client has not finished it. Offering "Review intake" would promise a
-    // completed record that does not exist.
     expect(
       resolveTodayIntakeAction({ status: "in_progress", clientId: "c1" }),
     ).toBeNull();
@@ -110,10 +89,6 @@ describe("resolveTodayIntakeAction — state matrix", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 5-6. Navigation contract: the canonical authenticated route, never the
-// client's bearer-token page.
-// ---------------------------------------------------------------------------
 describe("navigation contract", () => {
   it("the href is the canonical practitioner review route", () => {
     expect(practitionerIntakeReviewHref("abc")).toBe("/clients/abc/intake");
@@ -140,7 +115,6 @@ describe("navigation contract", () => {
       .filter((l) => !l.trim().startsWith("//"))
       .join("\n");
     expect(executable).not.toMatch(/token|bearer|magic|portal|\/intake\//i);
-    // Pure: no I/O, no clock, no Supabase client.
     expect(executable).not.toMatch(/supabase|createClient|fetch\(|Date\.now/);
   });
 
@@ -153,10 +127,6 @@ describe("navigation contract", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 7. Current-intake selection. The case that matters: an older reviewed intake
-// plus a newer in-progress reissue.
-// ---------------------------------------------------------------------------
 describe("selectCurrentIntakeByClient", () => {
   const OLD_REVIEWED: TodayIntakeRow = {
     client_id: "c1",
@@ -170,12 +140,9 @@ describe("selectCurrentIntakeByClient", () => {
   };
 
   it("older reviewed + newer in_progress: the NEWER row is current", () => {
-    // Query order (created_at desc).
     expect(
       selectCurrentIntakeByClient([NEW_IN_PROGRESS, OLD_REVIEWED]).get("c1"),
     ).toBe("in_progress");
-    // ...and the same answer if the rows arrive in any other order, so the
-    // rule is the helper's, not the query's.
     expect(
       selectCurrentIntakeByClient([OLD_REVIEWED, NEW_IN_PROGRESS]).get("c1"),
     ).toBe("in_progress");
@@ -223,29 +190,18 @@ describe("selectCurrentIntakeByClient", () => {
   });
 
   it("matches the canonical single-client rule in lib/intake/queries.ts", () => {
-    // If the canonical selection ever stops being "newest non-deleted row by
-    // created_at", this pin fails and the Today projection must follow it
-    // rather than silently disagreeing with the page its link opens.
     expect(INTAKE_QUERIES).toMatch(
       /getLatestIntakeForClient[\s\S]{0,700}?\.is\("deleted_at", null\)[\s\S]{0,200}?\.order\("created_at", \{ ascending: false \}\)[\s\S]{0,120}?\.limit\(1\)/,
     );
   });
 });
 
-// ---------------------------------------------------------------------------
-// 8-10. Tenant scoping, privacy/read width, and no N+1 — pinned at the source,
-// because they are properties of the dashboard's single query.
-// ---------------------------------------------------------------------------
 describe("Today intake projection (source pins)", () => {
   const LOADER = functionSource(PAGE, "loadIntakeStatusByClient");
   const LOADER_CODE = executableOnly(LOADER);
 
   it("the loader exists and is the only intake read on the Today path", () => {
     expect(LOADER.length).toBeGreaterThan(0);
-    // Exactly ONE `client_intake_forms` read in the page: the per-client status
-    // projection. WS-DB (R3) moved the studio-wide awaiting-review read into
-    // lib/dashboard/intakes-awaiting-review.ts, so the page no longer carries a
-    // second one. Not per-appointment.
     const reads = PAGE.match(/\.from\("client_intake_forms"\)/g) ?? [];
     expect(reads).toHaveLength(1);
   });
@@ -254,7 +210,6 @@ describe("Today intake projection (source pins)", () => {
     expect(LOADER).toMatch(/\.eq\("studio_id", studioId\)/);
     expect(LOADER).toMatch(/\.in\("client_id", clientIds as string\[\]\)/);
     expect(LOADER).toMatch(/\.is\("deleted_at", null\)/);
-    // The authenticated (RLS-scoped) server client, never the admin client.
     expect(PAGE).toMatch(/from "@\/lib\/supabase\/server"/);
     expect(PAGE).not.toMatch(/createAdminClient/);
   });
@@ -263,8 +218,6 @@ describe("Today intake projection (source pins)", () => {
     expect(LOADER_CODE).toMatch(/\.select\("client_id, status, created_at"\)/);
     expect(LOADER_CODE).not.toMatch(/responses/);
     expect(LOADER_CODE).not.toMatch(/\.select\("\*"\)/);
-    // Nothing on the dashboard pulls the intake answers, acknowledgement or
-    // consent text just to render a link.
     expect(executableOnly(PAGE)).not.toMatch(
       /responses|practitioner_notes|acknowledg|consent/i,
     );
@@ -272,19 +225,14 @@ describe("Today intake projection (source pins)", () => {
 
   it("10. no N+1: one batched query, resolved in memory, not per appointment", () => {
     expect(LOADER).toMatch(/selectCurrentIntakeByClient/);
-    // The loader is awaited ONCE, in the page's batched Promise.all — never
-    // inside the appointment map.
-    expect(PAGE.match(/loadIntakeStatusByClient\(/g) ?? []).toHaveLength(2); // decl + 1 call
+    expect(PAGE.match(/loadIntakeStatusByClient\(/g) ?? []).toHaveLength(2);
     expect(PAGE).toMatch(
       /Promise\.all\(\[[\s\S]{0,400}?loadIntakeStatusByClient\(supabase, studio\.id, selectedDayClientIds\)/,
     );
-    // The row renderer reads the prepared map; it never queries.
     expect(PAGE).toMatch(/intakeStatus=\{intakeByClient\.get\(appt\.client_id\) \?\? null\}/);
   });
 
   it("the CTA is a SIBLING of the row-body link, not nested inside it", () => {
-    // Nested anchors are invalid and break the row. The row body link closes
-    // before the action column opens.
     expect(PAGE).not.toMatch(
       /<Link[^>]*calendar\/\$\{appt\.id\}[\s\S]{0,4000}?data-testid="today-review-intake"/,
     );
@@ -305,9 +253,6 @@ describe("Today intake projection (source pins)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The appointment prep surface says the same words and uses the same helper.
-// ---------------------------------------------------------------------------
 describe("appointment prep surface", () => {
   it("uses the shared canonical href helper, not a hand-written path", () => {
     expect(APPOINTMENT).toMatch(/practitionerIntakeReviewHref\(clientId\)/);
@@ -317,7 +262,6 @@ describe("appointment prep surface", () => {
   it("names the practitioner task instead of vague View/Review copy", () => {
     const line = functionSource(APPOINTMENT, "IntakeStatusLine");
     expect(line).toMatch(/IntakeStatusLine/);
-    // Exactly the two linked states — submitted and reviewed.
     expect(line.match(/>\s*Review intake\s*</g) ?? []).toHaveLength(2);
     expect(line).not.toMatch(/>\s*View\s*</);
     expect(line).not.toMatch(/>\s*Review\s*</);
@@ -335,8 +279,6 @@ describe("appointment prep surface", () => {
   });
 
   it("PR #517 appointment-preparation memory is untouched by this change", () => {
-    // The intake affordance is a separate line in the client briefing; it must
-    // not have absorbed or reshaped the previous-treatment memory.
     expect(APPOINTMENT).toMatch(/<IntakeStatusLine intake=\{intake\} clientId=\{client\.id\} \/>/);
     expect(APPOINTMENT).toMatch(/getLatestIntakeForClient\(studio\.id, clientId\)/);
   });

@@ -3,7 +3,6 @@ import { assembleClientInputs, statementCollectedCents, type AssembleAppointment
 import { buildStatementDocument } from "@/lib/finance/statement-document";
 import type { StatementCardRow } from "@/lib/finance/statement";
 
-// Synthetic rows only. Amounts are chosen per test.
 const NOW = "2026-11-19T18:00:00Z";
 const TZ = "America/Toronto";
 let n = 0;
@@ -113,7 +112,7 @@ describe("fee candidates come only from stored records", () => {
 
 describe("local date and time use the STUDIO timezone", () => {
   it("23:30 on 30 Nov local is still 30 Nov, though it is 1 Dec in UTC; DST edges follow the zone", () => {
-    const late = appt({ startsAt: "2026-12-01T04:30:00Z" }); // 23:30 Toronto, 30 Nov
+    const late = appt({ startsAt: "2026-12-01T04:30:00Z" });
     const r = assembleClientInputs(base({ appointments: [late] }));
     expect(r.visits[0].localDate).toBe("2026-11-30");
     expect(r.visits[0].localTime).toBe("23:30");
@@ -123,7 +122,6 @@ describe("local date and time use the STUDIO timezone", () => {
 });
 
 describe("studio reconcile: the clients' documents add up to the studio statement", () => {
-  // Three clients, split payments, a fee, a refund, a waiver, other currency, a no-payment visit.
   const rows = () => {
     const a1 = appt({ clientId: "c1" }), a2 = appt({ clientId: "c1", startsAt: "2026-11-04T15:00:00Z" });
     const b1 = appt({ clientId: "c2", startsAt: "2026-11-05T15:00:00Z" }), b2 = appt({ clientId: "c2", status: "no_show", startsAt: "2026-11-06T15:00:00Z" });

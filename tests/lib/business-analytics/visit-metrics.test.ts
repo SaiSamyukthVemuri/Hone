@@ -20,7 +20,6 @@ import {
   type VisitFact,
 } from "@/lib/business-analytics/visit-metrics";
 
-// Business → Analytics. Synthetic clients only. Pure.
 let n = 0;
 const v = (clientId: string | null, localDate: string, over: Partial<VisitFact> = {}): VisitFact => ({
   appointmentId: `a${++n}`,
@@ -107,7 +106,6 @@ describe("visit interval", () => {
       "2026-11-19",
     );
     const s = studioInterval(m);
-    // gaps: 10 | 3, 3 -> pooled (10+3+3)/3
     expect(s.pooledAverageDays).toEqual({ known: true, value: 16 / 3 });
     expect(s).toMatchObject({ clientsWithInterval: 2, clientsWithoutInterval: 1 });
     expect(studioInterval(clientHistories([v("c9", "2026-01-01")], "2026-11-19")).pooledAverageDays.known).toBe(false);
@@ -131,7 +129,7 @@ describe("no next booking and beyond usual interval", () => {
     expect(noNextBooking({ visits: facts, clientsWithFutureBooking: new Set(["c2"]), todayLocal: "2026-11-19", lookbackMonths: 12 })).toEqual(["c1", "c4"]);
   });
   it("the look-back is a parameter", () => {
-    expect(noNextBooking({ visits: facts, clientsWithFutureBooking: new Set(), todayLocal: "2026-11-19", lookbackMonths: 2 })).toEqual(["c1", "c2"]); // from 2026-09-19: the 2025 visits fall outside
+    expect(noNextBooking({ visits: facts, clientsWithFutureBooking: new Set(), todayLocal: "2026-11-19", lookbackMonths: 2 })).toEqual(["c1", "c2"]);
   });
   it("beyond usual = days since last visit greater than 1.5 x the client's own average gap; fewer than two dates is 'not enough history'", () => {
     const hist = clientHistories(

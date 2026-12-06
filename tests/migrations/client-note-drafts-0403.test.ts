@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Migration 0403 source contract (HON-130): it re-creates ONE function, and everything but the existing-key exemption is 0399's body.
 const root = process.cwd();
 const sql = readFileSync(join(root, "supabase/migrations/0403_client_note_drafts_cap_retry.sql"), "utf8");
 const m0399 = readFileSync(join(root, "supabase/migrations/0399_client_note_drafts.sql"), "utf8");

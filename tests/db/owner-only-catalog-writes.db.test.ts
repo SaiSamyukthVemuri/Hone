@@ -2,17 +2,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, closePool, seedMember, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 
-// 0339 (owner-only writes on services and consent wording): INSERT and UPDATE on public.services and public.consent_form_templates are owner-only
-// in the database, for a caller that reaches PostgREST directly with their own session (role authenticated + their
-// JWT claims, the repository's stand-in for a user's own client). Role AND tenant probes on the real migrated chain.
-// Synthetic data only; every probe runs in a transaction that is rolled back.
-
 type Spec = {
   table: "services" | "consent_form_templates";
-  policies: string[]; // every policy on the table after 0339, ordered by name
-  seed: string; // ($1 id, $2 studio_id)
-  insert: string; // ($1 studio_id)
-  update: string; // ($1 id)
+  policies: string[];
+  seed: string;
+  insert: string;
+  update: string;
   cols: string;
   unchanged: Record<string, unknown>;
   changed: Record<string, unknown>;
@@ -37,7 +32,6 @@ const SPECS: Spec[] = [
     ],
     seed: `insert into public.consent_form_templates (id, studio_id, title, body, status, is_live) values ($1, $2, 'Seeded consent', 'Seeded wording', 'active', false)`,
     insert: `insert into public.consent_form_templates (studio_id, title, body, status, is_live) values ($1, 'Probe consent', 'Probe wording', 'draft', false)`,
-    // wording AND set-live in one statement: both are what the settings page lets an owner do
     update: `update public.consent_form_templates set title = 'Changed', body = 'Changed wording', is_live = true where id = $1`,
     cols: "title, body, is_live",
     unchanged: { title: "Seeded consent", body: "Seeded wording", is_live: false },
@@ -45,11 +39,11 @@ const SPECS: Spec[] = [
   },
 ];
 
-let studio: SeededStudio; // owner of studio A
-let member: { userId: string; practitionerId: string }; // active non-owner practitioner of A
-let other: SeededStudio; // owner of studio B
-let otherMember: { userId: string; practitionerId: string }; // non-owner practitioner of B
-let receptionist: string; // front-desk user of A (studio_receptionists, never practitioners)
+let studio: SeededStudio;
+let member: { userId: string; practitionerId: string };
+let other: SeededStudio;
+let otherMember: { userId: string; practitionerId: string };
+let receptionist: string;
 let serviceId: string;
 const rowId = new Map<string, string>();
 
@@ -98,7 +92,6 @@ async function sandbox<T>(fn: (as: As, q: UserQuery) => Promise<T>): Promise<T> 
 }
 const user = (sub: string): Claims => ({ sub, role: "authenticated" });
 
-/** Runs one statement in a savepoint: the rows it affected, or the SQLSTATE it raised. */
 async function attempt(q: UserQuery, sql: string, params: unknown[]): Promise<number | string> {
   await q("savepoint probe");
   try {
@@ -111,7 +104,7 @@ async function attempt(q: UserQuery, sql: string, params: unknown[]): Promise<nu
   }
 }
 const RLS = "42501";
-const NOTHING_WRITTEN = [0, RLS]; // 0 rows (no visible row) or refused outright; both store nothing
+const NOTHING_WRITTEN = [0, RLS];
 
 describe("0339: the catalog state the migration leaves", () => {
   it.each(SPECS)("$table has the member read and exactly two write policies, both owner-only", async (s) => {
@@ -144,7 +137,7 @@ describe.each(SPECS)("0339: who can write $table through the Data API", (s) => {
 
   it("an active non-owner practitioner of the same studio still READS the rows but cannot insert (42501) or update (0 rows)", async () => {
     await sandbox(async (as, q) => {
-      expect(await as(user(member.userId), countA)).toBe(1); // the existing permitted read is unchanged
+      expect(await as(user(member.userId), countA)).toBe(1);
       expect(await as(user(member.userId), stored)).toEqual(s.unchanged);
       expect(await as(user(member.userId), (uq) => attempt(uq, s.insert, [studio.studioId]))).toBe(RLS);
       expect(await as(user(member.userId), (uq) => attempt(uq, s.update, [id()]))).toBe(0);
@@ -160,11 +153,9 @@ describe.each(SPECS)("0339: who can write $table through the Data API", (s) => {
         expect(await as(user(u), (uq) => attempt(uq, s.insert, [studio.studioId]))).toBe(RLS);
         expect(await as(user(u), (uq) => attempt(uq, s.update, [id()]))).toBe(0);
       }
-      // Re-tenant probe: B's owner owns a row in B and tries to point it at A. USING passes (they own the existing
-      // row); WITH CHECK must refuse the resulting row.
       const own = randomUUID();
       await q(s.seed, [own, other.studioId]);
-      expect(await as(user(other.userId), (uq) => attempt(uq, `update public.${s.table} set studio_id = $2 where id = $1`, [own, studio.studioId]))).toBeTypeOf("string"); // refused (an error), never 0 or 1 rows
+      expect(await as(user(other.userId), (uq) => attempt(uq, `update public.${s.table} set studio_id = $2 where id = $1`, [own, studio.studioId]))).toBeTypeOf("string");
       expect(await stored(q)).toEqual(s.unchanged);
       expect(await countA(q)).toBe(1);
     });

@@ -3,15 +3,6 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { adminQuery, asUser, closePool, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// ===========================================================================
-// 0301 WRITE RECEIPTS.
-//
-// A write that COMMITTED and whose answer was lost is answered again, from its receipt, with the block
-// version THAT write produced and the identity it recorded. The replay never hands back the block's CURRENT
-// version: a colleague's edit made after the commit must still make the next save conflict.
-// SYNTHETIC PROFILE ONLY.
-// ===========================================================================
-
 const PROFILE = "fixture:db-receipts";
 afterAll(async () => {
   await closePool();
@@ -39,7 +30,6 @@ const groups = (value: string, channel = 1) => [
 const version = async (blockId: string) =>
   (await adminQuery(`select updated_at::text as t from public.session_blocks where id = $1`, [blockId])).rows[0].t as string;
 const count = async (sql: string, p: unknown[]) => (await adminQuery(sql, p)).rows[0].n as number;
-/** A colleague edits the area: a plain UPDATE the way any other tab's save would, so updated_at moves. */
 const colleagueEdits = (blockId: string) => adminQuery(`update public.session_blocks set block_notes = 'colleague' where id = $1`, [blockId]);
 
 type IdentityReply = { updated_at: string; reused: boolean; machine_profile_id: string | null; studio_machine_id: string | null; machine_mode_key: string | null };
@@ -66,12 +56,11 @@ describe("(a) identity write: commit, lose the reply, recover", () => {
     const machine = await register(s);
     const held = await version(blockId);
     const key = `rcpt-${randomUUID()}`;
-    const first = await stamp(s, sessionId, blockId, machine, key, held); // the reply of this call is "lost"
+    const first = await stamp(s, sessionId, blockId, machine, key, held);
     expect(first.reused).toBe(false);
     const afterWrite = await version(blockId);
     expect(afterWrite).not.toBe(held);
 
-    // The editor still holds the OLD version and asks again with the same key.
     const replay = await stamp(s, sessionId, blockId, machine, key, held);
     expect(replay.reused).toBe(true);
     expect(new Date(replay.updated_at).getTime()).toBe(new Date(afterWrite).getTime());
@@ -79,7 +68,6 @@ describe("(a) identity write: commit, lose the reply, recover", () => {
     expect(await version(blockId), "a replay changes nothing").toBe(afterWrite);
     expect(await count(`select count(*)::int n from public.block_write_receipts where session_block_id=$1`, [blockId])).toBe(1);
 
-    // Adopting that version, the next save succeeds.
     const next = await stamp(s, sessionId, blockId, machine, `rcpt-${randomUUID()}`, replay.updated_at, "galvanic");
     expect(next.reused).toBe(false);
   });
@@ -189,7 +177,6 @@ describe("RV-1 (Privacy): the readings replay does not depend on a surviving rec
     const key = `rcpt-rv1-${randomUUID()}`;
     await submit(s, sessionId, blockId, machine, key, await version(blockId));
     const firstVersion = await version(blockId);
-    // The 0223 submission claim vanishes (its captures with it) while the receipt for the key remains.
     await adminQuery(`delete from public.treatment_setup_captures where session_block_id = $1`, [blockId]);
     await adminQuery(`delete from public.treatment_setup_submissions where session_block_id = $1`, [blockId]);
     expect(await count(`select count(*)::int n from public.block_write_receipts where session_block_id=$1 and kind='readings'`, [blockId])).toBe(1);
@@ -202,7 +189,6 @@ describe("RV-1 (Privacy): the readings replay does not depend on a surviving rec
     expect(await count(`select count(*)::int n from public.treatment_setup_submissions where session_block_id=$1`, [blockId])).toBe(1);
     const stored = await adminQuery(`select resulting_updated_at::text as t from public.block_write_receipts where session_block_id=$1 and kind='readings'`, [blockId]);
     expect(new Date(stored.rows[0].t).getTime(), "the receipt now describes the new write").toBe(new Date(after).getTime());
-    // and a true replay of it is answered from the replaced receipt
     const replay = await submit(s, sessionId, blockId, machine, key, firstVersion, "8");
     expect(replay.reused).toBe(true);
     expect(new Date(replay.block_updated_at!).getTime()).toBe(new Date(after).getTime());
@@ -233,7 +219,6 @@ describe("(d) a submission with no stored version (made before the receipts) fai
     const held = await version(blockId);
     const key = `rcpt-lg-${randomUUID()}`;
     await submit(s, sessionId, blockId, machine, key, held);
-    // The state an older submission is in: it exists, and no receipt does.
     await adminQuery(`delete from public.block_write_receipts where session_block_id = $1`, [blockId]);
 
     const replay = await submit(s, sessionId, blockId, machine, key, held);

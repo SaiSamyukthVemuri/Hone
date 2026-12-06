@@ -11,32 +11,11 @@ import {
   buildNewClientWaitlistClientEmail,
 } from "@/lib/email/templates/new-client-waitlist";
 
-// ===========================================================================
-// THE IDEMPOTENCY KEY IDENTITY — tenant scope AND exact payload
-// ===========================================================================
-//
-// Two consecutive defects in earlier attempts define these tests:
-//
-//   1. The key did not cover the full provider payload (a wall clock in the
-//      body drifted while the key stayed fixed), so an honest resubmission was
-//      refused as invalid_idempotent_request instead of collapsing.
-//
-//   2. A payload-only key did not cover TENANT identity. Neither
-//      `studios.name` nor `studios.owner_email` is unique — only `slug` is — so
-//      two distinct studio rows can render byte-identical operational emails.
-//      Those two genuinely different requests shared a key, the provider
-//      replayed the first message id, and the second submission reported
-//      SUCCESS while producing no distinct record: a false success.
-//
-// The key is therefore:
-//   <namespace> / <server-resolved studios.id> / SHA256(exact payload)
-
 const STUDIO_A = "11111111-1111-4111-8111-111111111111";
 const STUDIO_B = "22222222-2222-4222-8222-222222222222";
 const FROM = "Hone <hello@hone.care>";
 const SHARED_OWNER = "chloe@example.test";
 
-/** The exact payload the action hands the sender for a studio notification. */
 function studioPayload(over: Partial<{
   studioName: string; name: string; email: string; phone: string | null; to: string;
 }> = {}): ProviderPayload {
@@ -52,8 +31,6 @@ function studioPayload(over: Partial<{
 
 describe("tenant scope — the defect that killed the previous vehicle", () => {
   it("TWO studios with identical name, identical owner email and an identical visitor get DIFFERENT keys", () => {
-    // Neither studios.name nor studios.owner_email is unique; only slug is. So
-    // this configuration is reachable, and the payloads really are identical.
     const payloadA = studioPayload({ studioName: "Willow Electrolysis", to: SHARED_OWNER });
     const payloadB = studioPayload({ studioName: "Willow Electrolysis", to: SHARED_OWNER });
     expect(payloadB, "precondition: the rendered payloads are byte-identical").toEqual(payloadA);
@@ -196,25 +173,13 @@ describe("namespaces, encoding and hygiene", () => {
   });
 });
 
-// ===========================================================================
-// THE EVENT SCOPE (WAIT-02) — one key per JOIN, not per payload
-// ===========================================================================
-//
-// "Same tenant + same bytes = same request" was true while the email WAS the
-// record. Migration 0185 makes it false: a REMOVED person may rejoin with
-// identical details, which is a genuinely new event with its own durable row
-// but a byte-identical message. Without a third component the provider replays
-// the first join's response and the caller reports a send nobody received.
 describe("event scope", () => {
   it("OMITTING it produces the EXACT key the two-component form always produced", () => {
-    // This is a CONTRACT, not an accident: the notification-commit path still
-    // depends on identical resubmissions collapsing, so its keys must not move.
     const p = studioPayload();
     const withoutArg = waitlistIdempotencyKey("studio", STUDIO_A, p);
     for (const empty of [undefined, null, ""] as const) {
       expect(waitlistIdempotencyKey("studio", STUDIO_A, p, empty)).toBe(withoutArg);
     }
-    // ...and it is still exactly prefix / studio id / sha256 hex.
     expect(withoutArg).toMatch(
       new RegExp(`^hone-waitlist-studio-v2/${STUDIO_A}/[0-9a-f]{64}$`),
     );
@@ -263,8 +228,6 @@ describe("event scope", () => {
   });
 });
 
-// --- transport harness ------------------------------------------------------
-
 type Attempt = { key: string | undefined; payload: unknown };
 
 function transportFrom(
@@ -302,7 +265,6 @@ const SEND_ARGS = {
   html: "<p>h</p>",
   text: "t",
 };
-/** Independently computed: what the sender MUST derive for SEND_ARGS. */
 const EXPECTED_KEY = waitlistIdempotencyKey("studio", STUDIO_A, {
   from: FROM, to: SEND_ARGS.to, subject: SEND_ARGS.subject, html: SEND_ARGS.html, text: SEND_ARGS.text,
 });
@@ -335,8 +297,6 @@ describe("the sender derives the key it transmits", () => {
     await send(transport, { eventScope: "entry-1" });
     await send(transport, { eventScope: "entry-2" });
     expect(attempts).toHaveLength(2);
-    // Identical bytes, identical tenant, DIFFERENT keys — which is the whole
-    // point: a rejoin after removal must not replay the first join's response.
     expect(attempts[1].payload).toEqual(attempts[0].payload);
     expect(attempts[1].key).not.toBe(attempts[0].key);
     expect(attempts[0].key).not.toBe(EXPECTED_KEY);
@@ -440,10 +400,6 @@ describe("definite refusals", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// eventOnlyKey (HON-7 owner decline email): a key that does NOT track the payload, for a send whose address or link may change between an
-// ambiguous attempt and its retry. Existing callers never set it, so their keys are the payload-hashed ones above.
-// ---------------------------------------------------------------------------
 describe("eventOnlyKey", () => {
   const send = (over: Record<string, unknown>) => {
     const keys: string[] = [];

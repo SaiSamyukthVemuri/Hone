@@ -3,15 +3,6 @@ import { randomUUID } from "node:crypto";
 import { getOwnerPractitionerId, getStudioServiceOrder, seedE2eStudio, seedE2eTiedServices, seedServiceEligibility, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// a staff change must not hide openings that are genuinely free, SEEN in a real browser on the public booking page.
-//
-// rematerialize_studio_reservations (0137) stored each appointment's reservation end as the real end PLUS the buffer, and every reader adds the buffer again, so after a
-// practitioner was added the first opening after each existing visit disappeared from the public page until the visit was touched. 0384 stores the real end.
-// The database and engine proofs are tests/db/rematerialize-actual-end.db.test.ts; this is the part only a browser can show: the slot is actually ON THE PAGE.
-//
-// A studio with a 20-minute buffer, per-practitioner capacity ON, and an existing 10:00-11:00 appointment. A SECOND practitioner is then added (the refan) and the
-// appointment is NOT re-saved. The first opening exactly one buffer after the visit (11:20) must be listed; nothing inside the gap (11:00 to 11:19) may be.
-
 const T = 60_000;
 
 function addDays(dateStr: string, n: number): string {
@@ -70,7 +61,6 @@ test.describe("the public booking page after a staff change", () => {
       [randomUUID(), seed.studioId, clientId, owner, service, day, tz],
     );
 
-    // THE STAFF CHANGE: add a practitioner. The appointment is not touched afterwards.
     const userId = randomUUID();
     const email = `staffchg-${userId.slice(0, 8)}@harness.local`;
     await sql(`insert into auth.users (id, email) values ($1,$2)`, [userId, email]);
@@ -81,7 +71,6 @@ test.describe("the public booking page after a staff change", () => {
       email,
     ]);
 
-    // POSITIVE CONTROL on the database side: the reservation still holds the REAL end (11:00 local), so the page below is reading correct data.
     const held = await sql<{ ok: boolean }>(
       `select (r.ends_at = a.ends_at) as ok from public.studio_calendar_reservations r join public.appointments a on a.id = r.source_id
         where r.studio_id = $1 and r.source_kind = 'appointment'`,
@@ -95,12 +84,9 @@ test.describe("the public booking page after a staff change", () => {
     await expect(dateInput).toBeVisible({ timeout: T });
     await dateInput.fill(day);
 
-    // A slot button is listed at all (the page loaded the day) ...
     const anySlot = page.getByRole("button", { name: /\d{1,2}:\d{2}\s*(AM|PM)/i }).first();
     await expect(anySlot).toBeVisible({ timeout: 30_000 });
-    // ... the first opening exactly 20 minutes after the visit ends is on the page ...
     await expect(page.getByRole("button", { name: /^\s*11:20\s*AM\s*$/i })).toBeVisible({ timeout: 30_000 });
-    // ... and nothing inside the buffer gap (11:00 to 11:19) is offered.
     await expect(page.getByRole("button", { name: /^\s*11:(0\d|1\d)\s*AM\s*$/i })).toHaveCount(0);
   });
 });

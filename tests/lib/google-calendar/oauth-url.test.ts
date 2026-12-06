@@ -38,7 +38,6 @@ describe("Phase A scopes — least privilege", () => {
     expect(PHASE_A_SCOPES).toContain(
       "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
     );
-    // Phase A must NOT request any event read/write scope.
     expect(PHASE_A_SCOPES).not.toContain("https://www.googleapis.com/auth/calendar.events");
     expect(PHASE_A_SCOPES).not.toContain("https://www.googleapis.com/auth/calendar.readonly");
     expect(PHASE_A_SCOPES).not.toContain("https://www.googleapis.com/auth/calendar");
@@ -73,7 +72,6 @@ describe("buildAuthorizationUrl", () => {
     const scope = p.get("scope") ?? "";
     expect(scope).toContain("calendar.calendarlist.readonly");
     expect(scope).not.toContain("calendar.events");
-    // Not forcing consent by default.
     expect(p.get("prompt")).toBeNull();
   });
 

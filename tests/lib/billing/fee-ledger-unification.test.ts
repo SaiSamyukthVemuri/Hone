@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #196. Fees unified onto payment_charge_attempts.
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const ACTIONS = read("app/(app)/calendar/[id]/manual-fee-actions.ts");

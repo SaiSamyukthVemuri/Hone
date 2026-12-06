@@ -5,25 +5,6 @@ import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 import { CANCELLATION_REASONS } from "@/lib/booking/cancellation-reasons";
 
-// ===========================================================================
-// EMERG-01 — THE CANCELLATION SIDE OF WAITLIST-ONLY REBOOKING.
-// ===========================================================================
-//
-// Cancellation itself stays ALLOWED, for every studio and every service. What
-// changes for a policy-matched free consultation is what the visitor is TOLD:
-//
-//   J. the cancel page warns, BEFORE the destructive action, that this
-//      appointment cannot be rescheduled
-//   K. a scheduling-shaped reason NEVER offers "Reschedule instead"; it
-//      explains the waitlist instead
-//   L. an ordinary treatment cancellation keeps the existing nudge, verbatim
-//   M. after a successful cancellation the visitor is pointed at the waitlist
-//   N. NOTHING joins a waitlist on the visitor's behalf — no row, no PII copy
-//
-// The copy assertions render the REAL components through react-dom/server, so
-// a refactor that reintroduces a reschedule link under a different phrasing
-// still fails here.
-
 const WAITLISTED_SLUG = "e2e-waitlist-p0";
 const OPEN_SLUG = "e2e-open-studio";
 const TOKEN = "raw-url-token";
@@ -67,8 +48,6 @@ const scenario = {
 const ownerEmail = vi.fn(async (): Promise<{ ok: true } | { ok: false; error: string; retryable: boolean }> => ({ ok: true }));
 const recoveryAlert = vi.fn(async () => undefined);
 
-// --- the in-memory admin client -------------------------------------------
-
 function studioRow() {
   return {
     id: "22222222-2222-4222-8222-222222222222",
@@ -107,7 +86,6 @@ function makeQuery(table: string) {
       writes.push({ table, op: "delete" });
       return chain;
     },
-    // The owner-email read is a LIST (every active owner is told), awaited without a terminator.
     then(resolve: (v: { data: unknown; error: null }) => void, reject: (e: unknown) => void) {
       try {
         if (table === "practitioners" && columns === "display_name, email") {
@@ -144,8 +122,6 @@ function makeQuery(table: string) {
           error: null,
         };
       }
-      // HON-47: the studio policy read. No policy column, so the studio has
-      // today's defaults and every existing assertion keeps its meaning.
       if (table === "studios") return { data: studioRow(), error: null };
       return { data: null, error: null };
     },
@@ -216,8 +192,6 @@ const NON_SCHEDULING_REASONS = CANCELLATION_REASONS.map((r) => r.value).filter(
   (v) => !SCHEDULING_REASONS.includes(v as (typeof SCHEDULING_REASONS)[number]),
 );
 
-// react-dom escapes ' and " in text nodes, so assertions written in the copy's
-// own punctuation would never match the raw markup.
 function decode(html: string): string {
   return html
     .replace(/&#x27;/g, "'")
@@ -277,8 +251,6 @@ beforeEach(() => {
   process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = WAITLISTED_SLUG;
 });
 
-// ===========================================================================
-
 describe("the cancel fetch surface derives the policy server-side", () => {
   it("flags a waitlisted studio's free consultation and carries its booking slug", async () => {
     const r = await fetchAppointmentForCancelAction(TOKEN);
@@ -299,8 +271,6 @@ describe("the cancel fetch surface derives the policy server-side", () => {
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.summary.freeConsultationWaitlistOnly).toBe(false);
-    // The slug rides ONLY with the policy it serves, so this field can never
-    // become a general studio-slug disclosure on a public token surface.
     expect(r.summary.waitlistBookingSlug).toBeNull();
   });
 
@@ -335,9 +305,6 @@ describe("J — the cancel page warns BEFORE the destructive action", () => {
   });
 
   it("adds NO second acknowledgement checkbox", async () => {
-    // The brief asked for a clear warning, not a new consent contract. Proved
-    // by DIFFERENCE against the same page without the policy, so the existing
-    // follow-up and acknowledgement checkboxes are not mistaken for new ones.
     const warned = await renderCancelPage();
     scenario.service = TREATMENT;
     const ordinary = await renderCancelPage();
@@ -346,9 +313,6 @@ describe("J — the cancel page warns BEFORE the destructive action", () => {
 
   it("does not disable or block the cancel button", async () => {
     const html = await renderCancelPage();
-    // The studio has no policy text, so nothing may disable the submit.
-    // React emits the attribute as `disabled=""`; the class list's
-    // `disabled:opacity-50` is a style hook, not an attribute.
     expect(html).toMatch(/<button[^>]*type="submit"/);
     expect(html).not.toMatch(/<button[^>]*\sdisabled=/);
   });
@@ -483,7 +447,6 @@ function cancelForm(overrides: Record<string, string> = {}): FormData {
   return fd;
 }
 
-
 describe("MSG-004 public cancellation owner-notification recovery", () => {
   it.each(["refused", "thrown", "owner absent", "owner lookup throws", "context absent", "context throws"] as const)("keeps a committed cancellation truthful when %s", async (failure) => {
     if (failure === "refused") ownerEmail.mockResolvedValueOnce({ ok: false, error: "PRIVATE owner@example.invalid " + TOKEN, retryable: false });
@@ -544,13 +507,11 @@ describe("MSG-004 public cancellation owner-notification recovery", () => {
       expect(rpcCalls).toHaveLength(1);
       expect(rpcCalls[0].fn).toBe("public_cancel_appointment_with_token");
       expect(writes).toEqual([]);
-      // HON-7: this harness has no owner list, so the bell writer also logs one PII-free owner-read code; the recovery log is still exactly one.
       expect(log.mock.calls.filter((c) => String(c[0]).includes("cancellation_notification_alert_unavailable"))).toHaveLength(1);
       expect(JSON.stringify([result, recoveryAlert.mock.calls, log.mock.calls])).not.toMatch(/PRIVATE|raw-url-token|owner@example.invalid/);
     } finally { log.mockRestore(); }
   });
 });
-
 
 describe("MSG007 public cancellation failure diagnostics", () => {
   it.each([

@@ -1,10 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// 0204 `assert_new_client_admission` refuses an INVITED booking when admission is
-// closed or unreadable. Every surface that offers or sends an invitation must ask
-// the SAME question and must say why, rather than list times Book can only fail
-// ("We couldn't complete that booking. Please try again").
 const read = (p: string) => readFileSync(p, "utf8");
 
 describe("invited_book refusal is tied to honest copy", () => {
@@ -31,7 +27,6 @@ describe("invited_book refusal is tied to honest copy", () => {
     const src = read("app/invitation/[token]/actions.ts");
     expect(src).toContain("invitedBookingRefusalKind(admission)");
     expect(src).toMatch(/"admission_closed" : "admission_unreadable"/);
-    // and a commit-time refusal code maps to the same state, not to bookingRefusalFor's "unavailable"
     expect(src).toMatch(/booked\.code === NEW_CLIENT_ADMISSION_REFUSAL_CODE[\s\S]{0,800}admission_closed/);
   });
 
@@ -61,12 +56,10 @@ describe("invited_book refusal is tied to honest copy", () => {
     expect(grab("INVITE_ADMISSION_UNREADABLE_COPY")).not.toContain("Closed");
     expect(grab("INVITE_ADMISSION_CLOSED_BANNER_COPY")).toContain("set to Closed");
     expect(grab("INVITE_ADMISSION_CLOSED_BANNER_COPY")).toContain("Settings → Booking");
-    // R2: the banner owns its text; it is never sliced out of the notice.
     const page = read("app/(app)/settings/waitlist/page.tsx");
     expect(page).not.toMatch(/INVITE_ADMISSION_CLOSED_COPY\.replace/);
     expect(page).toContain("INVITE_ADMISSION_CLOSED_BANNER_COPY");
     expect(page).toContain("INVITE_ADMISSION_UNREADABLE_COPY");
-    // the kind is derived from ok, so unreadable can never take the closed branch
     const adm = read("lib/booking/new-client-admission.ts");
     expect(adm).toMatch(/if \(!a\.ok\) return "unreadable";\s*return rule === "absent" \? "closed" : "unreadable";/);
   });

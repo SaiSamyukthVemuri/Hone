@@ -6,8 +6,6 @@ import {
   parseRetryAfter,
 } from "@/lib/google-calendar/sync/errors";
 
-// Phase B2.1 — Google error taxonomy + Retry-After parsing.
-
 describe("classifyGoogleResponse — full matrix", () => {
   const cases: Array<[number, unknown, string]> = [
     [200, {}, "success"],

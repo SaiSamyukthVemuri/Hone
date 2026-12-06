@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// SETTINGS-SMS. Owner switches for the three existing SMS columns. Synthetic ids only.
-
 vi.mock("server-only", () => ({}));
 
 const state = vi.hoisted(() => ({

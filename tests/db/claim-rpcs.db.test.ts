@@ -8,12 +8,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// PR #220 suite F: the at-most-once claim RPCs, exercised for real.
-// Both RPCs are called the way the app calls them (through the
-// service-role/admin path); the properties proven here are the ones
-// the payment and email senders rely on: a claim can be won exactly
-// once, and a non-ready row can never be claimed.
-
 let s: SeededStudio;
 
 beforeAll(async () => {
@@ -38,9 +32,6 @@ async function seedAppointment(): Promise<string> {
 }
 
 async function seedChargeAttempt(status: string): Promise<string> {
-  // One ACTIVE session_payment attempt is allowed per session
-  // (payment_charge_attempts_active_session_payment_uniq), so every
-  // attempt gets its own freshly seeded session.
   const { sessionId: ownSessionId } = await seedSession(s);
   const id = randomUUID();
   await adminQuery(

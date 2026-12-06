@@ -6,20 +6,6 @@ import {
 } from "./hon48-support/five-user-team";
 import { contestedWindowFailures } from "./hon48-support/contested-window";
 
-// HON-48 five-user proof, part 2: MOVE, REASSIGN, BLOCK and BUFFER with conflicts.
-//
-// Runs in the required calendar lane. Same synthetic five-user studio and five sessions as part 1.
-//
-//   M  two users move two DIFFERENT appointments onto the SAME practitioner and the SAME slot at the same moment:
-//      one appointment holds the slot, the other keeps its original time, no overlap, one reservation each
-//   R  the owner reassigns an appointment from one practitioner to another: the row and its reservation follow,
-//      and the old practitioner's calendar no longer holds it
-//   K  a block and a booking contend for the same practitioner and window at the same moment: never both,
-//      at least one commits, and the database holds no overlap
-//   B  a studio buffer keeps the slots inside it off the booking drawer
-//
-// Evidence is the database rows, not only the toast.
-
 test.describe.configure({ mode: "serial" });
 
 let t: Team;
@@ -48,8 +34,6 @@ async function openMove(page: Page, appointmentId: string, date: string) {
   await page.getByRole("button", { name: /^Move appointment$/ }).click();
   const dialog = page.getByRole("dialog", { name: "Move appointment" });
   await expect(dialog).toBeVisible();
-  // Wait for the dialog's FIRST load (it sets the default practitioner only then); changing the date before it
-  // returns would leave the target empty and the move would ask for a reassignment.
   await expect(dialog.getByRole("button", { name: SLOT }).first()).toBeVisible({ timeout: 20_000 });
   const selector = dialog.getByLabel("Practitioner");
   if (await selector.count()) await expect(selector).not.toHaveValue("");
@@ -69,7 +53,6 @@ test("M: two users move different appointments onto the same practitioner and sl
   const ed = t.users[4];
   const { clientId: c1 } = await seedE2eClient(t.seed);
   const { clientId: c2 } = await seedE2eClient(t.seed);
-  // Both appointments belong to Bo's column; they are moved onto the same later slot of Bo's day by two users.
   const a1 = await seedAppointment(bo.practitionerId, c1, t.day, "08:00");
   const a2 = await seedAppointment(bo.practitionerId, c2, t.day, "10:00");
   const orig1 = await startOf(a1);
@@ -112,7 +95,6 @@ test("R: the owner reassigns an appointment from one practitioner to another", a
   const owner = t.contexts[0].page;
   const dialog = await openMove(owner, a, t.day);
   await dialog.getByLabel("Practitioner").selectOption(ed.practitionerId);
-  // Keep the same time: the appointment's own slot is offered again for the new practitioner.
   const slot = dialog.getByRole("button", { name: /^1:00 PM$/ });
   await expect(slot).toBeVisible({ timeout: 20_000 });
   await slot.click();
@@ -136,7 +118,6 @@ test("K: a block and a booking contend for the same practitioner and window: nev
   const owner = t.contexts[0].page;
   await openDrawerForColumn(cyPage, t.day, cy);
   const submit = await prepareBooking(cyPage, name, t.serviceId, cy, -1);
-  // prepareBooking picked the LAST offered slot. Read that button's label, then block a window that covers it.
   const pressed = await DRAWER(cyPage).getByRole("button", { name: SLOT }).last().innerText();
   const [h12, mer] = pressed.trim().split(/\s+/);
   const [hh, mm] = h12.split(":").map(Number);
@@ -171,10 +152,8 @@ test("B: a studio buffer keeps the slots inside it off the booking drawer", asyn
   const ed = t.users[4];
   const { clientId } = await seedE2eClient(t.seed);
   const name = await clientNameOf(t.seed, clientId);
-  // 12:00-13:00 with a 30 minute buffer snapshot: the practitioner is held until 13:30.
   await seedAppointment(ed.practitionerId, clientId, moveDay, "12:00", 60, 30);
   const page = t.contexts[4].page;
-  // Click an empty row (17:05): the default offset (12:05) lands on the appointment seeded above, and the top rows sit under the sticky headers.
   await openDrawerForColumn(page, moveDay, ed, 11 * 60 + 5);
   const d = DRAWER(page);
   await d.getByPlaceholder("Find existing client").fill(name);
@@ -189,8 +168,6 @@ test("B: a studio buffer keeps the slots inside it off the booking drawer", asyn
 });
 
 test("K2: a REPEATING break and a booking contend for the same practitioner and window: never both", async () => {
-  // The recurring writer is a separate path from the one-off block: it creates a rule and materializes one reservation
-  // per occurrence. Same contest as K, same invariant: the window is held by the booking OR the break, never both.
   const di = t.users[3];
   const { clientId } = await seedE2eClient(t.seed);
   const name = await clientNameOf(t.seed, clientId);
@@ -214,8 +191,6 @@ test("K2: a REPEATING break and a booking contend for the same practitioner and 
   await s.getByLabel("Label").fill(label);
   await s.getByLabel("Start", { exact: true }).fill(startHM);
   await s.getByLabel("End", { exact: true }).fill(endHM);
-  // The form opens with the working weekdays preselected, so a bare click on the target day would switch it OFF.
-  // Set every weekday explicitly: only the contested day is on.
   const weekdays = s.getByRole("group", { name: "Weekdays" });
   for (const d of ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]) {
     const btn = weekdays.getByRole("button", { name: d });
@@ -234,16 +209,13 @@ test("K2: a REPEATING break and a booking contend for the same practitioner and 
     "select id from public.studio_recurring_break_rules where studio_id=$1 and practitioner_id=$2 and label=$3",
     [t.seed.studioId, di.practitionerId, label],
   );
-  // Nothing of Di's holds an overlapping window twice: appointment and break-occurrence reservations never overlap.
   const [overlap] = await sql<{ n: number }>(
     "select count(*)::int as n from public.studio_calendar_reservations x join public.studio_calendar_reservations y " +
       "on x.id < y.id and x.studio_id = y.studio_id and x.resource_key = y.resource_key and tstzrange(x.starts_at, x.ends_at) && tstzrange(y.starts_at, y.ends_at) " +
       "where x.studio_id=$1 and x.resource_key=$2",
     [t.seed.studioId, di.practitionerId],
   );
-  // Every appointment has exactly one reservation: no orphan and no duplicate.
   for (const b of bookings) expect(await reservationCount(b.id)).toBe(1);
-  // THIS rule's occurrence reservation on the contested day: an occurrence is mirrored into the reservation table by source_id.
   const [occ] = await sql<{ n: number }>(
     "select count(*)::int as n from public.studio_calendar_reservations x " +
       "join public.studio_recurring_break_occurrences o on o.id = x.source_id " +
@@ -255,7 +227,6 @@ test("K2: a REPEATING break and a booking contend for the same practitioner and 
   console.log(`HON48_K2_OCC occurrence_on_contested_day=${occ.n}`);
   test.info().annotations.push({ type: "K2-outcome", description: `bookings=${bookings.length} rules=${rules.length} occurrences=${occ.n} overlapping-reservations=${overlap.n}` });
   console.log(`HON48_K2 bookings=${bookings.length} rules=${rules.length} occurrences=${occ.n} overlapping_reservations=${overlap.n}`);
-  // Exactly one of the booking and the break holds the window, and a saved rule has its occurrence reservation.
   expect(
     contestedWindowFailures({
       bookings: bookings.length,

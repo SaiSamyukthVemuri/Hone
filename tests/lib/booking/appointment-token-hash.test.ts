@@ -5,11 +5,6 @@ import {
   hashAppointmentToken,
 } from "@/lib/booking/appointment-token";
 
-// PR #260: the at-rest hashing helper for appointment cancel/reschedule
-// tokens. This is the security-critical pure logic; the DB-integration
-// lane (tests/db/appointment-token-hash.db.test.ts) proves the SQL side
-// agrees with this.
-
 describe("hashAppointmentToken", () => {
   it("is SHA-256 hex (64 lowercase hex chars), matching the migration CHECK", () => {
     const h = hashAppointmentToken("any-raw-token");
@@ -42,12 +37,9 @@ describe("hashAppointmentToken", () => {
 describe("generateAppointmentToken", () => {
   it("produces a high-entropy url-safe token that hashes to a valid at-rest value", () => {
     const raw = generateAppointmentToken();
-    // url-safe base64 of 24 bytes, no padding (~32 chars), no +/=/ characters.
     expect(raw).toMatch(/^[A-Za-z0-9_-]+$/);
     expect(raw.length).toBeGreaterThanOrEqual(32);
     expect(hashAppointmentToken(raw)).toMatch(/^[a-f0-9]{64}$/);
-    // A raw token is never itself a valid stored hash (no cross-matching
-    // between the raw column and the hash column).
     expect(raw).not.toMatch(/^[a-f0-9]{64}$/);
   });
 

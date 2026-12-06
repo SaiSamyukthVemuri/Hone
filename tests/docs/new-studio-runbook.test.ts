@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #224. Pins for the internal new-studio setup runbook. Docs-only
-// PR; these pins keep the safety-critical content of the runbook
-// from eroding (the do-not-touch list, the invite-only account path,
-// the delete-hardening-respecting cleanup, and the payments posture).
-
 const RUNBOOK = readFileSync(
   path.resolve(__dirname, "../..", "docs/20_NEW_STUDIO_SETUP_RUNBOOK.md"),
   "utf8",
@@ -66,9 +61,7 @@ describe("safety content", () => {
   });
 
   it("payments posture is explicit: new studio test-mode; supervised live for approved studios", () => {
-    // A new studio starts in test mode and is enabled per-studio only after supervised approval...
     expect(RUNBOOK).toMatch(/new studio starts in\s*\**\s*test\s*mode|starts test-mode|stays test-mode|is test-mode/i);
-    // ...but supervised live session payments ARE already live for approved studios.
     expect(RUNBOOK).toMatch(/supervised live[\s\S]{0,60}session[\s\S]{0,40}payments are (already )?live for approved studios/i);
     expect(RUNBOOK).toMatch(/do not (flip|enable) live/i);
   });

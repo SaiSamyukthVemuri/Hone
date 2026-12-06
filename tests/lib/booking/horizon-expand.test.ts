@@ -13,7 +13,6 @@ import {
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
-// Count of calendar days between two YYYY-MM-DD strings.
 function daysBetween(a: string, b: string): number {
   const [ay, am, ad] = a.split("-").map(Number);
   const [by, bm, bd] = b.split("-").map(Number);
@@ -24,7 +23,7 @@ const TZ = "America/Toronto";
 describe("horizon presets widened to 1..12", () => {
   it("exposes every whole month 1..12 (drives the UI + validation + type)", () => {
     expect([...PUBLIC_BOOKING_HORIZON_MONTHS_VALUES]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    expect(DEFAULT_PUBLIC_BOOKING_HORIZON_MONTHS).toBe(3); // default unchanged
+    expect(DEFAULT_PUBLIC_BOOKING_HORIZON_MONTHS).toBe(3);
   });
   it("max horizon days = 12 * 31 = 372 (single source for the safety bounds)", () => {
     expect(maxPublicBookingHorizonDays()).toBe(372);
@@ -39,7 +38,6 @@ describe("horizonRangeInStudioTz respects 1..12 and is timezone-correct", () => 
     expect(daysBetween(r12.minDateStr, r12.maxDateStr)).toBe(372);
     const r1 = horizonRangeInStudioTz(TZ, 1);
     expect(daysBetween(r1.minDateStr, r1.maxDateStr)).toBe(31);
-    // range is anchored to "today" in the studio tz (min is a valid date string)
     expect(r12.minDateStr).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
   it("out-of-range values coerce to the default (3 months = 93 days), never crash", () => {
@@ -50,10 +48,8 @@ describe("horizonRangeInStudioTz respects 1..12 and is timezone-correct", () => 
   });
   it("isWithinPublicBookingHorizon holds across a 12-month window (final booking gate)", () => {
     const { minDateStr, maxDateStr } = horizonRangeInStudioTz(TZ, 12);
-    // a day near the far edge of a 12-month horizon is still within it
     const near = new Date(`${maxDateStr}T12:00:00Z`);
     expect(isWithinPublicBookingHorizon(near, TZ, 12)).toBe(true);
-    // but rejected under a 1-month horizon
     expect(isWithinPublicBookingHorizon(near, TZ, 1)).toBe(false);
     expect(minDateStr <= maxDateStr).toBe(true);
   });

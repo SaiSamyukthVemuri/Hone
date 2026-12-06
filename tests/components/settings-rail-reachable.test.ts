@@ -58,7 +58,6 @@ describe("reachable entries (Photos, 0ab9ce743: /settings/waitlist had no curren
     const all = [...items, ...reachable];
     expect(currentSettingsRailId(all, "/settings/waitlist")).toBe("waitlist");
     expect(activeSettingsLocation(all, "/settings/waitlist")?.item.label).toBe("Waitlist");
-    // and without it, nothing is current (the practitioner / owner-only case)
     expect(currentSettingsRailId(items, "/settings/waitlist")).toBeNull();
     expect(currentSettingsRailId(items, "/settings/payments/setup")).toBe("payments-setup");
   });
@@ -88,7 +87,6 @@ describe("Email notifications toggles, rendered", () => {
     const buttons = [...html.matchAll(/<button\b[^>]*>/g)].map((m) => m[0]);
     expect(buttons.length).toBeGreaterThanOrEqual(8);
     for (const b of buttons) expect(b).toMatch(/aria-label="[^"]+"/);
-    // The two force-off (P0-1) toggles are the intentionally disabled ones.
     const disabled = buttons.filter((b) => /\sdisabled(=|\s|>)/.test(b));
     expect(disabled).toHaveLength(2);
     expect(disabled.join(" ")).toMatch(/Automatically mark no-shows/);

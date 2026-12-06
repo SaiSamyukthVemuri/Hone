@@ -3,16 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Stripe from "stripe";
 
-// HON-11 #1, REFUND. Same split as the charge: only a Stripe error that PROVES
-// Stripe refused the refund may be recorded as refund_status='failed'. A
-// connection or API error may mean the money already went back, so the row stays
-// 'pending_stripe' (the card says "Refund pending", never "Refund failed") until
-// it is reconciled with the deterministic refund idempotency key.
-//
-// Drives the real refundPaymentChargeAttempt against one modelled row (same
-// predicate-evaluating fake as payment-refund-receipt-mutual-serialization), and
-// a negative control restores the retired "every StripeError is terminal" rule.
-
 type Filter = { col: string; val: unknown };
 
 const db = vi.hoisted(() => ({
@@ -202,7 +192,6 @@ describe("HON-11 #1 refund: the pending row keeps the deterministic key", () => 
 
   it("the card renders a pending refund as 'Refund pending', not 'Refund failed'", () => {
     const card = readFileSync(join(__dirname, "../../../components/session-payment-prepare-card.tsx"), "utf8");
-    // R1: the card reads our column AND the provider's through refundDisplayState; pending_stripe maps to "pending".
     expect(card).toMatch(/const persistedPending = display\.kind === "pending";/);
     expect(card).toMatch(/\{persistedPending && !localRefunded && \([\s\S]{0,400}Refund pending\./);
     expect(card).toMatch(/const persistedFailed = display\.kind === "failed";/);
@@ -249,8 +238,6 @@ describe("source shape: the refund runner consults the classifier in its termina
   });
 });
 
-
-// Same privacy contract as charges, without weakening definitive/unknown state.
 describe("provider message privacy on refunds", () => {
   it("definitive refusal excludes provider prose from result, ledger, alerts and diagnostics", async () => {
     const privateText = "synthetic-private@example.invalid token=synthetic-secret";

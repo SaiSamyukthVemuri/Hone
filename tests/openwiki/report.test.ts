@@ -10,15 +10,9 @@ import {
   // @ts-expect-error - .mjs utility ships without type declarations
 } from "../../scripts/openwiki/report.mjs";
 
-// WIKI-AUTO-01, #786 architecture review of 2ba37643: report.mjs is the one
-// sink. These tests treat it as an API and attack it directly. They show
-// that no caller can get a raw untrusted string into a persisted report or
-// into publish text, whatever field it uses.
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Report = Record<string, any>;
 
-/** Strings that must never survive into a report: names, slugs, contact details, credentials, paths, markup, shell. */
 const HOSTILE = [
   "Synthetic Person",
   "synthetic-studio-one",
@@ -101,7 +95,6 @@ describe("the reporting API refuses free text", () => {
 });
 
 describe("the report schema is closed", () => {
-  /** Every string-bearing position of the report, as a path into the object. */
   const POSITIONS: Array<Array<string | number>> = [
     ["runId"],
     ["startedAt"],

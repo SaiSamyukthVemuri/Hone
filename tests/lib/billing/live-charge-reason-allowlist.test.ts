@@ -7,12 +7,6 @@ import {
   liveChargeReasonBlockMessage,
 } from "@/lib/billing/live-charge-reason-allowlist";
 
-// Launch hard hold: LIVE-mode charging is session-payments-only; manual
-// no-show / late-cancellation fees are blocked server-side (prepare AND
-// execute). Test mode is unaffected. This suite proves the pure allowlist
-// logic + pins the integration points (prepare eligibility, execute action)
-// and that session_payment is NOT gated.
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -59,7 +53,6 @@ describe("prepare gate — manual-fee eligibility", () => {
   const src = read("lib/billing/manual-fee-eligibility.ts");
   it("pushes the live hold into the eligibility blocking reasons", () => {
     expect(src).toMatch(/from "@\/lib\/billing\/live-charge-reason-allowlist"/);
-    // The rule, not the spelling: the studio id is passed so the per-studio allowlist can apply.
     expect(src).toMatch(/const liveHold = liveChargeReasonBlockMessage\(feeChargeReason, livemode, args\.studioId\)/);
     expect(src).toMatch(/if \(liveHold\) \{\s*\n?\s*reasons\.push\(liveHold\)/);
   });
@@ -71,7 +64,6 @@ describe("execute gate — manual-fee charge action (defense-in-depth)", () => {
     const gate = src.indexOf("liveChargeReasonBlockMessage");
     const exec = src.indexOf("runSessionPaymentCharge({");
     expect(gate).toBeGreaterThan(-1);
-    // The gate must appear BEFORE the executor call.
     expect(gate).toBeLessThan(exec);
     expect(src).toMatch(/\.select\("charge_reason, currency[^"]*"\)/);
     expect(src).toMatch(/return \{ ok: false, outcome: "blocked", error: hold \}/);
@@ -79,8 +71,6 @@ describe("execute gate — manual-fee charge action (defense-in-depth)", () => {
 
   it("the shared executor uses the allowlist ONLY as the gate (Insurance G1), and session_payment stays open", () => {
     const charge = read("lib/billing/session-payment-charge.ts");
-    // The executor imports exactly the block-message function (the rule lives in the allowlist module) and
-    // adds no Stripe or charge-logic change for it: session payments are allowed everywhere.
     const imports = charge.match(/import[^;]*live-charge-reason-allowlist[^;]*;/g) ?? [];
     expect(imports).toHaveLength(1);
     expect(imports[0]).toMatch(/\{\s*liveChargeReasonBlockMessage\s*\}/);

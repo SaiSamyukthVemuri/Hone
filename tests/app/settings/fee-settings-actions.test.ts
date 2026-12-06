@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Owner-only manual-fee settings (0351): one server action per setting, each a compare-and-set against the value the page loaded.
-
 type Upd = { column: string; value: unknown; filters: Array<[string, string, unknown]> };
 const h = vi.hoisted(() => ({
   role: "owner" as string,
@@ -10,7 +8,6 @@ const h = vi.hoisted(() => ({
   matchRows: 1,
   updateError: false,
   readError: false,
-  // Interleaving: called right before the UPDATE runs (after loadRow), to simulate another tab writing in between.
   beforeUpdate: null as null | (() => void),
   evaluate: false,
 }));
@@ -33,7 +30,6 @@ vi.mock("@/lib/supabase/server", () => ({
           h.updates.push(u);
           if (h.updateError) return { data: null, error: { code: "x" } };
           if (h.evaluate) {
-            // A stateful database: the UPDATE applies only if every filter still holds on the CURRENT row.
             const ok = u.filters.every(([op, c, v]) => (c === "id" ? true : op === "is" ? (h.row[c] ?? null) === null : h.row[c] === v));
             if (ok) h.row[u.column] = u.value;
             return { data: ok ? [{ id: "s1" }] : [], error: null };
@@ -75,10 +71,8 @@ describe("compare-and-set: a stale tab cannot overwrite a newer choice", () => {
     expect(h.updates[0].filters).toEqual(expect.arrayContaining([["eq", "late_cancel_fee_enabled", false]]));
   });
   it("the stale tab scenario: the owner turned the fee OFF in another tab; this tab's stale 'turn ON from false' ... is applied only if the row is still false", async () => {
-    // The page showed enabled=false and asks to set true; if another tab already changed it, the condition matches no row.
     h.matchRows = 0;
     expect((await setManualFeeEnabledAction({ feeType: "no_show", enabled: true, expectedEnabled: false })).ok).toBe(false);
-    // and the same for mode and percent
     expect((await setManualFeeModeAction({ feeType: "no_show", mode: "percent", expectedMode: "fixed" })).ok).toBe(false);
     expect((await setManualFeePercentAction({ feeType: "no_show", percentText: "50", expectedBp: null })).ok).toBe(false);
   });

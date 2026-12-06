@@ -3,8 +3,6 @@ import { describe, expect, it } from "vitest";
 import { RESOLVED_CLEAR_CAP, resolvedStudioDismissalKeys } from "@/lib/dashboard/needs-attention-visibility";
 import type { NeedsAttention } from "@/lib/dashboard/needs-attention-model";
 
-// Privacy AP2 (#1357): a studio reminder's dismissal is cleared when the reminder resolves, so the same state returning later shows again.
-
 const needs = (over: Partial<NeedsAttention> = {}, studioIds: string[] = []): NeedsAttention =>
   ({
     clients: [],
@@ -43,9 +41,7 @@ describe("resolvedStudioDismissalKeys", () => {
   it("Codex P2: with 51+ expiring supplies the read was cut, so a supply dismissal beyond the cap is NOT cleared (other studio keys still are)", () => {
     const live = Array.from({ length: 50 }, (_, i) => `supply_expiry:s${String(i).padStart(2, "0")}`);
     const dismissals = [d("supply_expiry:s50", "2026-12-01"), d("supply_expiry:s00", "2026-12-01"), d("payment_setup:studio", "no_connect")];
-    // The 51st supply is beyond the cap; it is missing from the live list but has not resolved.
     expect(resolvedStudioDismissalKeys(needs({}, live), dismissals, { suppliesMayBeCapped: true })).toEqual(["payment_setup:studio"]);
-    // NEGATIVE CONTROL: with a complete supply list the same missing supply IS provably resolved.
     expect(resolvedStudioDismissalKeys(needs({}, live), dismissals, { suppliesMayBeCapped: false })).toEqual(["payment_setup:studio", "supply_expiry:s50"]);
   });
   it("the page passes the cap signal from the supplies read and the read exports its limit", () => {

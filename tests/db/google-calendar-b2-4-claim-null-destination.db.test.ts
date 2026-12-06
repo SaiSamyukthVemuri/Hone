@@ -2,14 +2,6 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// Google Calendar — Phase B2.4 DIRECT claim-RPC coverage (not composition/"inherits"
-// reasoning). Proves the REAL production claim RPC (public.claim_calendar_sync_op)
-// fails closed for a connection whose destination_mode is NULL even when every other
-// eligibility fact is satisfied (connected, owner, write calendar, usable secret,
-// studio outbound intent ON, worker ON, exact calendar.events.owned granted, a due
-// pending job). Positive control: setting destination_mode='existing_owned' makes the
-// same job claimable under the normal contract.
-
 const OWNED = "https://www.googleapis.com/auth/calendar.events.owned";
 const PHASE_A = [
   "openid",
@@ -40,18 +32,15 @@ beforeEach(async () => {
   await adminQuery("delete from public.calendar_event_links");
   await adminQuery("delete from public.calendar_connection_secrets");
   await adminQuery("delete from public.calendar_connections");
-  // A fresh studio per run keeps ids unique across re-runs against one local DB.
   studio = await seedStudio("b24-claim-null");
   await adminQuery(
     `update public.studios set google_calendar_outbound_sync_enabled = true where id=$1`,
     [studio.studioId],
   );
-  // Global worker ON — the HEALTH gate is what must reject a NULL destination.
   await adminQuery(
     `insert into public.calendar_sync_control (id, worker_enabled) values (true,true)
        on conflict (id) do update set worker_enabled = true`,
   );
-  // Fully claimable EXCEPT destination_mode is NULL.
   connId = randomUUID();
   await adminQuery(
     `insert into public.calendar_connections
@@ -82,16 +71,15 @@ afterAll(async () => {
 describe("B2.4 direct claim RPC — NULL destination fails closed", () => {
   it("NEGATIVE: NULL destination_mode -> the real claim_calendar_sync_op returns zero rows and mutates nothing", async () => {
     const r = await claim(25);
-    expect(r.rowCount).toBe(0); // zero rows claimed
+    expect(r.rowCount).toBe(0);
 
     const row = await jobRow();
-    expect(row.status).toBe("pending"); // still pending/unclaimed
-    expect(row.claim_token).toBeNull(); // ownership unset
+    expect(row.status).toBe("pending");
+    expect(row.claim_token).toBeNull();
     expect(row.claimed_at).toBeNull();
-    expect(row.lease_expires_at).toBeNull(); // lease unset
-    expect(Number(row.attempts)).toBe(0); // attempts unchanged
+    expect(row.lease_expires_at).toBeNull();
+    expect(Number(row.attempts)).toBe(0);
 
-    // No event link created; no appointment exists to change.
     const links = await adminQuery(
       `select count(*)::int as n from public.calendar_event_links where studio_id=$1`,
       [studio.studioId],
@@ -107,7 +95,7 @@ describe("B2.4 direct claim RPC — NULL destination fails closed", () => {
       [connId],
     );
     const r = await claim(25);
-    expect(r.rowCount).toBe(1); // now claimable under the normal contract
+    expect(r.rowCount).toBe(1);
     expect(r.rows[0].id).toBe(jobId);
 
     const row = await jobRow();

@@ -6,28 +6,6 @@ import { getAvailableSlots } from "@/lib/booking/slots";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "../../e2e/helpers/local-env";
 import { randomUUID } from "node:crypto";
 
-// ===========================================================================
-// BEHAVIOURAL PARITY: public_booking_slot_candidates (SQL) vs getAvailableSlots (TS)
-// ===========================================================================
-//
-// Migration 0170 re-derives the public offer grid in SQL so the command can
-// require EXACT slot membership. Re-deriving is only safe if the two engines
-// agree exactly, so this suite runs BOTH against the same seeded studio and
-// compares the instant sets.
-//
-// This is behavioural, not a source grep: it executes the real TypeScript
-// loader against the real local Supabase, and the real SQL function against the
-// same rows.
-//
-// The three anchor families come from lib/booking/slots.ts:300-319 and the
-// fallback step is FALLBACK_GRANULARITY_MINUTES = 60 (slots.ts:115) — NOT 15.
-
-// A PostgREST client, NOT a full supabase-js client. `createClient` from
-// @supabase/supabase-js constructs a RealtimeClient in its constructor, which
-// needs a native WebSocket — absent on Node 20, which CI runs. That made this
-// whole file die at import time in CI ("0 test") while passing locally on a
-// newer Node. getAvailableSlots only ever calls `.from(...)`, so the PostgREST
-// client alone satisfies it, adds no dependency, and starts no socket.
 const supabase = new PostgrestClient(`${E2E_SUPABASE_URL}/rest/v1`, {
   headers: {
     apikey: E2E_SERVICE_ROLE_KEY,
@@ -82,7 +60,6 @@ async function seed(
   return { studioId, ownerId, serviceId, tz, buffer, duration };
 }
 
-/** The TypeScript loader's offered starts, as epoch ms. */
 async function tsOffered(f: Fixture, dateStr: string): Promise<number[]> {
   const slots = await getAvailableSlots(
     supabase,
@@ -98,7 +75,6 @@ async function tsOffered(f: Fixture, dateStr: string): Promise<number[]> {
   return slots.map((s) => new Date(s.start).getTime()).sort((a, b) => a - b);
 }
 
-/** The SQL candidate set, as epoch ms. */
 async function sqlCandidates(f: Fixture, dateStr: string): Promise<number[]> {
   const r = await adminQuery(
     `select c from public.public_booking_slot_candidates($1,$2::date,$3) c order by c`,
@@ -129,8 +105,6 @@ describe("SQL candidate set == TypeScript offered set", () => {
 
   it("agrees around an appointment (source-aware buffered end + backward pack)", async () => {
     const f = await seed("with-appt");
-    // The command enforces the booking horizon and refuses past instants, so
-    // this case must use a real future date rather than a fixed literal.
     const day = new Date();
     day.setUTCDate(day.getUTCDate() + 14);
     const d = day.toISOString().slice(0, 10);
@@ -142,8 +116,6 @@ describe("SQL candidate set == TypeScript offered set", () => {
         [f.studioId, `c-${f.studioId.slice(0, 8)}@harness.local`],
       )
     ).rows[0].id;
-    // Book a middle slot so both the forward (buffered end) and backward
-    // (start - duration - buffer) anchors are exercised.
     const r = await adminQuery(
       `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
       [
@@ -156,7 +128,6 @@ describe("SQL candidate set == TypeScript offered set", () => {
     );
     expect(r.rows[0].result).toBe("created");
     const [ts, sql] = [await tsOffered(f, d), await sqlCandidates(f, d)];
-    // The appointment must actually have changed the offered set.
     expect(fmt(ts)).not.toEqual(fmt(offered));
     expect(fmt(sql)).toEqual(fmt(ts));
   });
@@ -187,7 +158,7 @@ describe("SQL candidate set == TypeScript offered set", () => {
 
   it("agrees on a closed weekday (both empty)", async () => {
     const f = await seed("closed");
-    const d = "2026-06-14"; // Sunday
+    const d = "2026-06-14";
     await adminQuery(
       `update public.studio_availability_default set is_open=false
         where studio_id=$1 and day_of_week=0`,
@@ -230,7 +201,6 @@ describe("DST parity — America/Toronto", () => {
   });
 
   it("agrees on a spring-forward day whose window spans the transition", async () => {
-    // Open 00:00-23:59 so the 02:00-03:00 local gap is inside the window.
     const f = await seed("spring-wide", { open: "00:00", close: "23:59" });
     const d = "2026-03-08";
     const [ts, sql] = [await tsOffered(f, d), await sqlCandidates(f, d)];
@@ -245,9 +215,6 @@ describe("DST parity — America/Toronto", () => {
   });
 
   it("the ported local->UTC helper matches the TS conventions on both edges", async () => {
-    // Nonexistent local time: TS maps to the instant one hour BEFORE the wall
-    // clock; Postgres AT TIME ZONE shifts forward. Ambiguous local time: TS
-    // picks the FIRST occurrence; Postgres picks the second.
     const r = await adminQuery(
       `select
          public.public_booking_local_to_utc('2026-03-08','02:30','America/Toronto') as ported_gap,
@@ -260,8 +227,6 @@ describe("DST parity — America/Toronto", () => {
     expect(new Date(row.native_gap).toISOString()).toBe("2026-03-08T07:30:00.000Z");
     expect(new Date(row.ported_amb).toISOString()).toBe("2026-11-01T05:30:00.000Z");
     expect(new Date(row.native_amb).toISOString()).toBe("2026-11-01T06:30:00.000Z");
-    // The whole point: the ported helper and the native operator DISAGREE, and
-    // the ported one is the side that matches the offered slots.
     expect(row.ported_gap).not.toEqual(row.native_gap);
     expect(row.ported_amb).not.toEqual(row.native_amb);
   });
@@ -283,7 +248,6 @@ describe("every TS-offered slot is ACCEPTED, every off-grid time REJECTED", () =
       expect(r.rows[0].v, `offered slot ${new Date(ms).toISOString()} must be accepted`).toBe("ok");
     }
 
-    // Every minute strictly between the first two offered starts is off-grid.
     for (let m = 1; m < 60; m += 7) {
       const off = new Date(offered[0] + m * 60_000).toISOString();
       const r = await adminQuery(
@@ -299,7 +263,7 @@ describe("every TS-offered slot is ACCEPTED, every off-grid time REJECTED", () =
     const f = await seed("drift");
     const d = "2026-06-17";
     const offered = await tsOffered(f, d);
-    const drifted = new Date(offered[0] + 1000).toISOString(); // +1 second
+    const drifted = new Date(offered[0] + 1000).toISOString();
     const r = await adminQuery(
       `select public.validate_public_booking_slot($1,$2,$3,$4::timestamptz,
                $4::timestamptz + make_interval(mins => $5)) as v`,
@@ -344,12 +308,6 @@ describe("capacity history does not change public candidate membership", () => {
 
 describe("regressions from adversarial review", () => {
   it("D1: a close_time carrying SECONDS does not admit an off-grid start", async () => {
-    // The candidate walk truncates the window to HH:MM (matching trimTime in
-    // lib/booking/slots.ts). Deriving the minute bounds from hour+minute while
-    // deriving the UTC bounds from the full `time` let a close_time of 17:00:45
-    // accept a start whose service end was 17:00:30 — a slot the page never
-    // offers. Reachable only by a direct DB write, but the port must not depend
-    // on the app's HH:MM validation.
     const f = await seed("close-seconds", { buffer: 0 });
     await adminQuery(
       `update public.studio_availability_default
@@ -360,10 +318,6 @@ describe("regressions from adversarial review", () => {
     const day = new Date();
     day.setUTCDate(day.getUTCDate() + 10);
     const d = day.toISOString().slice(0, 10);
-    // A conflict ending at 16:00:30 LOCAL. With buffer 0 its after-conflict
-    // anchor is 16:00:30, whose service end is 17:00:30 — past the real 17:00
-    // close but inside a naive 17:00:45 bound. The hourly walk alone can never
-    // land in that 45-second gap, so the conflict is what makes this reproduce.
     await adminQuery(
       `insert into public.studio_timed_blocks (studio_id, starts_at, ends_at, category, practitioner_id)
        values ($1,
@@ -374,7 +328,6 @@ describe("regressions from adversarial review", () => {
     );
     const [ts, sql] = [await tsOffered(f, d), await sqlCandidates(f, d)];
     expect(fmt(sql), "seconds in close_time must not change the offered set").toEqual(fmt(ts));
-    // And the off-grid 16:00:30 start must be refused outright.
     const anchor = await adminQuery(
       `select public.public_booking_local_to_utc($1::date,'16:00:30'::time,$2) as t`,
       [d, f.tz],
@@ -401,7 +354,6 @@ describe("regressions from adversarial review", () => {
     const [ts, sql] = [await tsOffered(f, d), await sqlCandidates(f, d)];
     expect(sql.length, "the opening anchor family must survive").toBeGreaterThan(0);
     expect(fmt(sql)).toEqual(fmt(ts));
-    // And the first offered slot must actually be bookable.
     const r = await adminQuery(
       `select public.validate_public_booking_slot($1,$2,$3,$4::timestamptz,
                $4::timestamptz + make_interval(mins => $5)) as v`,
@@ -411,7 +363,6 @@ describe("regressions from adversarial review", () => {
   });
 
   it("the validator never raises, even on a non-positive interval", async () => {
-    // It is independently grantable and its contract says it returns codes.
     const f = await seed("never-raises");
     const r = await adminQuery(
       `select public.validate_public_booking_slot($1,$2,$3,
@@ -423,17 +374,7 @@ describe("regressions from adversarial review", () => {
 });
 
 describe("precision domain — JavaScript milliseconds, by truncation", () => {
-  // Postgres timestamptz keeps MICROseconds; a JS Date keeps milliseconds and
-  // truncates on parse. A reservation boundary carrying microseconds would make
-  // the SQL anchor .123456 while the page offers .123 — the page would offer a
-  // slot the command refused. Both engines are normalised to milliseconds.
-  //
-  // NOTE these tests deliberately inspect the RAW textual timestamp too. An
-  // earlier version of this file compared only `new Date(v).getTime()`, which
-  // truncates the SQL value before the comparison and therefore HID the very
-  // mismatch it was supposed to catch.
 
-  /** The SQL candidates as raw microsecond-precision text. */
   async function sqlCandidateText(f: Fixture, dateStr: string): Promise<string[]> {
     const r = await adminQuery(
       `select to_char(c at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US') as t
@@ -448,7 +389,6 @@ describe("precision domain — JavaScript milliseconds, by truncation", () => {
     const day = new Date();
     day.setUTCDate(day.getUTCDate() + 9);
     const d = day.toISOString().slice(0, 10);
-    // A timed block whose end carries microseconds.
     await adminQuery(
       `insert into public.studio_timed_blocks (studio_id,starts_at,ends_at,category,practitioner_id)
        values ($1,
@@ -481,7 +421,6 @@ describe("precision domain — JavaScript milliseconds, by truncation", () => {
       [f.studioId, clientId, f.serviceId, new Date(offered[2]).toISOString(), (randomUUID() + randomUUID()).replace(/-/g, "")],
     );
     expect(r.rows[0].result).toBe("created");
-    // Push microseconds onto the committed appointment's boundaries.
     await adminQuery(
       `update public.appointments
           set starts_at = starts_at + interval '654321 microseconds',
@@ -516,7 +455,6 @@ describe("precision domain — JavaScript milliseconds, by truncation", () => {
     const day = new Date();
     day.setUTCDate(day.getUTCDate() + 11);
     const d = day.toISOString().slice(0, 10);
-    // A conflict whose START carries microseconds drives conflict.start - dur - buf.
     await adminQuery(
       `insert into public.studio_timed_blocks (studio_id,starts_at,ends_at,category,practitioner_id)
        values ($1,
@@ -546,7 +484,7 @@ describe("precision domain — JavaScript milliseconds, by truncation", () => {
     const offered = await tsOffered(f, d);
     expect(offered.length).toBeGreaterThan(0);
     for (const ms of offered) {
-      const iso = new Date(ms).toISOString(); // exactly what the form posts
+      const iso = new Date(ms).toISOString();
       const v = await adminQuery(
         `select public.validate_public_booking_slot($1,$2,$3,$4::timestamptz,
                  $4::timestamptz + make_interval(mins => $5)) as v`,
@@ -557,28 +495,8 @@ describe("precision domain — JavaScript milliseconds, by truncation", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// WAIT-v4 PR0 — a protected buffer that crosses LOCAL MIDNIGHT
-// ---------------------------------------------------------------------------
-
 describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
-  // `studio_calendar_reservations` stores an appointment's ACTUAL end (0152);
-  // both engines re-apply the studio buffer to reach its PROTECTED end. Both
-  // read the reservation set with `ends_at > window_start` — the ACTUAL end —
-  // so a 23:50 appointment under a 30-minute buffer, protected to 00:20, was
-  // never loaded for the following day and LOCAL MIDNIGHT WAS OFFERED, while
-  // validate_public_booking_slot and 0152's enforce_appointment_buffer both
-  // refused it.
-  //
-  // Reachable ONLY by a studio whose open time falls within `buffer` minutes of
-  // local midnight, which is why every fixture here opens at 00:00.
-  //
-  // The existing cases in this file seed `studio_timed_blocks`, and a timed
-  // block is protected to its RAW end — it takes no buffer. That is precisely
-  // why none of them reaches this, and why the defect sat in both engines
-  // unnoticed.
 
-  /** 23:50-local the previous day, derived from the studio's own timezone. */
   async function seedPrevEveningAppointment(f: Fixture, dateStr: string) {
     const clientId = randomUUID();
     await adminQuery(
@@ -599,7 +517,6 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
     return clientId;
   }
 
-  /** The studio-local wall time of an instant, as HH:MM. */
   async function localOf(f: Fixture, iso: string): Promise<string> {
     const r = await adminQuery(
       `select to_char($1::timestamptz at time zone st.timezone, 'HH24:MI') as t
@@ -609,7 +526,7 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
     return r.rows[0].t as string;
   }
 
-  const DATE = "2027-06-16"; // mid-month, clear of both DST transition weeks
+  const DATE = "2027-06-16";
 
   it("1. SQL no longer offers local midnight", async () => {
     const f = await seed("mid-sql", { open: "00:00", close: "08:00", buffer: 30 });
@@ -626,8 +543,6 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
   });
 
   it("2. and it still offers the protected end itself", async () => {
-    // The over-correction control: a repair that dropped the whole morning would
-    // satisfy case 1. 00:20 is the protected end, and touching is allowed.
     const f = await seed("mid-end", { open: "00:00", close: "08:00", buffer: 30 });
     await seedPrevEveningAppointment(f, DATE);
     const sql = await sqlCandidates(f, DATE);
@@ -638,9 +553,6 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
   });
 
   it("3. CONTROL — with a ZERO buffer local midnight still stands", async () => {
-    // The reservation protects nothing past its own end, so 00:00 is genuinely
-    // free and the authority accepts it. Proves the repair is scoped to the
-    // buffered case and did not simply narrow the morning.
     const f = await seed("mid-zero", { open: "00:00", close: "08:00", buffer: 0 });
     await seedPrevEveningAppointment(f, DATE);
     const sql = await sqlCandidates(f, DATE);
@@ -651,9 +563,6 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
   });
 
   it("4. SET EQUALITY — TS and SQL agree in the midnight scenario", async () => {
-    // The case the rest of this file could not reach. Before the repair the two
-    // engines agreed only by sharing the same defect; after it they agree on the
-    // corrected set. This is the parity claim PR0 exists to make.
     const f = await seed("mid-parity", { open: "00:00", close: "08:00", buffer: 30 });
     await seedPrevEveningAppointment(f, DATE);
     const [ts, sql] = await Promise.all([tsOffered(f, DATE), sqlCandidates(f, DATE)]);
@@ -664,7 +573,6 @@ describe("WAIT-v4 PR0: the buffer that crosses local midnight", () => {
   });
 
   it("5. and the write authority accepts exactly what they now offer", async () => {
-    // Closes the loop the defect opened: the first offered start must validate.
     const f = await seed("mid-accept", { open: "00:00", close: "08:00", buffer: 30 });
     await seedPrevEveningAppointment(f, DATE);
     const sql = await sqlCandidates(f, DATE);

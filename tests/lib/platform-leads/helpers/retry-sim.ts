@@ -1,9 +1,5 @@
 import { readFileSync } from "node:fs";
 
-// A FAKE-TIME model of lead-alert retries, built from 0213's own schedule and
-// the sweep's own constants, so a proof run on it cannot drift from either.
-// Minutes for schedule time; milliseconds for time inside one trigger run.
-
 const SQL = readFileSync("supabase/migrations/0213_platform_lead_alerts.sql", "utf8");
 const minutes = (lit: string) => {
   const [n, unit] = lit.split(" ");
@@ -50,7 +46,6 @@ export function simulate(c: SimConfig): SimResult {
       if (t - a.arrival >= WINDOW || (a.first !== null && t - a.first >= CUTOFF)) a.status = "expired";
     }
   };
-  // Events: arrivals (the immediate post-save send, outside any sweep) and trigger ticks.
   const ticks: Array<{ t: number; trig: Trigger }> = [];
   for (const trig of c.triggers) {
     if (trig.atMinuteOfDay !== undefined) {
@@ -80,7 +75,6 @@ export function simulate(c: SimConfig): SimResult {
       const sendWindow = trig.budgetMs - c.settleReserveMs - used;
       const cutOff = c.sendMs > sendWindow;
       used += cutOff ? sendWindow : c.sendMs;
-      // A cut-off send is ambiguous: retried later under the same key.
       attempt(a, e.t, !cutOff && up(e.t));
       n += 1;
     }

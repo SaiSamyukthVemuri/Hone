@@ -37,7 +37,7 @@ describe("a call never overruns its budget (checked before every item's worth of
       const r = await runRounds({ budgetMs: budget, mode: { mode: "background" }, deps: m.deps, now: m.now });
       expect(m.now() - t0).toBeLessThanOrEqual(budget);
       expect(r.budgetSpent).toBe(true);
-      expect(m.left()).toBeGreaterThan(0); // nothing dropped: it is still queued for the next call
+      expect(m.left()).toBeGreaterThan(0);
     });
   }
   it("fast items drain a large queue inside the budget, in rounds of at most 5", async () => {
@@ -78,7 +78,6 @@ describe("retry: one click, bounded, and a hang can never lead to a second email
   });
 });
 
-/** A fake owner-session client that APPLIES the eq/in/order/range filters it is given, over in-memory tables. */
 function fakeDb(tables: Record<string, Record<string, unknown>[]>) {
   return {
     from(name: string) {
@@ -116,9 +115,8 @@ describe("the number shown on the retry confirm equals what the action retries",
     for (const b of shown) panelRefused += tallyItems((await loadBatchItems(db, "s", b.id))!).refused;
     const targets = (await loadRefusedTargets(db, "s"))!;
     expect(targets).toHaveLength(panelRefused);
-    expect(panelRefused).toBe(10); // one per shown batch; the two older batches and the other studio's row are not counted
+    expect(panelRefused).toBe(10);
     expect(targets.some((t) => t.itemId === "other")).toBe(false);
-    // Unknown outcomes are never targets.
     expect(targets.every((t) => t.itemId.endsWith("-0"))).toBe(true);
   });
 });
@@ -144,7 +142,7 @@ describe("a thrown delivery is UNKNOWN, never refused (worker and retry)", () =>
   it("worker: deliver throws -> settle unknown/delivery_unknown", async () => {
     const { runBatchChunk } = await import("@/lib/waitlist/over-invite-worker");
     const settled: string[] = [];
-    let served = false; // a leased item is not handed out again
+    let served = false;
     await runBatchChunk({
       claim: async () => (served ? { ok: true, items: [] } : ((served = true), { ok: true, items: [{ itemId: "i", batchId: "b", studioId: "s", entryId: "e", actorUserId: "a", serviceId: "v", startDate: "d", endDate: "d", allowedWeekdays: null, ttlHours: 1 }] })),
       admit: async () => ({ ok: true, result: "admitted", issued }),
@@ -175,7 +173,6 @@ describe("retry re-checks each item and never double sends", () => {
     });
     const target = [{ entryId: "e1", itemId: "i1", studioId: "s" }];
     const [a, b] = await Promise.all([retryDeliveries(mk(), target), retryDeliveries(mk(), target)]);
-    // The first marks it retry_started before replacing, so the second finds it no longer retryable. (Without the mark both would send.)
     expect(sends).toBe(1);
     expect([a[0].status, b[0].status].sort()).toEqual(["sent", "skipped"]);
   });
@@ -194,7 +191,7 @@ describe("retry re-checks each item and never double sends", () => {
       { kind: "unknown", stillRetryable: async () => ({ state: "failed", invitationId: "inv-1" }), replace: async () => ({ ok: true, result: "invitation_redeemed" }), deliver: async () => "accepted", settle: async (_t, o, why) => (settled.push(`${o}:${why}`), { ok: true, result: "settled" }), sleep: async () => {} },
       [{ entryId: "e", itemId: "i", studioId: "s" }],
     );
-    expect(settled).toEqual(["failed:retry_started", "failed:retry_not_possible"]); // a permanent refusal is not offered again
+    expect(settled).toEqual(["failed:retry_started", "failed:retry_not_possible"]);
   });
 });
 
@@ -208,7 +205,6 @@ describe("what is retryable: only the right rows", () => {
     mixed("5", "issued", null),
     mixed("6", "sent", null),
     mixed("7", "skipped", "owner_stopped"),
-    // A retry that found the invitation over. A SAFE STOP: no retry kind may ever select these again.
     mixed("8", "failed", "invitation_expired"),
     mixed("9", "failed", "invitation_ended"),
   ];
@@ -246,7 +242,6 @@ describe("an invitation found over is a SAFE STOP: recorded once, counted ended,
         );
       expect((await run())[0]).toMatchObject({ status: "skipped", reason: code });
       expect(item).toMatchObject({ state: "failed", reason_class: code });
-      // The item no longer appears for either retry kind, so a second click has nothing to replace.
       expect(await loadRefusedTargets(db(), "s")).toEqual([]);
       expect(await loadUnknownTargets(db(), "s")).toEqual([]);
       expect(tallyItems([{ state: "failed", reason_class: code }]).ended).toBe(1);
@@ -295,7 +290,6 @@ describe("two server instances racing on one item: exactly one email", () => {
     const issued = { invitationId: "inv-2", rawToken: "t", issuedAt: new Date(), expiresAt: new Date(), deliveryEmail: null, deliveryName: null };
     const deps = (retryDeliveriesFn: typeof retryDeliveries) => ({
       kind: "refused" as const,
-      // Both instances read the item BEFORE either replaces.
       stillRetryable: async () => ({ state: row.state, invitationId: latest }),
       replace: async (_e: string, expected: string | null) => {
         if (expected !== latest) return { ok: true as const, result: "state_changed" };
@@ -316,7 +310,7 @@ describe("two server instances racing on one item: exactly one email", () => {
     vi_.vi.resetModules();
     const a = (await import("@/lib/waitlist/over-invite-retry")).retryDeliveries;
     vi_.vi.resetModules();
-    const b = (await import("@/lib/waitlist/over-invite-retry")).retryDeliveries; // a separate module instance: its in-process guard is separate
+    const b = (await import("@/lib/waitlist/over-invite-retry")).retryDeliveries;
     const target = [{ entryId: "e1", itemId: "i1", studioId: "s" }];
     const [ra, rb] = await Promise.all([a(deps(a), target), b(deps(b), target)]);
     expect(sends).toBe(1);
@@ -343,7 +337,7 @@ describe("nothing is delivered unless replace answered replaced", () => {
       expect(delivered).toBe(0);
       expect(settled.some((x) => x.startsWith("sent"))).toBe(false);
       expect(r[0].status).toBe("skipped");
-      if (result === "state_changed") expect(settled).toEqual(["failed:retry_started:unknown"]); // left as the other caller has it
+      if (result === "state_changed") expect(settled).toEqual(["failed:retry_started:unknown"]);
     });
   }
   it("the mark and the invitation check receive the values just read", async () => {
@@ -417,8 +411,6 @@ describe("the retry mark gates everything after it", () => {
       },
       [{ entryId: "e", itemId: "i-sent", studioId: "s" }],
     );
-    // The mark names the state seen (unknown). After the replace the item is `failed` (older replace) or `issued` (current replace), so the later settle names no state;
-    // the new invitation id is its guard (see over-invite-replace-compat.test.ts).
     expect(calls).toEqual(["failed:retry_started:unknown", "sent:null:undefined"]);
   });
 });

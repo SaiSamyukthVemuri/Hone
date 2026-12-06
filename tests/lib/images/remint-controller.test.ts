@@ -8,10 +8,6 @@ import {
 } from "@/lib/images/grid-photo-recovery";
 import { createRemintController, oncePerErrorEvent } from "@/lib/images/remint-controller";
 
-// FETT photos (HON-43), Codex P1 4307807754: a re-mint is an ABORTABLE request.
-// A timed-out attempt is aborted before the retry is sent, so the retry is a
-// genuinely new request, and nothing outlives the cell.
-
 const URLS: GridPhotoUrls = { previewUrl: "orig-1", thumbUrl: "thumb-1" };
 const T = GRID_PHOTO_REMINT_TIMEOUT_MS;
 
@@ -47,7 +43,6 @@ function harness(opts: { honourAbort?: boolean } = {}) {
     get state() {
       return state;
     },
-    /** Move the cell's state from outside (another transition), for settle cases. */
     force(next: GridPhotoState) {
       state = next;
     },
@@ -117,7 +112,7 @@ describe("timeout ABORTS the in-flight request", () => {
       await flush();
     }
     expect(h.state.stage).toBe("original");
-    h.c.onImageError(); // the original fails to load too
+    h.c.onImageError();
     for (let i = 0; i < 2; i++) {
       vi.advanceTimersByTime(T);
       await flush();
@@ -136,7 +131,7 @@ describe("rejection takes the SAME path as a timeout", () => {
     await flush();
     expect(h.calls).toHaveLength(2);
     expect(h.state.pending).toEqual({ variant: "thumb", attempt: 2 });
-    expect(vi.getTimerCount()).toBe(1); // only attempt 2's
+    expect(vi.getTimerCount()).toBe(1);
   });
 
   it("a request that THROWS synchronously is a rejection too", async () => {
@@ -222,7 +217,7 @@ describe("lifetime", () => {
   it("settle when the LIVE state has nothing pending aborts whatever is still in flight", async () => {
     const h = harness();
     h.c.onImageError();
-    h.force({ ...h.state, pending: null }); // the cell moved on by another transition
+    h.force({ ...h.state, pending: null });
     h.c.settle();
     expect(h.calls[0].signal.aborted).toBe(true);
     expect(h.c.inFlight()).toBe(0);
@@ -230,11 +225,6 @@ describe("lifetime", () => {
   });
 
   it("Codex P2 4307931365: a STALE settle (the render saw nothing pending) never cancels a LIVE re-mint", async () => {
-    // An image that failed BEFORE hydration: the per-src effect calls
-    // onImageError(), which starts a re-mint and moves stateRef to pending,
-    // and the next effect in the same commit, still holding the render's
-    // `pending === null`, calls settle(). That must not abort the request,
-    // or the cell stays pending on its dead URL forever.
     const h = harness();
     h.c.onImageError();
     h.c.settle();
@@ -256,11 +246,11 @@ describe("lifetime", () => {
 
   it("Codex 4308035620: a StrictMode replay (start → dispose → activate) RE-ISSUES the pending attempt, and the cell recovers", async () => {
     const h = harness();
-    h.c.onImageError(); // attempt 1 in flight, state pending
-    h.c.dispose(); // StrictMode's simulated unmount aborts it...
+    h.c.onImageError();
+    h.c.dispose();
     expect(h.calls[0].signal.aborted).toBe(true);
     expect(h.state.pending).toEqual({ variant: "thumb", attempt: 1 });
-    h.c.activate(); // ...and the re-mount must not leave it stranded
+    h.c.activate();
     expect(h.calls).toHaveLength(2);
     expect(h.calls[1].signal.aborted).toBe(false);
     expect(h.c.inFlight()).toBe(1);
@@ -273,11 +263,11 @@ describe("lifetime", () => {
   it("activate re-issues the SAME attempt (the bound of four is unchanged) and nothing when an attempt is in flight", async () => {
     const h = harness();
     h.c.onImageError();
-    h.c.activate(); // a plain mount with attempt 1 already in flight: nothing new
+    h.c.activate();
     expect(h.calls).toHaveLength(1);
     h.c.dispose();
     h.c.activate();
-    vi.advanceTimersByTime(T); // the re-issued attempt 1 times out → attempt 2
+    vi.advanceTimersByTime(T);
     await flush();
     expect(h.calls).toHaveLength(3);
     expect(h.state.pending).toEqual({ variant: "thumb", attempt: 2 });
@@ -289,8 +279,8 @@ describe("oncePerErrorEvent (Codex 4308035614): one error EVENT, one transition"
     const h = harness();
     const onError = oncePerErrorEvent(() => h.c.onImageError());
     const ev = new Event("error");
-    onError({ nativeEvent: ev }); // React's synthetic event
-    onError(ev); // the native listener, same event
+    onError({ nativeEvent: ev });
+    onError(ev);
     expect(h.calls).toHaveLength(1);
     expect(h.writes).toHaveLength(1);
   });
@@ -298,14 +288,14 @@ describe("oncePerErrorEvent (Codex 4308035614): one error EVENT, one transition"
   it("the double delivery used to demote AND fail the original from one event; now the original is untouched", async () => {
     const h = harness();
     h.c.onImageError();
-    h.calls[0].resolve(null); // the derivative refused → demoted to the original
+    h.calls[0].resolve(null);
     await flush();
     expect(h.state.stage).toBe("original");
     const onError = oncePerErrorEvent(() => h.c.onImageError());
     const lateDuplicate = new Event("error");
     onError({ nativeEvent: lateDuplicate });
     const before = h.calls.length;
-    onError(lateDuplicate); // same event again, through the other path
+    onError(lateDuplicate);
     expect(h.calls.length).toBe(before);
   });
 
@@ -320,8 +310,6 @@ describe("oncePerErrorEvent (Codex 4308035614): one error EVENT, one transition"
   });
 });
 
-
-// CLN-005 uses the same deferred-request style as the existing remint cases.
 import { createPhotoPreviewController, type PhotoPreviewState } from "@/lib/images/photo-preview-controller";
 
 function previewRequests() {

@@ -7,12 +7,6 @@ import {
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
 
-// Regression for the reported iPhone defect: tapping "Move appointment" made the
-// whole footer/button vanish for ~1s (while the invisible action still ran), then
-// reappear as "Moving appointment…". The submit control must NEVER disappear or be
-// invisibly clickable. These tests delay the move server action so the pending UI can
-// be inspected across frames, and prove duplicate-submit protection + failure recovery.
-
 test.describe.configure({ mode: "serial" });
 
 const instant = (v: string | Date): number => new Date(v).getTime();
@@ -25,13 +19,10 @@ let seed: E2eSeed;
 let clientId: string;
 let apptId: string;
 
-// Per-page control over the move server-action network response.
 type MoveControl = { delayMs: number; abort: boolean; count: number };
 async function installMoveInterceptor(page: Page): Promise<MoveControl> {
   const ctrl: MoveControl = { delayMs: 0, abort: false, count: 0 };
   await page.route("**/calendar/**", async (route, request) => {
-    // Server actions POST to the current route. We only act while a flag is set —
-    // set only around the Move tap, when the sole action POST is the move itself.
     if (request.method() === "POST" && (ctrl.delayMs > 0 || ctrl.abort)) {
       ctrl.count += 1;
       if (ctrl.abort) {
@@ -53,8 +44,6 @@ async function ownerPage(browser: Browser, viewport: { width: number; height: nu
   return { ctx, page, ctrl };
 }
 
-// Open Move → Custom time, enter a valid future outside-hours time + acknowledge.
-// Does NOT submit.
 async function openCustomReady(page: Page, date: string, time: string) {
   await page.goto(`/calendar/${apptId}`);
   const dialog = page.getByRole("dialog", { name: "Move appointment" });
@@ -93,30 +82,23 @@ test("mobile Move submit: footer stays painted, immediate disabled 'Moving…', 
     const dialog = await openCustomReady(page, futureYmd(400), "05:00");
     const confirm = dialog.getByRole("button", { name: /Move appointment|Moving appointment/ });
     const keep = dialog.getByRole("button", { name: "Keep current time" });
-    const footer = confirm.locator("xpath=.."); // the footer div is the button's parent
+    const footer = confirm.locator("xpath=..");
     const vp = page.viewportSize()!;
 
     await expect(confirm).toHaveText(/^Move appointment$/);
     await expect(confirm).toBeEnabled();
 
-    // Delay the move response so we can inspect the pending UI.
     ctrl.delayMs = 2500;
     await confirm.click();
 
-    // 1-6: the SAME button is still there, visible, in the viewport, disabled, and its
-    // text changed synchronously to "Moving appointment…".
     await expect(confirm).toBeVisible();
     await expect(confirm).toHaveText(/Moving appointment/);
     await expect(confirm).toBeDisabled();
     await expect(confirm).toHaveAttribute("aria-busy", "true");
-    // 7: Keep current time remains visible + disabled.
     await expect(keep).toBeVisible();
     await expect(keep).toBeDisabled();
-    // 10: modal remains open.
     await expect(dialog).toBeVisible();
 
-    // 2/3/4 + 8/9: over multiple frames the button + footer stay visible, on-screen,
-    // above the bottom safe area, and the footer never collapses to zero height.
     for (let i = 0; i < 4; i++) {
       const b = (await confirm.boundingBox())!;
       expect(b, `frame ${i}: submit button has a box`).toBeTruthy();
@@ -130,15 +112,12 @@ test("mobile Move submit: footer stays painted, immediate disabled 'Moving…', 
       await page.waitForTimeout(400);
     }
 
-    // 11/12: a forced second click during the pending window starts NO second request.
     await confirm.dispatchEvent("click");
     await page.waitForTimeout(100);
 
-    // Let the delayed move resolve → success closes the dialog.
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });
     expect(ctrl.count, "exactly one move request was issued").toBe(1);
 
-    // Success: same appointment id, moved to the custom time, no duplicate row.
     const after = await getAppointmentsForClient(seed.studioId, clientId);
     expect(after).toHaveLength(before.length);
     const moved = after.find((a) => a.id === apptId)!;
@@ -156,22 +135,18 @@ test("mobile Move submit: footer stays painted, immediate disabled 'Moving…', 
     const confirm = dialog.getByRole("button", { name: /Move appointment|Moving appointment/ });
     const footer = confirm.locator("xpath=..");
 
-    // Abort the move request → the client sees a safe failure.
     ctrl.abort = true;
     await confirm.click();
 
-    // Footer + dialog never disappear; error surfaces; button becomes enabled again.
     await expect(footer).toBeVisible();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("alert")).toBeVisible();
     await expect(confirm).toHaveText(/^Move appointment$/, { timeout: 10_000 });
     await expect(confirm).toBeEnabled();
-    // The entered custom time + acknowledgement are retained for a deliberate retry.
     await expect(dialog.locator('input[type="time"]')).toHaveValue("23:15");
     await expect(dialog.getByRole("checkbox")).toBeChecked();
     expect(ctrl.count, "exactly one (failed) request was issued").toBe(1);
 
-    // Retry succeeds once the network recovers → the appointment moves.
     ctrl.abort = false;
     await confirm.click();
     await expect(dialog).toHaveCount(0, { timeout: 15_000 });

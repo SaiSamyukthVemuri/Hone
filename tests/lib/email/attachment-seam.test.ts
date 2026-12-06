@@ -1,27 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-// ===========================================================================
-// PAY-RECEIPT-PDF — one Resend path, one attachments array
-// ===========================================================================
-//
-// `payload.attachments` used to be a direct ASSIGNMENT for the calendar
-// invite. A second assignment for the receipt PDF would have silently
-// clobbered it, and the symptom would have been a missing .ics on some other
-// email entirely -- a defect in a feature this lane never touched.
-//
-// Widening the one transport is also what keeps "no second Resend path" true:
-// a separate client would fork From-header sanitisation, Reply-To, the 15s
-// timeout and the retryable/terminal classification the receipt row depends on.
-// ===========================================================================
-
 const h = vi.hoisted(() => ({
   payloads: [] as Array<Record<string, unknown>>,
 }));
 
-// RESCHEDULE-E2E-01: the seam is now `getResendTransport()`, not the raw
-// `resend` export. Stubbing the RESOLVER rather than the client is also what
-// the send path actually calls, so this mock can no longer pass while the real
-// path reaches a different transport.
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <hello@hone.care>",
   getResendTransport: () => ({
@@ -66,7 +48,6 @@ describe("the attachments array accumulates instead of overwriting", () => {
   });
 
   it("BOTH coexist — the ics is not clobbered by the pdf", async () => {
-    // The regression this seam was rewritten to prevent.
     await sendEmailSafely({
       ...BASE,
       icsContent: "BEGIN:VCALENDAR",
@@ -87,16 +68,12 @@ describe("the attachments array accumulates instead of overwriting", () => {
 
   it("there is exactly ONE Resend client in the codebase", async () => {
     const { execSync } = await import("node:child_process");
-    // `new Resend(` anywhere outside the one client module would be a second path.
     const hits = execSync(
       "grep -rln 'new Resend(' lib app --include=*.ts --include=*.tsx || true",
       { encoding: "utf8", cwd: process.cwd() },
     )
       .split("\n")
       .filter(Boolean);
-    // Exactly one. lib/ops/alert-email.ts is the separate OPERATOR alert path
-    // and it takes its client from this same module rather than constructing
-    // its own. This lane added no client and no second transport.
     expect(hits.sort()).toEqual(["lib/email/client.ts"]);
   });
 });

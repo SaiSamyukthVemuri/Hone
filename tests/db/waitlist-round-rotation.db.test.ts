@@ -6,22 +6,6 @@ import { waitUntilBlocked } from "./helpers/waitlist-concurrency";
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// 0324 -- A FULL ADMISSION ROUND MUST NOT GATE A SEND.
-//
-// Codex P2 on #1408: 0192 refuses to close a round while any offer it authorised
-// is live (`live_offers_outstanding`), and refuses to issue from a full one
-// (`round_full`). With the owner's round controls gone, a round that reached its
-// allowance (redeemed seats count forever) blocked every send until every live
-// offer settled, even when the studio-wide fit had room.
-//
-// The fix lives INSIDE the 9-argument admit, under the studio lock it already
-// takes: after the fit guard, a full round is closed and a fresh one opened in
-// the same transaction. 0192 is untouched. Safe because the fit guard counts
-// live invitations STUDIO-WIDE across every round, so an offer left in a closed
-// round still counts.
-// ===========================================================================
-
 afterAll(async () => {
   await closePool();
 });
@@ -29,7 +13,6 @@ afterAll(async () => {
 type Row = Record<string, unknown> & { result: string; raw_token: string };
 type Fixture = { studioId: string; userId: string; serviceId: string };
 
-/** A studio whose ONE open round has the given allowance (a legacy owner-typed round when small). */
 async function fixture(label: string, roundAllowance: number): Promise<Fixture> {
   const s = await seedStudio(`r324-${label}`);
   const svc = await q<{ id: string }>(
@@ -75,7 +58,6 @@ const liveCount = (studioId: string) =>
     [studioId],
   ).then((r) => r[0].n);
 
-/** A round of allowance 1 that is FULL because of one LIVE offer. */
 async function fullRoundWithLiveOffer(label: string, allowance = 1) {
   const f = await fixture(label, allowance);
   const firstTokens: string[] = [];
@@ -87,7 +69,6 @@ async function fullRoundWithLiveOffer(label: string, allowance = 1) {
   }
   const before = await openRounds(f.studioId);
   expect(before).toHaveLength(1);
-  // The pre-condition that makes the bug: 0192 will not close it.
   const closeTry = await q<{ close_new_client_waitlist_admission_round: string }>(
     `select public.close_new_client_waitlist_admission_round($1,$2) as close_new_client_waitlist_admission_round`,
     [f.studioId, f.userId],
@@ -111,7 +92,6 @@ describe("a full round with live offers does not stop a send that the studio-wid
     expect(open[0].allowance).toBe(100);
     const old = all.find((x) => x.id === fullRound.id)!;
     expect(old.closed_at).not.toBeNull();
-    // Closed by the owner the database derived, never by a parameter.
     const owner = await q<{ id: string }>(`select id from public.practitioners where studio_id=$1 and user_id=$2`, [f.studioId, f.userId]);
     expect(old.closed_by_practitioner_id).toBe(owner[0].id);
     expect(await liveCount(f.studioId)).toBe(2);
@@ -128,7 +108,6 @@ describe("a full round with live offers does not stop a send that the studio-wid
   it("full round + NO room -> no_capacity, and the round is left exactly as it was", async () => {
     const { f, fullRound } = await fullRoundWithLiveOffer("noroom");
     const e = await entry(f, "next");
-    // fit 1 with one live competing offer: no_capacity takes precedence over round_full.
     expect((await admit(f, e, 1)).result).toBe("no_capacity");
     const open = await openRounds(f.studioId);
     expect(open).toHaveLength(1);
@@ -151,9 +130,8 @@ describe("a full round with live offers does not stop a send that the studio-wid
   it("an offer left behind in the closed round still counts in the guard and still redeems", async () => {
     const { f, firstTokens, fullRound } = await fullRoundWithLiveOffer("behind");
     const e2 = await entry(f, "second");
-    expect((await admit(f, e2, 2)).result).toBe("admitted"); // rotates
+    expect((await admit(f, e2, 2)).result).toBe("admitted");
     const e3 = await entry(f, "third");
-    // fit 2, two live offers (one in the closed round): the guard still sees the left-behind one.
     expect((await admit(f, e3, 2)).result).toBe("no_capacity");
 
     const red = await q<{ result: string }>(`select result from public.redeem_new_client_waitlist_invitation($1)`, [firstTokens[0]]);
@@ -229,7 +207,7 @@ describe("rotation racing a concurrent send", () => {
 
       await A.query("begin");
       const ra = await A.query(ADMIT, args(a));
-      expect(ra.rows[0].result).toBe("admitted"); // A rotated the round and holds the studio lock
+      expect(ra.rows[0].result).toBe("admitted");
 
       await B.query("begin");
       const pendingB = B.query(ADMIT, args(b));

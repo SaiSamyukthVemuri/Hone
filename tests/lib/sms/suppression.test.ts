@@ -8,22 +8,6 @@ import {
   type SuppressionCandidate,
 } from "@/lib/sms/suppression";
 
-// COMMS-01B — STOP must not narrow when studios stop sharing a number.
-//
-// THE REGRESSION THIS FILE EXISTS TO CATCH. Today every studio texts from one
-// deployment-global sender, so "the carrier blocked it" and "Hone blocked it"
-// have the same practical reach and nobody has had to tell them apart. Give
-// each studio its own number and they come apart:
-//
-//     Someone texts STOP to Studio A's number. The carrier blocks that PAIR of
-//     numbers. Studio B has a different number, so the carrier's block does not
-//     cover it -- and Studio B resumes texting a person who opted out.
-//
-// Hone's internal rule is deliberately broader than the carrier's: opting out
-// is a statement by a PERSON about their PHONE. These tests pin that breadth so
-// a future "resolve the inbound To-number to one studio and scope the opt-out
-// to it" -- which will look like a tidy improvement in review -- goes red.
-
 const OPTED_OUT = "2026-09-01T10:00:00.000Z";
 
 function client(over: Partial<SuppressionCandidate> = {}): SuppressionCandidate {
@@ -40,16 +24,12 @@ describe("the two suppression scopes are named and different", () => {
   it("carrier suppression is sender-scoped; Hone suppression is phone-wide", () => {
     expect(CARRIER_SUPPRESSION_SCOPE).toBe("sender_scoped");
     expect(HONE_SUPPRESSION_SCOPE).toBe("phone_wide");
-    // If these ever became equal, the distinction the whole file rests on
-    // would have quietly collapsed.
     expect(CARRIER_SUPPRESSION_SCOPE).not.toBe(HONE_SUPPRESSION_SCOPE);
   });
 });
 
 describe("PHONE_WIDE_HONE_SUPPRESSION across two studio senders", () => {
   it("STOP on studio A's number opts the same person out of studio B", () => {
-    // One person, two studios, and -- after COMMS-01B -- two different Twilio
-    // numbers. The STOP arrives on A's.
     const candidates = [
       client({ id: "a-client", studio_id: "studio-a" }),
       client({ id: "b-client", studio_id: "studio-b" }),
@@ -68,9 +48,6 @@ describe("PHONE_WIDE_HONE_SUPPRESSION across two studio senders", () => {
   });
 
   it("the number the STOP arrived on is not an input at all", () => {
-    // The signature cannot express "scope this to the studio that received
-    // it", which is the point: the parameter that would enable the regression
-    // deliberately does not exist.
     const args = selectHoneSuppressionTargets.length;
     expect(args).toBe(1);
     const shape = { candidates: [], fromPhone: "+14165550100" };
@@ -81,18 +58,13 @@ describe("PHONE_WIDE_HONE_SUPPRESSION across two studio senders", () => {
   });
 
   it("opting out through one studio blocks sending from the other", () => {
-    // The consent gate consults the person, never the sender.
     const optedOut = { sms_consent_at: "2026-01-01T00:00:00Z", sms_opted_out_at: OPTED_OUT };
     expect(honeSuppressionAllowsSend(optedOut)).toBe(false);
 
-    // And a studio having a brand new number changes nothing: there is no
-    // sender parameter for it to change.
     expect(honeSuppressionAllowsSend.length).toBe(1);
   });
 
   it("matches across stored formats, so a real STOP cannot miss", () => {
-    // The canonicalization bug that once let a 10-digit stored number and an
-    // E.164 inbound fail to resolve to the same person.
     const candidates = [
       client({ id: "ten-digit", studio_id: "studio-a", phone: "416-555-0100" }),
       client({ id: "e164", studio_id: "studio-b", phone: "+14165550100" }),
@@ -127,7 +99,6 @@ describe("PHONE_WIDE_HONE_SUPPRESSION across two studio senders", () => {
   });
 
   it("an unmatchable From selects nobody rather than everybody", () => {
-    // Fail closed: a garbled From must never opt out the entire table.
     const { targets } = selectHoneSuppressionTargets({
       candidates: [client(), client({ id: "two", studio_id: "studio-b" })],
       fromPhone: "not-a-phone",
@@ -146,8 +117,6 @@ describe("PHONE_WIDE_HONE_SUPPRESSION across two studio senders", () => {
 
 describe("MUTATION CONTROL (suppression rule)", () => {
   it("scoping the opt-out to the receiving studio leaves studio B sending", () => {
-    // Perform the mutation for real: the plausible per-studio version, which
-    // resolves the inbound To-number to one studio and filters to it.
     function mutatedSelect(input: {
       candidates: readonly SuppressionCandidate[];
       fromPhone: string;
@@ -172,13 +141,9 @@ describe("MUTATION CONTROL (suppression rule)", () => {
       receivingStudioId: "studio-a",
     });
 
-    // The mutation leaves studio B's client opted IN -- free to be texted from
-    // studio B's own number, which the carrier never blocked. That is the
-    // regression, demonstrated rather than asserted about.
     expect(mutated.targets.map((t) => t.id)).toEqual(["a-client"]);
     expect(mutated.targets.map((t) => t.id)).not.toContain("b-client");
 
-    // The real rule reaches both.
     const real = selectHoneSuppressionTargets({
       candidates,
       fromPhone: "+14165550100",
@@ -187,14 +152,6 @@ describe("MUTATION CONTROL (suppression rule)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 0208 — THE SAME LAW, READ RATHER THAN APPLIED
-// ---------------------------------------------------------------------------
-//
-// A STOP stamps the rows that exist when it arrives. A row created later with
-// the same number carries no stamp, so a consent recorded against it would
-// look textable. `isPhoneSuppressedPhoneWide` asks the STOP route's own
-// question of the stamps that already exist, anywhere.
 describe("0208 — isPhoneSuppressedPhoneWide", () => {
   it("is true when ANY row with this number, in ANY studio, already said STOP", () => {
     const candidates = [client({ id: "b-client", studio_id: "studio-b", sms_opted_out_at: OPTED_OUT })];

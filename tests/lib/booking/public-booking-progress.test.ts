@@ -6,9 +6,6 @@ import {
   type PublicBookFormSurface,
 } from "@/lib/booking/new-client-admission-surface";
 
-// HON-124 item 8: the public booking journey says which step the client is on,
-// out of how many, and only on the surfaces that ARE steps of that journey.
-
 const ALL: PublicBookFormSurface[] = [
   "chooser",
   "existing_no_services",

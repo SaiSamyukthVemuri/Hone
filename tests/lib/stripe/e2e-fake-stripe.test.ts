@@ -13,14 +13,6 @@ import {
   resetFakeStripeState,
 } from "@/lib/stripe/e2e-fake-stripe";
 
-// Security proof for the server-only fake-Stripe activation boundary. The guard
-// is a PURE env-evaluation function, so the matrix passes an env object and never
-// mutates the real process environment. Fail-closed: fake mode is OFF unless the
-// exact local-E2E shape is present, and impossible in any deployed runtime.
-
-// The exact approved local-E2E shape (the Playwright server runs `next start`, so
-// NODE_ENV=production — the guard intentionally does NOT gate on NODE_ENV; the
-// positive HONE_E2E_* markers + the Vercel/deployment rejection are the boundary).
 const LOCAL_E2E_ENV = {
   HONE_E2E_FAKE_STRIPE: "1",
   HONE_E2E_RUN_ID: "run-abcd1234",
@@ -77,7 +69,6 @@ describe("activation guard — REJECTED matrix (fail-closed)", () => {
         VERCEL_ENV: "production",
       } as unknown as NodeJS.ProcessEnv);
     } catch (e) {
-      // The VERCEL_ENV label is fine; no secret/token is echoed.
       expect(String(e)).not.toMatch(/sk_(test|live)_|whsec_|SUPABASE|SERVICE_ROLE/);
     }
   });
@@ -150,20 +141,16 @@ describe("exposure / dependency guards (no browser or request control)", () => {
     }
   });
   it("no NEXT_PUBLIC_* variable is READ to control fake mode", () => {
-    // The guard may DOCUMENT that it avoids NEXT_PUBLIC_*, but must never read one.
     for (const src of [GUARD, FAKE, SEAM]) {
       expect(src).not.toMatch(/env\.NEXT_PUBLIC_/);
     }
   });
   it("no route or client component reads HONE_E2E_FAKE_STRIPE (only the guard does)", () => {
-    // The seam/fake reach the flag ONLY through the guard module's functions.
     expect(SEAM).not.toMatch(/HONE_E2E_FAKE_STRIPE/);
     expect(FAKE).not.toMatch(/HONE_E2E_FAKE_STRIPE/);
     expect(SEAM).toMatch(/isE2eFakeStripeEnabled|assertFakeStripeNotRequestedInDeployment/);
   });
   it("the fake unit tests require no real Stripe secret", () => {
-    // This suite constructs the fake + guard purely from env objects; no
-    // STRIPE_SECRET_KEY is read. (Sanity: the fake module never reads it.)
     expect(FAKE).not.toMatch(/STRIPE_SECRET_KEY/);
   });
 });
@@ -174,7 +161,6 @@ describe("production-path invariance (seam)", () => {
     "utf8",
   );
   it("returns the studio's REAL platform client by default; the fake only after the guard passes AND the studio's platform resolves", () => {
-    // HON-90: a studio with no verified or configured platform is refused even under the fake.
     expect(SEAM).toMatch(/if \(isE2eFakeStripeEnabled\(\)\) \{\s*const route = await resolveStudioPlatform\(studioId, purpose, process\.env, payment\);\s*if \(!route\.ok\) throw new StripePlatformUnavailableError\(route\.reason\);\s*return createFakeStripe\(\);/);
     expect(SEAM).toMatch(/const stripe = await requireStripeForStudio\(studioId, purpose, payment\);\s*return stripe;/);
     expect(SEAM.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n")).not.toMatch(/\bgetStripe\(/);
@@ -196,8 +182,6 @@ describe("fake-call recorder — invocation vs effect, run-isolated, test-safe",
     else process.env.HONE_E2E_RUN_ID = prev;
   });
 
-  // Invocation = every pi_create call; effect = a create that produced a NEW
-  // result for a previously-unseen idempotency key (replay=false).
   const invocations = (run: string) =>
     getFakeStripeCalls(run).filter((c) => c.method === "pi_create");
   const effects = (run: string) =>
@@ -236,8 +220,7 @@ describe("fake-call recorder — invocation vs effect, run-isolated, test-safe",
     ) => Promise<{ id: string }>;
     const a = await create({ amount: 100, currency: "cad" }, { idempotencyKey: "k1" });
     const b = await create({ amount: 100, currency: "cad" }, { idempotencyKey: "k1" });
-    expect(a.id).toBe(b.id); // idempotent: same synthetic result
-    // The replay is NOT hidden: two invocations recorded, only one effect.
+    expect(a.id).toBe(b.id);
     expect(invocations(RUN)).toHaveLength(2);
     expect(effects(RUN)).toHaveLength(1);
     expect(invocations(RUN)[0].replay).toBe(false);
@@ -291,11 +274,9 @@ describe("fake-call recorder — invocation vs effect, run-isolated, test-safe",
   });
 
   it("the recorded shape carries no client/email/card/PHI fields", () => {
-    // The recorder type is method/key/account/amount/currency/resultId/replay only.
     const keys = ["method", "idempotencyKey", "stripeAccount", "amountCents", "currency", "resultId", "replay"];
     const src = readFileSync(join(process.cwd(), "lib/stripe/e2e-fake-stripe.ts"), "utf8");
     for (const forbidden of ["email", "last4", "customer", "client_id", "card_", "signature", "cvc", "secret"]) {
-      // no forbidden field is recorded (the FakeStripeCall type block)
       const typeBlock = src.slice(src.indexOf("export type FakeStripeCall"), src.indexOf("};", src.indexOf("export type FakeStripeCall")));
       expect(typeBlock.toLowerCase()).not.toContain(forbidden);
     }

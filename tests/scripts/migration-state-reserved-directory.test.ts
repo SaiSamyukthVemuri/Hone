@@ -5,8 +5,6 @@ import { describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs without types
 import { getMigrationState, mergeReservedDeclarations, reservedFromDirectory } from "../../scripts/migration-state.mjs";
 
-// Reserved numbers may be declared as one marker file per number. The same validation applies as for the array in the canonical record.
-
 describe("reservedFromDirectory (pure)", () => {
   it("four-digit names are reservations, sorted; README.md is ignored", () => {
     expect(reservedFromDirectory(["0335", "README.md", "0333"])).toEqual({ declared: ["0333", "0335"], invalid: [] });

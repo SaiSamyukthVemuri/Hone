@@ -2,12 +2,6 @@ import { isValidElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-44 slice 1b: the owner-managed Business pages (Analytics, revenue
-// statements, capacity, financials) refuse a practitioner who opens the URL
-// directly. The refusal is in place (never a redirect), names the owner, and
-// happens before any database client is constructed, so no studio money or
-// capacity figure can reach the RSC payload. Synthetic ids only.
-
 const h = vi.hoisted(() => ({
   identity: vi.fn(),
   createClient: vi.fn(),

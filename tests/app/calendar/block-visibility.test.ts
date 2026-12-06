@@ -8,11 +8,6 @@ import {
   TIMED_BLOCK_LABEL,
 } from "@/app/(app)/calendar/calendar-format";
 
-// PR #300 — calendar blocked-time visibility + open-hours clarity (Chloe pilot
-// feedback). Month view now surfaces blocked time; the week full-day blockout
-// shows its reason; open hours read more clearly. Render/source only — no
-// booking-slot change, no settings IA change, no migration.
-
 const TZ = "America/Toronto";
 const neverClosed = () => false;
 
@@ -41,8 +36,7 @@ describe("recurring break + timed block labels still resolve", () => {
 });
 
 describe("groupMonthBlockedByDate (month view receives block data)", () => {
-  // A UTC instant whose Toronto-local date is the given YYYY-MM-DD at ~noon.
-  const at = (date: string) => `${date}T16:00:00.000Z`; // 12:00 EDT
+  const at = (date: string) => `${date}T16:00:00.000Z`;
 
   it("marks every date a full-day blockout spans, carrying its reason", () => {
     const m = groupMonthBlockedByDate(
@@ -110,19 +104,16 @@ describe("calendar block-visibility wiring (source pins)", () => {
 
   it("week view shows the blockout reason instead of hard-coded Blocked", () => {
     expect(DAYCOL).toMatch(/\{displayBlockoutLabel\(blockedReason\)\}/);
-    // The bare hard-coded ">Blocked<" label node is gone.
     expect(DAYCOL).not.toMatch(/>\s*Blocked\s*</);
     expect(PAGE).toMatch(/blockedReason=\{blockoutReasonByDate\.get\(date\) \?\? null\}/);
   });
 
   it("open-hours tint uses a clearer (non-100/80) treatment", () => {
-    // The prior too-subtle bg-neutral-100/80 fill is replaced.
     expect(DAYCOL).not.toMatch(/bg-neutral-100\/80/);
     expect(DAYCOL).toMatch(/bg-neutral-200\/70/);
   });
 
   it("does NOT touch booking-slot logic or settings IA", () => {
-    // This PR is calendar render only.
     expect(PAGE).not.toMatch(/getAvailableSlots|SLOT_GRANULARITY|FALLBACK_GRANULARITY/);
     for (const src of [PAGE, MONTH, DAYCOL]) {
       expect(src).not.toMatch(/settings\/(availability|calendar)/);

@@ -11,28 +11,12 @@ import {
   type Membership,
 } from "./helpers/in-memory-provisioning-store";
 
-// WILLOW ADOPTION — establishing 0191's lifecycle over an ALREADY-OWNED sender.
-//
-// The property under test is that "adopt" is a DIFFERENT PROVIDER OPERATION
-// from "purchase", not a flag on it. It must reach the same end state — a row
-// that is `active` only on a real provider test — while never buying, never
-// creating a Messaging Service, and never moving a number between services.
-//
-// The most valuable assertion in this file is a NEGATIVE one: purchase count
-// stays at zero. Everything else could be right and that could still be wrong,
-// and the failure would cost real money on a real account.
-//
-// No real Twilio call is reachable: the fake is used directly here, and in
-// production resolveProvisioningProvider() returns it unless
-// HONE_SMS_PROVISIONING_LIVE is set, which nothing sets.
-
 const STUDIO_A = "studio-a";
 const STUDIO_B = "studio-b";
 const OWNER_A = "user-owner-a";
 const STAFF_A = "user-staff-a";
 const OWNER_B = "user-owner-b";
 
-/** Willow's existing inventory. */
 const WILLOW_NUMBER = "+14165550100";
 const WILLOW_PN_SID = "PN" + "a".repeat(32);
 const WILLOW_MG_SID = "MG" + "b".repeat(32);
@@ -50,11 +34,6 @@ let store: InMemoryProvisioningStore;
 const INBOUND = "https://hone.care/api/twilio/inbound-sms";
 const STATUS = "https://hone.care/api/twilio/message-status";
 
-/**
- * The account owns Willow's number, it is in Willow's service, and that service
- * is ALREADY configured the way Hone requires. This is the only shape adoption
- * may proceed from.
- */
 function ownedAndAssociated(): FakeProviderScript {
   return {
     preOwnedNumbers: { [WILLOW_NUMBER]: WILLOW_PN_SID },
@@ -93,11 +72,9 @@ describe("1 + 8. an already-owned number enters the 0191 lifecycle", () => {
 
     const row = store.live(STUDIO_A)!;
     expect(row.status).toBe("active");
-    // The identifiers are the ones the PROVIDER reported, not invented.
     expect(row.phoneNumberSid).toBe(WILLOW_PN_SID);
     expect(row.messagingServiceSid).toBe(WILLOW_MG_SID);
     expect(row.phoneNumber).toBe(WILLOW_NUMBER);
-    // Activation still required a real test result.
     expect(row.lastTestOkAt).not.toBeNull();
   });
 
@@ -120,8 +97,6 @@ describe("2. NO PURCHASE — the assertion that protects real money", () => {
   });
 
   it("the availability/search path is never entered", async () => {
-    // Willow OWNS the number, so it is not "available"; asking would either
-    // fail or, worse, invite a purchase of something else.
     await adopt();
     expect(provider.calls.search).toBe(0);
     expect(provider.calls.availability).toBe(0);
@@ -176,8 +151,6 @@ describe("3. wrong account / wrong resource is refused", () => {
   });
 
   it("the provider answering about a DIFFERENT number is refused", async () => {
-    // Guards against a provider (or a mistaken filter) returning a neighbouring
-    // record: adopting it would attach Hone to a number nobody chose.
     provider = new FakeSmsProvisioningProvider({
       preOwnedNumbers: { "+14165550999": WILLOW_PN_SID },
       accountServices: [{ sid: WILLOW_MG_SID, numbers: ["+14165550999"] }],
@@ -216,12 +189,10 @@ describe("2 + 4. DECISION 2 — the association census is complete and truthful"
       reason: "number_in_other_service",
       discovered: { association: "in_other_service" },
     });
-    // Truthful AND safe: recognisable in the console, not a usable identifier.
     const ids = (outcome as { discovered: { safeServiceIds: string[] } }).discovered.safeServiceIds;
     expect(ids).toHaveLength(1);
     expect(ids[0]).toBe(`MG…${OTHER_MG_SID.slice(-4)}`);
     expect(ids[0]).not.toBe(OTHER_MG_SID);
-    // NEVER detached or moved.
     expect(provider.calls.attach).toBe(0);
   });
 
@@ -239,8 +210,6 @@ describe("2 + 4. DECISION 2 — the association census is complete and truthful"
   });
 
   it("PAGINATION IS EXHAUSTED before absence is claimed", async () => {
-    // The number sits in a service on the THIRD page. A first-page-only walk
-    // would report not_associated and invite an attach that moves it.
     const services = [
       { sid: "MG" + "1".repeat(32), numbers: [] },
       { sid: "MG" + "2".repeat(32), numbers: [] },
@@ -269,19 +238,12 @@ describe("2 + 4. DECISION 2 — the association census is complete and truthful"
       failServicePage: 2,
     });
     const outcome = await adopt();
-    // SUPERSEDED SHAPE, SAME PROPERTY. This once expected
-    // number_association_unavailable, because the census swallowed HTTP
-    // failures. The page failure now keeps its provider classification, which is
-    // strictly more truthful -- and the decisive property is unchanged: it did
-    // NOT read as absence.
     expect(outcome).toMatchObject({ ok: false, result: "failed", reason: "provider_unavailable" });
     expect((outcome as { reason: string }).reason).not.toBe("number_not_in_named_service");
     expect(provider.calls.attach).toBe(0);
   });
 
   it("4b. a 200 page whose CONTENT is unreadable is still a census gap", async () => {
-    // The distinction the fix preserves: an unreadable body is `unavailable`,
-    // an unreadable REQUEST is a provider error.
     provider = new FakeSmsProvisioningProvider({
       preOwnedNumbers: { [WILLOW_NUMBER]: WILLOW_PN_SID },
       accountServices: [
@@ -300,8 +262,6 @@ describe("2 + 4. DECISION 2 — the association census is complete and truthful"
   });
 
   it("4c. a 401 during the census is NON-retryable, not a retryable gap", async () => {
-    // The whole point: a credential problem must not be laundered into
-    // "try again later".
     provider = new FakeSmsProvisioningProvider({
       ...ownedAndAssociated(),
       membershipProbeFails: true,
@@ -318,7 +278,6 @@ describe("2 + 4. DECISION 2 — the association census is complete and truthful"
   });
 
   it("an unreadable membership probe keeps its provider classification", async () => {
-    // SUPERSEDED SHAPE, SAME PROPERTY: still a refusal, still never absence.
     provider = new FakeSmsProvisioningProvider({
       ...ownedAndAssociated(),
       membershipProbeFails: true,
@@ -329,8 +288,6 @@ describe("2 + 4. DECISION 2 — the association census is complete and truthful"
   });
 
   it("contradictory associations FAIL CLOSED as ambiguous", async () => {
-    // Two services claiming one number. Choosing the expected one would let
-    // adoption proceed exactly when the provider cannot say where it is.
     provider = new FakeSmsProvisioningProvider({
       preOwnedNumbers: { [WILLOW_NUMBER]: WILLOW_PN_SID },
       accountServices: [
@@ -393,7 +350,6 @@ describe("1. DECISION 1 — adoption inspects configuration and NEVER writes it"
     expect(provider.calls.attach).toBe(0);
     expect(provider.calls.purchase).toBe(0);
     expect(provider.calls.createService).toBe(0);
-    // A mismatch is NOT a test failure: no message was sent either.
     expect(provider.calls.testSend).toBe(0);
   });
 
@@ -439,8 +395,6 @@ describe("5. retry is idempotent", () => {
   });
 
   it("a retry after a parked failure reuses the claim and converges", async () => {
-    // First attempt: the test message fails, so the attempt parks in `error`
-    // with its identifiers recorded and its claim key intact.
     provider = new FakeSmsProvisioningProvider({
       ...ownedAndAssociated(),
       testSendFails: "provider_timeout",
@@ -452,7 +406,6 @@ describe("5. retry is idempotent", () => {
     expect(parked.phoneNumberSid).toBe(WILLOW_PN_SID);
     expect(parked.lastTestOkAt).toBeNull();
 
-    // The retry recovers on the SAME row and the SAME claim key.
     provider.script = ownedAndAssociated();
     const key = parked.claimKey;
     const second = await adopt();
@@ -475,15 +428,12 @@ describe("5. retry is idempotent", () => {
 
 describe("6. a competing or stale claim cannot take over", () => {
   it("a live claim EXCLUDES a second adoption, which performs no provider effect", async () => {
-    // Hold the claim without finishing: the test send hangs the attempt in
-    // `provisioning` behind a live lease.
     provider = new FakeSmsProvisioningProvider({
       ...ownedAndAssociated(),
       testSendFails: "provider_timeout",
     });
     const store2 = new InMemoryProvisioningStore(MEMBERS);
     store = store2;
-    // Claim directly so the row stays `provisioning` with a live lease.
     await store.claim({
       studioId: STUDIO_A,
       actorUserId: OWNER_A,
@@ -501,8 +451,6 @@ describe("6. a competing or stale claim cannot take over", () => {
   });
 
   it("a DISPLACED adopter performs no further provider effect and reports lease_lost", async () => {
-    // Stall the adopter at its test send, let the lease expire, take the
-    // attempt over, then let the old one resume.
     let takenOver = false;
     const stalling = new FakeSmsProvisioningProvider(ownedAndAssociated());
     const original = stalling.sendProvisioningTest.bind(stalling);
@@ -510,7 +458,6 @@ describe("6. a competing or stale claim cannot take over", () => {
       if (!takenOver) {
         takenOver = true;
         store.now += store.leaseMs + 1;
-        // A newer generation takes the attempt over.
         await store.claim({
           studioId: STUDIO_A,
           actorUserId: OWNER_A,
@@ -525,15 +472,11 @@ describe("6. a competing or stale claim cannot take over", () => {
 
     const outcome = await adopt();
     expect(outcome).toMatchObject({ result: "lease_lost" });
-    // The displaced worker never activated anything.
     expect(store.live(STUDIO_A)!.status).not.toBe("active");
     expect(stalling.calls.purchase).toBe(0);
   });
 
   it("displaced AT THE OWNERSHIP READ: the adoption-only fence point", async () => {
-    // takeover-matrix.test.ts declares lookupOwnedNumber "adoption-path only"
-    // and requires this path to prove it. A displaced worker must stop at the
-    // read itself, before it can configure or send anything.
     const stalling = new FakeSmsProvisioningProvider(ownedAndAssociated());
     const originalLookup = stalling.lookupOwnedNumber.bind(stalling);
     let firstCall = true;
@@ -555,7 +498,6 @@ describe("6. a competing or stale claim cannot take over", () => {
 
     const outcome = await adopt();
     expect(outcome).toMatchObject({ result: "lease_lost" });
-    // Nothing downstream of the read was reached.
     expect(stalling.calls.inboundWebhook).toBe(0);
     expect(stalling.calls.statusCallback).toBe(0);
     expect(stalling.calls.testSend).toBe(0);
@@ -565,10 +507,6 @@ describe("6. a competing or stale claim cannot take over", () => {
 
   it("every provider call runs through the fence", async () => {
     await adopt();
-    // Adoption performs exactly THREE fenced provider operations now that it
-    // configures nothing: the ownership census, the configuration read, and the
-    // provisioning test. Asserting the exact number means a fourth appearing --
-    // a configuration write sneaking back in -- fails here.
     expect(store.fenceCalls).toHaveLength(3);
     expect(store.fenceCalls.every((c) => c.phoneNumber === WILLOW_NUMBER)).toBe(true);
     expect(store.fenceCalls.every((c) => c.granted)).toBe(true);
@@ -587,8 +525,6 @@ describe("7. a provider-test failure NEVER produces ACTIVE", () => {
     const row = store.live(STUDIO_A)!;
     expect(row.status).not.toBe("active");
     expect(row.lastTestOkAt).toBeNull();
-    // The resources are real and must be remembered, or Hone pays for a number
-    // it has no record of.
     expect(row.phoneNumberSid).toBe(WILLOW_PN_SID);
   });
 
@@ -625,7 +561,6 @@ describe("10. ordinary purchase-new behaviour is unchanged", () => {
   });
 
   it("the purchase path never calls the adoption read", async () => {
-    // The two paths are genuinely separate: neither leaks into the other.
     await provisionStudioSmsSender({
       store,
       provider,
@@ -644,22 +579,6 @@ describe("10. ordinary purchase-new behaviour is unchanged", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// CODEX P2 — a lost finalize response must not become a false failure.
-// ---------------------------------------------------------------------------
-//
-// createProvisioningStore.finalize maps BOTH a transport error and an
-// unrecognised payload to `invalid_input`, and neither of those says anything
-// about whether the transaction committed. So the realistic bad case is:
-// finalize COMMITS the sender to `active`, the response is lost, the store
-// reports `invalid_input`, adoption goes to park the attempt -- and the park
-// discovers the row is already live.
-//
-// The purchase path already answers this: its failWith returns
-// `{ ok: true, result: "already_active" }` when the store says so. Adoption
-// omitted that branch, so it reported FAILED over a sender the database had
-// just activated.
-
 describe("CODEX P2 — activation that commits with a lost response", () => {
   it("1. finalize succeeds normally -> adopted", async () => {
     const outcome = await adopt();
@@ -671,16 +590,12 @@ describe("CODEX P2 — activation that commits with a lost response", () => {
     store.loseFinalizeResponse = true;
     const outcome = await adopt();
 
-    // The database is the authority, and it says this sender is live.
     expect(store.live(STUDIO_A)!.status).toBe("active");
     expect(outcome).toMatchObject({ ok: true, result: "already_active" });
-    // The established identity is returned through the existing result shape.
     expect((outcome as { senderId: string }).senderId).toBe(store.live(STUDIO_A)!.id);
   });
 
   it("3. finalize genuinely fails and the park lands -> stays failed", async () => {
-    // Success must be justified by the STORE saying already_active, never by
-    // finalize having merely returned invalid_input.
     provider = new FakeSmsProvisioningProvider({
       ...ownedAndAssociated(),
       testSendFails: "provider_rejected",
@@ -691,12 +606,6 @@ describe("CODEX P2 — activation that commits with a lost response", () => {
   });
 
   it("3b. finalize returns invalid_input but NOTHING committed -> stays failed", async () => {
-    // THE DISCRIMINATING CASE, and the one an earlier version of this suite
-    // missed. `invalid_input` is returned both when the write committed and its
-    // answer was lost, and when the write never landed at all — the two are
-    // indistinguishable from the answer alone. So success must be justified by
-    // the STORE saying `already_active`, never by the reason code. A mutation
-    // that returned success on `finalize_failed` passed every other test here.
     store.failFinalizeWithoutCommitting = true;
     const outcome = await adopt();
     expect(store.live(STUDIO_A)!.status).not.toBe("active");
@@ -704,7 +613,6 @@ describe("CODEX P2 — activation that commits with a lost response", () => {
   });
 
   it("4. fail() answers lease_lost -> stays lease_lost", async () => {
-    // Displacement still outranks everything; the new branch must not swallow it.
     store.loseFinalizeResponse = true;
     store.fail = async () => "lease_lost";
     const outcome = await adopt();
@@ -728,17 +636,6 @@ describe("CODEX P2 — activation that commits with a lost response", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// CODEX P2-1 — one canonical phone number for the whole operation.
-// ---------------------------------------------------------------------------
-//
-// 0191's claim does `nullif(btrim(coalesce(p_phone_number,'')),'')` and stores
-// the TRIMMED value in `claimed_phone_number`. `renew_studio_sms_lease` then
-// compares `s.claimed_phone_number = p_phone_number` with NO trim. So a caller
-// that claims with a raw value and keeps carrying that raw value fails its own
-// fence on the very first provider call -- and reports `lease_lost`, which says
-// "another worker took over" about a whitespace mismatch.
-
 describe("CODEX P2-1 — the canonical number is derived once", () => {
   const PADDED = `  ${WILLOW_NUMBER}  `;
 
@@ -756,8 +653,6 @@ describe("CODEX P2-1 — the canonical number is derived once", () => {
     await adopt({ phoneNumber: PADDED });
     const row = store.live(STUDIO_A)!;
     expect(row.claimedPhoneNumber).toBe(WILLOW_NUMBER);
-    // Every fence call must carry exactly what the claim stored, or the fence
-    // is comparing two different strings.
     expect(store.fenceCalls.length).toBeGreaterThan(0);
     expect(store.fenceCalls.every((c) => c.phoneNumber === WILLOW_NUMBER)).toBe(true);
   });
@@ -774,8 +669,6 @@ describe("CODEX P2-1 — the canonical number is derived once", () => {
   });
 
   it("5. a genuinely invalid number is still refused, never coerced", async () => {
-    // Trimming is canonicalization. Turning "4165550100" into "+14165550100"
-    // would be INVENTING a number the operator did not choose.
     for (const bad of ["4165550100", "+1 416 555 0100", "not-a-number", "  ", "+0123456789"]) {
       store = new InMemoryProvisioningStore(MEMBERS);
       provider = new FakeSmsProvisioningProvider(ownedAndAssociated());
@@ -790,19 +683,6 @@ describe("CODEX P2-1 — the canonical number is derived once", () => {
     expect(store.live(STUDIO_A)!.phoneNumber).toBe(WILLOW_NUMBER);
   });
 });
-
-// ---------------------------------------------------------------------------
-// CODEX P2-2 — a service entry we cannot read makes the census UNAVAILABLE.
-// ---------------------------------------------------------------------------
-//
-// The page walker parsed each entry and SKIPPED the ones it could not read,
-// then reported the census complete. But the skipped service could be the one
-// holding the number, so "complete" was a claim the evidence did not support --
-// and the verdict became `not_associated`, which is exactly the reading that
-// licenses attaching a number out of a service that already has it.
-//
-// This is the same rule already applied one level up, to pages. It simply was
-// not applied to the entries inside a page.
 
 describe("CODEX P2-2 — malformed service entries fail the census closed", () => {
   const withEntries = (services: unknown[]): FakeProviderScript => ({
@@ -845,13 +725,10 @@ describe("CODEX P2-2 — malformed service entries fail the census closed", () =
     );
     const outcome = await adopt();
     expect(outcome).toMatchObject({ reason: "number_association_unavailable" });
-    // NOT adopted, even though the expected service was among the readable ones.
     expect(outcome.ok).toBe(false);
   });
 
   it("6. THE DEFECT: a malformed entry can never yield NOT_ASSOCIATED", async () => {
-    // The malformed entry is the one holding the number. Skipping it and
-    // reporting "not associated" is the reading that would license an attach.
     provider = new FakeSmsProvisioningProvider(
       withEntries([
         { sid: WILLOW_MG_SID, numbers: [] },
@@ -874,26 +751,7 @@ describe("CODEX P2-2 — malformed service entries fail the census closed", () =
   });
 });
 
-// ---------------------------------------------------------------------------
-// CODEX P2-A — activation evidence must name the adopted number.
-// ---------------------------------------------------------------------------
-//
-// sendProvisioningTest posts to a MESSAGING SERVICE, and a service is a POOL.
-// On a freshly purchased sender the pool holds exactly one number, so "the
-// service can send" and "this number can send" are the same statement. On an
-// ADOPTED service they are not: the studio's existing service may hold several
-// senders, Twilio picks one, and a successful send proves only that SOME sender
-// worked. Finalizing the selected number on that evidence activates a number
-// nothing ever tested.
-
 describe("CODEX P2-A — activation evidence is about THIS number", () => {
-  // SUPERSEDED CONTRACT, KEPT HONEST. This suite originally proved the sender by
-  // reading it back off the create response. That inference was timing-sensitive
-  // and was replaced by naming the sender on the send itself, so the assertions
-  // below now state what the NEW contract makes true. They are not deleted:
-  // the property under test — a number only reaches ACTIVE if IT sent — is the
-  // same one, and it is worth keeping a suite that would notice if the newer
-  // mechanism stopped delivering it.
 
   it("1. a single-sender service: the adopted number is the sender -> adopted", async () => {
     expect(await adopt()).toMatchObject({ ok: true, result: "adopted" });
@@ -901,9 +759,6 @@ describe("CODEX P2-A — activation evidence is about THIS number", () => {
   });
 
   it("2. a MULTI-SENDER service cannot substitute another sender", async () => {
-    // Under the old contract the pool's choice decided this. Now the send names
-    // its sender, so the pool's preference is simply not consulted -- and the
-    // adopted number is the one proven.
     provider = new FakeSmsProvisioningProvider({
       preOwnedNumbers: { [WILLOW_NUMBER]: WILLOW_PN_SID },
       accountServices: [
@@ -922,9 +777,6 @@ describe("CODEX P2-A — activation evidence is about THIS number", () => {
   });
 
   it("3. a number NOT in the service's sender pool is refused by the provider", async () => {
-    // The provider is the authority on its own pool. This is the case the old
-    // inference could never see: it would have read back whatever the service
-    // chose and been satisfied.
     provider = new FakeSmsProvisioningProvider({
       preOwnedNumbers: { [WILLOW_NUMBER]: WILLOW_PN_SID },
       accountServices: [
@@ -948,9 +800,6 @@ describe("CODEX P2-A — activation evidence is about THIS number", () => {
   });
 
   it("5. an UNPOPULATED reported sender is no longer a failure", async () => {
-    // The inversion, and the whole reason for the change: with only a service
-    // sid, `from` can be absent for a send that is perfectly fine. Failing on it
-    // rejected healthy adoptions.
     provider = new FakeSmsProvisioningProvider({
       ...ownedAndAssociated(),
       testSendFromMissing: true,
@@ -974,15 +823,6 @@ describe("CODEX P2-A — activation evidence is about THIS number", () => {
     expect(store.live(STUDIO_A)!.lastTestOkAt).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// CODEX P2-B — every adoption refusal maps into 0191's vocabulary.
-// ---------------------------------------------------------------------------
-//
-// ProvisioningStore.fail persists `errorCode` as `last_error_code`, and 0191
-// constrains only its SHAPE (^[a-z][a-z0-9_]{2,63}$) -- which an adoption-only
-// string satisfies. So an unmapped refusal does not fail loudly; it persists
-// quietly as a code no other part of Hone understands.
 
 describe("CODEX P2-B — no adoption-only string reaches last_error_code", () => {
   const VALID: string[] = [
@@ -1047,31 +887,14 @@ describe("CODEX P2-B — no adoption-only string reaches last_error_code", () =>
       store = new InMemoryProvisioningStore(MEMBERS);
       const outcome = await adopt();
 
-      // The caller still receives the RICH adoption reason.
       expect((outcome as { reason?: string }).reason).toBe(reason);
 
-      // But what persists must be vocabulary 0191 understands.
       const persisted = store.live(STUDIO_A)?.lastErrorCode;
       expect(persisted, `${reason} persisted "${persisted}"`).not.toBeNull();
       expect(VALID, `${reason} persisted "${persisted}"`).toContain(persisted);
     });
   }
 });
-
-// ---------------------------------------------------------------------------
-// CODEX P2 — bind the test message to the adopted sender.
-// ---------------------------------------------------------------------------
-//
-// Reading the sender back off the create response is timing-sensitive: with
-// only a MessagingServiceSid, Twilio may not have completed sender selection
-// when it answers, so `from` can be absent for a send that is perfectly fine.
-// Proof that depends on a field that may not be populated yet is not proof.
-//
-// Ownership and exact service association are ALREADY established before this
-// point, so the test can simply ask for the sender it means: MessagingServiceSid
-// plus an explicit From. Twilio accepts both together when the From is in that
-// service's sender pool, and rejects the message otherwise — which turns the
-// proof into the provider's own acknowledgement instead of our inference.
 
 describe("CODEX P2 — the provisioning test names its sender", () => {
   function recordSends() {
@@ -1102,8 +925,6 @@ describe("CODEX P2 — the provisioning test names its sender", () => {
   });
 
   it("3. another pool member can never satisfy the adopted-number test", async () => {
-    // The service holds two senders. With an explicit From there is nothing for
-    // the pool to choose, so the other member cannot stand in.
     provider = new FakeSmsProvisioningProvider({
       preOwnedNumbers: { [WILLOW_NUMBER]: WILLOW_PN_SID },
       accountServices: [
@@ -1114,7 +935,6 @@ describe("CODEX P2 — the provisioning test names its sender", () => {
           statusUrl: STATUS,
         },
       ],
-      // The pool WOULD have picked the other one.
       testSendFrom: "+14165550777",
     });
     const seen = recordSends();
@@ -1125,7 +945,6 @@ describe("CODEX P2 — the provisioning test names its sender", () => {
   });
 
   it("4. the provider rejecting the requested From fails closed", async () => {
-    // Twilio refuses a From that is not in the service's sender pool.
     provider = new FakeSmsProvisioningProvider({
       ...ownedAndAssociated(),
       rejectExplicitFrom: true,
@@ -1152,9 +971,6 @@ describe("CODEX P2 — the provisioning test names its sender", () => {
   });
 
   it("7. an unpopulated response sender is NOT a failure any more", async () => {
-    // This is the timing sensitivity the change removes: with an explicit From,
-    // a create response that has not yet filled in `from` is still a successful
-    // send of the sender we named.
     provider = new FakeSmsProvisioningProvider({
       ...ownedAndAssociated(),
       testSendFromMissing: true,
@@ -1163,8 +979,6 @@ describe("CODEX P2 — the provisioning test names its sender", () => {
   });
 
   it("8. a CONTRADICTORY reported sender still fails closed", async () => {
-    // Null means "not known yet". A populated value that disagrees with the
-    // From we asked for is a real contradiction, not a timing artifact.
     provider = new FakeSmsProvisioningProvider({
       ...ownedAndAssociated(),
       reportContradictorySender: "+14165550888",
@@ -1175,22 +989,7 @@ describe("CODEX P2 — the provisioning test names its sender", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// CODEX P2 — the parking write has its own verdict.
-// ---------------------------------------------------------------------------
-//
-// Adoption parks a failed attempt with store.fail(). Only `failed` means the row
-// actually moved to `error`. `invalid_input` (an unreachable database, or a shape
-// the store refuses to trust), `not_provisioning` and `claim_not_found` all mean
-// the attempt was NOT parked — so the row is probably still `provisioning`
-// behind a live lease, and the retry the failure invites would be turned away as
-// `in_progress`.
-//
-// Reporting the provider error alone is true and still misleading. Both facts
-// have to travel together, exactly as provisionStudioSmsSender already does.
-
 describe("CODEX P2 — an unacknowledged park stays visible", () => {
-  /** Drive a genuine provider failure so the parking write is reached. */
   function failingProvider() {
     return new FakeSmsProvisioningProvider({
       ...ownedAndAssociated(),
@@ -1238,19 +1037,13 @@ describe("CODEX P2 — an unacknowledged park stays visible", () => {
   });
 
   it("7. an unacknowledged park is NOT presented as retry-safe truth", async () => {
-    // The provider error was retryable; the park was not acknowledged. A caller
-    // that reads only `retryable` would retry into a row that is still
-    // provisioning behind a live lease and be turned away as in_progress.
     provider = failingProvider();
     store.failReturns = "invalid_input";
     const outcome = await adopt();
     expect(outcome).toMatchObject({ retryable: true, parked: false });
 
-    // The row never moved, which is exactly what `parked: false` is reporting.
     expect(store.live(STUDIO_A)!.status).toBe("provisioning");
 
-    // And an immediate retry is indeed excluded — the outcome above is the only
-    // warning a caller gets.
     store.failReturns = null;
     const retry = await adopt();
     expect(retry).toMatchObject({ result: "in_progress" });
@@ -1262,19 +1055,6 @@ describe("CODEX P2 — an unacknowledged park stays visible", () => {
     expect(outcome).toMatchObject({ reason: "number_not_owned_by_account", parked: true });
   });
 });
-
-// ---------------------------------------------------------------------------
-// IDENTIFIER-WRITE VERDICT — the asymmetry the candidate had recorded.
-// ---------------------------------------------------------------------------
-//
-// When the provisioning test fails, adoption records the identifiers WITHOUT
-// activating, then parks. Two writes happen, and each has its own verdict. The
-// parking verdict already travelled; the identifier one did not.
-//
-// It matters more for an ADOPTED sender than for a purchased one: the studio
-// already owned these resources, so nothing about them looks new, and an
-// operator told only "the test failed" would go looking for a messaging problem
-// rather than a missing record.
 
 describe("the identifier-write verdict travels too", () => {
   const failingTest = () =>
@@ -1290,7 +1070,6 @@ describe("the identifier-write verdict travels too", () => {
       identifiersRecorded: true,
       identifierResult: "provisioned_untested",
     });
-    // And the row really does hold them.
     expect(store.live(STUDIO_A)!.phoneNumberSid).toBe(WILLOW_PN_SID);
   });
 
@@ -1303,7 +1082,6 @@ describe("the identifier-write verdict travels too", () => {
       identifiersRecorded: false,
       identifierResult: "invalid_input",
     });
-    // The resources exist at the provider and Hone has no record of them.
     expect(store.live(STUDIO_A)!.phoneNumberSid).toBeNull();
   });
 
@@ -1343,7 +1121,6 @@ describe("the identifier-write verdict travels too", () => {
   });
 
   it("7. a refusal that never attempted a write reports null, not false-with-a-verdict", async () => {
-    // "Nothing attempted" and "attempted and refused" are different states.
     provider = new FakeSmsProvisioningProvider({ preOwnedNumbers: {} });
     const outcome = await adopt();
     expect(outcome).toMatchObject({

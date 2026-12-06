@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
-// The desk is a closed surface. These pin its shape by reading the files, so a later change that widens it fails here
-// and is reviewed. Spelling-based on purpose, for rules that are about what a file may mention at all.
-
 const ROOT = process.cwd();
 const walk = (dir: string): string[] =>
   readdirSync(join(ROOT, dir)).flatMap((n) => {
@@ -46,7 +43,6 @@ describe("the desk surface", () => {
     expect((a.match(/export async function/g) ?? []).length).toBe(1);
     expect(a).toMatch(/setSelectedStudioId\(/);
     expect(/createClient|\.from\(|\.rpc\(|@\/lib\/supabase\/(server|client)/.test(a), "the action reads through the guard only and writes nothing else").toBe(false);
-    // The action re-reads the user's active rows before it sets the cookie.
     expect(a.indexOf("await requireReceptionistChoice()")).toBeGreaterThan(-1);
     expect(a.indexOf("await requireReceptionistChoice()")).toBeLessThan(a.indexOf("setSelectedStudioId("));
     for (const f of files) {
@@ -69,7 +65,6 @@ describe("the desk surface", () => {
   });
 
   it("calls the guard in the layout and in every page (a layout's redirect does not stop its page)", () => {
-    // On the code with comments removed, and as an awaited call: a commented-out call or a bare reference must not pass.
     const awaited = /await\s+requireReceptionistWithStudio\(\)/;
     const awaitedChoice = /await\s+requireReceptionistChoice\(\)/;
     expect(stripComments(src("app/(desk)/layout.tsx"))).toMatch(awaited);

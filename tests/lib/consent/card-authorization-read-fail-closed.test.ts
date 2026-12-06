@@ -1,31 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// PAY-READ-01 PR B (R-01 + R-18 + R-19).
-//
-// BEHAVIOURAL, not source-grep. The existing
-// tests/lib/consent/charge-ready-card-authorization.test.ts pins the SHAPE of
-// this helper by reading its text; that cannot see what the helper RETURNS when
-// a read fails, which is the whole finding.
-//
-// The three reads in lib/consent/current-card-authorization.ts each captured
-// `data` and discarded `error`, so a database failure was indistinguishable
-// from a clean empty result and silently became a business fact:
-//
-//   template read fails    -> template null    -> "no_live_template"
-//   signature read fails   -> signature null   -> "unsigned"
-//   active-card read fails -> card null        -> `return base` = signed_current
-//
-// The third is the P1: a DATABASE FAILURE BECAME A SUCCESSFUL AUTHORIZATION.
-//
-// THE HARNESS MUST DISTINGUISH QUERY ERROR FROM ZERO ROWS. If a fake returned
-// `data: null` for both, every assertion below would be vacuous - it would pass
-// against the broken code and the fixed code alike. So responses carry `data`
-// and `error` independently, and each case sets exactly one of them. The three
-// reads hit three DIFFERENT tables, so statement identity is unambiguous.
-//
-// Filters are recorded so the mode/tenant scoping assertions inspect what the
-// query actually asked for rather than trusting the chain.
-
 type Stmt = {
   table: string;
   filters: Array<[string, unknown]>;
@@ -33,7 +7,6 @@ type Stmt = {
 
 const h = vi.hoisted(() => ({
   livemode: true,
-  // table -> { data, error }. Absent entry = clean zero row.
   responses: {} as Record<string, { data: unknown; error: unknown }>,
   stmts: [] as Array<{ table: string; filters: Array<[string, unknown]> }>,
 }));
@@ -49,7 +22,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       const q: Record<string, unknown> = {};
       const settle = () => {
         h.stmts.push({ table: st.table, filters: [...st.filters] });
-        // Absent entry is a CLEAN zero-row read: data null, error null.
         return h.responses[table] ?? { data: null, error: null };
       };
       q.select = () => q;
@@ -99,12 +71,9 @@ beforeEach(() => {
   h.livemode = true;
 });
 
-// A read that SUCCEEDS and returns a row.
 function rowFor(table: string, data: unknown) {
   h.responses[table] = { data, error: null };
 }
-// A read that FAILS. `data` stays null exactly as PostgREST would leave it -
-// which is precisely why discarding `error` was indistinguishable from absence.
 function errorFor(table: string) {
   h.responses[table] = { data: null, error: DB_ERROR };
 }
@@ -118,7 +87,6 @@ describe("R-18: a live-template READ FAILURE is not 'no live template'", () => {
   });
 
   it("template clean ZERO ROW still means no_live_template", async () => {
-    // No response registered = clean zero row. Unchanged semantics.
     const status = await getCardAuthorizationStatus(args());
     expect(status.kind).toBe("no_live_template");
   });
@@ -142,8 +110,6 @@ describe("R-19: a signature READ FAILURE is not 'unsigned'", () => {
 
 describe("R-01 (P1): an active-card READ FAILURE can never pass as authorized", () => {
   beforeEach(() => {
-    // Base authorization is genuinely signed_current in every case here, so the
-    // only variable is what the active-card read does.
     rowFor("consent_form_templates", TEMPLATE);
     rowFor("client_consent_signatures", SIGNATURE);
   });
@@ -156,9 +122,6 @@ describe("R-01 (P1): an active-card READ FAILURE can never pass as authorized", 
   });
 
   it("base signed_current + clean ZERO card row keeps the legitimate no-card behaviour", async () => {
-    // Deliberate existing semantics: with no active card row the base
-    // signed_current passes through so an Add Card flow can verify base
-    // authorization. A read ERROR must not borrow this branch.
     const status = await getChargeReadyCardAuthorizationStatus(args());
     expect(status.kind).toBe("signed_current");
   });
@@ -183,9 +146,6 @@ describe("R-01 (P1): an active-card READ FAILURE can never pass as authorized", 
 });
 
 describe("the harness itself distinguishes failure from absence", () => {
-  // Guards the assertions above from being vacuous. If these two produced the
-  // same observable input, every "error ->" case would also pass against the
-  // unfixed code.
   it("an errored read and a zero-row read are not the same input", () => {
     errorFor("consent_form_templates");
     const errored = h.responses["consent_form_templates"];

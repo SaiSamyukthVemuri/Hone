@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-// The route's decisions, with identity and the reader stubbed. The RLS refusals against a real database are in
-// tests/db/calendar-change-fingerprint.db.test.ts.
-
 const state = vi.hoisted(() => ({
   user: { id: "u" } as { id: string } | null,
   studio: { id: "s-1", timezone: "America/Toronto" } as { id: string; timezone: string } | null,

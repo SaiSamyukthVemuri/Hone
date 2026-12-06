@@ -10,11 +10,6 @@ import { localDateString } from "@/lib/booking/tz";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-// HON-109 slice 1 against the REAL REST layer: the Overview and Clients-tab loader reads the studio's appointments once and cuts the five ranges in memory
-// where it used to read each range on its own. The unit tests prove it against a fake that implements the keyset query; this proves it against PostgREST
-// itself (the real timestamp format, the keyset `or(...)` filter, the API's row cap and row-level security as the signed-in owner), on a studio whose
-// appointments straddle now, include tied start times, and run over several pages. Synthetic data only; the studio is removed afterwards.
-
 const API = process.env.E2E_SUPABASE_URL ?? "http://127.0.0.1:54321";
 const LOCAL_JWT_SECRET = process.env.HONE_LOCAL_JWT_SECRET ?? "super-secret-jwt-token-with-at-least-32-characters-long";
 function jwt(claims: Record<string, unknown>): string {
@@ -29,15 +24,13 @@ const restAs = (userId: string): SupabaseClient =>
 const created: string[] = [];
 let s: PaymentScenario;
 let tz: string;
-const TOTAL = 1100; // three keyset pages of 500
+const TOTAL = 1100;
 const NOW = new Date();
 
 beforeAll(async () => {
   s = await seedEligibleQuickCheckoutScenario({ label: "overview-shared" });
   created.push(s.studioId);
   tz = ((await adminQuery(`select timezone from public.studios where id = $1`, [s.studioId])).rows[0] as { timezone: string }).timezone;
-  // 1,100 completed/other visits for the studio's client, two per start time (a tie on starts_at), every 12 hours, centred on now. No overlap constraint is
-  // hit because the two share a practitioner only when the scenario allows it, so the second of each pair is a block-free walk-in status ("no_show").
   await adminQuery(
     `insert into public.appointments (studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status)
      select $1, $2, $3, ts, ts + interval '30 minutes', 30,
@@ -45,7 +38,6 @@ beforeAll(async () => {
        from (select n, date_trunc('hour', now()) + (n - $4 / 2) * interval '12 hours' as ts from generate_series(1, $4) n) g`,
     [s.studioId, s.practitionerId, s.clientId, TOTAL],
   ).catch(async () => {
-    // a studio whose rule forbids two at once: spread them one per slot instead (still more than two pages, still straddling now)
     await adminQuery(
       `insert into public.appointments (studio_id, practitioner_id, client_id, starts_at, ends_at, duration_minutes, status)
        select $1, $2, $3, ts, ts + interval '30 minutes', 30, case when n % 6 = 0 then 'cancelled' when ts > now() then 'confirmed' else 'completed' end
@@ -86,7 +78,7 @@ describe("the Overview read through the real REST layer: shared and separate app
     const rows = (x: unknown) => (x as { ok: true; rows: unknown[] }).rows.length;
     const sh = shared as NonNullable<typeof shared>;
     expect(rows(sh.history) + rows(sh.future)).toBeGreaterThan(TOTAL / 2);
-    expect(rows(sh.past)).toBeGreaterThan(500); // more than one keyset page
+    expect(rows(sh.past)).toBeGreaterThan(500);
     expect(rows(sh.future)).toBeGreaterThan(0);
   }, 120_000);
 

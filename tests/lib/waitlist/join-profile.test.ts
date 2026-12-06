@@ -17,9 +17,6 @@ import {
   type RawJoinProfileInput,
 } from "@/lib/waitlist/join-profile";
 
-// A complete, valid submission. Every negative case below mutates ONE limb of
-// this, so a failure names the limb rather than the fixture.
-/** An entry that already HOLDS a mobile, so the patch takes the "unchanged" arm. */
 const STORED_WITH_MOBILE = {
   firstName: "Sarah",
   lastName: "Jones",
@@ -43,10 +40,6 @@ function goodInput(over: Partial<RawJoinProfileInput> = {}): RawJoinProfileInput
 }
 
 describe("the availability vocabulary is 0193's, restated", () => {
-  // The DB authority is migration 0193 (WAIT-ADMIT-01), which is NOT in this
-  // tree — this slice is based on production. The constraint text is embedded
-  // here verbatim so a change to our union is caught against the wording it has
-  // to satisfy, rather than against a comment.
   const CHECK_0193 =
     "check (preference in ('weekdays', 'weekends', 'both'))";
 
@@ -70,9 +63,9 @@ describe("validation", () => {
     const result = validateWaitlistJoinProfile(goodInput());
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.email).toBe("sarah.jones@example.com"); // lowercased
-    expect(result.value.mobile).toBe("07700 900123"); // NOT coerced to E.164
-    expect(result.value.treatmentAreaIds).toEqual(["upper_lip", "chin"]); // catalog order
+    expect(result.value.email).toBe("sarah.jones@example.com");
+    expect(result.value.mobile).toBe("07700 900123");
+    expect(result.value.treatmentAreaIds).toEqual(["upper_lip", "chin"]);
   });
 
   it("requires first and last name SEPARATELY", () => {
@@ -80,7 +73,6 @@ describe("validation", () => {
     expect(noLast.ok).toBe(false);
     if (noLast.ok) return;
     expect(noLast.errors.lastName).toBeTruthy();
-    // A present first name does not cover for a missing last name.
     expect(noLast.errors.firstName).toBeUndefined();
   });
 
@@ -105,7 +97,6 @@ describe("validation", () => {
     expect(validateWaitlistJoinProfile(goodInput({ mobile: "" })).ok).toBe(false);
     expect(validateWaitlistJoinProfile(goodInput({ mobile: "n/a" })).ok).toBe(false);
     expect(validateWaitlistJoinProfile(goodInput({ mobile: "12345" })).ok).toBe(false);
-    // NON-VACUITY: exactly the minimum passes.
     const min = "0".repeat(PROFILE_MOBILE_MIN_DIGITS);
     expect(validateWaitlistJoinProfile(goodInput({ mobile: min })).ok).toBe(true);
   });
@@ -124,7 +115,6 @@ describe("validation", () => {
       );
       expect(result.ok).toBe(false);
     }
-    // NON-VACUITY: the same shape with catalog ids is accepted.
     expect(validateWaitlistJoinProfile(goodInput({ treatmentAreaIds: ["chin"] })).ok).toBe(
       true,
     );
@@ -139,12 +129,11 @@ describe("validation", () => {
   });
 
   it("treats SMS consent as opt-in and NEVER as required", () => {
-    // Absent / falsey / a truthy non-`true` value are all "not consented"...
     for (const value of [undefined, null, false, "", "true", "on", 1]) {
       const result = validateWaitlistJoinProfile(
         goodInput({ smsOperationalConsent: value }),
       );
-      expect(result.ok).toBe(true); // ...and NONE of them block the submission
+      expect(result.ok).toBe(true);
       if (!result.ok) return;
       expect(result.value.smsOperationalConsent).toBe(false);
     }
@@ -160,7 +149,6 @@ describe("validation", () => {
 });
 
 describe("legacy entries — do not fake completeness", () => {
-  // The real shape: one combined name, an email, and nothing else.
   const legacy = { legacyName: "Sarah Jones", email: "sarah@example.com" };
 
   it("is PROFILE_INCOMPLETE, naming every genuinely missing field", () => {
@@ -170,7 +158,6 @@ describe("legacy entries — do not fake completeness", () => {
     expect([...assessed.missing].sort()).toEqual(
       ["availabilityPreference", "firstName", "lastName", "mobile", "treatmentAreaIds"].sort(),
     );
-    // The one field they DO have is not reported missing.
     expect(assessed.missing).not.toContain("email");
   });
 
@@ -183,10 +170,9 @@ describe("legacy entries — do not fake completeness", () => {
 
   it("the completion draft does not split the legacy name", () => {
     const draft = completionDraftFromStored(legacy);
-    // "Sarah" / "Jones" would be a guess. Both start blank.
     expect(draft.firstName).toBe("");
     expect(draft.lastName).toBe("");
-    expect(draft.email).toBe("sarah@example.com"); // the one real value carries
+    expect(draft.email).toBe("sarah@example.com");
   });
 
   it("the completion draft never pre-ticks consent", () => {
@@ -209,7 +195,6 @@ describe("legacy entries — do not fake completeness", () => {
       availabilityPreference: "both",
     });
     expect(assessed.status).toBe(PROFILE_INCOMPLETE);
-    // And it is not pre-filled as though it were the person's own answer.
     expect(
       completionDraftFromStored({ treatmentAreaIds: ["chin", "Other"] }).treatmentAreaIds,
     ).toEqual([]);
@@ -231,7 +216,6 @@ describe("legacy entries — do not fake completeness", () => {
   it("displays the combined legacy name as given", () => {
     expect(displayName(legacy)).toBe("Sarah Jones");
     expect(displayName({ firstName: "Sarah", lastName: "Jones" })).toBe("Sarah Jones");
-    // A mononym stays a mononym.
     expect(displayName({ legacyName: "Prince" })).toBe("Prince");
   });
 });
@@ -266,7 +250,6 @@ describe("completing a profile cannot move the queue position", () => {
     expect(validated.ok).toBe(true);
     if (!validated.ok) return;
     const patch = completionPatchFromProfile(validated.value, STORED_WITH_MOBILE);
-    // Structural, not intentional: there is no key to write through.
     expect(Object.keys(patch).sort()).toEqual(
       [
         "availabilityPreference",
@@ -285,12 +268,7 @@ describe("completing a profile cannot move the queue position", () => {
     const validated = validateWaitlistJoinProfile(goodInput());
     if (!validated.ok) throw new Error("fixture invalid");
     const patch = completionPatchFromProfile(validated.value, STORED_WITH_MOBILE);
-    // The surface renders the address as text with no control, but the TYPE is
-    // what stops a forged post presenting one. The server resolves the address
-    // from the entry it already authorised.
     expect(patch).not.toHaveProperty("email");
-    // NON-VACUITY: the profile it was projected from DOES carry the address, so
-    // this is an omission the projection performs, not a field that never existed.
     expect(validated.value.email).toBe("sarah.jones@example.com");
   });
 
@@ -301,7 +279,6 @@ describe("completing a profile cannot move the queue position", () => {
     for (const forbidden of ["entryId", "entry_id", "email", "joinedAt", "joined_at"]) {
       expect(patch).not.toHaveProperty(forbidden);
     }
-    // And every field a prospect MAY legitimately change is still there.
     for (const allowed of [
       "firstName",
       "lastName",
@@ -369,7 +346,6 @@ describe("the wait-time estimator's typed input", () => {
       { treatmentAreaIds: ["chin"], availabilityPreference: "both" },
       { joinedAt: context.joinedAt, aheadInQueue: null },
     );
-    // `0` would read as "you're next" to anything that rendered it.
     expect(input?.aheadInQueue).toBeNull();
   });
 });

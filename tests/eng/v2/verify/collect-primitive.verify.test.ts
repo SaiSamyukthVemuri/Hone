@@ -12,16 +12,8 @@ import { DEDICATED, OPERATOR, fakeGhKit, type FakeGhKit } from "./support/fake-g
 import { primitiveHomes } from "./support/temp-home";
 import { budgetGuard, SLOW_ROW_MS } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — SPEC-05A §5.1 "primitive.mjs" (f75ca255), black-box.
-// The verifier's own fake `gh` executables (support/fake-gh.ts, one per behaviour)
-// stand in for GitHub's CLI: each records its argv, its whole environment and its
-// HOME's entries, then answers.
-// ===========================================================================
-
 const TOKEN_SHAPES = /(gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})/;
 
-// Every primitive built here is tracked and closed after each test; its home lands in this file's own directory.
 const homes = primitiveHomes();
 const createPrimitive = homes.wrap(realCreatePrimitive);
 afterEach(() => homes.closeAll());
@@ -87,7 +79,7 @@ describe("§5.1 primitive: the dedicated read-only token, and never the operator
       const env = { ...(given as Record<string, string>), PATH: `${PATHS.json}:/usr/bin:/bin` };
       const p = createPrimitive({ env, timeoutMs: 2000 });
       let r: any = p;
-      if (p.ok) r = p.request(REST); // a primitive that opened anyway must still refuse
+      if (p.ok) r = p.request(REST);
       expect(r.ok).toBe(false);
       expect(r.reason).toBe("read_failed");
       expect(records(), "gh was invoked").toEqual([]);
@@ -190,7 +182,6 @@ describe("§5.1 primitive: the request it sends", { timeout: SLOW_ROW_MS }, () =
       expect(j).not.toContain(DEDICATED);
     }
     expect(a[a.length - 1]).toBe(REST.rest);
-    // fixed: the same headers for every request
     const headers = (argv: string[]) => argv.filter((_, i) => argv[i - 1] === "-H" || argv[i - 1] === "--header");
     expect(headers(b)).toEqual(headers(a));
   });
@@ -320,8 +311,6 @@ describe("§5.1 primitive: the token is never an argument, a result, a detail or
 });
 
 describe("§5.1 primitive: requests outside the two shapes (amended 63bd3b6e, 18d541a5 and 14522609)", { timeout: SLOW_ROW_MS }, () => {
-  // "A request must be exactly one of the two shapes — { label, rest } or { label, graphql, variables }, with string
-  // or integer variables — or it is refused as malformed before anything is spawned."
   const G = "query($n:Int!){ repository(owner:\"o\",name:\"n\"){ pullRequest(number:$n){ number } } }";
   const REFUSED: Array<[string, unknown]> = [
     ["neither shape", { label: "neither" }],
@@ -361,8 +350,6 @@ describe("§5.1 primitive: requests outside the two shapes (amended 63bd3b6e, 18
     expect(records().length).toBe(2);
   });
 
-  // 18d541a5: "exactly … { label, rest } or { label, graphql, variables } with no other key, a non-empty rest or
-  // graphql, and variables a plain object of strings and integers".
   const EXACT: Array<[string, unknown]> = [
     ["a REST request with an extra key", { label: "x", rest: "repos/x", method: "POST" }],
     ["a REST request that also carries variables", { label: "x", rest: "repos/x", variables: {} }],
@@ -381,7 +368,6 @@ describe("§5.1 primitive: requests outside the two shapes (amended 63bd3b6e, 18
       expect(records(), "gh was spawned").toEqual([]);
     });
 
-  // 14522609 §5.1: '"Plain" means an object literal: an array, a Map, a Date or any class instance is refused.'
   class Vars {
     n = 1;
   }

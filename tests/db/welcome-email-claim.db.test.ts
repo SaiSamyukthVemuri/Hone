@@ -2,18 +2,10 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, closePool, seedStudio } from "./helpers/harness";
 
-// Migration 0141 — truthful welcome-email attempt state machine. Proves the
-// atomic single-flight claim (concurrent resends / rapid double-clicks collapse
-// to one live attempt), the compare-and-set result stamp (a stale attempt can
-// never overwrite a newer one, and only a real send stamps last_sent_at), and
-// that only the trusted service-role adapter can claim or record.
-
 afterAll(async () => {
   await closePool();
 });
 
-// Returns the minted attempt_id (uuid string) on a win, or null when a live
-// attempt already owns the send.
 async function claim(studioId: string): Promise<string | null> {
   const r = await adminQuery(
     `select public.claim_welcome_email_attempt($1) as c`,
@@ -53,7 +45,6 @@ describe("claim_welcome_email_attempt — single attempt", () => {
     expect(st.welcome_email_status).toBe("sending");
     expect(st.welcome_email_attempt_id).toBe(id);
     expect(st.welcome_email_last_attempted_at).not.toBeNull();
-    // Claiming is NOT sending: last_sent_at stays null until a real send stamps.
     expect(st.welcome_email_last_sent_at).toBeNull();
   });
 
@@ -74,21 +65,14 @@ describe("claim_welcome_email_attempt — single attempt", () => {
     const s = await seedStudio("claim-3");
     const first = await claim(s.studioId);
     expect(first).not.toBeNull();
-    // Resolve the first attempt (send failed) — status leaves 'sending'.
     expect(await record(s.studioId, first as string, "failed")).toBe(true);
-    // A retry may now claim a fresh attempt_id distinct from the first.
     const second = await claim(s.studioId);
     expect(second).not.toBeNull();
     expect(second).not.toBe(first);
   });
 });
 
-// Finding 2 — conservative (15-minute) stale threshold. A SLOW provider send
-// still in flight must never be duplicated merely because time elapsed; the
-// window recovers only a genuinely crashed attempt.
 describe("claim_welcome_email_attempt — delayed-provider / stale recovery", () => {
-  // Age the live 'sending' attempt to simulate a provider send that is still in
-  // flight after `interval` (result not yet recorded).
   async function ageSendingAttempt(studioId: string, interval: string): Promise<void> {
     await adminQuery(
       `update public.studio_onboarding
@@ -100,13 +84,10 @@ describe("claim_welcome_email_attempt — delayed-provider / stale recovery", ()
 
   it("a SLOW in-flight send (minutes old, still 'sending') is NOT duplicated", async () => {
     const s = await seedStudio("stale-slow");
-    const live = await claim(s.studioId); // attempt A wins; provider send starts
+    const live = await claim(s.studioId);
     expect(live).not.toBeNull();
-    // A's send is taking 3 minutes (well past the old 30s fence) but is still in
-    // flight — a concurrent resend B must claim nothing (one provider delivery).
     await ageSendingAttempt(s.studioId, "3 minutes");
     expect(await claim(s.studioId)).toBeNull();
-    // A still solely owns the attempt.
     expect((await readState(s.studioId)).welcome_email_attempt_id).toBe(live);
   });
 
@@ -114,8 +95,6 @@ describe("claim_welcome_email_attempt — delayed-provider / stale recovery", ()
     const s = await seedStudio("stale-90s");
     const live = await claim(s.studioId);
     await ageSendingAttempt(s.studioId, "90 seconds");
-    // Under the old 30s window this would have been re-claimable (a duplicate);
-    // the conservative window keeps it locked.
     expect(await claim(s.studioId)).toBeNull();
     expect((await readState(s.studioId)).welcome_email_attempt_id).toBe(live);
   });
@@ -123,11 +102,10 @@ describe("claim_welcome_email_attempt — delayed-provider / stale recovery", ()
   it("a genuinely CRASHED attempt (older than 15m) is recoverable", async () => {
     const s = await seedStudio("stale-crashed");
     const dead = await claim(s.studioId);
-    // The process crashed 20 minutes ago before recording a result.
     await ageSendingAttempt(s.studioId, "20 minutes");
     const recovered = await claim(s.studioId);
     expect(recovered).not.toBeNull();
-    expect(recovered).not.toBe(dead); // a fresh attempt_id
+    expect(recovered).not.toBe(dead);
   });
 });
 
@@ -144,13 +122,10 @@ describe("record_welcome_email_result — compare-and-set on attempt_id", () => 
   it("a stale attempt_id CANNOT overwrite a newer attempt's result", async () => {
     const s = await seedStudio("record-2");
     const stale = (await claim(s.studioId)) as string;
-    // The stale attempt failed; that resolves it so a retry can claim.
     expect(await record(s.studioId, stale, "failed")).toBe(true);
     const fresh = (await claim(s.studioId)) as string;
     expect(fresh).not.toBe(stale);
-    // The fresh attempt sends successfully.
     expect(await record(s.studioId, fresh, "sent")).toBe(true);
-    // The stale attempt now reports late — it must NOT clobber 'sent'.
     expect(await record(s.studioId, stale, "failed")).toBe(false);
     const st = await readState(s.studioId);
     expect(st.welcome_email_status).toBe("sent");

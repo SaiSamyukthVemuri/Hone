@@ -12,29 +12,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// Migration 0160 — a treatment record belongs to ONE client and ONE encounter.
-//
-// The defect this closes was REPRODUCED as the `authenticated` browser role with a
-// real studio-member JWT: tenant isolation holds (a cross-STUDIO re-tenant is
-// refused 42501 by RLS) but WITHIN a studio the member policies are
-// `using (is_studio_member(studio_id)) with check (is_studio_member(studio_id))`,
-// and that predicate is still satisfied after the parent changes. So a raw
-// PostgREST PATCH could move a whole session onto a DIFFERENT CLIENT's chart, or
-// move a settings block — with its structured treatment areas — onto another
-// client's encounter.
-//
-// The block case was only reachable while the block had no electrolysis entries
-// (with entries the composite FK fails first). That incidental protection is
-// exactly why an explicit guard is needed: correctness that depends on a child row
-// happening to exist is not correctness.
-//
-// This is NOT the retired finalization capability. Nothing here freezes a record.
-// Sessions stay ordinary and editable — notes, settings, areas, passes, timings,
-// practitioner, aftercare, soft-delete all keep working. Only WHOSE record it is
-// and WHICH encounter a child belongs to becomes immutable.
-// ===========================================================================
-
 let a: SeededStudio;
 let clientTwo: string;
 
@@ -55,9 +32,6 @@ const REPARENT_MSG = /cannot be re-assigned/i;
 describe("0160 — a session cannot be moved to another client", () => {
   it("refuses client_id change for the browser role, service_role AND the owner", async () => {
     const { sessionId } = await seedSession(a);
-    // After 0169 the browser role is refused by the PRIVILEGE layer before the
-    // trigger is reached — a strictly earlier refusal. The TRIGGER itself is
-    // still proven, through the two roles that retain DML.
     let browserCode: string | undefined;
     try {
       await asUser(a.userId, (q) =>
@@ -77,22 +51,13 @@ describe("0160 — a session cannot be moved to another client", () => {
 
   it("refuses a studio_id re-tenant as well (trigger, not just the RLS predicate)", async () => {
     const { sessionId } = await seedSession(a);
-    // The owner bypasses RLS entirely, so this proves the trigger — not the policy.
     await expect(
       adminQuery("update public.sessions set studio_id=$2 where id=$1", [sessionId, randomUUID()]),
     ).rejects.toThrow(REPARENT_MSG);
   });
 
   it("a no-op write of the same client_id is still allowed", async () => {
-    // The guard fires on CHANGE, not on mention — an UPDATE that includes the
-    // column with its existing value must not break.
     const { sessionId } = await seedSession(a);
-    // The browser role no longer holds UPDATE at all (0169), so this asserts the
-    // TRIGGER's behaviour through service_role. The equivalent practitioner-facing
-    // property — an ordinary session stays editable — is proven through the 0167
-    // commands in tests/db/session-write-commands.db.test.ts.
-    // NOTE: asRole() rolls back by design ("privilege probes never persist"), so
-    // a write that must be OBSERVED afterwards runs as the owner instead.
     await adminQuery(
       "update public.sessions set client_id=$2, session_notes='ok' where id=$1 and studio_id=$3",
       [sessionId, a.clientId, a.studioId]);
@@ -102,23 +67,15 @@ describe("0160 — a session cannot be moved to another client", () => {
 });
 
 describe("0160 — a settings block cannot be moved to another encounter", () => {
-  // Review finding (test-quality lens): session_blocks_immutable_lineage pins TWO
-  // columns — session_id AND studio_id — but only session_id was exercised, so
-  // dropping 'studio_id' from the trigger's TG_ARGV survived the whole DB lane.
   it("refuses a studio_id change on a settings block", async () => {
     const { blockId } = await seedSession(a);
-    // A random target studio on purpose: the BEFORE UPDATE guard must fire before
-    // any foreign key is consulted, so this proves the GUARD refuses the re-tenant
-    // rather than an FK incidentally catching it.
     const elsewhere = randomUUID();
-    // The browser role is refused earlier still after 0169 — it holds no UPDATE.
     let browserCode: string | undefined;
     try {
       await asUser(a.userId, (q) =>
         q("update public.session_blocks set studio_id=$2 where id=$1", [blockId, elsewhere]));
     } catch (e) { browserCode = (e as { code?: string }).code; }
     expect(browserCode).toBe("42501");
-    // The GUARD itself is proven as the owner, who bypasses both RLS and grants.
     await expect(
       adminQuery("update public.session_blocks set studio_id=$2 where id=$1", [blockId, elsewhere]),
     ).rejects.toThrow(REPARENT_MSG);
@@ -129,14 +86,12 @@ describe("0160 — a settings block cannot be moved to another encounter", () =>
   it("refuses session_id change even when the block has NO entries (the reachable case)", async () => {
     const { blockId } = await seedSession(a);
     const other = await seedSession(a);
-    // Browser role: refused by PRIVILEGE after 0169, before the trigger runs.
     let code: string | undefined;
     try {
       await asUser(a.userId, (q) =>
         q("update public.session_blocks set session_id=$2 where id=$1", [blockId, other.sessionId]));
     } catch (e) { code = (e as { code?: string }).code; }
     expect(code).toBe("42501");
-    // The GUARD itself, proven as the owner.
     await expect(
       adminQuery("update public.session_blocks set session_id=$2 where id=$1", [blockId, other.sessionId]),
     ).rejects.toThrow(REPARENT_MSG);
@@ -149,7 +104,6 @@ describe("0160 — a settings block cannot be moved to another encounter", () =>
       "select public.update_session_block_with_areas($1,$2,$3,'{}'::jsonb,$4::jsonb,null)",
       [a.studioId, sessionId, blockId, JSON.stringify([{ area: "Chin", laterality: "left" }])],
     );
-    // A session belonging to the OTHER client.
     const foreign = randomUUID();
     await adminQuery(
       "insert into public.sessions (id, studio_id, client_id, practitioner_id, modality) values ($1,$2,$3,$4,'electrolysis')",
@@ -201,9 +155,6 @@ describe("0160 — recorded passes and photos stay with their encounter", () => 
     await expect(
       adminQuery("update public.electrolysis_entries set block_id=$2 where id=$1", [entryId, other.blockId]),
     ).rejects.toThrow(REPARENT_MSG);
-    // …but its clinical content still edits freely. After 0169 the practitioner
-    // reaches that through the 0166 commands, not a direct UPDATE; the column
-    // itself is unfrozen, which is what this case is about.
     let contentCode: string | undefined;
     try {
       await userQuery(
@@ -213,7 +164,6 @@ describe("0160 — recorded passes and photos stay with their encounter", () => 
     } catch (e) { contentCode = (e as { code?: string }).code; }
     expect(contentCode).toBe("42501");
     await adminTx(async q => {
-      // Owner-only fixture edit with the real synthetic practitioner attribution.
       await q("select set_config('request.jwt.claims', $1, true)", [
         JSON.stringify({ sub: a.userId, role: "authenticated" }),
       ]);
@@ -260,9 +210,6 @@ describe("0160 — recorded passes and photos stay with their encounter", () => 
         a.practitionerId,
       ],
     );
-    // 0093's treatment_images_enforce_integrity already freezes these — 0160
-    // deliberately does NOT add a second guard, because 0093's version correctly
-    // tolerates the FK ON DELETE SET NULL cascade and a blunt one would wedge it.
     for (const [col, val] of [
       ["client_id", clientTwo],
       ["session_id", other.sessionId],
@@ -272,10 +219,6 @@ describe("0160 — recorded passes and photos stay with their encounter", () => 
         adminQuery(`update public.treatment_images set ${col}=$2 where id=$1`, [imgId, val]),
       ).rejects.toThrow(/identity columns are immutable|cannot be re-assigned/i);
     }
-    // …while the note and soft-delete paths the app actually uses still work —
-    // through the 0168 commands, which is the ONLY way the app reaches them
-    // after 0169. This is the stronger proof: the practitioner workflow is
-    // intact even though the direct grant is gone.
     await userQuery(a.userId, "select public.set_treatment_image_note($1,$2,$3)", [
       imgId, a.clientId, "fine",
     ]);
@@ -292,8 +235,6 @@ describe("0160 — recorded passes and photos stay with their encounter", () => 
 
 describe("0160 — INSERT still establishes lineage normally", () => {
   it("a new session, block, entry and image can all be created against their parents", async () => {
-    // The guard is UPDATE-only. Upload/charting paths set lineage on INSERT after
-    // validating it server-side, and must be unaffected.
     const { sessionId } = await seedSession(a);
     const blockId = (
       await userQuery(
@@ -321,11 +262,7 @@ describe("0160 — INSERT still establishes lineage normally", () => {
   });
 
   it("the correct fix for a mis-filed session is soft-delete + re-chart, which still works", async () => {
-    // This is the workflow the guard pushes people toward, so prove it is open.
     const { sessionId } = await seedSession(a);
-    // After 0169 the practitioner reaches this through the 0167 command, not a
-    // direct UPDATE — which is exactly the workflow the guard pushes toward.
-    // `deleted_by` is derived from auth.uid() inside the command.
     await userQuery(
       a.userId,
       "select public.soft_delete_session($1,$2,$3)",
@@ -336,7 +273,6 @@ describe("0160 — INSERT still establishes lineage normally", () => {
       [sessionId],
     );
     expect(gone.rows[0]).toEqual({ gone: true, delete_reason: "charted on the wrong client" });
-    // …and the same treatment can be charted on the right client.
     const redo = randomUUID();
     await adminQuery(
       "insert into public.sessions (id, studio_id, client_id, practitioner_id, modality) values ($1,$2,$3,$4,'electrolysis')",
@@ -350,10 +286,6 @@ describe("0160 — INSERT still establishes lineage normally", () => {
 
 describe("0160 — the FK ON DELETE SET NULL cascades still work", () => {
   it("hard-deleting a settings block clears block_id on its passes instead of wedging", async () => {
-    // electrolysis_entries(session_id, block_id) -> session_blocks is ON DELETE SET
-    // NULL (block_id). A blunt immutability guard on block_id would REJECT that
-    // cascade and make block deletion impossible — the trap 0093 already navigated
-    // for treatment_images. This is why block_id uses the clearable guard.
     const { sessionId, blockId } = await seedSession(a);
     const entryId = randomUUID();
     await adminQuery(
@@ -397,17 +329,6 @@ describe("0160 — the FK ON DELETE SET NULL cascades still work", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Review finding (test-quality lens): the guards' SECURITY INVOKER mode and
-// pinned empty search_path were only ever source-grepped in the migrations
-// test. Flipping the LIVE function to SECURITY DEFINER with an unpinned
-// search_path therefore survived the entire DB lane — a source grep cannot see
-// what is actually installed. These read pg_proc/pg_trigger instead.
-//
-// A SECURITY DEFINER guard with an unpinned search_path is the classic
-// privilege-escalation shape: it runs as the owner and resolves unqualified
-// names through the caller's search_path.
-// ---------------------------------------------------------------------------
 describe("0160 — the INSTALLED guards match their declared security posture", () => {
   it("both guard functions are SECURITY INVOKER with search_path pinned to empty", async () => {
     const res = await adminQuery(

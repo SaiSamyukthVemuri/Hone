@@ -2,14 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Phase B2.4 — the DESTINATION-AWARE event-scope upgrade server action
-// (behavioral, mocked deps) plus source pins for the callback route + settings
-// card. The requested scope now DERIVES from the connection's chosen destination:
-// dedicated -> calendar.app.created, existing_owned -> calendar.events.owned.
-// Broad `calendar.events` (the old EVENT_WRITE_SCOPE) was REMOVED — it is
-// requested nowhere. The exact bound scope is carried on the OAuth state so the
-// callback can reject a destination/scope that changed.
-
 const jar = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
 vi.mock("next/headers", () => ({ cookies: vi.fn(async () => jar) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -56,7 +48,6 @@ import {
 } from "@/lib/google-calendar/destination-scopes";
 import { startGoogleCalendarEventScopeUpgradeAction } from "@/app/(app)/settings/profile/google-calendar-actions";
 
-// Broad `calendar.events` — the prefix trap. It must NEVER be requested.
 const EVENTS_BROAD = "https://www.googleapis.com/auth/calendar.events";
 
 const mockCtx = (
@@ -180,10 +171,6 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
   });
 });
 
-// ---------------------------------------------------------------------------
-// Source pins — the callback route + settings card invariants the Vitest node
-// env can't exercise directly (updated to the B2.4 destination contract).
-// ---------------------------------------------------------------------------
 describe("callback route — source pins for the B2.4 destination guards", () => {
   const src = readFileSync(
     join(process.cwd(), "app/api/google-calendar/oauth/callback/route.ts"),

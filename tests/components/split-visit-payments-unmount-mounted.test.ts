@@ -5,9 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// The REAL SplitVisitPayments, mounted with a card attempt that is still unresolved (pending_stripe), so the panel restores it and runs its check loop on mount.
-// Only the server actions are stood in for. Two lifecycle facts: a CLOSED panel stops polling at once, and a panel mounted under React Strict Mode's mount, cleanup, mount
-// pass still polls (the cleanup that retires the first loop must also let the second mount start its own).
 const S = { outcomes: [] as Array<"unknown" | "succeeded">, calls: 0 };
 vi.mock("@/app/(app)/visit-payment-actions", () => ({
   runSplitCardPaymentAction: vi.fn(async () => { S.calls += 1; return { outcome: S.outcomes.shift() ?? "unknown", state: null }; }),

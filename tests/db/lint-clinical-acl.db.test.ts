@@ -1,31 +1,10 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 
-// ===========================================================================
-// LINT-CLINICAL: effective EXECUTE / SECURITY DEFINER / search_path matrix for
-// the clinical commands the Supabase linter flags as
-// authenticated_security_definer_function_executable (OPS 20261025T0029Z).
-// ===========================================================================
-//
-// The catalog is the authority, not a replay of GRANT and REVOKE statements:
-// a DROP FUNCTION followed by CREATE resets a function's ACL to Supabase's
-// default privileges (anon, authenticated, service_role AND PUBLIC all hold
-// EXECUTE), and no statement-level reading of the migrations can see a DO block
-// or a default-privileges change. So this reads pg_proc after the full chain.
-//
-// It also pins the one known deviation: four older functions (0123, 0156 x2,
-// 0157) still carry service_role EXECUTE, which the 0165 doctrine removed from
-// the later commands. They are safe today because each body refuses a caller
-// with no auth.uid() (proved in lint-clinical-cross-studio.db.test.ts), but the
-// grant is inconsistent, so it is named here rather than left implicit. If a
-// later migration revokes it, THIS TEST MUST BE UPDATED, which is the point.
-// Tracked as LINT-CLIN-001 in privacy/LINT-CLINICAL-END.json.
-
 afterAll(async () => {
   await closePool();
 });
 
-/** name -> number of overloads, and whether service_role is KNOWN to hold EXECUTE. */
 const COMMANDS: Record<string, { overloads: number; serviceRole: boolean }> = {
   create_treatment_image_metadata: { overloads: 1, serviceRole: false },
   archive_treatment_image: { overloads: 1, serviceRole: false },
@@ -48,7 +27,6 @@ const COMMANDS: Record<string, { overloads: number; serviceRole: boolean }> = {
   whole_session_copy_source_descriptor: { overloads: 1, serviceRole: true },
 };
 
-/** Internal helpers: callable only from the DEFINER-owned commands above. */
 const HELPERS = [
   "assert_session_writable",
   "session_actor_practitioner",
@@ -158,9 +136,6 @@ describe("LINT-CLINICAL: the internal helpers are not callable by any client rol
 
 describe("LINT-CLINICAL: the schema the gates rely on", () => {
   it("anon and authenticated cannot CREATE in public (is_studio_member runs with search_path=public)", async () => {
-    // Four of the commands authorize through public.is_studio_member, whose own
-    // search_path is `public`. That is only safe while no client role can create
-    // an object in public to shadow a name.
     const r = await adminQuery(
       `select has_schema_privilege('anon', 'public', 'CREATE') as anon,
               has_schema_privilege('authenticated', 'public', 'CREATE') as authenticated`,

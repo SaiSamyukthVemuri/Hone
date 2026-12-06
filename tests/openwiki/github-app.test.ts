@@ -9,11 +9,6 @@ import {
   // @ts-expect-error - .mjs utility ships without type declarations
 } from "../../scripts/openwiki/github-app.mjs";
 
-// WIKI-AUTO-01. The runner's GitHub identity is an App installation token
-// narrowed to exactly five permissions on exactly one repository. In
-// particular it never holds `workflows`, so GitHub itself refuses any push of
-// the workflow scaffold OpenWiki writes on init.
-
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
 const PEM = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
 
@@ -129,7 +124,7 @@ describe("createGitHubClient", () => {
       "PATCH https://api.github.com/repos/owner/repo/pulls/7",
     ]);
     expect(JSON.parse(fetch.calls[2].init.body)).toEqual({ state: "closed" });
-    expect(Object.keys(client).sort()).toEqual(["closePullRequest", "comment", "createPullRequest"]); // no merge
+    expect(Object.keys(client).sort()).toEqual(["closePullRequest", "comment", "createPullRequest"]);
     expect(JSON.parse(fetch.calls[0].init.body)).toMatchObject({ draft: false, base: "main", head: "openwiki/nightly-x" });
     expect(fetch.calls[0].init.headers.Authorization).toBe("Bearer t");
   });

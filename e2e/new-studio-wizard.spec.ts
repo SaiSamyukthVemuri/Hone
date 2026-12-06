@@ -10,13 +10,6 @@ import {
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
 
-// PR #254: internal New Studio Wizard, proven end to end against the real
-// local stack. Only a platform operator (isAdmin / ADMIN_EMAILS) can reach
-// /admin/studios/new; anonymous and no-studio non-operator users are gated.
-// The operator can create a studio + owner invitation through the real form
-// and server action; the owner is account-linked later by the existing
-// invite-only first-sign-in path (not by the wizard).
-
 const WIZARD = "/admin/studios/new";
 
 async function loginViaMagicLink(page: Page, email: string): Promise<void> {
@@ -45,8 +38,6 @@ test.describe("New Studio Wizard access control", () => {
     const { email } = await seedNoStudioAuthUser();
     await loginViaMagicLink(page, email);
 
-    // The wizard is operator-only; a no-studio non-admin is bounced by the
-    // PR #253 invite-only gate (the PR #254 carve-out is isAdmin-only).
     await page.goto(WIZARD);
     await page.waitForURL(/\/no-access/, { timeout: 20_000 });
     await expect(
@@ -62,8 +53,6 @@ test.describe("operator creates a studio + owner invitation", () => {
     const { email: operatorEmail } = await seedOperatorAuthUser();
     await loginViaMagicLink(page, operatorEmail);
 
-    // The operator has NO studio but IS an admin email, so the PR #254
-    // middleware carve-out lets them reach the internal wizard.
     await page.goto(WIZARD);
     await expect(
       page.getByRole("heading", { name: "New studio", level: 1 }),
@@ -74,9 +63,6 @@ test.describe("operator creates a studio + owner invitation", () => {
 
     const runId = randomUUID().slice(0, 8);
     const slug = `e2e-wizard-${runId}`;
-    // `success+` ASKS the fake transport to accept: the lane default is
-    // `reject` so degraded-path specs get a real refusal, and this flow's
-    // welcome email is expected to be sent.
     const ownerEmail = `success+e2e-wizard-owner-${runId}@harness.local`;
 
     await page.locator("#name").fill(`E2E Wizard Studio ${runId}`);
@@ -84,13 +70,10 @@ test.describe("operator creates a studio + owner invitation", () => {
     await page.locator("#owner_display_name").fill(`E2E Wizard Owner ${runId}`);
     await page.locator("#owner_email").fill(ownerEmail);
     await page.getByLabel("Payment country and currency").selectOption("US");
-    // The timezone does not determine the payment country.
     await page
       .getByRole("button", { name: /create studio & owner invitation/i })
       .click();
 
-    // Confirmation panel reads the created rows back via the service-role
-    // client — its presence proves both DB writes landed.
     await expect(
       page.getByRole("heading", { name: "Studio created", level: 1 }),
     ).toBeVisible({ timeout: 20_000 });
@@ -107,9 +90,7 @@ test.describe("operator creates a studio + owner invitation", () => {
       [slug],
     );
     expect(jurisdiction).toEqual({ payment_country: "US", payment_currency: "usd" });
-    // Owner invitation is pending until the owner's first sign-in.
     await expect(page.getByText(/owner · pending/i)).toBeVisible();
-    // PR B: accurate onboarding copy — payments connect per studio.
     await expect(
       page.getByText(/Payments are not connected until the studio completes Stripe/),
     ).toBeVisible();
@@ -118,9 +99,6 @@ test.describe("operator creates a studio + owner invitation", () => {
   test("with guided onboarding enabled, the welcome email is sent (fake Resend success)", async ({
     page,
   }) => {
-    // Requires the fake Resend transport (HONE_E2E_FAKE_RESEND=1, success mode).
-    // The failure / rejection / exception / single-attempt modes are covered by
-    // tests/lib/email/deliver-welcome-email.test.ts + tests/db/welcome-email-claim.db.test.ts.
     test.skip(
       process.env.HONE_E2E_FAKE_RESEND !== "1",
       "requires HONE_E2E_FAKE_RESEND=1",
@@ -131,8 +109,6 @@ test.describe("operator creates a studio + owner invitation", () => {
 
     const runId = randomUUID().slice(0, 8);
     const slug = `e2e-welcome-${runId}`;
-    // `success+`: this test asserts welcome_email_status === "sent", so it asks
-    // the fake to accept rather than inheriting the lane's `reject` default.
     const ownerEmail = `success+e2e-welcome-owner-${runId}@harness.local`;
     await page.locator("#name").fill(`E2E Welcome Studio ${runId}`);
     await page.locator("#slug").fill(slug);
@@ -147,7 +123,6 @@ test.describe("operator creates a studio + owner invitation", () => {
       page.getByRole("heading", { name: "Studio created", level: 1 }),
     ).toBeVisible({ timeout: 20_000 });
     await expect(page.getByText("Not set", { exact: true })).toBeVisible();
-    // The welcome email went through the fake transport and was stamped 'sent'.
     await expect
       .poll(() => getWelcomeEmailStatusBySlug(slug), { timeout: 10_000 })
       .toBe("sent");
@@ -162,8 +137,6 @@ test.describe("operator creates a studio + owner invitation", () => {
 
     const runId = randomUUID().slice(0, 8);
     await page.locator("#name").fill(`Reserved Test ${runId}`);
-    // "admin" is reserved; bypass the HTML pattern by setting the value and
-    // submitting via the action (server-side validation is authoritative).
     await page.locator("#slug").evaluate((el: HTMLInputElement) => {
       el.removeAttribute("pattern");
       el.removeAttribute("required");
@@ -175,12 +148,9 @@ test.describe("operator creates a studio + owner invitation", () => {
       .getByRole("button", { name: /create studio & owner invitation/i })
       .click();
 
-    // Target the banner text directly (Next's route announcer is also
-    // role="alert" but empty, so getByRole("alert") is ambiguous).
     await expect(page.getByText(/is reserved/i)).toBeVisible({
       timeout: 20_000,
     });
-    // Still on the form, not the success panel.
     await expect(
       page.getByRole("heading", { name: "New studio", level: 1 }),
     ).toBeVisible();
@@ -201,18 +171,14 @@ test.describe("Admin Console V1 (PR #255)", () => {
     await expect(
       page.getByText("Internal operator tools for invite-only studio setup."),
     ).toBeVisible();
-    // PR B: state-driven banner. The e2e stack runs in Stripe test mode.
     await expect(page.getByText(/Stripe runtime:/)).toBeVisible();
     await expect(
       page.getByText(/test mode: no real charges/),
     ).toBeVisible();
-    // Overview cards + studios table render (the studios table exists because
-    // the wizard test seeded a studio earlier; either way the heading shows).
     await expect(
       page.getByRole("heading", { name: "Studios", level: 2 }),
     ).toBeVisible();
 
-    // The console must not scroll sideways at a normal desktop width.
     const overflow = await page.evaluate(
       () =>
         document.documentElement.scrollWidth -
@@ -220,7 +186,6 @@ test.describe("Admin Console V1 (PR #255)", () => {
     );
     expect(overflow).toBeLessThanOrEqual(1);
 
-    // The New Studio Wizard is discoverable: click the primary CTA.
     await page
       .getByRole("link", { name: "Create new studio" })
       .first()
@@ -236,7 +201,6 @@ test.describe("Admin studio detail privacy (PR #256)", () => {
   test("operator sees the last sign-in beside Created and can open the redacted studio detail", async ({
     page,
   }) => {
-    // A full studio with an owner + a NAMED client + a service.
     const seed = await seedE2eStudio();
     const lastSignIn = "2026-03-01T14:23:00Z";
     await sql("update auth.users set last_sign_in_at = $1 where email = $2", [
@@ -266,18 +230,13 @@ test.describe("Admin studio detail privacy (PR #256)", () => {
     await expect(
       page.getByRole("heading", { name: "Setup checks", level: 2 }),
     ).toBeVisible();
-    // PR B: per-mode payment status section (redacted, counts only). The
-    // seeded studio has no Stripe rows, so both mode cards say not
-    // connected.
     await expect(page.getByText(/account ids are redacted/)).toBeVisible();
     await expect(
       page.getByText(/No test-mode row, not connected in this mode\./),
     ).toBeVisible();
 
-    // The seeded client NAME must NOT appear anywhere on the detail page.
     await expect(page.getByText(seed.clientName)).toHaveCount(0);
 
-    // No horizontal overflow at desktop width.
     const overflow = await page.evaluate(
       () =>
         document.documentElement.scrollWidth -

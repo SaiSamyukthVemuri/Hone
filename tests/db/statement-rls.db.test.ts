@@ -21,13 +21,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-// HON-64 Slice A: the DB/RLS proof the unit tests cannot give. The REAL read module (lib/finance/statement-read.ts) runs against the real
-// migrated chain through a small client shim over a signed-in database connection, so every row it sees is filtered by RLS exactly as for
-// a signed-in user. Synthetic data only. Every studio created here is removed afterwards.
-
 type Result = { data: unknown[] | null; error: { message: string } | null };
 
-/** A just-enough SupabaseClient over one signed-in connection: from/select/eq/in/is/gte/lt/order/limit, plus the `clients(...)` embed. */
 function clientOver(q: UserQuery): SupabaseClient {
   const from = (table: string) => {
     let cols = "*";
@@ -73,9 +68,9 @@ function clientOver(q: UserQuery): SupabaseClient {
 }
 
 const created: string[] = [];
-let a: PaymentScenario; // studio A: owner, a live cash settlement that was then corrected
+let a: PaymentScenario;
 let aMember: { userId: string; practitionerId: string };
-let b: PaymentScenario; // studio B: another studio's owner, with its own money
+let b: PaymentScenario;
 let month: ReturnType<typeof yearMonthOf>;
 let tz: string;
 
@@ -92,7 +87,6 @@ beforeAll(async () => {
     });
     expect(rec.result).toBe("recorded");
     if (s === a) {
-      // Correct A's cash record to e-transfer 4000: the original becomes superseded, the replacement is the only live row.
       const fix = await asUser(s.practitionerUserId, async (q) => {
         const r = await q(`select * from public.supersede_appointment_settlement($1,$2,$3,$4,$5,$6,$7)`, [s.studioId, rec.settlement_id, "paid_e_transfer", 4000, "synthetic correction", null, true]);
         return r.rows[0] as { result: string };
@@ -177,7 +171,6 @@ describe("a non-owner member is refused by RLS on the three money tables", () =>
     if (!("statement" in view)) throw new Error("expected a statement");
     expect(view.statement.all.collectedCents).toBe(0);
     expect(view.statement.reconciliation.rowsClassified).toBe(0);
-    // And the app's own gate refuses the role before any query exists.
     expect(await loadStatementView({ role: "practitioner" }, studioA(), month, "cad", clientOver(() => { throw new Error("no query may run"); }))).toEqual({ access: "refused" });
   });
 

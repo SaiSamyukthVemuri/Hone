@@ -2,11 +2,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
 
-// Google Calendar — Phase B2.2 DB integration (LOCAL disposable Supabase only).
-// granted_scopes is about to become the gate outbound enablement trusts, so this
-// pins that a browser role can NEVER change it (or any connection field / secret)
-// — the column moves only through the trusted service-role callback path.
-
 const PHASE_A = ["https://www.googleapis.com/auth/calendar.calendarlist.readonly"];
 const EVENTS = "https://www.googleapis.com/auth/calendar.events";
 
@@ -31,10 +26,8 @@ describe("granted_scopes is not browser-mutable", () => {
   it("an authenticated member's direct UPDATE to granted_scopes changes nothing (no RLS update policy)", async () => {
     const studio = await seedStudio("gcalScopeA");
     const conn = await seedConnection(studio);
-    // Member CAN read (member SELECT policy) …
     const before = await userQuery(studio.userId, "select granted_scopes from public.calendar_connections where id=$1", [conn]);
     expect(before.rowCount).toBe(1);
-    // … but CANNOT write: the UPDATE matches no row under RLS.
     const upd = await userQuery(
       studio.userId,
       "update public.calendar_connections set granted_scopes=$1 where id=$2",
@@ -42,7 +35,7 @@ describe("granted_scopes is not browser-mutable", () => {
     );
     expect(upd.rowCount).toBe(0);
     const after = await adminQuery("select granted_scopes from public.calendar_connections where id=$1", [conn]);
-    expect(after.rows[0].granted_scopes).toEqual(PHASE_A); // unchanged
+    expect(after.rows[0].granted_scopes).toEqual(PHASE_A);
   });
 
   it("the trusted service-role path CAN update granted_scopes", async () => {

@@ -8,12 +8,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// Migration 0108: electrolysis_entries.observation_chips is a jsonb array of
-// canonical chip labels, default [] (legacy-safe), constrained to a JSON array.
-// Free-text notes stay in `comments`. This exercises the REAL migrated DB:
-// omitted → []; an array round-trips and comments are preserved alongside it;
-// a non-array value is rejected by the CHECK.
-
 let studio: SeededStudio;
 let sessionId: string;
 let blockId: string;

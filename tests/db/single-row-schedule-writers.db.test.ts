@@ -9,9 +9,6 @@ import {
 } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
 
-// PR B Part 4 (migration 0150, Item 2) — the single-row schedule writers take the
-// studios-row + capacity advisory lock. Functional + serialization proofs.
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
@@ -84,9 +81,9 @@ describe("0150 — functional: locked single-row schedule writers", () => {
       [B.studioId],
     );
     expect(rows.rows.length).toBeGreaterThanOrEqual(2);
-    expect(await dayDelete(owner(), P(1), 1)).toBe("ok"); // single day reset
+    expect(await dayDelete(owner(), P(1), 1)).toBe("ok");
     expect(await dayUpsert(owner(), P(1), 2, true, "10:00", "14:00")).toBe("ok");
-    expect(await dayDelete(owner(), P(1), null)).toBe("ok"); // whole-week reset
+    expect(await dayDelete(owner(), P(1), null)).toBe("ok");
     rows = await adminQuery(
       `select count(*)::int n from public.studio_availability_default where studio_id=$1 and practitioner_id=$2`,
       [B.studioId, P(1)],
@@ -106,10 +103,10 @@ describe("0150 — functional: locked single-row schedule writers", () => {
 
   it("eligibility add/remove is idempotent", async () => {
     expect(await setEligible(owner(), serviceId, P(1), false)).toBe("ok");
-    expect(await setEligible(owner(), serviceId, P(1), false)).toBe("ok"); // idempotent
+    expect(await setEligible(owner(), serviceId, P(1), false)).toBe("ok");
     expect((await adminQuery(`select count(*)::int n from public.service_practitioners where service_id=$1 and practitioner_id=$2`, [serviceId, P(1)])).rows[0].n).toBe(0);
     expect(await setEligible(owner(), serviceId, P(1), true)).toBe("ok");
-    expect(await setEligible(owner(), serviceId, P(1), true)).toBe("ok"); // idempotent, no dup
+    expect(await setEligible(owner(), serviceId, P(1), true)).toBe("ok");
     expect((await adminQuery(`select count(*)::int n from public.service_practitioners where service_id=$1 and practitioner_id=$2`, [serviceId, P(1)])).rows[0].n).toBe(1);
   });
 
@@ -139,7 +136,7 @@ describe("0150 — functional: locked single-row schedule writers", () => {
       [B.studioId],
     );
     expect(await dayUpsert(owner(), P(1), 1, true, "09:00", "17:00")).toBe("capacity_disabled");
-    expect(await dayUpsert(owner(), null, 1, true, "08:00", "12:00")).toBe("ok"); // studio-wide still works
+    expect(await dayUpsert(owner(), null, 1, true, "08:00", "12:00")).toBe("ok");
   });
 });
 
@@ -154,14 +151,14 @@ describe("0150 — serialization (booking/move vs. schedule mutation)", () => {
     try {
       await c1.query("set statement_timeout = '15s'");
       await c1.query("begin");
-      await c1.query(holdSql, holdParams); // takes + holds the studios-row/advisory lock
+      await c1.query(holdSql, holdParams);
       let done = false;
       const p = contend().then((r) => {
         done = true;
         return r;
       });
       await sleep(200);
-      expect(done).toBe(false); // the contender is blocked behind the lock
+      expect(done).toBe(false);
       await c1.query("commit");
       return await p;
     } finally {
@@ -180,7 +177,6 @@ describe("0150 — serialization (booking/move vs. schedule mutation)", () => {
   });
 
   it("B: booking wins first → later day-close blocks, then commits; the appt is intact", async () => {
-    // Booking holds the lock; the day-close waits, then applies AFTER the commit.
     const c1 = new Client({ connectionString: resolveLocalDbUrl() });
     await c1.connect();
     try {
@@ -198,7 +194,6 @@ describe("0150 — serialization (booking/move vs. schedule mutation)", () => {
       expect(done).toBe(false);
       await c1.query("commit");
       expect(await close).toBe("ok");
-      // The already-committed appointment survives the later close.
       const appt = await adminQuery(
         `select practitioner_id, starts_at::text s from public.appointments where studio_id=$1`,
         [B.studioId],
@@ -249,8 +244,8 @@ describe("0150 — serialization (booking/move vs. schedule mutation)", () => {
       `select open_time::text o, close_time::text c from public.studio_availability_default where studio_id=$1 and day_of_week=1 and practitioner_id is null`,
       [B.studioId],
     );
-    expect(rows.rows).toHaveLength(1); // no duplicate
-    expect(rows.rows[0].o).toBe("10:00:00"); // the second writer won
+    expect(rows.rows).toHaveLength(1);
+    expect(rows.rows[0].o).toBe("10:00:00");
     expect(rows.rows[0].c).toBe("16:00:00");
   });
 });

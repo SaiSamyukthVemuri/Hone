@@ -9,25 +9,6 @@ import {
   type ProbeOption,
 } from "@/lib/probes";
 
-// ===========================================================================
-// CHLOE-PROBE-01 — Ballet F2 Regular joins F2 Short.
-//
-// The Ballet catalog is a SHAPE LIST fanned across three materials, so one
-// shape entry becomes three options. These tests pin that fan-out and, more
-// importantly, pin the keys — `probe_key` is stored on `session_blocks`, and
-// a key that stops being generated is a row that stops resolving.
-// ===========================================================================
-
-/**
- * Every key the catalog generated at production `f73ba414`, before F2 Regular
- * was added.
- *
- * This is a LOCK, not a mirror. Any of these may already sit in
- * `session_blocks.probe_key`, so the catalog must keep producing all of them.
- * Regenerate this list ONLY when deliberately retiring a probe — if a change
- * to `slug()`, `buildKey()`, or a brand spec silently reshapes a key, that is
- * the bug this array exists to catch, and the fix is the code, not the list.
- */
 const KEYS_AT_F73BA414: ReadonlyArray<string> = [
   "sterex-stainless-steel-two-piece-f2-short",
   "sterex-stainless-steel-two-piece-f3-regular",
@@ -129,8 +110,6 @@ describe("the pre-existing catalog is preserved byte-for-byte", () => {
   it("still generates EVERY key that existed at f73ba414", () => {
     const now = new Set(PROBE_OPTIONS.map((o) => o.key));
     const dropped = KEYS_AT_F73BA414.filter((k) => !now.has(k));
-    // Named, not just counted: a dropped key is a stored row that no longer
-    // resolves, and the reader needs to know WHICH probe broke.
     expect(dropped).toEqual([]);
   });
 
@@ -242,7 +221,6 @@ describe("the grouping helpers expose both lengths", () => {
 
   it("grows each Ballet material by exactly one option", () => {
     for (const material of getMaterialsForBrand("Ballet")) {
-      // 9 shapes before, 10 now.
       expect(getProbeOptionsFor("Ballet", material).length, material).toBe(10);
     }
   });
@@ -260,9 +238,6 @@ describe("the catalog stays internally sound", () => {
     }
   });
 
-  // SCOPE FENCE. This change was F2 Regular and nothing else; these are the
-  // adjacent probes that were explicitly deferred, and a later edit that
-  // quietly enables one should fail here rather than ship unnoticed.
   it("does NOT introduce Ballet K2", () => {
     expect(ballet().filter((o) => o.shank === "K" && o.size === "2")).toEqual([]);
   });

@@ -2,8 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// Migration 0399 (HON-130): the SAVE WRAPPERS the note and budget actions now call. They are SECURITY INVOKER: the same RLS, triggers and
-// constraints as the direct insert / upsert they replace, plus one transaction-local setting that names the draft generation to the clear trigger.
 let a: SeededStudio;
 let b: SeededStudio;
 let colleague: { userId: string; practitionerId: string };
@@ -90,9 +88,6 @@ describe("gates: studio and practitioner come from the session, never an argumen
     await adminQuery(`update public.practitioners set active = false where id = $1`, [inactive.practitionerId]);
     const reception = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [reception, `sv-desk-${reception.slice(0, 8)}@harness.local`]);
-    // Since 0390 a receptionist cannot be added unless the studio has the Front Desk switched on and a seat (front_desk_not_enabled), so a chain that has 0390 needs the
-    // fixture below (the same rows the shared harness's enableFrontDesk writes). A chain without 0390 has neither table and needs nothing. The rollout mode is global, so a
-    // switch this test turned on is turned back off afterwards: a pilot row must not leak into a later DB file that assumes the Front Desk is off.
     let switchedOn = false;
     try {
       if ((await adminQuery(`select to_regclass('public.studio_front_desk_seats') is not null as gated`)).rows[0].gated) {
@@ -183,9 +178,9 @@ describe("shape and grants", () => {
     await adminQuery(`delete from public.client_note_drafts where client_id = $1 and kind = 'consultation' and target = 'new'`, [a.clientId]);
     await adminQuery(`insert into public.client_note_drafts (studio_id, client_id, practitioner_id, kind, target, fields, generation) values ($1,$2,$3,'consultation','new','{"body":"d"}'::jsonb,$4)`, [a.studioId, a.clientId, a.practitionerId, g]);
     await asUser(a.userId, (q) => q(DIRECT, [a.clientId, a.studioId, a.practitionerId, "consultation", "direct one", null]));
-    await asUser(a.userId, (q) => q(DIRECT, [a.clientId, a.studioId, a.practitionerId, "consultation", "direct two", null])); // two notes: nothing refuses it
+    await asUser(a.userId, (q) => q(DIRECT, [a.clientId, a.studioId, a.practitionerId, "consultation", "direct two", null]));
     const d = await draft(a, a.practitionerId, "consultation", "new");
-    expect(d.fields).toEqual({ body: "d" }); // a Save naming no generation ends nothing: the live draft is untouched
+    expect(d.fields).toEqual({ body: "d" });
     expect(d.generation).toBe(g);
     expect(d.ended_generation).toBeNull();
   });

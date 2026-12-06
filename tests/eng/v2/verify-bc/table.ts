@@ -1,6 +1,3 @@
-// The exhaustive evidence table: the product of every row's abstract outcomes (SPEC-05B §1-§3).
-// Inputs are SPEC-05A-shaped; expected outcomes come from oracle.ts.
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { CODEX, HUMAN, baseValue, ciValue, collected, evidence, ext, fail, key, ok, review, thread } from "./oracle";
 
@@ -82,10 +79,6 @@ export const THREAD_SETS: Record<string, () => any[]> = {
 
 export type TableEntry = { id: string; input: any; dims: Record<string, string> };
 
-/**
- * The open-key product. `keep(comboIndex, reviewIndex)` thins it for mutant runs: comboIndex enumerates
- * (draft, base, ci, external) — 252 combinations — and reviewIndex the 376 review-row variants (0 is the failure).
- */
 export function* openTable(keep: (combo: number, rv: number, dims: { draft: boolean; base: string; ci: string; external: string }) => boolean = () => true): Generator<TableEntry> {
   let combo = -1;
   for (const draft of [false, true]) {
@@ -124,9 +117,6 @@ export function* fullTable(): Generator<TableEntry> {
   yield* openTable();
 }
 
-/** Stratified thinning for mutant runs: every (draft, base, ci, external) combination keeps its review-row failure
- * and a rotating 1/stride of the review variants; the combinations where rows 1-8 all pass (where the review rules
- * decide) keep every review and thread variant. */
 export function* stratifiedTable(stride: number): Generator<TableEntry> {
   yield* terminalTable();
   yield* openTable((combo, rv, d) => rv === 0 || (rv + combo * 7) % stride === 0 || (!d.draft && d.base === "B0" && d.ci === "SUCCEEDED" && (d.external === "none" || d.external === "s")));

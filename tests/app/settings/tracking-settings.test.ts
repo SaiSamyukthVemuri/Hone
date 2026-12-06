@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// Source pins for the owner-only, self-serve tracking settings (no DOM here).
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -20,7 +19,6 @@ describe("tracking settings — owner-gated + encrypted-at-rest", () => {
     expect(ACTIONS).toMatch(/encryptTrackingProviderToken\(rawToken\)/);
     expect(ACTIONS).toMatch(/patch\.encrypted_server_token = enc\.encrypted/);
     expect(ACTIONS).toMatch(/patch\.server_token_last4 = enc\.last4/);
-    // The raw token is never written to any column.
     expect(ACTIONS).not.toMatch(/(server_token|token)\s*:\s*rawToken/);
   });
 
@@ -51,7 +49,6 @@ describe("tracking settings — the encrypted token never reaches the client", (
 
   it("the client form is write-only for the token (never pre-filled, shows only last4)", () => {
     expect(FORM).toMatch(/type="password"/);
-    // token starts empty and is not seeded from any incoming value
     expect(FORM).toMatch(/useState\(""\)/);
     expect(FORM).not.toMatch(/encrypted_server_token/);
     expect(FORM).toMatch(/tokenLast4/);

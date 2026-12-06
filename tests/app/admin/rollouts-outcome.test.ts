@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { revalidatePath } from "next/cache";
 
-// A rollout command can fail two different ways. If it was REFUSED the database rolled back and "nothing changed" is true. If the call threw, timed out
-// or its answer never came back it may have COMMITTED, so the rollout may already be in the new state (possibly On for every studio), and the operator
-// must be told the result is UNKNOWN and to reload, never that nothing changed.
 const S = vi.hoisted(() => ({ next: { kind: "ok", value: "changed" } as { kind: string; value?: string } }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));

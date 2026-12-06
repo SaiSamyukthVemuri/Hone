@@ -1,7 +1,3 @@
-// Crash between publication and cleanup (pass 2: "hard-linked to its final name … and the temporary name is
-// removed"). Any removal of a temporary name kills this process with SIGKILL, so the publication step has run and
-// the cleanup step has not.
-// argv: <receipts.mjs> <dir> <receipt JSON>
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 

@@ -54,7 +54,6 @@ describe("sanitizeAdminAuditMetadata — allowlist + redaction", () => {
     });
     expect(out.nested).toBeUndefined();
     expect(out.arr).toBeUndefined();
-    // truncated to <= 200 (the value-level redactor may shorten further)
     expect(typeof out.big).toBe("string");
     expect((out.big as string).length).toBeLessThanOrEqual(200);
   });
@@ -76,9 +75,6 @@ describe("sanitizeAdminAuditMetadata — allowlist + redaction", () => {
 
 describe("logAdminAction — fail-soft (never throws)", () => {
   it("resolves without throwing even when the admin client / insert is unavailable", async () => {
-    // vitest loads no env, so createAdminClient (or its insert) fails; the helper
-    // must swallow it and never throw (an audit-log outage must not break the
-    // admin action it records).
     await expect(
       logAdminAction({
         actorUserId: "u1",
@@ -104,8 +100,6 @@ describe("admin actions are wired to the audit log (source pins)", () => {
     expect(STUDIO).toMatch(/outcome: "succeeded"/);
     expect(STUDIO).toMatch(/outcome: "failed"/);
     expect(STUDIO).toMatch(/outcome: "blocked"/);
-    // logged metadata is only the (public) slug + safe reason codes — never the
-    // owner email or name.
     expect(STUDIO).toMatch(/metadata: \{ slug: input\.slug \}/);
     expect(STUDIO).not.toMatch(/metadata:[^}]*owner_?email/i);
     expect(STUDIO).not.toMatch(/metadata:[^}]*ownerDisplayName/i);
@@ -114,9 +108,7 @@ describe("admin actions are wired to the audit log (source pins)", () => {
   it("ops-alert resolve logs succeeded/failed/blocked but only a note BOOLEAN, not the text", () => {
     expect(OPS).toMatch(/action: "ops_alert_resolved"/);
     expect(OPS).toMatch(/outcome: "blocked"/);
-    // logs whether a note exists (boolean), never the free-text note itself.
     expect(OPS).toMatch(/has_resolution_note: note != null/);
-    // a BARE resolution_note key would be the raw text; has_resolution_note is fine.
     expect(OPS).not.toMatch(/metadata:[^}]*\bresolution_note:/);
   });
 
@@ -137,7 +129,6 @@ describe("admin actions are wired to the audit log (source pins)", () => {
     expect(PAGE).toMatch(/isAdmin\(user\.email\)/);
     expect(PAGE).toMatch(/getRecentAdminActionEvents\(/);
     expect(PAGE).not.toMatch(/JSON\.stringify\(.*metadata/);
-    // no Stripe/payment/email/SMS surface introduced
     expect(PAGE).not.toMatch(/stripe|sendEmail|twilio|sendSms/i);
   });
 });

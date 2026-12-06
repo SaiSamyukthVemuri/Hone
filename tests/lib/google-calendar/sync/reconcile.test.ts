@@ -15,16 +15,11 @@ import {
   type ReconcileStore,
 } from "@/lib/google-calendar/sync/reconcile";
 
-// Phase B2.3-b — reconciliation sweep core (round-3 corrections).
-
 const pending = (op: string, v: number | null): OpenJob => ({ opType: op, syncVersion: v, status: "pending" });
 const dead = (op: string, v: number | null): OpenJob => ({ opType: op, syncVersion: v, status: "dead" });
 const realLink = (o: Partial<ReconcileLinkRow> = {}): ReconcileLinkRow => ({ id: "l1", honeEntityId: "a1", googleEventId: "ev", lastHoneVersion: 1, ...o });
 const placeholderLink = (o: Partial<ReconcileLinkRow> = {}): ReconcileLinkRow => realLink({ googleEventId: null, ...o });
 
-// ---------------------------------------------------------------------------
-// Pure classifiers (op+version stale model + placeholder).
-// ---------------------------------------------------------------------------
 describe("classifyConfirmedAppointment", () => {
   const appt = { id: "a1", syncVersion: 3 };
   it("no link, no jobs -> create", () => {
@@ -61,14 +56,11 @@ describe("rotateAfter (wrap-around studio ordering)", () => {
   it("null cursor -> unchanged; after a cursor -> starts after it, wrapping", () => {
     expect(rotateAfter(["a", "b", "c"], null)).toEqual(["a", "b", "c"]);
     expect(rotateAfter(["a", "b", "c"], "a")).toEqual(["b", "c", "a"]);
-    expect(rotateAfter(["a", "b", "c"], "c")).toEqual(["a", "b", "c"]); // cursor >= all -> wrap to start
+    expect(rotateAfter(["a", "b", "c"], "c")).toEqual(["a", "b", "c"]);
     expect(rotateAfter(["a", "b", "c"], "b")).toEqual(["c", "a", "b"]);
   });
 });
 
-// ---------------------------------------------------------------------------
-// Faithful in-memory seams.
-// ---------------------------------------------------------------------------
 type Appt = { id: string; studioId: string; status: string; syncVersion: number; cancellationKind: string | null; endsAt: string; createdAt: string };
 type Link = { id: string; studioId: string; honeEntityId: string; googleEventId: string | null; lastHoneVersion: number; deletedAt: string | null };
 type Job = { studioId: string; honeEntityId: string | null; opType: string; syncVersion: number | null; status: "pending" | "processing" | "dead"; googleEventId?: string | null };
@@ -251,9 +243,6 @@ function deps(store: FakeStore, over: Partial<Parameters<typeof runReconciliatio
   return { store, lock: lockAlways(), coordinator: new FakeCoordinator(), continuation: new FakeContinuation(), now: () => BASE, ...over };
 }
 
-// ---------------------------------------------------------------------------
-// §2 — cross-studio anti-starvation (global cursor + coordinator).
-// ---------------------------------------------------------------------------
 describe("§2 cross-studio anti-starvation", () => {
   it("every eligible studio eventually gets a turn without restarting from the first", async () => {
     const s = new FakeStore();
@@ -268,9 +257,9 @@ describe("§2 cross-studio anti-starvation", () => {
       const r = await runReconciliation(deps(s, { coordinator: coord, continuation: cont, studioBatchLimit: 1 }));
       attempted.push(...r.results.map((x) => x.studioId));
       expect(r.studiosDeferred).toBe(2);
-      expect(r.outcome).toBe("degraded"); // deferred work is reported truthfully
+      expect(r.outcome).toBe("degraded");
     }
-    expect(attempted).toEqual(["s1", "s2", "s3"]); // in order, each once — never restarted at s1
+    expect(attempted).toEqual(["s1", "s2", "s3"]);
     for (const id of ["s1", "s2", "s3"]) expect(s.jobs.some((j) => j.honeEntityId === `a-${id}` && j.opType === "event.create")).toBe(true);
   });
 
@@ -293,9 +282,6 @@ describe("§2 cross-studio anti-starvation", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §2 stale open jobs.
-// ---------------------------------------------------------------------------
 describe("§2 stale open jobs", () => {
   it("stale create v1 + appt v3 -> generates one newer op; repeat no-op", async () => {
     const s = new FakeStore();
@@ -310,16 +296,11 @@ describe("§2 stale open jobs", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §4 — forced ownership check immediately before the actuator.
-// ---------------------------------------------------------------------------
 describe("§4 pre-actuator ownership", () => {
   it("ownership lost at the forced pre-actuator check -> no bump, cursor before the item, degraded", async () => {
     const s = new FakeStore();
     s.seedStudio("st");
     s.seedAppt({ id: "a1", studioId: "st" });
-    // A huge renew interval means the page/per-item ensureOwned() never renew (return
-    // true); only the FORCED ensureOwnedNow() before the RPC renews — and it fails.
     const lock: ReconcileLock = { acquire: async () => ({ ok: true, token: "t" }), release: async () => {}, renew: async () => false };
     const cont = new FakeContinuation();
     const res = await reconcileStudio(
@@ -327,22 +308,18 @@ describe("§4 pre-actuator ownership", () => {
       { store: s, lock, coordinator: new FakeCoordinator(), continuation: cont, now: () => BASE, lockRenewIntervalMs: 10_000_000 },
       new Date(BASE).toISOString(),
     );
-    expect(s.bumpCalls).toEqual([]); // actuator never reached
+    expect(s.bumpCalls).toEqual([]);
     expect(res.ownershipLost).toBe(true);
     expect(res.outcome).toBe("degraded");
-    expect(cont.map.get("st")?.cursor).toBeNull(); // cursor stayed BEFORE a1
+    expect(cont.map.get("st")?.cursor).toBeNull();
   });
 });
 
-// ---------------------------------------------------------------------------
-// §6 — post-bump intent verification + pre-mutation intent recheck.
-// ---------------------------------------------------------------------------
 describe("§6 intent verification", () => {
   it("bump returns but no matching op appears -> intentVerifyFailed, not enqueued, degraded", async () => {
     const s = new FakeStore();
     s.seedStudio("st");
     s.seedAppt({ id: "a1", studioId: "st" });
-    // Sabotage the trigger enqueue: bump increments but creates NO outbox job.
     s.bumpAppointmentSyncVersion = async (id: string) => {
       s.bumpCalls.push(id);
       const a = s.appts.get(id);
@@ -381,9 +358,6 @@ describe("§6 intent verification", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §3 placeholder handling.
-// ---------------------------------------------------------------------------
 describe("§3 placeholder handling", () => {
   it("confirmed placeholder + no job -> re-drive; + dead -> manual review (no bump)", async () => {
     const s = new FakeStore();
@@ -401,9 +375,6 @@ describe("§3 placeholder handling", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §4/§5 continuation + deadline (retained).
-// ---------------------------------------------------------------------------
 describe("continuation + deadline", () => {
   it("multi-invocation coverage exactly once across a shared continuation", async () => {
     const s = new FakeStore();
@@ -444,9 +415,6 @@ describe("continuation + deadline", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §6 revalidation (retained).
-// ---------------------------------------------------------------------------
 describe("pre-actuation revalidation", () => {
   it("orphan delete cancelled when the link was rebound to a live appointment", async () => {
     const s = new FakeStore();

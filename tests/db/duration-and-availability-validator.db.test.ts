@@ -3,17 +3,13 @@ import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
 
-// PR B Part 4 (migration 0146) — Item 2 authoritative duration + Item 3 the one
-// shared, target-aware availability validator. Studio B, capacity ON + booking ON,
-// UTC, studio-wide window 09:00–17:00 on the test date's weekday.
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
-const owner = () => B.practitioners[0].practitionerId; // [0] = owner
-const member = () => B.practitioners[1].practitionerId; // [1] = member
+const owner = () => B.practitioners[0].practitionerId;
+const member = () => B.practitioners[1].practitionerId;
 const DATE = "2031-09-15";
-const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay(); // 0=Sun..6=Sat (matches pg dow)
+const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 
@@ -30,7 +26,6 @@ beforeEach(async () => {
     [randomUUID(), B.studioId],
   );
   serviceId = svc.rows[0].id as string;
-  // Studio-wide weekly default: open 09:00–17:00 on the test weekday.
   await adminQuery(
     `insert into public.studio_availability_default
        (id, studio_id, day_of_week, is_open, open_time, close_time)
@@ -102,9 +97,9 @@ describe("0146 validator — working hours, blockouts, membership, eligibility",
   });
   it("a practitioner-specific window wins over the studio-wide window", async () => {
     await overrideOpen(P(1), "10:00", "12:00");
-    expect(await validate(P(1), T("09:30"), T("10:00"))).toBe("outside_availability"); // P1: 10–12
+    expect(await validate(P(1), T("09:30"), T("10:00"))).toBe("outside_availability");
     expect(await validate(P(1), T("10:30"), T("11:00"))).toBe("ok");
-    expect(await validate(P(2), T("09:30"), T("10:00"))).toBe("ok"); // P2: studio-wide 09–17
+    expect(await validate(P(2), T("09:30"), T("10:00"))).toBe("ok");
   });
   it("ineligible target → not_eligible; inactive/unknown target → invalid_practitioner", async () => {
     await adminQuery(

@@ -4,15 +4,6 @@ import {
   type ClinicalSummaryBlock,
 } from "@/lib/sessions/clinical-summary";
 
-// PR #190 introduced this helper; PR #191 reshaped it to PER-AREA
-// summaries after Chloe's smoke (a first-area-only line made
-// multi-area sessions useless). Contract under test: each treatment
-// area gets its own mini-summary; per-area cautions plus the
-// session-level next note are lifted into watchLines /
-// nextSessionNote for the ONE combined "From last visit, for today"
-// box; every line is null/absent when its data is absent so old
-// records render without empty labels.
-
 function block(
   overrides: Partial<ClinicalSummaryBlock> = {},
 ): ClinicalSummaryBlock {
@@ -112,10 +103,6 @@ describe("per-area summaries (the Chloe fix)", () => {
   });
 
   it("structured multi-area block shows EVERY area + laterality (never just one)", () => {
-    // The exact Chloe blocker: one settings block treats Left cheek + Right
-    // sideburn. The summary must show BOTH, in order, with laterality — the
-    // legacy projection here (primary_area='Cheeks', side=null for mixed) must
-    // NOT collapse the record to a single area.
     const s = buildLastSessionSummary({
       blocks: [
         block({

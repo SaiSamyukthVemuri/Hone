@@ -2,13 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #177. Source-grep tests pin the load-bearing shape of the
-// refresh helper. The helper is a server-only async function that
-// (1) reads candidate card rows, (2) filters to stale ones, and
-// (3) writes the new signature id. Every load-bearing decision the
-// helper makes is asserted here so a future refactor cannot
-// silently widen the scope or weaken the safety posture.
-
 const HELPER_PATH = path.resolve(
   __dirname,
   "../../../lib/payment-methods/refresh-card-authorization-pointer.ts",
@@ -67,7 +60,6 @@ describe("refreshActiveCardAuthorizationPointersForSignature: scoping", () => {
   });
 
   it("does NOT cross studio_id when selecting candidates (verified by the .eq call)", () => {
-    // negative: no .neq("studio_id", ...) anywhere
     expect(HELPER).not.toMatch(/\.neq\("studio_id"/);
   });
 
@@ -78,8 +70,6 @@ describe("refreshActiveCardAuthorizationPointersForSignature: scoping", () => {
 
 describe("refreshActiveCardAuthorizationPointersForSignature: idempotency + stale-only", () => {
   it("filters candidates whose pointer is NOT already the new signature id", () => {
-    // The filter step compares card.card_authorization_signature_id
-    // to args.signatureId; non-equal (including NULL) rows are stale.
     expect(HELPER).toMatch(
       /\.filter\([\s\S]{0,200}!==\s*\n?\s*args\.signatureId/,
     );
@@ -134,15 +124,10 @@ describe("refreshActiveCardAuthorizationPointersForSignature: fail-soft + ops_al
 
   it("returns ok:false with reason='database_error' on either DB failure", () => {
     const matches = HELPER.match(/reason:\s*"database_error"/g) ?? [];
-    // 1 type-union declaration + 1 select-err return + 1 update-err return = 3.
     expect(matches.length).toBe(3);
   });
 
   it("does NOT roll back the signature insert on refresh failure (no throw)", () => {
-    // The helper returns an ok:false result; it does not throw, so
-    // the caller's signature insert is preserved. Absence of
-    // `throw new Error` or `throw` after the recordOpsAlert calls
-    // pins that contract.
     const errorBlocks = HELPER.match(
       /recordOpsAlert\([\s\S]{0,1000}return \{[\s\S]{0,200}\};/g,
     );
@@ -169,7 +154,6 @@ describe("refreshActiveCardAuthorizationPointersForSignature: forbidden operatio
   });
 
   it("does NOT modify status (only card_authorization_signature_id)", () => {
-    // Pin the .update body shape to a single column.
     expect(HELPER).toMatch(
       /\.update\(\{ card_authorization_signature_id: args\.signatureId \}\)/,
     );

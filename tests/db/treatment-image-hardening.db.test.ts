@@ -10,23 +10,13 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// PR #276 (migration 0093): treatment image storage trust-boundary hardening,
-// proven on the REAL migrated local database.
-//   * objects are service-role only (no authenticated storage.objects policy);
-//   * metadata path/bucket are bound to the row's studio_id/client_id (CHECK);
-//   * parent rows (client/session/block) must be same-studio (trigger);
-//   * identity columns are immutable post-insert (trigger);
-//   * soft-archive + service-mediated valid inserts still work.
-
-let s: SeededStudio; // studio A (owner)
+let s: SeededStudio;
 let member: { userId: string; practitionerId: string };
-let foreign: SeededStudio; // studio B
+let foreign: SeededStudio;
 let aSession: { sessionId: string; blockId: string };
 let bSession: { sessionId: string; blockId: string };
 let baseId: string;
 
-// Insert as the studio-A owner (RLS authenticated). Defaults are a VALID row;
-// override individual fields to exercise a specific rejection.
 function insertAsOwner(overrides: Record<string, unknown> = {}) {
   const id = (overrides.id as string) ?? randomUUID();
   const row = {
@@ -41,9 +31,6 @@ function insertAsOwner(overrides: Record<string, unknown> = {}) {
     uploaded_by: s.practitionerId,
     ...overrides,
   };
-  // Fixture only — after 0169 `authenticated` holds no direct INSERT on this
-  // table. The properties under test below are the identity-column freezes,
-  // which are trigger-enforced and role-independent.
   return adminQuery(
     `insert into public.treatment_images
        (id, studio_id, client_id, session_id, session_block_id,
@@ -106,8 +93,6 @@ describe("bucket privacy + no direct object access", () => {
   });
 
   it("an authenticated member cannot directly select/list treatment-images objects", async () => {
-    // Seed an object as service-role so the read policy is genuinely exercised
-    // (a member must still see zero).
     await adminQuery(
       "insert into storage.objects (bucket_id, name) values ('treatment-images', $1) on conflict do nothing",
       [`${s.studioId}/${s.clientId}/${randomUUID()}.jpg`],
@@ -222,7 +207,6 @@ describe("FK detach (ON DELETE SET NULL) is allowed; re-point is blocked", () =>
       session_id: sess.sessionId,
       session_block_id: sess.blockId,
     });
-    // Re-pointing to a DIFFERENT non-null session is blocked (immutability).
     await expect(
       userQuery(
         s.userId,
@@ -230,8 +214,6 @@ describe("FK detach (ON DELETE SET NULL) is allowed; re-point is blocked", () =>
         [aSession.sessionId, id],
       ),
     ).rejects.toThrow();
-    // Hard-deleting the parent session SET-NULLs session_id + session_block_id
-    // (cascade through session_blocks) — the trigger must allow the detach.
     await adminQuery("delete from public.sessions where id = $1", [sess.sessionId]);
     const r = await adminQuery(
       "select session_id, session_block_id from public.treatment_images where id = $1",

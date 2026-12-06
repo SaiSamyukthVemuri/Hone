@@ -8,13 +8,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// Migration 0102: electrolysis_entries.pulse_delay_seconds carries the delay
-// between high-frequency pulses, and a CHECK bounds a non-null value to
-// [0.03, 1.90] while always allowing NULL. This exercises the REAL migrated DB:
-// valid values (incl. both boundaries) insert; out-of-range values are rejected
-// by the constraint; NULL inserts fine (so single-pulse + pre-0102 rows stay
-// valid).
-
 let studio: SeededStudio;
 let sessionId: string;
 let blockId: string;
@@ -44,7 +37,6 @@ describe("electrolysis_entries.pulse_delay_seconds range CHECK", () => {
     for (const v of [0.5, 0.03, 1.9, 1.25]) {
       await expect(insertEntry(v)).resolves.not.toThrow();
     }
-    // NULL is always allowed → single-pulse + pre-0102 rows stay valid.
     await expect(insertEntry(null)).resolves.not.toThrow();
   });
 

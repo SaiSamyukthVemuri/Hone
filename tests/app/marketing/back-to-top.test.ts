@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-// HON-124 item 13. The behaviour is proved in a browser (e2e/back-to-top.spec.ts); these pin the wiring a browser run would only notice by accident.
 const read = (p: string) => readFileSync(p, "utf8");
 const BTT = read("app/_components/marketing/BackToTop.tsx");
 const SURFACE = read("app/_components/marketing/primitives.tsx");

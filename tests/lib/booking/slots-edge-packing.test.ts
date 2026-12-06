@@ -4,21 +4,8 @@ import path from "node:path";
 import { getAvailableSlots } from "@/lib/booking/slots";
 import { localTimeString12h, utcInstantFromLocal } from "@/lib/booking/tz";
 
-// EDGE PACKING — the closing-edge right-pack anchor and its dominance rule.
-//
-// THE DEFECT (reproduced first, in "Phase 3 reproduction" below): every candidate
-// family was derived from the OPENING edge or from a RESERVATION, and none from
-// the CLOSING edge. On a 09:00-17:00 day with a 45-minute service the coarse
-// hourly walk ends at 16:00 (16:00 + 45 = 16:45), stranding 16:45-17:00, while
-// 16:15 would consume the closing window exactly.
-//
-// SCOPE: opt-in via { packAgainstClosingEdge: true }, passed by INTERNAL
-// practitioner surfaces only. The public surfaces omit it because migrations
-// 0170/0171 re-derive this candidate set in SQL and demand exact membership —
-// see the "public surfaces are byte-for-byte unchanged" block at the bottom.
-
 const TZ = "America/Toronto";
-const DATE = "2026-07-06"; // summer Monday, EDT, no DST transition
+const DATE = "2026-07-06";
 
 function localISO(hhmm: string, date: string = DATE): string {
   return utcInstantFromLocal(date, hhmm, TZ).toISOString();
@@ -80,7 +67,6 @@ const block = (s: string, e: string, date = DATE) => ({
   source_id: "blk-1",
 });
 
-/** Run the generator with edge packing ON (the internal-surface contract). */
 function packed(opts: {
   duration?: number;
   buffer?: number;
@@ -112,10 +98,6 @@ function packed(opts: {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Phase 3 reproduction — kept as the regression pin for the original defect.
-// ---------------------------------------------------------------------------
-
 describe("Phase 3 reproduction: the closing edge had no anchor", () => {
   it("WITHOUT edge packing the day still ends at 16:00, stranding 15 minutes", async () => {
     const s = starts(
@@ -126,15 +108,10 @@ describe("Phase 3 reproduction: the closing edge had no anchor", () => {
         45,
       ),
     );
-    // The untouched (public) contract: hourly walk from the opening edge.
     expect(s[s.length - 1]).toBe(localISO("16:00"));
     expect(s).not.toContain(localISO("16:15"));
   });
 });
-
-// ---------------------------------------------------------------------------
-// A. Chloe's closing-edge case — the primary acceptance case.
-// ---------------------------------------------------------------------------
 
 describe("A. Chloe: 09:00-17:00, 45-minute service", () => {
   it("offers 16:15 — the start whose service ends exactly at close", async () => {
@@ -151,9 +128,6 @@ describe("A. Chloe: 09:00-17:00, 45-minute service", () => {
 
   it("16:00 is DOMINATED and is NOT offered (documented Phase 5 decision)", async () => {
     const s = starts(await packed({ duration: 45 }));
-    // 16:00 is a COARSE grid time; its service ends 16:45, leaving a 15-minute
-    // residual that cannot host another 45-minute treatment; and the genuinely
-    // new precise anchor 16:15 packs the same window exactly. It is suppressed.
     expect(s).not.toContain(localISO("16:00"));
     expect(s).toContain(localISO("16:15"));
   });
@@ -191,10 +165,6 @@ describe("A. Chloe: 09:00-17:00, 45-minute service", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// B. 60-minute exact close — the anchor coincides with an existing time.
-// ---------------------------------------------------------------------------
-
 describe("B. 60-minute service, 17:00 close", () => {
   it("closing anchor is 16:00 and it IS offered (no regression)", async () => {
     const s = starts(await packed({ duration: 60 }));
@@ -203,8 +173,6 @@ describe("B. 60-minute service, 17:00 close", () => {
   });
 
   it("a candidate that IS the closing anchor is never suppressed by its own rule", async () => {
-    // 16:00 is simultaneously the coarse hourly step and the closing anchor.
-    // The strict `start < closingAnchor` guard keeps it.
     const s = starts(await packed({ duration: 60 }));
     expect(s).toEqual([
       localISO("09:00"),
@@ -230,10 +198,6 @@ describe("B. 60-minute service, 17:00 close", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// C. 30-minute service — closing edge added, coarse time RETAINED.
-// ---------------------------------------------------------------------------
-
 describe("C. 30-minute service, 17:00 close", () => {
   it("offers the 16:30 closing edge", async () => {
     const s = starts(await packed({ duration: 30 }));
@@ -245,10 +209,6 @@ describe("C. 30-minute service, 17:00 close", () => {
   });
 
   it("KEEPS 16:00 — it is not terminal, a further 30-minute booking still fits", async () => {
-    // 16:00 -> ends 16:30; another 30-minute service fits 16:30-17:00. The
-    // candidate is real choice, not a stranded fragment, so the dominance rule
-    // must not touch it. This is the case that proves the rule is not "always
-    // drop the last coarse time".
     const s = starts(await packed({ duration: 30 }));
     expect(s).toContain(localISO("16:00"));
     expect(s).toContain(localISO("16:30"));
@@ -265,10 +225,6 @@ describe("C. 30-minute service, 17:00 close", () => {
     expect(after.length).toBe(before.length + 1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// D. Non-round duration — exact arithmetic, no 15-minute rounding.
-// ---------------------------------------------------------------------------
 
 describe("D. 37-minute service — no rounding", () => {
   it("closing anchor is exactly close - 37m = 16:23", async () => {
@@ -296,13 +252,8 @@ describe("D. 37-minute service — no rounding", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// E. Backward packing before the next appointment — PRESERVED.
-// ---------------------------------------------------------------------------
-
 describe("E. immediately BEFORE an existing appointment", () => {
   it("still offers reservation.start - duration - buffer", async () => {
-    // Appointment 13:00-14:00, buffer 30, duration 60 -> 13:00 - 60 - 30 = 11:30.
     const s = starts(
       await packed({
         duration: 60,
@@ -314,8 +265,6 @@ describe("E. immediately BEFORE an existing appointment", () => {
   });
 
   it("the backward anchor still accounts for the TRAILING buffer", async () => {
-    // With buffer 45: 13:00 - 60 - 45 = 11:15 is legal; 11:30 would end 12:30
-    // with a protected end of 13:15, crossing the appointment start.
     const s = starts(
       await packed({
         duration: 60,
@@ -328,8 +277,6 @@ describe("E. immediately BEFORE an existing appointment", () => {
   });
 
   it("a backward anchor is PRECISE and is never suppressed by the dominance rule", async () => {
-    // Day 09:00-17:00, duration 60, buffer 0, appointment 17:00 is impossible —
-    // instead put a block at the very end so the backward anchor is terminal.
     const s = starts(
       await packed({
         duration: 60,
@@ -337,15 +284,9 @@ describe("E. immediately BEFORE an existing appointment", () => {
         reservations: [block("16:00", "17:00")],
       }),
     );
-    // 15:00 = 16:00 - 60 - 0 is the backward anchor and is terminal (nothing
-    // fits after it), yet it is precise, so it survives.
     expect(s).toContain(localISO("15:00"));
   });
 });
-
-// ---------------------------------------------------------------------------
-// F. Forward packing after the previous appointment — PRESERVED.
-// ---------------------------------------------------------------------------
 
 describe("F. immediately AFTER an existing appointment", () => {
   it("offers actual end + current studio buffer", async () => {
@@ -357,7 +298,7 @@ describe("F. immediately AFTER an existing appointment", () => {
       }),
     );
     expect(s).toContain(localISO("11:15"));
-    expect(s).not.toContain(localISO("11:00")); // buffer violation
+    expect(s).not.toContain(localISO("11:00"));
   });
 
   it("buffer 0 packs exactly at the appointment end", async () => {
@@ -372,10 +313,6 @@ describe("F. immediately AFTER an existing appointment", () => {
   });
 
   it("a forward anchor is PRECISE and survives even when terminal", async () => {
-    // Appointment 15:00-16:00, buffer 0, duration 45, close 17:00.
-    // Forward anchor 16:00 is terminal (16:45 + 45 > 17:00) and the closing
-    // anchor 16:15 exists — but 16:00 is a real packing decision (it lets the
-    // practitioner finish at 16:45 and leave), so BOTH are offered.
     const s = starts(
       await packed({
         duration: 45,
@@ -388,10 +325,6 @@ describe("F. immediately AFTER an existing appointment", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// G. Timed blocks / recurring breaks — no appointment buffer.
-// ---------------------------------------------------------------------------
-
 describe("G. timed blocks carry NO appointment buffer", () => {
   it("the slot immediately after a block is the block's RAW end", async () => {
     const s = starts(
@@ -401,13 +334,12 @@ describe("G. timed blocks carry NO appointment buffer", () => {
         reservations: [block("12:00", "13:00")],
       }),
     );
-    expect(s).toContain(localISO("13:00")); // raw end, buffer NOT added
+    expect(s).toContain(localISO("13:00"));
     expect(s).not.toContain(localISO("13:15"));
     expect(s).not.toContain(localISO("12:00"));
   });
 
   it("the backward anchor before a block still uses the candidate's own buffer", async () => {
-    // The candidate's OWN trailing buffer must still fit: 12:00 - 60 - 15 = 10:45.
     const s = starts(
       await packed({
         duration: 60,
@@ -426,23 +358,16 @@ describe("G. timed blocks carry NO appointment buffer", () => {
         reservations: [block("16:15", "17:00")],
       }),
     );
-    // The tail is blocked, so no closing anchor can be offered at all.
     expect(s).not.toContain(localISO("16:15"));
     expect(s.every((x) => x <= localISO("15:30"))).toBe(true);
   });
 });
 
-// ---------------------------------------------------------------------------
-// H. The trailing buffer MAY extend past close — Hone's authoritative rule.
-// ---------------------------------------------------------------------------
-
 describe("H. trailing buffer past closing time", () => {
   it("the closing anchor is close - duration, NOT close - duration - buffer", async () => {
-    // Buffer 30. The service must END by 17:00; its trailing buffer runs to
-    // 17:30, past close, which Hone and the DB validator both allow.
     const s = starts(await packed({ duration: 45, buffer: 30 }));
-    expect(s).toContain(localISO("16:15")); // 17:00 - 45
-    expect(s).not.toContain(localISO("15:45")); // 17:00 - 45 - 30 (wrong rule)
+    expect(s).toContain(localISO("16:15"));
+    expect(s).not.toContain(localISO("15:45"));
   });
 
   it("holds for every buffer value — the anchor never moves", async () => {
@@ -462,10 +387,6 @@ describe("H. trailing buffer past closing time", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// I. Overlap — no new candidate may overlap a protected interval.
-// ---------------------------------------------------------------------------
-
 describe("I. the closing anchor obeys the overlap contract", () => {
   it("is dropped when an appointment occupies the tail", async () => {
     const s = starts(
@@ -476,14 +397,11 @@ describe("I. the closing anchor obeys the overlap contract", () => {
       }),
     );
     expect(s).not.toContain(localISO("16:15"));
-    // 15:15 IS legal — it is the backward anchor (16:00 - 45 - 0) and its
-    // service end touches the appointment start exactly.
     expect(s).toContain(localISO("15:15"));
     expect(s[s.length - 1]).toBe(localISO("15:15"));
   });
 
   it("is dropped when the tail appointment's BUFFER covers it", async () => {
-    // Appointment 15:00-16:00 with a 60-minute buffer -> protected to 17:00.
     const s = starts(
       await packed({
         duration: 45,
@@ -500,12 +418,10 @@ describe("I. the closing anchor obeys the overlap contract", () => {
     const duration = 45;
     const slots = await packed({ duration, buffer, reservations });
     const protectedIntervals = [
-      // appointment: actual end + buffer
       [
         new Date(localISO("11:00")).getTime(),
         new Date(localISO("12:00")).getTime() + buffer * 60_000,
       ],
-      // timed block: raw end
       [
         new Date(localISO("14:00")).getTime(),
         new Date(localISO("15:00")).getTime(),
@@ -522,10 +438,6 @@ describe("I. the closing anchor obeys the overlap contract", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// J. Overrides / effective availability boundary.
-// ---------------------------------------------------------------------------
-
 describe("J. the closing edge follows the EFFECTIVE availability boundary", () => {
   it("a date override's close_time drives the anchor, not the weekly default", async () => {
     const s = starts(
@@ -534,8 +446,8 @@ describe("J. the closing edge follows the EFFECTIVE availability boundary", () =
         override: { is_open: true, open_time: "09:00:00", close_time: "15:30:00" },
       }),
     );
-    expect(s).toContain(localISO("14:45")); // 15:30 - 45
-    expect(s).not.toContain(localISO("16:15")); // the DEFAULT close, ignored
+    expect(s).toContain(localISO("14:45"));
+    expect(s).not.toContain(localISO("16:15"));
   });
 
   it("a short override window still yields exactly one packed anchor", async () => {
@@ -545,7 +457,6 @@ describe("J. the closing edge follows the EFFECTIVE availability boundary", () =
         override: { is_open: true, open_time: "09:00:00", close_time: "09:50:00" },
       }),
     );
-    // Opening anchor 09:00 (precise, never suppressed) + closing anchor 09:05.
     expect(s).toContain(localISO("09:00"));
     expect(s).toContain(localISO("09:05"));
   });
@@ -561,7 +472,6 @@ describe("J. the closing edge follows the EFFECTIVE availability boundary", () =
   });
 
   it("a lunch block splits the day and BOTH sub-windows keep their packing", async () => {
-    // 09:00-17:00 with a 12:00-13:00 block, 45-minute service, buffer 0.
     const s = starts(
       await packed({
         duration: 45,
@@ -569,15 +479,11 @@ describe("J. the closing edge follows the EFFECTIVE availability boundary", () =
         reservations: [block("12:00", "13:00")],
       }),
     );
-    expect(s).toContain(localISO("11:15")); // right-pack before the block
-    expect(s).toContain(localISO("13:00")); // left-pack after the block
-    expect(s).toContain(localISO("16:15")); // right-pack against close
+    expect(s).toContain(localISO("11:15"));
+    expect(s).toContain(localISO("13:00"));
+    expect(s).toContain(localISO("16:15"));
   });
 });
-
-// ---------------------------------------------------------------------------
-// K. Per-practitioner capacity ON.
-// ---------------------------------------------------------------------------
 
 describe("K. per-practitioner capacity ON", () => {
   it("packs the closing edge identically", async () => {
@@ -605,17 +511,13 @@ describe("K. per-practitioner capacity ON", () => {
         override: { is_open: true, open_time: "10:00:00", close_time: "16:00:00" },
       }),
     );
-    expect(s).toContain(localISO("15:15")); // 16:00 - 45
+    expect(s).toContain(localISO("15:15"));
   });
 });
 
-// ---------------------------------------------------------------------------
-// L. DST.
-// ---------------------------------------------------------------------------
-
 describe("L. DST boundary dates use the timezone authority", () => {
-  const SPRING = "2026-03-08"; // Toronto spring-forward, 02:00 -> 03:00
-  const FALL = "2026-11-01"; // Toronto fall-back, 02:00 -> 01:00
+  const SPRING = "2026-03-08";
+  const FALL = "2026-11-01";
 
   it("spring-forward: the closing anchor ends exactly at close", async () => {
     const slots = await packed({ duration: 45, date: SPRING });
@@ -624,7 +526,7 @@ describe("L. DST boundary dates use the timezone authority", () => {
         new Date(x.start).getTime() ===
         new Date(localISO("17:00", SPRING)).getTime(),
     );
-    expect(anchor).toBeUndefined(); // 17:00 itself is never a start
+    expect(anchor).toBeUndefined();
     const last = slots[slots.length - 1];
     expect(last.end).toBe(localISO("17:00", SPRING));
     expect(localTimeString12h(new Date(last.start), TZ)).toBe("4:15 PM");
@@ -649,7 +551,6 @@ describe("L. DST boundary dates use the timezone authority", () => {
   });
 
   it("an availability window spanning the spring-forward gap still packs correctly", async () => {
-    // 01:00-05:00 local on the spring-forward day is only THREE real hours.
     const slots = await packed({
       duration: 60,
       date: SPRING,
@@ -663,10 +564,6 @@ describe("L. DST boundary dates use the timezone authority", () => {
     ).toBe(60 * 60_000);
   });
 });
-
-// ---------------------------------------------------------------------------
-// M. Move / reschedule own-reservation exclusion.
-// ---------------------------------------------------------------------------
 
 describe("M. own-reservation exclusion still applies", () => {
   it("the excluded appointment frees the closing edge it was occupying", async () => {
@@ -712,10 +609,6 @@ describe("M. own-reservation exclusion still applies", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// N. Empty / closed / blocked-out days produce nothing new.
-// ---------------------------------------------------------------------------
-
 describe("N. no bogus slots on non-working days", () => {
   it("a closed day stays empty", async () => {
     const s = await packed({
@@ -748,33 +641,10 @@ describe("N. no bogus slots on non-working days", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Invariants that must hold for EVERY generated list.
-// ---------------------------------------------------------------------------
-
 describe("global invariants", () => {
   const durations = [15, 30, 37, 45, 50, 60, 90];
   const buffers = [0, 15, 30];
 
-  // The two exhaustive sweeps below are legitimately multi-second, and Vitest's
-  // DEFAULT per-test budget is 5000ms. Each sweep walks 286 durations (15..300
-  // inclusive) x 3 (or 2) buffers, and every step generates slots TWICE — the
-  // unpacked baseline and the packed list — so the offered-count sweep alone
-  // makes 1716 getAvailableSlots calls. That is the point: the range is
-  // exhaustive because a finite sample of `durations` above already missed a
-  // real defect (the 91-minute case in the comment further down), so it must not
-  // be narrowed to buy speed.
-  //
-  // Measured: ~1.5s for the offered-count sweep and ~1.0s for the suppression
-  // sweep when this file runs ALONE, but ~4x that under the full 506-file suite
-  // on a CI runner, where the fork pool is competing for far fewer cores. Run
-  // 31192253014 timed the offered-count sweep out at the 5000ms default with the
-  // ASSERTION never failing — a budget problem misreported as a test failure.
-  //
-  // Per CLAUDE.md ("a hard timeout must always EXCEED its performance target"),
-  // this is a hard ceiling well above the ~6s CI observation, not a new target.
-  // It is scoped to these two tests deliberately: a repo-wide testTimeout would
-  // hand the same slack to 7920 tests that should still fail fast.
   const EXHAUSTIVE_SWEEP_TIMEOUT_MS = 15_000;
 
   it("every offered slot's service end is <= close, for every duration/buffer", async () => {
@@ -807,13 +677,6 @@ describe("global invariants", () => {
     }
   });
 
-  // A SWEEP, not a sample. The first version of this test used the handful of
-  // durations above and missed a real defect: the stranding condition holds
-  // across an interval `duration` wide, so once the service runs longer than the
-  // 60-minute fallback step, MORE THAN ONE grid time falls inside it. A 91-minute
-  // service dropped both 14:00 and 15:00 for a single 15:29 anchor (7 slots -> 6).
-  // Sweeping every minute is what makes the one-for-one trade provable rather
-  // than assumed.
   it("edge packing NEVER reduces the offered count — every duration 15..300", async () => {
     for (let duration = 15; duration <= 300; duration += 1) {
       for (const buffer of [0, 15, 30]) {
@@ -883,7 +746,6 @@ describe("global invariants", () => {
       );
       const after = starts(await packed({ duration, buffer: 0, reservations }));
       for (const removed of before.filter((x) => !after.includes(x))) {
-        // Something strictly later must exist, and it must pack the tail exactly.
         const later = after.filter((x) => x > removed);
         expect(later.length).toBeGreaterThan(0);
         const lastEnd =
@@ -893,15 +755,6 @@ describe("global invariants", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
-// PUBLIC SURFACES ARE BYTE-FOR-BYTE UNCHANGED.
-//
-// Migrations 0170/0171 re-derive this candidate set in SQL and require exact
-// millisecond membership (returning 'not_a_public_slot' otherwise). Until that
-// port gains the closing anchor, no public route may pass the option — or the
-// page would offer a time the database refuses.
-// ---------------------------------------------------------------------------
 
 describe("display-vs-acceptance parity: public routes must NOT edge-pack", () => {
   const read = (p: string) =>
@@ -958,9 +811,6 @@ describe("display-vs-acceptance parity: public routes must NOT edge-pack", () =>
   });
 
   it("the public next-available scanners are also unpacked", () => {
-    // Each route has a single-date loader and a bulk next-date loader. Guard
-    // both paths, including the shared bulk implementation, rather than pinning
-    // the obsolete count of per-day calls in a serial next-date scan.
     for (const src of [PUBLIC_BOOK, PUBLIC_RESCHEDULE]) {
       expect(src).toMatch(/await getAvailableSlots\(/);
       expect(src).toMatch(/await loadPublicSlotsByDate\(/);
@@ -970,10 +820,6 @@ describe("display-vs-acceptance parity: public routes must NOT edge-pack", () =>
     expect(PUBLIC_RANGE).not.toMatch(/packAgainstClosingEdge|INTERNAL_SLOT_PACKING/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Every INTERNAL surface packs — including both halves of the move flow.
-// ---------------------------------------------------------------------------
 
 describe("internal surfaces all opt in", () => {
   const read = (p: string) =>
@@ -991,22 +837,16 @@ describe("internal surfaces all opt in", () => {
   });
 
   it("BOTH move call sites pack — display AND server re-verification", () => {
-    // The move flow generates the list twice. If only the display packed, the
-    // practitioner would see the packed slot and the re-check would refuse it.
     const calls = (MOVE.match(/getAvailableSlots\(/g) ?? []).length;
-    // one named import + one argument per call site
     const packs = (MOVE.match(/INTERNAL_SLOT_PACKING/g) ?? []).length;
     expect(calls).toBe(2);
     expect(packs).toBe(3);
   });
 
   it("every internal getAvailableSlots call site is accounted for", () => {
-    // Guard against a NEW internal surface being added without a packing
-    // decision: the three files above are the complete internal set today.
     for (const src of [MOVE, CALENDAR, CLIENT_BOOKING]) {
       const calls = (src.match(/getAvailableSlots\(/g) ?? []).length;
       const packs = (src.match(/INTERNAL_SLOT_PACKING/g) ?? []).length;
-      // one import + one per call site
       expect(packs).toBe(calls + 1);
     }
   });

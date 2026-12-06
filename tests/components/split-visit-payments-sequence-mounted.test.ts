@@ -5,13 +5,10 @@ import { createRoot, type Root } from "react-dom/client";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// The REAL SplitVisitPayments, mounted. Only the server actions are stood in for. The $50 + $50 sequence (Codex P2): when the first $50 card payment's outcome was
-// UNKNOWN and then settled by ANY path (the poll, the manual status check, or the ledger), the second $50 is a NEW command with a NEW submission id, never the first's.
 const S = {
   prepareIds: [] as string[],
   runOutcomes: [] as Array<"unknown" | "succeeded">,
   attempts: 0,
-  // A fake database keyed by (submission id): a command COMMITS its row, then (when `lose` is set) the answer is lost, as a dropped connection would.
   lose: false,
   cash: new Map<string, string>(), refunds: new Map<string, string>(), prepared: new Map<string, string>(), sids: [] as string[],
 };
@@ -20,14 +17,14 @@ vi.mock("@/app/(app)/visit-payment-actions", () => ({
   prepareSplitCardPaymentAction: vi.fn(async (fd: FormData) => {
     const sid = String(fd.get("submission_id"));
     S.prepareIds.push(sid);
-    if (!S.prepared.has(sid)) { S.attempts += 1; S.prepared.set(sid, `att-${S.attempts}`); } // the retry of the SAME id returns the one attempt
+    if (!S.prepared.has(sid)) { S.attempts += 1; S.prepared.set(sid, `att-${S.attempts}`); }
     if (S.lose) { S.lose = false; throw new Error("connection dropped after the commit"); }
     return { ok: true, attemptId: S.prepared.get(sid)!, currency: "cad", amountCents: 5000 };
   }),
   recordExternalPaymentAction: vi.fn(async (fd: FormData) => {
     const sid = String(fd.get("submission_id")); S.sids.push(sid);
     const had = S.cash.has(sid); if (!had) S.cash.set(sid, String(fd.get("method")));
-    if (S.lose) { S.lose = false; return answer("unavailable", false); } // committed, answer lost
+    if (S.lose) { S.lose = false; return answer("unavailable", false); }
     return answer(had ? "already_recorded" : "recorded", true);
   }),
   refundExternalPaymentAction: vi.fn(async (fd: FormData) => {
@@ -103,7 +100,6 @@ describe("the $50 + $50 sequence after an unknown outcome", () => {
   });
 
   it("settled by the MANUAL status check: the second $50 is a new command (not 'success' with nothing collected)", async () => {
-    // 40 unknown answers in a row exhaust the poll; the panel then offers "Check payment status again".
     S.runOutcomes = Array.from({ length: 40 }, () => "unknown" as const);
     mount(stateOf(ledgerOf([])));
     await chargeFifty();
@@ -122,12 +118,10 @@ describe("the $50 + $50 sequence after an unknown outcome", () => {
     S.runOutcomes = ["unknown", "unknown"];
     mount(stateOf(ledgerOf([])));
     await chargeFifty();
-    // the ledger now shows the attempt pending (restore effect checks it), then settled by another path
     act(() => setState!(stateOf(ledgerOf([card("att-1", "pending_stripe")]))));
     await flush();
     act(() => setState!(stateOf(ledgerOf([card("att-1", "succeeded")]))));
     await flush();
-    // the first loop is still sleeping between checks (the screen stays busy until it ends); the next check ends it
     await act(async () => { await vi.advanceTimersByTimeAsync(3100); });
     await chargeFifty();
     expect(S.prepareIds).toHaveLength(2);
@@ -142,7 +136,6 @@ describe("the $50 + $50 sequence after an unknown outcome", () => {
   });
 });
 
-// Insurance F1 / OPS: a command whose answer is LOST may already have committed. The retry must reuse the SAME id so the database replays the one row (never a second).
 describe("a lost answer after the commit keeps the id: exactly one row", () => {
   const click = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await flush(); };
   const pick = async (label: RegExp) => { const l = [...host!.querySelectorAll("label")].find((x) => label.test(x.textContent ?? ""))!; await click(l.querySelector("input")!); };

@@ -2,10 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// HON-58: the calendar loader computes the DISPLAY name on the server and hands on ONE string.
-// Two sentinels make the proof exact: the STORED name and the PREFERRED name are different, distinctive strings, so a surface
-// that leaks the wrong one is visible. Synthetic names only.
-
 const STORED = "Stored-Sentinel-Quill";
 const PREFERRED = "Preferred-Sentinel-Fern";
 

@@ -5,10 +5,6 @@ import {
 } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 
-// Two behaviours the studio-managed mode relies on and that nothing else pinned:
-//   1. a policy that cannot be read WITHDRAWS the self-service links (it never opens a path);
-//   2. a stored mode that is not exactly false (or absent) is treated as managed, never as off.
-
 describe("a malformed stored mode is treated as managed", () => {
   it.each([true, "true", "false", "", "off", 0, 1, {}, []])("%j manages appointments", (value) => {
     expect(studioManagesAppointments({ studio_managed_appointments: value })).toBe(true);
@@ -93,7 +89,6 @@ describe("reminders: an unreadable policy withdraws the links", () => {
     expect(payload.html).not.toMatch(links);
     expect(payload.text).not.toMatch(links);
     expect(payload.text).toContain("Synthetic Studio");
-    // and the same reminder with a readable, unmanaged studio keeps them (the check above is not vacuous)
     const open = buildAppointmentEmailOperationPayload(projection() as never, "reminder_24h", "appointment-1", "both", undefined, true, false) as { html: string };
     expect(open.html).toMatch(/\/(cancel|reschedule)\//);
   });

@@ -5,10 +5,6 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
-// 0394 studio_has_gone_live / card_counts_toward_capacity (Sam, 27 Nov 2026: Stripe TEST-mode money is not real money). A studio has "gone live" once it has a SUCCEEDED
-// card attempt with stripe_livemode = true. Before that every card attempt counts toward a bill's capacity (test lanes, CI, dev and staging are unchanged); after it, a
-// non-live attempt no longer does, so an old test charge can never block collecting real money. The mode is derived from rows: no command takes it as an input. Synthetic values only.
-
 const created: string[] = [];
 async function visit(): Promise<PaymentScenario> {
   const s = await seedQuickCheckoutScenario({ appointmentStatus: "completed", withSession: true, attempt: "none", bookedService: { name: "Synthetic service", priceCents: 22500 } });
@@ -29,7 +25,6 @@ const cash = (s: PaymentScenario, cents: number) => asOwner(s, (q) => q(`select 
 const position = (s: PaymentScenario) => asOwner(s, (q) => q(`select * from public.get_visit_payment_position($1,$2)`, [s.studioId, s.appointmentId])).then((r) => r.rows[0]);
 let seq = 0;
 const tok = () => `${Date.now().toString(36)}${(seq++).toString(36)}${randomUUID().slice(0, 6)}`;
-// A card attempt as the application's admin client writes it; `live` picks the Stripe mode of the attempt.
 const card = (s: PaymentScenario, cents: number, live: boolean, status: "ready" | "succeeded" = "succeeded") =>
   adminQuery(
     `insert into public.payment_charge_attempts
@@ -45,7 +40,6 @@ const card = (s: PaymentScenario, cents: number, live: boolean, status: "ready" 
   ).then((r) => r.rows[0].id as string);
 const goneLive = (s: PaymentScenario) => adminQuery(`select public.studio_has_gone_live($1) as v`, [s.studioId]).then((r) => r.rows[0].v as boolean);
 
-// The studio's own LIVE charge, as a marker that the studio has gone live. It carries no appointment (the card wall ignores such a row), so it can be made at any point.
 const goLive = (s: PaymentScenario) =>
   adminQuery(
     `insert into public.payment_charge_attempts
@@ -58,8 +52,6 @@ const goLive = (s: PaymentScenario) =>
     [s.studioId, s.clientId, s.sessionId, s.practitionerId, `pi_${tok()}`, `ch_${tok()}`],
   );
 
-// Sam, 28 Nov 2026: what is STILL TO COLLECT (outstanding_cents) counts REAL money only (cash, transfers, LIVE cards). A Stripe TEST payment never counts, in ANY studio. `card_cents` is live card money.
-// The one use of the live distinction left is test_card_room_cents (the room for a new TEST card). These tests replace the earlier "test money counts until the studio is live" assertions, deliberately.
 describe("0394 real money only: which money counts toward a bill's capacity", () => {
   it("a TEST-ONLY studio: a test card never reduces Still to collect, real cash does, and the over-collect cap holds", async () => {
     const s = await visit();
@@ -69,7 +61,7 @@ describe("0394 real money only: which money counts toward a bill's capacity", ()
     expect(await position(s)).toMatchObject({ card_cents: 0, outstanding_cents: 22500, test_card_room_cents: 12500 });
     expect((await cash(s, 12500)).result).toBe("recorded");
     expect(await position(s)).toMatchObject({ outstanding_cents: 10000, test_card_room_cents: 0 });
-    expect((await cash(s, 10001)).result).toBe("exceeds_balance");   // never more than the agreed balance minus REAL money
+    expect((await cash(s, 10001)).result).toBe("exceeds_balance");
     expect((await cash(s, 10000)).result).toBe("recorded");
     expect(await position(s)).toMatchObject({ outstanding_cents: 0 });
   });
@@ -77,7 +69,7 @@ describe("0394 real money only: which money counts toward a bill's capacity", ()
   it("an old test charge that covers the whole bill never blocks genuine cash, before or after the studio goes live", async () => {
     const s = await visit();
     await ensure(s);
-    await card(s, 22500, false);                                   // the old pilot test charge
+    await card(s, 22500, false);
     expect(await position(s)).toMatchObject({ card_cents: 0, outstanding_cents: 22500 });
     await goLive(s);
     expect(await goneLive(s)).toBe(true);
@@ -89,13 +81,13 @@ describe("0394 real money only: which money counts toward a bill's capacity", ()
   it("a mixed visit: only the live card plus cash or transfer count, and the cap still holds", async () => {
     const s = await visit();
     await ensure(s);
-    await card(s, 10000, false);                                   // a test card
+    await card(s, 10000, false);
     await goLive(s);
-    await card(s, 10000, true);                                    // a real $100 card on the same visit
+    await card(s, 10000, true);
     expect(await position(s)).toMatchObject({ card_cents: 10000, outstanding_cents: 12500 });
     expect((await cash(s, 5000)).result).toBe("recorded");
     expect(await position(s)).toMatchObject({ card_cents: 10000, confirmed_cents: 5000, outstanding_cents: 7500 });
-    expect((await cash(s, 7501)).result).toBe("exceeds_balance"); // $100 live card + $50 cash + more than $75 is refused
+    expect((await cash(s, 7501)).result).toBe("exceeds_balance");
     expect((await cash(s, 7500)).result).toBe("recorded");
     expect(await position(s)).toMatchObject({ outstanding_cents: 0 });
   });
@@ -104,12 +96,12 @@ describe("0394 real money only: which money counts toward a bill's capacity", ()
     const s = await visit();
     await ensure(s);
     await card(s, 22500, false);
-    await card(s, 22500, true);                                    // the whole real balance, accepted even in a studio that was not live (the row is live)
+    await card(s, 22500, true);
     await expect(card(s, 1, true)).rejects.toThrow(/exceeds_balance/);
     const t = await visit();
     await ensure(t);
     await card(t, 22500, false);
-    await expect(card(t, 100, false)).rejects.toThrow(/exceeds_balance/);   // test money stacking past the bill in a trial studio is refused
+    await expect(card(t, 100, false)).rejects.toThrow(/exceeds_balance/);
   });
 
   it("a $60 test charge: the first live card may take the full remaining REAL balance, and one cent more is refused", async () => {
@@ -129,10 +121,6 @@ describe("0394 real money only: which money counts toward a bill's capacity", ()
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-// C (Sam, 28 Nov 2026): a studio is LIVE when it has a Stripe Connect settings row in LIVE mode with an account id (it connected live Stripe: no payment needed) OR a succeeded
-// live card attempt. Derived from rows only. A trial studio (test row only) is not live and counts test money exactly as before.
-// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 let acct = 0;
 const connectLive = (s: PaymentScenario) =>
   adminQuery(
@@ -140,7 +128,6 @@ const connectLive = (s: PaymentScenario) =>
      values ($1, $2, 'pending', false, false, true)`,   // any bound live account counts, whatever its status: not required to be charges-enabled
     [s.studioId, `acct_live_${tok()}_${acct++}`],
   );
-// A studio that never connected Stripe: no settings row, and so no customer or saved card either (they are bound to it).
 const neverConnect = async (s: PaymentScenario) => {
   for (const t of ["client_payment_methods", "client_stripe_customers", "studio_payment_settings"]) await adminQuery(`delete from public.${t} where studio_id = $1`, [s.studioId]);
 };
@@ -157,7 +144,7 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
     await ensure(s);
     await card(s, 22500, false);
     expect(await position(s)).toMatchObject({ card_cents: 0, outstanding_cents: 22500, test_card_room_cents: 0 });
-    await expect(card(s, 100, false)).rejects.toThrow(/exceeds_balance/);        // a second TEST card has no room in a trial studio
+    await expect(card(s, 100, false)).rejects.toThrow(/exceeds_balance/);
     expect((await cash(s, 22500)).result).toBe("recorded");
     expect((await cash(s, 1)).result).toBe("exceeds_balance");
     expect(await position(s)).toMatchObject({ confirmed_cents: 22500, outstanding_cents: 0 });
@@ -166,8 +153,8 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
   it("CASH-FIRST: a studio that connects live Stripe before any payment records cash as its first real money, with no live card run", async () => {
     const s = await visit();
     await ensure(s);
-    await card(s, 22500, false);                                   // an old pilot test charge
-    await connectLive(s);                                          // live Stripe connected: no payment of any kind yet
+    await card(s, 22500, false);
+    await connectLive(s);
     expect(await goneLive(s)).toBe(true);
     expect(await position(s)).toMatchObject({ card_cents: 0, outstanding_cents: 22500, test_card_room_cents: 22500 });
     expect((await cash(s, 22500)).result).toBe("recorded");
@@ -188,14 +175,11 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
     expect((await adminQuery(`select count(*)::int as n from public.payment_charge_attempts where studio_id=$1`, [s.studioId])).rows[0].n).toBe(0);
   });
 
-  // ACCEPTANCE (Sam, 28 Nov 2026): a $225 visit, a $225 TEST charge, then $225 confirmed cash. Still to collect is $0 and a second real payment of ANY kind is refused with nothing written.
-  // Three studios: a trial (test Connect), a live-connected one, and a studio with no Stripe connection (its binding cleared: a leftover test charge on a studio that is no longer connected).
   for (const kind of ["trial", "connected live", "no Stripe connection"] as const) {
     it(`ACCEPTANCE (${kind}): $225 test charge + $225 cash leaves $0 to collect; a second cash, transfer or live card is refused exceeds_balance and nothing is written`, async () => {
       const s = await visit();
       await ensure(s);
       if (kind === "no Stripe connection") {
-        // A studio with no Stripe connection at all (no settings row, customer or saved card) that still carries a leftover TEST charge on the visit: the row is written bare.
         await neverConnect(s);
         await adminQuery(
           `insert into public.payment_charge_attempts (studio_id, charge_reason, client_id, session_id, appointment_id, created_by_practitioner_id, amount_cents, currency, status, stripe_livemode, stripe_payment_intent_id, stripe_charge_id, charged_at)
@@ -256,7 +240,6 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
     ]) {
       try { await asOwner(s, (q) => q(sql, [s.studioId])); } catch { /* refused outright (no privilege) is the strong outcome; a silent 0-row RLS no-op is checked below */ }
     }
-    // Whatever the owner attempted, the studio's settings are exactly as seeded: no live row, and the seeded row is still there and unchanged.
     expect((await adminQuery(`select count(*)::int as n from public.studio_payment_settings where studio_id=$1`, [s.studioId])).rows[0].n).toBe(1);
     expect((await adminQuery(`select count(*)::int as n from public.studio_payment_settings where studio_id=$1 and stripe_livemode = true`, [s.studioId])).rows[0].n).toBe(0);
     for (const fn of [
@@ -269,8 +252,6 @@ describe("0394 live studio = a live Connect account (no live card needed); real-
   });
 });
 
-// Parity: the app's probe (lib/billing/studio-live.ts) must answer exactly what the database's studio_has_gone_live answers on the same rows. The probe's REAL queries run here against the
-// real tables through a tiny supabase-js-shaped adapter (eq / not-is-null / limit), so a filter drift on either side shows up.
 describe("the app probe and the SQL definition agree on the same fixtures", () => {
   type Filter = { col: string; op: "eq" | "notnull"; val?: unknown };
   const adapter = () => ({
@@ -303,8 +284,6 @@ describe("the app probe and the SQL definition agree on the same fixtures", () =
   });
 });
 
-// Insurance P3 on #1827 (ACK final1681): a pre-bill card payment (no visit_bill_id) is counted on the statement when it is live money, but the SQL position only counts attempts that
-// carry the bill. They can only disagree if a LIVE, un-refunded card payment can exist beside a bill without carrying it. These tests pin why that cannot happen.
 describe("a pre-bill card payment and the bill: the statement and the position cannot disagree about live money", () => {
   const ensureAt = (s: PaymentScenario, livemode: boolean) =>
     asOwner(s, (q) => q(`select * from public.ensure_visit_bill($1,$2,null,null,$3)`, [s.studioId, s.appointmentId, livemode])).then((r) => r.rows[0]);
@@ -322,12 +301,11 @@ describe("a pre-bill card payment and the bill: the statement and the position c
   it("a PARTLY refunded live card still refuses (the refund does not cover the payment); only a FULLY refunded one lets a bill be made", async () => {
     const s = await visit();
     await card(s, 22500, true);
-    await refund(s, false);                                          // $10 short of the whole payment
+    await refund(s, false);
     expect((await ensureAt(s, true)).result).toBe("card_payment_exists");
     expect(await bills(s)).toBe(0);
     await adminQuery(`update public.payment_charge_attempts set refund_amount_cents = amount_cents where studio_id=$1`, [s.studioId]);
     expect((await ensureAt(s, true)).result).toBe("created");
-    // The refunded payment is not part of the bill: the position never counts it, and the statement (fixed in #1827) does not add it back into the bill's coverage.
     expect(await position(s)).toMatchObject({ card_cents: 0, outstanding_cents: 22500 });
   });
 
@@ -337,8 +315,8 @@ describe("a pre-bill card payment and the bill: the statement and the position c
     expect((await ensureAt(s, true)).result).toBe("created");
     expect(await position(s)).toMatchObject({ card_cents: 0, outstanding_cents: 22500 });
     const row = (await adminQuery(`select visit_bill_id, stripe_livemode from public.payment_charge_attempts where studio_id=$1`, [s.studioId])).rows[0];
-    expect(row.visit_bill_id).toBeNull();                            // pre-bill: not part of the bill
-    expect(row.stripe_livemode).toBe(false);                         // the statement reads live attempts only, so it is left out there too
+    expect(row.visit_bill_id).toBeNull();
+    expect(row.stripe_livemode).toBe(false);
   });
 
   it("on a TEST deployment any pre-bill card refuses a bill, live or not", async () => {

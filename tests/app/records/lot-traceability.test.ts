@@ -7,11 +7,6 @@ import {
   normalizeLotSearch,
 } from "@/lib/record-keeping/queries";
 
-// PR #213: probe lot traceability. Exact normalized matching (trim +
-// case-insensitive, never fuzzy) connecting Sterile Items records to
-// the treatment areas that recorded the same lot. Traceability only;
-// never causation.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -37,7 +32,6 @@ describe("lot matching (pure)", () => {
   it("matching is case-insensitive exact via escaped ilike on both sides", () => {
     expect(QUERIES).toMatch(/\.ilike\("lot_number", pattern\)/);
     expect(QUERIES).toMatch(/\.ilike\("probe_lot_number", pattern\)/);
-    // No wildcard is ever appended to the pattern.
     expect(QUERIES).not.toMatch(/`%\$\{|pattern \+ "%"|"%" \+ pattern/);
   });
 });
@@ -50,7 +44,6 @@ describe("placement", () => {
     expect(PAGE).toMatch(
       /\/records\?section=sterile&lot=\$\{encodeURIComponent\(r\.lot_number\)\}/,
     );
-    // No new top-level nav item.
     expect(read("app/(app)/layout.tsx")).not.toMatch(/[Tt]raceability/);
   });
 });

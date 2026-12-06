@@ -3,12 +3,6 @@ import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
 
-// G3 / 0211 follow-up (Codex P2 on #827): two overlapping public bookings for
-// one unconsented client. The table is in memory and an UPDATE applies its
-// filters atomically, as PostgreSQL does, so the race is reproduced rather
-// than assumed. The 0211 guard itself is exercised for real in
-// tests/db/client-sms-permission-guard.db.test.ts.
-
 type Row = { id: string; sms_consent_at: string | null; sms_consent_source: string | null; sms_opted_out_at: string | null };
 
 function fakeAdmin(row: Row, opts: { updateError?: boolean; readError?: boolean; throws?: boolean } = {}) {
@@ -71,7 +65,6 @@ describe("stampPublicBookingConsent", () => {
     const { admin, calls } = fakeAdmin(row);
     expect(await stampPublicBookingConsent(admin, "c1", T1)).toEqual({ result: "stamped", smsConsentAt: T1, smsOptedOutAt: null });
     expect(row).toMatchObject({ sms_consent_at: T1, sms_consent_source: "public_booking" });
-    // The write is conditional: never a re-time, never over a STOP.
     expect(calls[0].filters).toEqual([
       ["eq", "id", "c1"],
       ["is", "sms_consent_at", null],

@@ -3,13 +3,6 @@ import { describe, expect, it } from "vitest";
 import { toPerformerOptions } from "@/lib/sessions/performer-options";
 import type { Practitioner } from "@/lib/types/database";
 
-// DAT-001 minimal returned fields. The session page handed whole practitioner
-// rows to SessionPerformerLine, a client component, so every column (auth
-// user id, calendar-feed token hash, terms and privacy acceptance) was
-// serialized into the browser's RSC payload, although the line renders only a
-// name and the select needs only the id. The page now projects through
-// toPerformerOptions.
-
 const FULL_PRACTITIONER: Practitioner = {
   id: "p1", studio_id: "SENTINEL-studio", user_id: "SENTINEL-user",
   display_name: "Visible Name", email: "visible@example.test", role: "owner",

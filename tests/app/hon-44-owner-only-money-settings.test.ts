@@ -1,21 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-44 / Sam decision 12: money is OWNER-ONLY. hon-44-owner-only-actions.test.ts
-// proves the charge, receipt, settlement-record, quote, session-price and client-
-// price actions. This file covers the money-adjacent actions that file does not:
-//
-//   * settlement waive and supersede (record is covered there);
-//   * Stripe Connect: start onboarding, refresh status, open the dashboard;
-//   * services (the price list): create, update, move, toggle active.
-//
-// Same method: run each action for real against a RECORDING stub for every
-// database and Stripe entry point. A practitioner or receptionist-shaped role is
-// refused with ZERO access of any kind, so a gate placed after a read fails here;
-// the owner reaches the first access (positive control). The role is flipped per
-// test and the action derives it from the authenticated practitioner alone.
-// Synthetic data only. Current schema; the payment_charge_attempts read held on
-// 0254 is not touched by anything here.
-
 const state = vi.hoisted(() => ({ role: "practitioner" as string, touched: [] as string[] }));
 
 function recorder(label: string): unknown {
@@ -119,7 +103,6 @@ async function settled(run: () => Promise<unknown>): Promise<{ value?: unknown; 
   }
 }
 
-// A refusal is either a thrown owner-only error or a returned ok:false.
 const OWNER_ERROR = /Only (the )?studio owners?\b/i;
 function refusedAtGate(o: { value?: unknown; error?: string }): boolean {
   if (o.error !== undefined) return OWNER_ERROR.test(o.error);

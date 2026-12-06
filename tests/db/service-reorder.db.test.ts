@@ -1,21 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asUser, closePool, seedStudio, seedMember, type SeededStudio } from "./helpers/harness";
 
-// Migration 0161 — reorder_studio_service / show_studio_service, against the
-// REAL migrated database.
-//
-// THE DEFECT THIS PROVES FIXED. `services.sort_order` is `not null default 100`
-// with no uniqueness and a per-modality allocator, so tied values are the normal
-// state. The old action ordered by `sort_order` alone — a partial order Postgres
-// resolves in HEAP order — then swapped two values with two untransacted
-// UPDATEs. The row it moved was routinely not the row on screen, and when it
-// resolved the clicked row to index 0 it silently did nothing, permanently.
-//
-// These tests seed the exact production shape (every service at 100) and prove:
-// one call = one position, positions become unique and deterministic, hidden
-// services never participate, ownership is enforced, concurrent moves cannot
-// interleave, and a re-shown service cannot collide with the sequence.
-
 let studio: SeededStudio;
 
 const SERVICES = ["Client Consultation", "Electrolysis 30", "Electrolysis 60", "Laser 30"];
@@ -106,7 +91,6 @@ describe("the legacy shape: every service tied at sort_order = 100", () => {
     const consultId = ids[SERVICES.indexOf("Client Consultation")];
     await move(consultId, "top");
     expect((await orderedNames())[0]).toBe("Client Consultation");
-    // Tapping "up" again at the top is a stable no-op, not a silent corruption.
     await move(consultId, "up");
     expect((await orderedNames())[0]).toBe("Client Consultation");
     expect(await sortOrders()).toEqual([10, 20, 30, 40]);
@@ -150,7 +134,6 @@ describe("hidden services never participate", () => {
   beforeAll(async () => {
     await adminQuery(`delete from public.services where studio_id = $1`, [studio.studioId]);
     ids = await seedTiedServices();
-    // Hide the third service, leaving it with the legacy 100.
     await adminQuery(`update public.services set active = false where id = $1`, [ids[2]]);
   });
 
@@ -162,7 +145,7 @@ describe("hidden services never participate", () => {
     const hidden = await adminQuery(`select sort_order, active from public.services where id=$1`, [
       ids[2],
     ]);
-    expect(Number(hidden.rows[0].sort_order)).toBe(100); // untouched
+    expect(Number(hidden.rows[0].sort_order)).toBe(100);
     expect(hidden.rows[0].active).toBe(false);
   });
 
@@ -177,11 +160,6 @@ describe("hidden services never participate", () => {
   });
 
   it("show is IDEMPOTENT: re-showing an ALREADY-visible service never moves it", async () => {
-    // Reachable from an ordinary stale tab: the Show/Hide control bakes its
-    // `active` value in at render time, so a second tab rendered while the
-    // service was hidden still posts active=true after the first tab showed it.
-    // Before the fix this bumped the service to max+10 and 'bottom'-normalized
-    // it, silently sending a curated first service to the END of the menu.
     await move(ids[2], "top");
     const before = await orderedNames();
     expect(before[0]).toBe("Electrolysis 60");
@@ -194,7 +172,6 @@ describe("hidden services never participate", () => {
     );
     expect(await sortOrders()).toEqual([10, 20, 30, 40]);
 
-    // Repeating it is still a no-op.
     await asUser(studio.userId, (q) =>
       q(`select public.show_studio_service($1,$2) as ids`, [studio.studioId, ids[2]]),
     );
@@ -244,7 +221,6 @@ describe("authorization", () => {
         q(`select public.reorder_studio_service($1,$2,'top',null)`, [studio.studioId, ids[0]]),
       ),
     ).rejects.toThrow(/not authorized/i);
-    // And nothing moved.
     expect(await sortOrders()).toEqual([100, 100, 100, 100]);
   });
 
@@ -259,7 +235,7 @@ describe("concurrency + staleness", () => {
   beforeAll(async () => {
     await adminQuery(`delete from public.services where studio_id = $1`, [studio.studioId]);
     ids = await seedTiedServices();
-    await move(ids[0], "top"); // normalize
+    await move(ids[0], "top");
   });
 
   it("a stale expected_position is REFUSED rather than applied to the wrong row", async () => {
@@ -270,7 +246,6 @@ describe("concurrency + staleness", () => {
         [studio.studioId],
       )
     ).rows as Array<{ id: string }>;
-    // Claim the LAST service sits at position 0 — the interleaved-tap scenario.
     await expect(move(rows[3].id, "up", 0)).rejects.toThrow(/changed elsewhere/i);
   });
 

@@ -8,11 +8,6 @@ import {
   redactVercelEvent,
 } from "@/lib/analytics/vercel-url-redaction";
 
-// HIPAA-READY-01 G-07 (issue #828). Vercel Web Analytics and Speed Insights
-// run on the authenticated app, /admin and /book. These tests feed real
-// route shapes, with synthetic ids, through the actual `beforeSend` boundary.
-// All ids, slugs and tokens below are synthetic.
-
 const HOST = "https://hone.care";
 const CLIENT = "11111111-1111-4111-8111-111111111111";
 const SESSION = "22222222-2222-4222-8222-222222222222";
@@ -52,8 +47,6 @@ describe("redactVercelAnalyticsUrl", () => {
   });
 
   it("drops every route in the canonical bearer-token registry", () => {
-    // Derived from lib/security/token-routes.ts, so a new token route is
-    // covered without editing this test (Codex P1 on #842: /invitation).
     expect(TOKEN_ROUTE_PREFIXES).toContain("/invitation");
     for (const prefix of TOKEN_ROUTE_PREFIXES) {
       for (const p of [prefix, `${prefix}/tok_SYNTH`, `${prefix}/tok_SYNTH/step/2`]) {
@@ -70,7 +63,6 @@ describe("redactVercelAnalyticsUrl", () => {
   it("redacts a 32+ character all-letter segment outside the token routes", () => {
     const letters = "abcdefghijklmnopqrstuvwxyzabcdef";
     expect(redactVercelAnalyticsUrl(`${HOST}/x/${letters}`)).toBe(`${HOST}/x/[token]`);
-    // Ordinary route words stay readable.
     expect(redactVercelAnalyticsUrl(`${HOST}/settings/getting-started`)).toBe(
       `${HOST}/settings/getting-started`,
     );
@@ -111,9 +103,6 @@ describe("redactVercelEvent (the beforeSend both components receive)", () => {
   });
 });
 
-// Every dynamic page under a tree that mounts SafeAnalytics, with each
-// [param] filled by a synthetic id, must leave no trace of that id. A new
-// dynamic route is covered without editing this test.
 describe("every dynamic route under the analytics-mounted trees", () => {
   const ROOT = path.resolve(__dirname, "../../..");
   const TREES = ["app/(app)", "app/admin", "app/book"];

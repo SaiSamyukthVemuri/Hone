@@ -9,7 +9,6 @@ import { DEFAULT_BEYOND_USUAL_FACTOR } from "@/lib/business-analytics/visit-metr
 import { resolvePeriod } from "@/lib/business-analytics/period";
 import { CSV_BOM } from "@/lib/finance/statement-csv";
 
-// Same synthetic data as the screen tests: recognisable ids so a leak can be found by searching for them.
 const appt = (id: string, status: string, startsAt: string, practitionerId: string | null, clientId = `client-${id}`) => ({ id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60 });
 const appointments = [
   appt("done-quoted", "completed", "2026-11-05T15:00:00Z", "pr-1"),
@@ -95,7 +94,7 @@ describe("every unavailable figure is a row that says why, never an empty cell o
         const text = csv(view);
         expect(text).toContain(unavailableText(reason).replace(/"/g, '""'));
         expect(text.split("\n").length).toBeLessThanOrEqual(before + 1);
-        for (const line of text.split("\n").slice(1)) expect(line, line).not.toMatch(/,,,,$/); // no row of empty cells
+        for (const line of text.split("\n").slice(1)) expect(line, line).not.toMatch(/,,,,$/);
       });
     }
   }

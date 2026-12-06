@@ -4,11 +4,6 @@ import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
 
-// PR B Part 4 (migration 0145) — the time-only move stale-target race is gone.
-// A NULL target = "preserve the CURRENT practitioner, resolved from the LOCKED
-// row", so the 0133 wrapper (and the app's time-only path) can NEVER become an
-// unintended reassignment under a concurrent reassign. Studio B, cap ON, book ON.
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
@@ -53,14 +48,11 @@ const pract = (id: string) =>
   adminQuery(`select practitioner_id, starts_at::text s from public.appointments where id=$1`, [id]).then((r) => r.rows[0]);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// move_or_reassign with an explicit or NULL target ($4 may be null).
 const moveMR = (id: string, actor: string, target: string | null, es: string, ee: string, ns: string) =>
   adminQuery(
     `select * from public.move_or_reassign_appointment($1,$2,$3,$4,$5::timestamptz,$6::timestamptz,$7::timestamptz)`,
     [id, B.studioId, actor, target, es, ee, ns],
   ).then((r) => r.rows[0] as { result: string; new_practitioner_id: string });
-// B6 / 0175: was the retired 6-arg wrapper; now the successor's NULL-target
-// time-only form, which is the same semantic the wrapper provided.
 const wrapper = (id: string, actor: string, es: string, ee: string, ns: string) =>
   adminQuery(
     `select * from public.move_or_reassign_appointment($1,$2,$3,null,$4::timestamptz,$5::timestamptz,$6::timestamptz,false)`,
@@ -73,20 +65,18 @@ describe("0145 — NULL target preserves the current practitioner (race-safe)", 
     const r = await moveMR(a.id, owner().practitionerId, null, a.exp, a.expEnd, T("11:00"));
     expect(r.result).toBe("moved");
     const row = await pract(a.id);
-    expect(row.practitioner_id).toBe(P(1)); // unchanged
+    expect(row.practitioner_id).toBe(P(1));
     expect(row.s).toContain("11:00:00");
   });
 
   it("the wrapper time-move preserves whatever the CURRENT practitioner is after a committed reassignment (never reverts)", async () => {
     const a = await seedAppt(P(1), T("10:00"));
-    // Reassign A->B first (commit). The OLD wrapper (pre-lock read of P1) would
-    // have reverted this move back to P1; the NULL-preserve wrapper keeps B.
     await moveMR(a.id, owner().practitionerId, P(2), a.exp, a.expEnd, a.exp);
     expect((await pract(a.id)).practitioner_id).toBe(P(2));
     const r = await wrapper(a.id, owner().practitionerId, a.exp, a.expEnd, T("11:00"));
-    expect(r.result).toBe("moved"); // time-only — NOT "reassigned"
+    expect(r.result).toBe("moved");
     const row = await pract(a.id);
-    expect(row.practitioner_id).toBe(P(2)); // still B — the wrapper never reassigned
+    expect(row.practitioner_id).toBe(P(2));
     expect(row.s).toContain("11:00:00");
   });
 
@@ -98,24 +88,22 @@ describe("0145 — NULL target preserves the current practitioner (race-safe)", 
     await c2.connect();
     try {
       await c1.query("begin");
-      // c1 reassigns A->B (holds studios-row + advisory + appt locks, uncommitted).
       await c1.query(
         `select public.move_or_reassign_appointment($1,$2,$3,$4,$5::timestamptz,$6::timestamptz,$7::timestamptz)`,
         [a.id, B.studioId, owner().practitionerId, P(2), a.exp, a.expEnd, a.exp],
       );
-      // c2 fires the time-only form (NULL target); it must BLOCK on c1's locks.
       await c2.query("begin");
       const c2Done = c2.query(
         `select * from public.move_or_reassign_appointment($1,$2,$3,null,$4::timestamptz,$5::timestamptz,$6::timestamptz,false)`,
         [a.id, B.studioId, owner().practitionerId, a.exp, a.expEnd, T("11:00")],
       );
-      await sleep(200); // let c2 reach + block on the lock
-      await c1.query("commit"); // A is now B; release the locks
+      await sleep(200);
+      await c1.query("commit");
       const res = (await c2Done).rows[0] as { result: string };
       await c2.query("commit");
-      expect(res.result).toBe("moved"); // time-only, never a reassignment
+      expect(res.result).toBe("moved");
       const row = await pract(a.id);
-      expect(row.practitioner_id).toBe(P(2)); // the reassignment winner — NOT reverted to P1
+      expect(row.practitioner_id).toBe(P(2));
       expect(row.s).toContain("11:00:00");
     } finally {
       await c1.end();

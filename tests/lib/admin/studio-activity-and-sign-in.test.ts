@@ -9,8 +9,6 @@ import {
 } from "@/lib/admin/studio-activity";
 import { STAFF_SIGN_IN_CAP, loadStaffSignIns, signInState } from "@/lib/admin/staff-sign-in";
 
-// HON-82 phase 1: operator-only, read-only studio activity (24h window) and staff last sign-in (name + role only).
-
 const NOW = Date.parse("2026-11-27T12:00:00Z");
 const hoursAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
 
@@ -65,7 +63,7 @@ describe("loadStudioActivity", () => {
     for (const c of calls) {
       expect(c.eq).toEqual([["studio_id", "studio-1"]]);
       expect(c.limit).toBe(1);
-      expect(c.select).toBe(c.order); // the timestamp column alone, nothing else
+      expect(c.select).toBe(c.order);
       expect(c.select).toMatch(/_at$/);
     }
   });
@@ -130,7 +128,7 @@ describe("loadStaffSignIns", () => {
       { key: "p:p1", displayName: "Ada", role: "owner", active: true, signIn: { state: "signed_in", at: hoursAgo(3) } },
       { key: "r:r1", displayName: "Bo", role: "receptionist", active: false, signIn: { state: "account_removed" } },
     ]);
-    expect(JSON.stringify(r)).not.toMatch(/@|u1/); // no email, no user id leaves the loader
+    expect(JSON.stringify(r)).not.toMatch(/@|u1/);
   });
   it("a failed account lookup is Unknown; a failed membership read is unavailable, never an empty list", async () => {
     const a = await loadStaffSignIns(staffClient({ pracs: [{ id: "p", display_name: "A", role: "practitioner", active: true, user_id: "u" }], users: { u: "error" } }).client, "s");

@@ -7,8 +7,6 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 
 import { PendingGetForm, PendingSubmit } from "@/components/pending-get-form";
 
-// HON-109: ROUTER mode (not native), mounted under a stub app router. The stub's push returns a promise that stays pending, and the navigation it stands for
-// SUSPENDS the tree the way an app-router navigation waits for its server read, so the transition (and so the pending flag) lasts exactly as long as the promise.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
@@ -18,7 +16,7 @@ const push = vi.fn();
 
 type Nav = { promise: Promise<void>; done: boolean };
 function Gate({ nav }: { nav: Nav | null }): ReactNode {
-  if (nav && !nav.done) throw nav.promise; // the navigation is still reading
+  if (nav && !nav.done) throw nav.promise;
   return null;
 }
 function Harness() {

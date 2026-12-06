@@ -2,18 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-// UI0 foundations contract.
-//
-// This is a GUARD, not a snapshot. The repository has repeatedly shipped
-// controls under 44px and controls with their focus outline removed, and each
-// time the fix was pinned by a bespoke assertion naming one testid — so the
-// tests encoded the fix and never the rule. These assertions encode the RULE,
-// against the primitive that is supposed to guarantee it.
-//
-// It deliberately does NOT ban raw <button> elements elsewhere in the tree.
-// 281 interactive elements are currently under the floor; migrating them is a
-// later phase, and a gate that fails on day one gets disabled.
-
 const UI_DIR = path.resolve(__dirname, "../../components/ui");
 const GLOBALS_CSS = readFileSync(
   path.resolve(__dirname, "../../app/globals.css"),
@@ -25,10 +13,6 @@ function uiSource(file: string): string {
 }
 
 function codeOnly(src: string): string {
-  // Strip JSX {/* */} and /* */ blocks then // lines, so the explanatory prose
-  // in these files (which legitimately discusses "outline-none" and "use
-  // client" when explaining what the primitives avoid) never trips a negative
-  // source assertion.
   return src
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -52,9 +36,6 @@ function classAttr(markup: string): string {
   return /class="([^"]*)"/.exec(markup)?.[1] ?? "";
 }
 
-// Boolean-attribute assertions are derived from the INSTALLED renderer rather
-// than assuming a serialization. React 19 emits `disabled=""`; if that ever
-// changes, this follows it instead of silently going vacuous.
 const DISABLED_ATTR = (() => {
   const probe = renderToStaticMarkup(
     createElement("button", { disabled: true }),
@@ -66,26 +47,15 @@ const DISABLED_ATTR = (() => {
   return attrs;
 })();
 
-/**
- * The rendered <button>'s attribute region with `class="..."` stripped out.
- *
- * This strip is the whole point. buttonClasses() always emits
- * `disabled:cursor-not-allowed disabled:opacity-50` — Tailwind VARIANT class
- * names — so a substring test for "disabled" against the raw markup is true for
- * every Button ever rendered, enabled or not. That is exactly how the previous
- * assertion here stayed green while claiming to prove the opposite.
- */
 function buttonAttributes(markup: string): string {
   const attrs = /<button([^>]*)>/.exec(markup)?.[1] ?? "";
   return attrs.replace(/\sclass="[^"]*"/g, "");
 }
 
-/** True when the real DOM attribute is present, never inferred from CSS. */
 function isDisabled(markup: string): boolean {
   return buttonAttributes(markup).includes(DISABLED_ATTR);
 }
 
-/** The rendered aria-busy value, or null when the attribute is absent. */
 function ariaBusy(markup: string): string | null {
   return /aria-busy="([^"]*)"/.exec(buttonAttributes(markup))?.[1] ?? null;
 }
@@ -106,8 +76,6 @@ describe("Button: the 44px interaction floor is in the primitive", () => {
           ),
         );
         expect(cls).toContain("min-h-[44px]");
-        // min-height does nothing on an inline box, so the display mode has to
-        // travel with it or the floor is silently inert.
         expect(cls).toContain("inline-flex");
       });
     }
@@ -118,8 +86,6 @@ describe("Button: the 44px interaction floor is in the primitive", () => {
       renderToStaticMarkup(createElement(Button, { size: "sm" }, "Label")),
     );
     expect(compact).toContain("pointer-fine:min-h-8");
-    // A `sm:`/`md:` gate would drop the floor on a 768px iPad, which is still
-    // a thumb. Any bare responsive min-h override here is a regression.
     expect(compact).not.toMatch(/\b(sm|md|lg|xl):min-h-/);
   });
 
@@ -160,10 +126,6 @@ describe("Button: one canonical focus-visible treatment", () => {
   });
 
   it("never uses the bare outline removal anywhere in the layer", () => {
-    // `outline-none` is Tailwind v4's HARD removal: outline-style:none and
-    // nothing else. It must not appear in this layer at all — not even
-    // focus-visible-scoped, which is the v3 idiom and the exact defect this
-    // repair fixed. The forced-colors-safe utility is `outline-hidden`.
     for (const file of readdirSync(UI_DIR)) {
       const code = codeOnly(uiSource(file));
       expect(
@@ -177,24 +139,12 @@ describe("Button: one canonical focus-visible treatment", () => {
 });
 
 describe("Focus indicator survives forced-colors mode (proved against compiled CSS)", () => {
-  // This does NOT assert a spelling. It runs the focus classes the primitives
-  // actually ship through the INSTALLED Tailwind compiler and asserts on the
-  // CSS that comes out — because the whole defect was that the source looked
-  // correct while the emitted rule lacked the fallback.
-  //
-  // Mutation contract: restore `focus-visible:outline-none` in
-  // components/ui/control-base.ts and this block turns red, because v4's
-  // `outline-none` emits no forced-colors fallback.
   async function compile(classes: string): Promise<string> {
     const [{ default: postcss }, { default: tw }] = await Promise.all([
       import("postcss"),
       import("@tailwindcss/postcss"),
     ]);
     const base = path.resolve(__dirname, "../../");
-    // `source(none)` + `@source inline(...)` keeps this to the exact candidates
-    // under test instead of scanning the repo. The two @theme entries only need
-    // to EXIST for the ring utilities to resolve; the assertions below are
-    // about outline geometry and box-shadow, not about the colour values.
     const input = [
       '@import "tailwindcss" source(none);',
       `@source inline("${classes}");`,
@@ -209,8 +159,6 @@ describe("Focus indicator survives forced-colors mode (proved against compiled C
   it("emits a forced-colors outline fallback for the shipped Button focus classes", async () => {
     const css = await compile(buttonClasses());
     expect(css).toContain("forced-colors: active");
-    // A transparent outline that forced-colors repaints in a system colour,
-    // restoring a real indicator where box-shadow cannot survive.
     expect(css).toMatch(/outline:\s*2px solid transparent/);
   });
 
@@ -222,17 +170,12 @@ describe("Focus indicator survives forced-colors mode (proved against compiled C
 
   it("still paints the ordinary Hone ring in normal mode", async () => {
     const css = await compile(buttonClasses());
-    // The visible indicator outside forced-colors is the box-shadow ring, and
-    // this repair does not change it.
     expect(css).toMatch(/--tw-ring-shadow/);
     expect(css).toContain("--tw-ring-color");
     expect(css).toContain("--tw-ring-offset-width");
   });
 
   it("box-shadow is why the fallback is required — the bare removal loses both", async () => {
-    // Compiles the MUTATION, so the suite states the failure mode rather than
-    // asserting a spelling: forced-colors forces box-shadow:none, so with
-    // `outline-none` the control keeps no indicator at all.
     const mutated = buttonClasses().replace(
       "focus-visible:outline-hidden",
       "focus-visible:outline-none",
@@ -248,7 +191,6 @@ describe("Button: press, pending and submit semantics", () => {
     for (const variant of VARIANTS) {
       const cls = buttonClasses({ variant });
       expect(cls, `${variant} needs an active: state`).toMatch(/\bactive:/);
-      // Restoring the pointer is also what makes iOS Safari apply :active.
       expect(cls).toContain("cursor-pointer");
     }
   });
@@ -269,14 +211,6 @@ describe("Button: press, pending and submit semantics", () => {
     expect(markup).toContain('type="submit"');
   });
 
-  // disabled x pending, asserted against the RENDERED attribute in every
-  // combination. `pending` is the sole in-flight guard at two migrated call
-  // sites — QuickImport's "Confirm import" (disabled={zeroGroups}
-  // pending={isPending}) and SaveButton (pending only, no disabled prop) — so
-  // if `disabled={disabled || pending}` in button.tsx ever loses its `||
-  // pending`, case 3 below is what catches it. The previous version of this
-  // test could not: it matched the substring "disabled", which the
-  // `disabled:` variant classes put in every Button's class attribute.
   const DISABLED_TABLE = [
     { disabled: false, pending: false, expectDisabled: false, expectBusy: null },
     { disabled: true, pending: false, expectDisabled: true, expectBusy: null },
@@ -299,9 +233,6 @@ describe("Button: press, pending and submit semantics", () => {
   }
 
   it("proves the attribute check is not satisfied by the disabled:* variant classes", () => {
-    // Guards the guard: an ENABLED Button still carries the substring
-    // "disabled" in its class attribute. If this ever stops being true the
-    // table above is testing less than it appears to.
     const enabled = renderButton({ disabled: false, pending: false });
     expect(classAttr(enabled)).toContain("disabled:");
     expect(enabled).toContain("disabled");
@@ -331,8 +262,6 @@ describe("Field: iOS cannot zoom a focused control", () => {
     const cls = fieldControlClass();
     expect(cls).toContain("text-base");
     expect(cls).toContain("pointer-fine:text-sm");
-    // A width breakpoint would hand 14px to a portrait iPad and re-open the
-    // zoom bug that was already fixed once, per-control, in June.
     expect(cls).not.toMatch(/\b(sm|md|lg|xl):text-(xs|sm)\b/);
   });
 
@@ -358,7 +287,6 @@ describe("Field: iOS cannot zoom a focused control", () => {
     );
     expect(markup).toMatch(/^<label/);
     expect(markup).toContain("<input");
-    // Decorative asterisk, real text for assistive tech.
     expect(markup).toContain('aria-hidden="true"');
     expect(markup).toContain("(required)");
   });
@@ -525,8 +453,6 @@ describe("globals.css backs the primitives", () => {
   });
 
   it("keeps practitioner identity colour out of the semantic token layer", () => {
-    // Identity colour is DATA (a practitioner picks it); status colour is
-    // meaning. They must not share an authority.
     const tokenBlock = GLOBALS_CSS.slice(
       GLOBALS_CSS.indexOf("HONE UI FOUNDATIONS"),
       GLOBALS_CSS.indexOf("--hone-duration-press"),
@@ -536,8 +462,6 @@ describe("globals.css backs the primitives", () => {
 });
 
 describe("Button: a disabled or pending button does not react to a hover or a press", () => {
-  // CONTROL_DISABLED only dims the control, so each variant's hover and active fills would still paint on it. Each fill utility must have a `disabled:` twin that
-  // restores the RESTING value; the test derives the pairs from the rendered class list rather than naming them, so a new variant or a new fill is checked too.
   const fillUtilities = (cls: string, state: "hover" | "active") =>
     cls.split(/\s+/).filter((c) => c.startsWith(`${state}:`) && /^(hover|active):(bg|text)-/.test(c)).map((c) => c.slice(state.length + 1));
 

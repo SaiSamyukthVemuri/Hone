@@ -3,8 +3,6 @@ import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
 import { firstOfNextMonthString } from "@/lib/booking/month-grid";
 import { calendarLoadRange, isCalendarAnchor, isCalendarView } from "@/lib/calendar/calendar-load-range";
 
-// The one definition of "the range this view loads", shared by the page and the change probe.
-
 const TZ = "America/Los_Angeles";
 
 describe("calendarLoadRange", () => {

@@ -9,12 +9,6 @@ import {
   SENTRY_EGRESS_GUARD_MARK,
 } from "@/lib/observability/e2e-build-sentry-overrides";
 
-// SENTRY-E2E-NOISE-02 (Codex P2 at de43cb15). A local browser lane's
-// `next build` must not create releases or upload source maps in the
-// operational Sentry project. Those calls are made by the native sentry-cli
-// binary, so the lane's Node-level egress guard cannot see them; this proves
-// the build-option override that stops them, on the build plugin's real code.
-
 const ROOT = path.resolve(__dirname, "../../..");
 const GUARD = path.join(ROOT, "e2e", "helpers", "sentry-egress-guard.cjs");
 const BACKSTOP = path.join(ROOT, "tests", "fixtures", "sentry-dns-backstop.cjs");
@@ -95,12 +89,6 @@ describe("the override exists only where the lane's egress guard armed", () => {
 });
 
 describe("the build plugin's real code: the explicit token outranks every credential source", () => {
-  // The threat, exercised: `.env.sentry-build-plugin` carries a token, and the
-  // lane has ALSO blanked SENTRY_AUTH_TOKEN in its environment. The plugin
-  // applies the file over process.env, so blanking does not hold. child_process
-  // is stubbed in the probe, so sentry-cli is RECORDED, never run, and the
-  // file points SENTRY_URL at a closed loopback port besides. Node-level egress
-  // is covered by the backstop and the guard.
   function probe(override: Record<string, unknown>): Record<string, unknown> {
     const cwd = mkdtempSync(path.join(os.tmpdir(), "sentry-build-plugin-"));
     try {
@@ -174,8 +162,6 @@ describe("the build plugin's real code: the explicit token outranks every creden
   }
 
   it("WITHOUT the override, the file's token wins over the blanked env and sentry-cli would run", () => {
-    // The negative control, and the detector's own proof: if this did not
-    // record a launch, the clean result below would mean nothing.
     const result = probe({});
     expect(result.token).toBe("present");
     expect(result.launched).toBeGreaterThan(0);

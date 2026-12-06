@@ -2,14 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #189. The login page previously called signInWithOtp from the
-// browser with the default shouldCreateUser=true: any visitor who
-// typed an email got an auth user on link consumption, and the
-// handle_new_user() trigger's no-invite fallback created them a
-// brand-new studio. These tests pin the invite-only posture: the
-// magic-link request runs through a server action that allows user
-// creation ONLY when a pending invitation exists.
-
 const ACTION = readFileSync(
   path.resolve(__dirname, "../../../app/(auth)/login/actions.ts"),
   "utf8",
@@ -76,14 +68,7 @@ describe("magic-link server action: invite-gated signup", () => {
 });
 
 describe("login page: consent-checkbox copy is invitation confirmation, not legal acceptance", () => {
-  // The login checkbox does NOT record Terms/Privacy acceptance (that happens at
-  // accept-invitation, against the CURRENT versions). It only confirms the person
-  // is using their invited email. The un-ticked-box error and the label must say
-  // exactly that — never "agree to the Terms of Service and Privacy Policy", which
-  // would be a false claim that ticking it is legal acceptance.
   it("the stale legal-acceptance error string is gone", () => {
-    // PAGE_CODE strips // comments (which reference the old phrase as a negative
-    // example) so this asserts on shipped strings only.
     expect(PAGE_CODE).not.toMatch(/agree to the Terms of Service and Privacy Policy/i);
     expect(PAGE_CODE).not.toMatch(/Please agree to the Terms/i);
   });
@@ -92,10 +77,8 @@ describe("login page: consent-checkbox copy is invitation confirmation, not lega
     expect(PAGE).toMatch(
       /Confirm that you're using the email address your studio invitation was sent to\./,
     );
-    // Single shared constant referenced by the Google + magic-link handlers, so
-    // the two gates can never drift back to divergent copy.
     const uses = PAGE_CODE.match(/CONFIRM_INVITED_EMAIL_MESSAGE/g) ?? [];
-    expect(uses.length).toBeGreaterThanOrEqual(3); // 1 definition + 2 handlers
+    expect(uses.length).toBeGreaterThanOrEqual(3);
   });
 
   it("the checkbox label frames itself as identity confirmation", () => {
@@ -104,8 +87,6 @@ describe("login page: consent-checkbox copy is invitation confirmation, not lega
   });
 
   it("the label still surfaces Terms/Privacy as informational links, with acceptance deferred to joining", () => {
-    // Truthful: the policies apply and are LINKED, but the current versions are
-    // confirmed later (at accept-invitation), not by this checkbox.
     expect(PAGE).toMatch(/href="\/terms"/);
     expect(PAGE).toMatch(/href="\/privacy"/);
     expect(PAGE).toMatch(/confirm the current versions when you join a\s+studio/i);
@@ -126,11 +107,6 @@ describe("login page: no direct OTP call remains", () => {
 
 describe("invited users still get in (intended invite path intact)", () => {
   it("handle_new_user provisioning moved to sign-in: 0141 supersedes 0081 to a no-op", () => {
-    // 0081 was the historical provisioning trigger (invitation -> practitioner +
-    // stamped acceptance). Migration 0141 replaces handle_new_user with a NO-OP
-    // so Auth-user creation no longer fabricates consent or activates a
-    // membership; provisioning + the ONE authoritative acceptance now happen at
-    // sign-in (reconcile_my_pending_invitation / admin_accept_pending_invitation).
     const trigger0141 = readFileSync(
       path.resolve(
         __dirname,
@@ -145,7 +121,6 @@ describe("invited users still get in (intended invite path intact)", () => {
     expect(fn).not.toMatch(/insert into public\.practitioners/i);
     expect(fn).not.toMatch(/terms_accepted_at/i);
     expect(fn).toMatch(/return new;/i);
-    // The invite-only gate is preserved by the reconciliation RPCs.
     expect(trigger0141).toMatch(/admin_accept_pending_invitation/);
   });
 

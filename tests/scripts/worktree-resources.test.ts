@@ -9,37 +9,6 @@ import path from "node:path";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { derivePort, parsePortOverride, resolveResources, worktreeIdentity, PORT_BASE, PORT_SPAN, RESERVED_PORT, E2E_HOST, PORT_ENV_VAR } from "../../scripts/worktree-resources.mjs";
 
-// ===========================================================================
-// TEST-PORT-01 acceptance.
-// ===========================================================================
-//
-// THE FAILURE CLASS. Every browser lane bound port 3111 and playwright.config.ts
-// set `reuseExistingServer: !process.env.CI`, TRUE locally. A run started in
-// worktree A found 3111 already answering, ATTACHED TO WORKTREE B'S SERVER, and
-// reported green about code it never loaded.
-//
-// WHAT THIS LANE PROVES:
-//   A. derivation - deterministic per worktree, integer, in range, never the
-//      reserved CI port, bounded override, literal host;
-//   B. an OS-owned occupied port refuses a second bind with EADDRINUSE;
-//   D-equivalent, by CONFIG AUTHORITY - every Hone Playwright config sets
-//      `reuseExistingServer: false` and no opt-in exists to re-enable it.
-//
-// WHAT THIS LANE DOES NOT PROVE. It does NOT execute Playwright, so it does not
-// demonstrate a real Playwright refusal. It cannot: the validate lane
-// deliberately supplies a hosted NEXT_PUBLIC_SUPABASE_URL, under which
-// e2e/helpers/local-env.ts MUST refuse to load, so launching Playwright here
-// would be testing against an environment designed to prevent that invocation.
-// The real refusal is observed in the browser lane and in local runs, where the
-// harness legitimately loads; `reuseExistingServer: false` is what Playwright
-// acts on, and that is asserted here as config authority.
-//
-// NOT PROMISED, therefore NOT ASSERTED ANYWHERE: global uniqueness of
-// candidates across arbitrary filesystem paths. A pure hash into a bounded
-// range cannot provide it and does not need to, because reuse is off: a
-// collision ends in refusal, not in a silent attach. The protected property is
-// `occupied port -> loud failure`, never `hash -> perfect uniqueness`.
-
 const SCRIPT = path.resolve(__dirname, "../../scripts/worktree-resources.mjs");
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.resolve(ROOT, rel), "utf8");
@@ -59,13 +28,6 @@ function makeWorktree(label: string): string {
   return dir;
 }
 
-/**
- * Resources as a REAL command run inside that directory.
- *
- * HERMETIC: the control variable is stripped unless the case sets it. CI pins
- * HONE_E2E_PORT=3111 for the whole workflow, so without this every case would
- * observe the pin instead of the derivation.
- */
 function resourcesFrom(cwd: string, env: Record<string, string> = {}) {
   const inherited = { ...process.env };
   delete inherited[PORT_ENV_VAR];
@@ -92,7 +54,6 @@ function cli(cwd: string, args: string[]): string {
   return execFileSync("node", [SCRIPT, ...args], { cwd, encoding: "utf8", env: inherited });
 }
 
-/** A port the OS says is free, held open so it is genuinely occupied by us. */
 async function holdOsAssignedPort(): Promise<{ port: number; server: Server }> {
   const server = createServer();
   await new Promise<void>((resolve, reject) => {
@@ -114,9 +75,6 @@ function bind(port: number): Promise<Server> {
   });
 }
 
-// ===========================================================================
-// A. PURE DERIVATION
-// ===========================================================================
 describe("A. derivation is deterministic and bounded", () => {
   it("one worktree always derives the same candidate", () => {
     const dir = makeWorktree("stable");
@@ -126,7 +84,6 @@ describe("A. derivation is deterministic and bounded", () => {
   });
 
   it("the candidate is an integer in range, and never the reserved CI port", () => {
-    // Fixed inputs: fully deterministic, cannot flake.
     expect(RESERVED_PORT).toBeLessThan(PORT_BASE);
     for (let i = 0; i < 5000; i += 1) {
       const port = derivePort(`/srv/hone/worktrees/sample-${i}`);
@@ -138,9 +95,6 @@ describe("A. derivation is deterministic and bounded", () => {
   });
 
   it("ANTI-VACUITY: derivation actually reads its input", () => {
-    // Without this a constant `derivePort` would satisfy every other case in
-    // Layer A. It asserts only that the function is NOT degenerate. It does NOT
-    // assert uniqueness: two paths colliding is permitted behaviour.
     const seen = new Set<number>();
     for (let i = 0; i < 500; i += 1) seen.add(derivePort(`/wt/${i}`));
     expect(seen.size).toBeGreaterThan(1);
@@ -169,7 +123,6 @@ describe("A. derivation is deterministic and bounded", () => {
       expect(parsePortOverride(ok)).toBe(Number(ok));
     }
     expect(parsePortOverride(undefined)).toBeNull();
-    // `HONE_E2E_PORT=` in a shell exports an EMPTY string, meaning unset.
     expect(parsePortOverride("")).toBeNull();
     const dir = makeWorktree("override");
     expect(resourcesFrom(dir, { [PORT_ENV_VAR]: "4321" }).port).toBe(4321);
@@ -216,8 +169,6 @@ describe("A. derivation is deterministic and bounded", () => {
   });
 
   it("the human and JSON views agree, and both declare what is NOT isolated", () => {
-    // Naming the shared resources is the point: an unlisted one reads as
-    // isolated. The destructive consequence must be stated, not implied.
     const dir = makeWorktree("report");
     const json = resourcesFrom(dir);
     expect(cli(dir, ["--port"]).trim()).toBe(String(json.port));
@@ -233,20 +184,6 @@ describe("A. derivation is deterministic and bounded", () => {
   });
 
   it("D-EQUIVALENT CONFIG AUTHORITY: no lane may reuse a running server", () => {
-    // This is a CONFIG-AUTHORITY assertion, not a behavioural one. It proves
-    // what Playwright will be told, not what Playwright then does: this lane
-    // cannot execute Playwright at all, because the validate job supplies a
-    // hosted NEXT_PUBLIC_SUPABASE_URL under which e2e/helpers/local-env.ts must
-    // refuse to load. `reuseExistingServer` is the single input Playwright acts
-    // on, so pinning it false everywhere - with no opt-in able to flip it - is
-    // the authority this lane can honestly carry. The real refusal is observed
-    // where the harness legitimately loads.
-    //
-    // The retired vehicle offered HONE_E2E_REUSE_SERVER=1. It was worktree-BLIND
-    // ("reuse whatever answers on this port"), so with a candidate collision it
-    // recreated the silent cross-worktree attach this work exists to remove.
-    // Check CODE, not prose: the module's header deliberately EXPLAINS why the
-    // retired opt-in is absent, and that explanation is worth keeping.
     const stripComments = (src: string) =>
       src.replace(/^\s*(\/\/|\*|\/\*).*$/gm, "");
     expect(stripComments(read("scripts/worktree-resources.mjs"))).not.toMatch(
@@ -255,8 +192,6 @@ describe("A. derivation is deterministic and bounded", () => {
     expect(stripComments(read("e2e/helpers/local-env.ts"))).not.toMatch(
       /HONE_E2E_REUSE_SERVER/,
     );
-    // Assert on the SHAPE, not on a substring of the whole JSON: the worktree
-    // path is part of that JSON, so a directory name could satisfy or break it.
     const resources = resourcesFrom(makeWorktree("shape"));
     expect(Object.keys(resources).filter((k) => /reuse/i.test(k))).toEqual([]);
     for (const cfg of [
@@ -272,20 +207,13 @@ describe("A. derivation is deterministic and bounded", () => {
   });
 });
 
-// ===========================================================================
-// B. OS-ASSIGNED SOCKET COLLISION
-// ===========================================================================
 describe("B. an occupied port refuses a second bind", () => {
   it("a second bind to an OCCUPIED port fails with EADDRINUSE", async () => {
-    // The OS assigns the port and we keep holding it, so this never depends on
-    // a derived port happening to be free on the host.
     const { port } = await holdOsAssignedPort();
     await expect(bind(port)).rejects.toThrow(/EADDRINUSE/);
   });
 
   it("ANTI-VACUITY: the port was genuinely ours, and frees when released", async () => {
-    // If the first listen had silently failed, the rejection above would prove
-    // nothing. Prove we held it, and that the same port rebinds once released.
     const { port, server } = await holdOsAssignedPort();
     expect((server.address() as AddressInfo).port).toBe(port);
     expect(server.listening).toBe(true);
@@ -295,9 +223,6 @@ describe("B. an occupied port refuses a second bind", () => {
   });
 });
 
-// ===========================================================================
-// CI equivalence: the pin must make this change inert on a runner.
-// ===========================================================================
 describe("CI is pinned to the historical port", () => {
   it("both workflows pin HONE_E2E_PORT to the reserved port", () => {
     const pin = new RegExp(`${PORT_ENV_VAR}:\\s*"${RESERVED_PORT}"`);

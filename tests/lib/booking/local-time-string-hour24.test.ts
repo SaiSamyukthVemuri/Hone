@@ -8,15 +8,6 @@ import {
   tzOffsetMinutes,
 } from "@/lib/booking/tz";
 
-// PR #185. Some ICU builds resolve Intl's `hour12: false` to the h24
-// hour cycle and render hour 0 as "24" ("24:30" instead of "00:30");
-// the PR #184 CI run surfaced this when its runner ICU emitted 24:xx
-// where dev machines emitted 00:xx. localTimeString now normalizes
-// the rendered string so HH is always 00-23. The behavioral tests
-// below are meaningful on EVERY ICU: on an h24-cycle build they fail
-// without the normalization, on an h23-cycle build they pass
-// trivially, so CI and dev machines together cover both branches.
-
 const TZ_SOURCE = readFileSync(
   path.resolve(__dirname, "../../../lib/booking/tz.ts"),
   "utf8",
@@ -36,7 +27,6 @@ describe("localTimeString: midnight hour renders as 00, never 24", () => {
   });
 
   it("half past local midnight in Toronto renders as 00:30", () => {
-    // 2026-06-10T04:30:00Z is 00:30 EDT.
     expect(
       localTimeString(new Date("2026-06-10T04:30:00Z"), "America/Toronto"),
     ).toBe("00:30");
@@ -86,8 +76,6 @@ describe("sibling helpers unaffected", () => {
   });
 
   it("tzOffsetMinutes is correct at a local-midnight instant (its own hour-24 guard)", () => {
-    // 2026-06-10T04:30:00Z = 00:30 EDT; offset must be -240 even on
-    // an ICU that reports the hour part as 24.
     expect(
       tzOffsetMinutes(new Date("2026-06-10T04:30:00Z"), "America/Toronto"),
     ).toBe(-240);

@@ -3,19 +3,8 @@ import { Resend } from "resend";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
 import { fakeLeadAlertDb, fakeResendFetch, type Stall } from "./helpers/fake-transports";
 
-// LEAD-ALERT-01 (Codex P2 4259034271; decision on #831): the recovery's
-// deadline binds EVERY call it makes -- claim, freeze, send, settle and its
-// own failure report -- by CANCELLING the request at the transport, never by
-// racing a promise and leaving the request running. A call the deadline
-// cancels has an UNKNOWN outcome: never counted as sent or failed, and
-// recovered by the lease, the same idempotency key and the frozen message.
-//
-// Fake clock, fake DB transport (real supabase-js over a fake fetch), fake
-// provider transport (the real Resend SDK over a fake fetch).
-
 const ops = vi.hoisted(() => ({ alerts: [] as Array<{ event: string; signal: AbortSignal | null }> }));
 vi.mock("@/lib/ops/alerts", () => ({
-  // Like the real insert: held until its signal aborts (forever without one).
   recordOpsAlert: (input: { event: string }, opts: { signal?: AbortSignal | null } = {}) => {
     const signal = opts.signal ?? null;
     ops.alerts.push({ event: input.event, signal });
@@ -61,13 +50,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** One trigger, driven by the fake clock to completion. Returns its result and elapsed fake time. */
 async function trigger(env: Record<string, string> = ENV): Promise<{ out: ReminderTriggerLeadAlertResult; elapsed: number }> {
   const started = Date.now();
   let out: ReminderTriggerLeadAlertResult | undefined;
   const run = recoverLeadAlertsOnReminderTrigger({ admin: db.client, transport: resend, env, appOrigin: () => "https://hone.example" })
     .then((r) => { out = r; });
-  // Never further than the recovery's own ceiling: it must be done by then.
   for (let t = 0; t < BUDGET + REPORT && out === undefined; t += 50) await vi.advanceTimersByTimeAsync(50);
   await vi.advanceTimersByTimeAsync(0);
   await run;
@@ -80,7 +67,6 @@ function summaryOf(out: ReminderTriggerLeadAlertResult) {
   return out.summary;
 }
 
-/** Nothing the run started is still running on either transport. */
 function nothingLeftRunning() {
   expect(db.inflight, "database requests still running").toBe(0);
   expect(provider.inflight, "provider requests still running").toBe(0);
@@ -103,12 +89,10 @@ describe("a stalled database call is cancelled at the deadline, its outcome unkn
       expect(first.elapsed).toBeLessThanOrEqual(BUDGET + REPORT);
       expect(s).toMatchObject({ ok: false, timedOut: true, unknown: 1, accepted: 0, failed: 0, retryScheduled: 0 });
       expect(provider.requests, "nothing is sent before a frozen message exists").toHaveLength(0);
-      // The report itself was bounded and was cancelled, not left running.
       expect(ops.alerts.map((a) => a.event)).toEqual(["lead_alert_recovery_failed"]);
       expect(ops.alerts[0].signal?.aborted).toBe(true);
       nothingLeftRunning();
 
-      // The next trigger: the lease (if the call committed) has expired.
       delete db.stalls[fn];
       await vi.advanceTimersByTimeAsync(TRIGGER_EVERY_MS - first.elapsed);
       const second = await trigger();
@@ -133,7 +117,6 @@ describe("a stalled database call is cancelled at the deadline, its outcome unkn
     await vi.advanceTimersByTimeAsync(TRIGGER_EVERY_MS - first.elapsed);
     const second = await trigger();
     expect(summaryOf(second.out)).toMatchObject({ ok: true, accepted: 1 });
-    // Same key, same id: a replay, not a second email.
     expect(provider.requests.map((r) => r.key)).toEqual([recipientKey("lead-alert/a1/1", OPS), recipientKey("lead-alert/a1/1", OPS)]);
     expect(provider.delivered).toBe(1);
     expect(db.alert("a1")).toMatchObject({ status: "accepted", messageId: "email-1", attempts: 2 });
@@ -159,7 +142,6 @@ describe("a stalled database call is cancelled at the deadline, its outcome unkn
     provider.setMode("hang");
     db.stalls.settle_platform_lead_alert = "before";
     const first = await trigger();
-    // Cancelled at the send deadline, then the settle at the deadline itself.
     expect(provider.requests[0].signal?.aborted).toBe(true);
     expect(first.elapsed).toBe(BUDGET + REPORT);
     expect(summaryOf(first.out)).toMatchObject({ ok: false, unknown: 1, accepted: 0, failed: 0, retryScheduled: 0 });
@@ -176,8 +158,6 @@ describe("a timeout AFTER the provider accepted", () => {
     expect(summaryOf(first.out)).toMatchObject({ ok: true, attempted: 1, retryScheduled: 1, accepted: 0, unknown: 0 });
     expect(provider.requests[0].signal?.aborted).toBe(true);
     expect(provider.delivered).toBe(1);
-    // Ambiguous, never a provider refusal: the SDK's answer to an aborted
-    // request ("application_error") must not be read as one.
     expect(db.settles).toEqual([expect.objectContaining({ p_outcome: "retry", p_error_code: "provider_timeout" })]);
     nothingLeftRunning();
 
@@ -202,7 +182,6 @@ describe("an overlapping recovery", () => {
     expect(provider.requests).toHaveLength(1);
     expect(firstOut).toBeUndefined();
 
-    // Overlap: the same trigger fires again while the first is in its settle.
     const second = await trigger();
     expect(summaryOf(second.out)).toMatchObject({ ok: true, drained: true, attempted: 0 });
     expect(provider.requests).toHaveLength(1);
@@ -212,7 +191,6 @@ describe("an overlapping recovery", () => {
     expect(summaryOf(firstOut!)).toMatchObject({ ok: false, unknown: 1 });
     nothingLeftRunning();
 
-    // After the lease, one later trigger replays under the same key.
     delete db.stalls.settle_platform_lead_alert;
     await vi.advanceTimersByTimeAsync(LEAD_ALERT_LEASE_SECONDS * 1000);
     const third = await trigger();

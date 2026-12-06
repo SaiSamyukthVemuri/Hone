@@ -6,12 +6,6 @@ import {
   seedSynthStudioB,
 } from "./helpers/synth-fleet";
 
-// Proves the SAFE-SYNTH cleanup contract instead of asserting it:
-//  (1) dropSynthStudio leaves ZERO residual rows across every table the fleet
-//      touches — studios, practitioners, clients, and auth.users;
-//  (2) dropping Studio A cannot delete any Studio B row.
-// db-integration lane, real migrated schema.
-
 afterAll(async () => {
   await closePool();
 });
@@ -26,7 +20,6 @@ describe("dropSynthStudio removes every seeded row (no residue)", () => {
     const A = await seedSynthStudioA();
     const userIds = A.practitioners.map((p) => p.userId);
 
-    // Ground truth BEFORE drop: rows exist.
     expect(await count(`select count(*) n from public.studios where id = $1`, [A.studioId])).toBe(1);
     expect(
       await count(`select count(*) n from public.practitioners where studio_id = $1`, [A.studioId]),
@@ -40,7 +33,6 @@ describe("dropSynthStudio removes every seeded row (no residue)", () => {
 
     await dropSynthStudio(A);
 
-    // AFTER drop: zero residue everywhere the fleet wrote.
     expect(await count(`select count(*) n from public.studios where id = $1`, [A.studioId])).toBe(0);
     expect(
       await count(`select count(*) n from public.practitioners where studio_id = $1`, [A.studioId]),
@@ -73,6 +65,6 @@ describe("dropping Studio A cannot touch Studio B", () => {
       await count(`select count(*) n from auth.users where id = any($1::uuid[])`, [bUserIds]),
     ).toBe(bUserIds.length);
 
-    await dropSynthStudio(B); // clean up B too
+    await dropSynthStudio(B);
   });
 });

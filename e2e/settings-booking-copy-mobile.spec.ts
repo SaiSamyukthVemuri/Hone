@@ -2,13 +2,6 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// HON-124 item 11. The booking-link copy control on /settings/booking at an iPhone-sized viewport (390x844, touch, mobile).
-//   * clipboard allowed: "Copied" appears only after the write, and the clipboard holds the link;
-//   * clipboard write rejected, or no clipboard API at all: the person is told "Couldn't copy" in the live region, "Copied" never appears,
-//     and the link text is selected so it can be copied by hand;
-//   * keyboard only: Tab reaches the button, Enter copies.
-// Synthetic fixture studio only.
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
 const T = 20_000;
@@ -40,7 +33,6 @@ test.describe("booking link copy control, iPhone viewport", () => {
     await expect(COPY(page)).toHaveText("Copied");
     await expect(page.getByRole("status").filter({ hasText: "Copied" })).toHaveCount(1);
     expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(link.replace(/^https?:\/\//, ""));
-    // the touch floor: the primitive's 44px minimum on a touch device
     expect((await COPY(page).boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
     await expectNoHorizontalScroll(page);
   });

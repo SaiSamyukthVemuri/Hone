@@ -2,19 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 
-// ===========================================================================
-// EMERG-01 — /manage IS A PUBLIC RESCHEDULE ENTRY POINT.
-// ===========================================================================
-//
-// It performs no mutation, so it is not a bypass of the server authority. But
-// it is the button a client actually taps from a confirmation or reminder
-// message, and offering "Reschedule appointment" to someone the policy will
-// then refuse is the same defect the /reschedule page fixes, one screen
-// earlier. So the CTA is withdrawn for a policy-matched appointment and the
-// reason is stated once, from the same shared string.
-//
-// Cancellation stays offered here, exactly as before, for every studio.
-
 const WAITLISTED_SLUG = "e2e-waitlist-p0";
 const OPEN_SLUG = "e2e-open-studio";
 const TOKEN = "raw-url-token";
@@ -45,11 +32,6 @@ const scenario = {
   studioSlug: WAITLISTED_SLUG as string | null,
 };
 
-// THE FAKE HONOURS THE PROJECTION, because a fake that returns columns the
-// route never asked for cannot fail the way the route does. `select()` used to
-// ignore its argument entirely, so this fixture handed back a studio `id` while
-// the real query embedded `studios(slug)` - which is exactly how a P1 shipped
-// past a suite that was green.
 function embeddedColumns(select: string, alias: string): string[] | null {
   const m = new RegExp(`${alias}:[a-z_]+\\(([^)]*)\\)`).exec(select);
   return m ? m[1].split(",").map((c) => c.trim()) : null;
@@ -100,8 +82,6 @@ function makeQuery(table: string) {
           error: null,
         };
       }
-      // HON-47: the studio policy read. No policy column, so the studio has
-      // today's defaults and every existing assertion keeps its meaning.
       if (table === "studios") {
         return {
           data: { id: "22222222-2222-4222-8222-222222222222", name: "Test Studio" },
@@ -114,9 +94,6 @@ function makeQuery(table: string) {
   return chain;
 }
 
-// NEW-CLIENT-MODE-01: admission now comes from the canonical authority.
-// Delegating to the REAL resolver with no stored value routes it through the
-// transition bridge, so the env stubbing below keeps meaning what it meant.
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/new-client-admission")>();
@@ -130,14 +107,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
         studioSlug: studio.slug,
       }),
     ),
-    // MIRRORS THE REAL CONTRACT, INCLUDING WHAT IT REQUIRES. The previous mock
-    // resolved from `slug` alone, so it stayed capable after the real resolver
-    // moved to reading the canonical mode by studio ID - and this suite went on
-    // passing while /manage, /cancel and /reschedule all embedded the studio as
-    // `studios(slug)`, handed the resolver `undefined`, and were told "not
-    // waitlisted". A free consultation at a WAITLISTED studio was offered,
-    // unwarned, and reschedulable. A mock more capable than the thing it stands
-    // in for cannot fail the way production does, so this one refuses too.
     studioIsInWaitlistMode: vi.fn(
       async (studio: { id?: string | null; slug?: string | null }) => {
         if (!studio?.id) {
@@ -186,8 +155,6 @@ const { FREE_CONSULT_WAITLIST_ONLY_HEADLINE } = await import(
   "@/lib/booking/free-consult-reschedule-policy"
 );
 
-// react-dom escapes ' and " in text nodes, so assertions written in the copy's
-// own punctuation would never match the raw markup.
 function decode(html: string): string {
   return html
     .replace(/&#x27;/g, "'")

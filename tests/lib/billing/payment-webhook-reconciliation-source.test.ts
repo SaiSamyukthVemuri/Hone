@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #179. Source-grep tests pin the load-bearing shape of the
-// webhook-reconciliation helpers. The runtime contract is critical
-// because a webhook handler that silently flips a terminal local
-// state would corrupt the audit trail; tests that ensure every
-// branch is conditional are the structural defence.
-
 const HELPER_PATH = path.resolve(
   __dirname,
   "../../../lib/billing/payment-webhook-reconciliation.ts",
@@ -81,8 +75,6 @@ describe("payment-webhook-reconciliation: NO new Stripe API calls", () => {
 
 describe("payment-webhook-reconciliation: live-mode dormancy guard", () => {
   it("each handler calls shouldIgnoreLiveModeEvent first", () => {
-    // The four handlers must call the guard before any other
-    // payment_charge_attempts read.
     const handlers = [
       "handlePaymentIntentSucceeded",
       "handlePaymentIntentPaymentFailed",
@@ -100,7 +92,6 @@ describe("payment-webhook-reconciliation: live-mode dormancy guard", () => {
   it("the guard MODE-MATCHES: process iff event.livemode equals the deployment mode (PR #323)", () => {
     expect(HELPER).toMatch(/const deploymentLive = inferStripeLivemode\(\)/);
     expect(HELPER).toMatch(/eventLive === deploymentLive/);
-    // The old "ignore whenever either is live" logic is gone.
     expect(HELPER).not.toMatch(/event\.livemode !== true && ctx\.livemode !== true/);
   });
 
@@ -135,17 +126,13 @@ describe("PR #319: setup_intent.succeeded live-mode dormancy guard", () => {
     const guardIdx = block.indexOf(
       'shouldIgnoreLiveModeEvent(event, ctx, "setup_intent.succeeded")',
     );
-    // Anchor on the actual DB operations (.from("...")), not bare mentions —
-    // a comment naming the tables must not fool the ordering check.
     const pmIdx = block.search(/await admin\.rpc\(\s*"save_client_card_on_file_ordered"/);
     const lineageIdx = block.indexOf('.from("client_stripe_customers")');
     expect(guardIdx).toBeGreaterThan(-1);
-    expect(pmIdx).toBeGreaterThan(-1); // actual atomic ordered persistence
+    expect(pmIdx).toBeGreaterThan(-1);
     expect(lineageIdx).toBeGreaterThan(-1);
-    // No direct card mutation or unordered command may bypass adjudication.
     expect(block).not.toMatch(/\.from\("client_payment_methods"\)[\s\S]*?\.(?:insert|update|upsert|delete)\(/);
     expect(block).not.toMatch(/admin\.rpc\(\s*"save_client_card_on_file"/);
-    // Guard runs first — before the card write AND before the lineage read.
     expect(guardIdx).toBeLessThan(pmIdx);
     expect(guardIdx).toBeLessThan(lineageIdx);
   });
@@ -155,12 +142,9 @@ describe("PR #319: setup_intent.succeeded live-mode dormancy guard", () => {
       "async function handleSetupIntentSucceeded(",
     );
     const block = ROUTE.slice(startIdx, startIdx + 1200);
-    // Ignored path returns a sanitized summary (marked processed by the route),
-    // never throws — so Stripe is not retried into a storm.
     expect(block).toMatch(
       /shouldIgnoreLiveModeEvent\(event, ctx, "setup_intent\.succeeded"\)\s*\)\s*\{\s*return \{[\s\S]{0,160}livemodeEventIgnored: true/,
     );
-    // The ignored return carries no card/PII — only ids + the flag.
     const returnBlock = block.slice(
       block.indexOf("livemodeEventIgnored: true") - 200,
       block.indexOf("livemodeEventIgnored: true") + 40,
@@ -205,16 +189,12 @@ describe("payment-webhook-reconciliation: metadata mismatch handling", () => {
   });
 
   it("does NOT mutate the row on a metadata mismatch", () => {
-    // The verifyMetadataAgainstRow helper returns false, and the
-    // handlers short-circuit with metadataMismatch:true BEFORE any
-    // UPDATE call.
     const blocks = HELPER.match(/metadataMismatch:\s*true/g) ?? [];
     expect(blocks.length).toBeGreaterThanOrEqual(3);
   });
 });
 
 describe("resolved-row livemode guard — symmetric across ALL mutating handlers", () => {
-  // Extract each mutating handler's body so the guard is checked per-handler.
   function handlerBody(name: string): string {
     const start = HELPER.indexOf(`export async function ${name}(`);
     expect(start, `${name} must exist`).toBeGreaterThan(-1);
@@ -231,16 +211,12 @@ describe("resolved-row livemode guard — symmetric across ALL mutating handlers
   for (const [handler, alertEvent] of MUTATING) {
     it(`${handler} guards the resolved row's stripe_livemode and refuses to mutate on mismatch`, () => {
       const body = handlerBody(handler);
-      // The guard compares the ROW's mode to the deployment mode.
       expect(body).toMatch(/attempt\.stripe_livemode !== inferStripeLivemode\(\)/);
-      // Critical, correctly-named ops alert with the no-mutation message.
       expect(body).toMatch(
         new RegExp(`severity:\\s*"critical"[\\s\\S]{0,400}event:\\s*"${alertEvent}"`),
       );
       expect(body).toMatch(/Row was NOT mutated/);
-      // Structured no-mutation return.
       expect(body).toMatch(/livemodeRowMismatch:\s*true/);
-      // The guard sits BEFORE the row-mutating UPDATE (no mutation on mismatch).
       const guard = body.indexOf("livemodeRowMismatch: true");
       const update = body.indexOf("reconcileBoundEvent(event, ctx, attempt)");
       expect(guard).toBeGreaterThan(-1);
@@ -258,24 +234,13 @@ describe("payment_intent.succeeded: status-conditional reconciliation", () => {
   });
 
   it("critical ops_alert on terminal local state (failed/cancelled/blocked)", () => {
-    // The code keys list severity before event; pin both literals
-    // appearing close together in either order.
     expect(HELPER).toMatch(
       /severity:\s*"critical"[\s\S]{0,400}payment_intent_succeeded_local_terminal_mismatch/,
     );
   });
 
-  // PAY-SETTLE / 0187. THIS WRITE MOVED INTO THE DATABASE.
-  //
-  // It was the one writer that could turn a RETIRABLE state (`ready`) into
-  // money without holding the shared appointment advisory key, which left a
-  // double-collection window against settlement. The transitions did not
-  // change; where they are executed did. So these assertions follow the code
-  // rather than being deleted: the shape is pinned in SQL, and the handler is
-  // pinned to route through the command and to refuse on conflict.
   it("flips ready/pending_stripe to succeeded through the LOCKED command", () => {
     expect(HELPER).toMatch(/rpc\(\s*"reconcile_bound_payment_event"/);
-    // And no longer writes the status itself.
     const succeededHandler = HELPER.slice(
       HELPER.indexOf("export async function handlePaymentIntentSucceeded"),
       HELPER.indexOf("payment_intent.payment_failed"),
@@ -305,7 +270,6 @@ describe("payment_intent.succeeded: status-conditional reconciliation", () => {
     expect(HELPER).toMatch(
       /severity:\s*"critical"[\s\S]{0,400}payment_intent_succeeded_settled_externally_conflict/,
     );
-    // No mutation on that path.
     expect(HELPER).toMatch(/settledExternallyConflict: true/);
   });
 });
@@ -383,8 +347,6 @@ describe("charge.refunded: full refund reconciliation paths", () => {
   });
 
   it("out-of-band UPDATE is scoped to null OR 'failed' refund_status (no concurrent race)", () => {
-    // The bound command now holds the attempt lock across identity/state reads
-    // and writes; a discarded PostgREST filter cannot masquerade as authority.
     expect(BOUND_SQL).toContain("where a.id=p_attempt_id for update");
     expect(BOUND_SQL).toContain("v_row.stripe_refund_id<>v_refund");
     expect(HELPER).not.toMatch(/\.update\(/);
@@ -418,8 +380,6 @@ describe("charge.dispute.created: alert-only", () => {
   });
 
   it("does NOT mutate any payment_charge_attempts row", () => {
-    // The dispute handler does .select(...) for studio/client context
-    // but never .update or .insert on payment_charge_attempts.
     const startIdx = HELPER.indexOf(
       "export async function handleChargeDisputeCreated(",
     );
@@ -516,8 +476,6 @@ describe("Webhook route: signature + idempotency preserved", () => {
   });
 
   it("still returns 400 on bad signature", () => {
-    // The status:400 returns appear several places after the
-    // GENERIC_BAD_SIGNATURE constant declaration; widen the slack.
     expect(ROUTE).toMatch(
       /Invalid signature[\s\S]{0,5000}status:\s*400/,
     );

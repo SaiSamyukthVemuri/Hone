@@ -186,8 +186,6 @@ describe("checkout for a confirmed dashboard visit", () => {
     expect(checkout()?.getAttribute("data-method")).toBe(method);
   });
 
-  // HON-11: the roster props are a snapshot from page load. A chart started afterwards, or a card added afterwards, must
-  // not leave Stripe greyed out for a visit that is now eligible. Opening the dialog re-reads both facts.
   describe("fresh eligibility when the dialog opens", () => {
     it("enables and preselects Stripe when the visit was charted after the page loaded", async () => {
       loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "card_on_file" });
@@ -379,7 +377,6 @@ describe("checkout for a confirmed dashboard visit", () => {
       await click("Cancel");
       await click("Checkout");
       expect(pendingReads.length).toBe(2);
-      // The old (stale) read settles: it must not clear the flag of the read for the reopened dialog.
       await act(async () => pendingReads[0](uncharted));
       await tick(5000);
       await act(async () => { window.dispatchEvent(new Event("focus")); });

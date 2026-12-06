@@ -1,15 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// getPortalPhotoConsentsForPractitionerView — BEHAVIOUR, against an in-memory
-// fake of the two tables it reads.
-//
-// The sibling source-grep file pins that the query carries is_live and no
-// limit(1). That cannot prove what the function RETURNS: that two live forms
-// both survive, that each resolves its own granted/denied/outdated state, and
-// that one template's signature never satisfies another's. Those are the
-// properties a practitioner's consent decision actually rests on, so they are
-// asserted through the real function here.
-
 type Row = Record<string, unknown>;
 
 const state: { templates: Row[]; signatures: Row[] } = {
@@ -20,9 +10,6 @@ const state: { templates: Row[]; signatures: Row[] } = {
 const { createAdminClient } = vi.hoisted(() => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient }));
 
-// Mirrors PostgREST closely enough for these assertions: eq/in predicates
-// compose, and `order` sorts so "latest per template" is genuinely exercised
-// rather than being an artefact of insertion order.
 function makeFakeAdmin() {
   return {
     from(table: string) {
@@ -67,8 +54,6 @@ function makeFakeAdmin() {
           cap = n;
           return api;
         },
-        // getPhotoConsentStateForClient (the Treatment Images helper) resolves
-        // a single row rather than a list, so the fake supports both shapes.
         maybeSingle() {
           return Promise.resolve(rows()).then((r) => ({
             data: r[0] ?? null,
@@ -145,9 +130,6 @@ describe("only forms the client can actually reach are reported", () => {
   });
 
   it("an ACTIVE but NOT LIVE form is reported as nothing at all", async () => {
-    // THE load-bearing case. The owner activated it and kept it hidden, so the
-    // client has no way to answer. Reporting "Not completed" would send the
-    // practitioner chasing an answer nobody can give.
     state.templates = [photoTemplate({ is_live: false })];
     expect(await view()).toEqual([]);
   });
@@ -163,9 +145,6 @@ describe("only forms the client can actually reach are reported", () => {
   });
 
   it("a hidden form is excluded even when a signature for it exists", async () => {
-    // A form can be signed and LATER hidden. The signature is history; the
-    // form is no longer a current portal requirement, so it is not reported
-    // as current status.
     state.templates = [photoTemplate({ is_live: false })];
     state.signatures = [signature({ response: "denied" })];
     expect(await view()).toEqual([]);
@@ -186,7 +165,6 @@ describe("every live photo form survives independently", () => {
     const rows = await view();
     expect(rows).toHaveLength(2);
     expect(rows.map((r) => r.templateId)).toEqual(["photo-a", "photo-b"]);
-    // Ordered like the portal: created_at ascending.
     expect(rows.map((r) => r.templateTitle)).toEqual([
       "Photo use consent",
       "Treatment photography authorization",
@@ -194,8 +172,6 @@ describe("every live photo form survives independently", () => {
   });
 
   it("a higher VERSION on one template does not outrank the other", async () => {
-    // Version is a template's own history, not a ranking between templates.
-    // B is v3 and A is v1; both must still appear.
     state.templates = [A, B];
     expect((await view()).map((r) => r.templateId).sort()).toEqual([
       "photo-a",
@@ -215,7 +191,6 @@ describe("every live photo form survives independently", () => {
   });
 
   it("one template's signature NEVER satisfies another template", async () => {
-    // Only A is signed. B must read as unanswered, not borrow A's answer.
     state.templates = [A, B];
     state.signatures = [signature({ template_id: "photo-a", response: "accepted" })];
     const rows = await view();
@@ -229,9 +204,7 @@ describe("every live photo form survives independently", () => {
   it("outdated is computed PER TEMPLATE against that template's version", async () => {
     state.templates = [A, B];
     state.signatures = [
-      // A: signed at its current version -> granted.
       signature({ template_id: "photo-a", template_version: 1 }),
-      // B: signed v1 while B is live at v3 -> outdated, not granted.
       signature({ template_id: "photo-b", template_version: 1 }),
     ];
     const rows = await view();
@@ -260,11 +233,9 @@ describe("every live photo form survives independently", () => {
       }),
     ];
     const rows = await view();
-    // A's newest answer is the denial.
     const a = rows.find((r) => r.templateId === "photo-a")!;
     expect(a.state).toBe("denied");
     expect(a.record!.signed_at).toBe("2026-07-09T09:00:00.000Z");
-    // B is untouched by A's two signatures.
     expect(rows.find((r) => r.templateId === "photo-b")!.state).toBe("granted");
   });
 
@@ -281,10 +252,6 @@ describe("every live photo form survives independently", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The Treatment Images banner reads its own helper. Now that photo consent is
-// collected in the PORTAL, that helper is a portal-eligibility claim too, and
-// it must not report a hidden form as an outstanding requirement.
 describe("Treatment Images photo status uses the same boundary", () => {
   async function imagesState() {
     const { getPhotoConsentStateForClient } = await import(
@@ -300,9 +267,6 @@ describe("Treatment Images photo status uses the same boundary", () => {
   });
 
   it("an ACTIVE but NOT LIVE form yields null — no banner, no false chase", async () => {
-    // Previously this returned "not_answered", so Treatment Images told the
-    // practitioner photo consent was not completed for a form the client
-    // could not open.
     state.templates = [photoTemplate({ is_live: false })];
     expect(await imagesState()).toBeNull();
   });

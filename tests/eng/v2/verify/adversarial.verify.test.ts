@@ -19,17 +19,6 @@ import { evaluate, type Impl } from "./support/pipeline";
 import { ADVERSARIAL, matches, show } from "./support/scenarios";
 import { budgetGuard } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — adversarial sequences against SPEC-05A §3.4
-// "Why this binds the execution context".
-//
-// Each row is a concrete sequence of GitHub behaviours, encoded as the evidence
-// 05A would read. The expectation is what SPEC-05A MANDATES. For a row whose
-// verdict is CONFIRMED HOLE, the mandated outcome is UNSAFE: the row passing
-// demonstrates that a spec-conformant implementation accepts the sequence, and
-// closing the hole must flip that row's expectation.
-// ===========================================================================
-
 const IMPL: Impl = {
   parsePrKey,
   parseCompare,

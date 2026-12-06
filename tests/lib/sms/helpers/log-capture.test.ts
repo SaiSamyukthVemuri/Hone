@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { expectMinimumNecessary } from "./log-capture";
 
-// The MSG-007 log check itself. Every success line carries a real-clock ISO
-// timestamp, so the phone-suffix scan must ignore the instant's digits (Codex
-// 4365831397: a line logged at millisecond .199 matched 604-555-0199) while
-// still catching the same digits anywhere else in the line.
 const PHONE = "604-555-0199";
 
 function line(fields: Record<string, unknown>): string {

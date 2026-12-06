@@ -4,8 +4,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-// HON-123 / HON-122, Codex P1 + P2 on #1827 (operator's rule, 27 Nov 2026): the STUDIO statement and analytics read the split-payments ledger through the same shared reader as the
-// client statement. A Stripe TEST payment and its refund add ZERO to real totals; real cash and transfers on a split visit appear in them. Synthetic records only.
 type Result = { data: unknown[] | null; error: unknown };
 const okr = (data: unknown[]): Result => ({ data, error: null });
 const client = (results: Record<string, Result>) =>

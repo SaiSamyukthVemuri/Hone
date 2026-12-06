@@ -5,19 +5,12 @@ import { guardBrowserEvent } from "@/lib/analytics/client-boundary";
 import { redactVercelAnalyticsUrl, redactVercelEvent } from "@/lib/analytics/vercel-url-redaction";
 import { scrubBreadcrumb, scrubErrorEvent, scrubTransactionEvent } from "@/lib/observability/sentry-scrub";
 
-// ===========================================================================
-// The Analytics Overview (/financials/analytics) puts a chosen team member's id, and the dates, in its QUERY STRING. Nothing may carry that
-// query to Vercel, PostHog or Sentry. These tests pin the three boundaries against every route of the feature BEFORE any navigation link to it is
-// added. SYNTHETIC values only.
-// ===========================================================================
-
 const MEMBER = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
 const QUERY = `practitioner=${MEMBER}&period=custom&from=2026-01-05&to=2026-02-17&compare=last_year&series=visits`;
 const ROUTES = ["/financials/analytics", "/financials/analytics/print", "/financials/analytics/export.csv"] as const;
 const ORIGIN = "https://app.example.test";
 const URLS = ROUTES.map((r) => `${ORIGIN}${r}?${QUERY}`);
 
-/** Nothing of the query may survive: not the member id, not a date, not a parameter name. */
 function expectNoQuery(value: unknown, where: string): void {
   const json = JSON.stringify(value);
   for (const needle of [MEMBER, "2026-01-05", "2026-02-17", "practitioner=", "from=", "to=", "compare=", "series="]) {
@@ -25,7 +18,6 @@ function expectNoQuery(value: unknown, where: string): void {
   }
 }
 
-/** Free text (an error message, a console line) keeps the words of a URL, so its parameter NAMES and non-sensitive values (period=custom) may remain; the member id and the dates may not. */
 function expectNoValues(value: unknown, where: string): void {
   const json = JSON.stringify(value).toLowerCase();
   for (const needle of [MEMBER, "2026-01-05", "2026-02-17"]) expect(json, `${where} still carries ${needle}`).not.toContain(needle.toLowerCase());
@@ -80,16 +72,13 @@ describe("Sentry", () => {
   it("free text (the message and the exception value) keeps no member id and no date; the parameter names may remain (pinned, not hidden)", () => {
     for (const u of URLS) {
       const out = scrubErrorEvent(error({ message: `failed at ${u}`, exception: { values: [{ type: "Error", value: `bad request ${u}` }] } }));
-      // Asserted on the scrubbed TEXT itself, field by field, so a later scrubber change that stops redacting the id or a date goes red here,
-      // whatever shape the rest of the string takes.
-      // The dates in free text are covered by the phone-style digit-run rule, not by a rule that knows from and to.
       const texts = [out.message, out.exception?.values?.[0]?.value];
       for (const text of texts) {
         expect(typeof text, "the free text is still there").toBe("string");
         for (const secret of [MEMBER, MEMBER.toUpperCase(), "2026-01-05", "2026-02-17"]) expect(text as string, `${secret} in "${text}"`).not.toContain(secret);
       }
       expectNoValues(out, `free text for ${u}`);
-      expect(JSON.stringify(out)).toContain("practitioner=[id]"); // the id is replaced, the name of the parameter is not a secret
+      expect(JSON.stringify(out)).toContain("practitioner=[id]");
     }
   });
   it("a navigation breadcrumb and a fetch breadcrumb with these URLs carry no part of the query (a console line keeps only parameter names)", () => {

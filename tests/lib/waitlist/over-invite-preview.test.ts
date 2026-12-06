@@ -43,7 +43,7 @@ describe("upcoming expirations", () => {
   const inv = (iso: string) => ({ expiresAt: iso });
   it("counts those expiring after now and up to the horizon (inclusive at the horizon); one expiring exactly now is already expired", () => {
     const list = [inv("2026-12-01T11:59:59Z"), inv("2026-12-01T12:00:00Z"), inv("2026-12-01T12:00:01Z"), inv("2026-12-02T12:00:00Z"), inv("2026-12-02T12:00:01Z")];
-    expect(countUpcomingExpirations(list, now, 24)).toBe(2); // 12:00:01 and the horizon edge; not 11:59:59, not 12:00:00, not 12:00:01 next day
+    expect(countUpcomingExpirations(list, now, 24)).toBe(2);
   });
   it("is zero for none, for a zero horizon and for malformed dates", () => {
     expect(countUpcomingExpirations([], now, 24)).toBe(0);

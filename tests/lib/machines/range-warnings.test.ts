@@ -11,13 +11,6 @@ import { draftKey } from "@/lib/machines/setting-groups";
 import type { SettingGroupDraft } from "@/lib/machines/setting-groups";
 import { SYNTHETIC_DEMO_PROFILE } from "@/lib/machines/synthetic-profile";
 
-// HON-8 - a value outside a documented range WARNS and needs the
-// practitioner's explicit confirmation before the save; it is never clamped and
-// never refused (Sam's range decision, via OPS).
-//
-// NOT CLAIMED: that the confirmation is RECORDED. That needs migration 0267
-// applied and a wired call; this is the client-side gate only.
-
 function withRanges(
   ranges: NonNullable<MachineProfile["modes"][number]["fields"][number]["ranges"]>,
 ): MachineProfile {
@@ -132,11 +125,6 @@ describe("confirmation", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// INITIAL SETUP SAVES (Codex, #1259 4408870613). Creating a treatment area
-// saves its settings in the same press of Save, through MachineSettingDraft,
-// which reports `blocking` to the host. The gate must live there too.
-// ---------------------------------------------------------------------------
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -167,7 +155,7 @@ describe("the create-mode draft is blocked until each out-of-range value is conf
     const profile = withRanges(PUBLISHED);
     const a = draftWith(profile, "g1", "250");
     const confirmed = new Set(rangeWarningsForDraft(profile, a.mode, a.groups).map(warningKey));
-    const b = draftWith(profile, "g1", "100"); // back in range: no warnings
+    const b = draftWith(profile, "g1", "100");
     expect(pruneConfirmations(confirmed, rangeWarningsForDraft(profile, b.mode, b.groups)).size).toBe(0);
   });
 

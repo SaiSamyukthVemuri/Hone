@@ -12,8 +12,6 @@ import {
   validateDeclineContactPhone,
 } from "@/lib/waitlist/decline-contact-phone";
 
-// Pure phone rules for the "None of these times work" response. Synthetic numbers only.
-// SENTINEL is a number nobody owns; no output may carry its digits except the masked hint's last four.
 const SENTINEL_TYPED = "(647) 555-0187";
 const SENTINEL_TYPED_DIGITS = "6475550187";
 const ON_FILE = "+16475550142";
@@ -145,8 +143,8 @@ describe("number hardening", () => {
   });
   it("the mask never shows more than half the digits", () => {
     expect(PHONE_MASK_DIGITS).toBe(4);
-    expect(maskOnFilePhone("+1234567")).toEqual({ available: false }); // 7 digits (also below the sender's minimum)
-    expect(maskOnFilePhone("+12345678")).toEqual({ available: true, lastDigits: "5678" }); // 8 digits: exactly half
+    expect(maskOnFilePhone("+1234567")).toEqual({ available: false });
+    expect(maskOnFilePhone("+12345678")).toEqual({ available: true, lastDigits: "5678" });
     expect(maskOnFilePhone("+16475550142")).toEqual({ available: true, lastDigits: "0142" });
   });
   it("the problem class is pinned to the sender's own copy, so a change to that copy fails here", () => {
@@ -158,7 +156,6 @@ describe("number hardening", () => {
 });
 
 describe("the phone rules are called only by the action's validation", () => {
-  // HON-7: the action validates a sent choice and stores nothing. No form, page or component may import the module until the storage that holds a number is applied and read back.
   function walk(dir: string, out: string[] = []): string[] {
     for (const name of readdirSync(dir)) {
       if (name === "node_modules" || name.startsWith(".")) continue;

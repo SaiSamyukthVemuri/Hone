@@ -7,11 +7,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Migration 0111 client_portal_access_events: studio-scoped, append-only portal
-// access/send event log. Proves RLS cross-studio isolation, append-only (no
-// authenticated write), same-studio tenant isolation via the composite FK, and
-// that the table has no column for any secret/PII.
-
 let a: SeededStudio;
 let b: SeededStudio;
 
@@ -31,7 +26,6 @@ async function insertEvent(
 beforeAll(async () => {
   a = await seedStudio("cpae-a");
   b = await seedStudio("cpae-b");
-  // Service-role inserts (the app's only write path) succeed.
   await insertEvent(a, "portal_link_sent", "email");
   await insertEvent(a, "portal_magic_link_consumed", null);
 });
@@ -80,8 +74,6 @@ describe("client_portal_access_events — RLS + tenant isolation + append-only",
   });
 
   it("same-studio composite FK blocks a cross-tenant row even via service-role", async () => {
-    // studio A + a client that belongs to studio B → (studio_id, client_id) is
-    // not a valid clients(studio_id, id) pair → FK violation.
     await expect(
       adminQuery(
         `insert into public.client_portal_access_events (studio_id, client_id, event_type)

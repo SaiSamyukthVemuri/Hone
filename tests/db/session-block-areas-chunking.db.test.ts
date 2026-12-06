@@ -8,36 +8,6 @@ import {
 } from "@/e2e/helpers/local-env";
 import { adminQuery, seedStudio } from "@/tests/db/helpers/harness";
 
-// ===========================================================================
-// getSessionBlockAreasByBlockIds — a big clinical history must not break the
-// read, and a broken read must never look like a complete one.
-// ===========================================================================
-//
-// TWO DEFECTS, both reproduced against this stack through this exact function
-// before the fix:
-//
-//   1. URI. Every block id went into ONE `.in("session_block_id", ids)`.
-//      PostgREST filters ride in the query string and the gateway refuses a
-//      request line over ~8 KiB, so the read died at a measured boundary:
-//      **205 ids passed, 206 threw `Failed to load block areas: URI too long`**.
-//      The loader is called with one id per live block across a client's whole
-//      read window (200 sessions on the client profile) and blocks-per-session
-//      is unbounded, so this arrived with ordinary use and the profile stopped
-//      opening. It only ever worsens.
-//
-//   2. ROWS. The query carried no `.limit()`, so PostgREST applied its own
-//      `max_rows` — 1000 here — and truncated **with HTTP 200 and no error**
-//      (`content-range: 0-999/*`). That one does not fail at all: it renders a
-//      procedure record that silently understates which areas were treated.
-//
-// The fix chunks the id list, gives each chunk an explicit row ceiling, and
-// keeps the read ALL-OR-NOTHING: one chunk failing rejects the whole call, so
-// no caller can receive a map that is missing a chunk while looking complete.
-// Rejecting is what this function already did on error, so no caller's failure
-// handling changes and the "should an area-read failure 500 the profile at all"
-// question stays where it was — open, and out of scope here.
-// ===========================================================================
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -55,9 +25,7 @@ vi.mock("next/headers", () => ({
 
 const AREAS_PATH = "/rest/v1/session_block_areas";
 
-/** Comfortably past the measured 206-id wall, and over four chunks. */
 const BLOCKS = 260;
-/** Areas seeded per block — the multi-area shape migration 0128 exists for. */
 const AREAS_PER_BLOCK = 2;
 
 let studioA = "";
@@ -71,7 +39,6 @@ let ROW_LIMIT = 0;
 
 const seenUrls: string[] = [];
 
-/** Fail every areas request whose id list contains `failIdsContaining`. */
 function injectAreasFailure(failIdsContaining: string | null): {
   restore: () => void;
   failed: () => number;
@@ -220,7 +187,6 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
     ROW_LIMIT = mod.SESSION_BLOCK_AREA_ROW_LIMIT;
   }, 240_000);
 
-  // ------------------------------------------------------------ the repair
   it("reads a history far past the old 206-id wall, completely", async () => {
     expect(blockIds.length).toBe(BLOCKS);
     const out = await getAreas(blockIds, studioA);
@@ -233,8 +199,6 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
   }, 60_000);
 
   it("the OLD boundary is gone: 205 and 206 ids both succeed now", async () => {
-    // The measured pre-fix boundary, pinned from both sides. Before chunking
-    // the second of these threw "URI too long".
     const at205 = await getAreas(blockIds.slice(0, 205), studioA);
     const at206 = await getAreas(blockIds.slice(0, 206), studioA);
     expect(at205.size).toBe(205);
@@ -251,21 +215,6 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
   }, 60_000);
 
   it("ordering within each block survives chunking", async () => {
-    // WHAT THIS CAN AND CANNOT PROVE — stated because a mutation run settled it.
-    //
-    // Deleting BOTH `.order()` clauses from the query does not change this
-    // result. `session_block_areas_block_order_idx` is
-    // `(session_block_id, display_order, created_at, id)`, so the planner hands
-    // single-block lookups back in display_order whether or not the query asks.
-    // Three seedings were tried to break that — descending set-returning
-    // insert, one statement per row descending, and an `area` key sorting
-    // opposite to display_order so the unique index would disagree — and all
-    // three still came back ascending.
-    //
-    // So this is a RESULT-level contract check, not a discriminating control
-    // for the clauses. It is still worth having: it is what catches chunking
-    // reordering a block's areas, which is the risk this change actually
-    // introduces. The clause itself is pinned by shape at the foot of this file.
     const out = await getAreas(blockIds, studioA);
     for (const id of blockIds) {
       const order = (out.get(id) ?? []).map((x) => x.display_order);
@@ -274,9 +223,8 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
     }
   }, 60_000);
 
-  // -------------------------------------------------- NEGATIVE CONTROL
   it("one chunk failing makes the WHOLE read unavailable, never partially true", async () => {
-    expect(BLOCKS).toBeGreaterThan(CHUNK); // more than one chunk, or this is vacuous
+    expect(BLOCKS).toBeGreaterThan(CHUNK);
     const gate = injectAreasFailure(blockIds[0]);
     let threw = false;
     let message = "";
@@ -289,13 +237,9 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
     } finally {
       gate.restore();
     }
-    // ANTI-VACUITY: the seam actually fired, on exactly one chunk.
     expect(gate.failed()).toBe(1);
     expect(threw).toBe(true);
     expect(message).toContain("Failed to load block areas");
-    // THE CLAIM: no map reaches the caller at all. A partial map would have
-    // rendered the surviving chunks' blocks as complete and the failed chunk's
-    // blocks as having no treated areas.
     expect(leaked).toBeNull();
   }, 60_000);
 
@@ -305,13 +249,9 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
   }, 60_000);
 
   it("two chunks failing does not leave an unhandled rejection behind", async () => {
-    // Promise.all subscribes to every chunk immediately, so the second failure
-    // is handled rather than escaping. If that reasoning is ever wrong this
-    // turns red instead of printing a warning nobody reads.
     const seen: unknown[] = [];
     const onUnhandled = (r: unknown) => seen.push(r);
     process.on("unhandledRejection", onUnhandled);
-    // Both of these ids sit in different chunks.
     const realFetch = globalThis.fetch;
     let failed = 0;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -346,14 +286,12 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
     expect(seen).toEqual([]);
   }, 60_000);
 
-  // ------------------------------------------------- complete-result rule
   it("a chunk at the row ceiling REFUSES rather than returning a truncated area set", async () => {
-    // One chunk's worth of blocks carrying more areas than a response may hold.
     const a = await adminQuery(
       `select client_id, practitioner_id from public.sessions where studio_id = $1 limit 1`,
       [studioA],
     );
-    const perBlock = Math.ceil(ROW_LIMIT / CHUNK) + 1; // guarantees CHUNK*perBlock > ROW_LIMIT
+    const perBlock = Math.ceil(ROW_LIMIT / CHUNK) + 1;
     const fatIds = await seedBlocksWithAreas(
       studioA,
       a.rows[0].client_id,
@@ -368,9 +306,6 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
   }, 180_000);
 
   it("the stack's own max_rows is not BELOW our ceiling, or detection would be blind", async () => {
-    // The row-ceiling check compares against OUR limit. If the provider capped
-    // lower it would truncate first and return fewer rows than our limit, and
-    // the check above would never fire. This pins that assumption.
     const res = await fetch(
       `${E2E_SUPABASE_URL}${AREAS_PATH}?select=id`,
       {
@@ -385,14 +320,12 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
     expect(rows.length).toBeGreaterThanOrEqual(ROW_LIMIT);
   }, 60_000);
 
-  // ---------------------------------------------------------- tenant scope
   it("chunking does not widen tenancy: another studio's block ids return nothing", async () => {
     const proof = await adminQuery(
       `select count(*)::int n from public.session_block_areas
         where studio_id = $1 and session_block_id = any($2)`,
       [studioB, studioBBlockIds],
     );
-    // ANTI-VACUITY: those blocks really do have areas — under studio B.
     expect(proof.rows[0].n).toBe(studioBBlockIds.length * AREAS_PER_BLOCK);
 
     const out = await getAreas(studioBBlockIds, studioA);
@@ -401,7 +334,7 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
 
   it("every chunk carries the caller's studio filter", async () => {
     seenUrls.length = 0;
-    const gate = injectAreasFailure(null); // capture only
+    const gate = injectAreasFailure(null);
     try {
       await getAreas(blockIds, studioA);
     } finally {
@@ -416,19 +349,11 @@ describe("session block areas — chunked, complete, all-or-nothing", () => {
   }, 60_000);
 
   it("and RLS still holds when the caller passes no studio id", async () => {
-    // The optional studioId is defence-in-depth, not the boundary. Without it
-    // the policy alone must still refuse another studio's rows.
     const out = await getAreas(studioBBlockIds);
     expect(out.size).toBe(0);
   }, 60_000);
 
   it("SHAPE ONLY: the explicit ordering clauses are still in the query", async () => {
-    // Deliberately a source assertion, and labelled as one. The behavioural
-    // test above cannot distinguish these clauses from the index that enforces
-    // the same order, so nothing else in this file would notice if a refactor
-    // dropped them — and the next schema change that drops or reshapes
-    // `session_block_areas_block_order_idx` would then silently take the
-    // ordering with it.
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("lib/supabase/queries.ts", "utf8");
     const fn = src.slice(

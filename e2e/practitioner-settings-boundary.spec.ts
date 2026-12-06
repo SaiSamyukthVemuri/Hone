@@ -10,17 +10,6 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 
-// HON-44 slice 1b: the practitioner Settings boundary, on desktop and iPad
-// portrait, with synthetic owner and practitioner accounts.
-//
-//  - A practitioner's Settings and primary navigation lack every owner-managed
-//    section (Client forms & care, Messages, Team, Business, Analytics).
-//  - Opening each restricted URL directly is refused in place with the shared
-//    owner-only notice (Settings) or the owner-only sentence (Business pages).
-//  - The practitioner still reviews a client's submitted intake and consent,
-//    and requests a missing form, from a visit assigned to them.
-//  - The owner still sees every section.
-
 const SHOTS = process.env.HON44_SCREENSHOT_DIR;
 
 const VIEWPORTS = [
@@ -65,8 +54,6 @@ async function shot(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });
 }
 
-// The Settings categories as the role sees them: the sidebar from 911px, the
-// Settings menu dialog below that.
 async function settingsCategories(page: Page, touch: boolean): Promise<string[]> {
   await page.goto("/settings");
   if (touch) {
@@ -82,8 +69,6 @@ async function settingsCategories(page: Page, touch: boolean): Promise<string[]>
   return (await nav.getByRole("link").allInnerTexts()).map((n) => n.trim());
 }
 
-// Is the owner's Business navigation present? Desktop: the header menu.
-// iPad portrait: the mobile navigation menu's Business group.
 async function businessNavCount(page: Page, touch: boolean): Promise<number> {
   await page.goto("/dashboard");
   if (!touch) {
@@ -177,7 +162,6 @@ for (const { name, viewport, touch } of VIEWPORTS) {
 
     test("the practitioner requests a missing intake from an assigned visit", async ({ page }) => {
       const { clientId } = await seedE2eClient(seed);
-      // The client opened the form and never sent it: the form is missing.
       await seedE2eIntake(seed.studioId, clientId, "in_progress");
       const start = new Date(Date.now() + 24 * 3600_000);
       start.setUTCHours(16, 0, 0, 0);
@@ -195,7 +179,6 @@ for (const { name, viewport, touch } of VIEWPORTS) {
       await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/intake`));
 
       await page.getByRole("button", { name: "Send a new intake form" }).click();
-      // Do not email the synthetic client: the request itself is the proof.
       const email = page.getByRole("checkbox", { name: /Email the client the new intake link/ });
       if (await email.isChecked()) await email.uncheck();
       await page.getByRole("button", { name: "Create new intake request" }).click();

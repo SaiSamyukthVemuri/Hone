@@ -8,16 +8,8 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// Chloe: "let me read straight down the machine". Real browser, real stack.
-//
-// This spec is the DOM/tab-order proof for the canonical order in
-// lib/sessions/reading-field-order.ts. Source pins live in
-// tests/app/sessions/blend-machine-field-order.test.ts; only a real render can
-// prove that what she SEES and what TAB does actually agree.
-
 const T = 20_000;
 
-// The exact machine order, by accessible name.
 const BLEND_ORDER = [
   "Energy level (EL)",
   "Units of lye (UL)",
@@ -43,15 +35,12 @@ async function selectBlend(page: Page, modalityLabel: string, stored: string) {
   await expect(modality).toHaveValue(stored);
 }
 
-// Pulse count is NOT wrapped in a <label> (it sits between the −/+ steppers),
-// so it is located via the "Increase…" button, like the other charting specs.
 function pulseCountInput(scope: Page | Locator): Locator {
   return scope
     .getByRole("button", { name: "Increase thermolysis pulse count" })
     .locator("xpath=preceding-sibling::input");
 }
 
-// Vertical document order of a set of fields, as actually laid out.
 function fieldLocator(scope: Page | Locator, name: string): Locator {
   if (name === "Thermolysis pulse count") return pulseCountInput(scope);
   if (name === "Pulse delay") {
@@ -69,13 +58,11 @@ async function visualOrder(scope: Page | Locator, names: string[]): Promise<stri
     if (!box) continue;
     withTop.push({ name, top: box.y, left: box.x });
   }
-  // Two-column grids: sort by row (with tolerance), then by column.
   return withTop
     .sort((a, b) => (Math.abs(a.top - b.top) > 8 ? a.top - b.top : a.left - b.left))
     .map((f) => f.name);
 }
 
-// Tab order, starting from the first field and walking forward.
 async function tabOrder(page: Page, names: string[]): Promise<string[]> {
   const want = new Set(names);
   const seen: string[] = [];
@@ -88,7 +75,6 @@ async function tabOrder(page: Page, names: string[]): Promise<string[]> {
       if (aria) return aria;
       const label = a.closest("label");
       if (label) return label.querySelector("span")?.textContent?.trim() ?? null;
-      // Pulse count: unlabelled input between the steppers.
       const next = a.nextElementSibling as HTMLElement | null;
       if (next?.getAttribute("aria-label") === "Increase thermolysis pulse count") {
         return "Thermolysis pulse count";
@@ -108,11 +94,9 @@ async function expectNoHorizontalOverflow(page: Page) {
     const d = document.documentElement;
     return { scroll: d.scrollWidth, client: d.clientWidth };
   });
-  // A 1px rounding allowance; anything more is a real sideways scroll.
   expect(overflow.scroll).toBeLessThanOrEqual(overflow.client + 1);
 }
 
-// ---------------------------------------------------------------------------
 test.describe("iPhone 390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -145,10 +129,8 @@ test.describe("iPhone 390px", () => {
       await num("Thermolysis duration (s)").fill("0.733");
       await num("Thermolysis intensity %").fill("30");
       await pulseCountInput(page).fill("3");
-      // Pulse delay only appears once more than one pulse is charted.
       const delay = page.getByRole("spinbutton", { name: "Pulse delay in seconds" });
       await expect(delay).toBeVisible({ timeout: T });
-      // ...and it sits AFTER pulse count.
       const countBox = await pulseCountInput(page).boundingBox();
       const delayBox = await delay.boundingBox();
       expect(delayBox!.y).toBeGreaterThan(countBox!.y);
@@ -168,7 +150,6 @@ test.describe("iPhone 390px", () => {
       expect(Number(e.pulse_count)).toBe(3);
       expect(Number(e.pulse_delay_seconds)).toBe(0.4);
       expect(Number(saved?.energy_level)).toBe(42);
-      // The retired reading is still never written.
       expect(e.galvanic_intensity_percent).toBeNull();
     });
 
@@ -223,7 +204,6 @@ test.describe("iPhone 390px", () => {
     const form = page.getByTestId("add-pass-form");
     await expect(form).toBeVisible({ timeout: T });
 
-    // This form has no energy level — it inherits the block's.
     const expected = BLEND_ORDER.filter((n) => n !== "Energy level (EL)");
     expect(await visualOrder(form, expected)).toEqual(expected);
     await expectNoHorizontalOverflow(page);
@@ -253,11 +233,6 @@ test.describe("iPhone 390px", () => {
       ).toHaveCount(0);
     }
     await expect(pulseCountInput(page)).toHaveCount(0);
-    // FLAGGED, deliberately unchanged: the Energy level input still renders for
-    // pure galvanic. Hiding it would be a MODE-GATING change, which this PR is
-    // explicitly not making; the data layer already blanks energy_level for
-    // galvanic (buildTreatmentSetupDraftPatch). Pinned so the current behaviour
-    // is visible rather than assumed.
     await expect(
       page.getByRole("spinbutton", { name: "Energy level (EL)", exact: true }),
     ).toHaveCount(1);
@@ -333,7 +308,6 @@ test.describe("iPhone 390px", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 test.describe("desktop", () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
@@ -349,18 +323,12 @@ test.describe("desktop", () => {
       page.getByRole("spinbutton", { name: "Units of lye (UL)", exact: true }),
     ).toBeVisible({ timeout: T });
 
-    // Reading order in a 2-col grid is row-major: the helper sorts by row then
-    // column, which is exactly how she reads it.
     expect(await visualOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
     expect(await tabOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
     await expectNoHorizontalOverflow(page);
   });
 });
 
-// ---------------------------------------------------------------------------
-// The two COPY surfaces must present the same order, or a copied setup reads
-// differently from the chart it came from.
-// ---------------------------------------------------------------------------
 test.describe("copy surfaces @390px", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -386,10 +354,8 @@ test.describe("copy surfaces @390px", () => {
     await page.getByRole("button", { name: "Upper lip", exact: true }).click();
     await page.getByRole("button", { name: /Copy settings from another area/i }).click();
 
-    // The copied values land in the same order she charted them.
     expect(await visualOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
     expect(await tabOrder(page, BLEND_ORDER)).toEqual(BLEND_ORDER);
-    // ...and the precision survived the copy.
     await expect(
       page.getByRole("spinbutton", { name: "Galvanic mA", exact: true }),
     ).toHaveValue("0.74");
@@ -409,8 +375,6 @@ test.describe("copy surfaces @390px", () => {
     const card = page.getByTestId(/^copy-draft-[0-9a-f-]+$/).first();
     await expect(card).toBeVisible({ timeout: T });
 
-    // The card labels differ slightly from the charting form ("Energy level",
-    // "Units of lye", "Pulse delay (s)"), so assert by testid position instead.
     const ids = [
       "energy",
       "units-lye",

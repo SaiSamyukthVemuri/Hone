@@ -1,14 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
 
-// DAT-002: today's charting status on the dashboard is derived from two reads
-// in app/(app)/dashboard/page.tsx (sessions, then session_blocks). Their errors
-// used to be discarded, so a failed read presented a completed, already charted
-// visit as "needs charting" (no linked session) or "started" (no charted area).
-// A failed read now refuses the page through the route error boundary (the
-// #981 pattern). The page is invoked with a fake client; child components are
-// not rendered. Synthetic ids only.
-
 const state = vi.hoisted(() => ({
   failTable: null as string | null,
   appt: null as Record<string, unknown> | null,
@@ -68,7 +60,6 @@ vi.mock("@/lib/supabase/queries", async (orig) => ({
 
 const { default: DashboardPage } = await import("@/app/(app)/dashboard/page");
 
-// Every props object in the returned tree (child components are not invoked).
 function collectProps(node: unknown, out: Array<Record<string, unknown>> = [], seen = new Set<unknown>()) {
   if (!node || typeof node !== "object" || seen.has(node)) return out;
   seen.add(node);

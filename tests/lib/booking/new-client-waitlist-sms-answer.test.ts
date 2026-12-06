@@ -9,20 +9,6 @@ import {
 } from "@/lib/booking/new-client-waitlist";
 import { normalizePhoneForSms } from "@/lib/sms/twilio";
 
-// ===========================================================================
-// 0208 — THE SIGNUP'S SMS ANSWER, VALIDATED AGAINST ITS OWN SUBMISSION
-// ===========================================================================
-//
-// `answer` is the PARSED radio: true, false, or null for "not answered". Not
-// answered is refused, never read as No. A Yes needs a number the SENDER can
-// text: the invitation sender's own law, `normalizePhoneForSms` (Codex P2
-// 4234615500). Consent on a number it refuses would settle every invitation
-// `invalid_phone`. A No needs nothing, and joins exactly like a Yes.
-//
-// The database command (0208, join_new_client_waitlist_with_sms_answer) keeps
-// its 7-digit floor as a backstop. The sender's law is stricter, so the
-// database can never refuse a Yes this validator accepted.
-
 const digits = (phone: string) => phone.replace(/\D/g, "");
 
 describe("validateWaitlistSmsAnswer", () => {
@@ -87,8 +73,6 @@ describe("validateWaitlistSmsAnswer", () => {
     expect(sql).toContain(
       `length(regexp_replace(v_phone, '[^0-9]', '', 'g')) < ${WAITLIST_SMS_PHONE_MIN_DIGITS}`,
     );
-    // Every number the sender's law accepts has at least the database's floor
-    // of digits, so the database never refuses a Yes the form accepted.
     for (let length = 1; length <= 16; length += 1) {
       for (const prefix of ["", "+", "1", "+1"]) {
         const phone = `${prefix}${"2".repeat(length)}`;

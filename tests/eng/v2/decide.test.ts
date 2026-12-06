@@ -21,16 +21,6 @@ import { createReaders } from "../../../scripts/eng/v2/adapter/internal/github/i
 import { classify } from "../../../scripts/classify-changes.mjs";
 import { fakeGitHub, load, routes800 } from "./support/fake-github";
 
-// ===========================================================================
-// ENG-LOOP V1 05B: decide() over every combination of normalized evidence.
-//
-// The ORACLE below restates the operator's V1 precedence (ARCH-01 §7 with
-// "missing required CI" at row 6) as a plain precedence list, written from the
-// directive, and every one of the 21,600
-// combinations must agree with it. Properties then pin what no table can:
-// UNKNOWN never reaches candidacy, order never matters, nothing throws.
-// ===========================================================================
-
 const CODEX = { id: 199175422, type: "Bot" };
 const HUMAN = { id: 26781116, type: "User" };
 const STRANGER = { id: 5, type: "User" };
@@ -70,7 +60,6 @@ const REVIEWS: Record<string, any> = {
   changesRequested: [review({ verdict: "CHANGES_REQUESTED" })],
   stale: [review({ qualifiesAtHead: false })],
   impostor: [review({ actor: CODEX_ID_AS_USER }), review({ id: 2, channel: "CLEAN_COMMENT", verdict: "CLEAN", actor: STRANGER })],
-  // Trusted actor at the head, but a verdict that never establishes a review (ARCH-01 §24).
   dismissed: [review({ verdict: "DISMISSED" })],
   pendingReview: [review({ verdict: "PENDING" })],
   crossedChannels: [review({ verdict: "CLEAN" }), review({ id: 2, channel: "CLEAN_COMMENT", verdict: "COMMENTED" })],
@@ -103,7 +92,6 @@ function evidenceOf(w: World): any {
   };
 }
 
-/** ARCH-01 §7 with README differences 8-9, restated as a precedence list. Returns "DECISION" or "UNKNOWN:reason". */
 function oracle(w: World): string {
   const trusted = (a: any) => a && a.id === CODEX.id && a.type === CODEX.type;
   const human = (a: any) => a && a.id === HUMAN.id && a.type === HUMAN.type;
@@ -287,7 +275,6 @@ describe("decide: properties no table can show", () => {
       { ok: true, evidence: { ...ready.evidence, rows: { ...ready.evidence.rows, reviews: okv({ reviews: [review({ qualifiesAtHead: "yes" })], threads: [] }) } } },
       { ok: true, evidence: { ...ready.evidence, rows: { ...ready.evidence.rows, reviews: okv({ reviews: [review({})], threads: [{ opener: CODEX }] }) } } },
       new Proxy({}, { get() { throw new Error("hostile"); } }),
-      // ARCH-01 §24's closed enums and the evidence schema: anything else is outside the contract.
       { ok: true, evidence: { ...ready.evidence, schema: "eng-loop-v1/evidence@9" } },
       { ok: true, evidence: { ...ready.evidence, rows: { ...ready.evidence.rows, ci: okv({ outcome: "SUCCEEDED", applicableRunIds: "1" }) } } },
       { ok: true, evidence: { ...ready.evidence, rows: { ...ready.evidence.rows, reviews: okv({ reviews: [review({ verdict: "changes_requested" })], threads: [] }) } } },

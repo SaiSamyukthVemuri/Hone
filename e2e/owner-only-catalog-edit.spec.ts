@@ -2,10 +2,6 @@ import { test, expect } from "@playwright/test";
 import { getE2eServiceId, seedE2eMember, seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 
-// 0339: owner-only writes on services and consent wording, in the database as well as in the app. Services and consent wording are owner-only.
-// Real browser, real local stack, DB rows as ground truth: the owner's edits still land through the shipped
-// actions, and a non-owner practitioner is shown no edit control on either settings page.
-
 const T = 20_000;
 
 let seed: E2eSeed;
@@ -65,7 +61,6 @@ test("a non-owner practitioner has no edit controls for services or consent word
   await expect(page.getByText("E2E Consent")).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^edit$|new consent form|make live|make active|archive|save changes/i })).toHaveCount(0);
 
-  // Nothing changed underneath.
   expect((await sql<{ name: string }>(`select name from public.services where id = $1`, [serviceId]))[0]?.name).toBe(seed.serviceName);
   expect((await sql<{ body: string }>(`select body from public.consent_form_templates where id = $1`, [templateId]))[0]?.body).toBe("Original wording");
 });

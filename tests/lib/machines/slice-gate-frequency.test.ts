@@ -4,11 +4,8 @@ import { planContractPublication } from "../../../lib/machines/contract-publicat
 import { modeFields, type MachineProfile } from "../../../lib/machines/profile-contract";
 import { sliceViolations } from "../../../lib/machines/slice-gate";
 
-// The slice gate checks the profile's FREQUENCY directly. Before this, an unverified frequency was refused only through an open question
-// naming '@frequency': deleting or resolving that question while the frequency stayed unverified would have passed the gate.
 const pur = MACHINE_CATALOGUE.find((p) => p.profileId === "dectro-apilus:xcell-pur")!;
 
-/** Everything evidenced EXCEPT the frequency, and with every open question resolved. */
 function allButFrequency(): MachineProfile {
   const p = structuredClone(pur);
   p.openQuestions = [];
@@ -51,7 +48,6 @@ describe("tightening the gate changes nothing that is offered or published today
   it("every ACTIVE mode of every catalogue profile still passes the gate cleanly", () => {
     for (const p of MACHINE_CATALOGUE) {
       const active = new Set(p.modes.filter((m) => m.availability === "active").map((m) => m.key));
-      // The xCell Pur is the one profile whose fields are device-confirmed; it passes the gate only with the explicit option.
       const refused = sliceViolations(p, { acceptDeviceConfirmed: p.profileId === "dectro-apilus:xcell-pur" }).filter((v) => active.has(v.modeKey));
       expect(refused, `${p.profileId}@${p.version}`).toEqual([]);
     }

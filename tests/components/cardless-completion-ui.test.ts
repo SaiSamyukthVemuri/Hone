@@ -1,14 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
-// HON-45 — TRUTHFUL CARDLESS COMPLETION, AS RENDERED OUTPUT.
-//
-// A client with no card on file has a completed, charted visit. What the
-// payment card says about it must be true: nothing was charged, there is no
-// charge path, and the visit stays OUTSTANDING until a real settlement records
-// money received. Nothing on this path marks it paid or settled. These run the real components through
-// react-dom/server, the idiom of tests/components/checkout-final-amount-ui.test.ts.
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => undefined }),
 }));
@@ -93,7 +85,6 @@ function render(opts: {
   );
 }
 
-/** Visible text only, so assertions read what a practitioner reads. */
 function text(html: string): string {
   return html
     .replace(/<[^>]+>/g, " ")
@@ -114,7 +105,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
     expect(text(html)).not.toContain(
       "Session payment cannot be prepared right now.",
     );
-    // The notice is neutral: amber is the fault colour.
     const notice = html.match(
       /<div[^>]*data-testid="session-payment-no-card"[^>]*>/,
     )![0];
@@ -162,7 +152,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
     expect(text(html)).toContain(
       "It stays outstanding until payment is actually received.",
     );
-    // The settlement controls are still a choice, not a pre-made record.
     expect(html).toContain("appointment-settlement-controls");
     expect(html).not.toContain("appointment-settlement-recorded");
   });
@@ -208,7 +197,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
         settledMethod: m,
       });
       expect(html).not.toContain("session-payment-outstanding");
-      // The recorded fact is shown as the studio's record, never as Hone's.
       expect(html).toContain("appointment-settlement-recorded");
       expect(text(html)).toContain(
         "Recorded by the studio, not verified by Hone.",
@@ -250,7 +238,6 @@ describe("HON-45: a completed visit for a client with no card on file", () => {
   });
 });
 
-// Codex P2 4365600228 / 4365600234 on #1072.
 const FREE = {
   kind: "free" as const,
   serviceName: "Free consultation",

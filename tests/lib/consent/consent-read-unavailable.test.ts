@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// A failed consent-template read is UNAVAILABLE, never "no forms" or "all done". Staff surfaces: profile consent card, Settings editor. Client surface: the portal.
 const state = vi.hoisted(() => ({ result: { data: [] as unknown, error: null as unknown } }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({

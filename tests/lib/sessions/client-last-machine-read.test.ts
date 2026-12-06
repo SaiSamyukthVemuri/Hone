@@ -20,7 +20,6 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import { readClientLastMachine } from "@/lib/sessions/client-last-machine";
 
-// A client last charted on xCell Pur showed no suggestion because only blocks with a saved identity were read.
 beforeEach(() => {
   calls.length = 0;
   results = [];

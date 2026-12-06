@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #181. Source-grep tests pin the new NextStepCard on the
-// calendar appointment detail page. The card replaces the bare
-// "Completed" placeholder for completed appointments and gives the
-// practitioner a single primary CTA matching the linked-session
-// state.
-
 const PAGE_PATH = path.resolve(
   __dirname,
   "../../../app/(app)/calendar/[id]/page.tsx",
@@ -30,9 +24,6 @@ describe("PR #181: NextStepCard replaces the bare 'Completed' placeholder", () =
   });
 
   it("the bare placeholder section that read 'Completed' is removed for completed appointments", () => {
-    // The previous wording was a literal section containing only the
-    // word "Completed". The dispatch now routes via NextStepCard;
-    // the standalone placeholder text must not return.
     const completedBlock =
       PAGE.match(
         /typedStatus === "completed"[\s\S]{0,400}\)\}/,
@@ -108,7 +99,6 @@ describe("HON-124 item 7: restyling the CTA cannot move a session or payment tar
 describe("PR #181: NextStepCard styling + safety", () => {
   it("uses primary (filled) styling on the CTA so it is the obvious next action", () => {
     const block = blockFor("NextStepCard");
-    // The filled look is the shared primary button (bg-accent / text-on-accent in components/ui/button.tsx), not a hand-written class string.
     expect(block).toMatch(/buttonClasses\(\{ variant: "primary"/);
   });
 

@@ -7,18 +7,6 @@ import { uniqueMachineName } from "./helpers/machine-names";
 
 import { adminQuery, asUser, closePool, resolveLocalDbUrl, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// ===========================================================================
-// THE RULE: the database refuses unsupported machine identities and modes for every wrapper granted to signed-in members.
-// The database function is the authority, not the application.
-//
-// Every wrapper granted to authenticated is called here as a signed-in member (role + JWT claims), with unsupported
-// identities and modes, and must refuse and store nothing. A NEGATIVE CONTROL installs the 0301 (pre-0310) body of the one
-// shared core function inside a rolled-back transaction and shows the same calls are ACCEPTED, so the refusals above are
-// 0310's and not an accident of the fixture. A RECEIPT-REPLAY section proves a replay can never write: it only returns what a
-// committed attempt already stored, and a new key (or a changed payload) meets the contract or the digest check.
-// SYNTHETIC PROFILE IDS ONLY.
-// ===========================================================================
-
 const PROFILE = `fixture:direct-rpc-${randomUUID().slice(0, 8)}`;
 const OTHER = `fixture:not-a-supported-machine-${randomUUID().slice(0, 8)}`;
 const XCELL = "dectro-apilus:xcell";
@@ -29,7 +17,6 @@ afterAll(async () => {
   await closePool();
 });
 
-/** The one `create or replace function public.apply_block_machine_identity(...) ... $$;` statement of a migration file. */
 function coreFunctionSql(file: string): string {
   const sql = readFileSync(join(root, "supabase/migrations", file), "utf8");
   const start = sql.indexOf("create or replace function public.apply_block_machine_identity(");
@@ -59,8 +46,6 @@ type Args = { s: SeededStudio; sessionId: string; blockId: string; machine: stri
 const RECORD: Call = (q, a) =>
   q(`select public.record_block_machine_identity($1,$2,$3,$4,$5,$6,$7,null::timestamptz) as r`, [a.blockId, a.sessionId, a.s.clientId, a.profile, a.machine, a.mode, a.key]);
 
-// The create wrapper has 31 positional arguments; only the identity-bearing positions are named. No readings: with readings,
-// 0223's own per-mode field contract refuses an unpublished mode before the identity step, which would hide 0310.
 const CREATE_SQL = `select public.create_block_with_initial_setup_and_identity(
   $1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6,$7,$8::text[],$9,$10,$11,$12,$13,$14,
   $15::jsonb,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,
@@ -105,20 +90,16 @@ const storedFor = async (blockId: string) =>
 const blockCount = async (sessionId: string) =>
   (await adminQuery(`select count(*)::int as n from public.session_blocks where session_id = $1 and deleted_at is null`, [sessionId])).rows[0].n as number;
 
-/** Unsupported identities and modes. `unit` picks which registered unit (or none) the call carries. */
 type Case = { name: string; unit: "bare" | "fitted" | "nullBare" | "nullFitted" | "none"; profile: "unit" | "xcell" | "other" | "none"; mode: string | null; onlyWrappers?: string[] };
 const CASES: Case[] = [
   { name: "an unknown mode on a registered unit", unit: "bare", profile: "unit", mode: "totally-bogus-mode" },
   { name: "a 120-character mode on a registered unit", unit: "bare", profile: "unit", mode: "x".repeat(120) },
   { name: "an option-gated mode on a unit without the option", unit: "bare", profile: "unit", mode: "gated" },
   { name: "a mode published only for another version of the profile", unit: "bare", profile: "unit", mode: "v2only" },
-  // installed_options may hold a NULL element (register_studio_machine does not reject one): `= any` is then NULL, not false, when
-  // the required option is absent, and the refusal must still happen.
   { name: "an option-gated mode on a unit whose installed options hold a NULL element and lack the option", unit: "nullBare", profile: "unit", mode: "gated" },
   { name: "no unit and a profile that is not the supported legacy machine", unit: "none", profile: "other", mode: null, onlyWrappers: ["record_block_machine_identity", "create_block_with_initial_setup_and_identity"] },
   { name: "no unit, the legacy machine, and a mode", unit: "none", profile: "xcell", mode: "galvanic", onlyWrappers: ["record_block_machine_identity", "create_block_with_initial_setup_and_identity"] },
 ];
-// Cases the PRE-0310 body accepts (shape-only mode check, no unit-less profile check): the negative control must see them stored.
 const ACCEPTED_BEFORE_0310 = new Set([
   "an unknown mode on a registered unit",
   "a 120-character mode on a registered unit",
@@ -190,10 +171,6 @@ describe("every wrapper granted to authenticated refuses unsupported identities 
   });
 });
 
-/**
- * Runs `fn` as the authenticated member inside ONE transaction that is always ROLLED BACK, after first installing `installSql` (the
- * core function body) as the owner. Nothing it does, including the installed function, persists.
- */
 async function rolledBackAs<T>(userId: string, installSql: string | null, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const { Pool } = await import("pg");
   const pool = new Pool({ connectionString: resolveLocalDbUrl() });
@@ -235,9 +212,7 @@ describe("NEGATIVE CONTROL: the same calls, made as a signed-in member, are ACCE
           );
           return row.rows[0] as { machine_profile_id: string | null; machine_mode_key: string | null };
         });
-        // The earlier function body stores the unsupported identity or mode, so the refusals above come from 0310.
         expect(accepted.machine_mode_key !== null || accepted.machine_profile_id === OTHER).toBe(true);
-        // and the real (0310) function refuses the same call afterwards, outside the rolled-back transaction
         const e = await refused(asUser(s.userId, (q) => w.call(q, argsFor(c, s, bare, fitted, sessionId, blockId, nullBare, nullFitted))));
         expect(e).not.toBeNull();
       });
@@ -273,18 +248,15 @@ describe("receipt replay: a replay never writes, and a new payload always meets 
     const { sessionId, blockId } = await seedSession(s);
     const key = `rp-old-${randomUUID()}`;
     await rolledBackAs(s.userId, BODY_0301, async (c) => {
-      // 1. the earlier function body accepts the off-contract mode and writes a receipt
       const first = await stamp(c, s, sessionId, blockId, { machine: bare, profile: null, mode: "totally-bogus-mode", key });
       expect(first.rows[0].r.reused).toBe(false);
       await c.query("reset role");
       const afterFirst = (await c.query(`select machine_mode_key, updated_at from public.session_blocks where id = $1`, [blockId])).rows[0];
       expect(afterFirst.machine_mode_key).toBe("totally-bogus-mode");
 
-      // 2. 0310 is applied (the function body is replaced; the receipt stays)
       await asOwner(c, BODY_0310);
       await asMember(c, s.userId);
 
-      // 3. a SAME-KEY, SAME-PAYLOAD replay answers from the receipt and changes nothing
       const replay = await stamp(c, s, sessionId, blockId, { machine: bare, profile: null, mode: "totally-bogus-mode", key });
       expect(replay.rows[0].r.reused).toBe(true);
       expect(replay.rows[0].r.updated_at).toBe(first.rows[0].r.updated_at);
@@ -293,20 +265,16 @@ describe("receipt replay: a replay never writes, and a new payload always meets 
       expect(afterReplay).toEqual(afterFirst);
       await asMember(c, s.userId);
 
-      // 4. the SAME invalid payload under a NEW key is a new write: refused, and the block is untouched. (A savepoint keeps the
-      //    transaction usable after the refusal.)
       await c.query("savepoint sp1");
       const fresh = await refused(stamp(c, s, sessionId, blockId, { machine: bare, profile: null, mode: "totally-bogus-mode", key: `rp-new-${randomUUID()}` }));
       expect(fresh?.code).toBe("23514");
       await c.query("rollback to savepoint sp1");
 
-      // 5. the same key with a DIFFERENT payload is refused by the digest check, never answered with the original
       await c.query("savepoint sp2");
       const changed = await refused(stamp(c, s, sessionId, blockId, { machine: bare, profile: null, mode: "galvanic", key }));
       expect(changed?.code).toBe("23505");
       await c.query("rollback to savepoint sp2");
     });
-    // nothing persisted: the test ran inside a rolled-back transaction
     expect((await storedFor(blockId)).machine_mode_key).toBeNull();
   });
 
@@ -340,7 +308,6 @@ describe("a NULL element in a unit's installed options never lets an option-gate
       expect((await storedFor(refusedSession.blockId)).machine_mode_key).toBeNull();
       const okSession = await seedSession(s);
       await asUser(s.userId, (q) => w.call(q, argsFor({ ...GATED_NULL, unit: "nullFitted" }, s, bare, fitted, okSession.sessionId, okSession.blockId, nullBare, nullFitted)));
-      // the create wrapper makes a NEW block, so look across the session's blocks rather than at the seeded one
       const modes = (await adminQuery(`select machine_mode_key from public.session_blocks where session_id = $1 and deleted_at is null and machine_mode_key is not null`, [okSession.sessionId])).rows;
       expect(modes.map((r) => r.machine_mode_key)).toEqual(["gated"]);
     });

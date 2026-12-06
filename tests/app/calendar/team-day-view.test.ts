@@ -16,8 +16,6 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
-// HON-48 team day view: one DayColumn per practitioner. Synthetic data only.
-
 const TZ = "America/Los_Angeles";
 const NOW = "2030-03-02T20:00:00Z";
 const ROOT = path.resolve(__dirname, "../../..");
@@ -58,7 +56,6 @@ describe("team day column", () => {
     const html = column({ practitionerId: "p-bo", name: "Synthetic Bo", allowCreate: false });
     expect(html).not.toContain("Open quick-book draft");
     expect(html).not.toContain("Book Synthetic Bo");
-    // The appointment itself still renders and opens its preview.
     expect(html).toContain("Synthetic client one");
   });
 
@@ -107,10 +104,8 @@ describe("team day column colour and availability (HON-48, Sam 4 Dec)", () => {
     const b = band(html);
     expect(b).toHaveLength(1);
     expect(b[0]).toContain("bg-rose-700");
-    // 1px = 1 minute from 06:00: 09:00 is 180px down, an 8-hour window is 480px tall.
     expect(b[0]).toMatch(/top:180px/);
     expect(b[0]).toMatch(/height:480px/);
-    // Unavailable time before and after stays the neutral tint, so the two read differently.
     expect(tints(html)).toHaveLength(2);
     expect(tints(html).join("")).not.toContain("bg-rose-700");
   });
@@ -145,8 +140,6 @@ describe("team day column colour and availability (HON-48, Sam 4 Dec)", () => {
     expect(day).toContain("accentClass: c.headerBgClass,");
   });
 
-  // HON-48 (Sam, 4 Dec): capacity off, the band shows the practitioner's own hours while the
-  // tint keeps the window booking uses; their own block is a note that never blocks a click.
   const renderOwn = (teamExtra: Record<string, unknown>) =>
     renderToStaticMarkup(createElement(DayColumn, {
       date: "2030-03-01", appts: [], timedBlocks: [], recurringBreaks: [],
@@ -161,10 +154,8 @@ describe("team day column colour and availability (HON-48, Sam 4 Dec)", () => {
     const html = renderOwn({ workingHours: { isOpen: true, openTime: "12:00", closeTime: "20:00" } });
     const b = band(html);
     expect(b).toHaveLength(1);
-    // 12:00 is 360px below 06:00; 12:00-20:00 is 480px.
     expect(b[0]).toMatch(/top:360px/);
     expect(b[0]).toMatch(/height:480px/);
-    // The tint is still before 09:00 and after 17:00 (booking's window).
     expect(tints(html)[0]).toMatch(/top:0(px)?;height:180px/);
     expect(tints(html)[1]).toMatch(/top:660px/);
   });
@@ -209,25 +200,18 @@ describe("team day page path", () => {
   const day = PAGE.slice(PAGE.indexOf("async function renderTeamDayView"));
 
   it("is offered to any studio with an active practitioner; only OPENING on it stays a team rule", () => {
-    // The one rule moved to initial-view.ts with HON-48's default view, so the
-    // page and the Day view's own guard share it.
     expect(readFileSync(path.join(ROOT, "app/(app)/calendar/initial-view.ts"), "utf8")).toContain(
       "return capacityEnabled && activePractitioners.length > 1;",
     );
     expect(PAGE).toContain("isTeamCalendar");
     expect(PAGE).not.toMatch(/studio\.id\s*===/);
     expect(day).toContain("if (!hasDayView(activePractitioners))");
-    // The week and month renderers load the active list for EVERY studio, so every studio with an
-    // active practitioner is offered the Day tab (capacity on or off, one or several practitioners);
-    // the availability input stays capacity-gated as before.
     expect(PAGE).not.toMatch(/practitioner_capacity_enabled === true \? getPractitionersForStudio/);
     expect((PAGE.match(/hasDayView\(activePractitioners\)/g) ?? []).length).toBe(3);
     expect(PAGE).not.toMatch(/hasDayView\([^)]*capacity/);
     expect(day).not.toContain("if (!capacityEnabled) redirect");
-    // The real capacity flag reaches the column and the block scope names, never a hard-coded true.
     expect(day).toContain("practitionerCapacityEnabled={capacityEnabled}");
     expect(day).toContain("blockScopeNamesFor(capacityEnabled, activePractitioners)");
-    // Hours follow the same flag: capacity OFF reads studio-wide rows only, as the slot engine does.
     expect(day).toMatch(/buildTeamDay\(\{[\s\S]*?capacityEnabled,\s*\}\);/);
   });
 
@@ -245,8 +229,6 @@ describe("team day page path", () => {
   });
 
   it("a member may book only their own column; owners any active one", () => {
-    // The rule lives in teamColumnAllowsCreate (own column or owner, capacity on or off);
-    // its cases are in capacity-off-scoped-sources.test.ts.
     expect(day).toContain("allowCreate: teamColumnAllowsCreate({");
     expect(day).toContain("viewerPractitionerId: practitioner.id");
   });

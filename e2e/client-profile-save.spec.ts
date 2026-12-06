@@ -3,20 +3,12 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// #1328 + 0281: the three client-save paths in a real browser, at desktop (1280) and phone (390) width.
-//   1. profile edit: the change is saved, and the database records the name revision and the audit row (0281 live);
-//   2. stale-conflict refusal: a colleague changes the phone after this page loaded; the save is refused, shows what is
-//      stored now, and writes nothing;
-//   3. legal identity: the legal name saves; and a colleague's change underneath is refused with "Saved now:".
-// Synthetic data only, on the owned local stack.
-
 const T = 20_000;
 const VIEWPORTS = [
   { label: "desktop 1280", width: 1280, height: 900 },
   { label: "phone 390", width: 390, height: 844 },
 ] as const;
 
-/** The seed names a client but does not insert one; this creates it (synthetic, with a phone to edit). */
 async function clientIdOf(seed: E2eSeed): Promise<string> {
   const rows = await sql<{ id: string }>(
     `insert into public.clients (id, studio_id, name, email, phone)
@@ -35,8 +27,6 @@ async function openEdit(page: Page, seed: E2eSeed): Promise<string> {
   return id;
 }
 
-// The emergency contact has its own "Name" and "Phone", so the client's own fields are picked by their exact
-// accessible names ("Name*" for the required one) and by DOM order (the client's phone comes first).
 const primaryName = (page: Page) => page.getByRole("textbox", { name: "Name*", exact: true });
 const primaryPhone = (page: Page) => page.getByRole("textbox", { name: "Phone", exact: true }).first();
 
@@ -58,14 +48,12 @@ for (const vp of VIEWPORTS) {
       const preferred = page.getByRole("textbox", { name: "Preferred name" });
       await expect(preferred).toHaveValue("Synthetic Fern", { timeout: T });
 
-      // Blanking the field alone is refused with an explanation, and nothing is written.
       await preferred.fill("");
       await page.getByRole("button", { name: "Save changes" }).click();
       await expect(page.getByText("To remove the preferred name, press Remove preferred name.")).toBeVisible({ timeout: T });
       const [kept] = await sql<{ preferred_name: string | null }>(`select preferred_name from public.clients where id = $1`, [id]);
       expect(kept.preferred_name).toBe("Synthetic Fern");
 
-      // Pressing Remove, then saving, clears it, and only it.
       await page.getByTestId("remove-preferred-name").click();
       await expect(preferred).toHaveValue("");
       await page.getByRole("button", { name: "Save changes" }).click();
@@ -77,7 +65,6 @@ for (const vp of VIEWPORTS) {
       expect(row.preferred_name).toBeNull();
       expect(row.name).toBe(seed.clientName);
 
-      // After a reload of the edit page it is still cleared, and the Remove control is gone.
       await page.goto(`/clients/${id}/edit`);
       await expect(page.getByRole("textbox", { name: "Preferred name" })).toHaveValue("", { timeout: T });
       await expect(page.getByTestId("remove-preferred-name")).toHaveCount(0);
@@ -113,7 +100,6 @@ for (const vp of VIEWPORTS) {
       const seed = await seedE2eStudio();
       const id = await openEdit(page, seed);
 
-      // The colleague saves a phone number while this tab is open.
       await sql(`update public.clients set phone = '604-555-0100' where id = $1`, [id]);
 
       await primaryPhone(page).fill("604-555-0199");
@@ -127,9 +113,8 @@ for (const vp of VIEWPORTS) {
       await noHorizontalScroll(page);
 
       const [row] = await sql<{ phone: string }>(`select phone from public.clients where id = $1`, [id]);
-      expect(row.phone).toContain("555-0100"); // the colleague's value is untouched
+      expect(row.phone).toContain("555-0100");
 
-      // Keep what is saved now: the field adopts the stored value and the panel closes.
       await panel.getByRole("button", { name: "Keep what is saved now" }).click();
       await expect(panel).toBeHidden({ timeout: T });
       await expect(primaryPhone(page)).toHaveValue(/555-0100/);
@@ -157,7 +142,6 @@ for (const vp of VIEWPORTS) {
         .toMatchObject({ legal_given_name: "Dana", legal_family_name: "Okafor", revision: 1 });
       await expect(page.getByTestId("legal-name-unsaved")).toBeHidden({ timeout: T });
 
-      // A colleague changes the legal family name; this tab still holds the old one.
       await sql(`update public.client_legal_identities set legal_family_name = 'Okonkwo' where client_id = $1`, [id]);
       await page.getByLabel("Family name").fill("Okafor-Smith");
       await page.getByRole("button", { name: "Save legal name" }).click();

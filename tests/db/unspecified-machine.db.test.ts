@@ -4,10 +4,6 @@ import { MACHINE_CATALOGUE } from "../../lib/machines/catalogue";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { adminQuery, adminTx, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// Migration 0385: the "Machine not specified" placeholder. REAL published xCell Pur MultiPlex contract (planContractPublication over the
-// shipped catalogue, through the real sync command), synthetic studios only. Contract rows are immutable, so they are removed at the end with the
-// table owner (the stack is owned and discarded); nothing here touches a shared database.
-
 const PUR = "dectro-apilus:xcell-pur";
 const LABEL = "Machine not specified";
 const GENERIC = /Machine not available\./;
@@ -80,7 +76,6 @@ describe("0385 ensure_unspecified_machine (real published contract)", () => {
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [recep, `recep-${recep.slice(0, 8)}@harness.local`]);
     await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1,$2,'Synthetic Front Desk',true)`, [a.studioId, recep]);
     await expect(ensure(recep, a.studioId)).rejects.toThrow(GENERIC);
-    // the same words for a studio that does not exist (no oracle)
     await expect(ensure(a.userId, randomUUID())).rejects.toThrow(GENERIC);
     expect((await rowsFor(b.studioId)).rows).toHaveLength(0);
   });
@@ -117,13 +112,11 @@ describe("0385 the placeholder is inert", () => {
   const placeholderId = async () => (await rowsFor(a.studioId)).rows[0].id as string;
 
   it("an owner cannot REGISTER the reserved name, in any case or spacing; a different name still registers", async () => {
-    // Leading and trailing tab, newline, non-breaking and other Unicode spaces are whitespace too: none may make a lookalike.
     for (const name of ["Machine not specified", "  machine   NOT specified ", "MACHINE NOT SPECIFIED", "\tMachine not specified ", "\nMachine not specified\n", "\u00a0Machine not specified\u00a0", "Machine\u00a0not\u2003specified", "\u3000machine not specified\ufeff"]) {
       await expect(asUser(a.userId, (q) => q(`select public.register_studio_machine($1,$2,1,$3,'{}')`, [a.studioId, PUR, name]))).rejects.toThrow(/reserved/i);
     }
     const ok = await asUser(a.userId, (q) => q(`select public.register_studio_machine($1,$2,1,'Dectro xCell','{}') as id`, [a.studioId, PUR]));
     expect(ok.rows[0].id).toBeTruthy();
-    // the placeholder still counts for nothing: a REAL xCell registered beside it, and the unique index still stops a second real one
     await expect(asUser(a.userId, (q) => q(`select public.register_studio_machine($1,$2,1,'Dectro xCell','{}')`, [a.studioId, PUR]))).rejects.toMatchObject({ code: "23505" });
   });
 
@@ -190,10 +183,8 @@ describe("0385 end to end as a practitioner: MultiPlex with ZERO registered mach
       expect(byKey.slow_thermolysis_duration).toBe("1.85");
       expect(byKey).not.toHaveProperty("snap_interval");
       expect(byKey).not.toHaveProperty("displayed_ul");
-      // latest setup for the client (next-visit recall) carries the 3 pulses
       const latest = await asUser(s.userId, (q) => q(`select * from public.latest_setup_for_client($1,$2,$3)`, [s.studioId, s.clientId, null]));
       expect(JSON.stringify(latest.rows)).toContain("snap_count");
-      // the machine is never a registered one
       expect((await adminQuery(`select count(*)::int n from public.studio_machines where studio_id=$1 and not is_unspecified`, [s.studioId])).rows[0].n).toBe(0);
     } finally {
       await adminQuery(`delete from public.studio_machines where studio_id=$1`, [s.studioId]).catch(() => undefined);
@@ -221,15 +212,12 @@ describe("0385 a version transition", () => {
       const v1 = (await ensure(s.userId, s.studioId)).rows[0].id as string;
       const { sessionId, blockId } = await seedSession(s);
       await asUser(s.userId, (q) => q(`select public.record_setup_submission_with_identity($1,$2,$3,$4,$5::jsonb,$6,$7)`, [blockId, v1, "multiplex", `unspec-v-${randomUUID()}`.slice(0, 40), groups1("3"), sessionId, s.clientId]));
-      // publish version 2 of the same mode (a test-only copy of the v1 contract rows)
       await adminQuery(`insert into public.machine_profile_mode_contract (machine_profile_id, machine_profile_version, mode_key) values ($1, 2, 'multiplex')`, [PUR]);
       const v2 = (await ensure(s.userId, s.studioId)).rows[0].id as string;
       expect(v2).not.toBe(v1);
       const rows = (await rowsFor(s.studioId)).rows;
       expect(rows.map((r) => r.machine_profile_version)).toEqual([1, 2]);
-      // the old area is untouched and still points at the v1 row
       expect((await adminQuery(`select studio_machine_id from public.session_blocks where id=$1`, [blockId])).rows[0].studio_machine_id).toBe(v1);
-      // while two versions are published, a repeat call keeps returning the highest
       expect((await ensure(s.userId, s.studioId)).rows[0].id).toBe(v2);
     } finally {
       await adminQuery(`delete from public.studio_machines where studio_id=$1`, [s.studioId]).catch(() => undefined);
@@ -253,15 +241,12 @@ function groups1(pulse: string): string {
 }
 
 describe("0385 command census: every function that takes a machine id is classified accept or refuse", () => {
-  // ACCEPT: the unspecified unit is a valid unit for the identity, readings and capture commands.
-  // REFUSE: retire and the default command take a machine id and refuse the placeholder; register takes none but refuses its reserved name (all proved above).
   const ACCEPT = new Set([
     "apply_block_machine_identity", "assert_setup_scope", "create_block_with_initial_setup", "create_block_with_initial_setup_and_identity",
     "record_block_machine_identity", "record_setup_group_in_scope", "record_setup_submission_with_identity", "record_treatment_setup_group",
     "record_treatment_setup_submission",
   ]);
   const REFUSE = new Set(["register_studio_machine", "retire_studio_machine", "set_own_default_machine"]);
-  // Not commands on a unit's identity: the placeholder's own creator, and READS that return what a block holds.
   const OTHER = new Set(["ensure_unspecified_machine", "setup_readings_for_block", "latest_setup_for_client", "setup_capture_history_for_block", "refuse_unspecified_machine_change"]);
 
   it("reads pg_proc and fails on any public function that takes a machine / studio_machine id and is not classified", async () => {
@@ -277,7 +262,6 @@ describe("0385 command census: every function that takes a machine id is classif
     const names = [...new Set(r.rows.map((x) => x.proname as string))];
     const unclassified = names.filter((n) => !ACCEPT.has(n) && !REFUSE.has(n) && !OTHER.has(n));
     expect(unclassified, "classify these as accept or refuse in the 0385 census").toEqual([]);
-    // and every classified command that exists is actually found (the census is not vacuous)
     for (const n of ["retire_studio_machine", "set_own_default_machine", "record_treatment_setup_group", "record_setup_submission_with_identity", "create_block_with_initial_setup_and_identity", "record_block_machine_identity"]) expect(names, n).toContain(n);
   });
 });
@@ -299,7 +283,6 @@ describe("0385 the down with data present", () => {
   const runDown = async () => {
     const fs = await import("node:fs");
     const sql = stripTx(fs.readFileSync("supabase/rollbacks/0385_unspecified_machine.down.sql", "utf8"));
-    // Inside a transaction that is always rolled back: the down is never really applied to this suite's database.
     await adminTx(async (q) => {
       await q(sql);
       throw new Error("ROLLED_BACK_ON_PURPOSE");

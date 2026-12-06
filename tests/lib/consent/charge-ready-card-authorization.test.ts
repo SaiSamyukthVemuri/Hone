@@ -2,16 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #177. Source-grep tests pin the load-bearing shape of the
-// charge-ready helper. It must:
-//   * wrap the base getCardAuthorizationStatus (not duplicate it)
-//   * add ONLY a card-row pointer check
-//   * return a discriminated union that includes every base variant
-//     plus the new 'signed_current_but_card_pointer_stale' variant
-//   * stay scoped to (studio, client, livemode, status='active',
-//     removed_at IS NULL)
-//   * NOT be called from portal re-sign or Add Card paths
-
 const HELPER_PATH = path.resolve(
   __dirname,
   "../../../lib/consent/current-card-authorization.ts",
@@ -62,8 +52,6 @@ describe("getChargeReadyCardAuthorizationStatus: declared in current-card-author
   });
 
   it("returns the base result unchanged for non-signed_current branches", () => {
-    // After computing `base`, an early return for `base.kind !== 'signed_current'`
-    // sends the original variant straight through.
     expect(HELPER).toMatch(
       /if \(base\.kind !== "signed_current"\)[\s\S]{0,1000}return base;/,
     );
@@ -134,9 +122,6 @@ describe("Caller classification: portal re-sign path must NOT use the charge-rea
   });
 
   it("app/portal/consent-actions.ts only calls the refresh helper, not any auth gate", () => {
-    // The action checks the visitor-supplied template id and the
-    // client row; it must not gate the SIGN action on a stale
-    // pointer (deadlock prevention).
     expect(PORTAL_SIGN).not.toMatch(
       /import \{[^}]*getCardAuthorizationStatus/,
     );
@@ -178,11 +163,6 @@ describe("Caller classification: session payment charge gates DO use the charge-
 
 describe("Caller classification: manual fee path is intentionally untouched in PR #177", () => {
   it("lib/billing/manual-fee-eligibility.ts does NOT switch to the charge-ready helper", () => {
-    // Manual fee already gates on the card row pointer (it loads
-    // cardSignatureId from the card row and verifies its
-    // template_version). Switching it to the charge-ready helper
-    // here would change behavior; PR #177 keeps the manual fee
-    // surface unchanged on purpose.
     expect(MANUAL_FEE).not.toMatch(/getChargeReadyCardAuthorizationStatus/);
   });
 });

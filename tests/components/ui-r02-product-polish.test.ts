@@ -7,12 +7,6 @@ import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 
-// UI-R02 — the product-polish primitives, proved structurally.
-//
-// Scope note: these assert the CONTRACTS the primitives ship, not that arbitrary
-// future markup is correct. That distinction is the lesson UI-R01 paid for over
-// seven review rounds — a guard that overclaims is worse than a narrow one.
-
 const render = (el: Parameters<typeof renderToStaticMarkup>[0]) => renderToStaticMarkup(el);
 const read = (p: string) => readFileSync(p, "utf8");
 const code = (p: string) =>
@@ -23,8 +17,6 @@ const code = (p: string) =>
 
 describe("UI-R02: the polish layer does not widen the client boundary", () => {
   it("every components/ui primitive is still server-compatible", () => {
-    // The #609 rule, re-asserted because UI-R02 adds three files to that
-    // directory. A visual primitive must never be why a clinical page hydrates.
     for (const file of readdirSync("components/ui")) {
       const src = code(`components/ui/${file}`);
       expect(src, `${file} must stay server-compatible`).not.toMatch(/^\s*["']use client["']/m);
@@ -97,11 +89,6 @@ describe("UI-R02 Card: one surface", () => {
 });
 
 describe("UI-R02 PageHeader: heading DEPTH is a property of the page, not the primitive", () => {
-  // THE REGRESSION THIS ENCODES. PageHeader hard-coded an h1. settings/layout.tsx
-  // renders <h1>Settings</h1> for EVERY settings route, so /settings/data shipped
-  // with two top-level headings and "Your data" became a peer of "Settings" in
-  // heading navigation — and its section cards were demoted h3 -> h2 on the same
-  // wrong premise. Raised by exact-head review; these keep it from returning.
 
   it("defaults to h1 — /notifications has no ancestor heading and relies on it", () => {
     const html = render(createElement(PageHeader, { title: "Notifications" }));
@@ -129,15 +116,6 @@ describe("UI-R02 PageHeader: heading DEPTH is a property of the page, not the pr
   });
 
   it("the notifications EMPTY STATE actually adopts the heading API", () => {
-    // An opt-in API that no call site opts into leaves the gap it was added
-    // for wide open. This is the only production EmptyState, so if it renders
-    // a <p> then heading navigation still cannot reach the empty-state title
-    // and the primitive change bought nothing. Raised at exact-head review.
-    //
-    // h2 is the right depth here, not a guess: PageHeader supplies the h1, and
-    // when this branch renders `overdueAlerts` is empty so the "Operational
-    // alerts" h2 is absent — matching the depth SectionLabel as="h2" already
-    // establishes on this page.
     const src = code("app/(app)/notifications/page.tsx");
     expect(src).toMatch(/headingLevel=\{2\}/);
     const html = render(
@@ -161,20 +139,10 @@ describe("UI-R02 EmptyState: an empty state must say what fills it", () => {
   });
 
   it("description is a REQUIRED prop, not an optional one", () => {
-    // The census found several empty states that said only "nothing here",
-    // which tells a practitioner nothing actionable. The type is the guard;
-    // this pins that it stays required rather than drifting to optional.
     const src = read("components/ui/empty-state.tsx");
     expect(src).toMatch(/description: ReactNode;/);
     expect(src).not.toMatch(/description\?: ReactNode;/);
   });
-
-  // ── headingLevel: the title can join the document outline ──────────────
-  //
-  // The gap this closes was INTERNAL to UI-R02, not imported from Astryx:
-  // PageHeader already renders a real <h1>, while EmptyState rendered its
-  // title as a <p>, so an empty state was invisible to heading navigation on a
-  // page whose sibling primitive was not.
 
   it("headingLevel=2 renders a real h2", () => {
     const html = render(
@@ -191,16 +159,12 @@ describe("UI-R02 EmptyState: an empty state must say what fills it", () => {
   });
 
   it("OMITTING headingLevel preserves the non-heading <p> exactly", () => {
-    // The compatibility half: adding the prop must not restructure the outline
-    // of a call site that never opted in.
     const html = render(createElement(EmptyState, { title: "Nothing here", description: "d" }));
     expect(html).toMatch(/<p[^>]*>Nothing here<\/p>/);
     expect(html).not.toMatch(/<h[1-6]/);
   });
 
   it("the level changes the OUTLINE and not the typography", () => {
-    // A caller opting into semantics must not be handed a visual change. Both
-    // forms carry the identical class string.
     const asP = render(createElement(EmptyState, { title: "T", description: "d" }));
     const asH2 = render(createElement(EmptyState, { title: "T", description: "d", headingLevel: 2 }));
     const cls = (html: string) => /class="([^"]*)"[^>]*>T</.exec(html)?.[1];
@@ -209,17 +173,12 @@ describe("UI-R02 EmptyState: an empty state must say what fills it", () => {
   });
 
   it("h1 and malformed levels are unrepresentable — the TYPE is the guard", () => {
-    // Not a runtime check: PageHeader owns the page's single h1, so an empty
-    // state must not be able to claim one. Pinning the union keeps that true.
     const src = read("components/ui/empty-state.tsx");
     expect(src).toMatch(/headingLevel\?: 2 \| 3 \| 4 \| 5 \| 6;/);
     expect(src).not.toMatch(/headingLevel\?: number/);
   });
 
   it("does NOT announce itself — no default live region", () => {
-    // An empty state is usually a resting state, not a mid-session change.
-    // role="status" would give every caller announcement semantics none opted
-    // into; a surface that needs one must prove that requirement itself.
     const html = render(
       createElement(EmptyState, { title: "a", description: "b", headingLevel: 2 }),
     );
@@ -234,7 +193,6 @@ describe("UI-R02 EmptyState: an empty state must say what fills it", () => {
       expect(src).not.toContain(hook);
     }
     expect(src).not.toMatch(/window\.|document\.|navigator\./);
-    // Only React types and Hone's own cx.
     const imports = src.match(/^import .*$/gm) ?? [];
     expect(imports).toHaveLength(2);
     expect(imports.join(" ")).toContain('from "react"');
@@ -256,10 +214,8 @@ describe("UI-R02 applied surfaces", () => {
   it("notifications uses the primitives, and its raw button is gone", () => {
     expect(notifications).toContain("PageHeader");
     expect(notifications).toContain("EmptyState");
-    // HON-124 item 20: the control is MarkAllReadForm (a client form that shows the result) and still owns a PendingButton.
     expect(notifications).toContain("MarkAllReadForm");
     expect(readFileSync("app/(app)/notifications/MarkAllReadForm.tsx", "utf8")).toContain("PendingButton");
-    // The raw <button> with no :active and no focus-visible.
     expect(notifications).not.toContain("<button");
   });
 });
@@ -268,11 +224,6 @@ describe("UI-R02: the inline-hex border that no dark: variant could reach", () =
   const data = code("app/(app)/settings/data/page.tsx");
 
   it("settings/data carries no live inline style, and no marketing hex", () => {
-    // Before UI-R02 this page set `style={{ border: "1px solid #E5E2DA" }}` on
-    // all three data cards and on the disabled delete control. An inline style
-    // cannot carry a dark-mode variant, so every one of them drew a warm-beige
-    // rule on a near-black ground. `code()` strips comments, so the surviving
-    // prose references to the old hex do not satisfy this.
     expect(data).not.toContain("style={{");
     expect(data).not.toContain("E5E2DA");
   });
@@ -284,12 +235,6 @@ describe("UI-R02: the inline-hex border that no dark: variant could reach", () =
   });
 
   it("the card heading sits BELOW the page title, which sits below the layout's h1", () => {
-    // THIS TEST PREVIOUSLY ENFORCED THE DEFECT, which is how the defect shipped.
-    // It asserted <h2> on the premise that "PageHeader is the page's only h1" —
-    // but the Settings shell renders <h1>Settings</h1> for every settings
-    // route, so the page title is an h2 and these sections are h3. Asserting a
-    // SPELLING ("h2 is present") could not tell a correct hierarchy from a
-    // broken one; asserting the CHAIN can.
     expect(code("components/settings/settings-shell.tsx")).toMatch(/<h1[^>]*>\s*Settings\s*<\/h1>/);
     expect(data).toContain("headingLevel={2}");
     expect(data).toMatch(/<h3 className="text-lg font-medium text-fg">/);
@@ -297,14 +242,6 @@ describe("UI-R02: the inline-hex border that no dark: variant could reach", () =
   });
 
   it("Card accepts the anchor id Global Search resolves controls to", () => {
-    // TWO DIFFERENT CLAIMS, deliberately. The render half proves NEW capability:
-    // Card had no `id` prop before this change, so it could not have served as
-    // an anchor target at all. The source half is a REGRESSION FENCE, not a
-    // UI-R02 proof — `id={anchorId}` was already there at f3b95b02 and passes
-    // against the base file too. It is here because moving the section into
-    // Card is exactly the edit that would silently drop it, and
-    // /settings/data#export-data must keep resolving to the export card rather
-    // than the page top.
     const html = render(
       createElement(Card, { as: "section", id: "export-data", children: "x" }),
     );

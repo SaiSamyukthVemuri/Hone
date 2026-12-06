@@ -47,7 +47,6 @@ describe("the figures", () => {
     expect(row(build(), "expired").value).toBe(2 + 2);
   });
   it("the whole adds up when nothing was left over: the top-level other row is 0", () => {
-    // used 8 + declined 3 + expired 4 + released 1 + open 4 = 20
     expect(row(build(), "other").value).toBe(0);
   });
   it("anything left over from the whole is shown as other or not attributable, never lost", () => {

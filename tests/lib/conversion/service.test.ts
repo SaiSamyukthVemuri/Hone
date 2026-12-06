@@ -8,8 +8,6 @@ import type {
   ProviderConfig,
 } from "@/lib/conversion/types";
 
-// A fake adapter so the SERVICE routing/gating/dedup can be proven without any
-// real provider, network, or the (not-wired) Meta adapter.
 function fakeAdapter(
   over: Partial<ConversionProviderAdapter> = {},
 ): ConversionProviderAdapter & { sent: unknown[] } {
@@ -88,7 +86,6 @@ describe("deliverConversionEvent — reliability + dedup", () => {
       adapters: { meta: throwing },
     });
     expect(recs[0]).toMatchObject({ status: "failed", lastErrorSafe: "adapter_threw" });
-    // the safe error carries no exception message / PII
     expect(JSON.stringify(recs)).not.toContain("provider 500");
   });
 
@@ -96,8 +93,8 @@ describe("deliverConversionEvent — reliability + dedup", () => {
     const a = fakeAdapter();
     const delivered = new Set<string>();
     const ctx = { configs: [enabledMeta], consent: { granted: true }, adapters: { meta: a }, delivered };
-    await deliverConversionEvent(event(), ctx); // sends, records key
-    const second = await deliverConversionEvent(event(), ctx); // same event_id → skip
+    await deliverConversionEvent(event(), ctx);
+    const second = await deliverConversionEvent(event(), ctx);
     expect(a.sent).toHaveLength(1);
     expect(second[0]).toMatchObject({ status: "skipped", skippedReason: "already_delivered" });
   });

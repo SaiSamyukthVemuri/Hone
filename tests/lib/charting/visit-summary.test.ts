@@ -27,7 +27,7 @@ describe("electrolysis areas come from the saved child rows (structured_areas), 
     expect(s.areas.join("|")).toMatch(/Chin/);
     expect(s.areas.join("|")).toMatch(/Jawline/);
     expect(s.areas.filter((a) => /Jawline/.test(a))).toHaveLength(2);
-    expect(new Set(s.areas).size).toBe(4); // mixed laterality stays distinguishable
+    expect(new Set(s.areas).size).toBe(4);
   });
   it("a mix: a multi-area block, a legacy-only block and a deleted block", () => {
     const s = sum([

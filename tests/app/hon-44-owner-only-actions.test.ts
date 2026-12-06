@@ -1,21 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-44 / Sam decision 12 (2026-10-25): finances, card charges and price
-// changes are OWNER-ONLY; a practitioner adds pinned cautions and edits their
-// own, only the owner deletes them. This file runs every affected server action
-// for real against RECORDING stubs for the database, and asserts two things:
-//
-//   NON-OWNER  -> a closed refusal, and ZERO database access of any kind. The
-//                 recorder counts every property read and call on both the
-//                 user-session client and the service-role client, so a gate
-//                 placed after a read fails here.
-//   OWNER      -> the gate lets the action through to its first database access
-//                 (positive control: a refusal for everyone would also satisfy
-//                 the first assertion).
-//
-// The role is flipped per test and the action must derive the decision from the
-// authenticated practitioner alone; no form field carries it. Synthetic data.
-
 const state = vi.hoisted(() => ({
   role: "practitioner" as string,
   touched: [] as string[],
@@ -26,7 +10,7 @@ function recorder(label: string): unknown {
   const target = function () {};
   const proxy: unknown = new Proxy(target, {
     get(_t, prop) {
-      if (prop === "then") return undefined; // never look like a thenable
+      if (prop === "then") return undefined;
       state.touched.push(`${label}.${String(prop)}`);
       return proxy;
     },
@@ -111,7 +95,6 @@ async function settled(run: () => Promise<unknown>): Promise<{ value?: unknown; 
 type Case = {
   name: string;
   run: () => Promise<unknown>;
-  /** True when the (already settled) outcome is the closed refusal. */
   refused: (outcome: { value?: unknown; error?: string }) => boolean;
 };
 
@@ -230,9 +213,6 @@ describe("positive control: the owner passes the gate and reaches the database",
   it.each(CASES)("$name", async ({ run }) => {
     state.role = "owner";
     const outcome = await settled(run);
-    // The action may still stop for another reason (the stub database is a
-    // recorder, not a studio), but it must NOT stop at the owner gate, and it must
-    // have reached a database client.
     expect(state.touched.length, JSON.stringify(outcome)).toBeGreaterThan(0);
     expect(outcome.error ?? "").not.toMatch(/Only the studio owner/);
     if (outcome.value && typeof outcome.value === "object") {
@@ -249,7 +229,6 @@ describe("pinned cautions: edit own only, owner edits any", () => {
     return form({ note_id: ID_A, client_id: ID_B, text: "new text", original_text: "old text" });
   }
 
-  // A scripted service-role builder that records every .eq(column, value).
   async function withAdminBuilder<T>(run: () => Promise<T>): Promise<T> {
     const builder: Record<string, unknown> = {};
     const chain = () => builder;

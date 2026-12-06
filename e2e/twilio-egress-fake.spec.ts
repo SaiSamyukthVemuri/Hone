@@ -3,17 +3,6 @@ import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { markTwilioEgress, readTwilioEgress, type TwilioEgressRecord } from "./helpers/twilio-egress";
 import { TWILIO_FAKE_AMBIGUOUS_503_LAST4 } from "./helpers/twilio-egress-config";
 
-// TWILIO-EGRESS-FAKE (MSG-006). The browser half of the fence: the REAL lane
-// server, reached through a REAL public booking whose client ticks the SMS
-// consent box, sends its confirmation SMS through lib/sms/twilio.ts - and the
-// preload (e2e/helpers/twilio-egress-fake.cjs, loaded through
-// E2E_WEB_SERVER_ENV.NODE_OPTIONS) answers it in-process. The request never
-// leaves the server: the fake records it, and the app's own delivery ledger
-// shows it read the fake's answer. Unit proof on every request stack, with a
-// socket backstop: tests/scripts/twilio-egress-fake.test.ts.
-//
-// Synthetic studio, client and numbers only (+1 604 555 01xx, a fictional range).
-
 async function bookWithSmsConsent(page: Page, s: E2eSeed, phone: string): Promise<void> {
   await page.goto(`/book/${s.slug}`);
   await expect(page.getByText(s.studioName).first()).toBeVisible();
@@ -67,7 +56,6 @@ test.describe("TWILIO-EGRESS-FAKE: the lane's server never reaches Twilio", () =
 
     await bookWithSmsConsent(page, seed, "+1 604 555 0199");
 
-    // The send happened, and the fake - not Twilio - answered it.
     await expect.poll(() => messagesTo(readTwilioEgress(mark), "0199").length, { timeout: 30_000 }).toBe(1);
     const [record] = messagesTo(readTwilioEgress(mark), "0199");
     expect(record).toMatchObject({
@@ -76,10 +64,8 @@ test.describe("TWILIO-EGRESS-FAKE: the lane's server never reaches Twilio", () =
       path: "/2010-04-01/Accounts/{sid}/Messages.json",
       mode: "refuse",
     });
-    // Nothing else bound for Twilio went any other way during this booking.
     expect(readTwilioEgress(mark).every((r) => r.mode === "refuse")).toBe(true);
 
-    // lib/sms/twilio.ts read the refusal as a definite non-send.
     await expect.poll(() => confirmationLedgerStatus(seed.studioId), { timeout: 30_000 }).toBe("refused");
   });
 

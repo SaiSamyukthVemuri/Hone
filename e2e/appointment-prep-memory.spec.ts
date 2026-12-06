@@ -10,20 +10,6 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// APPOINTMENT PREPARATION MEMORY — real browser, real stack.
-//
-// The journey being proved is Chloe's actual complaint: opening today's
-// appointment before the client arrives and NOT being able to see what happened
-// last time without opening the prior chart, or entering Edit to read a note.
-//
-// Everything is seeded through the exported `sql` helper inside this file, so
-// e2e/helpers/seed.ts stays untouched.
-//
-// THE FIXTURE IS THE PROOF. Every scenario below seeds a NEWER EMPTY SESSION
-// whose started_at falls strictly between the real treatment and the
-// appointment's start. Without it this spec would pass against the old
-// newest-row query and prove nothing at all.
-
 const T = 20_000;
 
 const PREVIOUS_AT = "2026-01-01T10:00:00Z";
@@ -67,10 +53,6 @@ async function appointmentFor(seed: E2eSeed, clientId: string): Promise<string> 
   return seedFutureAppointmentAt(seed.studioId, ownerId, clientId, tz, "14:00");
 }
 
-// A returning electrolysis client: one multi-area block (Left Cheek + Right
-// Sideburn) with the full setup, two live passes with their own Additional
-// notes, a second single-area block, the full narrative — and then a NEWER
-// EMPTY session that used to win the lookup.
 async function seedReturningClient(seed: E2eSeed): Promise<Fixture> {
   const prac = await getOwnerPractitionerId(seed.studioId);
   const clientId = await seedClient(seed, "returning");
@@ -127,7 +109,6 @@ async function seedReturningClient(seed: E2eSeed): Promise<Fixture> {
     [previousSessionId, blockId, PASS_ONE_NOTE, PASS_TWO_NOTE],
   );
 
-  // A SECOND area, with its own settings and its own note.
   await sql(
     `insert into public.session_blocks
        (id, studio_id, session_id, sort_order, primary_area, side, mode,
@@ -141,7 +122,6 @@ async function seedReturningClient(seed: E2eSeed): Promise<Fixture> {
     [chinBlockId],
   );
 
-  // THE DECOY: newer, non-deleted, and completely empty.
   await sql(
     `insert into public.sessions
        (id, studio_id, client_id, practitioner_id, modality, started_at)
@@ -157,7 +137,6 @@ function prepCard(page: Page) {
   return page.getByTestId("appointment-prep-memory");
 }
 
-// A page must never scroll sideways on a phone or a tablet.
 async function assertNoHorizontalOverflow(page: Page, label: string) {
   const w = await page.evaluate(() => ({
     s: document.documentElement.scrollWidth,
@@ -169,8 +148,6 @@ async function assertNoHorizontalOverflow(page: Page, label: string) {
   ).toBeLessThanOrEqual(w.c + 1);
 }
 
-// Reads the card's rendered text ONCE, so "appears exactly once" assertions
-// cannot be satisfied by a hidden duplicate elsewhere on the page.
 async function cardText(page: Page): Promise<string> {
   return (await prepCard(page).innerText()).replace(/\r\n/g, "\n");
 }
@@ -192,14 +169,12 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     await expect(card).toBeVisible({ timeout: T });
 
     await test.step("the REAL treatment is selected, not the newer empty row", async () => {
-      // The full-chart link is the unambiguous proof of WHICH session won.
       await expect(card.getByTestId("prep-full-chart-link")).toHaveAttribute(
         "href",
         `/clients/${fx.clientId}/sessions/${fx.previousSessionId}`,
       );
       const html = await card.innerHTML();
       expect(html).not.toContain(fx.newerEmptySessionId);
-      // And the page says so out loud.
       await expect(card.getByTestId("prep-superseded")).toBeVisible();
     });
 
@@ -208,10 +183,8 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
         "Left Cheek · Right Sideburn · Midline Chin",
       );
       const text = await cardText(page);
-      // Not just the first area of the first block.
       expect(text).toContain("Right Sideburn");
       expect(text).toContain("Midline Chin");
-      // One outcome row and one setup row per block — never a duplicate block.
       await expect(card.getByTestId("prep-outcome-area")).toHaveCount(2);
       await expect(card.getByTestId("prep-setup-area")).toHaveCount(2);
     });
@@ -225,19 +198,13 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       await expect(cheek).toContainText("EL 14");
       await expect(cheek).toContainText("30 UL");
       await expect(cheek).toContainText("1.2 mA");
-      // 3dp exact — never 0.73 and never 0.
       await expect(cheek).toContainText("0.733 seconds");
       await expect(cheek).toContainText("40%");
-      // The second block keeps its OWN settings.
       const chin = setup.nth(1);
       await expect(chin).toContainText("27.12 MHz");
       await expect(chin).toContainText("Ballet F2");
       await expect(chin).not.toContainText("13.56 MHz");
-      // NON-VACUITY FIRST: `not.toContainText` is satisfied by an empty node,
-      // so prove this block rendered readings at all before asserting which
-      // ones it withheld.
       await expect(chin).toContainText("EL 9");
-      // A thermolysis block shows no stale galvanic reading.
       await expect(chin).not.toContainText("mA");
       await expect(chin).not.toContainText("UL");
     });
@@ -250,7 +217,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       await expect(outcome).toContainText("Numbing used");
       await expect(outcome).toContainText("Mild redness");
       await expect(outcome).toContainText("Tolerance 3/5");
-      // The outcome row is not the setup row.
       await expect(outcome).not.toContainText("Ballet F3");
       await expect(outcome).not.toContainText("0.733 seconds");
       await expect(card.getByText("What happened")).toBeVisible();
@@ -261,7 +227,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       const notes = card.getByTestId("prep-notes");
       await expect(notes).toBeVisible();
       const text = await cardText(page);
-      // Whole, untruncated, and every source present.
       expect(text).toContain(SESSION_NOTES.split("\n")[0]);
       expect(text).toContain("She wants to keep the same probe.");
       expect(text).toContain(NEXT_VISIT_NOTE);
@@ -270,8 +235,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
       expect(text).toContain(PASS_ONE_NOTE);
       expect(text).toContain("much faster once the area had warmed up.");
       expect(text).toContain("Emla applied 30 minutes before");
-      // A response note far longer than the 140-char cap the compact summary
-      // applies survives here, to its last word.
       expect(LONG_RESPONSE_NOTE.length).toBeGreaterThan(140);
       expect(text).toContain("Fully resolved by the evening.");
       expect(text).not.toContain("…");
@@ -279,12 +242,10 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
 
     await test.step("line breaks survive — the notes are not flattened", async () => {
       const text = await cardText(page);
-      // The blank line between the first two paragraphs of the session notes.
       expect(text).toContain(
         "Client arrived early and was very comfortable throughout.\n",
       );
       expect(text).toContain("Second pass:\nmuch faster");
-      // A CSS-level guarantee, not just a text one.
       const ws = await card
         .getByTestId("prep-note-item")
         .first()
@@ -307,8 +268,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     });
 
     await test.step("nothing requires opening the prior chart or Edit", async () => {
-      // The full-chart link exists as an escape hatch, but the card is not a
-      // stub that forces the trip.
       await expect(card.getByTestId("prep-full-chart-link")).toBeVisible();
       await expect(card.getByRole("button", { name: /edit/i })).toHaveCount(0);
       await expect(card.locator("form")).toHaveCount(0);
@@ -327,9 +286,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     const prac = await getOwnerPractitionerId(seed.studioId);
     await loginAsOwner(page, seed);
 
-    // Link a charted session to THIS appointment, starting a few minutes before
-    // the booked time — the reachable case where only appointment_id can
-    // exclude it.
     const linkedId = randomUUID();
     const startsAt = (
       await sql<{ starts_at: string }>(
@@ -398,7 +354,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
        values ($1,'Chin','Zone cleared well.\nSlight warmth only.')`,
       [laserId],
     );
-    // The decoy again.
     await sql(
       `insert into public.sessions
          (id, studio_id, client_id, practitioner_id, modality, started_at)
@@ -415,13 +370,11 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     await expect(card.getByTestId("prep-no-blocks")).toContainText(
       "charted as laser passes",
     );
-    // No empty electrolysis shell, and no false negative.
     await expect(card.getByTestId("prep-setup-area")).toHaveCount(0);
     await expect(card.getByTestId("prep-outcome-area")).toHaveCount(0);
     const text = await cardText(page);
     expect(text).not.toContain("Area not recorded");
     expect(text).not.toContain("Setup not recorded");
-    // The full chart is reachable, and the notes are visible right here.
     await expect(card.getByTestId("prep-full-chart-link")).toHaveAttribute(
       "href",
       `/clients/${clientId}/sessions/${laserId}`,
@@ -491,7 +444,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     await expect(
       page.getByText("No previous treatment charted for this client."),
     ).toBeVisible();
-    // The rest of the appointment page still works.
     await expect(page.getByText("Session for this appointment")).toBeVisible();
     await assertNoHorizontalOverflow(page, "first visit @desktop");
   });
@@ -521,29 +473,17 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     const card = prepCard(page);
     await expect(card).toBeVisible({ timeout: T });
 
-    // Present, and explicit — never suppressed, which would read as "the query
-    // failed" rather than "there was nothing to record".
     await expect(card.getByTestId("prep-notes")).toBeVisible();
     await expect(card.getByTestId("prep-notes-empty")).toHaveText(
       "No notes recorded at the last session.",
     );
   });
 
-  // SCOPE OF THIS TEST, stated plainly. The AUTHORITATIVE tenant-isolation
-  // proof is the DB suite, which queries as the authenticated role and shows
-  // RLS itself returning zero rows for a foreign studio
-  // (tests/db/appointment-prep-memory.db.test.ts). This is a rendered-output
-  // leak check: studio B's clinical text must not appear anywhere in the
-  // markup studio A's practitioner receives. It asserts on innerHTML, not
-  // innerText, because a session id only ever appears in an href ATTRIBUTE —
-  // innerText can never contain one, which would make the assertion
-  // unfalsifiable.
   test("no foreign-studio treatment text appears in the rendered markup", async ({ page }) => {
     const seedA = await seedE2eStudio();
     const seedB = await seedE2eStudio();
     const fx = await seedReturningClient(seedA);
 
-    // Studio B: a matching-looking client with a newer, fully charted treatment.
     const pracB = await getOwnerPractitionerId(seedB.studioId);
     const clientB = await seedClient(seedB, "foreign");
     const sessionB = randomUUID();
@@ -575,8 +515,6 @@ test.describe("appointment prep memory — returning electrolysis client", () =>
     expect(markup).not.toContain(FOREIGN_MARKER);
     expect(markup).not.toContain(sessionB);
     expect(markup).not.toContain(clientB);
-    // Non-vacuity: the page really did render studio A's own treatment, so the
-    // assertions above are about exclusion rather than about an empty page.
     expect(markup).toContain(fx.previousSessionId);
   });
 });
@@ -596,15 +534,12 @@ test.describe("appointment prep memory — 390px phone", () => {
     await expect(card).toBeVisible({ timeout: T });
     await assertNoHorizontalOverflow(page, "appointment prep @390");
 
-    // The clinical headline needs ZERO taps.
     await expect(card.getByTestId("prep-areas")).toHaveText(
       "Left Cheek · Right Sideburn · Midline Chin",
     );
     const text = await cardText(page);
     expect(text).toContain(NEXT_VISIT_NOTE);
     expect(text).toContain(CAUTION_NOTE);
-    // Setup is expanded by default at phone width too — nothing hidden behind a
-    // tap that Chloe has to discover.
     await expect(card.getByTestId("prep-setup-area").first()).toBeVisible();
     await expect(card.getByTestId("prep-setup-area").first()).toContainText(
       "Lot #LOT-A12",
@@ -652,7 +587,6 @@ test.describe("appointment prep memory — iPad 820px, Chloe's device", () => {
     expect(text).toContain(PASS_TWO_NOTE.split("\n")[1]);
     expect(text).not.toContain("…");
 
-    // Nothing sits off the right edge.
     const box = await card.boundingBox();
     expect(box!.x + box!.width).toBeLessThanOrEqual(821);
   });

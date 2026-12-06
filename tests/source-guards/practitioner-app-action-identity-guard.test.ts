@@ -3,40 +3,11 @@ import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-// ===========================================================================
-// HON-44 — NO SERVER ACTION INSIDE THE AUTHENTICATED APP SHELL IS WITHOUT AN
-// IDENTITY GATE.
-//
-// A receptionist is a studio member but NOT a practitioner (migration 0216,
-// studio_receptionists). Every route in app/(app) is reached only through
-// resolveActivePractitionerMembership, which returns "none" for a receptionist,
-// so a receptionist is refused by the throwing resolver and redirected by the
-// route guard. The behaviour of the resolvers is proved in
-// tests/app/invite-only-auth.test.ts and tests/lib/supabase/*.test.ts; the
-// per-action role decisions in hon-44-owner-only-actions.test.ts and the
-// settings tests.
-//
-// WHAT THIS ADDS: a server action is a public POST endpoint. If a new
-// "use server" module under app/(app) forgets to resolve the practitioner, it
-// is reachable by anyone who can craft the POST, receptionist included. This
-// inventory fails on such a module unless it is listed below WITH its reason.
-//
-// WHAT IT DOES NOT PROVE: file-level only. It does not show the gate runs
-// before every data access inside a file (the recording-stub tests do that for
-// the money actions), and it does not read the role. It deliberately does NOT
-// touch the payment_charge_attempts read held on 0254.
-// ===========================================================================
-
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const APP_SHELL = "app/(app)";
 
 const RESOLVERS = new Set(["getCurrentPractitionerWithStudio", "requirePractitionerWithStudio"]);
 
-// A resolver must be CALLED. A name in an import or a comment is not a gate
-// (Codex P2 4407711582): removing every call while keeping the import must fail.
-// Import-aware like server-render-identity-guard: the callee must be the imported
-// binding (or its alias) from lib/supabase/queries, and a call is any
-// CallExpression whose callee is that identifier.
 export function hasResolverCall(src: string): boolean {
   const sf = ts.createSourceFile("m.ts", src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const bound = new Set<string>();
@@ -63,8 +34,6 @@ export function hasResolverCall(src: string): boolean {
   return called;
 }
 
-// Files with no gate call, and why that is acceptable. A stale entry (file gone,
-// or now gated) fails the guard, so this list can only shrink or be justified.
 const NO_GATE_EXCEPTIONS: Record<string, string> = {
   "app/(app)/dashboard/actions.ts":
     "signOut() only; it ends the caller's own session and reads no studio data.",

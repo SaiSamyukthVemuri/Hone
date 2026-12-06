@@ -4,9 +4,6 @@ import path from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { selectBrowserGroups, specsForGroups, BROWSER_GROUPS, EXTENDED } from "../../scripts/browser-groups.mjs";
 
-// CI-SELECT-01. lib/machines/**, components/machines/** and the Settings -> Machines page select the `sessions` group instead of falling to the
-// unattributed extended fail-safe. This file proves the mapping by SELECTION and by the real IMPORT GRAPH, so it cannot narrow coverage as the
-// code grows.
 type Sel = { groups: string[]; extended: boolean; reason: string };
 const sel = (...files: string[]) => selectBrowserGroups(files) as Sel;
 
@@ -15,7 +12,6 @@ describe("machines code selects its own group, not the whole suite", () => {
     const s = sel("lib/machines/multiplex-load.ts");
     expect(s.extended).toBe(false);
     expect(s.groups).toEqual(["sessions", "smoke"]);
-    // and the specs that drive the machine form are in the selected set
     const specs = specsForGroups(s.groups) as string[];
     for (const spec of ["xcell-multiplex-visit.spec.ts", "multiplex-no-machine.spec.ts", "machine-real-3g.spec.ts"]) expect(specs).toContain(spec);
   });
@@ -44,7 +40,6 @@ describe("machines code selects its own group, not the whole suite", () => {
   });
 });
 
-// -- the import-graph proof -----------------------------------------------------------------------------------------------------------------
 const ROOT = process.cwd();
 const walk = (dir: string, out: string[] = []): string[] => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {

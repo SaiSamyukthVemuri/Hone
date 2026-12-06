@@ -17,10 +17,6 @@ import {
 } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 
-// PR B Part 4 Item 7 — owner-only practitioner reassignment on the SHARED Move
-// workflow, driven through the REAL appointment-detail UI and verified against the
-// DB. Owner O; active A + B; inactive C (absent); one client. Never Willow.
-
 test.describe.configure({ mode: "serial" });
 
 let seed: E2eSeed;
@@ -69,14 +65,11 @@ test("owner sees the selector (inactive C absent) and changing the target clears
   const confirm = dialog.getByRole("button").last();
   await expect(confirm).toBeEnabled();
   await expect(confirm).toHaveText(/reassign/i);
-  // Switch back to A (current): the picked slot is cleared → confirm disabled.
   await selector.selectOption({ label: `${A.displayName} (current)` });
   await expect(confirm).toBeDisabled();
 });
 
 test("owner moves and reassigns A→B; the DB shows B + a moved_and_reassigned audit", async ({ page }) => {
-  // A distinct time from the prior (uncommitted) 15:00 appointment to avoid an
-  // A-vs-A overlap at seed time.
   const apptId = await seedFutureAppointmentAt(seed.studioId, A.practitionerId, clientId, seedTz, "17:00");
   await loginByMagicLink(page, seed.ownerEmail);
   const dialog = await openMove(page, apptId);

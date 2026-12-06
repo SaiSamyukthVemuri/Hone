@@ -1,25 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Review 3777890267 — a DATABASE READ FAILURE IS NOT AN EMPTY RESULT.
-//
-// The loader performs three authoritative reads and used to destructure `data`
-// only. A failed query was therefore indistinguishable from "no rows".
-//
-// For client_pricing that was money-moving and fail-OPEN. A client with two
-// conflicting current custom prices must resolve to `ambiguous_custom_pricing`
-// and BLOCK. If that SELECT failed, `pricingRows ?? []` became an empty pricing
-// set, the resolver fell back to the positive MENU price, and the load returned
-// a confident `resolved` — which is exactly the state that authorizes charging
-// an already-prepared attempt.
-//
-// The distinction belongs at the loader boundary, not in one caller: this
-// loader is shared by the session payment page, Quick Checkout, the prepare
-// action and the execution permission check. So these tests drive the real
-// loader and assert on what every consumer receives.
-
 type Rows = { data: unknown; error: unknown };
 
-// Per-table scripted responses.
 const responses: Record<string, Rows> = {
   sessions: {
     data: {
@@ -41,8 +23,6 @@ const responses: Record<string, Rows> = {
   client_pricing: { data: [], error: null },
 };
 
-// Records whether the pure resolver was reached at all. A load failure must
-// short-circuit BEFORE pricing arithmetic happens.
 const resolverCalls: unknown[] = [];
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -54,15 +34,12 @@ vi.mock("@/lib/supabase/server", () => ({
       q.eq = chain;
       q.is = chain;
       q.maybeSingle = async () => responses[table];
-      // client_pricing is awaited directly (no maybeSingle), so the builder
-      // itself must be thenable.
       q.then = (resolve: (v: Rows) => unknown) => resolve(responses[table]);
       return q;
     },
   }))(),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  // 0303: client_pricing reads run on the service role; serve the same fake as the user client.
   createAdminClient: () => (globalThis as { __mkSb?: () => unknown }).__mkSb!(),
 }));
 
@@ -134,7 +111,6 @@ describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
     const load = await getAuthoritativeSessionPaymentAmount(ARGS);
     expect(load.ok).toBe(false);
     expect(!load.ok && load.failure.kind).toBe("read_failed");
-    // The resolver must not run on a pricing set we cannot vouch for.
     expect(resolverCalls).toHaveLength(0);
   });
 
@@ -153,7 +129,6 @@ describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
   });
 
   it("A6 client_pricing ZERO ROWS is a valid empty set — the menu price applies", async () => {
-    // The whole point of the distinction: this must keep working.
     responses.client_pricing = { data: [], error: null };
     const load = await getAuthoritativeSessionPaymentAmount(ARGS);
     expect(load.ok).toBe(true);
@@ -165,8 +140,6 @@ describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
   });
 
   it("A7 client_pricing ERROR with a positive menu price MUST NOT resolve to the menu price", async () => {
-    // The exact fail-open Codex described. Same menu price as A6; the only
-    // difference is that the pricing read failed rather than returned nothing.
     responses.client_pricing = { data: null, error: { message: "boom" } };
     const load = await getAuthoritativeSessionPaymentAmount(ARGS);
     expect(load.ok).toBe(false);
@@ -224,7 +197,6 @@ describe("authoritative pricing reads distinguish FAILURE from EMPTY", () => {
     for (const stage of ["session", "appointment", "client_pricing"] as const) {
       const msg = loadFailureMessage({ kind: "read_failed", stage });
       expect(msg).toMatch(/could not be confirmed/i);
-      // identical for every stage, and free of internals
       expect(msg).not.toMatch(
         /client_pricing|sessions|appointments|postgres|PGRST|select|boom|studio-1|client-1/i,
       );

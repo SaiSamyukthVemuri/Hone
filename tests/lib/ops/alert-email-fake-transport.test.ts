@@ -4,13 +4,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-// The durable row is out of scope here (a DB test owns it): a writer that accepts the insert, so the email path after it runs for real.
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ from: () => ({ insert: async () => ({ error: null }) }) }),
 }));
-
-// HON-127. The critical-alert operator email goes through the lane's fake email transport, so CI can prove it without RESEND_BASE_URL. This test
-// uses the REAL lib/email/client (no mock) with the fake armed: nothing leaves the machine, and a send is observed through the capture ledger.
 
 const DEPLOY_SIGNALS = ["VERCEL", "VERCEL_ENV", "AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST"];
 let dir: string;
@@ -27,7 +23,6 @@ beforeEach(() => {
   process.env.HONE_E2E_FAKE_RESEND_LEDGER = file;
   process.env.HONE_E2E_FAKE_RESEND_LEDGER_BODIES = "1";
   process.env.OPS_ALERT_EMAILS = "ops@harness.local";
-  // CI sets a localhost app origin, which the email now (rightly) labels non-production; this test pins the production wording.
   delete process.env.NEXT_PUBLIC_APP_ORIGIN;
 });
 afterEach(() => {
@@ -62,11 +57,9 @@ describe("critical ops alert email through the fake transport", () => {
 
     const rows = ledger();
     expect(rows).toHaveLength(1);
-    // Recipient class: the operator list from OPS_ALERT_EMAILS, never a studio or client address.
     expect(rows[0].to).toEqual(["ops@harness.local"]);
     expect(rows[0].subject).toBe("[Hone CRITICAL] session_payment_succeeded_write_zero_rows");
     expect(rows[0].mode).toBe("success");
-    // The recipient is a list, so the ledger keeps only hashes, never the body (nothing to leak onto disk).
     expect(rows[0].text).toBeUndefined();
     expect(rows[0].text_sha256).toMatch(/^[0-9a-f]{64}$/);
     const raw = readFileSync(file, "utf8");
@@ -118,7 +111,6 @@ describe("critical ops alert email through the fake transport", () => {
     const raw = readFileSync(file, "utf8");
     expect(raw).not.toContain("real.operator");
     expect(raw).not.toContain("example.com");
-    // not even the harness address of a MIXED list is kept: the rule is all-or-nothing
     expect(raw).not.toContain("ops@harness.local");
   });
 

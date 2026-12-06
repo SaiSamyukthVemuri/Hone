@@ -16,20 +16,6 @@ import {
 } from "./helpers/harness";
 import { uniqueMachineName } from "./helpers/machine-names";
 
-// ===========================================================================
-// 0350 — an option-gated mode is recorded only when its option is fitted.
-//
-// THE RULE. A mode that requires an installed option may be recorded only when
-// the machine's option list holds that option. Any other list, including one
-// with an empty or unknown element, is "not fitted": the save is refused
-// (check_violation).
-//
-// The comparison at the bottom installs the previous body for comparison, so
-// the outcomes above it are shown to come from 0350 and not from the fixture.
-//
-// SYNTHETIC DATA ONLY: a fixture profile id, seeded studios, no real client.
-// ===========================================================================
-
 const PROFILE = "fixture:db-null-option";
 const VERSION = 1;
 const OPTION = "fixture-option";
@@ -146,10 +132,6 @@ describe("0350 · an option-gated mode and the installed options list", () => {
   });
 });
 
-/**
- * Runs `fn` as the signed-in member inside ONE transaction that is always rolled back, after installing `installSql` as the
- * owner. Nothing it does, including the installed function, persists.
- */
 async function rolledBackAs<T>(userId: string, installSql: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const pool = new Pool({ connectionString: resolveLocalDbUrl() });
   const client = await pool.connect();

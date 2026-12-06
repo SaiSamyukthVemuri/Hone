@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
-// Codex P2 (checkout-fee-fields): the fee the owner SAW is always sent and always checked. An UNCHANGED Final fee used
-// to send nothing, so the legacy command snapshotted the LATEST price without comparing it with what the owner saw.
-// Now the reference fee travels either way, and an unchanged fee is refused with fee_changed when the price moved.
-// All deps mocked; NO db, NO network. Ids are synthetic.
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));

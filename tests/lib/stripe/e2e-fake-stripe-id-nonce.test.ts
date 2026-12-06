@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// A second run on the same stack reuses HONE_E2E_RUN_ID, and the in-process
-// counter restarts with the server. Ids must still differ between processes, or
-// the new run's pi_..._1 collides (23505) with the previous run's stored rows.
-
 const RUN = "run-nonce1234";
 const saved = { ...process.env };
 

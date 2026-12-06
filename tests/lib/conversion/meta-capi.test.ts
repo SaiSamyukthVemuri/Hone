@@ -23,7 +23,7 @@ describe("normalization + hashing (Meta spec)", () => {
   });
   it("normalizePhoneForMeta strips formatting + adds country code", () => {
     expect(normalizePhoneForMeta("+1 (416) 555-1234")).toBe("14165551234");
-    expect(normalizePhoneForMeta("416-555-1234")).toBe("14165551234"); // 10-digit → +1
+    expect(normalizePhoneForMeta("416-555-1234")).toBe("14165551234");
     expect(normalizePhoneForMeta("")).toBeNull();
     expect(normalizePhoneForMeta("123")).toBeNull();
   });
@@ -92,7 +92,7 @@ describe("buildScheduleEvent — event shape + safety", () => {
     const json = JSON.stringify(r.event);
     expect(json).not.toContain("Jane.Doe@Gmail.com");
     expect(json).not.toContain("jane.doe@gmail.com");
-    expect(json).not.toContain("4165551234"); // raw phone digits absent
+    expect(json).not.toContain("4165551234");
     expect(r.event.user_data.em![0]).toMatch(/^[a-f0-9]{64}$/);
   });
 
@@ -135,8 +135,6 @@ describe("buildCapiRequestBody", () => {
   });
 });
 
-// Static data-minimization guard: the module must never reference any clinical/
-// PII field name, so it is impossible to add one to the payload by accident.
 describe("data-minimization source guard", () => {
   const SRC = readFileSync(
     path.resolve(__dirname, "../../../lib/conversion/meta-capi.ts"),
@@ -159,9 +157,6 @@ describe("data-minimization source guard", () => {
   ];
   for (const f of FORBIDDEN) {
     it(`never references "${f}"`, () => {
-      // Allowed in comments as a NEGATIVE reference; assert it is not used as a
-      // code token by checking it never appears followed by ':' or '=' or '.'
-      // Simpler: it must not appear at all outside the contract comment block.
       const code = SRC.split("DATA-MINIMIZATION CONTRACT")[1] ?? SRC;
       const afterComment = code.split("---------------------------------------------------------------------------")[1] ?? "";
       expect(afterComment.toLowerCase()).not.toContain(f.toLowerCase());

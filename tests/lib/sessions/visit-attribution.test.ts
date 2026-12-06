@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { attributeVisit, type VisitSession } from "@/lib/sessions/visit-attribution";
 
-// HON-59 (no schema). One client visit (appointment) can hold several
-// practitioners' charts, one session each, because a session already carries
-// its practitioner and its blocks inherit that author. This attributes each
-// practitioner's own recorded time and keeps elapsed distinct from summed.
-// It infers no billable total, no unit and no charge.
-
 const VISIT = "appt-1";
 const t = (hhmm: string) => `2026-11-02T${hhmm}:00.000Z`;
 const block = (minutes: number | null, s?: string, e?: string, deleted = false) => ({
@@ -89,7 +83,6 @@ describe("attributeVisit", () => {
     expect(Object.keys(r).join(",")).not.toMatch(/bill|unit|charge|price|amount/i);
   });
 
-  // Codex P2 4408020900: a partly recorded contribution is a floor, not a total.
   it("one session with a recorded and an unrecorded block keeps the unknown indicator", () => {
     const r = attributeVisit(VISIT, [session("A", [block(20), block(null)])]);
     expect(r.practitioners[0].recordedMinutes).toBe(20);

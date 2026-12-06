@@ -10,8 +10,6 @@ afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-// Run the actual CLI, replacing only its external executables. No real
-// typecheck, payment test, provider, database or network is invoked here.
 function run(units: number, gates: number, plan = false, titleUnits = units) {
   const dir = mkdtempSync(path.join(tmpdir(), "hone-verify-payment-"));
   scratch.push(dir);

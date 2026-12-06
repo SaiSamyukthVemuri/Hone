@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Which visit each Today-row line came from, over a stand-in for the database that REALLY applies the
-// studio, client, deleted and time filters, so isolation is tested and not assumed. Synthetic data only.
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 
 import { createClient } from "@/lib/supabase/server";
@@ -65,7 +63,7 @@ describe("Today row: which visit did each line come from?", () => {
       sessions: [older, newest],
       session_blocks: [blk(older.id as string, "Jaw")],
     });
-    expect(preview.setupLine).not.toBeNull(); // the setup comes from the older visit's blocks
+    expect(preview.setupLine).not.toBeNull();
     expect(preview.sources?.latestAt).toBe("2026-11-10T15:00:00Z");
     expect(labels.setup).toBe("Setup from 20 Oct (the latest visit on 10 Nov has no charted setup)");
     expect(labels.setup).not.toBe("Setup from 10 Nov");
@@ -74,13 +72,13 @@ describe("Today row: which visit did each line come from?", () => {
   it("several visits and areas, the newest visit has no notes and no charting: notes and setup come from earlier visits, and say so", async () => {
     const old = sess(CLIENT, "2026-10-03T15:00:00Z", { next_session_note: "Go gently on the chin" });
     const mid = sess(CLIENT, "2026-10-20T15:00:00Z");
-    const newest = sess(CLIENT, "2026-11-10T15:00:00Z"); // an incomplete draft: no notes, no blocks
+    const newest = sess(CLIENT, "2026-11-10T15:00:00Z");
     const { preview, labels } = await labelsFor({
       sessions: [old, mid, newest],
       session_blocks: [blk(old.id as string, "Chin"), blk(old.id as string, "Upper lip", null, STUDIO, 1), blk(mid.id as string, "Jaw")],
     });
     expect(preview.nextVisitNote).toBe("Go gently on the chin");
-    expect(preview.setupLine).not.toBeNull(); // a setup line exists, from the mid visit
+    expect(preview.setupLine).not.toBeNull();
     expect(preview.sources?.latestAt).toBe("2026-11-10T15:00:00Z");
     expect(labels.notes).toBe("Notes from 3 Oct (the latest visit on 10 Nov has no notes)");
     expect(labels.setup).toBe("Setup from 20 Oct (the latest visit on 10 Nov has no charted setup)");
@@ -88,7 +86,7 @@ describe("Today row: which visit did each line come from?", () => {
 
   it("HON-10: an empty draft the same studio day AFTER the charted, note-bearing visit is dated, not excused", async () => {
     const charted = sess(CLIENT, "2026-11-05T15:00:00Z", { next_session_note: "Plan: Chin again, lighter" });
-    const emptyDraft = sess(CLIENT, "2026-11-05T19:00:00Z"); // abandoned: no notes, no blocks
+    const emptyDraft = sess(CLIENT, "2026-11-05T19:00:00Z");
     const { preview, labels } = await labelsFor({ sessions: [charted, emptyDraft], session_blocks: [blk(charted.id as string, "Chin")] });
     expect(preview.nextVisitNote).toBe("Plan: Chin again, lighter");
     expect(preview.sources?.latestAt).toBe("2026-11-05T19:00:00Z");

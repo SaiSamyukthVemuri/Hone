@@ -6,12 +6,6 @@ import {
   type IntakeReviewFlag,
 } from "@/lib/intake/review-flags";
 
-// PR #267. Modality/category badges derived from Chloe's clinic reference
-// chart, attached to the existing PR #266 flags. Badges are surfaced for
-// review only — never a treatment decision. These tests pin the chart mapping,
-// that unmapped rows are NOT invented, that free text is never parsed, and that
-// only the allowed wording reaches the badges.
-
 const FORBIDDEN =
   /\bsafe\b|\bunsafe\b|\bcleared\b|\bapproved\b|do not treat|diagnos|clinically verified|recommended treatment/i;
 
@@ -76,8 +70,6 @@ describe("modality badges — chart-mapped conditions", () => {
 
 describe("modality badges — unmapped rows are NOT invented", () => {
   it("metal implants has no chart modality badges (generic review fallback only)", () => {
-    // The chart's only implant row is the specific 'retinal implant'; the
-    // intake field is generic 'metal implants' → no chart mapping.
     expect(
       badges({ medical_conditions: ["metal_implants"] }, "medical_conditions:metal_implants"),
     ).toEqual(["review"]);

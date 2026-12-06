@@ -3,21 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-140. Staff can VIEW a card payment's receipt inside Hone, and viewing sends
-// nothing. Proven on the lane's own fake email transport: the REAL email path
-// (lib/email/send-appointment -> lib/email/client) runs with the fake armed and a
-// capture ledger, so a send anywhere in the process appends one ledger line.
-//
-// The ledger is shown to be LIVE in this same process: after the view, the
-// existing Send receipt path runs on the same attempt and appends exactly one
-// line. A "0 sends" result therefore means the view sent nothing, not that the
-// counter was disconnected.
-//
-// Who may view follows the payment card's rule (HON-44, Sam decision 12): the
-// payment card, card charges and Send receipt are owner-only. A practitioner who
-// is not the owner, and a receptionist identity, are refused before any read.
-// Synthetic data only.
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => h.deploymentLive }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
@@ -51,8 +36,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (table === "payment_charge_attempts") {
           const a = h.attempt;
           if (!a) return { data: null, error: null };
-          // Honour the scoping filters the caller applied, so a wrong-studio or
-          // wrong-client read really does find nothing.
           for (const [col, val] of Object.entries(filters)) if (col in a && a[col] !== val) return { data: null, error: null };
           return { data: a, error: null };
         }
@@ -157,11 +140,8 @@ describe("HON-140 viewing a card payment receipt", () => {
       Charge: "ch_test_view_1",
     });
     expect(ledger()).toHaveLength(0);
-    // Viewing writes nothing: no receipt claim, no status change.
     expect(h.writes).toEqual([]);
 
-    // Control: the existing Send receipt path, on the same attempt and the same
-    // armed transport, DOES record one send. The counter above was live.
     const { sendPaymentChargeReceipt } = await import("@/lib/billing/payment-receipt");
     const sent = await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p-owner", legalNameReader: async () => null });
     expect(sent).toMatchObject({ ok: true, status: "sent" });
@@ -200,7 +180,6 @@ describe("HON-140 viewing a card payment receipt", () => {
     const r = await view("owner");
     expect(r.ok).toBe(true);
     expect(rowsOf(r).Amount).toBe("$225.00 CAD");
-    // The view never even reads the client's email: it is not part of a viewed receipt.
     expect(h.selects.filter((x) => x.table === "clients").map((x) => x.cols).join(" ")).not.toMatch(/email/);
     expect(ledger()).toHaveLength(0);
     expect(h.writes).toEqual([]);

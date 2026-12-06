@@ -15,20 +15,6 @@ vi.mock("@/lib/ops/alerts", () => ({
   },
 }));
 
-// ===========================================================================
-// SMS-01 — the waitlist invitation's text.
-//
-// Real: prospectMayReceiveSms (the one eligibility authority), phone
-// normalisation, the template, the expiry label shared with the email, the
-// transport's answer classification and the ledger mapping. Substituted: the
-// database (claim + settle) and the network.
-//
-// Cases: duplicates (the database claim), the studio switch and liveness,
-// missing consent / opt-out / unverified mobile / unusable phone, provider
-// failures (refused, retried-once, ambiguous-never-retried), the secure link
-// and the shared deadline, and that no secret reaches a log.
-// ===========================================================================
-
 const ROW = "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10";
 const SID = `SM${"5e".repeat(16)}`;
 const TOKEN = "t".repeat(43);
@@ -51,14 +37,10 @@ type Candidate = { id: string; studio_id: string; phone: string | null; sms_opte
 
 const h: {
   claim: { data: unknown; error: unknown };
-  /** "hang": settle_sms_message never answers (a stalled or killed request). */
   settle: "ok" | "hang";
   rpcs: Array<{ fn: string; args: Record<string, unknown> }>;
-  /** 0208: opted-out client rows the phone-wide STOP read returns. */
   optedOutClients: Candidate[];
-  /** 0208: every prospect row with a phone, as 0202's candidates command returns them. */
   prospectCandidates: Candidate[];
-  /** 0208: the phone-wide STOP read fails. */
   lookupFails: boolean;
 } = {
   claim: { data: [target()], error: null },
@@ -70,8 +52,6 @@ const h: {
 };
 
 function admin(): SupabaseClient {
-  // The phone-wide lookup's two reads answer like PostgREST: row-limited pages,
-  // filtered as asked (lib/sms/suppression-candidates).
   const clients = pagedSource(() => h.optedOutClients, { fail: () => h.lookupFails });
   const prospects = pagedSource(() => h.prospectCandidates);
   return {
@@ -210,8 +190,6 @@ describe("eligibility is prospectMayReceiveSms's, and every 'no' is recorded wit
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  // ---- D4(2), Roadmap v1.25: verification is optional; the protections stay ----
-
   it("VERIFICATION IS OPTIONAL: an unverified number with recorded consent is texted", async () => {
     h.claim = { data: [target({ mobile_verified_at: null })], error: null };
     expect(await send()).toEqual({ state: "accepted" });
@@ -220,8 +198,6 @@ describe("eligibility is prospectMayReceiveSms's, and every 'no' is recorded wit
   });
 
   it("CONSENT BINDING: the text goes only to the number the claim read beside the consent", async () => {
-    // The claim reads phone and consent from one locked row, and the database
-    // never lets a stored phone change, so this is the consented number.
     h.claim = { data: [target({ phone: "(604) 555-0142", mobile_verified_at: null })], error: null };
     await send();
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -314,9 +290,6 @@ describe("a text that did not go raises ONE ops alert; every other outcome raise
     expect(alerts).toHaveLength(1);
   });
 
-  // DURABLE: the alert is the operator's only signal for a text that will never
-  // be retried, so it must not wait on the ledger's best-effort settle. A
-  // settle that stalls, or an invocation killed during it, cannot swallow it.
   for (const [label, providerAnswer, outcome] of [
     ["refused", () => answer(400, { code: 21211 }), "refused"],
     ["lost", () => Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" })), "unknown"],
@@ -357,15 +330,10 @@ describe("no secret reaches a log", () => {
   });
 });
 
-// ===========================================================================
-// 0208 — STOP PRECEDENCE AT THE MOMENT OF SENDING, and practitioner consent.
-// ===========================================================================
-
 describe("STOP is phone-wide and wins over any recorded consent (0208)", () => {
   const STOPPED_AT = "2026-09-20T10:00:00Z";
 
   it("a STOP on a CLIENT row in another studio, in another format, blocks the text", async () => {
-    // The claimed prospect is (604) 555-0199; the client wrote it as E.164.
     h.optedOutClients = [
       { id: "client-x", studio_id: "studio-other", phone: "+16045550199", sms_opted_out_at: STOPPED_AT },
     ];
@@ -412,8 +380,6 @@ describe("STOP is phone-wide and wins over any recorded consent (0208)", () => {
 
 describe("a practitioner-recorded consent is texted like any recorded consent (D4(2))", () => {
   it("consent on record, no STOP, no verification: one text", async () => {
-    // The claim returns only the consent instant; who recorded it does not
-    // change eligibility, and verification is optional.
     h.claim = { data: [target({ mobile_verified_at: null })], error: null };
     expect(await send()).toEqual({ state: "accepted" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -426,15 +392,6 @@ describe("a practitioner-recorded consent is texted like any recorded consent (D
   });
 });
 
-// ===========================================================================
-// MSG-007 — the SUCCESS path logs no record id.
-// ===========================================================================
-//
-// The `waitlist_invitation_sms` line went out through raw console.log with the
-// studio and invitation UUIDs on every outcome, sent included. #828 G-26 keeps
-// record ids out of the runtime log drain. The outcome and its fixed reason
-// stay; the delivery ledger row (claimed above) is the correlation an
-// operator uses.
 describe("MSG-007 success-path log privacy", () => {
   it("an accepted invitation logs outcome 'accepted' with no record id, phone, link or body", async () => {
     const { expectMinimumNecessary } = await import("@/tests/lib/sms/helpers/log-capture");
@@ -452,7 +409,6 @@ describe("MSG-007 success-path log privacy", () => {
       bodies: [form().get("Body")!, TOKEN],
       secrets: [URL_],
     });
-    // The provider SID is the operator's correlation key for an accepted text.
     expect(logs.map((l) => JSON.parse(l) as Record<string, unknown>)).toContainEqual(
       expect.objectContaining({ event: "waitlist_invitation_sms", outcome: "accepted", messageSid: SID }),
     );

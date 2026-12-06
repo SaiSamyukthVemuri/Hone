@@ -1,18 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Google Calendar — Phase B2.3-c2 correction: the production ConnectionStore's
-// loadRefreshCiphertext must DISTINGUISH a genuinely-absent secret (null) from a
-// FAILED/uncertain read (throw RefreshSecretReadError), so the token manager never
-// mistakes a transient DB error for a missing token. No raw error is surfaced.
-
 const h = vi.hoisted(() => ({
   maybeSingle: async (): Promise<{ data: unknown; error: unknown }> => ({ data: null, error: null }),
 }));
 
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
-    // A minimal chainable stub: from/select/eq return the chain; maybeSingle is
-    // driven by the hoisted handle so each test controls the read outcome.
     const chain: Record<string, unknown> = {};
     chain.from = () => chain;
     chain.select = () => chain;

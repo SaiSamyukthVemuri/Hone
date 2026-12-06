@@ -9,48 +9,8 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// Appointment boundary B2 — T6.1..T6.7
-// Behavioural coverage for the three lifecycle commands
-// ===========================================================================
-//
-// Before this file, `mark_appointment_complete` (0032:4052),
-// `mark_appointment_no_show` (0033:334) and
-// `practitioner_cancel_appointment` (0033:241) had NO behavioural test
-// anywhere in the repository. The only tests/db reference was a `prosrc`
-// text scan and a test named for an RPC it never invoked
-// (public-booking-concurrency.db.test.ts, corrected in this same PR).
-//
-// That gap is dangerous in a specific way: the two 0033 commands RETURN
-// SENTINEL STRINGS rather than raising. A caller that ignores the return
-// value turns a refusal into a silent no-op, and no error ever surfaces.
-// So every assertion below checks the DATABASE ROW, never only the
-// returned sentinel.
-//
-// These tests exercise the REAL installed functions against the real
-// migrated local stack. They never inspect pg_proc.prosrc and never
-// re-implement a command's logic in TypeScript.
-//
-// This file adds no migration and changes no application code.
-
-// ---------------------------------------------------------------------------
-// Local fixtures. Deliberately NOT added to tests/db/helpers/harness.ts:
-// touching tests/db/helpers/** sets full_matrix_required in
-// scripts/classify-changes.mjs, which would widen CI for a test-only PR.
-// ---------------------------------------------------------------------------
-
-// 64 lowercase hex chars — exactly what appointments_cancellation_token_hash_check
-// (`null or ~ '^[a-f0-9]{64}$'`) demands. The hash column also carries a partial
-// UNIQUE index, so this is called fresh per appointment and never hoisted.
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 
-// Every appointment this file creates gets a UNIQUE whole-day offset from
-// now(). `no_overlapping_appointments_studio_wide` is an EXCLUDE constraint
-// over (studio_id, tstzrange(starts_at, ends_at)) WHERE status='confirmed'
-// and capacity_enabled=false — which is exactly the posture here — so two
-// fixtures sharing a slot would fail the INSERT with 23P01 and a test would
-// then be measuring the constraint instead of the command. Unique day
-// offsets make that structurally impossible.
 let dayCursor = 0;
 function nextDayOffset(): number {
   dayCursor += 1;
@@ -59,14 +19,6 @@ function nextDayOffset(): number {
 
 type ApptStatus = "confirmed" | "cancelled" | "completed" | "no_show";
 
-// Direct service-role/admin insert. Deliberately bypasses the creation
-// commands: this suite is about the LIFECYCLE commands, and a fixture built
-// through another command would couple these tests to that command's own
-// availability, horizon and slot rules.
-//
-// All timestamps are computed by the DATABASE from now(), never from the Node
-// process clock, so a slow CI runner or a clock skew between the test process
-// and Postgres cannot make a time-gated assertion flaky.
 async function mkAppt(opts: {
   studio: SeededStudio;
   when: "past" | "future";
@@ -74,8 +26,6 @@ async function mkAppt(opts: {
   practitionerId?: string | null;
 }): Promise<string> {
   const offset = nextDayOffset();
-  // Interpolating a bare '+'/'-' operator is safe: the value is chosen by this
-  // function from a two-element literal union, never from test data.
   const sign = opts.when === "past" ? "-" : "+";
   const r = await adminQuery(
     `insert into public.appointments
@@ -101,19 +51,12 @@ async function mkAppt(opts: {
 }
 
 type ApptSnapshot = {
-  // to_jsonb of the ENTIRE appointments row. Deliberately not a hand-picked
-  // subset of columns: "this refusal changed nothing" is a claim about the
-  // whole row, and a subset would miss a command that quietly cleared
-  // cancellation_token_hash, bumped sync_version, or touched one of the ~20
-  // delivery/claim columns on its way to returning a refusal sentinel.
   row: Record<string, unknown>;
   auditCount: number;
 };
 
 const statusOf = (s: ApptSnapshot) => s.row.status as string;
 
-// The authority for every refusal assertion. A sentinel string is a claim;
-// this is the measurement.
 async function snapshot(id: string): Promise<ApptSnapshot> {
   const r = await adminQuery(
     `select to_jsonb(a) as row,
@@ -130,8 +73,6 @@ async function snapshot(id: string): Promise<ApptSnapshot> {
   };
 }
 
-// T6.7's assertion, factored so every refusal path in the file uses the
-// identical, complete comparison rather than a per-test subset.
 function expectUnchanged(
   before: ApptSnapshot,
   after: ApptSnapshot,
@@ -166,9 +107,6 @@ async function auditRows(apptId: string): Promise<
   return r.rows;
 }
 
-// --- the three commands under test, called exactly as the app calls them ----
-
-// Raises on refusal (42501 / P0002); returns void on success.
 function markComplete(
   apptId: string,
   studioId: string,
@@ -181,7 +119,6 @@ function markComplete(
   ]);
 }
 
-// Returns a sentinel: 'marked' | 'too_early' | 'not_authorized' | 'wrong_status'.
 async function markNoShow(
   apptId: string,
   studioId: string,
@@ -194,8 +131,6 @@ async function markNoShow(
   return r.rows[0].result as string;
 }
 
-// Returns a sentinel:
-// 'cancelled' | 'already_cancelled' | 'not_cancelable' | 'not_authorized'.
 async function cancelAppt(
   apptId: string,
   studioId: string,
@@ -222,9 +157,6 @@ beforeAll(async () => {
   await adminQuery(`update public.practitioners set active = false where id = $1`, [
     inactiveA.practitionerId,
   ]);
-  // buffer_minutes defaults to 15. Zeroing it removes appointments_enforce_buffer_trg
-  // (HB001) as a possible reason a fixture INSERT fails, so a refusal observed
-  // below can only have come from the command itself.
   for (const s of [A, B]) {
     await adminQuery(`update public.studios set buffer_minutes = 0 where id = $1`, [
       s.studioId,
@@ -236,15 +168,8 @@ afterAll(async () => {
   await closePool();
 });
 
-// ===========================================================================
-// T6.1 — mark_appointment_complete: the actor must be an ACTIVE member
-//        of the studio the appointment belongs to (0032:4064-4069)
-// ===========================================================================
-
 describe("T6.1 mark_appointment_complete — unauthorized actor", () => {
   it("refuses a practitioner belonging to a DIFFERENT studio (42501, documented message)", async () => {
-    // Fully eligible appointment: past + confirmed. The only thing wrong with
-    // this call is the actor, so a refusal can only be the membership gate.
     const id = await mkAppt({ studio: A, when: "past" });
     const before = await snapshot(id);
 
@@ -273,9 +198,6 @@ describe("T6.1 mark_appointment_complete — unauthorized actor", () => {
   });
 
   it("positive control: an ACTIVE practitioner of the studio completes an eligible appointment", async () => {
-    // Deliberately the non-owner member: the gate is `active = true`, not the
-    // owner role, and a test that only ever used the owner could not tell the
-    // difference.
     const id = await mkAppt({ studio: A, when: "past" });
     await markComplete(id, A.studioId, memberA.practitionerId);
 
@@ -284,10 +206,6 @@ describe("T6.1 mark_appointment_complete — unauthorized actor", () => {
     expect(after.auditCount).toBe(1);
   });
 });
-
-// ===========================================================================
-// T6.2 — mark_appointment_complete: appointment scope (0032:4072-4078)
-// ===========================================================================
 
 describe("T6.2 mark_appointment_complete — appointment scope", () => {
   it("an unknown appointment id raises P0002 'appointment not found'", async () => {
@@ -300,10 +218,6 @@ describe("T6.2 mark_appointment_complete — appointment scope", () => {
   });
 
   it("an appointment in ANOTHER studio is indistinguishable from not found", async () => {
-    // The actor is legitimately active in the studio that is passed in, so the
-    // membership gate at 0032:4064 PASSES and execution actually reaches the
-    // appointment-scope lookup. Without that, this test would silently be a
-    // second copy of T6.1.
     const bId = await mkAppt({ studio: B, when: "past" });
     const before = await snapshot(bId);
 
@@ -314,7 +228,6 @@ describe("T6.2 mark_appointment_complete — appointment scope", () => {
       message: "appointment not found",
     });
 
-    // Studio B's row is untouched — the refusal did not reach any write.
     expectUnchanged(before, await snapshot(bId), "T6.2 cross-studio appointment");
   });
 
@@ -336,14 +249,7 @@ describe("T6.2 mark_appointment_complete — appointment scope", () => {
   });
 });
 
-// ===========================================================================
-// T6.3 — mark_appointment_complete: status and time gates (0032:4079-4084)
-// ===========================================================================
-
 describe("T6.3 mark_appointment_complete — status and time gates", () => {
-  // Each source status is seeded in the PAST, so ends_at > now() can never be
-  // the reason for the refusal: the status gate at 0032:4079 is genuinely the
-  // first control reached.
   const STATUS_CASES: Array<{ status: ApptStatus; label: string }> = [
     { status: "cancelled", label: "cancelled" },
     { status: "no_show", label: "no_show" },
@@ -351,8 +257,6 @@ describe("T6.3 mark_appointment_complete — status and time gates", () => {
   ];
 
   it("exercises every non-confirmed source status", () => {
-    // Anti-vacuity guard for the table below (see tests/db/appointments-tenant-
-    // consistency.db.test.ts:103 for the residue pattern this prevents).
     expect(STATUS_CASES).toHaveLength(3);
   });
 
@@ -374,16 +278,6 @@ describe("T6.3 mark_appointment_complete — status and time gates", () => {
   );
 
   it("refuses a CONFIRMED appointment that has not STARTED yet", async () => {
-    // B6 / 0175 SUPERSESSION. This pinned the old `ends_at <= now()` gate. B6
-    // moved explicit completion to `starts_at`, so the rule under test is now
-    // "the visit must have begun". The invariant this test actually protects is
-    // unchanged and still exercised: a not-yet-eligible appointment is refused
-    // AND nothing on the row moves.
-    //
-    // `when: "future"` places starts_at in the future, so it is ineligible
-    // under either rule. The newly-legal middle case — started but not ended —
-    // is proven in tests/db/appointment-transition-integrity.db.test.ts (T3)
-    // rather than duplicated here.
     const id = await mkAppt({ studio: A, when: "future" });
     const before = await snapshot(id);
 
@@ -408,7 +302,6 @@ describe("T6.3 mark_appointment_complete — status and time gates", () => {
     const after = await snapshot(id);
     expect(statusOf(after)).toBe("completed");
 
-    // Multiplicity matters: a set comparison would hide a duplicate insert.
     const rows = await auditRows(id);
     expect(rows).toHaveLength(1);
     expect(rows[0].action).toBe("marked_complete");
@@ -416,11 +309,6 @@ describe("T6.3 mark_appointment_complete — status and time gates", () => {
     expect(rows[0].actor_id).toBe(A.practitionerId);
   });
 });
-
-// ===========================================================================
-// T6.4 — practitioner_cancel_appointment: every documented sentinel
-//        (0033:241-311)
-// ===========================================================================
 
 describe("T6.4 practitioner_cancel_appointment — sentinels", () => {
   it("'not_authorized' for a practitioner of another studio", async () => {
@@ -444,24 +332,15 @@ describe("T6.4 practitioner_cancel_appointment — sentinels", () => {
   });
 
   it("'not_cancelable' for an appointment id that exists nowhere (0033:269-271)", async () => {
-    // Documented branch the audit's own T6.4 summary omits: a missing row
-    // returns 'not_cancelable', NOT 'not_authorized'.
     expect(
       await cancelAppt(randomUUID(), A.studioId, A.practitionerId, "nope"),
     ).toBe("not_cancelable");
   });
 
   it("'not_cancelable' for a REAL appointment belonging to another studio", async () => {
-    // The scope half of the same lookup. A random uuid exercises only
-    // `a.id = p_appointment_id`; only a real foreign row exercises
-    // `and a.studio_id = p_studio_id` (0033:267). Without this, deleting the
-    // studio predicate from the command would leave the whole suite green
-    // while a practitioner could cancel another studio's appointment.
     const bId = await mkAppt({ studio: B, when: "future" });
     const before = await snapshot(bId);
 
-    // Actor is legitimately active in the studio passed in, so the
-    // not_authorized gate at 0033:255-262 passes and the row lookup is reached.
     expect(await cancelAppt(bId, A.studioId, A.practitionerId, "nope")).toBe(
       "not_cancelable",
     );
@@ -469,7 +348,6 @@ describe("T6.4 practitioner_cancel_appointment — sentinels", () => {
   });
 
   it("'not_cancelable' for a COMPLETED appointment", async () => {
-    // Future-dated so the started-guard at 0033:287 cannot be the reason.
     const id = await mkAppt({ studio: A, when: "future", status: "completed" });
     const before = await snapshot(id);
 
@@ -490,8 +368,6 @@ describe("T6.4 practitioner_cancel_appointment — sentinels", () => {
   });
 
   it("'not_cancelable' once the appointment has STARTED (0033:287)", async () => {
-    // status is 'confirmed' and the actor is authorized, so the only control
-    // left that can fire is starts_at <= now().
     const id = await mkAppt({ studio: A, when: "past" });
     const before = await snapshot(id);
     expect(statusOf(before)).toBe("confirmed");
@@ -515,8 +391,6 @@ describe("T6.4 practitioner_cancel_appointment — sentinels", () => {
     const after = await snapshot(id);
     expect(statusOf(after)).toBe("cancelled");
     expect(after.row.cancelled_at).not.toBeNull();
-    // cancelled_by is read from the LIVE practitioners row (0033:294), never
-    // from a caller-supplied value. The seeded studio owner has role 'owner'.
     expect(after.row.cancelled_by).toBe("owner");
     expect(after.row.cancellation_reason).toBe("client asked");
 
@@ -533,8 +407,6 @@ describe("T6.4 practitioner_cancel_appointment — sentinels", () => {
   });
 
   it("'cancelled' by a NON-OWNER member attributes the 'practitioner' role", async () => {
-    // Proves cancelled_by is genuinely derived from the actor's live role and
-    // is not a constant that happens to match the owner fixture.
     const id = await mkAppt({ studio: A, when: "future" });
     expect(
       await cancelAppt(id, A.studioId, memberA.practitionerId, "member cancel"),
@@ -562,9 +434,6 @@ describe("T6.4 practitioner_cancel_appointment — sentinels", () => {
       "already_cancelled",
     );
 
-    // The short-circuit at 0033:273-275 must leave everything the first call
-    // wrote exactly as it was — including cancellation_reason, which a second
-    // UPDATE would have overwritten with 'second'.
     expectUnchanged(
       afterFirst,
       await snapshot(id),
@@ -575,10 +444,6 @@ describe("T6.4 practitioner_cancel_appointment — sentinels", () => {
     expect(rows[0].details).toMatchObject({ reason: "first" });
   });
 });
-
-// ===========================================================================
-// T6.5 — mark_appointment_no_show: every documented sentinel (0033:334-389)
-// ===========================================================================
 
 describe("T6.5 mark_appointment_no_show — sentinels", () => {
   it("'not_authorized' for a practitioner of another studio", async () => {
@@ -614,8 +479,6 @@ describe("T6.5 mark_appointment_no_show — sentinels", () => {
   it.each(WRONG_STATUS_CASES)(
     "'wrong_status' for a $status appointment",
     async ({ status }) => {
-      // Past-dated: ends_at <= now(), so the too_early guard at 0033:369 cannot
-      // fire and the status gate at 0033:365 is what is measured.
       const id = await mkAppt({ studio: A, when: "past", status });
       const before = await snapshot(id);
 
@@ -633,10 +496,6 @@ describe("T6.5 mark_appointment_no_show — sentinels", () => {
   });
 
   it("'wrong_status' for a REAL past confirmed appointment belonging to another studio", async () => {
-    // Pins `and a.studio_id = p_studio_id` at 0033:359. The row is seeded PAST
-    // and CONFIRMED — i.e. fully eligible on every dimension except tenancy —
-    // so if the studio predicate were dropped this call would return 'marked'
-    // and mutate another studio's appointment.
     const bId = await mkAppt({ studio: B, when: "past" });
     const before = await snapshot(bId);
     expect(statusOf(before)).toBe("confirmed");
@@ -664,8 +523,6 @@ describe("T6.5 mark_appointment_no_show — sentinels", () => {
 
     const after = await snapshot(id);
     expect(statusOf(after)).toBe("no_show");
-    // The command writes ONLY status + updated_at (0033:373-376). A no-show is
-    // not a cancellation, so none of the cancellation columns may be invented.
     expect(after.row.cancelled_at).toBeNull();
     expect(after.row.cancelled_by).toBeNull();
     expect(after.row.cancellation_reason).toBeNull();
@@ -677,9 +534,6 @@ describe("T6.5 mark_appointment_no_show — sentinels", () => {
     expect(rows[0].actor_id).toBe(memberA.practitionerId);
     expect(rows[0].details).toMatchObject({ source: "manual" });
 
-    // The actor named in the audit row really is an ACTIVE practitioner of the
-    // appointment's studio — actor_id is a bare uuid with no FK (0010:221), so
-    // nothing in the schema enforces this.
     const actor = await adminQuery(
       `select 1 from public.practitioners p
         join public.appointments a on a.studio_id = p.studio_id
@@ -690,13 +544,7 @@ describe("T6.5 mark_appointment_no_show — sentinels", () => {
   });
 });
 
-// ===========================================================================
-// T6.6 — EXECUTE grant matrix (0032:4099-4102, 0033:314-317, 0033:392-395)
-// ===========================================================================
-
 describe("T6.6 EXECUTE grants — service_role only", () => {
-  // Resolved from the migrations' own revoke/grant statements, not guessed:
-  // 0032:4099 + 0033:402, 0033:392, 0033:314.
   const SIGNATURES = [
     "public.mark_appointment_complete(uuid, uuid, uuid)",
     "public.mark_appointment_no_show(uuid, uuid, uuid)",
@@ -704,9 +552,6 @@ describe("T6.6 EXECUTE grants — service_role only", () => {
   ];
 
   it("all three signatures resolve to an installed function", async () => {
-    // If a signature were wrong, every has_function_privilege probe below
-    // would raise rather than measure, and a typo'd argument list would look
-    // like a broken test rather than a false pass.
     expect(SIGNATURES).toHaveLength(3);
     for (const sig of SIGNATURES) {
       const r = await adminQuery(`select $1::regprocedure::oid as oid`, [sig]);
@@ -715,12 +560,6 @@ describe("T6.6 EXECUTE grants — service_role only", () => {
   });
 
   it("each command name has exactly ONE installed overload", async () => {
-    // A privilege probe is per-oid. An overload added by a later migration is
-    // a DIFFERENT oid with its own ACL, and Supabase's ALTER DEFAULT PRIVILEGES
-    // grants EXECUTE to anon, authenticated AND service_role at function-create
-    // time — so a new overload would arrive browser-callable while every probe
-    // below, bound to the old signature, stayed green. CLAUDE.md §5 records
-    // that exact miss happening twice (0129 for anon, 0164 for service_role).
     for (const name of [
       "mark_appointment_complete",
       "mark_appointment_no_show",
@@ -752,14 +591,6 @@ describe("T6.6 EXECUTE grants — service_role only", () => {
     );
     const row = r.rows[0];
 
-    // has_function_privilege('public', ...) is the AUTHORITATIVE PUBLIC probe.
-    // An aclexplode(grantee = 0) count on its own is NOT: when proacl is NULL
-    // the function carries Postgres' DEFAULT privileges, under which PUBLIC
-    // HOLDS EXECUTE — and aclexplode(NULL) yields zero rows, so a grantee=0
-    // count of 0 would read as "revoked" for the one state in which PUBLIC is
-    // most dangerous. Measured directly on this stack against a throwaway
-    // default-privilege function: proacl null -> public_grants 0 but
-    // has_function_privilege('public', …) TRUE.
     expect(row.acl_is_null, `${sig}: proacl must be explicit, not default`).toBe(
       false,
     );
@@ -773,17 +604,6 @@ describe("T6.6 EXECUTE grants — service_role only", () => {
   });
 
   it("a real invocation as `authenticated` is refused at the PRIVILEGE layer, not by the command body", async () => {
-    // This discriminator is mandatory. mark_appointment_complete raises 42501
-    // ITSELF for a non-member actor (0032:4068), so SQLSTATE alone cannot tell
-    // "EXECUTE denied" apart from "the function ran and refused the actor" —
-    // which is exactly the false pass a granted EXECUTE would produce.
-    //
-    // asUser, NOT asRole. asRole ALWAYS rolls back, which would make the
-    // post-state assertion below structurally incapable of failing: a granted
-    // EXECUTE would let this SECURITY DEFINER function run to completion and
-    // the rollback would erase the evidence. asUser commits on success, so if
-    // the call ever stopped being refused the mutation would persist and the
-    // post-state assertion would genuinely catch it.
     const id = await mkAppt({ studio: A, when: "past" });
 
     const err = await asUser(A.userId, (q) =>
@@ -799,18 +619,12 @@ describe("T6.6 EXECUTE grants — service_role only", () => {
     expect(e.message).toMatch(/permission denied for function/i);
     expect(e.message).not.toMatch(/active member of this studio/i);
 
-    // Durable state: the actor IS an active member of this studio and the
-    // appointment IS eligible, so if EXECUTE were ever granted the call would
-    // SUCCEED and this row would be 'completed' with an audit row.
     const after = await snapshot(id);
     expect(statusOf(after)).toBe("confirmed");
     expect(after.auditCount).toBe(0);
   });
 
   it("a real invocation of each sentinel-returning command as `authenticated` is refused too", async () => {
-    // Same reasoning: these two are seeded eligible (future confirmed, active
-    // same-studio actor), so a granted EXECUTE would cancel / refuse-and-return
-    // rather than raise, and asUser would commit the result.
     for (const sql of [
       `select public.mark_appointment_no_show($1, $2, $3)`,
       `select public.practitioner_cancel_appointment($1, $2, $3, null)`,
@@ -830,19 +644,9 @@ describe("T6.6 EXECUTE grants — service_role only", () => {
   });
 });
 
-// ===========================================================================
-// T6.7 — rollback / no-op invariant on EVERY refusal path
-// ===========================================================================
-//
-// T6.1-T6.5 already assert the post-state inline. This block re-runs every
-// refusal path as one explicit, uniform sweep so the invariant is stated once,
-// in one place, over the complete set — and so a newly added refusal branch
-// has an obvious home.
-
 describe("T6.7 refusals are complete no-ops", () => {
   type RefusalCase = {
     name: string;
-    // Build a fixture and return its id plus the call to make.
     run: () => Promise<{ id: string; before: ApptSnapshot }>;
   };
 
@@ -1006,8 +810,6 @@ describe("T6.7 refusals are complete no-ops", () => {
       name: "cancel / already_cancelled (second call)",
       run: async () => {
         const id = await mkAppt({ studio: A, when: "future" });
-        // First call legitimately cancels; the SECOND call is the refusal
-        // under test, so the snapshot is taken AFTER the first one.
         await cancelAppt(id, A.studioId, A.practitionerId, "first");
         const before = await snapshot(id);
         await cancelAppt(id, A.studioId, A.practitionerId, "second");
@@ -1044,21 +846,6 @@ describe("T6.7 refusals are complete no-ops", () => {
   ];
 
   it("the table covers every refusal branch that HAS a row to leave unchanged", () => {
-    // Every refusal branch of the three commands, EXCEPT the three
-    // "appointment id exists nowhere" branches — those have no row to snapshot,
-    // so the no-op claim is meaningless for them and they are asserted inline
-    // instead (T6.2, T6.4, T6.5).
-    //
-    // Enumerated against the command sources rather than counted loosely:
-    //   mark_appointment_complete (0032:4052) — foreign actor, inactive actor,
-    //     cancelled source, no_show source, completed source, not yet ended,
-    //     row in another studio                                        = 7
-    //   practitioner_cancel_appointment (0033:241) — not_authorized (foreign),
-    //     not_authorized (inactive), already_cancelled, completed source,
-    //     no_show source, already started, row in another studio       = 7
-    //   mark_appointment_no_show (0033:334) — not_authorized (foreign),
-    //     not_authorized (inactive), cancelled source, completed source,
-    //     no_show source, too_early, row in another studio             = 7
     expect(CASES).toHaveLength(21);
     expect(new Set(CASES.map((c) => c.name)).size).toBe(CASES.length);
     const byCommand = (prefix: string) =>

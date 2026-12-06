@@ -10,14 +10,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// B8 / 0177 — postcare claim + settlement boundary.
-//
-// The seven direct application UPDATEs are replaced by two commands. What has
-// to be proved is not "postcare can be sent" but the two properties the direct
-// writers could not guarantee: exactly one sender wins a claim, and a sender
-// whose claim has been superseded cannot write anything when it finally
-// returns.
-
 const tokenHash = () => createHash("sha256").update(randomUUID()).digest("hex");
 
 const POSTCARE_COLUMNS = [
@@ -113,14 +105,6 @@ const auditCount = async (id: string) =>
     ).rows[0].n,
   );
 
-/**
- * Backdate a claim so it is reclaimable, and RETURN the value now in the row.
- *
- * That returned value is the token a superseded sender would actually be
- * holding. Comparing against the pre-ageing token instead would make the stale
- * tests pass for the wrong reason — they would be rejecting a token that never
- * matched the row rather than one displaced by a genuine reclaim.
- */
 async function ageClaim(id: string, interval: string): Promise<string> {
   const r = await adminQuery(
     `update public.appointments
@@ -129,8 +113,6 @@ async function ageClaim(id: string, interval: string): Promise<string> {
       returning postcare_email_claimed_at`,
     [id, interval],
   );
-  // ISO, not String(Date): the local-format "GMT-0400 (Eastern…)" rendering is
-  // not parseable by Postgres when the token is passed back in.
   return new Date(String(r.rows[0].postcare_email_claimed_at)).toISOString();
 }
 
@@ -144,7 +126,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// ---------------------------------------------------------------------------
 describe("T1-T4 — a winning first claim", () => {
   it("T1/T2/T3/T4 — claims, issues a token, increments once, and stamps one instant", async () => {
     const f = await seedStudio("b8-t1");
@@ -155,15 +136,11 @@ describe("T1-T4 — a winning first claim", () => {
     const c = await claim(f, a);
 
     expect(c.result).toBe("claimed");
-    // T2 — the token exists and is the settlement key.
     expect(c.claimed_at).not.toBeNull();
-    // T3 — exactly one increment, not two.
     expect(Number(c.send_attempts)).toBe(1);
 
     const r = await row(a);
     expect(String(r.postcare_email_claimed_at)).toBe(String(c.claimed_at));
-    // T4 — claimed_at and last_attempt_at are the SAME DB instant, not two
-    // clock readings that merely look close.
     expect(String(r.postcare_email_last_attempt_at)).toBe(
       String(r.postcare_email_claimed_at),
     );
@@ -171,7 +148,6 @@ describe("T1-T4 — a winning first claim", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("T5-T10 — everything the claim refuses", () => {
   const expectNoPostcareMutation = async (id: string) => {
     const r = await row(id);
@@ -218,16 +194,12 @@ describe("T5-T10 — everything the claim refuses", () => {
     const f = await seedStudio("b8-t10a");
     const other = await seedStudio("b8-t10b");
     const a = await seedAppt(other);
-    // Actor is valid for f, but the appointment is not f's.
     const c = await claim(f, a);
     expect(c.result).toBe("not_found");
     await expectNoPostcareMutation(a);
   });
 
   it("any active same-studio practitioner may send — assignment is NOT required", async () => {
-    // Deliberate: this matches the studio-member operational boundary the
-    // product already has. Narrowing it to the assigned practitioner would be a
-    // silent behaviour change, not a hardening.
     const f = await seedStudio("b8-peer");
     const peerUser = randomUUID();
     const peerEmail = `b8-peer-${randomUUID()}@harness.local`;
@@ -246,7 +218,6 @@ describe("T5-T10 — everything the claim refuses", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("T11-T13 — first send vs resend", () => {
   it("T11 — a FIRST send is refused once sent_at exists", async () => {
     const f = await seedStudio("b8-t11");
@@ -260,7 +231,6 @@ describe("T11-T13 — first send vs resend", () => {
   });
 
   it("T12 — a RESEND requires an existing sent_at", async () => {
-    // A resend of something never successfully sent is not a resend.
     const f = await seedStudio("b8-t12");
     const a = await seedAppt(f);
     const c = await claim(f, a, { resend: true });
@@ -282,9 +252,7 @@ describe("T11-T13 — first send vs resend", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("T14-T18 — concurrency and the stale window", () => {
-  /** Two real connections racing the same statement. No sleeps. */
   async function race(sql: string, args: unknown[]) {
     const a = await conn();
     const b = await conn();
@@ -308,14 +276,10 @@ describe("T14-T18 — concurrency and the stale window", () => {
     ]);
     expect(out.map((o) => o.result).sort()).toEqual(["already_claimed", "claimed"]);
 
-    // The decisive assertion: a lost claim must not have consumed an attempt.
     expect(Number((await row(a)).postcare_email_send_attempts)).toBe(1);
   });
 
   it("T15 — two concurrent RESENDS: exactly one wins", async () => {
-    // This is the race the old code could NOT prevent — it relied on the
-    // client button's disabled state, so two resends could both reach the
-    // provider and the client could receive two emails.
     const f = await seedStudio("b8-t15");
     const a = await seedAppt(f);
     const c1 = await claim(f, a);
@@ -338,7 +302,6 @@ describe("T14-T18 — concurrency and the stale window", () => {
 
     const second = await claim(f, a);
     expect(second.result).toBe("already_claimed");
-    // And the original token still owns the row.
     expect(String((await row(a)).postcare_email_claimed_at)).toBe(String(first.claimed_at));
   });
 
@@ -347,16 +310,11 @@ describe("T14-T18 — concurrency and the stale window", () => {
     const a = await seedAppt(f);
     const first = await claim(f, a);
 
-    // Deterministic: age the claim rather than waiting five minutes.
     const displaced = await ageClaim(a, "6 minutes");
     expect(first.result).toBe("claimed");
 
     const second = await claim(f, a);
     expect(second.result).toBe("claimed");
-    // T18 — the reclaim issues a token DIFFERENT from the one it displaced,
-    // which is what makes the superseded sender's late settlement a no-op.
-    // Compared as INSTANTS: String(Date) is second-precision, so two tokens
-    // milliseconds apart would look identical and this would pass wrongly.
     expect(new Date(String(second.claimed_at)).getTime()).not.toBe(
       new Date(displaced).getTime(),
     );
@@ -364,8 +322,6 @@ describe("T14-T18 — concurrency and the stale window", () => {
   });
 
   it("a claim just INSIDE the window is still protected", async () => {
-    // Guards the boundary from the other side: 4 minutes must NOT be stealable,
-    // otherwise "5 minutes" would be decorative.
     const f = await seedStudio("b8-t17b");
     const a = await seedAppt(f);
     await claim(f, a);
@@ -374,13 +330,11 @@ describe("T14-T18 — concurrency and the stale window", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("T19-T24 — settlement", () => {
   it("T19 — exact-token SUCCESS stamps sent_at and clears claim + failure", async () => {
     const f = await seedStudio("b8-t19");
     const a = await seedAppt(f);
     const c = await claim(f, a);
-    // Give it a prior failure so the clearing is observable.
     await settle(f, a, c.claimed_at, false, true);
     const c2 = await claim(f, a);
 
@@ -405,13 +359,10 @@ describe("T19-T24 — settlement", () => {
     const r = await row(a);
     expect(r.postcare_email_failed_at).not.toBeNull();
     expect(r.postcare_email_claimed_at).toBeNull();
-    // A failed FIRST send never produces a sent_at.
     expect(r.postcare_email_sent_at).toBeNull();
   });
 
   it("T21 — a FAILED RESEND preserves the historical sent_at", async () => {
-    // The property that matters in a dispute: yesterday's genuine send is not
-    // erased by today's failure.
     const f = await seedStudio("b8-t21");
     const a = await seedAppt(f);
     const c1 = await claim(f, a);
@@ -440,9 +391,6 @@ describe("T19-T24 — settlement", () => {
     const r2 = await settle(f, a2, c2.claimed_at, false, false);
     expect(r2.last_error).toBe("The email provider rejected the send. Try again.");
 
-    // T24 — there is no parameter through which a raw provider error could
-    // reach the column. A provider message can carry recipient addresses and
-    // vendor internals, and this field is rendered to practitioners.
     const args = (
       await adminQuery(
         `select pg_get_function_arguments(p.oid) as a from pg_proc p
@@ -454,16 +402,12 @@ describe("T19-T24 — settlement", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("T25-T28 — a superseded sender returning late", () => {
-  /** T1 claims, goes stale, T2 reclaims, then T1 finally answers. */
   async function supersede(label: string) {
     const f = await seedStudio(label);
     const a = await seedAppt(f);
     const first = await claim(f, a);
     expect(first.result).toBe("claimed");
-    // The token the superseded sender is holding is the one left in the row,
-    // so that is what must be rejected after the reclaim.
     const displaced = await ageClaim(a, "6 minutes");
     const fresh = await claim(f, a);
     expect(fresh.result).toBe("claimed");
@@ -481,7 +425,6 @@ describe("T25-T28 — a superseded sender returning late", () => {
     await settle(f, a, old.claimed_at, true);
     const r = await row(a);
     expect(r.postcare_email_sent_at, "no send happened").toBeNull();
-    // ...and the newer claim is untouched, so the real sender can still settle.
     expect(String(r.postcare_email_claimed_at)).toBe(String(fresh.claimed_at));
   });
 
@@ -493,7 +436,6 @@ describe("T25-T28 — a superseded sender returning late", () => {
 
   it("T28 — a stale FAILURE cannot stamp failed_at over newer state", async () => {
     const { f, a, old, fresh } = await supersede("b8-t28");
-    // The fresh sender succeeds first; the stale one then reports failure.
     await settle(f, a, fresh.claimed_at, true);
     const sentAt = String((await row(a)).postcare_email_sent_at);
 
@@ -515,27 +457,14 @@ describe("T25-T28 — a superseded sender returning late", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("ROUND TRIP — the claim token must survive the real serialization path", () => {
   it("a token serialized through JSON still settles its own claim", async () => {
-    // THE DEFECT THIS EXISTS TO CATCH. In production the token does not travel
-    // as a pg Date: PostgREST serializes it to JSON, the route holds a string,
-    // and it is sent back as a string. A microsecond-precision timestamptz is
-    // silently rounded somewhere on that path, so settlement compares a value
-    // that can never equal the stored one — every send would report
-    // stale_claim and NOTHING would ever be recorded as sent.
-    //
-    // A static `date_trunc` grep cannot prove this. Only a real round trip can,
-    // which is why the mutant that restores raw now() must turn THIS test red.
     const f = await seedStudio("b8-roundtrip");
     const a = await seedAppt(f);
 
     const c = await claim(f, a);
     expect(c.result).toBe("claimed");
 
-    // Force the value through the exact shape the application receives: JSON
-    // out, string in. JSON.stringify renders a Date as an ISO-8601 string with
-    // millisecond precision — the same lossy step PostgREST performs.
     const overTheWire = JSON.parse(JSON.stringify({ t: c.claimed_at })).t as string;
     expect(typeof overTheWire).toBe("string");
 
@@ -548,23 +477,16 @@ describe("ROUND TRIP — the claim token must survive the real serialization pat
   });
 
   it("and the stored value is exactly what the round trip carried", async () => {
-    // Guards the other direction: the token is not merely accepted, it is the
-    // same instant. A settle that matched loosely would defeat the stale-claim
-    // protection the whole design rests on.
     const f = await seedStudio("b8-roundtrip2");
     const a = await seedAppt(f);
     const c = await claim(f, a);
     const overTheWire = JSON.parse(JSON.stringify({ t: c.claimed_at })).t as string;
 
-    // NOT String(...): that rendering is second-precision and would compare two
-    // millisecond values as equal after truncating both — the assertion would
-    // pass without proving anything about precision.
     const stored = (await row(a)).postcare_email_claimed_at as unknown as Date;
     expect(new Date(stored).getTime()).toBe(new Date(overTheWire).getTime());
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("T29 — every new timestamp is the database's", () => {
   it("T29 — neither command accepts a caller-supplied state timestamp", async () => {
     const claimArgs = (
@@ -574,7 +496,6 @@ describe("T29 — every new timestamp is the database's", () => {
           where n.nspname='public' and p.proname='claim_postcare_send'`,
       )
     ).rows[0].a as string;
-    // The claim takes NO timestamp at all.
     expect(claimArgs).not.toMatch(/timestamp/i);
 
     const settleArgs = (
@@ -584,13 +505,9 @@ describe("T29 — every new timestamp is the database's", () => {
           where n.nspname='public' and p.proname='settle_postcare_send'`,
       )
     ).rows[0].a as string;
-    // Settle takes exactly ONE, and it is the claim TOKEN being matched — not
-    // a value that gets written anywhere.
     expect((settleArgs.match(/timestamp with time zone/g) ?? []).length).toBe(1);
     expect(settleArgs).toMatch(/p_claimed_at timestamp with time zone/);
 
-    // Behavioural confirmation: stamps land at the server clock, not any value
-    // a caller could have chosen.
     const f = await seedStudio("b8-t29");
     const a = await seedAppt(f);
     const c = await claim(f, a);
@@ -604,16 +521,12 @@ describe("T29 — every new timestamp is the database's", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("T34-T37 — the privilege boundary after 0177", () => {
   it.each(POSTCARE_COLUMNS)(
     "T34 — service_role direct UPDATE of %s is denied",
     async (col) => {
       const f = await seedStudio(`b8-p-${col.slice(-6)}`);
       const a = await seedAppt(f);
-      // Type-correct per column: send_attempts is INTEGER and last_error is
-      // TEXT, so a blanket `= now()` would fail on TYPE before the privilege
-      // check and the test would pass without proving anything.
       const value =
         col === "postcare_email_send_attempts"
           ? "1"
@@ -680,11 +593,8 @@ describe("T34-T37 — the privilege boundary after 0177", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("T38-T40 — what postcare must NOT disturb", () => {
   it("T38 — claim and settle produce ZERO appointment_audit rows", async () => {
-    // B8 is bookkeeping-boundary hardening, not a new event taxonomy: the seven
-    // writers being replaced produced no audit event either.
     const f = await seedStudio("b8-t38");
     const a = await seedAppt(f);
     const before = await auditCount(a);
@@ -719,9 +629,6 @@ describe("T38-T40 — what postcare must NOT disturb", () => {
   });
 
   it("T40 — the B6 capacity trigger does not fire from postcare bookkeeping", async () => {
-    // The capacity trigger watches studio_id and practitioner_id only. Diverge
-    // the row's snapshot from the studio's live setting; a postcare-only update
-    // must not re-derive it. Without the divergence this test would be vacuous.
     const f = await seedStudio("b8-t40");
     await adminQuery(
       `update public.studios set practitioner_capacity_enabled = true where id = $1`,

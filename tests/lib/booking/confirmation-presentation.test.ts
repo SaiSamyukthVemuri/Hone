@@ -7,25 +7,6 @@ import {
   type ConfirmationEmailStatus,
 } from "@/lib/booking/confirmation-presentation";
 
-// ===========================================================================
-// BOOK-01 Tranche 1 — the public booking confirmation copy contract.
-// ===========================================================================
-//
-// These are NOT source greps. The real copy builder runs, and the assertions
-// are about what it actually returns for each provider outcome.
-//
-// The rule being protected has two halves, and both matter:
-//
-//   1. The management action is offered in EVERY state, because it is the
-//      client's guaranteed path to the appointment and depends on no provider.
-//   2. The narrative never asserts a delivery that did not happen, and never
-//      points at the email as the client's ONLY route to management.
-//
-// Half 2 is what the pre-Tranche-1 card got wrong: it rendered "We sent a
-// confirmation to <email>" and "The email includes links to cancel or
-// reschedule" unconditionally — including when the provider had just failed and
-// when the studio had confirmation emails switched off entirely.
-
 const EMAIL = "booker@example.test";
 const ALL: ConfirmationEmailStatus[] = ["sent", "failed", "disabled"];
 
@@ -113,8 +94,6 @@ describe("buildBookingConfirmationCopy — failed", () => {
   it("does NOT claim the confirmation was sent", () => {
     expect(copy.claimsEmailDelivered).toBe(false);
     const joined = copy.steps.join(" ");
-    // The exact pre-Tranche-1 assertion must be absent. This is the specific
-    // sentence that used to render unconditionally.
     expect(joined).not.toMatch(/^We sent a confirmation to/);
     expect(joined).not.toMatch(/We sent a confirmation to/);
   });
@@ -132,9 +111,6 @@ describe("buildBookingConfirmationCopy — failed", () => {
   });
 
   it("is honest that delivery is UNCONFIRMED rather than asserting failure to the client", () => {
-    // "We couldn't confirm ... went through" is the truthful framing: the
-    // provider refused our request, which is not the same as proving the
-    // client will never see it.
     expect(copy.steps.join(" ").toLowerCase()).toMatch(/couldn’t confirm|couldn't confirm/);
   });
 });
@@ -148,7 +124,6 @@ describe("buildBookingConfirmationCopy — disabled", () => {
     const joined = copy.steps.join(" ").toLowerCase();
     expect(joined).not.toContain("confirmation email");
     expect(joined).not.toContain("we sent");
-    // No apology either: the studio configured this deliberately.
     expect(joined).not.toMatch(/sorry|unfortunately|couldn’t|couldn't/);
   });
 
@@ -162,9 +137,6 @@ describe("buildBookingConfirmationCopy — disabled", () => {
   });
 });
 
-
-// Codex P2 4370339942. The copy follows what the studio offers online: no line
-// promises a link in the email, or a "Manage booking" button, that is not there.
 describe("buildBookingConfirmationCopy — studio self-service (HON-47)", () => {
   const STATUSES = ["sent", "failed", "disabled"] as const;
   const BOOL = [true, false] as const;
@@ -181,7 +153,6 @@ describe("buildBookingConfirmationCopy — studio self-service (HON-47)", () => 
     const lib = readFileSync(join(process.cwd(), "lib/booking/confirmation-presentation.ts"), "utf8");
     expect(lib).toMatch(/\n  selfService: ConfirmationSelfService;\n\}\): BookingConfirmationCopy/);
     expect(lib).not.toMatch(/ALL_SELF_SERVICE|selfService\?:|selfService \?\?/);
-    // Every call site in the product, found by scanning, passes the capabilities.
     const callers = ["app/book/[slug]/PublicBookForm.tsx", "app/portal/PortalRebookCard.tsx"];
     for (const file of callers) {
       const src = readFileSync(join(process.cwd(), file), "utf8");
@@ -189,7 +160,6 @@ describe("buildBookingConfirmationCopy — studio self-service (HON-47)", () => 
       expect(calls.length, file).toBeGreaterThan(0);
       for (const c of calls) expect(c[1], file).toContain("selfService");
     }
-    // And no other product file calls it unscanned.
     const found = execFileSync("grep", ["-rl", "buildBookingConfirmationCopy(", "app", "lib", "components"], { encoding: "utf8" })
       .split("\n").filter(Boolean).filter((f) => f !== "lib/booking/confirmation-presentation.ts").sort();
     expect(found).toEqual(callers.map((c) => c).sort());
@@ -206,17 +176,13 @@ describe("buildBookingConfirmationCopy — studio self-service (HON-47)", () => 
             selfService: { cancellation, reschedule, manageLink },
           });
           const t = text(copy.steps);
-          // The two actions are named only when offered.
           expect(/cancel/i.test(t), `${label} cancel`).toBe(cancellation && (emailStatus === "sent" || manageLink));
           expect(/reschedule/i.test(t), `${label} reschedule`).toBe(reschedule && (emailStatus === "sent" || manageLink));
-          // The button is promised only in the states that point at it, and only when it is rendered.
           expect(t.includes("Manage booking below"), `${label} button`).toBe(emailStatus !== "sent" && manageLink);
-          // Nothing asks the client to save a link that is not shown.
           expect(copy.urgesSavingLink, `${label} save`).toBe(emailStatus !== "sent" && manageLink);
           expect(copy.claimsEmailCarriesManagementLinks, `${label} claim`).toBe(
             emailStatus === "sent" && (cancellation || reschedule),
           );
-          // A steps list is never empty and never carries a blank line.
           expect(copy.steps.length).toBeGreaterThan(0);
           expect(copy.steps.every((l) => l.trim().length > 0)).toBe(true);
         }

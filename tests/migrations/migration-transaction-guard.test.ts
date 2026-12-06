@@ -3,20 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { migrationFiles } from "./helpers/migration-state";
 
-// CLAUDE.md §5: a migration opens its own `begin;` / `commit;` and arms `set local lock_timeout` INSIDE that
-// transaction. `supabase db push` does not wrap a file in a transaction, so a bare `SET LOCAL` outside one emits
-// 25P01 and never arms: the lock wait is then unbounded on a production table.
-//
-// Until this test the rule lived only in prose. Every migration from 0160 on follows it; 0001-0159 predate the rule and
-// are applied and frozen (tests/migrations/applied-migration-bytes.test.ts), so they can never be changed to comply.
-// HISTORICAL_LAST is a fixed point in the past, not the current max: it never moves and never trips on a new migration.
 const HISTORICAL_LAST = 159;
 
-/**
- * SQL with `--` line comments and `/* *\/` block comments removed, outside string literals and dollar quotes.
- * With `blankBodies`, the contents of every dollar-quoted body and string literal are dropped too, leaving only
- * the executable top-level statements: text inside a function body never arms the migration's own lock timeout.
- */
 export function stripSqlComments(sql: string, blankBodies = false): string {
   let out = "";
   let i = 0;
@@ -46,10 +34,7 @@ export function stripSqlComments(sql: string, blankBodies = false): string {
   return out;
 }
 
-/** Why a migration's text breaks the rule, or null when it follows it. Pure. */
 export function transactionProblem(sql: string): string | null {
-  // Top-level statements only: comments are stripped and function bodies and string literals blanked first, so a
-  // `;`, `begin` or `commit` inside them never splits or ends anything.
   const statements = stripSqlComments(sql, true)
     .toLowerCase()
     .split(";")
@@ -64,7 +49,6 @@ export function transactionProblem(sql: string): string | null {
   if (!/^(commit|end)\b/.test(statements[statements.length - 1])) return "does not end with `commit;`";
   if (!statements.some(isLock)) return "no `set local lock_timeout`";
 
-  // Walk the statements. A transaction arms only after its own `set local lock_timeout`; ending it resets the setting.
   let inTx = false;
   let armed = false;
   for (const st of statements) {
@@ -106,7 +90,6 @@ describe("every migration after the historical set runs in its own transaction w
     expect(migrationFiles().filter((f) => versionOf(f) > HISTORICAL_LAST).length).toBeGreaterThan(100);
   });
 
-  // The rule's own failure shapes, checked against the pure function (no bad file is written to the repo).
   it("rejects each failure shape and accepts the rule", () => {
     const ok = "begin;\nset local lock_timeout = '5s';\ncreate table public.t (id int);\ncommit;\n";
     expect(transactionProblem(ok)).toBeNull();
@@ -117,8 +100,6 @@ describe("every migration after the historical set runs in its own transaction w
     expect(transactionProblem("begin;\nset local lock_timeout = '5s';\ncreate function f() returns int language sql as $$ select 1; commit; $$;\n")).toMatch(/commit/);
   });
 
-  // Transaction state is tracked across top-level statements: work must run inside the transaction that armed the
-  // timeout. A `commit;` ends that transaction and resets the local setting (Codex P2 on #1957).
   it("rejects work outside the transaction that holds the timeout", () => {
     const afterCommit = "begin;\nset local lock_timeout = '5s';\ncommit;\nalter table t add column x int;\ncommit;\n";
     expect(transactionProblem(afterCommit)).toMatch(/outside the transaction/);
@@ -136,8 +117,6 @@ describe("every migration after the historical set runs in its own transaction w
     expect(transactionProblem(otherSettingsFirst)).toBeNull();
   });
 
-  // Only executable top-level statements count: text inside a function body, a string literal or a comment never arms
-  // the migration's own lock timeout (Codex P2 on #1957).
   it("does not accept a lock_timeout that is only inside a function body, a string or a comment", () => {
     const fnBody =
       "begin;\ncreate function public.f() returns void language plpgsql as $fn$\nbegin\n  set local lock_timeout = '5s';\nend;\n$fn$;\ncommit;\n";

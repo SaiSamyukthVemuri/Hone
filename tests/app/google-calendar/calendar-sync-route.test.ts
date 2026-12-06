@@ -6,11 +6,6 @@ import {
 import type { WorkerHeartbeat } from "@/lib/google-calendar/sync/worker-heartbeat";
 import type { ClaimedJob } from "@/lib/google-calendar/sync/job-result";
 
-// Google Calendar — Phase B2.3-c2: the /api/cron/calendar-sync route contract
-// (§21). Exercised through the server-only seam handleWorkerRoute with an INJECTED
-// runtime + observers — no Supabase, no Redis, no Google. Plus the route module's
-// GET wrapper (runtime/dynamic/no-store) via its unauthorized path.
-
 const SECRET = "test-cron-secret-value";
 const URL_BASE = "https://hone.care/api/cron/calendar-sync";
 
@@ -37,7 +32,6 @@ function job(id: string, over: Partial<ClaimedJob> = {}): ClaimedJob {
   };
 }
 
-// A runtime whose ports are spies; defaults to a no-work drain.
 function fakeRuntime(over: Partial<WorkerRoutePorts> = {}) {
   return {
     claim: vi.fn(async () => [] as ClaimedJob[]),
@@ -102,7 +96,7 @@ describe("worker route — no caller-controlled targeting (§7/§21)", () => {
       const rt = fakeRuntime();
       const res = await handleWorkerRoute(authed(`${URL_BASE}?${q}`), { runtime: rt });
       expect(res.status).toBe(400);
-      expect(rt.claim).not.toHaveBeenCalled(); // cannot alter claim selection
+      expect(rt.claim).not.toHaveBeenCalled();
       expect(JSON.stringify(res.body)).not.toContain("studio");
     });
   }
@@ -160,8 +154,6 @@ describe("worker route — observability sabotage cannot alter correctness (§21
   ];
   for (const [name, obs] of scenarios) {
     it(`${name}: claim/handle/record counts + truthful result preserved`, async () => {
-      // A degraded run (record_rejected) so an alert would fire — proving a
-      // throwing alert/heartbeat cannot corrupt the outcome.
       const rt = fakeRuntime({ claim: vi.fn(async () => [job("1")]), record: vi.fn(async () => "stale_token") });
       const res = await handleWorkerRoute(authed(), { runtime: rt, observers: obs() });
       expect(res.status).toBe(200);
@@ -185,7 +177,7 @@ describe("worker route — record failure surfaces truthfully, not hidden by hea
     const res = await handleWorkerRoute(authed(), { runtime: rt, observers: { recordHeartbeat: async (hb) => void hbs.push(hb) } });
     expect(res.status).toBe(500);
     expect(res.body).toMatchObject({ ok: false, outcome: "error", record_errors: 1 });
-    expect(hbs[0]).toMatchObject({ outcome: "error", record_errors: 1 }); // heartbeat is truthful, not concealing
+    expect(hbs[0]).toMatchObject({ outcome: "error", record_errors: 1 });
   });
 });
 
@@ -194,7 +186,7 @@ describe("route module GET wrapper", () => {
     const mod = await import("@/app/api/cron/calendar-sync/route");
     expect(mod.runtime).toBe("nodejs");
     expect(mod.dynamic).toBe("force-dynamic");
-    delete process.env.CRON_SECRET; // force 401 so GET builds no real runtime
+    delete process.env.CRON_SECRET;
     const res = await mod.GET(new Request(URL_BASE));
     expect(res.status).toBe(401);
     expect(res.headers.get("Cache-Control")).toBe("no-store");

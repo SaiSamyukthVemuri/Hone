@@ -2,31 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 
-// ===========================================================================
-// EMERG-01 — WAITLIST-ONLY REBOOKING, PROVED THROUGH THE REAL SERVER ACTIONS.
-// ===========================================================================
-//
-// These are NOT source greps. Every public reschedule entry point is invoked
-// for real against an in-memory admin client that records whether the slot
-// engine and the reschedule COMMAND were ever reached.
-//
-// The negative controls this file owns, from the emergency brief:
-//
-//   A. policy match => the reschedule page renders NO slot picker
-//   B. policy match => fetchRescheduleSlotsAction refuses
-//   C. policy match => fetchNextAvailableDateForRescheduleAction refuses
-//   D. policy match => a FORGED submit refuses, the original stays confirmed,
-//      its reservation is untouched, no successor is created, no token rotates
-//   E. paid consultation      => unchanged
-//   F. $0 non-consultation    => unchanged
-//   G. open studio            => unchanged
-//   H. invalid token          => the EXISTING generic collapse, and no hint
-//      that any studio anywhere has this policy
-//   I. past / cancelled / completed / no-show => the same generic collapse
-//
-// The forged-submit control is the load-bearing one: the browser is not the
-// authority, so the proof has to be that the RPC was never called at all.
-
 const bulk = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("@/lib/booking/public-slot-range", () => ({ loadPublicSlotsByDate: bulk.load }));
 
@@ -84,15 +59,11 @@ const scenario = {
   emptySlots: false,
 };
 
-// --- the in-memory admin client -------------------------------------------
-
 function appointmentRow() {
   return {
     ...ORIGINAL,
     status: scenario.status,
     starts_at: scenario.startsAt,
-    // Both public reschedule reads embed these; the shared gate now reads them
-    // to DERIVE the policy rather than trusting anything from the browser.
     service: scenario.service,
     studio: {
       id: ORIGINAL.studio_id,
@@ -171,10 +142,6 @@ const admin = {
   },
   async rpc(fn: string, args: Record<string, unknown>) {
     rpcCalls.push({ fn, args });
-    // A STRUCTURALLY COMPLETE success row. The controls below assert only that
-    // the command was reached, but a half-built row would make the action log a
-    // contract violation on every one of them — noise a reader would have to
-    // rule out before trusting the result.
     const successorStart = new Date(Date.now() + 172_800_000);
     return {
       data: [
@@ -219,11 +186,6 @@ vi.mock("@/lib/booking/tokens", () => ({
 vi.mock("@/lib/app-origin", () => ({
   getRequiredAppOrigin: () => "https://hone.test",
 }));
-// The controls below assert only WHETHER the command was reached. Everything
-// downstream of a committed reschedule is fail-soft by design and is proved
-// elsewhere (tests/app/reschedule/token-delivery-and-post-commit.test.ts), so
-// it is stubbed here rather than left to log contained failures that a reader
-// would have to rule out before trusting these results.
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: () => undefined,
 }));
@@ -243,9 +205,6 @@ vi.mock("@/lib/sms/send-appointment", () => ({
   sendBookingConfirmationSmsToClient: async () => undefined,
 }));
 
-// The slot engine is mocked so a REACHED call is unmistakable: a policy-matched
-// appointment must never cause one. It returns a non-empty list precisely so
-// "no slots" can never be an accident of an empty calendar.
 vi.mock("@/lib/booking/slots", async () => {
   const actual =
     await vi.importActual<typeof import("@/lib/booking/slots")>(
@@ -273,8 +232,6 @@ vi.mock("@/lib/booking/slots", async () => {
   };
 });
 
-// next/link + the slot picker are stubbed with SENTINELS so the render
-// assertions below are about presence, not phrasing.
 vi.mock("next/link", async () => {
   const react = await import("react");
   return {
@@ -314,9 +271,6 @@ function submitForm(): FormData {
   return fd;
 }
 
-// react-dom escapes ' and " in text nodes, so assertions written in the copy's
-// own punctuation would never match the raw markup. Decoding keeps the
-// assertions readable AND keeps them about the visible text.
 function decode(html: string): string {
   return html
     .replace(/&#x27;/g, "'")
@@ -350,8 +304,6 @@ beforeEach(() => {
   });
   process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = WAITLISTED_SLUG;
 });
-
-// ===========================================================================
 
 describe("A — the reschedule page offers no times for a free consultation", () => {
   it("renders the policy surface instead of the slot picker", async () => {
@@ -420,8 +372,6 @@ describe("C — fetchNextAvailableDateForRescheduleAction refuses", () => {
     });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe(FREE_CONSULT_WAITLIST_ONLY_CODE);
-    // The refusal must not be dressed as "we looked and found nothing" — that
-    // would be a next-available disclosure with an empty payload.
     expect("date" in r).toBe(false);
     expect(slotEngineCalls).toEqual([]);
     expect(bulk.load).not.toHaveBeenCalled();
@@ -568,8 +518,6 @@ describe("H — an unknown token reveals nothing about the policy", () => {
     const r = (await call()) as { ok: boolean; error?: string; code?: string };
     expect(r.ok).toBe(false);
     expect(r.error).toBe(GENERIC);
-    // No bearer-token oracle: the policy code is NEVER attached to a token
-    // that did not resolve, so probing cannot enumerate which studios have it.
     expect(r.code).toBeUndefined();
   });
 
@@ -613,8 +561,6 @@ describe("I — a non-reschedulable appointment collapses first", () => {
 
 describe("a missing service row is not a free consultation", () => {
   it("an appointment with no resolvable service keeps existing behaviour", async () => {
-    // The policy protects FREE CONSULTATIONS. An appointment whose service row
-    // cannot be resolved is not one, so it must not be swept into a refusal.
     scenario.service = null;
     const r = await fetchRescheduleSlotsAction({
       token: TOKEN,
@@ -624,13 +570,11 @@ describe("a missing service row is not a free consultation", () => {
   });
 });
 
-
 describe("SCH-003 next reschedule date reuses one bounded range load", () => {
   beforeEach(() => { scenario.service = PAID_CONSULT; });
 
   it("passes original duration, practitioner and own-reservation exclusion without daily slot reads", async () => {
     scenario.capacity = true;
-    // Deliberately different from the appointment's 45 minutes.
     scenario.service = { ...PAID_CONSULT, default_duration_minutes: 90 };
     const fromDate = new Date(Date.now() + 172_800_000).toISOString().slice(0, 10);
     const out = await fetchNextAvailableDateForRescheduleAction({ token: TOKEN, fromDate });
@@ -665,7 +609,6 @@ describe("SCH-003 next reschedule date reuses one bounded range load", () => {
     expect(bulk.load).toHaveBeenCalledTimes(1);
   });
 });
-
 
 describe("SCH-002 reschedule discovery returns classified read failures as refusals", () => {
   const date = () => new Date(Date.now() + 172_800_000).toISOString().slice(0, 10);

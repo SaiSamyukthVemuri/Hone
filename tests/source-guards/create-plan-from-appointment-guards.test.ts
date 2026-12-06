@@ -17,7 +17,7 @@ describe("create-plan-from-appointment — briefing CTA", () => {
   it("CTA opens the treatment tab + create form with returnTo to THIS appointment, using the appointment's own client id", () => {
     expect(b).toMatch(/\/clients\/\$\{client\.id\}\?tab=treatment&create_plan=1&returnTo=/);
     expect(b).toMatch(/encodeURIComponent\(\s*`\/calendar\/\$\{appointmentId\}`/);
-    expect(b).toMatch(/appointmentId=\{id\}/); // the route param, never a browser-supplied id
+    expect(b).toMatch(/appointmentId=\{id\}/);
   });
 });
 
@@ -39,17 +39,15 @@ describe("create-plan-from-appointment — card opens but never auto-creates", (
     expect(c).toMatch(/Back to appointment/);
   });
   it("reuses the existing createAction; creating happens ONLY on submit, never on open/mount", () => {
-    expect(c).toMatch(/await createAction\(fd\)/); // the one existing create path
-    // the open-state init line never calls createAction
+    expect(c).toMatch(/await createAction\(fd\)/);
     const i = c.indexOf("useState(autoOpenCreate)");
     expect(c.slice(i, i + 60)).not.toMatch(/createAction/);
-    expect((c.match(/createAction\(/g) ?? []).length).toBe(1); // no NEW create call added
+    expect((c.match(/createAction\(/g) ?? []).length).toBe(1);
   });
 
   it("closing the form (Cancel or Save) strips the deep-link params via Next replace — refresh won't reopen", () => {
     expect(c).toMatch(/import \{ useRouter \} from "next\/navigation"/);
     expect(c).toMatch(/router\.replace\(`\/clients\/\$\{clientId\}\?tab=treatment`, \{ scroll: false \}\)/);
-    // invoked from BOTH close paths: Cancel + Save success.
     expect((c.match(/clearCreateUrlParams\(\)/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
 });

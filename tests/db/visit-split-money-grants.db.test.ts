@@ -4,11 +4,6 @@ import { adminQuery, asRole, asUser, closePool, seedMember } from "./helpers/har
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 import { splitMoneyFound } from "@/lib/billing/visit-payments-core";
 
-// The outcome-repair refusal reads split money through lib/billing/visit-payments.ts `visitHasSplitMoney`. It runs the SAME reads as below, on the SAME
-// grants the migrated chain gives (0393: the ledger tables are SELECT-able by `authenticated` through an owner-only policy, and by no other role, service_role
-// included), and decides with the SAME pure function. A source test can pin spelling; only this can show what the database lets each caller see.
-// Synthetic values only.
-
 type Q = (t: string, p?: unknown[]) => Promise<{ rows: any[] }>;
 const created: string[] = [];
 async function visit(): Promise<PaymentScenario> {
@@ -29,7 +24,6 @@ const cash = (s: PaymentScenario, cents: number) =>
   asUser(s.practitionerUserId, (q) => q(`select * from public.record_visit_external_payment($1,$2,'paid_cash',$3,$4,null)`, [s.studioId, s.appointmentId, cents, randomUUID()])).then((r) => r.rows[0]);
 
 type Res = { error?: unknown; data?: unknown };
-/** Run one read the way supabase-js would report it: { data } on success, { error } when the database refuses. */
 async function read(q: Q, text: string, params: unknown[]): Promise<Res> {
   try {
     return { data: (await q(text, params)).rows };
@@ -37,7 +31,6 @@ async function read(q: Q, text: string, params: unknown[]): Promise<Res> {
     return { error };
   }
 }
-/** The helper's four reads for one caller, exactly as visitHasSplitMoney issues them. `session` is the signed-in client; the card attempts use the service role. */
 async function helperAnswer(s: PaymentScenario, session: (fn: (q: Q) => Promise<Res[]>) => Promise<Res[]>): Promise<{ refuse: boolean; parts: Res[] }> {
   const [owner, bill, external] = await session(async (q) => [
     await read(q, `select public.is_studio_owner($1) as v`, [s.studioId]).then((r) => (r.error ? r : { data: (r.data as { v: boolean }[])[0].v })),
@@ -95,8 +88,6 @@ describe("the answer the helper gets under the real grants", () => {
     const bill = await ensure(s);
     const other = await visit();
     const otherBill = await ensure(other);
-    // The state under test: the visit's only bill is retired (superseded_at set, pointing at some other bill row) and no live bill remains. The table's own
-    // guard forbids building this by hand, so it is disabled for ONE statement; the READ under test is what is being judged, not the writer.
     await adminQuery(`alter table public.visit_bills disable trigger visit_bills_guard_trg`);
     try {
       await adminQuery(`update public.visit_bills set superseded_at = now(), superseded_by_id = $2 where id = $1`, [bill.bill_id, otherBill.bill_id]);

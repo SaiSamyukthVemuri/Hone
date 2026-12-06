@@ -2,22 +2,11 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #168. Pin every structural guard that keeps the Stripe charge
-// path dormant today. These are source-grep tests against the exact
-// shape of the code; a refactor that changes any of these
-// signatures must be a deliberate choice that updates the test, not
-// an accidental drift. The full readiness doc lives at
-// docs/16_LIVE_PAYMENTS_READINESS.md; this file is the machine
-// enforcement that backs the doc's claims.
-
 function readRepoFile(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../..", rel), "utf8");
 }
 
 const STRIPE_SERVER = readRepoFile("lib/stripe/server.ts");
-// PR #218: the legacy manual-fee executor was REMOVED; the unified
-// session-payment executor is the only charge path. These pins now
-// assert absence instead of a dormant baseline.
 const ELIGIBILITY = readRepoFile("lib/billing/manual-fee-eligibility.ts");
 const PORTAL_PAY_ACTIONS = readRepoFile(
   "app/portal/payment-method-actions.ts",
@@ -29,8 +18,6 @@ const MIGRATION_0065 = readRepoFile(
 
 describe("Guard 1: STRIPE_ALLOW_LIVE_MODE key gate (lib/stripe/server.ts)", () => {
   it("a sk_live_ key throws unless STRIPE_ALLOW_LIVE_MODE === 'true'", () => {
-    // The exact predicate. Any rewrite must keep the trio:
-    //   isLiveKey AND STRIPE_ALLOW_LIVE_MODE !== "true" THEN throw
     expect(STRIPE_SERVER).toMatch(
       /isLiveKey && process\.env\.STRIPE_ALLOW_LIVE_MODE !== "true"/,
     );
@@ -71,13 +58,6 @@ describe("Guard 2: manual fee charge live-mode early return", () => {
   });
 
   it("eligibility helper matches the current environment's Stripe livemode on card lookup", () => {
-    // The helper calls inferStripeLivemode() to derive the
-    // current environment's mode and uses .eq("stripe_livemode",
-    // livemode) on the client_payment_methods lookup. In test
-    // env (sk_test_) livemode=false, so only test cards match.
-    // Together with the live-mode early return in
-    // runManualFeeCharge, this means a live-mode card cannot
-    // even be SEEN by the charge path while the env is test.
     expect(ELIGIBILITY).toMatch(/inferStripeLivemode\(\)/);
     expect(ELIGIBILITY).toMatch(/\.eq\("stripe_livemode",\s*livemode\)/);
   });
@@ -100,11 +80,6 @@ describe("paymentIntents.create stays in the allowlisted files (PR #173 expanded
   });
 
   it("lib/billing/session-payment-charge.ts has exactly one paymentIntents.create call (PR #173)", () => {
-    // PR #173 added the session payment execution helper. The
-    // Stripe gate script is updated to allow exactly 2 occurrences
-    // across the two allowlisted files; the per-file count is
-    // pinned here so a future refactor that adds a second call
-    // site to either file is caught.
     const sessionPayment = readRepoFile(
       "lib/billing/session-payment-charge.ts",
     );
@@ -140,14 +115,6 @@ describe("createCardSetupIntentAction is SetupIntent only", () => {
   });
 
   it("the action requires a signed card_authorization template before creating the SetupIntent", () => {
-    // PR #135 / PR #167 / PR #170: the action verifies an
-    // is_live=true, status='active', form_type='card_authorization'
-    // template AND a current-version signature before any Stripe
-    // call. PR #170 moved the predicates from inline .eq() chains
-    // into the shared helper lib/consent/current-card-authorization.ts;
-    // the action calls getCardAuthorizationStatus and dispatches on
-    // the helper's discriminated kinds. The helper file is the
-    // source of truth for the predicates.
     expect(PORTAL_PAY_ACTIONS).toMatch(/getCardAuthorizationStatus/);
     expect(PORTAL_PAY_ACTIONS).toMatch(/cardAuth\.kind === "signed_out_of_date"/);
     const helper = readRepoFile("lib/consent/current-card-authorization.ts");
@@ -173,7 +140,6 @@ describe("env file documents the dormancy default", () => {
     expect(ENV_EXAMPLE).toMatch(
       /NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_/,
     );
-    // No sk_live_ or pk_live_ literal in the example file.
     expect(ENV_EXAMPLE).not.toMatch(/STRIPE_SECRET_KEY=sk_live_/);
     expect(ENV_EXAMPLE).not.toMatch(
       /NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_live_/,
@@ -181,10 +147,6 @@ describe("env file documents the dormancy default", () => {
   });
 
   it("the env example file calls the flag a P0 violation if flipped without review", () => {
-    // The literal phrase wraps across two comment lines:
-    // "... is a P0\n# violation." The regex spans whitespace +
-    // an optional comment continuation so a single-line rewrite
-    // also matches.
     expect(ENV_EXAMPLE).toMatch(/P0[\s\n#]+violation/i);
   });
 });
@@ -196,8 +158,6 @@ describe("no live-mode behavior added by this PR (docs + tests only)", () => {
   });
 
   it("no refunds.create call exists anywhere in the runtime tree", () => {
-    // Symbolic; the real enforcement is in check-stripe-gates.mjs,
-    // but mirroring it here keeps the test surface readable.
     const files = [
       STRIPE_SERVER,
       ELIGIBILITY,
@@ -220,9 +180,6 @@ describe("no live-mode behavior added by this PR (docs + tests only)", () => {
   });
 
   it("set_studio_require_card_on_file is not called from any of the touched files", () => {
-    // The dormancy posture is also enforced by require_card_on_file
-    // staying false. The runtime code should not be calling the
-    // setter without going through a deliberate enablement path.
     const files = [
       STRIPE_SERVER,
       ELIGIBILITY,
@@ -235,14 +192,6 @@ describe("no live-mode behavior added by this PR (docs + tests only)", () => {
 });
 
 describe("payment UI test-mode copy: mode-gated retained, misleading removed", () => {
-  // PR #168 held "Test mode only" copy in place until the removal PR. The copy
-  // fast-follow (post-#323) is that PR. Two buckets now:
-  //   * MODE-GATED locations still carry "test mode" copy, but only shown while
-  //     live is off (gated on livemode / status.livemode) — the preserved
-  //     test-mode warning. #323 made the portal ones mode-aware.
-  //   * NEUTRALIZED locations (the internal practitioner/fee cards) must NOT
-  //     carry the misleading "Test mode only. No live card will be charged."
-  //     claim that would read false after the #324 env flip.
 
   const MODE_GATED = [
     "app/portal/PortalPaymentMethodForm.tsx",
@@ -258,7 +207,6 @@ describe("payment UI test-mode copy: mode-gated retained, misleading removed", (
   }
 
   it("ManualFeeChargeCard.tsx no longer carries the misleading test-mode claim", () => {
-    // Strip // comments — target user-facing copy, not stale historical comments.
     const src = readRepoFile("app/(app)/calendar/[id]/ManualFeeChargeCard.tsx")
       .split("\n")
       .filter((l) => !/^\s*\/\//.test(l))

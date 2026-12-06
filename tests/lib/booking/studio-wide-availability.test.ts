@@ -4,14 +4,8 @@ import {
   getStudioWideDaySafe,
 } from "@/lib/booking/studio-wide-availability";
 
-// PR B Part 3A — the migration-order-safe studio-wide loader: query
-// practitioner_id IS NULL; fall back to the legacy unscoped query ONLY on the
-// undefined-column error; FAIL CLOSED on any other error.
-
 type Res = { data: unknown; error: { code: string } | null };
 
-// Mock that returns queued {data,error} on each terminal (thenable await for the
-// list query, maybeSingle for the day query), so we can drive scoped-then-legacy.
 function mockQueue(results: Res[]) {
   let i = 0;
   const next = (): Res => results[i++] ?? { data: null, error: null };
@@ -33,7 +27,7 @@ describe("getStudioWideDefaultsSafe", () => {
     const q = mockQueue([{ data: [{ day_of_week: 1 }], error: null }]);
     const rows = await getStudioWideDefaultsSafe(q.mock, "s1");
     expect(rows).toEqual([{ day_of_week: 1 }]);
-    expect(q.calls()).toBe(1); // did NOT fall back
+    expect(q.calls()).toBe(1);
   });
 
   it("falls back to the legacy unscoped query ONLY on the undefined-column error", async () => {
@@ -43,7 +37,7 @@ describe("getStudioWideDefaultsSafe", () => {
     ]);
     const rows = await getStudioWideDefaultsSafe(q.mock, "s1");
     expect(rows).toEqual([{ day_of_week: 2 }]);
-    expect(q.calls()).toBe(2); // scoped + legacy
+    expect(q.calls()).toBe(2);
   });
 
   it("FAILS CLOSED on a non-undefined-column error (e.g. auth) — no fallback, no data leak", async () => {
@@ -51,7 +45,7 @@ describe("getStudioWideDefaultsSafe", () => {
     await expect(getStudioWideDefaultsSafe(q.mock, "s1")).rejects.toThrow(
       /availability_read_failed:defaults:42501/,
     );
-    expect(q.calls()).toBe(1); // did NOT fall back on a non-column error
+    expect(q.calls()).toBe(1);
   });
 });
 
@@ -69,7 +63,7 @@ describe("getStudioWideDaySafe", () => {
     ]);
     expect(await getStudioWideDaySafe(ok.mock, "s1", 3)).toMatchObject({ is_open: false });
 
-    const bad = mockQueue([{ data: null, error: { code: "08006" } }]); // connection error
+    const bad = mockQueue([{ data: null, error: { code: "08006" } }]);
     await expect(getStudioWideDaySafe(bad.mock, "s1", 3)).rejects.toThrow(/availability_read_failed/);
   });
 });

@@ -4,9 +4,6 @@ import { describe, expect, it } from "vitest";
 import { AUTO_POSTCARE_NOTE, autoPostcareNote } from "@/lib/sessions/finish-appointment";
 import { shouldAutoSendPostcare } from "@/app/(app)/calendar/postcare-auto-send";
 
-// HON-45: an opted-in studio's automatic postcare is honoured AND announced beforehand, but only when the automatic send would
-// actually go out. Otherwise the line says it will not, and points at the manual button. The eligibility used here is the REAL
-// predicate the send uses (shouldAutoSendPostcare), asked with the status Finish will produce: it is not re-implemented in the test.
 const base = { deliveryMode: "auto_on_complete", status: "completed", serviceModality: "electrolysis", clientEmail: "c@example.com", aftercareText: "Ice it." };
 const eligibility = (over: Partial<typeof base> = {}) => shouldAutoSendPostcare({ ...base, ...over });
 const line = (over: Partial<typeof base> = {}, kind: Parameters<typeof autoPostcareNote>[1] = "ready") =>
@@ -85,8 +82,6 @@ describe("the session page asks the real predicate, not a copy", () => {
     expect(page).toMatch(/autoPostcareNote\(studio\.postcare_delivery_mode, finishState\.completion\.kind, eligibility\)/);
   });
   it("feeds it EXACTLY the appointment's modality, the client's email and the studio's aftercare text: no literal, no other source", () => {
-    // Anchored on the call itself: a bare "serviceModality: finishAppt?.serviceModality" appears elsewhere in the page, so an unanchored
-    // match would stay green when THIS call passes null or a made-up address.
     const m = /const eligibility = shouldAutoSendPostcare\(\{([\s\S]*?)\}\);/.exec(page);
     expect(m).not.toBeNull();
     const props = m![1].split("\n").map((l) => l.trim()).filter(Boolean);

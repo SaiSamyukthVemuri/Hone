@@ -1,11 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Phase B2.4 — DUAL-DESTINATION setup server actions (behavioral, all deps
-// mocked; NO db, NO network). Every destination action is OWNER-gated and
-// re-authorizes server-side; the browser only ever submits a candidate id/mode
-// which the server re-validates against Google's own list. NOTHING here syncs an
-// event or turns on the outbound flag — this is destination SETUP only.
-
 const jar = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
 vi.mock("next/headers", () => ({ cookies: vi.fn(async () => jar) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -93,7 +87,6 @@ function setActor(
   } as unknown as Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>);
 }
 
-// A connected metadata baseline; callers override per scenario.
 function conn(over: Record<string, unknown> = {}) {
   return {
     connectionStatus: "connected",
@@ -109,7 +102,6 @@ function conn(over: Record<string, unknown> = {}) {
   } as unknown as Awaited<ReturnType<typeof getOwnConnectionMetadata>>;
 }
 
-// A dedicated-mode baseline with the app.created scope granted.
 function dedicatedConn(over: Record<string, unknown> = {}) {
   return conn({
     destinationMode: "dedicated_app_created",
@@ -149,9 +141,6 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-// ---------------------------------------------------------------------------
-// chooseDestinationModeAction
-// ---------------------------------------------------------------------------
 describe("chooseDestinationModeAction", () => {
   it("records a valid mode for a connected owner", async () => {
     const r = await chooseDestinationModeAction("existing_owned");
@@ -193,9 +182,6 @@ describe("chooseDestinationModeAction", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// provisionDedicatedCalendarAction
-// ---------------------------------------------------------------------------
 describe("provisionDedicatedCalendarAction", () => {
   it("is idempotent when already provisioned — converges without creating", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(
@@ -238,7 +224,6 @@ describe("provisionDedicatedCalendarAction", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/grant/i);
     expect(createSecondaryCalendar).not.toHaveBeenCalled();
-    // scope gate is BEFORE token mint
     expect(refreshAccessToken).not.toHaveBeenCalled();
   });
 
@@ -256,7 +241,6 @@ describe("provisionDedicatedCalendarAction", () => {
         description: expect.stringContaining(`hone-provisioning-attempt:${TOKEN}`),
       }),
     );
-    // A stable attempt token was minted via CAS and the created calendar adopted.
     expect(beginDedicatedProvisioningAttempt).toHaveBeenCalledWith(STUDIO, PRAC, TOKEN);
     expect(setDedicatedCalendarDestination).toHaveBeenCalledWith(
       STUDIO,
@@ -315,9 +299,6 @@ describe("provisionDedicatedCalendarAction", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// selectOwnedCalendarAction
-// ---------------------------------------------------------------------------
 describe("selectOwnedCalendarAction", () => {
   it("accepts + persists a calendar the connected account OWNS (server-verified role)", async () => {
     vi.mocked(fetchCalendarList).mockResolvedValue({
@@ -358,8 +339,6 @@ describe("selectOwnedCalendarAction", () => {
   });
 
   it("only trusts fetchCalendarList's accessRole — a non-owner listed id is still rejected", async () => {
-    // The browser cannot submit a role; even a real calendar the account can see
-    // as writer must not become a destination.
     vi.mocked(fetchCalendarList).mockResolvedValue({
       ok: true,
       calendars: [
@@ -388,9 +367,6 @@ describe("selectOwnedCalendarAction", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// listOwnedCalendarsAction
-// ---------------------------------------------------------------------------
 describe("listOwnedCalendarsAction", () => {
   it("returns ONLY calendars with accessRole owner", async () => {
     vi.mocked(fetchCalendarList).mockResolvedValue({
@@ -411,9 +387,6 @@ describe("listOwnedCalendarsAction", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Authorization — owner gate + connection flag + active, across the actions
-// ---------------------------------------------------------------------------
 describe("authorization — destination actions are owner-gated + flag-gated", () => {
   it("chooseDestinationModeAction: owner + connected + flag on succeeds", async () => {
     const r = await chooseDestinationModeAction("existing_owned");
@@ -471,9 +444,6 @@ describe("authorization — destination actions are owner-gated + flag-gated", (
     if (!r.ok) expect(r.error).toMatch(/owner/i);
   });
 
-  // buildAuthorizationUrl is imported here only to assert it is NOT called for a
-  // non-owner (the upgrade action's owner gate is covered fully in the
-  // scope-upgrade suite; this is the cross-action authorization guard).
   it("no destination mutation helper is ever reached for a non-owner", () => {
     expect(buildAuthorizationUrl).not.toHaveBeenCalled();
   });

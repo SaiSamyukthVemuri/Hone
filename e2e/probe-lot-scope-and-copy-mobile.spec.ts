@@ -9,30 +9,12 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// A lot/batch belongs to ONE probe. Real browser, real stack, 390px iPhone.
-//
-// TWO DEFECTS THIS PROVES FIXED:
-//
-//  1. Manual override was scoped GLOBALLY, not per probe. `lotEditedManually`
-//     latched true on the first keystroke and never cleared, so after typing a
-//     lot for a Sterex F4 and then selecting a DIFFERENT probe, the F4 lot sat
-//     under the new probe. The record then claimed a lot never used on it.
-//
-//  2. "Copy settings from another area" copied the probe but NOT its lot, so
-//     the auto-fill resolver immediately filled the copied probe's lot from
-//     unrelated charting history — silently swapping a traceability value the
-//     practitioner believed she had copied.
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
 const T = 20_000;
 const F4_KEY = "sterex-gold-two-piece-f4-short";
 const F2_KEY = "sterex-stainless-steel-two-piece-f2-short";
 
-// Select a probe from whatever state the picker is in. A fresh form shows the
-// full brand → material → size list; once a probe is chosen it collapses to a
-// summary with "Change"; and right after "Copy settings" the value is set
-// externally while the picker is still expanded. All three are real states.
 async function pickProbe(
   page: import("@playwright/test").Page,
   material: "Gold" | "Stainless steel",
@@ -58,15 +40,10 @@ async function openAddForm(
   });
 }
 
-// ---------------------------------------------------------------------------
-// 1. Manual override is scoped to the selected probe.
-// ---------------------------------------------------------------------------
 test("a manual lot is bound to its probe: it survives re-renders, and a probe switch replaces it", async ({
   page,
 }) => {
   const seed = await seedE2eStudio();
-  // Recorded history for the OTHER probe only, so the switch has something
-  // real to resolve to and the assertion cannot pass by accident.
   const prior = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eChartedProbeLot(seed, prior.sessionId, {
     lotNumber: "HIST-F2",
@@ -86,7 +63,6 @@ test("a manual lot is bound to its probe: it survives re-renders, and a probe sw
   });
 
   await test.step("it survives unrelated re-renders while F4 stays selected", async () => {
-    // Each of these re-renders the form; none of them is a probe change.
     await page.getByRole("spinbutton", { name: /minutes performed/i }).fill("14");
     await page.getByRole("button", { name: "Upper lip", exact: true }).click();
     await expect(page.getByTestId("area-row-Upper lip")).toBeVisible();
@@ -104,8 +80,6 @@ test("a manual lot is bound to its probe: it survives re-renders, and a probe sw
 
   await test.step("switching back to F4 resolves F4 again (not the stale typed value)", async () => {
     await pickProbe(page, "Gold", "F4 Short");
-    // F4 has no inventory and no charted history in this studio → blank, and
-    // emphatically NOT the F2 lot that was on screen a moment ago.
     await expect(lot).toHaveValue("", { timeout: T });
     await expect(lot).not.toHaveValue("HIST-F2");
   });
@@ -125,9 +99,6 @@ test("a manual lot is bound to its probe: it survives re-renders, and a probe sw
   });
 });
 
-// ---------------------------------------------------------------------------
-// 2a. "Add another pass" leaves the block's lot + link untouched.
-// ---------------------------------------------------------------------------
 test("adding another pass preserves the block's exact lot AND its inventory linkage", async ({
   page,
 }) => {
@@ -161,7 +132,6 @@ test("adding another pass preserves the block's exact lot AND its inventory link
     await expect(form).toBeVisible({ timeout: T });
     await form.getByRole("button", { name: "Chin", exact: true }).click();
     await form.getByTestId("add-pass-submit").click();
-    // DB is ground truth: exactly one block, same lot, same link.
     await expect
       .poll(async () => JSON.stringify(await getSessionBlockInventoryLinks(sessionId)), {
         timeout: T,
@@ -172,15 +142,10 @@ test("adding another pass preserves the block's exact lot AND its inventory link
   });
 });
 
-// ---------------------------------------------------------------------------
-// 2b. In-form "Copy settings from another area in this session".
-// ---------------------------------------------------------------------------
 test("copy settings carries the EXACT lot + link, and never lets history overwrite it", async ({
   page,
 }) => {
   const seed = await seedE2eStudio();
-  // Charted history for F4 that would WIN the resolver if the copy left the lot
-  // blank — this is what used to silently replace the copied value.
   const prior = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eChartedProbeLot(seed, prior.sessionId, {
     lotNumber: "HISTORY-SHOULD-NOT-WIN",
@@ -217,12 +182,10 @@ test("copy settings carries the EXACT lot + link, and never lets history overwri
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("INV-F4", {
       timeout: T,
     });
-    // NOT the history lot — that is the exact swap this fixes.
     await expect(page.getByTestId("probe-lot-input")).not.toHaveValue(
       "HISTORY-SHOULD-NOT-WIN",
     );
     await expect(page.getByTestId("probe-lot-linked")).toBeVisible();
-    // A copy is a transcription, never a confirmation.
     await expect(page.getByRole("button", { name: "Confirm lot/batch" })).toBeVisible();
     await expect(page.getByTestId("probe-lot-source")).toHaveText(
       /Copied with these settings/i,
@@ -231,8 +194,6 @@ test("copy settings carries the EXACT lot + link, and never lets history overwri
 
   await test.step("choosing a DIFFERENT probe after the copy runs the normal resolver", async () => {
     await pickProbe(page, "Stainless steel", "F2 Short");
-    // F2 has neither inventory nor history here → blank, and the copied F4 lot
-    // is gone rather than following the practitioner onto another probe.
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("", { timeout: T });
     await expect(page.getByTestId("probe-lot-linked")).toHaveCount(0);
   });
@@ -255,7 +216,6 @@ test("copy settings preserves the lot text but DROPS the link when the source lo
   page,
 }) => {
   const seed = await seedE2eStudio();
-  // Active today, so the first area can be linked...
   const { itemId } = await seedE2eProbeInventoryItem(seed, {
     lotNumber: "SOON-EXPIRED",
     probeKey: F4_KEY,
@@ -285,12 +245,9 @@ test("copy settings preserves the lot text but DROPS the link when the source lo
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await page.getByRole("button", { name: "Upper lip", exact: true }).click();
     await page.getByRole("button", { name: /Copy settings from another area/i }).click();
-    // She still sees exactly what she copied...
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("SOON-EXPIRED", {
       timeout: T,
     });
-    // ...but the record no longer claims traceability to an expired package,
-    // and it is not confirmed.
     await expect(page.getByTestId("probe-lot-linked")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Confirm lot/batch" })).toBeVisible();
     await page.getByTestId("save-treatment-area").click();
@@ -310,7 +267,7 @@ test("copy settings preserves the lot text but DROPS the link when the source lo
 test("copy settings in a studio with ZERO inventory carries the manual lot text, unlinked", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio(); // no probe inventory at all
+  const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
 

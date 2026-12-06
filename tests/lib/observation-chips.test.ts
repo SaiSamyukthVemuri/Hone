@@ -7,20 +7,20 @@ import {
   hydrateLegacyChips,
 } from "@/lib/observation-chips";
 
-const A = OBSERVATION_CHIPS[0]; // e.g. "Dehydrated follicles"
+const A = OBSERVATION_CHIPS[0];
 const B = OBSERVATION_CHIPS[1];
 const C = OBSERVATION_CHIPS[2];
 
 describe("normalizeChips — safe read-side contract", () => {
   it("keeps canonical chips, canonicalizes casing, dedups, drops unknown", () => {
     expect(normalizeChips([A, B])).toEqual([A, B]);
-    expect(normalizeChips([A.toUpperCase(), A])).toEqual([A]); // dedup + canonical casing
+    expect(normalizeChips([A.toUpperCase(), A])).toEqual([A]);
     expect(normalizeChips([A, "not a real chip", B])).toEqual([A, B]);
   });
   it("never throws on null/garbage — yields [] rather than losing the render", () => {
     expect(normalizeChips(null)).toEqual([]);
     expect(normalizeChips(undefined)).toEqual([]);
-    expect(normalizeChips("Dehydrated follicles")).toEqual([]); // not an array
+    expect(normalizeChips("Dehydrated follicles")).toEqual([]);
     expect(normalizeChips([1, {}, null])).toEqual([]);
     expect(normalizeChips({})).toEqual([]);
   });
@@ -31,7 +31,7 @@ describe("toggleChip / isChipSelected — explicit structured state", () => {
     let chips: string[] = [];
     chips = toggleChip(chips, A);
     expect(chips).toEqual([A]);
-    chips = toggleChip(chips, A.toLowerCase()); // case-insensitive → removes
+    chips = toggleChip(chips, A.toLowerCase());
     expect(chips).toEqual([]);
   });
   it("selecting MULTIPLE distinct chips keeps them all (no silent loss)", () => {

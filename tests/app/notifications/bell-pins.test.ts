@@ -3,9 +3,6 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// The bell's visible number and the layout's wiring of it. NotificationsBell renders through react-dom/server so the rule is asserted
-// on what a person sees, not on a source spelling.
-
 import { NotificationsBell } from "@/app/(app)/NotificationsBell";
 import { NotificationsProvider } from "@/app/(app)/NotificationsProvider";
 

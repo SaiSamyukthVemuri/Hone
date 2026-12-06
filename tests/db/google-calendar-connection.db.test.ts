@@ -1,7 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 
-// A fresh 64-hex value per call (state_hash carries a global unique index).
 function hex64(): string {
   return createHash("sha256").update(randomUUID()).digest("hex");
 }
@@ -13,11 +12,6 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
-
-// Google Calendar — Phase A. Behavioral proof against the REAL migrated local DB
-// (0121/0122): tenant isolation, the browser-inaccessible secret + state tables,
-// the one-connection / one-owner constraints, cross-studio-attachment blocks,
-// and single-use OAuth state consumption.
 
 afterAll(async () => {
   await closePool();
@@ -128,7 +122,6 @@ describe("0121 — connection + owner constraints", () => {
     await expect(
       insertConnection(a, { practitionerId: member.practitionerId, owner: true }),
     ).rejects.toThrow();
-    // A non-owner second connection is fine.
     const ok = await insertConnection(a, { practitionerId: member.practitionerId, owner: false });
     expect(ok).toBeTruthy();
   });
@@ -136,7 +129,6 @@ describe("0121 — connection + owner constraints", () => {
   it("blocks cross-studio attachment (composite FK)", async () => {
     const a = await seedStudio("gcalI");
     const b = await seedStudio("gcalJ");
-    // studio A row pointing at studio B's practitioner must fail.
     await expect(
       insertConnection(a, { practitionerId: b.practitionerId }),
     ).rejects.toThrow();

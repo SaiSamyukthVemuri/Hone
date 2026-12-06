@@ -1,21 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
-// PAY-SETTLE / 0187 — WHAT THE SETTLEMENT CONTROLS ACTUALLY RENDER.
-//
-// These run the real component through react-dom/server rather than grepping
-// its source, following tests/components/checkout-final-amount-ui.test.ts. A
-// source pin could show that a "recorded" branch exists somewhere; it could not
-// show that the ACTION BUTTONS ARE GONE once an outcome is recorded — which is
-// the whole of the P2 finding: the modal kept offering them, and the only thing
-// stopping a second record was the command answering `already_settled`.
-//
-// LIMIT OF THIS HARNESS, STATED PLAINLY: the repo has no jsdom and no
-// @testing-library, so a click-through cannot be run here. What is proved is
-// the OUTPUT for each state the modal can hold. That the modal reaches the
-// settled state without being closed and reopened is proved separately, by the
-// wiring assertions in tests/lib/billing/appointment-settlement.test.ts.
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => undefined }),
 }));
@@ -71,10 +56,6 @@ describe("an UNSETTLED visit offers the outcomes", () => {
 });
 
 describe("a SETTLED visit shows the outcome and offers nothing further", () => {
-  // THIS IS THE P2 FIX, AS OUTPUT. Once the modal's context carries the
-  // recorded outcome, the buttons are gone from the SAME render — a second
-  // submission is not reachable through ordinary UI at all, rather than being
-  // caught by `already_settled` after the fact.
   it("renders the recorded outcome, and NO action buttons", () => {
     const html = render({
       settledMethod: "paid_cash",
@@ -94,7 +75,6 @@ describe("a SETTLED visit shows the outcome and offers nothing further", () => {
       expect(html).not.toContain(`settlement-open-${m}`);
       expect(html).not.toContain(`settlement-confirm-${m}`);
     }
-    // No amount field either: there is nothing to submit.
     expect(html).not.toContain("settlement-amount");
   });
 
@@ -124,8 +104,6 @@ describe("a SETTLED visit shows the outcome and offers nothing further", () => {
       seen.add(label);
       expect(html).toContain("appointment-settlement-recorded");
     }
-    // Five distinct renderings: the distinction the schema keeps survives to
-    // the screen.
     expect(seen.size).toBe(5);
   });
 });

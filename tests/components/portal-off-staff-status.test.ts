@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
-// HON-47. What staff and a visiting client SEE when client portal access is off,
-// rendered through react-dom/server (output, not a source grep). The flag is the
-// held 0252 column, absent on today's schema, and absent means ON: every default
-// case below must look exactly as before. Synthetic data only.
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }), redirect: () => undefined }));
 vi.mock("next/link", async () => {
   const react = await import("react");
@@ -102,7 +97,6 @@ describe("/portal/login page", () => {
     expect(out).toContain("portal-login-off");
     expect(out).toContain("Online client access isn&#x27;t available for Synthetic Studio");
     expect(out).not.toContain("The link expires in 1 hour");
-    // Codex P2 4407884608: no sign-in instructions or promise of an email anywhere.
     expect(out).not.toContain("Enter the email");
     expect(out).not.toContain("one-time link");
     expect(out).not.toContain("Sign in to your");

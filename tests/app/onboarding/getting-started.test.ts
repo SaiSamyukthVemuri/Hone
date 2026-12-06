@@ -7,20 +7,12 @@ import {
   type GettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
 
-// PR #215: Getting Started / onboarding checklist. Auto-detected
-// where data proves a step happened; Review guidance otherwise; no
-// blocking modal; pilot wording only.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
 
 const PAGE = read("app/(app)/getting-started/page.tsx");
 const HELPER = read("lib/onboarding/getting-started.ts");
-// PERF-01C: the Dashboard's secondary stack renders from
-// app/(app)/dashboard/secondary-stack.tsx behind a Suspense boundary. This
-// assertion is about what RENDERS, so it reads the COMPOSED source.
-// See tests/app/dashboard/helpers/composed-dashboard.ts.
 const DASH = COMPOSED_DASHBOARD;
 
 function signals(over: Partial<GettingStartedSignals> = {}): GettingStartedSignals {
@@ -43,8 +35,6 @@ function signals(over: Partial<GettingStartedSignals> = {}): GettingStartedSigna
     disinfectants: 1,
     paymentAttempts: 2,
     runtimeLivemode: false,
-    // Default: every signal read succeeded. Read-failure behaviour is pinned
-    // in tests/lib/onboarding/next-setup-step.test.ts.
     nextStepSignalsAvailable: true,
     ...over,
   };
@@ -76,7 +66,6 @@ describe("buildGettingStarted", () => {
       }),
     );
     expect(none.autoDone).toBe(all.autoTotal - 5);
-    // Review items never count toward progress.
     const reviewCount = none.sections
       .flatMap((s) => s.items)
       .filter((i) => i.status === "review").length;
@@ -109,8 +98,6 @@ describe("buildGettingStarted", () => {
       "legal-approved",
       "stripe-connect",
     ]);
-    // Test runtime: live is off IN THIS ENVIRONMENT (a fact about the
-    // deployment, not a product-wide claim) and stays a todo.
     expect(items[1].label).toBe("Live payments are off in this environment");
     expect(items[1].status).toBe("review");
     expect(items[1].explanation).toMatch(/No real cards can be charged here/);
@@ -129,7 +116,6 @@ describe("buildGettingStarted", () => {
     expect(items[0].status).toBe("done");
     expect(items[1].label).toBe("Live payments enabled");
     expect(items[1].status).toBe("done");
-    // Live-capable surface: never the stale pre-launch claims.
     const all = items.map((i) => i.label + " " + i.explanation).join(" ");
     expect(all).not.toMatch(/Live payments are off(?! in this environment)/);
     expect(all).not.toMatch(/review pending|checklist pending/i);
@@ -141,8 +127,6 @@ describe("placement + page", () => {
     expect(DASH).toMatch(/href="\/getting-started"/);
     expect(DASH).toMatch(/Getting started/);
     expect(DASH).toMatch(/steps\s*\n?\s*complete/);
-    // No modal/dialog component; the design-note comment may mention
-    // the word.
     expect(PAGE).not.toMatch(/<dialog|showModal|role="dialog"|<Modal/);
   });
 
@@ -161,8 +145,6 @@ describe("placement + page", () => {
     ]) {
       expect(PAGE).toMatch(new RegExp(line));
     }
-    // PR #216: the future-onboarding section was removed; Getting
-    // Started is about the current user's setup only.
     expect(PAGE).not.toMatch(/Before onboarding another practitioner or studio/);
     expect(PAGE).not.toMatch(/Chloe has completed a real consultation test/);
     expect(PAGE).not.toMatch(/onboarding another/i);

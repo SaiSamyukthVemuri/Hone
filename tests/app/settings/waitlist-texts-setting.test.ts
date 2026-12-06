@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Owner switch for waitlist texts (0206 send_waitlist_invitation_sms). Synthetic data.
-
 vi.mock("server-only", () => ({}));
 
 const st = vi.hoisted(() => ({

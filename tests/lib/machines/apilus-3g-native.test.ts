@@ -26,7 +26,7 @@ describe("separate manufacturer-documented 3G v2 native contracts", () => {
     for (const p of APILUS_3G_PROFILES) {
       expect(p.version).toBe(2);
       expect(p.frequency).toMatchObject({ kind: "fixed", mhz: 13.56, verification: "manufacturer-documented" });
-      expect(p.availability).toBe("blocked"); // explicit activation hold
+      expect(p.availability).toBe("blocked");
       expect(p.openQuestions.flatMap((q) => q.blocks)).not.toContain("@frequency");
       expect(p.evidence.every((e) => e.locator?.includes("SHA256"))).toBe(true);
     }
@@ -64,10 +64,8 @@ describe("separate manufacturer-documented 3G v2 native contracts", () => {
     }
   });
   it("the activation hold and incomplete categorical capture cannot be bypassed by publication", () => {
-    // The real plan publishes only the first-slice v3 modes; the v2 native contracts stay held.
     expect(planContractPublication().publish.filter((m) => m.p_machine_profile_id.match(/apilus:(senior|junior)-3g/)).every((m) => m.p_machine_profile_version === 3)).toBe(true);
     for (const p of APILUS_3G_PROFILES) {
-      // In-memory candidates test readiness only; they do not activate the catalogue.
       const candidate = structuredClone(p); candidate.availability = "active";
       for (const m of candidate.modes) {
         if (!m.captureHold && !modeFields(m).some(({ field }) => field.unverified?.length)) m.availability = "active";
@@ -83,7 +81,6 @@ describe("separate manufacturer-documented 3G v2 native contracts", () => {
   });
 });
 
-// Pure form/payload checks. These are NOT a DB save, browser reload or physical-unit proof.
 describe.each(APILUS_3G_PROFILES)("$model form payload", (profile) => {
   it.each(profile.modes)("preserves $key native numbers/stages/provenance through JSON", (mode) => {
     const fields = nativeFieldGroups(profile, mode);

@@ -2,14 +2,6 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio, type E2eSeed } from "./helpers/seed";
 
-// Hover, pressed and keyboard-focus feedback on the shared navigation controls (HON-124 item 7): the primary nav, the Business menu and its rows, the phone
-// menu's rows, and the footer links. Each control must show THREE distinct, measurable states, because a mouse hovers, a finger only presses (:hover never fires on
-// touch) and a keyboard only focuses.
-//   hover   : background (or, for a footer link, underline) differs from rest
-//   pressed : (mouse button held) background differs from BOTH rest and hover
-//   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not
-// The current page's row has no hover fill of its own, but it must still show the focus ring.
-
 let seed: E2eSeed;
 test.beforeAll(async () => {
   seed = await seedE2eStudio();
@@ -27,7 +19,7 @@ async function threeStates(page: Page, row: Locator, label: string) {
   expect(hover, `${label}: hover differs from rest`).not.toBe(rest);
   await page.mouse.down();
   const pressed = await bg(row);
-  await page.mouse.move(1, 1); // release off the row: a press that ends elsewhere is not a click, so the page stays put
+  await page.mouse.move(1, 1);
   await page.mouse.up();
   expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
   expect(pressed, `${label}: pressed differs from rest`).not.toBe(rest);
@@ -39,7 +31,7 @@ async function focusRing(page: Page, row: Locator, label: string) {
   const rest = await ring(row);
   await row.focus();
   await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab"); // arrive by keyboard, so :focus-visible applies
+  await page.keyboard.press("Tab");
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }

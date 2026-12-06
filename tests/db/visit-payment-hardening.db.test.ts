@@ -4,9 +4,6 @@ import { Client } from "pg";
 import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl, seedMember } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
-// 0393 / 0394 hardening (Insurance and Privacy review of #1827). Synthetic values only. Each block names the failure it closes; a mutation control
-// (scripts kept with the review, not in the repo) turns each one red by removing exactly that guard.
-
 type Q = (t: string, p?: unknown[]) => Promise<{ rows: Array<Record<string, unknown> & { result?: string; bill_id?: string; payment_id?: string; refund_id?: string; status?: string; outstanding_cents?: number; confirmed_cents?: number; pending_cents?: number; card_cents?: number; refunded_cents?: number; total_cents?: number; state?: string; visit_bill_id?: string | null; legacy?: boolean }> }>;
 const created: string[] = [];
 async function visit(opts: { attempt?: "none" | "ready" } = {}): Promise<PaymentScenario> {
@@ -29,7 +26,6 @@ const pay = (s: PaymentScenario, method: string, cents: number) =>
 const position = (s: PaymentScenario) => owner(s, (q) => q(`select * from public.get_visit_payment_position($1,$2)`, [s.studioId, s.appointmentId])).then((r) => r.rows[0]);
 let seq = 0;
 const tok = () => `${Date.now().toString(36)}${(seq++).toString(36)}${randomUUID().slice(0, 6)}`;
-/** What the application's admin client inserts when it prepares a card payment. */
 const cardRow = (s: PaymentScenario, cents: number, status: "ready" | "succeeded" = "succeeded") =>
   adminQuery(
     `insert into public.payment_charge_attempts
@@ -123,12 +119,10 @@ describe("F3 a replayed webhook cannot fail on a new-flow refund", () => {
     const s = await visit();
     await ensure(s);
     const a = await cardRow(s, 10000);
-    // One refund is in flight per card payment (0393): each settles before the next is requested.
     const r1 = await refund(s, { attempt: a }, 6000);
     await adminQuery(`select * from public.finish_payment_refund($1,'succeeded',$2,'succeeded',null,null,null)`, [r1.refund_id, `re_test_${tok()}`]);
     const r2 = await refund(s, { attempt: a }, 4000);
     await adminQuery(`select * from public.finish_payment_refund($1,'succeeded',$2,'succeeded',null,null,null)`, [r2.refund_id, `re_test_${tok()}`]);
-    // What reconcile_bound_payment_event writes to the attempt when charge.refunded arrives (and again on a replay).
     for (let i = 0; i < 2; i++) {
       await adminQuery(
         `update public.payment_charge_attempts set refund_status='succeeded', refund_amount_cents=amount_cents, stripe_refund_id='re_replay', stripe_refund_status='succeeded', stripe_refund_event_id=$2, stripe_refund_event_created=extract(epoch from now())::bigint where id=$1`,
@@ -157,15 +151,15 @@ describe("F4 a payment_reversal never frees collectable capacity (Sam, 27 Nov 20
     expect((await position(s)).outstanding_cents).toBe(0);
     const r = await refund(s, { attempt: a }, 5000);
     expect(r.status).toBe("pending_stripe");
-    expect((await position(s)).outstanding_cents).toBe(0);                                   // pending: nothing freed
-    await expect(pay(s, "paid_cash", 5000)).resolves.toMatchObject({ result: "exceeds_balance" }); // so a replacement tender is refused
+    expect((await position(s)).outstanding_cents).toBe(0);
+    await expect(pay(s, "paid_cash", 5000)).resolves.toMatchObject({ result: "exceeds_balance" });
     await adminQuery(`select * from public.finish_payment_refund($1,'failed',null,null,'card_declined','x',null)`, [r.refund_id]);
     const p = await position(s);
     expect(Number(p.confirmed_cents) + Number(p.pending_cents) + Number(p.card_cents) - Number(p.refunded_cents)).toBeLessThanOrEqual(Number(p.total_cents));
     const r2 = await refund(s, { attempt: a }, 5000);
     await adminQuery(`select * from public.finish_payment_refund($1,'succeeded',$2,'succeeded',null,null,null)`, [r2.refund_id, `re_${tok()}`]);
-    expect((await position(s)).outstanding_cents).toBe(0);                                   // succeeded reversal: nothing is reopened
-    expect((await position(s)).refunded_cents).toBe(5000);                                   // but the money returned is still reported
+    expect((await position(s)).outstanding_cents).toBe(0);
+    expect((await position(s)).refunded_cents).toBe(5000);
     await expect(pay(s, "paid_cash", 5000)).resolves.toMatchObject({ result: "exceeds_balance" });
   });
   it("a succeeded card price_reduction frees exactly what the bill dropped by: the visit stays paid", async () => {
@@ -278,7 +272,6 @@ describe("F5 a billed visit cannot also take a legacy single-outcome settlement 
     const other = await visit();
     await ensure(s);
     await ensure(other);
-    // The superseded-by foreign key only asks for SOME bill, so a bill can be retired by hand pointing at another visit's bill: its own visit is left with a bill row and no live bill.
     const bid = (await adminQuery(`select id from public.visit_bills where studio_id = $1 and appointment_id = $2`, [other.studioId, other.appointmentId])).rows[0].id as string;
     await adminQuery(`update public.visit_bills set superseded_at = now(), superseded_by_id = $3 where studio_id = $1 and appointment_id = $2`, [s.studioId, s.appointmentId, bid]);
     expect((await adminQuery(`select count(*)::int n from public.visit_bills where studio_id = $1 and appointment_id = $2 and superseded_at is null`, [s.studioId, s.appointmentId])).rows[0].n).toBe(0);

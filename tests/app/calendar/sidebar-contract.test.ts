@@ -4,9 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CalendarMiniMonth } from "@/app/(app)/calendar/CalendarMiniMonth";
 
-// HON-48 sidebar: the DOM hooks Team's browser spec builds on, the persistence wiring, the empty
-// state and the view-only guarantee, pinned from source (there is no DOM test environment).
-
 const SIDEBAR = readFileSync("app/(app)/calendar/CalendarSidebar.tsx", "utf8");
 const PAGE = readFileSync("app/(app)/calendar/page.tsx", "utf8");
 const MONTH = readFileSync("app/(app)/calendar/MonthView.tsx", "utf8");
@@ -47,7 +44,7 @@ describe("DOM hooks", () => {
   it("the toggle collapses on desktop (remembered) and opens a modal drawer on mobile", () => {
     expect(SIDEBAR).toContain("SIDEBAR_STORAGE_KEY");
     expect(SIDEBAR).toContain('role={drawerOpen && !isDesktop ? "dialog" : undefined}');
-    expect(SIDEBAR).toContain("md:hidden"); // collapsed hands the space back on md+
+    expect(SIDEBAR).toContain("md:hidden");
     expect(SIDEBAR).toContain('e.key === "Escape"');
   });
 });
@@ -59,12 +56,10 @@ describe("persistence and the URL", () => {
     expect(SIDEBAR).not.toMatch(/fetch\(|\.rpc\(|from "@\/lib\/supabase|"use server"|actions"/);
   });
   it("a link with no param restores the viewer's own last selection, once", () => {
-    // The stored preference is read first and passed through; firstVisitParam falls back to the viewer's own column only when nothing is stored.
     expect(SIDEBAR).toContain("decideFirstVisit({");
     expect(SIDEBAR).toContain("readStored: () => readStoredSelection(storage, studioId, viewerId)");
     expect(SIDEBAR).toContain("restored.current");
-    expect(SIDEBAR).toContain("if (!restored.current) clearLegacySelection(storage, studioId);"); // once per mount, never read
-    // The in-memory flag is set by the decision AND by a checkbox, so a blocked storage cannot re-arm the default.
+    expect(SIDEBAR).toContain("if (!restored.current) clearLegacySelection(storage, studioId);");
     expect(SIDEBAR).toMatch(/restored\.current = decided/);
     expect(SIDEBAR).toMatch(/restored\.current = true;[^\n]*first-visit default/);
   });
@@ -83,7 +78,6 @@ describe("persistence and the URL", () => {
     expect(SIDEBAR).toContain("writeStoredSelection(window.localStorage, studioId, viewerId, param)");
   });
   it("every toolbar link in all three views carries the selection", () => {
-    // None of the 17 toolbar hrefs (6 per view, the week view's day link included) is a bare string.
     expect(PAGE).not.toMatch(/(?:weekHref|monthHref|prevHref|todayHref|nextHref)=\{?["`]/);
     expect(PAGE).not.toMatch(/dayHref=\{`/);
     expect([...PAGE.matchAll(/(?:weekHref|monthHref|dayHref|prevHref|todayHref|nextHref)=\{\s*(?:hasDayView|withSelection)/g)].length).toBeGreaterThanOrEqual(17);
@@ -200,7 +194,7 @@ describe("selection and date stay in step on mobile and across navigation (Codex
   const MINI = readFileSync("app/(app)/calendar/CalendarMiniMonth.tsx", "utf8");
   it("every URL the mobile day view pushes carries the practitioner selection", () => {
     const pushes = [...MOBILE_VIEW.matchAll(/router\.push\(([^;]*)\);/g)].map((m) => m[1]);
-    expect(pushes.length).toBe(3); // prev past the week, next past the week, Today outside the week
+    expect(pushes.length).toBe(3);
     for (const p of pushes) expect(p, p).toMatch(/^withDashboardRebook\(withSelection\(.*selectionParam\), rebook\)$/);
   });
   it("the page hands the mobile view the selection", () => {
@@ -209,7 +203,6 @@ describe("selection and date stay in step on mobile and across navigation (Codex
   it("the mobile timeline follows the server date when a mini-calendar pick changes it, and ignores strip taps", () => {
     expect(MOBILE_VIEW).toMatch(/const \[seenInitialDate, setSeenInitialDate\] = useState\(initialDate\)/);
     expect(MOBILE_VIEW).toMatch(/if \(seenInitialDate !== initialDate\) \{\s*setSeenInitialDate\(initialDate\);\s*setSelectedDate\(initialDate\);/);
-    // A strip tap sets local state only and never touches the tracked server date.
     expect(MOBILE_VIEW).toMatch(/onClick=\{\(\) => setSelectedDate\(d\.date\)\}/);
   });
   it("the mini calendar follows its anchor when the page navigates, and keeps independent month browsing between navigations", () => {
@@ -224,7 +217,7 @@ describe("Insurance Y2 and Y7 follow-ups", () => {
   const MINI_SRC = readFileSync("app/(app)/calendar/CalendarMiniMonth.tsx", "utf8");
   const SIDEBAR = readFileSync("app/(app)/calendar/CalendarSidebar.tsx", "utf8");
   it("Y2: every mini-calendar pick is announced and the mobile view resets to a date in its week", () => {
-    expect((MINI_SRC.match(/announceMiniPick\(/g) ?? []).length).toBe(2); // Today and the day cells
+    expect((MINI_SRC.match(/announceMiniPick\(/g) ?? []).length).toBe(2);
     expect(MOBILE).toMatch(/addEventListener\(MINI_PICK_EVENT, onPick\)/);
     expect(MOBILE).toMatch(/removeEventListener\(MINI_PICK_EVENT, onPick\)/);
     expect(MOBILE).toMatch(/days\.some\(\(d\) => d\.date === date\)\) setSelectedDate\(date\)/);
@@ -237,7 +230,7 @@ describe("Insurance Y2 and Y7 follow-ups", () => {
   });
   it("HON-69: a mini-calendar pick never scrolls the page (every link is scroll={false})", () => {
     const links = MINI_SRC.match(/<Link\b[\s\S]*?>/g) ?? [];
-    expect(links.length).toBe(2); // Today and the day cells
+    expect(links.length).toBe(2);
     for (const l of links) expect(l, l).toMatch(/scroll=\{false\}/);
   });
 });

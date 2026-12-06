@@ -89,7 +89,7 @@ describe("DeclinedSection", () => {
     expect(first).toContain('href="/waitlist?view=declined&amp;dpage=2"');
     const mid = at(2, 3, 50, 100);
     expect(mid).toContain("Showing 51–100 of 110");
-    expect(mid).toContain('href="/waitlist?view=declined"'); // previous of page 2 is page 1, with no page number
+    expect(mid).toContain('href="/waitlist?view=declined"');
     expect(mid).toContain('href="/waitlist?view=declined&amp;dpage=3"');
     const last = at(3, 3, 100, 110);
     expect(last).toContain("Showing 101–110 of 110");

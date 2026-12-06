@@ -2,10 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// LEAD-ALERT-01 (#826): /api/cron/lead-alerts is the recovery sweep. It runs
-// only for the real CRON_SECRET bearer, does nothing but sweep, and answers
-// with counts alone.
-
 const h = vi.hoisted(() => ({
   sweeps: 0,
   summary: {

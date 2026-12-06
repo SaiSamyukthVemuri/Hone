@@ -1,6 +1,3 @@
-// HON-7. The bell reader: per-recipient cancellation rows, owner-only types, and nothing else changed.
-// An in-memory table evaluates the exact filters scopeNotificationsToViewer applies, so these are behavioural, not textual.
-
 import { describe, expect, it } from "vitest";
 import { OWNER_ONLY_NOTIFICATION_EVENT_TYPES, scopeNotificationsToViewer } from "@/lib/notifications/owner-only-events";
 
@@ -26,7 +23,6 @@ function table(rows: Row[]) {
       preds.push((r) => terms.some(([col, op, ...rest]) => {
         const cell = ((r as never)[col] ?? null) as string | null;
         if (op === "not" && rest[0] === "like") {
-          // PostgREST: a NULL cell never satisfies a negated LIKE (the filter list carries dedupe_key.is.null for that case).
           const pat = rest.slice(1).join(".").replace(/\*$/, "");
           return cell !== null && !cell.startsWith(pat);
         }
@@ -51,7 +47,6 @@ const seed = (): Row[] => [
   { id: "3", event_type: "appointment_cancelled", practitioner_id: OWNER_A, read_at: null, dedupe_key: "appointment_cancelled:a1:" + OWNER_A + ":1762614000123" },
   { id: "4", event_type: "appointment_cancelled", practitioner_id: OWNER_B, read_at: null, dedupe_key: "appointment_cancelled:a1:" + OWNER_B + ":1762614000123" },
   { id: "5", event_type: "appointment_cancelled", practitioner_id: null, read_at: null, dedupe_key: "appointment_cancelled:a2:studio:1762614000123" },
-  // LEGACY rows (written before the recipient key existed): practitioner_id is the APPOINTMENT's practitioner, studio-wide visibility, null key.
   { id: "9", event_type: "appointment_cancelled", practitioner_id: STAFF, read_at: null },
   { id: "10", event_type: "appointment_cancelled", practitioner_id: OWNER_B, read_at: null },
   { id: "11", event_type: "appointment_cancelled", practitioner_id: null, read_at: null, dedupe_key: "stripe:legacy-format" },
@@ -74,7 +69,6 @@ describe("scopeNotificationsToViewer", () => {
     expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain("waitlist_offer_declined");
     expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain("waitlist_withdrawal_requested");
     const s = scope(table(seed()), false, STAFF).rows();
-    // row 5 is a cancellation with no recipient (the no-owner fallback): it names a client, so it is OWNER-ONLY
     expect(ids(s)).toEqual(["1", "10", "11", "2", "8", "9"]);
   });
 
@@ -94,7 +88,6 @@ describe("scopeNotificationsToViewer", () => {
       const seen = ids(scope(table(seed()).is("read_at", null), true, viewer).rows());
       expect(seen).toEqual(expect.arrayContaining(["9", "10", "11"]));
     }
-    // a NEW row for the other owner is still hidden, so the legacy rule did not reopen the recipient filter
     expect(ids(scope(table(seed()), true, OWNER_A).rows())).not.toContain("4");
   });
 
@@ -119,7 +112,6 @@ describe("waitlist_offer_declined wording and link (the decline command writes t
     expect(m.WAITLIST_OFFER_DECLINED_TITLE).toBe("A waitlist response needs your attention");
     expect(m.WAITLIST_OFFER_DECLINED_BODY).toBe("");
     expect(m.WAITLIST_OFFER_DECLINED_HREF).toBe("/settings/waitlist#follow-up");
-    // The title is the same for everyone: a function of a name, or any other export that could carry one, is a regression.
     expect(typeof m.WAITLIST_OFFER_DECLINED_TITLE).toBe("string");
     expect(Object.keys(m).sort()).toEqual(["WAITLIST_OFFER_DECLINED_BODY", "WAITLIST_OFFER_DECLINED_EVENT", "WAITLIST_OFFER_DECLINED_HREF", "WAITLIST_OFFER_DECLINED_TITLE"]);
   });

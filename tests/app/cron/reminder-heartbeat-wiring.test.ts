@@ -2,16 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #265. Source-grep pins for the reminder-scheduler status signal:
-//   * the cron route records the success heartbeat ONLY on the authorized
-//     path (after the CRON_SECRET gate), so an unauthorized 401 records
-//     nothing, and only after the passes complete (inside the try, so a
-//     thrown run records cron_route_failed instead);
-//   * the heartbeat payload + module carry NO secret / PII (no CRON_SECRET,
-//     email, phone, name, token, notes);
-//   * the heartbeat is best-effort/fail-open;
-//   * the admin console only reads the status (no write on render).
-
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string): string =>
   readFileSync(path.join(REPO_ROOT, rel), "utf8");
@@ -25,15 +15,12 @@ const SYNC = read("app/api/cron/calendar-sync/route.ts");
 const ALERTS = read("lib/ops/alerts.ts");
 const SCHEDULE = read("lib/cron/reminder-schedule.ts");
 
-// Every Vercel-scheduled cron that must independently evaluate reminder health.
 const INDEPENDENT_MONITOR_ROUTES: ReadonlyArray<readonly [string, string]> = [
   ["materialize-recurring-breaks", MATERIALIZE],
   ["calendar-reconcile", RECONCILE],
   ["calendar-sync", SYNC],
 ];
 
-// Strip comments so doc-comments that ENUMERATE forbidden fields (e.g. "never
-// store email/phone/notes") don't trip the PII checks below.
 const codeOnly = (src: string): string =>
   src
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -61,9 +48,7 @@ describe("cron route records the heartbeat on the authorized success path only",
       ROUTE.match(/recordReminderRunSuccess\(\{[\s\S]*?\}\);/)?.[0] ?? "";
     expect(block).not.toBe("");
     expect(block).toMatch(/\bat:/);
-    // Aggregate counts only.
     expect(block).toMatch(/emailAttempted|smsAttempted/);
-    // No PII / secret leaks in the payload.
     expect(block).not.toMatch(/email\b|phone|\bname\b|notes|token|CRON_SECRET|client/i);
   });
 });
@@ -71,7 +56,6 @@ describe("cron route records the heartbeat on the authorized success path only",
 describe("heartbeat module is fail-open and secret-free", () => {
   it("is best-effort/fail-open (write + read wrapped, never throws)", () => {
     expect(HEARTBEAT).toMatch(/try\s*\{[\s\S]*?\}\s*catch/);
-    // The write helper returns early when Upstash is unconfigured.
     expect(HEARTBEAT).toMatch(/if \(!redis\) return/);
   });
 
@@ -84,15 +68,10 @@ describe("heartbeat module is fail-open and secret-free", () => {
 
 describe("admin console only reads the scheduler status", () => {
   it("does NOT record/alert on render — the admin page only reads + classifies (no write-on-render)", () => {
-    // The health-alert recorder must not run during admin page render.
     expect(ADMIN).not.toMatch(/recordReminderSchedulerHealthAlert/);
   });
 });
 
-// ---------------------------------------------------------------------------
-// PR #283. The stale/missing reminder-scheduler ops alert + its wiring onto
-// the EXISTING daily materialize-recurring-breaks cron.
-// ---------------------------------------------------------------------------
 describe("reminder-scheduler health alert function (lib/cron/reminder-heartbeat.ts)", () => {
   it("dedupes on an UNRESOLVED ops_alerts row for the same event", () => {
     expect(HEARTBEAT).toMatch(/\.from\("ops_alerts"\)/);
@@ -100,10 +79,8 @@ describe("reminder-scheduler health alert function (lib/cron/reminder-heartbeat.
   });
 
   it("does NOT auto-resolve (no resolved_at write back from the health check)", () => {
-    // Operator resolves manually. The function only SELECTs resolved_at; it
-    // must not UPDATE/insert resolved_at.
     const code = codeOnly(HEARTBEAT);
-    expect(code).not.toMatch(/resolved_at:\s/); // no resolved_at write payload
+    expect(code).not.toMatch(/resolved_at:\s/);
     expect(code).not.toMatch(/\.update\(/);
   });
 
@@ -111,7 +88,6 @@ describe("reminder-scheduler health alert function (lib/cron/reminder-heartbeat.
     const code = codeOnly(HEARTBEAT);
     expect(code).not.toMatch(/process\.env\.CRON_SECRET/);
     expect(code).not.toMatch(/authorization/i);
-    // safe_details builder keys are timing-only.
     expect(HEARTBEAT).toMatch(/reminderSchedulerAlertSafeDetails/);
     const builder =
       HEARTBEAT.match(
@@ -130,8 +106,6 @@ describe("daily materialize cron runs the health check best-effort (PR #283)", (
   });
 
   it("does NOT send reminders or call the appointment-reminders route", () => {
-    // Code only — a comment may legitimately name the route it deliberately
-    // does NOT call.
     const code = codeOnly(MATERIALIZE);
     expect(code).not.toMatch(/appointment-reminders/);
     expect(code).not.toMatch(/recordReminderRunSuccess/);
@@ -139,17 +113,6 @@ describe("daily materialize cron runs the health check best-effort (PR #283)", (
   });
 });
 
-// ---------------------------------------------------------------------------
-// PR OPS-01. Failure-independent, multi-caller reminder-scheduler monitoring.
-//
-// The external cron-job.org scheduler is the ONLY thing that fires the reminder
-// route, and it is invisible to this repository. The only in-app way to notice
-// it has died is a Vercel-scheduled cron evaluating the heartbeat. Two defects
-// made that detector weaker than it looked:
-//   1. it ran at the END of the materialize happy path, so the earlier
-//      `return 500` on a rule-lookup failure skipped it for the whole day;
-//   2. it had exactly ONE caller, so that single cron was a silent SPOF.
-// ---------------------------------------------------------------------------
 describe("health check is failure-independent inside materialize (PR OPS-01)", () => {
   it("runs from a `finally`, not from the happy path only", () => {
     expect(MATERIALIZE).toMatch(
@@ -157,10 +120,6 @@ describe("health check is failure-independent inside materialize (PR OPS-01)", (
     );
   });
 
-  // The regression: an early `return NextResponse.json(..., { status: 500 })`
-  // on the rule-lookup failure must NOT skip the health evaluation. Positional
-  // proof — the check must sit after that early return in the source, and in a
-  // `finally`, which is the only construct that still runs on that path.
   it("the early rule-lookup 500 return does not bypass the health check", () => {
     const earlyReturn = MATERIALIZE.indexOf('stage: "rule_lookup"');
     const finallyIdx = MATERIALIZE.indexOf("} finally {");
@@ -170,15 +129,12 @@ describe("health check is failure-independent inside materialize (PR OPS-01)", (
     expect(check).toBeGreaterThan(finallyIdx);
   });
 
-  // A `finally` only overrides the route's real result if it completes
-  // abruptly. Pin that this one cannot: no `return` and no `throw` inside it.
   it("the finally block cannot convert the route's real result into a false success", () => {
     const finallyBlock =
       MATERIALIZE.slice(MATERIALIZE.indexOf("} finally {")) ?? "";
     const code = codeOnly(finallyBlock);
     expect(code).not.toMatch(/\breturn\b/);
     expect(code).not.toMatch(/\bthrow\b/);
-    // and the health call itself is caught, so it cannot escape the finally
     expect(finallyBlock).toMatch(
       /try\s*\{\s*await recordReminderSchedulerHealthAlert\(\);\s*\}\s*catch/,
     );
@@ -189,9 +145,6 @@ describe("health check is failure-independent inside materialize (PR OPS-01)", (
   });
 
   it("the failure log carries no secret or PII", () => {
-    // Code only: the comment above the logger legitimately NAMES the things it
-    // must never log ("no CRON_SECRET, no PII"), which would otherwise trip
-    // this grep — the same reason codeOnly() exists for every other PII pin.
     const block = codeOnly(
       MATERIALIZE.slice(MATERIALIZE.indexOf("} finally {")),
     );
@@ -229,8 +182,6 @@ describe("several independent Vercel crons evaluate reminder health (PR OPS-01)"
     },
   );
 
-  // Detection must survive ANY single one of these routes failing or being
-  // unregistered. Fewer than two callers reinstates the single point of failure.
   it("at least three independent scheduled callers exist (no single point of failure)", () => {
     const callers = INDEPENDENT_MONITOR_ROUTES.filter(([, src]) =>
       /await recordReminderSchedulerHealthAlert\(\)/.test(src),
@@ -238,7 +189,6 @@ describe("several independent Vercel crons evaluate reminder health (PR OPS-01)"
     expect(callers.length).toBeGreaterThanOrEqual(3);
   });
 
-  // Each caller must be a cron Vercel actually runs, otherwise it is decoration.
   it("every monitor caller is a registered vercel.json cron", () => {
     const crons: Array<{ path: string; schedule: string }> = JSON.parse(
       read("vercel.json"),
@@ -249,8 +199,6 @@ describe("several independent Vercel crons evaluate reminder health (PR OPS-01)"
     }
   });
 
-  // calendar-sync authenticates inside the worker seam, so it has no local
-  // gate to sit behind; it must gate on the seam's own 401 instead.
   it("calendar-sync only evaluates health after the seam authorized the request", () => {
     expect(SYNC).toMatch(/if \(status !== 401\)/);
     const gate = SYNC.indexOf("status !== 401");
@@ -266,8 +214,6 @@ describe("several independent Vercel crons evaluate reminder health (PR OPS-01)"
     expect(check).toBeGreaterThan(gate);
   });
 
-  // Three callers per day must still produce ONE alert per outage. The dedupe
-  // is the mechanism; pin that it is still keyed on an unresolved row.
   it("multiple callers stay non-spammy via the unresolved-row dedupe", () => {
     expect(HEARTBEAT).toMatch(/\.eq\("event", event\)/);
     expect(HEARTBEAT).toMatch(/\.is\("resolved_at", null\)/);
@@ -288,7 +234,6 @@ describe("monitoring thresholds track the shipped cadence (PR OPS-01)", () => {
     expect(HEARTBEAT).toMatch(
       /import \{ CRON_INTERVAL_MINUTES \} from "@\/lib\/cron\/reminder-schedule"/,
     );
-    // No bare 15-minute literal in the threshold code.
     const code = codeOnly(HEARTBEAT);
     expect(code).not.toMatch(/AFTER_MINUTES\s*=\s*\d+\s*;/);
   });
@@ -319,14 +264,8 @@ describe("admin card renders all four states (PR OPS-01)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// OPS-01.1 — the two P1s from the #569 review, pinned at the wiring layer.
-//   3774540589  measure cadence rather than only heartbeat recency
-//   3774540599  do not dedupe critical stale alerts against legacy warnings
-// ---------------------------------------------------------------------------
 describe("OPS-01.1 P1-A/P2-A: the writer records real INVOCATION evidence", () => {
   it("the route passes its real invocation timestamp, not a post-processing one", () => {
-    // startedAt is captured immediately after the auth gate, before any work.
     expect(ROUTE).toMatch(/const startedAt = Date\.now\(\);/);
     expect(ROUTE).toMatch(/invokedAt: new Date\(startedAt\)\.toISOString\(\)/);
     const gate = ROUTE.indexOf("isAuthorizedCronRequest(req)");
@@ -377,7 +316,6 @@ describe("OPS-01.1 P2-B: the heartbeat write is ONE atomic operation", () => {
       HEARTBEAT.match(
         /export async function recordReminderRunSuccess\([\s\S]*?\n\}/,
       )?.[0] ?? "";
-    // no separate GET/SET pair to race
     expect(fn).not.toMatch(/redis\.get\(/);
     expect(fn).not.toMatch(/redis\.set\(/);
   });
@@ -388,7 +326,6 @@ describe("OPS-01.1 P2-B: the heartbeat write is ONE atomic operation", () => {
   });
 
   it("the Lua keeps recency on the later completion", () => {
-    // compared via the validated locals, never the raw fields
     expect(HEARTBEAT).toMatch(/if ca ~= nil and \(ua == nil or ca >= ua\) then/);
   });
 
@@ -410,12 +347,7 @@ describe("OPS-01.1 P1-B: dedupe reads severity, not just existence", () => {
     expect(HEARTBEAT).toMatch(/severities\.includes\("critical"\)/);
   });
 
-  // D6 — a failed dedupe lookup must fail OPEN (record), never silently drop
-  // a scheduler-down alert.
   it("D6 a read error falls open toward recording the alert", () => {
-    // Slice to a STABLE end anchor. A non-greedy `\n  }` stops at the first
-    // nested block close, which sits before the catch — the slice would then
-    // silently exclude the very thing under test.
     const start = HEARTBEAT.indexOf("let existingUnresolved");
     const end = HEARTBEAT.indexOf("const plan = decideReminderSchedulerAlert");
     const block = start > -1 && end > start ? HEARTBEAT.slice(start, end) : "";
@@ -423,8 +355,6 @@ describe("OPS-01.1 P1-B: dedupe reads severity, not just existence", () => {
     expect(block).toMatch(/\}\s*catch\s*\{\s*existingUnresolved = null;/);
   });
 
-  // The legacy row is operator-owned history; making a test pass by rewriting
-  // it would be worse than letting the critical row sit beside it.
   it("does NOT auto-resolve the legacy warning row", () => {
     const code = codeOnly(HEARTBEAT);
     expect(code).not.toMatch(/resolved_at:\s/);
@@ -443,11 +373,6 @@ describe("OPS-01.1 admin card surfaces measured cadence honestly", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// OPS-01.1 follow-up — Codex review on the OPS-01.1 head.
-//   3774838342 (P2) refresh the heartbeat even when the prior read fails
-//   3774838345 (P2) distinguish cadence failures from recency failures
-// ---------------------------------------------------------------------------
 describe("P2 3774838342: a failed prior read must not discard the run's heartbeat", () => {
   it("the prior value is read INSIDE the same atomic step", () => {
     expect(HEARTBEAT).toMatch(/redis\.call\('GET', KEYS\[1\]\)/);
@@ -455,7 +380,6 @@ describe("P2 3774838342: a failed prior read must not discard the run's heartbea
   });
 
   it("an unreadable or corrupt current value still records this run's success", () => {
-    // pcall-guarded decode, then the cur == nil branch stores the candidate.
     expect(HEARTBEAT).toMatch(/pcall\(cjson\.decode, raw\)/);
     expect(HEARTBEAT).toMatch(/if cur == nil then[\s\S]*?redis\.call\('SET'/);
   });
@@ -474,19 +398,15 @@ describe("P2 3774838345: operator copy names the axis that failed", () => {
 describe("P2 3775193411: the Lua validates timestamps before ordering", () => {
   it("defines a shape-validating ts() helper", () => {
     expect(HEARTBEAT).toMatch(/local function ts\(v\)/);
-    // canonical ISO-8601 form check (with component captures)
     expect(HEARTBEAT).toMatch(/%d%d%d%d\)%-\(%d%d\)%-\(%d%d\)T/);
   });
 
   it("every ordering comparison runs on validated values, never raw fields", () => {
-    // recency
     expect(HEARTBEAT).toMatch(/local ca = ts\(cand\.at\)/);
     expect(HEARTBEAT).toMatch(/local ua = ts\(cur\.at\)/);
     expect(HEARTBEAT).toMatch(/ca >= ua/);
-    // cadence
     expect(HEARTBEAT).toMatch(/local ci = ts\(cand\.invokedAt\)/);
     expect(HEARTBEAT).toMatch(/local ui = ts\(cur\.invokedAt\)/);
-    // the unvalidated forms must be gone
     expect(HEARTBEAT).not.toMatch(/cand\.at >= cur\.at/);
   });
 
@@ -507,7 +427,6 @@ describe("P2 3775413510: the Lua rejects impossible dates, not just bad shapes",
   });
 
   it("documents that it must never be more permissive than Date.parse", () => {
-    // the comment wraps across lines, so match across the newline
     expect(HEARTBEAT).toMatch(/never be MORE permissive[\s\S]{0,12}than Date\.parse/);
   });
 });

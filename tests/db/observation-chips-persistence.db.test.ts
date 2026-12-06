@@ -2,10 +2,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedSession, seedStudio } from "./helpers/harness";
 
-// Emergency chip-loading fix — DB persistence for electrolysis_entries.observation_chips
-// (LOCAL disposable Supabase only). Proves the structured column round-trips, the
-// jsonb-array guard (0108) holds, and a legacy comments-only row keeps its data.
-
 afterAll(async () => {
   await closePool();
 });
@@ -41,8 +37,8 @@ describe("observation_chips column persistence", () => {
     const { sessionId, blockId } = await seedSession(studio);
     const id = await insertEntry(studio.studioId, sessionId, blockId, { comments: "Coarse hair, tender near jaw" });
     const r = await adminQuery("select observation_chips, comments from public.electrolysis_entries where id=$1", [id]);
-    expect(r.rows[0].observation_chips).toEqual([]); // legacy: chips live in comments, hydrated app-side
-    expect(r.rows[0].comments).toBe("Coarse hair, tender near jaw"); // never destroyed
+    expect(r.rows[0].observation_chips).toEqual([]);
+    expect(r.rows[0].comments).toBe("Coarse hair, tender near jaw");
   });
 
   it("rejects a non-array observation_chips (0108 jsonb-array CHECK)", async () => {

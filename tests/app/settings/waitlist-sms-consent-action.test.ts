@@ -1,29 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// 0208 — THE OWNER RECORDS SMS CONSENT GIVEN OUTSIDE HONE
-// ===========================================================================
-//
-// THESE PROVE THE SEAM, NOT THE RULE. Owner re-derivation, the write-once
-// guard, the refusal order and the record's shape belong to migration 0208 and
-// are proved in tests/db/waitlist-sms-consent-practitioner-and-signup.db.test.ts.
-// What can go wrong HERE is the wiring:
-//
-//   * trusting a browser-supplied tenant, actor, source or timestamp;
-//   * calling the command when an answer is missing, so a default the owner
-//     never gave becomes the record;
-//   * calling it for a number that already said STOP through ANOTHER row,
-//     which the command cannot see (phone matching lives in TypeScript);
-//   * reading a failed opt-out check as "not opted out";
-//   * recording consent on a number the sender can never text (Codex P2
-//     4234615500);
-//   * reading a refusal as a success, or leaking a code or PII.
-//
-// The phone-wide check runs through the REAL lookup and the REAL matching law,
-// against a fake admin client that answers like PostgREST (row-limited pages),
-// so "a differently formatted number in another studio" is decided by the same
-// code the STOP route uses.
-
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
@@ -100,8 +76,6 @@ function arrangeClients() {
   vi.mocked(createAdminClient).mockReturnValue({
     from(table: string) {
       adminReads.push(`from:${table}`);
-      // The phone-wide read is the ONLY table the service role may touch here,
-      // and only to read. Anything else is a design error, not a fallback.
       if (table !== "clients") throw new Error(`unexpected admin table: ${table}`);
       return pagedSource(() => h.optedOutClients, { fail: () => h.clientsError !== null }).query();
     },
@@ -211,8 +185,6 @@ describe("recording", () => {
     expect(commands[0].args.p_studio_id).toBe(STUDIO);
     expect(commands[0].args.p_actor_user_id).toBe(ACTOR);
     expect(commands[0].args.p_scope).toBe("waitlist_operational");
-    // The command takes no source, wording or time at all: it stamps
-    // `practitioner`, no wording, and its own clock.
     expect(Object.keys(commands[0].args).sort()).toEqual([
       "p_actor_user_id",
       "p_consent_date_known",
@@ -241,7 +213,6 @@ describe("recording", () => {
 
   it("'today' is the STUDIO's day: a day that is tomorrow in Toronto is refused", async () => {
     vi.useFakeTimers();
-    // 02:00 UTC on the 10th is still the 9th in Toronto.
     vi.setSystemTime(new Date("2026-10-10T02:00:00.000Z"));
     expect(await record({ sms_consent_date_known: "known", sms_consent_given_on: "2026-10-10" })).toEqual({
       ok: false,
@@ -293,7 +264,6 @@ describe("authorization", () => {
   });
 
   it("the COMMAND is the guarantee: its own owner refusals reach the owner as such", async () => {
-    // A role changed between this action's check and the command's.
     for (const code of ["not_owner", "not_a_member"]) {
       commands = [];
       h.result = code;
@@ -471,7 +441,6 @@ describe("result mapping and log hygiene", () => {
       const parsed = JSON.parse(line);
       expect(parsed.event).toBe("waitlist_sms_consent_record_failed");
       expect(parsed.studioId).toBe(STUDIO);
-      // Log lines carry an ISO timestamp (".555Z"), which is not a phone number.
       const withoutTimes = line.replace(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z/g, "");
       expect(withoutTimes).not.toMatch(/555|0100|Owner confirmation|2026-03-01/);
     }
@@ -480,13 +449,6 @@ describe("result mapping and log hygiene", () => {
   });
 });
 
-// ===========================================================================
-// ONLY A NUMBER THE SENDER CAN TEXT (Codex P2 4234615500). Consent binds to the
-// entry's number, so the owner records it only when the invitation sender's own
-// law (normalizePhoneForSms) accepts that number. Otherwise every invitation
-// would settle `invalid_phone`. Refused before the phone-wide read and the
-// command, with plain copy; no number at all is still the command's `no_phone`.
-// ===========================================================================
 describe("a number the sender cannot text is refused before anything runs", () => {
   for (const phone of ["555 0142", "604 555 01", "44 7700 900123", "2 604 555 0199"]) {
     it(`an entry whose number is ${phone}`, async () => {

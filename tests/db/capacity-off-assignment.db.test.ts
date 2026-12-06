@@ -3,11 +3,6 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 
-// Sam 1 Nov: assignment is not a capacity feature. In a capacity-OFF studio the owner can record WHICH
-// practitioner an appointment belongs to (booking and reassignment), a member still cannot name anyone
-// else, and collision stays STUDIO-WIDE (0134): recording a practitioner creates no parallel booking.
-// Capacity ON is the control: the same two bookings DO run in parallel there.
-
 const DATE = "2031-09-15";
 const DOW = new Date(`${DATE}T12:00:00Z`).getUTCDay();
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
@@ -71,8 +66,6 @@ describe("capacity OFF: assignment without parallelism", () => {
   it("collision stays studio-wide: a second booking at the same time for ANOTHER practitioner is refused", async () => {
     await setup(false);
     expect((await book(owner(), member(), T("10:00"))).result).toBe("created");
-    // The studio-wide overlap constraint refuses it outright (raised, not a soft result): capacity OFF records an
-    // assignee without creating parallelism.
     await expect(book(owner(), owner(), T("10:00"))).rejects.toThrow(/no_overlapping_appointments_studio_wide/);
     const n = await adminQuery(`select count(*)::int n from public.appointments where studio_id = $1 and status = 'confirmed'`, [B.studioId]);
     expect(n.rows[0].n).toBe(1);

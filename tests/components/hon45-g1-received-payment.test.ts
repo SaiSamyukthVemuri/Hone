@@ -3,11 +3,6 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
-// HON-45 G1. An owner can record a payment received after "Still owes". Output-level
-// proof through react-dom/server (the repo has no jsdom, so a click-through cannot run here;
-// the command's own rules are covered by tests/db/appointment-settlement.db.test.ts).
-// Synthetic ids only.
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
   recordAppointmentSettlementAction: async () => ({ ok: true }),

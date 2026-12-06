@@ -7,11 +7,6 @@ import {
   RESOURCE_DISCLAIMER,
 } from "@/lib/marketing/resources";
 
-// Resource-content integrity (addendum §5): real organizational authorship,
-// published + last-reviewed dates, an operational-information disclaimer that is
-// explicitly not medical/legal advice with a jurisdiction pointer, a corrections
-// mechanism, and NO invented practitioner reviewer or credential.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }

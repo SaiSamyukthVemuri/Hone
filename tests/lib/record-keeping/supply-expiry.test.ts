@@ -8,10 +8,6 @@ import {
   supplyExpiryHorizon,
 } from "@/lib/record-keeping/expiry";
 
-// PR #316. Pure sterile-item / probe-lot expiry state (Chloe feedback:
-// expired = red, within 30 days = amber). Display-only over the existing
-// expiry_date column; deterministic (today passed in).
-
 const TODAY = "2026-07-02";
 
 describe("supplyExpiryState", () => {
@@ -30,10 +26,10 @@ describe("supplyExpiryState", () => {
   });
   it("within 30 days (inclusive) is expiring", () => {
     expect(supplyExpiryState("2026-07-10", TODAY)).toBe("expiring");
-    expect(supplyExpiryState("2026-08-01", TODAY)).toBe("expiring"); // +30 exactly
+    expect(supplyExpiryState("2026-08-01", TODAY)).toBe("expiring");
   });
   it("beyond 30 days is neutral", () => {
-    expect(supplyExpiryState("2026-08-02", TODAY)).toBe("neutral"); // +31
+    expect(supplyExpiryState("2026-08-02", TODAY)).toBe("neutral");
     expect(supplyExpiryState("2027-01-01", TODAY)).toBe("neutral");
   });
   it("tolerates timestamp-form dates by taking the date part", () => {

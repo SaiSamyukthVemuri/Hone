@@ -4,9 +4,6 @@ import { Client } from "pg";
 import { adminQuery, asRole, asUser, closePool, resolveLocalDbUrl, seedMember } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
-// v1 refund truth (r4): one definition of money returned per payment, and the review of a refund Stripe reports that Hone did not make.
-// Synthetic values only. Each block names the failure it closes.
-
 type Row = Record<string, unknown>;
 type Q = (t: string, p?: unknown[]) => Promise<{ rows: Row[] }>;
 const created: string[] = [];
@@ -52,7 +49,6 @@ const settle = (refundId: string) => adminQuery(`select * from public.finish_pay
 const money = async (attempt: string) => (await adminQuery(`select * from public.payment_refund_money($1,null)`, [attempt])).rows[0] as { payment_cents: number; succeeded_cents: number; reserved_cents: number };
 const refundable = async (attempt: string) => (await adminQuery(`select public.payment_refundable_cents($1,null) n`, [attempt])).rows[0].n as number;
 const position = (s: PaymentScenario) => owner(s, (q) => q(`select * from public.get_visit_payment_position($1,$2)`, [s.studioId, s.appointmentId])).then((r) => r.rows[0]);
-/** Exactly what 0240 writes to the attempt when a cumulative full charge.refunded is accepted. */
 const dashboardFull = (attempt: string) =>
   adminQuery(`update public.payment_charge_attempts set refund_status='succeeded', refund_amount_cents=amount_cents, stripe_refund_id=$2, stripe_refund_status='succeeded', stripe_refund_event_id=$3, stripe_refund_event_created=extract(epoch from now())::bigint where id=$1`, [attempt, `re_${tok()}`, `evt_${tok()}`]);
 const flag = async (a: string, o: { refund?: string; status?: string; cents?: number; ccy?: string; reason?: string; hone?: string | null; event?: string } = {}) =>
@@ -91,7 +87,6 @@ describe("G1 one definition of money returned (the attempt's own aggregate and t
 
   it("G2: the helper never reads a partial attempt-level 'succeeded' as full, it takes the greater honestly; production must hold none (pre-seal count query)", async () => {
     const { a } = await billed(10000);
-    // This state must NOT occur in production (0078/0240 write full amounts only); the database does not forbid it, so the pre-seal check is the count below.
     await adminQuery(`update public.payment_charge_attempts set refund_status='succeeded', refund_amount_cents=3000 where id=$1`, [a]);
     expect((await money(a)).succeeded_cents).toBe(3000);
     const bad = await adminQuery(`select count(*)::int n from public.payment_charge_attempts where refund_status='succeeded' and coalesce(refund_amount_cents, amount_cents) <> amount_cents and id = $1`, [a]);
@@ -137,11 +132,11 @@ describe("flag_payment_refund_review: known vs unknown", () => {
     const { s, a } = await billed();
     const r = await refund(s, a, 4000);
     expect((await flag(a, { cents: 4000, hone: r.refund_id as string })).result).toBe("known");
-    expect((await flag(a, { cents: 3999, hone: r.refund_id as string })).result).toBe("flagged"); // locator with a different amount is not the same refund
+    expect((await flag(a, { cents: 3999, hone: r.refund_id as string })).result).toBe("flagged");
     expect(await reviews(a)).toHaveLength(1);
     const { s: s2, a: a2 } = await billed();
     await refund(s2, a2, 4000);
-    expect((await flag(a2, { cents: 4000 })).result).toBe("flagged"); // no locator: a $40 dashboard refund beside a pending Hone $40
+    expect((await flag(a2, { cents: 4000 })).result).toBe("flagged");
   });
 
   it("a locator naming another attempt's row, or a settled row, is not a match", async () => {
@@ -165,7 +160,6 @@ describe("flag_payment_refund_review: known vs unknown", () => {
     expect((await flag(a, { reason: "free text reason" })).result).toBe("invalid_input");
     expect((await flag(a, { refund: "re_bad id" })).result).toBe("invalid_input");
     expect((await flag(a, { event: "not-an-event" })).result).toBe("invalid_input");
-    // 0400: a FAILED event with no review is answered 'ignored' but now remembered as ONE already-closed row (no open review), so an older pending event cannot open one later.
     const kept = await reviews(a);
     expect(kept).toHaveLength(1);
     expect(kept[0]).toMatchObject({ stripe_refund_status: "failed", closed_code: "auto_failed" });
@@ -173,7 +167,6 @@ describe("flag_payment_refund_review: known vs unknown", () => {
     await dashboardFull(a);
     expect((await flag(a, { cents: 3000 })).result).toBe("covered");
     expect(await reviews(a)).toHaveLength(1);
-    // a legacy visit (no bill): the older path and its alert stay as they are
     const legacy = await visit();
     const la = await adminQuery(
       `insert into public.payment_charge_attempts (studio_id, charge_reason, client_id, session_id, appointment_id, created_by_practitioner_id, amount_cents, currency, status, stripe_livemode,
@@ -230,7 +223,7 @@ describe("H3 a cumulative full refund closes the reviews it covers", () => {
     await flag(a, { cents: 1000 });
     await flag(other, { cents: 1000 });
     await dashboardFull(a);
-    await dashboardFull(a); // a replay
+    await dashboardFull(a);
     expect((await reviews(a))[0].closed_code).toBe("auto_recorded");
     expect((await reviews(other))[0].closed_code).toBeNull();
   });
@@ -242,7 +235,6 @@ describe("resolve_payment_refund_review: the owner acknowledges, no amount, once
     const f = await flag(a, { cents: 3000 });
     expect(await resolve(s, f.review_id as string)).toBe("resolved");
     const rows = (await adminQuery(`select amount_cents, source, kind, status, stripe_refund_id, legacy, reason from public.payment_refunds where attempt_id=$1`, [a])).rows;
-    // Privacy: the reason of an observed row is EXACTLY the fixed Hone sentence (equality, not a pattern).
     expect(rows.map((r) => r.reason)).toEqual(["Refunded in the Stripe dashboard"]);
     expect(rows).toEqual([expect.objectContaining({ amount_cents: 3000, source: "stripe_dashboard", kind: "payment_reversal", status: "succeeded", legacy: false })]);
     expect(rows[0].stripe_refund_id).toBe((await reviews(a))[0].stripe_refund_id);
@@ -259,9 +251,8 @@ describe("resolve_payment_refund_review: the owner acknowledges, no amount, once
     const f = await flag(a, { cents: 3000, status: "pending" });
     expect(await resolve(s, f.review_id as string)).toBe("not_settled");
     await adminQuery(`select * from public.flag_payment_refund_review($1,$2,'succeeded',3000,'cad',$3,1700000100,'partial_dashboard_refund',null)`, [a, (await reviews(a))[0].stripe_refund_id, `evt_${tok()}`]);
-    const r = await refund({ ...s }, a, 1000).catch(() => undefined); // frozen by the open review: refused
+    const r = await refund({ ...s }, a, 1000).catch(() => undefined);
     expect(r?.result).toBe("review_open");
-    // a Hone refund started BEFORE the review is the in-flight one
     const { s: s2, a: a2 } = await billed(10000);
     const hr = await refund(s2, a2, 2000);
     const f2 = await flag(a2, { cents: 3000 });
@@ -401,7 +392,6 @@ describe("deterministic lock tests (the two paths that used to be probabilistic)
   it("resolve takes the visit lock first, and a Hone refund requested under the lock is seen by it (refund_pending), never overtaken", async () => {
     const { a, s } = await billed(10000);
     const f = await flag(a, { cents: 3000 });
-    // the review freezes new requests, so put the pending Hone row in BEFORE the review exists instead: drive the race on a second payment
     const { a: a2, s: s2 } = await billed(10000);
     const hr = await refund(s2, a2, 2000);
     const f2 = await flag(a2, { cents: 3000 });

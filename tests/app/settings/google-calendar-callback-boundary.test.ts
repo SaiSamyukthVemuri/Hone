@@ -2,19 +2,11 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Phase B2.4 — the OAuth CALLBACK credential boundary, verified by SOURCE PIN.
-// The callback runs on the Node runtime with a real Supabase session + Google
-// round-trips, so the Vitest node env cannot execute it. Instead we pin the exact
-// structure that makes it safe: single-use state consumed BEFORE any persist;
-// destination/account/scope gates ALL BEFORE the one atomic credential
-// replacement (persistConnectedFromCallback). A partial or wrong grant preserves
-// the PREVIOUS credentials and stores nothing.
 const SRC = readFileSync(
   join(process.cwd(), "app/api/google-calendar/oauth/callback/route.ts"),
   "utf8",
 );
 
-// Index of the ACTUAL call site (not the import) of the credential-replacement fn.
 const PERSIST_CALL = SRC.indexOf("await persistConnectedFromCallback(");
 
 describe("callback boundary — state consumed before persist", () => {
@@ -23,8 +15,6 @@ describe("callback boundary — state consumed before persist", () => {
   });
   it("the credential replacement has exactly one call site", () => {
     expect(PERSIST_CALL).toBeGreaterThan(-1);
-    // Exactly one `await persistConnectedFromCallback(` invocation (the atomic
-    // boundary); other name mentions are the import + the boundary comment.
     const callSites = SRC.split("await persistConnectedFromCallback(").length - 1;
     expect(callSites).toBe(1);
   });

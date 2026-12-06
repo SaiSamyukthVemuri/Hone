@@ -2,11 +2,6 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Emergency chip-loading fix — source pins for the write + display wiring across
-// the electrolysis charting surfaces (the parts a mocked-action test can't cheaply
-// exercise). The behavior is proven by the pure-function tests
-// (observation-chips-loading) + DB persistence + browser E2E.
-
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 
 describe("addElectrolysisEntryAction persists + verifies structured chips", () => {
@@ -34,17 +29,15 @@ describe("SimplifiedEntryForm uses STRUCTURED chips, not legacy append-to-commen
     expect(src).toMatch(/toggleFindingChip\(draft\.observationChips/);
     expect(src).toMatch(/isChipSelected\(draft\.observationChips/);
     expect(src).toMatch(/aria-pressed=\{selected\}/);
-    expect(src).not.toMatch(/appendComment/); // legacy behavior removed
+    expect(src).not.toMatch(/appendComment/);
   });
   it("sends observation_chips as JSON, separate from the free-text notes", () => {
     expect(src).toMatch(/fd\.set\("observation_chips", JSON\.stringify\(draft\.observationChips\)\)/);
   });
   it("switches on the discriminated result and BLOCKS blind retry on unverified", () => {
-    // ok → reset; unverified → recovery lock (no auto-resubmit → no duplicate entry).
     expect(src).toMatch(/if \(res\.ok\)/);
     expect(src).toMatch(/res\.code === "unverified"/);
     expect(src).toMatch(/setRecovery\(/);
-    // The save button is disabled and submit() short-circuits while in recovery.
     expect(src).toMatch(/disabled=\{pending \|\| recovery !== null\}/);
     expect(src).toMatch(/if \(recovery\) return Promise\.resolve\(\{ status: "held"/);
   });
@@ -54,8 +47,6 @@ describe("block-setup-form preloads legacy chips as SELECTED controls (Chloe's e
   const src = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
   it("seeds observationChips via the shared resolveDisplayChips contract (structured OR legacy-from-comments), folding a legacy reaction in", () => {
     expect(src).toMatch(/resolveDisplayChips\(firstEntry\?\.observation_chips, firstEntry\?\.comments\)/);
-    // Charting unification: the seed folds a legacy reaction_type into the chips
-    // (shown as selected), still non-destructively.
     expect(src).toMatch(/observationChips: mergeReactionIntoChips\(hydrated\.chips, block\.reaction_type\)/);
     expect(src).toMatch(/comments: hydrated\.freeText/);
   });
@@ -63,7 +54,6 @@ describe("block-setup-form preloads legacy chips as SELECTED controls (Chloe's e
     expect(src).toMatch(/isChipSelected\(draft\.observationChips/);
     expect(src).toMatch(/toggleFindingChip\(draft\.observationChips/);
     expect(src).toMatch(/aria-pressed=\{selected\}/);
-    // The block save action already persists observation_chips (updateTreatmentAreaWithEntryAction).
     expect(src).toMatch(/observationChips: draft\.observationChips/);
   });
 });
@@ -73,7 +63,6 @@ describe("entry-row renders chips from structured OR legacy comments (display fi
   it("resolves display chips via resolveDisplayChips (hydrates legacy rows)", () => {
     expect(src).toMatch(/resolveDisplayChips\(entry\.observation_chips, entry\.comments\)/);
     expect(src).toMatch(/ObservationChips chips=\{display\.chips\}/);
-    // The note shows the chip-stripped free-text, never the raw comment for legacy rows.
     expect(src).toMatch(/\{display\.note\}/);
   });
 });

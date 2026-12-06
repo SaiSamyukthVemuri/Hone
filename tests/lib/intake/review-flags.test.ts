@@ -5,12 +5,6 @@ import {
   type IntakeReviewFlag,
 } from "@/lib/intake/review-flags";
 
-// PR #266. Pure derivation of practitioner-only intake review flags from a
-// single intake's `responses` map. No I/O. Hone surfaces intake answers for
-// review only — these tests pin which existing answers surface, the allowed
-// wording, and that NO forbidden clinical-decision language ever appears in
-// the derived output.
-
 const FORBIDDEN =
   /\bsafe\b|\bunsafe\b|\bcleared\b|\bapproved\b|do not treat|contraindicat|diagnos|clinically verified|recommended treatment/i;
 
@@ -174,7 +168,6 @@ describe("0246 issued evidence labels with unchanged current clinical guidance",
       expect(original[0].basis).toContain(before.question);
       expect(original[0].basis).toContain(before.option);
       expect(deriveIntakeReviewFlags(responses)[0].basis).toContain("Different current question");
-      // Missing provenance does not hide a clinical alert or invent old words.
       const unknown = deriveIntakeReviewFlags(responses, []);
       expect(unknown[0].id).toBe(original[0].id);
       expect(unknown[0].badges).toEqual(original[0].badges);

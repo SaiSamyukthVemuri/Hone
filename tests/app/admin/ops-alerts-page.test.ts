@@ -2,10 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #193. Pins the admin ops-alerts dashboard: admin-only access,
-// unresolved-first ordering with critical on top, safe metadata
-// rendering, and the conditional mark-resolved action.
-
 const ROOT = path.resolve(__dirname, "../../..");
 const PAGE = readFileSync(
   path.join(ROOT, "app/admin/ops-alerts/page.tsx"),
@@ -71,27 +67,18 @@ describe("unresolved alerts rendering", () => {
   it("safe metadata only: page renders columns + safe_details (redacted at write), nothing clinical or card-shaped", () => {
     expect(PAGE).not.toMatch(/allergies|intake|skin_notes|session_notes/);
     expect(PAGE).not.toMatch(/card_number|cvc|last4|client_secret/);
-    // Reads use the service-role client because NULL-studio alerts
-    // are operator-only by design.
     expect(PAGE).toMatch(/createAdminClient/);
   });
 });
 
 describe("mark resolved", () => {
   it("conditional UPDATE only when still unresolved", () => {
-    // The conditional shape is unchanged by 0178; only the attribution SOURCE
-    // moved, from `practitionerRow?.id ?? null` (which let `.maybeSingle()`'s
-    // error decide attribution for a multi-membership admin) to an explicit
-    // plurality rule.
     expect(ACTIONS_CODE).toMatch(
       /\.update\(\{\s*\n?\s*resolved_at: new Date\(\)\.toISOString\(\),\s*\n?\s*resolved_by_practitioner_id: practitionerId,\s*\n?\s*resolution_note: note,\s*\n?\s*\}\)\s*\n?\s*\.eq\("id", alertId\)\s*\n?\s*\.is\("resolved_at", null\)/,
     );
   });
 
   it("attribution is plurality-safe for a platform-global operation", () => {
-    // Resolving an ops alert is not studio-scoped, so there is no correct studio
-    // to disambiguate with. Exactly ONE active membership attributes; zero or
-    // many leaves NULL rather than naming an arbitrary one.
     expect(ACTIONS_CODE).toMatch(/practitionerRows\.length === 1/);
     expect(ACTIONS_CODE).not.toMatch(/\.maybeSingle\(\)|\.single\(\)|\.limit\(1\)/);
   });
@@ -153,8 +140,6 @@ describe("PR #193 boundaries", () => {
   });
 });
 
-// SEC-002: these loaders must refuse before constructing a privileged client,
-// even when React starts their work without waiting for the parent layout.
 const authState = vi.hoisted(() => ({
   user: null as { id: string; email: string } | null,
   error: null as { message: string } | null,

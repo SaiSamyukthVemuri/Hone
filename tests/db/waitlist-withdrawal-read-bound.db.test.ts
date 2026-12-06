@@ -6,23 +6,6 @@ import { adminQuery, closePool, seedStudio } from "./helpers/harness";
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// 0327 -- the owner read shows a WITHDRAWAL row exactly the answer waitlist_answer_erase_by binds it to.
-// ===========================================================================
-//
-// THE BUG (found in Sam's production retest): withdraw -> Keep on the waitlist -> invite again (new window) -> decline with answers. The
-// later decline's answers ALSO appeared on the earlier withdrawal card, because the read took the entry's newest decline answer for any
-// withdrawal row with no bound on when it opened. waitlist_answer_erase_by binds a withdrawal to the latest decline answer submitted at or
-// before the withdrawal opened (submitted_at desc, followup_id desc).
-//
-// THE ORACLE IS NOT THE ROW'S OWN DATE. A check that "the printed erase_by equals the shown answer's erase_by" passes with the bug (the read
-// prints the date of whatever answer it chose). So, for EVERY withdrawal row the read returns, this file computes the binding independently
-// (the helper's own subquery, run here) and asserts (1) the answer shown is that answer, by its unique text, (2) the printed erase_by is
-// waitlist_answer_erase_by(that answer), and (3) with no binding there is no answer, no submitted_at and no erase_by.
-//
-// Re-run after 0328 so a rebuilt read cannot regress it.
-
-// The 0325 round-trip and 0326 suites re-apply their own reads depending on file order; make sure the read under test is 0327's.
 beforeAll(async () => {
   await adminQuery(readFileSync(join(__dirname, "..", "..", "supabase", "migrations", "0327_waitlist_followup_read_bound.sql"), "utf8"));
 });
@@ -54,7 +37,6 @@ async function entry(f: F, label: string) {
   return e[0].entry_id as string;
 }
 
-/** A NEW window every time: the same window declined twice is refused at issue (0192), which is a different rule. */
 async function invite(f: F, entryId: string) {
   const days = 20 + seq++;
   const from = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
@@ -71,7 +53,6 @@ async function invite(f: F, entryId: string) {
 const latest = async (entryId: string, kind: "decline" | "withdrawal") =>
   (await q<{ id: string }>(`select id from public.waitlist_followups where entry_id=$1 and kind=$2 order by opened_at desc, id desc limit 1`, [entryId, kind]))[0].id;
 
-/** Decline with answers carrying a unique text, then the owner marks it handled so the entry can be invited again. */
 async function declineThenHandle(f: F, entryId: string, label: string, handle = true) {
   const t = await invite(f, entryId);
   const d = await q(`select * from public.decline_waitlist_invitation_with_answers($1,$2,$3,$4)`, [t.token, t.cap, `WHY-${label}`, `TIMES-${label}`]);
@@ -81,7 +62,6 @@ async function declineThenHandle(f: F, entryId: string, label: string, handle = 
   return fid;
 }
 
-/** Withdraw, optionally Keep so the entry can be invited again. */
 async function withdraw(f: F, entryId: string, keep = true) {
   const t = await invite(f, entryId);
   expect((await q(`select * from public.request_waitlist_withdrawal($1,$2)`, [t.token, t.cap]))[0].result).toBe("recorded");
@@ -90,12 +70,10 @@ async function withdraw(f: F, entryId: string, keep = true) {
   return fid;
 }
 
-/** Pin the clock of one answer / one follow-up, in days before now, so order and ties are exactly what a case says. */
 const answerAt = (fid: string, ago: string) => q(`update public.waitlist_decline_answers set submitted_at = now() - $2::interval where followup_id=$1`, [fid, ago]);
 const openedAt = (fid: string, ago: string) => q(`update public.waitlist_followups set opened_at = now() - $2::interval where id=$1`, [fid, ago]);
 const closedAt = (fid: string, ago: string) => q(`update public.waitlist_followups set closed_at = now() - $2::interval where id=$1 and closed_at is not null`, [fid, ago]);
 
-/** The helper's own binding for a withdrawal, computed here with the helper's a3 subquery (0326 waitlist_answer_erase_by). */
 const binding = async (withdrawalFid: string) =>
   (await q<{ followup_id: string }>(
     `select a3.followup_id
@@ -114,7 +92,6 @@ const rowFor = async (f: F, fid: string) => {
   return (await q(`select * from public.read_waitlist_followups($1,$2,$3)`, [f.studioId, f.userId, inv])).find((r: any) => r.followup_id === fid);
 };
 
-/** THE ASSERTION: the row for this withdrawal shows the bound answer (by text), prints that answer's erase date, or shows nothing at all. */
 async function expectBound(f: F, withdrawalFid: string) {
   const row = await rowFor(f, withdrawalFid);
   expect(row, "the withdrawal row was not returned").toBeTruthy();
@@ -131,7 +108,6 @@ async function expectBound(f: F, withdrawalFid: string) {
   expect(new Date(row.erase_by).getTime()).toBe(new Date(eb).getTime());
 }
 
-/** A decline row always shows its own answer. */
 async function expectOwn(f: F, declineFid: string, label: string) {
   const row = await rowFor(f, declineFid);
   expect(row.why_not_work).toBe(`WHY-${label}`);
@@ -142,7 +118,7 @@ describe("0327: a withdrawal row shows the answer the retention helper binds it 
   it("1. THE BUG SEQUENCE: withdraw -> Keep -> invite again (new window) -> decline: the old withdrawal does NOT show the later answers", async () => {
     const f = await seed("s1");
     const e = await entry(f, "s1");
-    const w = await withdraw(f, e); // a withdrawal with no earlier decline
+    const w = await withdraw(f, e);
     const d = await declineThenHandle(f, e, "s1d", false);
     await openedAt(w, "10 days");
     await closedAt(w, "9 days");
@@ -150,7 +126,6 @@ describe("0327: a withdrawal row shows the answer the retention helper binds it 
     expect(await binding(w)).toBeNull();
     await expectBound(f, w);
     await expectOwn(f, d, "s1d");
-    // 4 (folded in). The closed withdrawal has no answer to keep it visible, so it drops from the default list; the decline stays.
     const list = await q(`select followup_id from public.read_waitlist_followups($1,$2,null)`, [f.studioId, f.userId]);
     expect(list.map((r: any) => r.followup_id)).not.toContain(w);
     expect(list.map((r: any) => r.followup_id)).toContain(d);
@@ -181,7 +156,7 @@ describe("0327: a withdrawal row shows the answer the retention helper binds it 
     await q(`update public.waitlist_decline_answers set submitted_at = date_trunc('second', now() - interval '12 days') where followup_id in ($1,$2)`, [d1, d2]);
     await openedAt(w, "5 days");
     const b = await binding(w);
-    expect(b).toBe([d1, d2].sort().reverse()[0]); // followup_id desc
+    expect(b).toBe([d1, d2].sort().reverse()[0]);
     await expectBound(f, w);
     expect((await rowFor(f, w)).why_not_work).toBe(b === d1 ? "WHY-s3a" : "WHY-s3b");
   });
@@ -193,7 +168,7 @@ describe("0327: a withdrawal row shows the answer the retention helper binds it 
     await expectBound(f, w);
     expect(await binding(w)).toBeNull();
     let list = await q(`select followup_id from public.read_waitlist_followups($1,$2,null)`, [f.studioId, f.userId]);
-    expect(list.map((r: any) => r.followup_id)).toContain(w); // open: always listed
+    expect(list.map((r: any) => r.followup_id)).toContain(w);
     await q(`select * from public.keep_waitlist_withdrawal($1,$2,$3)`, [f.studioId, f.userId, w]);
     await expectBound(f, w);
     list = await q(`select followup_id from public.read_waitlist_followups($1,$2,null)`, [f.studioId, f.userId]);
@@ -228,7 +203,6 @@ describe("0327: erased answers and decline rows", () => {
     await openedAt(w, "10 days");
     await closedAt(w, "9 days");
     await answerAt(d1, "2 days");
-    // Erase ONLY the earlier answer (the owner's erase is entry-wide; this isolates the display rule).
     await q(`update public.waitlist_decline_answers set why_not_work = null, better_times = null, erased_at = now() - interval '1 day' where followup_id = $1`, [d0]);
     expect(await binding(w)).toBe(d0);
     const row = await rowFor(f, w);
@@ -237,7 +211,6 @@ describe("0327: erased answers and decline rows", () => {
     expect(row.answers_erased_at).not.toBeNull();
     expect(row.erase_by).toBeNull();
     expect(new Date(row.submitted_at).getTime()).toBe(new Date((await q(`select submitted_at from public.waitlist_decline_answers where followup_id=$1`, [d0]))[0].submitted_at).getTime());
-    // The later decline still shows its own answers, unaffected.
     await expectOwn(f, d1, "n3late");
   });
 
@@ -247,7 +220,7 @@ describe("0327: erased answers and decline rows", () => {
     const d1 = await declineThenHandle(f, e, "n2a");
     const w1 = await withdraw(f, e);
     const d2 = await declineThenHandle(f, e, "n2b");
-    const w2 = await withdraw(f, e); // Kept: an open withdrawal would hold the entry back from the next invitation
+    const w2 = await withdraw(f, e);
     const d3 = await declineThenHandle(f, e, "n2c", false);
     await answerAt(d1, "40 days");
     await openedAt(w1, "30 days");
@@ -262,11 +235,10 @@ describe("0327: erased answers and decline rows", () => {
     const withdrawals = (rows: any[]) => rows.filter((r) => r.kind === "withdrawal");
     const after = await all();
     try {
-      await adminQuery(downSql); // 0326's read
+      await adminQuery(downSql);
       const before = await all();
       expect(declines(before).length).toBe(3);
-      expect(declines(after)).toEqual(declines(before)); // every column of every decline row
-      // The change is real and confined to withdrawals: at least one withdrawal row differs.
+      expect(declines(after)).toEqual(declines(before));
       expect(JSON.stringify(withdrawals(after))).not.toBe(JSON.stringify(withdrawals(before)));
     } finally {
       await adminQuery(upSql);
@@ -275,15 +247,11 @@ describe("0327: erased answers and decline rows", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The files: one clause, ACL by name, md5 pins, the down restores 0326 byte for byte, and up / down / up on the real database.
-// ---------------------------------------------------------------------------
 const MIGRATIONS = join(__dirname, "..", "..", "supabase");
 const upSql = readFileSync(join(MIGRATIONS, "migrations", "0327_waitlist_followup_read_bound.sql"), "utf8");
 const downSql = readFileSync(join(MIGRATIONS, "rollbacks", "0327_waitlist_followup_read_bound.down.sql"), "utf8");
 const sql0326 = readFileSync(join(MIGRATIONS, "migrations", "0326_waitlist_retention_cleanup.sql"), "utf8");
 const LIVE_0326_MD5 = "bfff39742592fb6b4a3f43f9e2429417";
-// Pinned as a LITERAL, not derived from the file, so a changed body cannot quietly move its own pin.
 const NEW_0327_MD5 = "a1943da8ebdb12d8beb2be6f71ad8117";
 const fnOf = (text: string) => {
   const a = text.indexOf("create or replace function public.read_waitlist_followups(");
@@ -306,8 +274,8 @@ describe("0327 files", () => {
   it("the down restores 0326's function text byte for byte and pins its md5", () => {
     expect(fnOf(downSql)).toBe(fnOf(sql0326));
     expect(downSql).toContain(LIVE_0326_MD5);
-    expect(upSql).toContain(LIVE_0326_MD5); // named in the header as the body being replaced
-    expect(upSql).toContain(NEW_0327_MD5); // the self-check pins the new body
+    expect(upSql).toContain(LIVE_0326_MD5);
+    expect(upSql).toContain(NEW_0327_MD5);
   });
 
   it("opens its own transaction with the lock timeout inside it, and restates the ACL by name (all four roles revoked, service_role granted)", () => {
@@ -329,7 +297,7 @@ describe("0327 files", () => {
     const outside = upSql.replace(fnOf(upSql), "").replace(/do \$\$[\s\S]*?end \$\$;/, "");
     expect(outside).not.toMatch(/\b(insert|update|delete|truncate|alter\s+table|create\s+table|drop|create\s+index|create\s+trigger)\b/i);
     expect((upSql.match(/create or replace function/g) ?? []).length).toBe(1);
-    expect(upSql).not.toContain("waitlist_answer_erase_by(uuid)\n"); // the retention helper is not redefined here
+    expect(upSql).not.toContain("waitlist_answer_erase_by(uuid)\n");
     expect(upSql).not.toMatch(/create or replace function public\.waitlist_answer_erase_by/);
   });
 });

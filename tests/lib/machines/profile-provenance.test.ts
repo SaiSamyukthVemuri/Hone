@@ -4,9 +4,6 @@ import { APILUS_3G_PROFILES } from "@/lib/machines/apilus-3g";
 import { profileProvenance } from "@/lib/machines/profile-provenance";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 
-// DEFAULT-PROFILES item 6. Provenance is derived from the profile and claims
-// nothing the profile does not: documentation alone never reads as confirmed.
-
 const SENIOR = APILUS_3G_PROFILES.find((p) => p.profileId === "dectro-apilus:senior-3g")!;
 const JUNIOR = APILUS_3G_PROFILES.find((p) => p.profileId === "dectro-apilus:junior-3g")!;
 

@@ -3,13 +3,6 @@ import { adminQuery, asUser, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
 
-// ===========================================================================
-// STUDIO-READY-02b (#824) — migration 0218: inviting a receptionist, against
-// the real acceptance commands (0141's reconcile_my_pending_invitation and
-// admin_accept_pending_invitation, which 0218 does NOT re-emit) and 0218's
-// re-emitted link_invited_membership.
-// ===========================================================================
-
 let S: SynthStudio;
 const users: string[] = [];
 
@@ -94,7 +87,6 @@ describe("0218: a receptionist invitation becomes a receptionist membership, nev
       privacy: true,
       privacy_current: true,
     });
-    // ...and the new receptionist reaches the desk projection (receptionist_calendar_v2) the desk reads.
     const cal = await asUser(u.id, (q) =>
       q(`select count(*)::int as n from public.receptionist_calendar_v2($1, now(), now() + interval '7 days')`, [S.studioId]),
     );
@@ -131,7 +123,6 @@ describe("0218: conflicts and the role-aware chooser signal (Codex on #850)", ()
   it("refuses a receptionist invitation when ANOTHER user holds an active desk row under that email (P2 4243953169)", async () => {
     const holder = await seedAuthUser("desk-holder");
     const claimant = await seedAuthUser("desk-claimant");
-    // The holder already works the desk under the shared address.
     await adminQuery(
       `select public.add_studio_receptionist($1, $2, $3, 'Holder', $4)`,
       [S.studioId, owner().practitionerId, holder.id, `shared-${holder.id.slice(0, 6)}@harness.local`],
@@ -162,12 +153,10 @@ describe("0218: conflicts and the role-aware chooser signal (Codex on #850)", ()
       owner().practitionerId,
       formerRow,
     ]);
-    // An INACTIVE row under the address does not block the new person.
     await adminQuery(`update auth.users set email = $2 where id = $1`, [successor.id, shared]);
     await invite(shared, "receptionist");
     expect((await accept(successor.id)).status).toBe("linked");
     expect(await memberships(successor.id)).toEqual({ practitioners: 0, desk: 1 });
-    // The owner tries to bring the old row back: the index refuses it.
     const err = await adminQuery(`select public.set_studio_receptionist_active($1, $2, $3, true)`, [
       S.studioId,
       owner().practitionerId,
@@ -271,7 +260,6 @@ describe("cancelling an invitation and removing a receptionist", () => {
   it("a CANCELLED (revoked) receptionist invitation cannot be accepted, by either acceptance command, and creates nothing", async () => {
     const u = await seedAuthUser("desk-revoked");
     const inv = await invite(u.email, "receptionist");
-    // the Team page's cancel (revokeInvitationAction) sets exactly this status
     await adminQuery(`update public.pending_invitations set status = 'revoked' where id = $1`, [inv]);
     expect(await accept(u.id)).toMatchObject({ status: "no_invitation" });
     const rec = await asUser(u.id, (q) => q(`select public.reconcile_my_pending_invitation() as r`));
@@ -300,12 +288,9 @@ describe("cancelling an invitation and removing a receptionist", () => {
           (e: unknown) => `refused:${errCode(e)}`,
         ),
       }));
-    // BEFORE: the same identity (same JWT claims, as an open session carries) reads its row and the projection
     expect(await desk(u.id)).toEqual({ rows: 1, cal: "ok" });
-    // the owner's Team page "Deactivate" (the 0216 command, run as the server action runs it)
     const done = await adminQuery(`select public.set_studio_receptionist_active($1, $2, $3, false) as r`, [S.studioId, owner().practitionerId, rowId]);
     expect(done.rows[0].r).toBe("updated");
-    // AFTER: no active row, and the desk projection is refused for the very next call
     const after = await desk(u.id);
     expect(after.rows).toBe(0);
     expect(after.cal).toMatch(/^refused:/);

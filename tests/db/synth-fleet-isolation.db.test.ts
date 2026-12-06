@@ -8,12 +8,6 @@ import {
   type SynthStudio,
 } from "./helpers/synth-fleet";
 
-// SAFE-SYNTH foundation test: the cross-tenant boundary. Studio A's
-// authenticated owner must not read, modify, or write into Studio B's data
-// through RLS. This is the negative-boundary primitive every later
-// tenant/provider P1 test reuses (Wave 6 boundary matrix, etc.). Runs against
-// the REAL migrated schema on the local Supabase stack (db-integration lane).
-
 let A: SynthStudio;
 let B: SynthStudio;
 

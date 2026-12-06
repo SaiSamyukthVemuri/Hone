@@ -4,12 +4,6 @@ import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
 
-// HON-8 (Chloe, iPad). MultiPlex under Thermolysis -> Modality is a NATIVE machine, bound to a NEW area only.
-//   1. A brand-new area: choosing MultiPlex shows the structured readings (slow and flash, the pulse count), no UL and no legacy thermolysis box; saving
-//      reopens the area as structured MultiPlex with the recorded values, in the database and on the card.
-//   (A SAVED legacy area is converted by an explicit step: see multiplex-copied-area-ipad.spec.ts.)
-// iPad WebKit emulation (the engine behind iPad Safari; NOT real Safari, NOT a real device). Runs only in the non-required `webkit-ipad-multiplex`
-// project (HONE_E2E_WEBKIT=1) and skips everywhere else. Synthetic data only, and no registered xCell unit: the studio has none.
 const T = 30_000;
 test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "webkit-ipad-multiplex", "runs in the webkit-ipad-multiplex project"); });
 
@@ -38,7 +32,7 @@ test("a brand-new area: MultiPlex shows the structured readings and reopens as s
   const { member, clientId } = await seed();
   await loginByMagicLink(page, member.email);
   const sessionId = await startSession(page, clientId);
-  await page.getByTestId("add-settings-block-cta").click({ timeout: T }); // "+ Add settings block to start charting"
+  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await page.getByRole("button", { name: "Thermolysis", exact: true }).first().click();
   await modality(page).selectOption("Multiplex");
   await expect(inputs(page)).toHaveCount(7, { timeout: T });

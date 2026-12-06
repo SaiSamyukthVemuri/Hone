@@ -8,10 +8,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// P1-A: a same-studio practitioner can read the COMPLETE signed consent record
-// (body snapshot + photo response); another studio cannot. RLS on
-// client_consent_signatures is is_studio_member(studio_id) SELECT-only (0057).
-
 afterAll(async () => {
   await closePool();
 });
@@ -92,7 +88,6 @@ describe("consent signature visibility (RLS)", () => {
   it("no browser role may INSERT/UPDATE/DELETE a signature (append-only, immutable)", async () => {
     const a = await seedStudio("consentImm");
     const { signatureId } = await seedSignature(a, "treatment_consent", "accepted");
-    // UPDATE by a same-studio member is denied (no UPDATE policy → 0 rows).
     const upd = await userQuery(
       a.userId,
       "update public.client_consent_signatures set signature_name = 'x' where id = $1",

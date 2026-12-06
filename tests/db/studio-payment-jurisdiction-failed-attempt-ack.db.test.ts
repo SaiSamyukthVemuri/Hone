@@ -9,21 +9,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// 0257: initialize_studio_payment_jurisdiction_from_history_v2
-// ===========================================================================
-//
-// A failed, terminal, claim-free live or unknown-mode provisioning attempt
-// that named no account blocks 0214's command (F6 refuses a null account in
-// those modes). v2 accepts it only when the operator acknowledges exactly
-// those attempt ids with the fixed census evidence value. Everything else is
-// 0214's behaviour. Synthetic data only.
-//
-// History has to exist before any jurisdiction row, which the live guards
-// forbid, so fixtures write it as the owner role with
-// session_replication_role = replica (CHECKs stay on), as the 0214 history
-// suite does. The ids are random; the stack is single-use.
-
 const EVIDENCE = "stripe_live_account_census_by_studio_metadata";
 
 afterAll(async () => {
@@ -47,7 +32,6 @@ async function raw(table: string, row: Record<string, unknown>): Promise<void> {
   });
 }
 
-/** A live-bound CA studio with cad history: the baseline v1 accepts. */
 async function activeCa(label: string): Promise<SeededStudio> {
   const s = await studio(label);
   await raw("studio_payment_settings", {
@@ -68,7 +52,6 @@ type AttemptOpts = {
   account?: string | null;
 };
 
-/** One provisioning attempt; defaults to the qualifying shape (failed, live, terminal, no claim, no account). */
 async function attempt(s: SeededStudio, o: AttemptOpts = {}): Promise<string> {
   const id = randomUUID();
   const status = o.status ?? "failed";
@@ -125,7 +108,6 @@ async function audit(studioId: string) {
        from public.studio_payment_jurisdiction_changes where studio_id=$1`, [studioId])).rows;
 }
 
-// ---------------------------------------------------------------------------
 describe("J10-A the failed live null-account attempt", () => {
   it("A1 v1 refuses it, v2 refuses it without an acknowledgement, v2 with the exact id initializes", async () => {
     const s = await activeCa("a1");
@@ -193,7 +175,6 @@ describe("J10-A the failed live null-account attempt", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J10-B nothing else is cured", () => {
   it.each([
     ["pending", { status: "pending" as const }],
@@ -246,7 +227,6 @@ describe("J10-B nothing else is cured", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J10-C test mode and other countries", () => {
   it("C1 a failed TEST-mode null-account attempt is acknowledged through the test array, not the failed array", async () => {
     const s = await activeCa("c1");
@@ -291,7 +271,6 @@ describe("J10-C test mode and other countries", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J10-D audit columns", () => {
   it("D1 the check constraint pairs the ids with the fixed evidence value", async () => {
     const s = await activeCa("d1");
@@ -311,7 +290,6 @@ describe("J10-D audit columns", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J10-E privileges", () => {
   const V2SIG = "public.initialize_studio_payment_jurisdiction_from_history_v2(uuid,text,text,text,text,text,boolean,text[],uuid[],uuid[],text)";
   const V1SIG = "public.initialize_studio_payment_jurisdiction_from_history(uuid,text,text,text,text,text,boolean,text[],uuid[])";

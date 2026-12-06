@@ -2,15 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR A of the app-wide smart-payment-status plan: practitioner surfaces
-// derive payment copy from the shared presenter instead of making static
-// claims. The presenter's own copy and derivation are proved in
-// tests/lib/payments/payment-status-presenter.test.ts. This suite pins:
-//   * the banned stale strings are GONE from the PR-A surfaces
-//   * the mode row keys off the RUNTIME, never the nullable row
-//   * a failed read degrades to unknown; manual fees are never automatic
-//   * public booking stays card-free; getting-started counts are mode-scoped
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -59,7 +50,6 @@ describe("Settings → Payments is presenter-driven", () => {
     expect(page).toMatch(/connectBannerCopy\(runtimeMode, connect\)/);
     expect(page).toMatch(/derivePortalCardCapability\(/);
     expect(page).toMatch(/bookingCardCopy\(bookingCardCollection\(\)\)/);
-    // Runtime mode from the deployment, not the row.
     expect(page).toMatch(/const runtimeMode = currentRuntimeMode\(\)/);
   });
 
@@ -72,7 +62,6 @@ describe("Settings → Payments is presenter-driven", () => {
     expect(component).toMatch(/\{banner\.detail\}/);
     expect(component).toMatch(/\{portalCardMessage\}/);
     expect(component).toMatch(/\{bookingCardMessage\}/);
-    // The old row-derived test banner is gone.
     expect(component).not.toMatch(/showTestBanner/);
     expect(component).not.toMatch(/Test mode: not collecting payments/);
   });
@@ -80,7 +69,6 @@ describe("Settings → Payments is presenter-driven", () => {
   it("the mode readiness row keys off the RUNTIME (row-null bug fixed)", () => {
     expect(component).toMatch(/const isTestMode = runtimeMode !== "live"/);
     expect(component).not.toMatch(/const isTestMode = livemode !== true/);
-    // Test-branch copy stays available for test runtime.
     expect(component).toMatch(/Test mode: no live charges/);
   });
 

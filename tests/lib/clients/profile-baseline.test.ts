@@ -23,9 +23,6 @@ import {
   type ProfileBaseline,
 } from "@/lib/clients/profile-baseline";
 
-// Identity readiness (Privacy R1/R2, Insurance C-3/C-4/C-5): the profile save writes only what the staff member
-// changed, and only while the stored value is still what their page loaded. Synthetic values only.
-
 const LOADED: ProfileBaseline = {
   name: "Dana Reyes", preferred_name: "Dee", pronouns: "she/her", date_of_birth: "1990-01-02", phone: "604-555-0100",
   email: "dana@example.test", address: "1 Test St", fitzpatrick_type: 3, allergies: "none", emergency_contact_name: "Sam",
@@ -59,7 +56,6 @@ describe("planProfileUpdate writes only submitted, changed fields", () => {
   });
 
   it("a stale tab cannot blank a value that a newer edit set: its blank is a change against ITS baseline only", () => {
-    // The tab loaded phone = null; someone else then stored a phone. This tab submits phone "" (unchanged for it).
     const stale: ProfileBaseline = { ...LOADED, phone: null };
     expect(planProfileUpdate(fd({ phone: "", address: "2 New Rd" }), stale)).toEqual({
       ok: true, patch: { address: "2 New Rd" }, conditions: [{ key: "address", value: "1 Test St" }],
@@ -72,7 +68,6 @@ describe("planProfileUpdate writes only submitted, changed fields", () => {
     if (plan.ok) {
       expect(plan.conditions).toEqual([
         { key: "phone", value: "604-555-0100" }, { key: "fitzpatrick_type", value: 3 }, { key: "allergies", value: "none" },
-        // phone is an identity field: the other two identity fields are guarded for the duplicate check
         { key: "name", value: "Dana Reyes", guard: true }, { key: "date_of_birth", value: "1990-01-02", guard: true },
       ]);
     }
@@ -152,11 +147,9 @@ describe("guard conflict, then Save again (Insurance Q-3)", () => {
     const edit = { name: "Dana R. Reyes" };
     const plan = planProfileUpdate(fd(edit), LOADED);
     if (!plan.ok) throw new Error("plan");
-    // Someone else moved the phone after this page loaded.
     const stored = { name: "Dana Reyes", phone: "604-555-0199", date_of_birth: "1990-01-02" };
     const conflicts = describeConflicts(plan, stored);
     expect(conflicts).toEqual([{ key: "phone", label: "Phone", current: "604-555-0199", yours: "604-555-0100", guard: true }]);
-    // The form adopts the current value (never writes the old one back) and the person presses Save again.
     const adopted = adoptCurrent(LOADED, conflicts);
     expect(adopted.phone).toBe("604-555-0199");
     const again = planProfileUpdate(fd({ ...edit, phone: "604-555-0199" }), adopted);
@@ -188,7 +181,6 @@ describe("a long field changed underneath is a conflict, not a silent overwrite 
     if (!p.ok) throw new Error("plan");
     return p;
   })();
-  // The long field is compared by value (inside the 0281 function in production); here only the conflict wording.
   const unconditioned = plan.conditions.filter((c) => c.key === "allergies");
   const check = (stored: Record<string, unknown>) => describeConflicts({ ...plan, conditions: unconditioned }, stored);
   it("only the long field is checked by reading; the short field keeps its URL condition", () => {
@@ -272,7 +264,6 @@ describe("two distant edits cannot hide the second one (Insurance M-8, M-9, M-10
     expect(p.current.clipped && p.yours.clipped).toBe(true);
     expect(p.current.regionTruncated).toBe(true);
     expect(p.yours.regionTruncated).toBe(true);
-    // the second edit is NOT in the preview: that is exactly why the person must open the full text
     expect(p.yours.text).not.toContain("SECOND-EDIT");
     expect(p.yours.full).toContain("SECOND-EDIT");
     expect(needsFullTextOpen(conflict)).toBe(true);
@@ -288,7 +279,7 @@ describe("two distant edits cannot hide the second one (Insurance M-8, M-9, M-10
     const yrs = conflictOpenedKey("allergies", "yours");
     expect(sidesToOpen(conflict)).toEqual(["current", "yours"]);
     expect(applyMineAllowed([conflict], new Set())).toBe(false);
-    expect(applyMineAllowed([conflict], new Set([conflictOpenedKey("pronouns", "current")]))).toBe(false); // another field's expand does not release it
+    expect(applyMineAllowed([conflict], new Set([conflictOpenedKey("pronouns", "current")]))).toBe(false);
     expect(applyMineAllowed([conflict], new Set([cur]))).toBe(false);
     expect(applyMineAllowed([conflict], new Set([yrs]))).toBe(false);
     expect(applyMineAllowed([conflict], new Set([cur, yrs]))).toBe(true);
@@ -302,13 +293,12 @@ describe("two distant edits cannot hide the second one (Insurance M-8, M-9, M-10
   });
   it("clips on code points: an emoji at the cut is never split into a lone surrogate", () => {
     const emoji = "😀";
-    // put astral characters across the region boundaries
     const a = emoji.repeat(2_000) + "A" + emoji.repeat(2_000);
     const b = emoji.repeat(2_000) + "B" + emoji.repeat(2_000);
     const p = conflictPreview(a, b);
     for (const side of [p.current, p.yours]) {
-      expect(side.text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/); // no lone high surrogate
-      expect(side.text).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/); // no lone low surrogate
+      expect(side.text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+      expect(side.text).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
     }
     expect(p.current.text).toContain("A");
     expect(p.yours.text).toContain("B");
@@ -325,7 +315,6 @@ describe("two distant edits cannot hide the second one (Insurance M-8, M-9, M-10
 });
 
 describe("asymmetric conflicts are never a dead end (Insurance N-1, Privacy Z1)", () => {
-  // "now" is short and shown whole; "your change" is long, far-apart, and clipped. A side shown whole counts as seen.
   const yours = "FIRST" + "m".repeat(3_000) + "LAST";
   const conflict = { key: "allergies" as const, current: "latex", yours };
 
@@ -364,7 +353,7 @@ describe("whitespace-only conflicts are labelled (Insurance N-3)", () => {
   });
   it("does not flag a real difference or an identical pair", () => {
     expect(conflictPreview("a b", "a c").whitespaceOnly).toBe(false);
-    expect(conflictPreview("a b", "ab").whitespaceOnly).toBe(false); // N5-2: removing the only space is a real change
+    expect(conflictPreview("a b", "ab").whitespaceOnly).toBe(false);
     expect(conflictPreview("a b", "a b").whitespaceOnly).toBe(false);
     expect(conflictPreview("latex", "").whitespaceOnly).toBe(false);
   });
@@ -401,10 +390,8 @@ describe("scroll arithmetic and the first differing run (W-1/N5-1, W-2)", () => 
 });
 
 describe("bounded re-sync search (P-1/R6-1)", () => {
-  // Distinct, non-repeating text so an anchor can only match where it truly re-appears.
   const unique = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `${tag}${String(i).padStart(5, "0")} `).join("");
 
-  /** Runs conflictPreview while counting String.prototype.indexOf calls: the work bound, independent of machine speed. */
   function withIndexOfCount<T>(fn: () => T): { result: T; calls: number } {
     const original = String.prototype.indexOf;
     let calls = 0;
@@ -430,19 +417,17 @@ describe("bounded re-sync search (P-1/R6-1)", () => {
     const t0 = performance.now();
     const { result: p, calls } = withIndexOfCount(() => conflictPreview("a".repeat(30_000), "b".repeat(30_000)));
     expect(calls).toBeLessThanOrEqual(CONFLICT_RESYNC_WINDOW_POINTS + 1);
-    expect(performance.now() - t0).toBeLessThan(2_000); // generous ceiling only; the call count above is the real bound
+    expect(performance.now() - t0).toBeLessThan(2_000);
     expect(p.moreChanges).toBe(true);
     expect(Array.from(p.current.full.slice(p.current.diffStart, p.current.diffEnd)).length).toBe(CONFLICT_RESYNC_WINDOW_POINTS);
   });
   it("a re-sync only PAST the window is not found: the run ends exactly at the window and more changes are reported", () => {
-    // Both sides differ for far more than 4,000 code points, then share a unique tail that could re-sync them.
     const common = unique("tail", 40);
     const a = unique("a", 800) + common;
     const b = unique("b", 800) + common;
     expect(Array.from(unique("a", 800)).length).toBeGreaterThan(CONFLICT_RESYNC_WINDOW_POINTS);
     const { result: p, calls } = withIndexOfCount(() => conflictPreview(a, b));
     expect(calls).toBeLessThanOrEqual(CONFLICT_RESYNC_WINDOW_POINTS + 1);
-    // Only the window-end path returns a run of exactly the window length on both sides.
     expect(Array.from(p.current.full.slice(p.current.diffStart, p.current.diffEnd)).length).toBe(CONFLICT_RESYNC_WINDOW_POINTS);
     expect(Array.from(p.yours.full.slice(p.yours.diffStart, p.yours.diffEnd)).length).toBe(CONFLICT_RESYNC_WINDOW_POINTS);
     expect(p.moreChanges).toBe(true);

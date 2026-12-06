@@ -18,7 +18,6 @@ describe("the calendar URLs of the five-user spec", () => {
     }
   });
   it("the Month view is anchored to the month of the seeded day, not of today", () => {
-    // The last days of a month: the seeded day (a few days ahead) falls in the NEXT month.
     for (const [day, month] of [
       ["2026-12-02", "2026-12-01"],
       ["2027-01-01", "2027-01-01"],

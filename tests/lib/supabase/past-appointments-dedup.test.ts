@@ -2,24 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #156 (migration 0068). getPastConfirmedAppointmentsForClient is
-// the single dedup site between past confirmed appointments and
-// charted sessions. After 0068 it must:
-//
-//   1. Prefer the explicit sessions.appointment_id link (exact, robust
-//      to same-day visits and reschedules).
-//
-//   2. Fall back to the +/- 2 hour starts_at proximity heuristic ONLY
-//      for sessions where appointment_id is null (legacy + client-
-//      scoped rows). A session that already has an explicit link must
-//      NOT also participate in the proximity scan, or the same visit
-//      could be counted twice.
-//
-// These invariants are enforced as text on the source file so a
-// future refactor that drops the split (e.g. recomputes a single
-// list from started_at without consulting appointment_id) is caught
-// by `npm test`.
-
 const QUERIES_PATH = path.resolve(
   __dirname,
   "../../../lib/supabase/queries.ts",
@@ -36,9 +18,6 @@ function helperBlock(): string {
 
 describe("getPastConfirmedAppointmentsForClient prefers the explicit FK", () => {
   it("exports a session-shape type carrying appointment_id alongside started_at", () => {
-    // The shared type lives outside the function block and carries the
-    // canonical shape; assert against the type definition by name so
-    // callers compile against the same contract.
     const typeBlock =
       SOURCE.match(
         /export type KnownSessionForPastAppointmentDedup[\s\S]*?\};/,
@@ -67,10 +46,6 @@ describe("getPastConfirmedAppointmentsForClient prefers the explicit FK", () => 
 
   it("collects the proximity window only from unlinked sessions", () => {
     const fn = helperBlock();
-    // The unlinked-session bucket is populated only when
-    // s.appointment_id is null/false. The filter MUST consult only
-    // this bucket so a linked session does not also count as a
-    // proximity match against its own appointment.
     expect(fn).toMatch(/unlinkedSessionStartMs/);
     expect(fn).toMatch(/if \(s\.appointment_id\) \{/);
     expect(fn).toMatch(/unlinkedSessionStartMs\.push\(/);
@@ -95,23 +70,8 @@ describe("getPastConfirmedAppointmentsForClient prefers the explicit FK", () => 
   });
 });
 
-// ---------------------------------------------------------------------------
-// PR #157 supersedes the caller-side check from PR #156. The client
-// profile no longer calls getPastConfirmedAppointmentsForClient; it
-// reads the timeline via getAppointmentsForClientProfile which joins
-// to sessions.appointment_id directly. The helper above stays in
-// queries.ts as a reusable utility (and is still validated by the
-// invariants in this file), but no production code calls it today.
-// We assert that explicitly so a future PR that re-enables it knows
-// to revisit the invariants on its new caller.
-// ---------------------------------------------------------------------------
-
 describe("getPastConfirmedAppointmentsForClient is currently unused by app code", () => {
   it("has no caller in app/ or lib/ (outside queries.ts itself)", () => {
-    // Walk app/ and lib/ in pure Node so the test works on any PATH
-    // (the GitHub Actions CI runner does not have ripgrep
-    // installed). We grep file contents for the symbol name and
-    // self-exclude the helper's home file.
     const { readdirSync, readFileSync, statSync } =
       require("node:fs") as typeof import("node:fs");
     const repoRoot = path.resolve(__dirname, "../../..");
@@ -156,10 +116,6 @@ describe("getPastConfirmedAppointmentsForClient is currently unused by app code"
         } catch {
           continue;
         }
-        // Match a CALL site, not the bare substring. The page may
-        // legitimately mention the helper name in a comment that
-        // explains why it is no longer called; we only flag actual
-        // invocations: `getPastConfirmedAppointmentsForClient(`.
         if (/\bgetPastConfirmedAppointmentsForClient\s*\(/.test(text)) {
           offenders.push(rel);
         }

@@ -12,20 +12,6 @@ import {
   type OrderableService,
 } from "@/lib/booking/service-order";
 
-// Canonical service ordering (Chloe: "the service I want first cannot reliably
-// reach the top").
-//
-// THE DEFECT THESE PIN. `services.sort_order` is `not null default 100` with no
-// uniqueness and a PER-MODALITY allocator, so ties are the NORMAL state. The
-// settings page ordered by (active, sort_order, name) while the reorder action
-// ordered by sort_order ALONE — a partial order, resolved by Postgres in heap
-// order, which changes after every UPDATE. The row at screen position N was
-// routinely not the row the action found at index N, and when the action found
-// the clicked row at index 0 it silently did nothing, forever.
-//
-// The fix is a TOTAL order — (sort_order, name, id) — shared by the settings
-// list, the reorder action, the public booking page and migration 0161's RPC.
-
 const svc = (
   id: string,
   name: string,
@@ -43,8 +29,6 @@ describe("compareServicePosition is a TOTAL order", () => {
   });
 
   it("breaks a name tie by id — the term that removes the LAST tie", () => {
-    // Two services can legitimately share a name across modalities. Without this
-    // term the database resolved the tie in heap order.
     expect(compareServicePosition(svc("a", "Same", 100), svc("b", "Same", 100))).toBeLessThan(0);
     expect(compareServicePosition(svc("b", "Same", 100), svc("a", "Same", 100))).toBeGreaterThan(0);
   });
@@ -54,7 +38,6 @@ describe("compareServicePosition is a TOTAL order", () => {
   });
 
   it("is deterministic regardless of input order — the whole point", () => {
-    // Every row at the legacy default 100: the exact production shape.
     const rows = [
       svc("id-3", "Electrolysis 30", 100),
       svc("id-1", "Client Consultation", 100),
@@ -146,8 +129,6 @@ describe("applyServiceMove mirrors the migration-0161 RPC arithmetic", () => {
   });
 
   it("repeated 'up' walks a service to the top one step at a time", () => {
-    // The behaviour Chloe expects and never got: Client Consultation reaches
-    // position 1 in a bounded number of taps.
     let order = ["e1", "e2", "e3", "consult"].map((id) => ({ id }));
     for (let i = 0; i < 3; i += 1) order = applyServiceMove(order, "consult", "up");
     expect(order.map((s) => s.id)).toEqual(["consult", "e1", "e2", "e3"]);
@@ -206,12 +187,6 @@ describe("isServiceMove", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Source parity: every surface must use the SAME three-term ordering.
-// ---------------------------------------------------------------------------
-// The defect was a DISAGREEMENT between orderings, so the durable guard is that
-// the settings page, the reorder action, the public booking query and migration
-// 0161's RPC all resolve to (sort_order, name, id).
 describe("every ordering surface uses the same canonical key", () => {
   const read = (rel: string) =>
     readFileSync(join(process.cwd(), rel), "utf8");
@@ -241,15 +216,11 @@ describe("every ordering surface uses the same canonical key", () => {
     const actions = read("app/(app)/settings/services/actions.ts");
     expect(actions).toMatch(/rpc\("reorder_studio_service"/);
     expect(actions).toMatch(/p_expected_position/);
-    // The old non-atomic swap is gone.
     expect(actions).not.toMatch(/neighbourSort - 1/);
     expect(actions).not.toMatch(/const \[newMine, newTheirs\]/);
   });
 
   it("the action returns the RPC's resulting order, not a bare ok", () => {
-    // The RPC does not always perform the requested move — a stale caller gets
-    // a normalize instead. Reporting a bare ok would let the client keep an
-    // optimistic order the database never agreed to.
     const actions = read("app/(app)/settings/services/actions.ts");
     expect(actions).toMatch(/const \{ data, error \} = await supabase\.rpc\("reorder_studio_service"/);
     expect(actions).toMatch(/return \{ ok: true, order: Array\.isArray\(data\)/);
@@ -259,14 +230,11 @@ describe("every ordering surface uses the same canonical key", () => {
 
   it("a stale session surfaces in place instead of tripping an error boundary", () => {
     const actions = read("app/(app)/settings/services/actions.ts");
-    expect(actions).toMatch(/try \{\s*const owner = await assertOwner\(\);[\s\S]*?\} catch/); // HON-124 item 20: the refusal is returned by assertOwner
+    expect(actions).toMatch(/try \{\s*const owner = await assertOwner\(\);[\s\S]*?\} catch/);
     expect(actions).toMatch(/Your session has expired/);
   });
 
   it("no dead reorder surface is left behind", () => {
-    // reorderServiceAction / normalizeServiceOrderAction / MoveButton were
-    // documented as a no-JS fallback but nothing ever posted to them. Dead code
-    // that claims a capability is worse than no code.
     const actions = read("app/(app)/settings/services/actions.ts");
     expect(actions).not.toMatch(/export async function reorderServiceAction/);
     expect(actions).not.toMatch(/export async function normalizeServiceOrderAction/);
@@ -280,21 +248,16 @@ describe("every ordering surface uses the same canonical key", () => {
   });
 
   it("a NEW service is placed at the studio-wide end, not per modality", () => {
-    // The per-modality allocator is the root of the tie problem: each modality
-    // ran its own 100/110/120 sequence, so two modalities guaranteed a
-    // duplicate at 100. A new service must not re-create what 0161 repairs.
     const actions = read("app/(app)/settings/services/actions.ts");
     expect(actions).toMatch(/async function nextStudioSortOrder\(studioId: string\)/);
     expect(actions).not.toMatch(/nextSortOrderForModality/);
     expect(actions).not.toMatch(/query\.is\("modality", null\) : query\.eq\("modality", modality\)/);
-    // And a transient read failure must NOT silently fall back to a constant.
-    expect(actions).toMatch(/place the new service in your menu/); // HON-124 item 20: a returned sentence, still no constant fallback
+    expect(actions).toMatch(/place the new service in your menu/);
   });
 
   it("the reorder controls are buttons with MEANINGFUL labels — no drag-only affordance", () => {
     const list = read("app/(app)/settings/services/ServiceOrderList.tsx");
     expect(list).toMatch(/type="button"/);
-    // The accessible name must carry the service NAME, never its UUID.
     expect(list).toMatch(/aria-label=\{`\$\{MOVE_LABELS\[direction\]\.label\}: \$\{row\.name\}`\}/);
     expect(list).not.toMatch(/aria-label=\{`[^`]*\$\{row\.id\}/);
     expect(list).not.toMatch(/draggable|onDragStart|dnd-kit|react-beautiful-dnd/);
@@ -307,8 +270,6 @@ describe("every ordering surface uses the same canonical key", () => {
   });
 
   it("exactly ONE position number is rendered per row", () => {
-    // A server-rendered badge plus a client-rendered line disagreed during an
-    // optimistic move. The client line is the single source of truth.
     const list = read("app/(app)/settings/services/ServiceOrderList.tsx");
     const page = read("app/(app)/settings/services/page.tsx");
     expect(list).toMatch(/Position \{position \+ 1\} of \{visibleIds\.length\}/);
@@ -328,9 +289,6 @@ describe("every ordering surface uses the same canonical key", () => {
   });
 
   it("the server-order ref only advances when the sync is actually applied", () => {
-    // Advancing it while a move was in flight marked that server order as
-    // "already seen", so it could never be adopted — the list would show a
-    // stale order until a full page load.
     const list = read("app/(app)/settings/services/ServiceOrderList.tsx");
     expect(list).toMatch(
       /if \(incoming !== serverOrderRef\.current && !pending\) \{\s*serverOrderRef\.current = incoming;/,

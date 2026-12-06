@@ -1,7 +1,3 @@
-// 05C through the real CLI process: `node scripts/eng/cli.mjs shepherd <pr> [--json] [--no-receipt]`, spawned with the
-// real node binary and an environment built here. PATH holds only a fake `gh` shim (and git), HOME and
-// GH_CONFIG_DIR are empty directories, so no route to the operator's gh session exists.
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterAll, describe, expect, test } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
@@ -20,13 +16,11 @@ afterAll(timed("cli afterAll cleanupTmp", cleanupTmp), HOOK_TIMEOUT);
 
 const ROOT = path.resolve(__dirname, "../../../..");
 const GIT = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).stdout.trim() || "/usr/bin/git";
-const TOKEN = "ghp_VERIFYbcFakeToken0Canary0000000000000"; // token-shaped, not a credential
+const TOKEN = "ghp_VERIFYbcFakeToken0Canary0000000000000";
 const PARENT_CANARIES = { GITHUB_TOKEN: "ghp_PARENTcanaryGITHUBTOKEN000000000000000", GH_DEBUG: "api", GH_REPO: "evil/repo", SECRET_CANARY: "do-not-inherit" };
 
 type CliRun = { status: number | null; stdout: string; stderr: string; log: any[]; receiptsDir: string; home: string };
 
-/** The spawned CLI reads the real clock, so the recorded run is re-dated to an hour ago: SPEC-05A §3.4 step 8's
- * 360-day window would otherwise turn every CI-dependent world into base_history_unverified a year after recording. */
 function freshRuns(w: any) {
   const x = JSON.parse(JSON.stringify(w));
   const recent = new Date(Date.now() - 3_600_000).toISOString().replace(/\.\d+Z$/, "Z");
@@ -153,7 +147,6 @@ describe("CLI: the real process", { timeout: 180_000 }, () => {
   });
 
   test("CLI-TOOLVERSION: run from a HEAD-less copy of the tool, toolVersion is null in the report and the receipt (README pass 2)", () => {
-    // The environment is built here (support/headless.ts), so the row holds in an archive, a checkout and CI alike.
     const copy = headlessRoot();
     const t = setup(world());
     const r = spawnSync(process.execPath, [path.join(copy, "scripts/eng/cli.mjs"), "shepherd", "800", "--json"], {
@@ -171,7 +164,6 @@ describe("CLI: the real process", { timeout: 180_000 }, () => {
   });
 
   test("CLI-RECEIPT-ROOT: by default receipts land under .eng/receipts/, gitignored, and never make the tool +dirty", () => {
-    // A git checkout copy of this tree (scripts/, .github/, .gitignore, package.json) committed in a scratch repo.
     const repo = tmp("git-");
     for (const p of ["scripts", ".github", ".gitignore", "package.json"]) fs.cpSync(path.join(ROOT, p), path.join(repo, p), { recursive: true });
     const git = (...a: string[]) => spawnSync("git", ["-c", "user.email=verifier@example.invalid", "-c", "user.name=verifier", ...a], { cwd: repo, encoding: "utf8" });

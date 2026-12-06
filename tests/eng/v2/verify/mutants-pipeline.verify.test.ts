@@ -22,13 +22,6 @@ import { ADVERSARIAL, SCENARIOS, matches, orderScenarios, type Scenario } from "
 import { WORKFLOW_ID, type World } from "./support/world";
 import { budgetGuard, SLOW_ROW_MS } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — mutation detection through the REAL pipeline.
-// Each mutant wraps the builder's real functions with one intentionally UNSAFE
-// change. A mutant is detected when some row that the real implementation
-// satisfies is broken by the mutant.
-// ===========================================================================
-
 const REAL_IMPL: Impl = {
   parsePrKey,
   parseCompare,
@@ -144,7 +137,6 @@ const MUTANTS: Array<[string, MutantFactory, string[]]> = [
     () => ({
       ...REAL_IMPL,
       bindCi: (a: any) => {
-        // the record shapes are SPEC §3.1 / §2.5 as amended: { runs: [...] }, { events, capped }
         const applicable = (a?.runs?.runs ?? []).filter(
           (r: any) =>
             r.workflowId === a.workflowId &&

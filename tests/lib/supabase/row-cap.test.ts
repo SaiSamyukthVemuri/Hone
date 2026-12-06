@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// A read AT the API row cap may have been cut, silently. The reads below are ordered by sort_order across
-// many sessions, so a cut can lose the NEWEST session's blocks. They must fail closed. Synthetic data only.
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 
 import { createClient } from "@/lib/supabase/server";

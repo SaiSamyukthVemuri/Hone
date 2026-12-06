@@ -9,7 +9,6 @@ const slot = (h: number, m: number, mins: number) => ({
 
 describe("consultationsThatFit", () => {
   it("counts non-overlapping starts, not every legal start", () => {
-    // A 60-minute service offers 9:00, 9:30, 10:00, 10:30: two fit, not four.
     const slots = [slot(9, 0, 60), slot(9, 30, 60), slot(10, 0, 60), slot(10, 30, 60)];
     expect(consultationsThatFit(slots, 0)).toBe(2);
   });
@@ -17,7 +16,7 @@ describe("consultationsThatFit", () => {
   it("a buffer between consultations reduces what fits", () => {
     const slots = [slot(9, 0, 60), slot(10, 0, 60), slot(11, 0, 60)];
     expect(consultationsThatFit(slots, 0)).toBe(3);
-    expect(consultationsThatFit(slots, 30)).toBe(2); // 9:00, then 10:30 is not a start
+    expect(consultationsThatFit(slots, 30)).toBe(2);
   });
 
   it("is zero for no slots and ignores malformed spans", () => {

@@ -7,18 +7,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// Migration 0104: the one-active-card partial unique is now per
-// (studio, client, MODE). A client may hold one active TEST card and one
-// active LIVE card simultaneously (required by the mode-scoped webhook
-// pre-flip); a same-mode duplicate active card is still refused.
-
-// FIXTURE ISOLATION (repeat-run safety) — same defect and same remedy as
-// tests/db/mode-scoped-connect-provisioning.db.test.ts.
-// `studio_payment_settings_stripe_account_id_key` is UNIQUE GLOBALLY on
-// stripe_account_id, so hard-coded `acct_cpm_*` ids bound this suite to
-// whichever studio ran first: green on a fresh database, duplicate-key on the
-// second run. Every synthetic id is derived from one run-unique namespace, so
-// the suite is repeatable without deleting anything and two namespaces coexist.
 const NS = randomUUID().slice(0, 8);
 const ACCT_TEST = `acct_cpm_${NS}_test`;
 const ACCT_LIVE = `acct_cpm_${NS}_live`;
@@ -29,8 +17,6 @@ let s: SeededStudio;
 
 beforeAll(async () => {
   s = await seedStudio("card-per-mode");
-  // Lineage prerequisites for client_payment_methods rows: a settings
-  // binding + a client_stripe_customers row per mode (0032/0058 FKs).
   for (const [acct, mode, cus] of [
     [ACCT_TEST, false, CUS_TEST],
     [ACCT_LIVE, true, CUS_LIVE],

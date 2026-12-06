@@ -9,8 +9,6 @@ import {
   buildTreatmentImagePath,
 } from "@/lib/images/treatment-images";
 
-// PR #271. Pure validation + server-path helpers for secure treatment images.
-
 describe("validateTreatmentImageUpload", () => {
   it("accepts jpeg/png/webp within the size limit (case-insensitive)", () => {
     for (const ct of ["image/jpeg", "image/png", "image/webp", "IMAGE/JPEG"]) {

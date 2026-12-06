@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
-// R1. WHAT THE REFUND PANEL PRINTS, run through react-dom/server on the real checkout card (output, not a source
-// grep). The panel must read OUR refund column AND the provider's (stripe_refund_status, 0240) through
-// refundDisplayState: a provider failure is never shown as "succeeded", an in-flight or disagreeing refund is never
-// shown as "failed", and none of those offers a new refund.
-
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
   recordAppointmentSettlementAction: async () => ({ ok: true }),
   waiveAppointmentFeeAction: async () => ({ ok: true }),
@@ -13,7 +8,6 @@ vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("next/link", async () => {
   const react = await import("react");
-  // useLinkStatus: the receipt panel's View receipt link is a PendingLink (HON-140).
   return { default: (props: { href: string; children?: ReactNode }) => react.createElement("a", { href: props.href }, props.children), useLinkStatus: () => ({ pending: false }) };
 });
 
@@ -157,7 +151,7 @@ describe("Insurance N1: the card container is keyed on the summary kind, not sty
     expect(emerald(render({}))).toBe(true);
     expect(emerald(render({ refundStatus: "succeeded", refundAmountCents: 12_000 }))).toBe(false);
     expect(emerald(render({ refundStatus: "pending_stripe" }))).toBe(false);
-    expect(emerald(render({ refundStatus: "succeeded" }))).toBe(false); // no readable amount -> review
+    expect(emerald(render({ refundStatus: "succeeded" }))).toBe(false);
     expect(emerald(render({ refundStatus: "succeeded", refundAmountCents: 12_000, stripeRefundStatus: "requires_action" }))).toBe(false);
     expect(emerald(render({ refundStatus: null, stripeRefundStatus: "failed" }))).toBe(false);
   });
@@ -202,7 +196,6 @@ describe("refund panel: the agreed states still read as before", () => {
   });
 });
 
-// Insurance F2 / F3: the header and the settlement gate use the SAME reading as the panel.
 function renderWithAppointment(a: Record<string, unknown>): string {
   const elig = {
     eligible: true as const,
@@ -257,7 +250,7 @@ describe("settlement gate (F3): cash-replacement controls open only when BOTH co
   const controls = (html: string) => html.includes("appointment-settlement-controls");
   it("agreed full refund: controls offered (the money went back)", () => {
     expect(controls(renderWithAppointment({ ...FULL, stripeRefundStatus: "succeeded" }))).toBe(true);
-    expect(controls(renderWithAppointment({ ...FULL }))).toBe(true); // provider silent
+    expect(controls(renderWithAppointment({ ...FULL }))).toBe(true);
   });
   it("ours succeeded but the provider failed/canceled/pending/requires_action: the card money stays HELD, no controls", () => {
     for (const p of ["failed", "canceled", "pending", "requires_action"]) {
@@ -272,8 +265,6 @@ describe("settlement gate (F3): cash-replacement controls open only when BOTH co
   });
 });
 
-// Pre-existing disclosure (Privacy): the refund id appears in the technical-details row. WHO sees it is decided by
-// TechnicalPaymentDetails, which returns null for a non-owner, so the id is not in a non-owner's DOM.
 describe("the refund id is owner-only in the DOM (technicalRowsForAttempt -> TechnicalPaymentDetails)", () => {
   const ID = "re_SECRET_REFUND_ID";
   it("owner: the id appears only inside the collapsed technical-payment-details disclosure", () => {
@@ -283,7 +274,7 @@ describe("the refund id is owner-only in the DOM (technicalRowsForAttempt -> Tec
     const open = html.lastIndexOf("technical-payment-details", at);
     expect(open, "inside the disclosure").toBeGreaterThan(-1);
     expect(html.slice(open, at)).not.toContain("</details>");
-    expect(html.split(ID)).toHaveLength(2); // exactly once
+    expect(html.split(ID)).toHaveLength(2);
   });
   it("non-owner: the id is nowhere in the rendered HTML", () => {
     const html = render({ refundStatus: "succeeded", refundAmountCents: 12_000, stripeRefundId: ID }, false);

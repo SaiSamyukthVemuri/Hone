@@ -5,11 +5,6 @@ import {
   validateRole,
 } from "@/lib/analytics/ids";
 
-// The opaque analytics identifier boundary (Correction 2). Proves it rejects
-// emails, phones, tokens, token paths, free text, names and malformed IDs —
-// fail closed, never throwing, never surfacing the rejected value. Synthetic
-// data only.
-
 const VALID_UUID = "11111111-1111-4111-8111-111111111111";
 
 const REJECTED_IDS: Array<[string, string]> = [

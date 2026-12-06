@@ -1,11 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { feeExecuteBlock, feePrepareBlock, type OneFeeAttempt } from "@/lib/billing/manual-fee-one-per-appointment";
 
-// The fake Stripe processor must state a PaymentIntent back the way real Stripe does, or the owner action "Close declined
-// attempt" cannot be exercised against it: retrieve returns the stored status and metadata with amount and currency present,
-// and cancel moves THAT object to "canceled". The last block runs close-declined and then the replacement fee end to end
-// against the real fake (no network, no Stripe key), with only the database rows faked.
-
 const RUN = "run-pistate01";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
@@ -80,13 +75,11 @@ beforeEach(() => {
 
 const key = (attempt: string) => `hone:no_show_fee:${attempt}:v1`;
 const create = (attempt: string, amount = 5000) =>
-  // The SDK method is reached through the fake client object; the label stays underscore-free of the money-grep spelling.
   (fakeMod.createFakeStripe() as unknown as { paymentIntents: Record<string, (...a: unknown[]) => Promise<Record<string, unknown>>> })
     .paymentIntents.create(
       { amount, currency: "cad", metadata: { hone_session_payment_charge_attempt_id: attempt, hone_charge_reason: "no_show_fee" } },
       { stripeAccount: ACCOUNT, idempotencyKey: key(attempt) },
     );
-// A declined create THROWS a card error that carries the PaymentIntent, as real Stripe does; this returns that intent.
 const createDeclined = async (attempt: string, amount = 5000): Promise<Record<string, unknown>> => {
   try {
     await create(attempt, amount);
@@ -158,11 +151,9 @@ describe("END TO END against the fake: decline, Close declined attempt, then the
     id, charge_type: "no_show", status, created_at: id === ATTEMPT ? "2026-11-14T10:00:00.000Z" : "2026-11-14T11:00:00.000Z", updated_at: new Date().toISOString(), ...over,
   });
   it("the declined attempt blocks, Close cancels it on the fake and records canceled, the appointment is freed, and the replacement charges once", async () => {
-    // 1. the fee is declined: the fake leaves a PaymentIntent in requires_payment_method
     ledger.setFakeStripeBehavior(RUN, key(ATTEMPT), "decline");
     const declined = await createDeclined(ATTEMPT);
     expect(declined.status).toBe("requires_payment_method");
-    // the refresh/webhook outcome that turns the decline into a failed row (the stored provider status is not canceled yet)
     h.row = {
       id: ATTEMPT, studio_id: STUDIO, client_id: "c1", appointment_id: "a1", charge_reason: "no_show_fee", status: "failed",
       amount_cents: 5000, currency: "cad", stripe_livemode: false, stripe_account_id: ACCOUNT, stripe_payment_intent_id: declined.id,
@@ -170,21 +161,16 @@ describe("END TO END against the fake: decline, Close declined attempt, then the
     };
     const before = asAttempt(ATTEMPT, "failed", { failure_code: "card_declined", stripe_payment_intent_id: declined.id as string, stripe_status: "requires_payment_method" });
     expect(feePrepareBlock([before], "no_show", new Date()), "blocked before Close").not.toBeNull();
-    // 2. Close declined attempt, through the real function and the real fake
     expect(await closeDeclinedFeeAttempt({ attemptId: ATTEMPT, studioId: STUDIO })).toMatchObject({ ok: true, outcome: "closed" });
     expect(h.updates).toEqual([{ stripe_status: "canceled" }]);
-    // 3. the PaymentIntent on the fake is now canceled and nothing was created by Close
     expect(await pis().retrieve(declined.id as string)).toMatchObject({ status: "canceled" });
-    // 4. the stored facts now free the appointment (state machine), for prepare and for executing the replacement
     const after = asAttempt(ATTEMPT, "failed", { failure_code: "card_declined", stripe_payment_intent_id: declined.id as string, stripe_status: h.row?.stripe_status as string });
     expect(feeAttemptState({ status: "failed", failure_code: "card_declined", has_payment_intent: true, stripe_status: "canceled", charged_at: null, stripe_charge_id: null }, new Date())).toMatchObject({ blocksNewCharge: false });
     expect(feePrepareBlock([after], "no_show", new Date())).toBeNull();
     expect(feeExecuteBlock({ id: REPLACEMENT, created_at: "2026-11-14T11:00:00.000Z" }, [after], new Date())).toBeNull();
-    // 5. the replacement fee charges once with its own key and its own PaymentIntent
     const paid = await create(REPLACEMENT);
     expect(paid).toMatchObject({ status: "succeeded", amount: 5000 });
     expect(paid.id).not.toBe(declined.id);
-    // 6. the ledger of effects: exactly two creates (distinct keys), one retrieve and one cancel (Close), nothing else
     const calls = fakeMod.getFakeStripeCalls(RUN);
     expect(calls.filter((c) => c.method === "pi_create" && !c.replay).map((c) => c.idempotencyKey)).toEqual([key(ATTEMPT), key(REPLACEMENT)]);
     expect(calls.filter((c) => c.method === "pi_cancel")).toHaveLength(1);
@@ -192,7 +178,7 @@ describe("END TO END against the fake: decline, Close declined attempt, then the
   });
   it("identity mismatch end to end: a PaymentIntent whose metadata names ANOTHER attempt is not canceled and the appointment stays blocked", async () => {
     ledger.setFakeStripeBehavior(RUN, key(REPLACEMENT), "decline");
-    const other = await createDeclined(REPLACEMENT); // metadata names REPLACEMENT, not ATTEMPT
+    const other = await createDeclined(REPLACEMENT);
     h.row = {
       id: ATTEMPT, studio_id: STUDIO, client_id: "c1", appointment_id: "a1", charge_reason: "no_show_fee", status: "failed",
       amount_cents: 5000, currency: "cad", stripe_livemode: false, stripe_account_id: ACCOUNT, stripe_payment_intent_id: other.id,

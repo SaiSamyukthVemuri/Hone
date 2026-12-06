@@ -1,24 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TwilioVerifyProvider } from "@/lib/waitlist/mobile-verification/twilio-verify-provider";
 
-// ===========================================================================
-// THE REAL TWILIO VERIFY ADAPTER — EVERY MAPPING, NO NETWORK
-// ===========================================================================
-//
-// `fetch` is stubbed in every test. Nothing here reaches Twilio, sends an SMS or
-// needs credentials that exist; the env below is fabricated so the adapter gets
-// past its own configuration check and no further.
-//
-// WHAT THIS FILE IS FOR. The adapter's whole job is to turn Twilio's vocabulary
-// into the four coarse values in `mobile-verification/types.ts`, and exactly one
-// of those values can promote a standing. So each mapping is asserted
-// individually rather than by sampling, and the two that would be dangerous if
-// wrong — `pending` on check, and a timeout on check — are asserted twice, once
-// for the value and once for what it must NOT be.
-
-// THE FLAG IS ONE OF THE ADAPTER'S OWN INPUTS, not just the resolver's. It
-// enforces the same four-input predicate, so a test that armed only the three
-// credentials would get `unavailable` from everything and prove nothing.
 const ENV_KEYS = [
   "HONE_MOBILE_VERIFICATION_LIVE",
   "TWILIO_ACCOUNT_SID",
@@ -30,7 +12,6 @@ const SAVED: Record<string, string | undefined> = {};
 const TO = "+15555550123";
 const CODE = "123456";
 
-/** Fabricated, and shaped like the real thing only so a URL can be built. */
 function configure(): void {
   process.env.HONE_MOBILE_VERIFICATION_LIVE = "true";
   process.env.TWILIO_ACCOUNT_SID = "ACtest0000000000000000000000000000";
@@ -108,8 +89,6 @@ describe("start — mapping", () => {
   }
 
   it("NEVER reports an approval, whatever the start endpoint says", () => {
-    // A start that reported an approval would be a possession proof nobody
-    // proved. There is no path to `approved` in `start` at all.
     return (async () => {
       stubFetch({ status: 201, body: { status: "approved" } });
       const outcome = await provider().start({ e164: TO });
@@ -126,16 +105,6 @@ describe("check — mapping", () => {
     ["200 canceled is a rejection", { status: 200, body: { status: "canceled" } }, "rejected"],
     ["404 (expired or consumed) collapses to rejected", { status: 404, body: {} }, "rejected"],
     ["429 is a rate limit", { status: 429, body: {} }, "rate_limited"],
-    // 60202 IS TERMINAL, SO IT IS `rejected` AND NOT `rate_limited`. P2 at
-    // b72d393d: ./types.ts puts "too many attempts" with wrong and expired, on
-    // purpose, and reserves `rate_limited` for a WINDOW limit.
-    //
-    // WITH HTTP 429, WHICH IS THE STATUS TWILIO ACTUALLY SENDS IT WITH. The first
-    // version of this case used 400 -- the status that made the fix look correct
-    // while a `status === 429` branch above still answered first for the real
-    // response. P2 at 7e5f78e1. The 400 variant is kept as well, so the mapping is
-    // pinned as status-INDEPENDENT rather than pinned to whichever status the
-    // fixture happened to pick.
     ["60202 with its REAL status 429 is a rejection", { status: 429, body: { code: 60202 } }, "rejected"],
     ["60202 with a 400 is the same rejection", { status: 400, body: { code: 60202 } }, "rejected"],
     ["60212 too many concurrent IS a window limit", { status: 400, body: { code: 60212 } }, "rate_limited"],
@@ -156,9 +125,6 @@ describe("check — mapping", () => {
   }
 
   it("a timeout is never reported as a rejection", async () => {
-    // The dangerous direction. A timed-out check may have been APPROVED on
-    // Twilio's side; `rejected` would tell a person their code was wrong about a
-    // proof that may well have succeeded.
     stubFetch({ status: 0, throws: "abort" });
     expect(await provider().check({ e164: TO }, CODE)).not.toBe("rejected");
   });
@@ -215,9 +181,6 @@ describe("the request it actually sends", () => {
 });
 
 describe("configuration is read per call, and its absence performs no request", () => {
-  // ALL FOUR, INCLUDING THE FLAG. That the adapter refuses on its own when the flag
-  // is unset is the fix for the P1 raised at b6cecbb0: the resolver's gate was the
-  // only enforcement point, and this class is exported.
   for (const missing of ENV_KEYS) {
     it(`${missing} absent -> unavailable, with NO request made`, async () => {
       delete process.env[missing];
@@ -240,8 +203,6 @@ describe("configuration is read per call, and its absence performs no request", 
 
 describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
   it("no secret, code or number appears in any returned value", async () => {
-    // The outcome is an enum, so this is cheap to state and worth stating: there
-    // is no shape in which the adapter can hand a caller something to log.
     for (const reply of [
       { status: 200, body: { status: "approved" } },
       { status: 400, body: { code: 60200, message: `bad To ${TO}` } },
@@ -261,23 +222,12 @@ describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
 });
 
 describe("the check path cannot re-expose what the contract coarsened", () => {
-  // P2 at b72d393d, and the half that matters more than the retry advice.
-  //
-  // ./types.ts collapses "wrong, expired, already-consumed, too many attempts" into
-  // ONE value because a surface must render one message: learning that a code
-  // EXISTED to be exhausted is learning that the number is on a waitlist. A
-  // distinct `rate_limited` for an exhausted verification handed that distinction
-  // straight back, which is the membership oracle this whole boundary is shaped to
-  // avoid.
 
   it("every terminal outcome is indistinguishable from a wrong code", async () => {
     const terminal: Reply[] = [
       { status: 200, body: { status: "pending" } },   // wrong code
       { status: 200, body: { status: "canceled" } },  // cancelled
       { status: 404, body: {} },                     // expired or consumed
-      // ATTEMPTS EXHAUSTED, AT THE STATUS TWILIO REALLY SENDS (429) and also at a
-      // 400. The first version of this list used only the 400, which is how the
-      // 7e5f78e1 defect survived a test that looked like it covered this exact case.
       { status: 429, body: { code: 60202 } },
       { status: 400, body: { code: 60202 } },
     ];
@@ -292,8 +242,6 @@ describe("the check path cannot re-expose what the contract coarsened", () => {
   });
 
   it("rate_limited on check is reachable ONLY from a genuine window limit", async () => {
-    // The counterweight: the value must still exist and still be reachable, or the
-    // assertion above could be satisfied by collapsing everything.
     for (const reply of [
       { status: 429, body: {} } as Reply,
       { status: 400, body: { code: 20429 } } as Reply,
@@ -304,9 +252,6 @@ describe("the check path cannot re-expose what the contract coarsened", () => {
   });
 
   it("start and check do not share a code set", async () => {
-    // 60203 is "max SEND attempts", which IS a window limit on start. It must not
-    // become a check outcome by sharing a set, and 60202 must not become a start
-    // outcome either.
     stubFetch({ status: 400, body: { code: 60203 } });
     expect(await provider().start({ e164: TO })).toBe("rate_limited");
     stubFetch({ status: 400, body: { code: 60202 } });
@@ -315,9 +260,6 @@ describe("the check path cannot re-expose what the contract coarsened", () => {
 });
 
 describe("the error code decides before the status class", () => {
-  // P2 at 7e5f78e1. Several Verify limit codes arrive with a 429 and several with a
-  // 400, so a branch keyed on the status class answers first and shadows the code
-  // table. The specific fact about a response must outrank the coarse one.
 
   it("a terminal code wins over a 429, on the check path", async () => {
     stubFetch({ status: 429, body: { code: 60202 } });
@@ -327,8 +269,6 @@ describe("the error code decides before the status class", () => {
   });
 
   it("a bare 429 with no code is still a window limit", async () => {
-    // The counterweight: moving the code table earlier must not strand the status
-    // branch it now sits above.
     stubFetch({ status: 429, body: {} });
     expect(await provider().check({ e164: TO }, CODE)).toBe("rate_limited");
     stubFetch({ status: 429, body: { code: 99999 } });
@@ -336,8 +276,6 @@ describe("the error code decides before the status class", () => {
   });
 
   it("a start limit code wins over its status class too", async () => {
-    // 60203 arrives with a 429 and 60212 with a 400; both are window limits on
-    // start, so the answer must not depend on which status Twilio chose.
     for (const reply of [
       { status: 429, body: { code: 60203 } } as Reply,
       { status: 400, body: { code: 60203 } } as Reply,

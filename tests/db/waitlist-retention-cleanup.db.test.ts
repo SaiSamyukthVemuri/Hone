@@ -6,11 +6,6 @@ import { join } from "node:path";
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// 0326 -- waitlist retention cleanup: the scheduled erase, read-time suppression, the run log and the purges.
-// ===========================================================================
-
-// The 0325 round-trip suite re-applies 0325 and, depending on file order, leaves 0325's two reads live. 0326 is idempotent, so restore it.
 beforeAll(async () => {
   await adminQuery(readFileSync(join(__dirname, "..", "..", "supabase", "migrations", "0326_waitlist_retention_cleanup.sql"), "utf8"));
 });
@@ -64,10 +59,8 @@ const decline = (t: { token: string; cap: string }, why = WHY, times = TIMES) =>
 const entryRow = (id: string) =>
   q(`select id, status, joined_at from public.new_client_waitlist_entries where id=$1`, [id]).then((r) => r[0]);
 
-
 const DAY = "interval '1 day'";
 const fidOf = async (entryId: string) => (await q(`select id from public.waitlist_followups where entry_id=$1 and kind='decline'`, [entryId]))[0].id as string;
-/** A declined entry whose answer was submitted `submittedAgo` ago. */
 async function declined(f: F, label: string, submittedAgo: string) {
   const e = await entry(f, label);
   await decline(await invite(f, e.id));
@@ -80,7 +73,6 @@ const close = (fid: string, ago: string) =>
 const answer = async (fid: string) => (await q(`select why_not_work, better_times, erased_at from public.waitlist_decline_answers where followup_id=$1`, [fid]))[0];
 const records = (fid: string) => q(`select * from public.waitlist_erase_records where followup_id=$1 and reason='retention'`, [fid]);
 const run = async (n = 1000) => (await q(`select * from public.run_waitlist_retention_cleanup($1)`, [n]))[0];
-/** Drain everything already overdue in the shared test database so a test's counts are its own. */
 const drain = async () => { for (let i = 0; i < 20; i++) { const r = await run(1000); if (r.remaining_answers + r.remaining_erase_records + r.remaining_outbox === 0) return; } };
 
 describe("the deadline: min(submitted + 90d, closed + 30d)", () => {
@@ -97,7 +89,7 @@ describe("the deadline: min(submitted + 90d, closed + 30d)", () => {
     const rec = await records(due.fid);
     expect(rec).toHaveLength(1);
     expect(rec[0]).toMatchObject({ kind: "decline", studio_id: f.studioId, reason: "retention" });
-    expect(new Date(rec[0].erased_at).getTime()).toBe(new Date(a.erased_at).getTime()); // one clock, one transaction
+    expect(new Date(rec[0].erased_at).getTime()).toBe(new Date(a.erased_at).getTime());
     expect(JSON.stringify(rec[0])).not.toMatch(/MarkQ7/);
     expect(await records(early.fid)).toHaveLength(0);
   });
@@ -181,11 +173,9 @@ describe("a late job never serves overdue text", () => {
     expect(lateExp).toMatchObject({ why_not_work: null, better_times: null });
     expect(lateExp.answers_erased_at).not.toBeNull();
     expect(exp.find((r: any) => r.answer_id === fresh.fid)).toMatchObject({ why_not_work: WHY, answers_erased_at: null });
-    // The text is still physically there until the job runs (suppression is computed at read time).
     expect((await answer(late.fid)).why_not_work).toBe(WHY);
     await run();
     expect((await answer(late.fid)).why_not_work).toBeNull();
-    // Closed and overdue: no longer listed, same as erased.
     const closedLate = await declined(f, "r5c", "40 days");
     await close(closedLate.fid, "31 days");
     const after = await q(`select * from public.read_waitlist_followups($1,$2,null)`, [f.studioId, f.userId]);
@@ -362,7 +352,6 @@ describe("the run log and the health read", () => {
     await expect(q(`select public.record_waitlist_retention_failure('some free text')`)).rejects.toMatchObject({ code: "22023" });
     const row = (await q(`select * from public.waitlist_retention_runs where id=$1`, [fid]))[0];
     expect(row).toMatchObject({ outcome: "failed", error_class: "route_error", erased_answers: 0 });
-    // Counts and class codes only: no free-text column exists.
     const cols = (await q(`select column_name from information_schema.columns where table_name='waitlist_retention_runs'`)).map((c: any) => c.column_name);
     expect(cols.sort()).toEqual(["erased_answers","error_class","failed_answers","finished_at","id","is_bootstrap","outcome","purge_failed","purged_erase_records","purged_outbox","purged_runs","remaining_answers","remaining_erase_records","remaining_outbox","started_at"]);
   });
@@ -373,7 +362,7 @@ describe("the run log and the health read", () => {
     const e = await entry(f, "h2a");
     await decline(await invite(f, e.id));
     const id = (await q(`select o.id from public.waitlist_decline_owner_emails o join public.waitlist_followups d on d.invitation_id = o.invitation_id where d.entry_id=$1`, [e.id]))[0].id;
-    expect((await q(`select stuck_held_outbox_count c from public.waitlist_retention_health()`))[0].c).toBe(before); // fresh: not stuck
+    expect((await q(`select stuck_held_outbox_count c from public.waitlist_retention_health()`))[0].c).toBe(before);
     await q(`update public.waitlist_decline_owner_emails set created_at = now() - interval '25 hours' where id=$1`, [id]);
     expect((await q(`select stuck_held_outbox_count c from public.waitlist_retention_health()`))[0].c).toBe(before + 1);
     await q(`update public.waitlist_decline_owner_emails set status='sent', sent_at=now() where id=$1`, [id]);
@@ -408,7 +397,6 @@ describe("grants", () => {
       const t = await q(`select has_table_privilege($1, 'public.waitlist_retention_runs', 'select,insert,update,delete') x`, [role]);
       expect(t[0].x).toBe(false);
     }
-    // And it works as service_role end to end.
     const out = await adminTx(async (tq) => {
       await tq("set local role service_role");
       return tq(`select outcome from public.run_waitlist_retention_cleanup(10)`);
@@ -446,14 +434,13 @@ describe("the down file", () => {
   it("right after up there is exactly one bootstrap success row, so health never reads 'missed' before the first real run", async () => {
     await q(`delete from public.waitlist_retention_runs where is_bootstrap`);
     await q(up);
-    await q(up); // re-applying must not add a second one
+    await q(up);
     const rows = await q(`select * from public.waitlist_retention_runs where is_bootstrap`);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ outcome: "success", erased_answers: 0, failed_answers: 0, error_class: null });
     expect(Date.now() - new Date(rows[0].finished_at).getTime()).toBeLessThan(120_000);
     const h = (await q(`select seconds_ago from (select extract(epoch from now() - last_success_at) as seconds_ago from public.waitlist_retention_health()) x`))[0];
-    expect(Number(h.seconds_ago)).toBeLessThan(93_600); // inside the 26-hour threshold
-    // A bootstrap row can only ever be a clean success.
+    expect(Number(h.seconds_ago)).toBeLessThan(93_600);
     await expect(q(`insert into public.waitlist_retention_runs (started_at, finished_at, outcome, is_bootstrap, error_class) values (now(), now(), 'failed', true, 'unknown')`)).rejects.toBeTruthy();
   });
 });

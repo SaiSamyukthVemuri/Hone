@@ -4,7 +4,6 @@ vi.mock("server-only", () => ({}));
 
 type Rows = Record<string, unknown[]>;
 const db = vi.hoisted(() => ({ rows: {} as Rows, errors: new Set<string>(), queried: [] as string[], ins: [] as Array<{ table: string; col: string; n: number; chars: number }> }));
-// The studio-live probe runs on the service role: serve it the same fixture client the user client uses.
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => (globalThis as { __uaClient?: unknown }).__uaClient }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => (((globalThis as { __uaClient?: unknown }).__uaClient = {
@@ -13,7 +12,6 @@ vi.mock("@/lib/supabase/server", () => ({
       const b: Record<string, unknown> = {};
       const done = () => ({ data: db.errors.has(table) ? null : (db.rows[table] ?? []), error: db.errors.has(table) ? { code: "XX000" } : null });
       for (const m of ["select", "eq", "is", "not", "lte", "gte", "order", "limit"]) b[m] = () => b;
-      // Records every id list a request carries, to prove no request URL grows past the gateway budget.
       b.in = (col: string, vals: unknown[]) => {
         db.ins.push({ table, col, n: vals.length, chars: vals.map((v) => encodeURIComponent(String(v))).join("%2C").length });
         return b;
@@ -147,7 +145,6 @@ describe("the authoritative balance", () => {
     if (r.ok) expect(r.items).toEqual([expect.objectContaining({ appointmentId: "a1", clientName: "Client a1", balance: { kind: "owed", outstandingCents: 10000, currency: "cad" } })]);
   });
   it("a partial card payment with no recorded quote cannot prove the price at visit time: 'Amount unavailable', refunded or not", async () => {
-    // Ruled by OPS (#1356): the current price is not proof of the price on the day, so no remainder is claimed.
     for (const row of [
       { session_id: "ss1", status: "succeeded", amount_cents: 6000, refund_status: null, refund_amount_cents: null, currency: "cad" },
       { session_id: "ss1", status: "succeeded", amount_cents: 6000, refund_status: "succeeded", refund_amount_cents: 2000, currency: "cad" },
@@ -227,9 +224,6 @@ describe("read-only", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// #1356 fix round: Privacy AO1 / AO2 and Insurance U1 / U2 / U3.
-// ---------------------------------------------------------------------------
 const card = (over: Record<string, unknown> = {}) => ({
   session_id: "ss1", status: "succeeded", amount_cents: 4000, refund_status: null, refund_amount_cents: null, stripe_refund_status: null, currency: "cad", ...over,
 });
@@ -269,7 +263,7 @@ describe("AO2 / U2: every other money form either counts or forces 'Amount unava
     db.rows.visit_bills = [{ appointment_id: "a1", total_cents: 10000, currency: "cad" }];
     const r = await loadUnpaidAttention(base);
     expect(r.ok && r.items.length).toBe(0);
-    expect(r.ok && r.unlisted).toBe(0);                 // paid: not "Amount unavailable" either
+    expect(r.ok && r.unlisted).toBe(0);
   });
   it("a failed charge on a deleted session is nothing", async () => {
     db.rows.sessions = [{ id: "ss1", appointment_id: "a1", deleted_at: "2026-11-02T00:00:00Z", price_paid_cents: null }];
@@ -291,7 +285,7 @@ describe("AO2 / U2: every other money form either counts or forces 'Amount unava
     expect(await balanceOf()).toEqual([{ kind: "owed", outstandingCents: 10000, currency: "cad" }]);
   });
   it("the extra money-form reads happen only for visits that would show an amount", async () => {
-    db.rows.payment_charge_attempts = [card({ amount_cents: 10000 })]; // fully paid by card: nothing to show
+    db.rows.payment_charge_attempts = [card({ amount_cents: 10000 })];
     await loadUnpaidAttention(base);
     expect(db.queried).not.toContain("manual_fee_charge_attempts");
   });
@@ -333,10 +327,6 @@ describe("U1: no request carries an id list near the gateway limit", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// HON-65 acceptance matrix (Photos' nine cases): the same rows through the appointment page's reducer and through Needs attention.
-// Synthetic data only. The rule: a visit the page calls "Paid" is never listed, and a visit is listed only when money is provably owed.
-// ---------------------------------------------------------------------------
 const { deriveAppointmentPaymentState } = await import("@/lib/billing/appointment-payment-state");
 const pageWord = () => {
   const attempts = (db.rows.payment_charge_attempts as Array<Record<string, unknown>>)
@@ -347,7 +337,6 @@ const pageWord = () => {
 const listed = async () => {
   const r = await loadUnpaidAttention(base);
   expect(r.ok).toBe(true);
-  // R2-1: a visit the page calls Paid is neither listed NOR counted as "no price Hone can verify".
   if (r.ok && pageWord() === "paid") expect(r.unlisted).toBe(0);
   return r.ok ? r.items.length : -1;
 };
@@ -394,11 +383,10 @@ describe("HON-65: the page's 'Paid' and Needs attention never contradict each ot
   it("7. two attempts, one fully refunded, in both orders: the page word follows (created_at, id) and the dashboard never lists a visit the page calls Paid", async () => {
     const refunded = (at: string) => card({ id: `r-${at}`, created_at: at, amount_cents: 10000, refund_status: "succeeded", refund_amount_cents: 10000, stripe_refund_status: "succeeded" });
     const repaid = (at: string) => card({ id: `p-${at}`, created_at: at, amount_cents: 10000 });
-    // The rows are handed over in the WRONG array order on purpose: the order is the timestamp, on both surfaces.
-    db.rows.payment_charge_attempts = [repaid("2026-11-02T10:00:00Z"), refunded("2026-11-01T10:00:00Z")]; // refunded first, then repaid
+    db.rows.payment_charge_attempts = [repaid("2026-11-02T10:00:00Z"), refunded("2026-11-01T10:00:00Z")];
     expect(pageWord()).toBe("refunded_full");
     expect(await listed()).toBe(0);
-    db.rows.payment_charge_attempts = [refunded("2026-11-02T10:00:00Z"), repaid("2026-11-01T10:00:00Z")]; // repaid first, then refunded
+    db.rows.payment_charge_attempts = [refunded("2026-11-02T10:00:00Z"), repaid("2026-11-01T10:00:00Z")];
     expect(pageWord()).toBe("paid");
     expect(await listed()).toBe(0);
   });

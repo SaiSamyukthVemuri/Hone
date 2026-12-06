@@ -1,18 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, asUser, closePool, seedMember, seedStudio } from "./helpers/harness";
 
-// 0188 — WAIT-03 private invitation lifecycle, proved against a real local
-// PostgreSQL.
-//
-// This file
-// proves the BEHAVIOUR a reading of the migration text cannot see: that the exact-N claim really
-// partitions under concurrency, that a token really redeems exactly once, that
-// an expired token is refused FOR THAT REASON, and that a prospect holding a
-// live token really cannot be removed.
-//
-// Fixtures are isolated by run-unique identity (seedStudio mints random UUIDs),
-// never by cleanup, so this suite is safe to re-run against the same database.
-
 afterAll(async () => {
   await closePool();
 });
@@ -26,12 +14,6 @@ async function codeOf(fn: () => Promise<unknown>): Promise<string> {
   }
 }
 
-// EXPIRY NOW MEANS THE TTL ELAPSED, so a test that wants a genuinely expired
-// invitation must move the window into the past. The server-timestamp trigger
-// owns issued_at and the append-only trigger freezes expires_at, so this is
-// only possible as the table owner with the trigger disabled -- which is itself
-// the proof that no application role can manufacture an expiry. The ttl CHECK
-// (expires_at > issued_at, and within 7 days of it) means both move together.
 async function elapseTtl(entryId: string): Promise<void> {
   await adminQuery(
     `alter table public.new_client_waitlist_invitations disable trigger new_client_waitlist_invitations_append_only`,
@@ -152,7 +134,6 @@ describe("0188 — concurrency", () => {
       await join(s.studioId, `q${i}-${s.studioId.slice(0, 8)}@ex.com`);
     }
 
-    // Four operators each ask for 3, concurrently, against 12 waiting rows.
     const results = await Promise.all(
       [0, 1, 2, 3].map(() =>
         adminQuery(
@@ -163,8 +144,6 @@ describe("0188 — concurrency", () => {
     );
     const ids = results.flatMap((r) => r.rows.map((x) => x.entry_id as string));
 
-    // Every claimed row is distinct: SKIP LOCKED partitions rather than
-    // handing the same prospect to two operators.
     expect(ids.length).toBe(new Set(ids).size);
 
     const claimed = await adminQuery(
@@ -212,7 +191,6 @@ describe("0188 — the token", () => {
     expect(row.rows[0].matches).toBe(true);
     expect(row.rows[0].token_hash).not.toBe(inv.raw_token);
 
-    // No column anywhere in the table can hold the raw value.
     const cols = await adminQuery(
       `select count(*)::int as n from information_schema.columns
         where table_schema='public' and table_name='new_client_waitlist_invitations'
@@ -241,10 +219,6 @@ describe("0188 — the token", () => {
     await claim(s.studioId, entry, s.userId);
     const inv = await issue(s.studioId, entry, s.userId);
 
-    // Push the window into the past. The server-timestamp trigger owns
-    // issued_at and the append-only trigger freezes expires_at, so the ONLY
-    // way to construct an expired row is as the table owner with both
-    // disabled — which is itself proof that no application role can do it.
     await adminQuery(
       `alter table public.new_client_waitlist_invitations disable trigger new_client_waitlist_invitations_append_only`,
     );
@@ -260,7 +234,6 @@ describe("0188 — the token", () => {
 
     expect((await redeem(inv.raw_token)).result).toBe("invalid_token");
 
-    // NEGATIVE CONTROL: same row, same token, expiry moved forward.
     await adminQuery(
       `alter table public.new_client_waitlist_invitations disable trigger new_client_waitlist_invitations_append_only`,
     );
@@ -286,7 +259,6 @@ describe("0188 — the token", () => {
         "invalid_ttl",
       );
     }
-    // The ceiling itself is legal.
     expect((await issue(s.studioId, entry, s.userId, 168)).result).toBe("invited");
   });
 
@@ -297,10 +269,8 @@ describe("0188 — the token", () => {
     await claim(s.studioId, entry, s.userId);
     await issue(s.studioId, entry, s.userId);
 
-    // The entry has left `claimed`, so a second issue is refused outright.
     expect((await issue(s.studioId, entry, s.userId)).result).toBe("not_claimed");
 
-    // And the window itself cannot be pushed outward.
     const code = await codeOf(() =>
       adminQuery(
         `update public.new_client_waitlist_invitations
@@ -348,7 +318,6 @@ describe("0188 — the removal ruling", () => {
         [entry, s.practitionerId],
       ),
     );
-    // check_violation raised by the transition guard.
     expect(code).toBe("23514");
     expect(await statusOf(entry)).toBe("invited");
   });
@@ -366,7 +335,6 @@ describe("0188 — the removal ruling", () => {
     );
     expect(rel.rows[0].r).toBe("released");
 
-    // The token is dead the moment the entry is released.
     expect((await redeem(inv.raw_token)).result).toBe("invalid_token");
 
     const rm = await adminQuery(
@@ -437,9 +405,6 @@ describe("0188 — tenancy and authority", () => {
 
 describe("0188 — the duplicate law and its coupled command", () => {
   it("keeps ONE live row and answers already_waiting while claimed or invited", async () => {
-    // THE REGRESSION THIS EXISTS FOR: widening the active index without
-    // replacing join_new_client_waitlist makes this return 'unknown' —
-    // telling a real visitor their join failed.
     const s = await seedStudio("wait03-dup");
     const email = `dup-${s.studioId.slice(0, 8)}@ex.com`;
     const first = await join(s.studioId, email);
@@ -466,11 +431,6 @@ describe("0188 — the duplicate law and its coupled command", () => {
 
 describe("0188 — privilege", () => {
   it("gives NO role a whole-table right — authenticated reads named columns only", async () => {
-    // token_hash is the verifier for a live credential, so whole-table SELECT
-    // was withdrawn: RLS scopes ROWS, never COLUMNS, and a plain table grant
-    // let an authenticated owner read the hash for every row their studio could
-    // see. has_table_privilege reports SELECT only when EVERY column is
-    // readable, so `authenticated` is now false here too — by design.
     const r = await adminQuery(
       `select rolname, priv, has_table_privilege(rolname,'public.new_client_waitlist_invitations',priv) as ok
          from (values('anon'),('authenticated'),('service_role')) t(rolname),
@@ -489,56 +449,6 @@ describe("0188 — privilege", () => {
         order by column_name`,
     );
     const granted = r.rows.map((x: { column_name: string }) => x.column_name);
-    // WIDENED BY 0196, DELIBERATELY, AND RECORDED HERE RATHER THAN ALLOWED.
-    //
-    // 0196 grants `authenticated` SELECT on exactly two more columns —
-    // `delivery_disposition` and `delivery_recorded_at` — so the practitioner
-    // can see what the provider did with an invitation's email after they
-    // navigate away. They are operational facts: one of three words
-    // (accepted / refused / unknown) and when it was observed.
-    //
-    // OWNER RLS STILL DECIDES WHICH ROWS. The policy
-    // `new_client_waitlist_invitations_owner_select` -> `is_studio_owner(studio_id)`
-    // is unchanged, so this widens WHAT an owner may read about their own
-    // studio's rows and nothing about WHOSE rows they are.
-    //
-    // EVERY SECRET STAYS WITHHELD: `token_hash`, all `proof_*` challenge and
-    // capability fields, the scope columns and `admission_round_id` remain
-    // ungranted — asserted positively by the complement check below.
-    //
-    // THE INVARIANT IS NOT WEAKENED. This is still an EXACT-SET equality over
-    // a sorted query: no subset match, no contains-only, no regex, no extra
-    // column tolerated. A column added later stays unreadable until someone
-    // edits this list on purpose — which is the whole point of the guard, and
-    // is exactly what it did to 0196.
-    // WIDENED AGAIN BY 0198, AND AGAIN DECLARED RATHER THAN ALLOWED.
-    //
-    // `declined_at` completes the liveness predicate the database itself uses —
-    // `one_live_per_entry` is redeemed/expired/released/declined ALL null. 0188
-    // already granted the other three terms; without the fourth an authenticated
-    // owner hit 42501 and a DECLINED invitation was indistinguishable from a
-    // LIVE one.
-    //
-    // SAME CLASS AS ITS THREE SIBLINGS: a lifecycle timestamp, not credential or
-    // authority material. `token_hash`, every `proof_*` field, the `scope_*`
-    // offer terms and `admission_round_id` stay withheld — asserted positively
-    // by the complement check below, which loses `declined_at` for the only
-    // legitimate reason: it is now granted.
-    //
-    // STILL AN EXACT SET over a sorted query: no subset, no contains-only, no
-    // regex, no tolerated extra.
-    // WIDENED AGAIN BY 0200, AND AGAIN DECLARED RATHER THAN ALLOWED.
-    //
-    // `closed_at` and `closed_by_practitioner_id` record that an operator ended
-    // a REDEEMED cycle that never became a booking (WAIT-P1-EXIT). The
-    // practitioner surface has to be able to tell a closed cycle from an open
-    // one: without them it would offer the exit on a row it has already acted
-    // on, and would offer "Return to waitlist" where 0200 can only refuse.
-    //
-    // SAME CLASS AS THE FOUR LIFECYCLE STAMPS BESIDE THEM. Neither is credential
-    // or authority material; `token_hash`, every `proof_*` field, the `scope_*`
-    // offer terms and `admission_round_id` stay withheld, asserted positively by
-    // the complement check below.
     expect(granted).toEqual([
       "closed_at","closed_by_practitioner_id",
       "declined_at",
@@ -548,32 +458,18 @@ describe("0188 — privilege", () => {
     ]);
     expect(granted, "the credential verifier is never readable").not.toContain("token_hash");
 
-    // Positive list, not a denylist: every live column is either granted or is
-    // token_hash. A column added later is unreadable until granted on purpose.
     const live = await adminQuery(
       `select column_name from information_schema.columns
         where table_schema='public' and table_name='new_client_waitlist_invitations'`,
     );
     const all = live.rows.map((x: { column_name: string }) => x.column_name).sort();
-    // SUPERSEDED BY 0192, AND THE INVARIANT IS STRONGER FOR IT. This asserted
-    // the ungranted set was exactly ["token_hash"]. 0192 adds eleven columns —
-    // the offer scope, the decline outcome and the six recipient-proof
-    // columns — and grants NONE of them, which is the positive-list property
-    // this block exists to prove, demonstrated rather than assumed. The
-    // GRANTED set above is unchanged and is still the assertion that matters.
     expect(all.filter((c: string) => !granted.includes(c))).toEqual([
-      // The round that authorised the invitation. Not secret, but not the
-      // browser's business either, and it must never become writable there —
-      // moving an invitation between rounds would move the seat it spent.
       "admission_round_id",
       "proof_capability_expires_at",
       "proof_capability_hash",
       "proof_challenge_attempts",
       "proof_challenge_expires_at",
       "proof_challenge_hash",
-      // The challenge EVENT id. Non-secret and not authority, but it is still
-      // not the browser's business, and 0188's positive list is what keeps it
-      // that way without anyone having to remember.
       "proof_challenge_id",
       "proof_challenge_sent_to_hash",
       "scope_allowed_weekdays",
@@ -583,7 +479,6 @@ describe("0188 — privilege", () => {
       "token_hash",
     ]);
 
-    // anon and service_role hold no column privilege at all.
     const others = await adminQuery(
       `select count(*)::int as n from information_schema.column_privileges
         where table_schema='public' and table_name='new_client_waitlist_invitations'
@@ -599,26 +494,19 @@ describe("0188 — privilege", () => {
     await claim(s.studioId, entry, s.userId);
     await issue(s.studioId, entry, s.userId);
 
-    // Safe projection: allowed, and RLS still scopes it to this owner's studio.
     const safe = await asUser(s.userId, (q) =>
       q(`select id, entry_id, expires_at, redeemed_at from public.new_client_waitlist_invitations`),
     );
     expect(safe.rows.length).toBe(1);
 
-    // The credential verifier: refused by PRIVILEGE, not by convention.
     await expect(
       asUser(s.userId, (q) => q(`select token_hash from public.new_client_waitlist_invitations`)),
     ).rejects.toMatchObject({ code: "42501" });
 
-    // SELECT * necessarily includes it, so it is refused too. Acceptable here
-    // because NO runtime module reads this table at all — the export registry
-    // entry is a declaration, not a query.
     await expect(
       asUser(s.userId, (q) => q(`select * from public.new_client_waitlist_invitations`)),
     ).rejects.toMatchObject({ code: "42501" });
 
-    // A FOREIGN studio owner sees zero rows through the safe projection: RLS is
-    // unchanged and still does the row scoping.
     const other = await seedStudio("wait03-colpriv-b");
     const foreign = await asUser(other.userId, (q) =>
       q(`select id from public.new_client_waitlist_invitations`),
@@ -643,23 +531,6 @@ describe("0188 — privilege", () => {
     );
     expect(r.rows).toHaveLength(10);
 
-    // SUPERSEDED BY 0192 FOR EXACTLY ONE COMMAND. The ungated
-    // `redeem_new_client_waitlist_invitation(text)` is a BEARER path: the token
-    // alone mutates. 0192 replaces it with the proof-gated
-    // `redeem_new_client_waitlist_invitation_verified(text, text)` and withdraws
-    // EXECUTE from all four roles rather than editing the frozen applied
-    // function. The browser posture this block protects is UNCHANGED and in
-    // fact stronger — the command went from service_role-reachable to reachable
-    // by nobody. Verified behaviourally before this assertion was touched.
-    // TWO commands lose EXECUTE, for the same reason: each is a path that
-    // answers none of 0192's controls.
-    //   redeem_(text)  — BEARER. The raw token alone mutates; the proof-gated
-    //                    redeem_..._verified(text,text) replaces it.
-    //   issue_(…)      — UNSCOPED. It checks neither the open round nor the
-    //                    allowance, so calling it directly mints an invitation
-    //                    with every scope column NULL, outside the round.
-    // Neither applied function is EDITED — both are frozen. Only the grant
-    // moves, and both went from service_role-reachable to reachable by nobody.
     const WITHDRAWN_BY_0192 = new Set([
       "redeem_new_client_waitlist_invitation",
       "issue_new_client_waitlist_invitation",
@@ -731,10 +602,6 @@ describe("0188 — lifecycle provenance", () => {
   }
 
   it("records a claim/release cycle that issues NO invitation and is then requeued", async () => {
-    // THE REGRESSION THIS EXISTS FOR. requeue clears the cycle evidence, and
-    // this path issues no invitation, so there is no invitation row either.
-    // Before the event log, an operator's claim and release left ZERO
-    // persisted state and the prospect looked like a fresh join.
     const s = await seedStudio("wait03-prov-cycle");
     const j = await join(s.studioId, `cyc-${s.studioId.slice(0, 8)}@ex.com`);
     const entry = j.entry_id as string;
@@ -749,7 +616,6 @@ describe("0188 — lifecycle provenance", () => {
       [s.studioId, entry, s.userId],
     );
 
-    // The entry itself is correctly back to a clean `waiting`...
     const row = await adminQuery(
       `select status, claimed_at, released_at from public.new_client_waitlist_entries where id = $1`,
       [entry],
@@ -758,14 +624,12 @@ describe("0188 — lifecycle provenance", () => {
     expect(row.rows[0].claimed_at).toBeNull();
     expect(row.rows[0].released_at).toBeNull();
 
-    // ...and no invitation row exists, because none was ever issued.
     const inv = await adminQuery(
       `select count(*)::int as n from public.new_client_waitlist_invitations where entry_id = $1`,
       [entry],
     );
     expect(inv.rows[0].n).toBe(0);
 
-    // The history nevertheless survives, in full, with the actor.
     const t = await trail(entry);
     expect(t.map((e) => `${e.from_status ?? "(new)"}->${e.to_status}`)).toEqual([
       "(new)->waiting",
@@ -821,8 +685,6 @@ describe("0188 — lifecycle provenance", () => {
   });
 
   it("logs a transition even when it is written directly, not through a command", async () => {
-    // The trigger is the authority, so no future direct write through the
-    // migration channel can transition an entry without leaving a trace.
     const s = await seedStudio("wait03-prov-direct");
     const j = await join(s.studioId, `dir-${s.studioId.slice(0, 8)}@ex.com`);
     const entry = j.entry_id as string;
@@ -867,18 +729,12 @@ describe("0188 — the invitations composite key, and what it does and does not 
           and conname = 'new_client_waitlist_invitations_id_studio_id_unique'`,
     );
     expect(r.rows).toHaveLength(1);
-    // contype 'u' -- a unique CONSTRAINT. A bare unique INDEX, and a partial
-    // one especially, cannot serve as a foreign-key target at all.
     expect(r.rows[0].contype).toBe("u");
     expect(r.rows[0].def).toMatch(/UNIQUE \(id, studio_id\)/i);
     expect(r.rows[0].def).not.toMatch(/WHERE/i);
   });
 
   it("prevents NO duplicate that the primary key does not already reject", async () => {
-    // This constraint is not a duplicate control and must never be described as
-    // one: `id` alone is the PK, and studio_id is frozen by the append-only
-    // trigger, so the pair cannot disagree with the single column. A duplicate
-    // id is rejected by the PK, never by this constraint.
     const s = await seedStudio("wait03-ck-dup");
     const j = await join(s.studioId, `ckdup-${s.studioId.slice(0, 8)}@ex.com`);
     const entry = j.entry_id as string;
@@ -908,7 +764,6 @@ describe("0188 — the invitations composite key, and what it does and does not 
     const a = await seedStudio("wait03-ck-a");
     const b = await seedStudio("wait03-ck-b");
 
-    // One invitation per terminal state, all in studio A.
     const made: { id: string; state: string }[] = [];
     for (const state of ["live", "redeemed", "released"]) {
       const j = await join(a.studioId, `ck-${state}-${a.studioId.slice(0, 8)}@ex.com`);
@@ -930,7 +785,6 @@ describe("0188 — the invitations composite key, and what it does and does not 
     }
     expect(made).toHaveLength(3);
 
-    // The FK the review asks for is only writable BECAUSE of the constraint.
     await adminQuery(`create schema if not exists wait03_ck`);
     await adminQuery(`drop table if exists wait03_ck.child`);
     await adminQuery(
@@ -945,13 +799,10 @@ describe("0188 — the invitations composite key, and what it does and does not 
 
     try {
       for (const m of made) {
-        // GREEN: own studio, regardless of lifecycle state. A partial key
-        // predicated on liveness would have failed for redeemed/released here.
         await adminQuery(
           `insert into wait03_ck.child (studio_id, invitation_id) values ($1, $2)`,
           [a.studioId, m.id],
         );
-        // RED: another studio's id against the same invitation.
         expect(
           await codeOf(() =>
             adminQuery(
@@ -999,10 +850,8 @@ describe("0188 — requeue collision: refused cleanly, reuse preserved, tenant-s
     const email = `rqdup-${s.studioId.slice(0, 8)}@ex.com`;
     const old = await releasedEntry(s, email);
 
-    // The same person rejoins through the public form.
     expect((await join(s.studioId, email)).result).toBe("created");
 
-    // Requeueing the old entry must be REFUSED, as a closed code.
     expect(await requeue(s.studioId, old, s.userId)).toBe("already_active");
 
     const active = await adminQuery(
@@ -1028,7 +877,6 @@ describe("0188 — requeue collision: refused cleanly, reuse preserved, tenant-s
       requeue(s.studioId, old, s.userId).catch((e) => `RAISED:${(e as Error).message}`),
       join(s.studioId, email).catch((e) => ({ result: `RAISED:${(e as Error).message}` })),
     ]);
-    // Whichever order they land in, neither may raise.
     expect(String(rq)).not.toMatch(/^RAISED:/);
     expect(String((jn as { result: string }).result)).not.toMatch(/^RAISED:/);
     expect(["requeued", "already_active"]).toContain(rq);
@@ -1059,7 +907,6 @@ describe("0188 — requeue collision: refused cleanly, reuse preserved, tenant-s
     ]);
     expect(await statusOf(entry)).toBe("expired");
     expect(await requeue(s.studioId, entry, s.userId)).toBe("requeued");
-    // The superseded token stays dead across the whole reuse cycle.
     expect((await redeem(inv.raw_token)).result).toBe("invalid_token");
   });
 
@@ -1082,8 +929,6 @@ describe("0188 — requeue collision: refused cleanly, reuse preserved, tenant-s
 });
 
 describe("0188 — redeem vs expire/release: exactly one side may win", () => {
-  // Expiry now requires an elapsed TTL, so this helper moves the window first:
-  // these tests are about who WINS the race, not about the TTL rule itself.
   const expire = async (studioId: string, entry: string, userId: string) => {
     await elapseTtl(entry);
     const r = await adminQuery(
@@ -1154,7 +999,6 @@ describe("0188 — redeem vs expire/release: exactly one side may win", () => {
       ]);
       const st = await statusOf(entry);
       if (r === "redeemed") {
-        // Redemption won: the entry may not have moved, and conversion must work.
         expect(x, `trial ${i}`).toBe("already_redeemed");
         expect(st, `trial ${i}`).toBe("invited");
         expect(await convert(s.studioId, entry, s.clientId)).toBe("converted");
@@ -1187,8 +1031,6 @@ describe("0188 — redeem vs expire/release: exactly one side may win", () => {
   });
 
   it("F: an ordinary UNREDEEMED expiry is untouched — the guard discriminates", async () => {
-    // The mandatory negative control. Without it, a guard that simply blocked
-    // every expiry would pass A-E and be catastrophically wrong.
     const { s, entry } = await invited("wait03-t-f");
     expect(await expire(s.studioId, entry, s.userId)).toBe("expired");
     expect(await statusOf(entry)).toBe("expired");
@@ -1213,19 +1055,6 @@ describe("0188 — redeem vs expire/release: exactly one side may win", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 0188 — ISSUE vs RELEASE/EXPIRE: the entry row is the mutex
-// ---------------------------------------------------------------------------
-// THE DEFECT THESE PIN. issue() locks the ENTRY before inserting the invitation;
-// release/expire used to touch INVITATIONS first and reach the entry second. So
-// release could scan invitations, find none (issue uncommitted), wait for the
-// entry, and then move the entry out of `invited` — leaving the invitation issue
-// had meanwhile committed completely un-invalidated. Measured before the repair:
-// entry `released` with the raw token still answering `redeemed`.
-//
-// NO SLEEP IS LOAD-BEARING HERE. The interleaving is established by waiting
-// until the second connection is genuinely parked on a LOCK in
-// pg_stat_activity; a timer would only make the race probable, not certain.
 async function waitForLockWaiter(fnName: string): Promise<boolean> {
   for (let i = 0; i < 400; i += 1) {
     const r = await adminQuery(
@@ -1264,8 +1093,6 @@ describe("0188 — issue serializes against release and expire on the entry row"
         );
         token = iss.rows[0].raw_token as string;
 
-        // A DIFFERENT pooled connection, while this transaction still holds the
-        // entry row. It must not be able to finish ahead of the commit.
         other = adminQuery(`select public.${variant.fn}($1,$2,$3) as r`, [
           s.studioId,
           entry,
@@ -1297,19 +1124,11 @@ describe("0188 — issue serializes against release and expire on the entry row"
         await adminQuery(`select result from public.redeem_new_client_waitlist_invitation($1)`, [token])
       ).rows[0].result as string;
 
-      // THE LAW, stated as the invariant rather than one expected outcome:
-      // a TERMINAL entry never coexists with a usable token. Either side may
-      // win, and for expire the honest outcome changed once expiry began
-      // requiring an elapsed TTL — it now declines a window that has not closed
-      // (`not_expired`) instead of killing a token with three days left.
       if (status === variant.terminal) {
         expect(result).toBe(variant.terminal);
         expect(live, "a terminal entry must leave NO live invitation").toBe(0);
         expect(redeem, "a terminal entry's token must be dead").toBe("invalid_token");
       } else {
-        // The entry did NOT move, so the invitation must still be intact and the
-        // token must still work. A refusal that silently burned the token would
-        // be just as wrong as the leak this test was written for.
         expect(status).toBe("invited");
         expect(redeem, "a refused command must not consume the token").toBe("redeemed");
       }
@@ -1317,13 +1136,6 @@ describe("0188 — issue serializes against release and expire on the entry row"
   }
 });
 
-// ---------------------------------------------------------------------------
-// 0188 — CONVERSION REQUIRES REDEMPTION
-// ---------------------------------------------------------------------------
-// `invited` says an operator SENT an invitation, not that the person accepted
-// it. Recording a conversion straight out of `invited` skipped redemption
-// entirely and left the raw token live, so it could still be redeemed after the
-// entry had already reached a terminal state.
 describe("0188 — conversion is recorded only after redemption", () => {
   async function invited(label: string) {
     const s = await seedStudio(label);
@@ -1346,7 +1158,6 @@ describe("0188 — conversion is recorded only after redemption", () => {
     const { s, entry, token } = await invited("wait03-conv-unredeemed");
     expect(await convert(s.studioId, entry, s.clientId)).toBe("not_redeemed");
 
-    // NOT silently consumed: the invitation is untouched and the refusal repeats.
     const live = await adminQuery(
       `select count(*)::int as n from public.new_client_waitlist_invitations
         where entry_id = $1 and redeemed_at is null and expired_at is null and released_at is null`,
@@ -1355,7 +1166,6 @@ describe("0188 — conversion is recorded only after redemption", () => {
     expect(live.rows[0].n).toBe(1);
     expect(await convert(s.studioId, entry, s.clientId)).toBe("not_redeemed");
 
-    // And the honest ordering still works afterwards: redeem, then record.
     const red = await adminQuery(
       `select result from public.redeem_new_client_waitlist_invitation($1)`,
       [token],
@@ -1430,15 +1240,6 @@ describe("0188 — conversion is recorded only after redemption", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 0188 — APPEND-ONLY, WITHOUT BREAKING STUDIO TEARDOWN
-// ---------------------------------------------------------------------------
-// An unconditional DELETE refusal collided with these tables' own
-// `on delete cascade` to studios: a studio holding nothing more than ONE public
-// waitlist join became undeletable, because the join's own trigger writes a
-// lifecycle event. The guard now distinguishes the studio cascade from a direct
-// child delete by the parent row's visibility, which is a property of the
-// transaction and not anything a caller can set.
 describe("0188 — deletes: direct is refused, the studio cascade is not", () => {
   async function studioWithWaitlistRows(label: string) {
     const s = await seedStudio(label);
@@ -1470,7 +1271,6 @@ describe("0188 — deletes: direct is refused, the studio cascade is not", () =>
         adminQuery(`delete from public.new_client_waitlist_entry_events where entry_id = $1`, [entry]),
       ),
     ).toBe("23514");
-    // The UPDATE arm is untouched by the cascade carve-out.
     expect(
       await codeOf(() =>
         adminQuery(
@@ -1510,8 +1310,6 @@ describe("0188 — deletes: direct is refused, the studio cascade is not", () =>
   });
 
   it("a studio holding ONLY a public join — no operator action at all — still deletes", async () => {
-    // The regression's sharpest case: the lifecycle event is written by trigger
-    // on the public join, so this state needs nobody to do anything wrong.
     const s = await seedStudio("wait03-del-joinonly");
     await join(s.studioId, `joinonly-${s.studioId.slice(0, 8)}@ex.com`);
     const ev = await adminQuery(
@@ -1525,14 +1323,6 @@ describe("0188 — deletes: direct is refused, the studio cascade is not", () =>
   });
 });
 
-// ---------------------------------------------------------------------------
-// 0188 — EXPIRY MEANS THE TTL ELAPSED
-// ---------------------------------------------------------------------------
-// The defect: expire stamped expired_at and moved the entry to `expired` while
-// expires_at was still in the future, so "expire" was a second word for release
-// and it destroyed tokens the prospect could legitimately still use. Measured
-// before the repair: a 72-hour invitation issued seconds earlier came back
-// `expired`, with the entry moved and the token dead.
 describe("0188 — expiry requires an elapsed TTL, decided by server time", () => {
   async function invitedEntry(label: string) {
     const s = await seedStudio(label);
@@ -1569,7 +1359,6 @@ describe("0188 — expiry requires an elapsed TTL, decided by server time", () =
     expect(after.rows[0].released_at).toBeNull();
     expect(await statusOf(entry), "the entry must not move").toBe("invited");
 
-    // And the token the operator nearly destroyed still works.
     const redeem = await adminQuery(
       `select result from public.redeem_new_client_waitlist_invitation($1)`,
       [token],
@@ -1631,10 +1420,6 @@ describe("0188 — expiry requires an elapsed TTL, decided by server time", () =
   });
 
   it("the caller holds NO expiry authority — only server time decides", async () => {
-    // The command takes (studio, entry, actor) and nothing else: there is no
-    // clock, no cutoff and no force argument in its signature, so no caller can
-    // ask for an early expiry. The TTL itself is spent at ISSUE time and the
-    // append-only trigger then freezes expires_at.
     const args = await adminQuery(
       `select pg_get_function_arguments(p.oid) as a
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -1642,8 +1427,6 @@ describe("0188 — expiry requires an elapsed TTL, decided by server time", () =
     );
     expect(args.rows[0].a).toBe("p_studio_id uuid, p_entry_id uuid, p_actor_user_id uuid");
 
-    // An application role cannot move the window either: the append-only
-    // trigger refuses, which is what makes "server time" enforceable.
     const { entry } = await invitedEntry("wait03-ttl-authority");
     expect(
       await codeOf(() =>
@@ -1657,14 +1440,6 @@ describe("0188 — expiry requires an elapsed TTL, decided by server time", () =
   });
 });
 
-// ---------------------------------------------------------------------------
-// 0188 — CLOSURE PROOFS for the two review threads that outlived their commits
-// ---------------------------------------------------------------------------
-// Both were repaired at 486c3dd9 ("require redemption before conversion" and
-// "permit studio cascades through append-only rows") but stayed anchored to
-// 07f12ad, so GitHub kept showing them live. These lock the closure down in the
-// dimensions the earlier round only demonstrated in a transcript: cross-studio
-// satisfaction, concurrent conversion, and selective erasure of lineage.
 describe("0188 — conversion and cascade closure, in the dimensions not yet pinned", () => {
   async function invitedEntry(label: string) {
     const s = await seedStudio(label);
@@ -1690,16 +1465,10 @@ describe("0188 — conversion and cascade closure, in the dimensions not yet pin
       theirs.token,
     ]);
 
-    // Their redeemed entry, addressed under MY studio: not found, not borrowed.
     expect(await convert(mine.s.studioId, theirs.entry, mine.s.clientId)).toBe("not_invited");
-    // My unredeemed entry stays refused despite a redemption existing elsewhere.
     expect(await convert(mine.s.studioId, mine.entry, mine.s.clientId)).toBe("not_redeemed");
-    // And a foreign client is refused before redemption is even considered.
     expect(await convert(mine.s.studioId, mine.entry, theirs.s.clientId)).toBe("client_not_found");
 
-    // Structurally, an invitation can never sit under a different studio than
-    // its entry — the composite FK forbids it, so the predicate cannot be
-    // satisfied across a tenant boundary by any row that could exist.
     const skew = await adminQuery(
       `select count(*)::int as n
          from public.new_client_waitlist_invitations i
@@ -1717,7 +1486,6 @@ describe("0188 — conversion and cascade closure, in the dimensions not yet pin
       convert(s.studioId, entry, s.clientId),
       convert(s.studioId, entry, s.clientId),
     ]);
-    // Exactly one records the conversion; the other is refused, never duplicated.
     expect(both.filter((r) => r === "converted")).toHaveLength(1);
     expect(both.filter((r) => r === "not_invited")).toHaveLength(1);
 
@@ -1729,7 +1497,6 @@ describe("0188 — conversion and cascade closure, in the dimensions not yet pin
     expect(row.rows[0].status).toBe("converted");
     expect(row.rows[0].converted_client_id).toBe(s.clientId);
     expect(row.rows[0].converted_at).not.toBeNull();
-    // ...and no stale token survives the terminal state.
     const redeem = await adminQuery(
       `select result from public.redeem_new_client_waitlist_invitation($1)`,
       [token],
@@ -1738,10 +1505,6 @@ describe("0188 — conversion and cascade closure, in the dimensions not yet pin
   });
 
   it("lineage cannot be selectively erased while the studio survives", async () => {
-    // The cascade carve-out is scoped to the STUDIO's own deletion. Anything
-    // short of that — wiping the event log, or deleting the ENTRY so its
-    // children cascade — is still refused, so history cannot be laundered by
-    // removing a parent one level down.
     const { s, entry } = await invitedEntry("wait03-close-lineage");
 
     expect(
@@ -1758,7 +1521,6 @@ describe("0188 — conversion and cascade closure, in the dimensions not yet pin
         ]),
       ),
     ).toBe("23514");
-    // Deleting the ENTRY would cascade into both children: also refused.
     expect(
       await codeOf(() =>
         adminQuery(`delete from public.new_client_waitlist_entries where id = $1`, [entry]),

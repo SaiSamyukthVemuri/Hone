@@ -3,16 +3,6 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// The tracked production record (docs/production/**) is public text. It must not carry a studio (tenant) name, a Supabase project
-// reference (production or staging), or a private host path or host name. Those were replaced by neutral words ("the pilot studio",
-// "the production project", "the staging project", "the operator's workstation", "the repository host") and this test keeps them out.
-//
-// THE VALUES ARE NOT IN THIS FILE. A guard that spelled the forbidden strings would itself publish them. Instead:
-//   * every word-like token in a record file is hashed (SHA-256, lower case) and compared with the hashes below;
-//   * a token SHAPED like a project reference (exactly 20 lower-case letters with few vowels) is refused whether or not it is listed, so a
-//     NEW project's reference is caught too;
-//   * when supabase/.temp/project-ref exists (it is untracked, so only on a machine that linked a project), its content is compared as well.
-// Paths and IP addresses are public shapes, so those are matched directly.
 const ROOT = path.resolve(__dirname, "../..");
 const RECORD_DIR = path.join(ROOT, "docs/production");
 
@@ -30,15 +20,12 @@ const FORBIDDEN_HASHES: Record<string, string> = {
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
-/** The ways a record line can leak. Pure, so the controls below can drive it with invented fixtures. */
 export function privacyFindings(text: string, hashes: Record<string, string>, extraLiterals: string[] = []): string[] {
   const found: string[] = [];
   for (const m of text.matchAll(/[a-z0-9_-]+/gi)) {
     const token = m[0].toLowerCase();
     const label = hashes[sha(token)];
     if (label) found.push(label);
-    // A hyphenated token is also checked part by part, so a name inside a longer identifier is still found.
-    // (also split on digits and underscores, so a name glued to a number or a constant is still found)
     for (const part of token.split(/[-_0-9]+/)) if (part !== token && part && hashes[sha(part)]) found.push(hashes[sha(part)]);
   }
   for (const m of text.matchAll(/(?<![A-Za-z0-9])[a-z]{20}(?![A-Za-z0-9])/g)) {
@@ -90,15 +77,14 @@ describe("the tracked production record carries no tenant name, project referenc
     const fixture = { [sha("fixturetenant")]: "tenant name (fixture)", [sha("fixture-tenant-slug")]: "tenant slug (fixture)" };
     expect(privacyFindings("The fixturetenant studio", fixture)).toEqual(["tenant name (fixture)"]);
     expect(privacyFindings("slug fixture-tenant-slug here", fixture)).toContain("tenant slug (fixture)");
-    expect(privacyFindings("FixtureTenant is a name", fixture)).toEqual(["tenant name (fixture)"]); // case-insensitive
-    expect(privacyFindings("slot Fixturetenant0247 and FIXTURETENANT_NOW", fixture)).toEqual(["tenant name (fixture)", "tenant name (fixture)"]); // glued to a number or constant
+    expect(privacyFindings("FixtureTenant is a name", fixture)).toEqual(["tenant name (fixture)"]);
+    expect(privacyFindings("slot Fixturetenant0247 and FIXTURETENANT_NOW", fixture)).toEqual(["tenant name (fixture)", "tenant name (fixture)"]);
     expect(privacyFindings("ref `qwrtypsdfghjklzxcvbn` here", {})).toEqual(["a project-reference-shaped string"]);
     expect(privacyFindings("see /srv/anything/at/all", {})).toEqual(["a private host path"]);
     expect(privacyFindings("see `/home/someone/x`", {})).toEqual(["a private host path"]);
     expect(privacyFindings("host 192.168.1.20 and 10.0.0.5", {})).toEqual(["a private IP address"]);
     expect(privacyFindings("a value from the temp file: zzz-temp-value-zzz", {}, ["zzz-temp-value-zzz"])).toEqual(["a value from supabase/.temp"]);
     expect(privacyFindings("the pilot studio, the production project, the staging project, version 17.6.1.121, 0375, /api/summary", {})).toEqual([]);
-    // an ordinary long English word is not mistaken for a project reference (many vowels)
     expect(privacyFindings("reconceptualisation manufacturerness", {})).toEqual([]);
   });
 });

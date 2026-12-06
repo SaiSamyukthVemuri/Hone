@@ -19,24 +19,6 @@ import {
 } from "./helpers/waitlist-concurrency";
 import { linearizeByTransitionChain } from "./helpers/event-order";
 
-// 0189 — TTL decisions must use the WALL CLOCK, read AFTER the lock.
-//
-// THE DEFECT THIS FILE EXISTS TO KEEP CLOSED. PostgreSQL's `now()` is
-// `transaction_timestamp()`: fixed at the instant the transaction began, and it
-// never advances however long that transaction runs or waits. 0188 decided
-// every TTL question with `now()`, so a transaction that BEGAN while an
-// invitation was live decided as though it still were — and an expired
-// invitation redeemed.
-//
-// WHY THIS IS NOT A SLEEP-ONLY PROBABILISTIC TEST. Every precondition is
-// ASSERTED, never assumed: that the transaction really began before the
-// deadline, that the wall clock really passed it, and — in the load-bearing
-// case — that the redeeming backend was really BLOCKED on a lock, proved by
-// polling pg_stat_activity until wait_event_type = 'Lock'. That is the same
-// standard the public-reschedule concurrency proofs in this suite already use.
-//
-// Fixtures are isolated by run-unique identity, never by cleanup.
-
 afterAll(async () => {
   await closePool();
 });
@@ -49,17 +31,6 @@ async function conn(): Promise<Client> {
   return c;
 }
 
-/**
- * Read a transaction's own start instant and, in the SAME round trip, let
- * PostgreSQL decide whether it precedes the stored deadline.
- *
- * The verdict cannot be recomputed afterwards — `transaction_timestamp()` is
- * never stored — so it has to be evaluated server-side while it is still true,
- * against `expires_at` read straight from the row. Carrying both sides back as
- * JS Dates first would truncate two microsecond values to milliseconds, and a
- * transaction starting a few hundred microseconds AFTER the deadline would then
- * satisfy a precondition it actually violates.
- */
 async function txStartsBeforeExpiry(
   c: Client,
   invId: string,
@@ -80,19 +51,6 @@ async function txStartsBeforeExpiry(
   return { t: row.t, pid: row.pid };
 }
 
-/**
- * Block until the SERVER's wall clock has passed an invitation's OWN
- * `expires_at`, comparing the stored `timestamptz` in place.
- *
- * WHY THIS EXISTS ALONGSIDE waitPastDeadline. That helper takes a JS `Date` and
- * sends `expiresAt.toISOString()`, which carries only MILLISECONDS —
- * PostgreSQL stores microseconds. So it can report "past" while the true
- * `expires_at` is still up to 1ms in the future, and a test that then asserts
- * `clock_timestamp() > expires_at` can legitimately fail. That is not
- * hypothetical: CI observed it twice, on runners fast enough for the remaining
- * margin to fall inside a single millisecond. Here the column never leaves the
- * database, so no precision is lost and the wait means what it says.
- */
 async function waitPastInvitationExpiry(invId: string): Promise<void> {
   for (let i = 0; i < 800; i += 1) {
     const r = await adminQuery(
@@ -115,7 +73,6 @@ async function waitPastInvitationExpiry(invId: string): Promise<void> {
   );
 }
 
-/** Block until the SERVER's wall clock has passed `expiresAt`, and prove it. */
 async function waitPastDeadline(expiresAt: Date): Promise<Date> {
   for (let i = 0; i < 800; i += 1) {
     const r = await adminQuery(
@@ -152,13 +109,6 @@ async function seedStudioOwner(label: string) {
   return { studioId, userId, uniq };
 }
 
-/**
- * A live invitation whose window closes `seconds` from NOW.
- *
- * expires_at is frozen by 0188's append-only trigger, so moving it requires the
- * table owner with that trigger disabled — which is itself the proof that no
- * application role can manufacture or postpone an expiry.
- */
 async function issueExpiringIn(label: string, seconds: number): Promise<Fixture> {
   const s = await seedStudioOwner(label);
   const j = await adminQuery(
@@ -197,22 +147,7 @@ async function issueExpiringIn(label: string, seconds: number): Promise<Fixture>
   };
 }
 
-/**
- * Re-stamp the deadline to `seconds` from NOW.
- *
- * WHY THIS EXISTS. Seeding a short window and only THEN opening connections
- * makes the test depend on how long setup took: on a cold database straight
- * after `db reset` the window elapsed before the contending transaction had
- * even begun, and the run failed on its own precondition. Stamping the deadline
- * at the last moment removes setup duration from the measurement entirely.
- *
- * Must be called BEFORE any session locks the row, or it would block itself.
- */
 async function withAppendOnlyDisabled<T>(fn: () => Promise<T>): Promise<T> {
-  // try/finally IS LOAD-BEARING. An earlier draft called this while another
-  // session held the row; the UPDATE blocked, the trigger stayed DISABLED, and
-  // every later test in the file timed out behind the held ALTER TABLE lock.
-  // The guard is cheap and the failure it prevents is not local to one test.
   await adminQuery(
     `alter table public.new_client_waitlist_invitations disable trigger new_client_waitlist_invitations_append_only`,
   );
@@ -249,7 +184,6 @@ const entryStatus = async (entryId: string) =>
   (await adminQuery(`select status from public.new_client_waitlist_entries where id=$1`, [entryId]))
     .rows[0].status as string;
 
-// ---------------------------------------------------------------------------
 describe("A — before the deadline, with no wait", () => {
   it("redeems", async () => {
     const f = await issueExpiringIn("wc-a", 120);
@@ -260,9 +194,6 @@ describe("A — before the deadline, with no wait", () => {
     expect(r.rows[0].result).toBe("redeemed");
     const st = await stateOf(f.invId);
     expect(st.redeemed_at).not.toBeNull();
-    // The stamp is the DECISION instant, not the transaction start. Both sides
-    // are stored columns on one row, so PostgreSQL compares them at full
-    // precision rather than after a millisecond truncation.
     await expectPostgresOrdered(
       {
         sql: `select expires_at, redeemed_at from ${INV_T} where id = $1`,
@@ -290,11 +221,8 @@ describe("C — THE LOAD-BEARING CASE: begins before, blocks, released after", (
   it("INVITE->REDEEM — refuses a redemption whose window closed while it waited on the invitation lock", async () => {
     const f = await issueExpiringIn("wc-c", 6);
 
-    // The deadline is stamped BEFORE anything locks the row, so setup duration
-    // cannot consume the window and this call cannot block on a holder.
     await restampExpiry(f.invId, CROSS_DEADLINE_SECONDS);
 
-    // TX-A holds the invitation row so redemption cannot complete.
     const a = await conn();
     await a.query("begin");
     await a.query(
@@ -302,7 +230,6 @@ describe("C — THE LOAD-BEARING CASE: begins before, blocks, released after", (
       [f.invId],
     );
 
-    // TX-B begins while the invitation is still LIVE.
     const b = await conn();
     await b.query("begin");
     const t0 = await txStartsBeforeExpiry(
@@ -311,7 +238,6 @@ describe("C — THE LOAD-BEARING CASE: begins before, blocks, released after", (
       "PRECONDITION: the redeeming transaction must begin BEFORE the deadline",
     );
 
-    // Fire the redemption WITHOUT awaiting it, then prove it is really blocked.
     const pending = b.query(
       `select result from public.redeem_new_client_waitlist_invitation($1)`,
       [f.token],
@@ -319,10 +245,6 @@ describe("C — THE LOAD-BEARING CASE: begins before, blocks, released after", (
     const ev = await expectBlockedOn(t0.pid, "the redeeming backend never actually blocked on a lock");
     expect(ev).toContain("Lock");
 
-    // The window closes WHILE it waits.
-    // Same precision rule as the two preconditions above: the margin between the
-    // wall clock and the deadline is milliseconds, so PostgreSQL compares its own
-    // stored `expires_at` rather than a JS-truncated copy of it.
     await waitPastInvitationExpiry(f.invId);
     const past = (
       await adminQuery(
@@ -333,8 +255,6 @@ describe("C — THE LOAD-BEARING CASE: begins before, blocks, released after", (
     ).rows[0].past as boolean;
     expect(past, "the wall clock has not actually passed the deadline").toBe(true);
 
-    // Release WITHOUT invalidating the invitation, so the only thing that can
-    // refuse the redemption is the TTL itself.
     await a.query("rollback");
     await a.end();
 
@@ -363,15 +283,6 @@ describe("D — NEGATIVE CONTROL: 0188's frozen predicate would have redeemed it
 
     await waitPastInvitationExpiry(f.invId);
 
-    // Inside this transaction the two clocks now disagree, which is the whole
-    // mechanism — and POSTGRESQL decides that, not JavaScript.
-    //
-    // Both operands are `timestamptz` with microsecond precision. Reading them
-    // into JS `Date` truncates to milliseconds, and the real margin here is
-    // single-digit milliseconds, so a truncated comparison can collapse a
-    // genuinely strict ordering into equality and fail. CI hit exactly that:
-    // `expected 1788446948552 to be greater than 1788446948552`. The comparison
-    // is therefore evaluated in the database, against the stored column.
     const clocks = (
       await b.query(
         `select now() < i.expires_at              as txn_clock_still_inside,
@@ -392,9 +303,6 @@ describe("D — NEGATIVE CONTROL: 0188's frozen predicate would have redeemed it
       `the wall clock should be past the window (wall ${clocks.wall_clock}, expires ${clocks.expires_at})`,
     ).toBe(true);
 
-    // 0188's EXACT guarded update, run inline. It is not a paraphrase: it is the
-    // frozen predicate, and it still matches the row — so 0188 would have
-    // redeemed an expired invitation here. Rolled back, so nothing is written.
     const would = await b.query(
       `update public.new_client_waitlist_invitations i
           set redeemed_at = now()
@@ -413,7 +321,6 @@ describe("D — NEGATIVE CONTROL: 0188's frozen predicate would have redeemed it
     await b.query("rollback");
     await b.end();
 
-    // Nothing was written, and the REPAIRED command refuses the same row.
     expect((await stateOf(f.invId)).redeemed_at).toBeNull();
     const r = await adminQuery(
       `select result from public.redeem_new_client_waitlist_invitation($1)`,
@@ -425,14 +332,10 @@ describe("D — NEGATIVE CONTROL: 0188's frozen predicate would have redeemed it
 
 describe("E — the expiry command decides on the post-lock clock too", () => {
   it("reports `expired` for a window that closed while it waited on the entry mutex", async () => {
-    // THE MIRROR-IMAGE DEFECT. expire() compares `expires_at <= now()`, so a
-    // stale clock made it too CONSERVATIVE: it answered `not_expired` for an
-    // invitation whose window had in fact closed while the call waited.
     const f = await issueExpiringIn("wc-e", 6);
 
     const deadline = await restampExpiry(f.invId, CROSS_DEADLINE_SECONDS);
 
-    // TX-A holds the ENTRY row — the mutex expire() takes first.
     const a = await conn();
     await a.query("begin");
     await a.query(`select 1 from public.new_client_waitlist_entries where id = $1 for update`, [
@@ -472,8 +375,6 @@ describe("E — the expiry command decides on the post-lock clock too", () => {
   });
 
   it("still refuses to expire a window that has NOT closed", async () => {
-    // The 0188 repair this must not undo: expiry means the TTL elapsed, and is
-    // not a second word for release.
     const f = await issueExpiringIn("wc-e2", 120);
     const r = await adminQuery(
       `select public.expire_new_client_waitlist_invitation($1,$2,$3) as r`,
@@ -491,7 +392,6 @@ describe("F — redeem || expire across the deadline stays coherent", () => {
 
     const deadline = await restampExpiry(f.invId, CROSS_DEADLINE_SECONDS);
 
-    // A redemption begins while live and blocks behind the invitation holder.
     const a = await conn();
     await a.query("begin");
     await a.query(`select 1 from public.new_client_waitlist_invitations where id = $1 for update`, [
@@ -519,7 +419,6 @@ describe("F — redeem || expire across the deadline stays coherent", () => {
     await b.query("commit");
     await b.end();
 
-    // ...and only then does the operator expire it.
     const expired = await adminQuery(
       `select public.expire_new_client_waitlist_invitation($1,$2,$3) as r`,
       [f.studioId, f.entryId, f.userId],
@@ -529,8 +428,6 @@ describe("F — redeem || expire across the deadline stays coherent", () => {
     expect(expired.rows[0].r).toBe("expired");
 
     const st = await stateOf(f.invId);
-    // EXACTLY ONE outcome column is set. A dual terminal state is the shape
-    // this asserts against.
     const set = [st.redeemed_at, st.expired_at, st.released_at].filter((x) => x !== null);
     expect(set).toHaveLength(1);
     expect(st.expired_at).not.toBeNull();
@@ -540,14 +437,6 @@ describe("F — redeem || expire across the deadline stays coherent", () => {
 
 describe("H — the deployed contract is unchanged apart from the body", () => {
   it("EVERY command 0189 replaces keeps the deployed signature and contract", async () => {
-    // WHY ALL EIGHT, not just the two this file used to check. 0189 replaces the
-    // bodies of eight commands, and one of them —
-    // `remove_new_client_waitlist_entry` — has a LIVE runtime caller in
-    // app/(app)/settings/waitlist/actions.ts, which calls it by name with three
-    // named parameters and treats the text result "removed" as success. A body
-    // change that altered any of that would break a shipped surface, so the
-    // whole replaced set is pinned here rather than the two that happened to be
-    // under test when this file was written.
     const EXPECTED: Record<string, { args: string; result: string }> = {
       claim_new_client_waitlist_entries: {
         args: "p_studio_id uuid, p_actor_user_id uuid, p_count integer",
@@ -611,8 +500,6 @@ describe("H — the deployed contract is unchanged apart from the body", () => {
   });
 
   it("the removal command the app calls still answers `removed` on success", async () => {
-    // The exact shipped path: app/(app)/settings/waitlist/actions.ts calls this
-    // by name and treats anything other than the string "removed" as a failure.
     const s = await bareStudio("app-remove");
     const e = await joinEntry(s);
     const r = await adminQuery(
@@ -664,12 +551,6 @@ describe("H — the deployed contract is unchanged apart from the body", () => {
                             'expire_new_client_waitlist_invitation')`,
     );
     expect(r.rows).toHaveLength(2);
-    // SUPERSEDED BY 0192 for `redeem_`. It is the BEARER path — the raw token
-    // alone mutates — so 0192 withdraws its EXECUTE from all four roles and
-    // routes redemption through the proof-gated
-    // `redeem_new_client_waitlist_invitation_verified(text, text)`. 0189's
-    // frozen body is untouched. The property this block guards (no browser role
-    // may execute) still holds, and now holds for service_role too.
     for (const row of r.rows as Array<Record<string, boolean>>) {
       expect(row.anon).toBe(false);
       expect(row.authed).toBe(false);
@@ -681,7 +562,6 @@ describe("H — the deployed contract is unchanged apart from the body", () => {
   });
 
   it("token_hash is still unreadable by authenticated", async () => {
-    // 0188's column-level posture must survive a function replacement.
     const r = await adminQuery(
       `select has_column_privilege('authenticated','public.new_client_waitlist_invitations','token_hash','SELECT') as t`,
     );
@@ -689,26 +569,6 @@ describe("H — the deployed contract is unchanged apart from the body", () => {
   });
 });
 
-// ===========================================================================
-// 0189 P2 — THE EXPIRY DECISION MUST FOLLOW THE INVITATION LOCK, NOT ONLY THE
-// ENTRY LOCK.
-//
-// The first draft of 0189 moved the clock read to just after 0188's ENTRY
-// mutex. That is not far enough: the statement that actually serializes the
-// terminal outcome is the INVITATION update, and it can block long after the
-// clock was read. Measured on that draft — TTL already elapsed, a second
-// session holding the invitation row, the holder rolling back 3.15 s later —
-// expiry succeeded and stamped `expired_at` 3,150 ms BEFORE the lock that
-// serialized it, and the interval is unbounded because a holder may wait
-// arbitrarily long.
-//
-// The commit variant was worse: the pre-UPDATE "already redeemed" check ran
-// before the invitation lock, so it read a snapshot without the competing
-// redemption. The command then answered `not_expired` for an invitation that
-// had been REDEEMED, leaving the entry `invited`.
-// ===========================================================================
-
-/** Lock an entry's current-cycle invitation from an independent session. */
 async function holdInvitation(invId: string) {
   const c = await conn();
   await c.query("begin");
@@ -718,8 +578,6 @@ async function holdInvitation(invId: string) {
   return c;
 }
 
-/** An invitation whose TTL has ALREADY elapsed. The ttl CHECK is
- *  (expires_at > issued_at, within 7 days), so both anchors move together. */
 async function issueAlreadyElapsed(label: string): Promise<Fixture> {
   const f = await issueExpiringIn(label, 60);
   const u = await withAppendOnlyDisabled(() =>
@@ -736,25 +594,10 @@ async function issueAlreadyElapsed(label: string): Promise<Fixture> {
 
 const HOLD_MS = 2500;
 
-/**
- * How far ahead the cross-deadline cases put their deadline.
- *
- * It has to outlast ALL the setup that happens after it is stamped — opening
- * connections, beginning the transaction, and PROVING the backend is blocked —
- * because the precondition is that the transaction begins while the invitation
- * is still live. At 6s this passed alone and on the full lane but failed once in
- * a four-file run on a cold database, which is a flaky test rather than a real
- * failure. The window is widened rather than the precondition relaxed: a test
- * that sometimes proves nothing is worse than a slow one.
- */
 const CROSS_DEADLINE_SECONDS = 14;
 
 describe("A — NEGATIVE CONTROL: the entry-lock-only shape produces stale provenance", () => {
   it("an early clock plus a blocked invitation update stamps before the serializing lock", async () => {
-    // THE PRE-REPAIR SHAPE, RUN INLINE. Not a paraphrase of the old function: it
-    // is the same order of operations — entry lock, THEN clock, THEN the
-    // invitation update that blocks. If this control ever stops drifting, the
-    // repair below has become untestable and this file says so.
     const f = await issueAlreadyElapsed("p2-neg");
     const holder = await holdInvitation(f.invId);
 
@@ -762,7 +605,6 @@ describe("A — NEGATIVE CONTROL: the entry-lock-only shape produces stale prove
     await b.query("begin");
     const pid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
 
-    // 1. entry mutex   2. clock   3. the update that will block
     await b.query(`select 1 from public.new_client_waitlist_entries where id = $1 for update`, [
       f.entryId,
     ]);
@@ -809,8 +651,6 @@ describe("B — REPAIRED: the decision instant follows the invitation lock", () 
     );
     await expectBlockedOn(pid, "expire never blocked on the invitation");
 
-    // It is past the ENTRY mutex and waiting on the INVITATION: a third session
-    // asking for the entry row must therefore block behind it.
     const third = await conn();
     await third.query("begin");
     const tpid = (await third.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
@@ -839,11 +679,6 @@ describe("B — REPAIRED: the decision instant follows the invitation lock", () 
     const st = await stateOf(f.invId);
     expect(st.expired_at).not.toBeNull();
 
-    // THE ASSERTION THE CONTROL ABOVE MAKES MEANINGFUL. The stamp must not
-    // predate the lock that serialized it. Both operands are PostgreSQL
-    // instants, so PostgreSQL compares them — with no tolerance, because the
-    // boundary is read before the holder rolls back and the stamp is taken
-    // after the lock is granted.
     await expectPostgresOrdered(
       {
         sql: `select expired_at, $2::timestamptz from ${INV_T} where id = $1`,
@@ -853,9 +688,6 @@ describe("B — REPAIRED: the decision instant follows the invitation lock", () 
     );
     expect(await entryStatus(f.entryId)).toBe("expired");
 
-    // Invitation and entry are stamped from the SAME decision value — exactly,
-    // at PostgreSQL precision. A sub-millisecond difference would mean two clock
-    // reads, which is the defect this migration removes.
     await expectEntryMatchesInvitation(
       f.entryId,
       f.invId,
@@ -871,7 +703,6 @@ describe("C — REPAIRED: a redemption that commits during the wait is seen", ()
 
     const deadline = await restampExpiry(f.invId, CROSS_DEADLINE_SECONDS);
 
-    // TX-A redeems while the invitation is live, and holds it uncommitted.
     const a = await conn();
     await a.query("begin");
     const red = await a.query(
@@ -887,12 +718,9 @@ describe("C — REPAIRED: a redemption that commits during the wait is seen", ()
       `select public.expire_new_client_waitlist_invitation($1,$2,$3) as r`,
       [f.studioId, f.entryId, f.userId],
     );
-    // THE REPAIR IS WHAT MAKES THIS BLOCK. The pre-repair shape did not: its
-    // update matched no row (the TTL had not elapsed at its early clock), so it
-    // sailed past and answered `not_expired` for a redeemed invitation.
     expect(await waitUntilBlocked(pid), "expire did not wait for the redemption").not.toBeNull();
 
-    await waitPastDeadline(deadline); // TTL elapses while it waits
+    await waitPastDeadline(deadline);
     await a.query("commit");
     await a.end();
 
@@ -955,15 +783,12 @@ describe("G/H — release and issue still interleave coherently", () => {
   });
 
   it("H — the entry mutex still orders issue against expire", async () => {
-    // issue() takes the same entry lock, so a second invitation cannot appear
-    // underneath an in-flight expiry.
     const f = await issueAlreadyElapsed("p2-h");
     const r = await adminQuery(
       `select public.expire_new_client_waitlist_invitation($1,$2,$3) as r`,
       [f.studioId, f.entryId, f.userId],
     );
     expect(r.rows[0].r).toBe("expired");
-    // The entry is `expired`, so issuing again is refused until it is requeued.
     const again = await adminQuery(
       `select result from public.issue_new_client_waitlist_invitation($1,$2,$3,72)`,
       [f.studioId, f.entryId, f.userId],
@@ -975,7 +800,6 @@ describe("G/H — release and issue still interleave coherently", () => {
 describe("I — expiry acts on the CURRENT cycle, never a historical invitation", () => {
   it("locks and expires the newest invitation when the entry has been re-invited", async () => {
     const f = await issueAlreadyElapsed("p2-i");
-    // Cycle 1 terminates.
     expect(
       (
         await adminQuery(`select public.expire_new_client_waitlist_invitation($1,$2,$3) as r`, [
@@ -986,7 +810,6 @@ describe("I — expiry acts on the CURRENT cycle, never a historical invitation"
       ).rows[0].r,
     ).toBe("expired");
 
-    // Requeue -> claim -> invite again: a SECOND invitation row for one entry.
     expect(
       (
         await adminQuery(`select public.requeue_new_client_waitlist_entry($1,$2,$3) as r`, [
@@ -1016,36 +839,15 @@ describe("I — expiry acts on the CURRENT cycle, never a historical invitation"
     const current = rows.rows[0].id as string;
     expect(current).not.toBe(f.invId);
 
-    // The current cycle is LIVE, so expiry must say so rather than reporting the
-    // historical row's terminal state.
     const r = await adminQuery(
       `select public.expire_new_client_waitlist_invitation($1,$2,$3) as r`,
       [f.studioId, f.entryId, f.userId],
     );
     expect(r.rows[0].r).toBe("not_expired");
     expect((await stateOf(current)).expired_at).toBeNull();
-    // ...and the historical row is untouched by this call.
     expect((await stateOf(f.invId)).expired_at).not.toBeNull();
   });
 });
-
-// ===========================================================================
-// 0189 P2 — THE CURRENT CYCLE IS IDENTIFIED STRUCTURALLY, NOT BY CHRONOLOGY.
-//
-// An earlier draft ordered by `issued_at desc, id desc`. 0188 stamps
-// `issued_at := now()` in its insert trigger, and now() is
-// transaction_timestamp(), so issuance ORDER and issued_at ORDER are not the
-// same relation. Reproduced: a transaction that began at 12:28:37.684Z issued
-// the CURRENT cycle while an entire earlier cycle was issued and released from
-// autocommit calls at .689Z. The ordering picked the RELEASED historical row,
-// expire() answered `not_invited`, and the genuine live cycle was left live and
-// unstamped. Two cycles completed inside one transaction share an issued_at
-// exactly, so the tiebreak fell to a random v4 UUID.
-//
-// The schema already carries the answer as an INVARIANT:
-// new_client_waitlist_invitations_one_live_per_entry is UNIQUE on (entry_id)
-// WHERE redeemed_at, expired_at and released_at are all null.
-// ===========================================================================
 
 const liveIdOf = async (entryId: string) =>
   (
@@ -1056,7 +858,6 @@ const liveIdOf = async (entryId: string) =>
     )
   ).rows[0]?.id as string | undefined;
 
-/** The row `issued_at desc, id desc` would have chosen. */
 const chronologyPickOf = async (entryId: string) =>
   (
     await adminQuery(
@@ -1075,28 +876,8 @@ const cyclesOf = async (entryId: string) =>
     )
   ).rows as Array<{ id: string; expired_at: Date | null; released_at: Date | null; redeemed_at: Date | null }>;
 
-/**
- * Build TWO cycles on one entry whose issued_at order is INVERTED against real
- * issuance order.
- *
- * HOW THIS USED TO WORK, AND WHY IT NO LONGER CAN. A long-running transaction
- * was opened first, an entire cycle was issued and terminated by ordinary
- * autocommit calls, and only then did the old transaction issue the current
- * cycle — which the insert trigger stamped with that transaction's START
- * instant, i.e. BEFORE the historical row. The inversion came for free because
- * `issued_at` was transaction-start.
- *
- * 0190 anchors `issued_at` to the post-lock issuance instant, so an old
- * transaction no longer back-stamps anything and that inversion cannot arise
- * from ordinary use. The fixture therefore constructs it DELIBERATELY, by
- * backdating the live row below the historical one with the append-only trigger
- * disabled — the same owner-only path the rest of this file uses to move frozen
- * evidence. The property under test is unchanged: identity is STRUCTURAL, via
- * the one_live_per_entry index, and never a timestamp sort.
- */
 async function seedInvertedCycles(label: string, terminate: "release" | "expire") {
   const f = await issueExpiringIn(label, 120);
-  // Cycle 1 (the one seeded above) is terminated, then the entry is requeued.
   if (terminate === "release") {
     expect(
       (
@@ -1138,8 +919,6 @@ async function seedInvertedCycles(label: string, terminate: "release" | "expire"
     f.userId,
   ]);
 
-  // ANOTHER whole cycle is issued and terminated; it becomes the historical row
-  // that must NOT be mistaken for the live one.
   const mid = await adminQuery(
     `select result from public.issue_new_client_waitlist_invitation($1,$2,$3,72)`,
     [f.studioId, f.entryId, f.userId],
@@ -1166,7 +945,6 @@ async function seedInvertedCycles(label: string, terminate: "release" | "expire"
     f.userId,
   ]);
 
-  // The genuine current cycle is issued normally...
   const cur = await adminQuery(
     `select result from public.issue_new_client_waitlist_invitation($1,$2,$3,72)`,
     [f.studioId, f.entryId, f.userId],
@@ -1176,9 +954,6 @@ async function seedInvertedCycles(label: string, terminate: "release" | "expire"
   const liveId = (await liveIdOf(f.entryId))!;
   expect(liveId).not.toBe(midId);
 
-  // ...and then backdated BELOW the historical row, so a chronology sort points
-  // at the wrong cycle. PostgreSQL performs and confirms the comparison, since
-  // the two stamps can be well under a millisecond apart.
   await withAppendOnlyDisabled(() =>
     adminQuery(
       `update public.new_client_waitlist_invitations
@@ -1207,8 +982,6 @@ describe("A — TIMESTAMP INVERSION: the live row wins, whatever issued_at says"
   it("expires the genuine current cycle even though a historical row sorts newer", async () => {
     const f = await seedInvertedCycles("cyc-a", "release");
 
-    // THE INVERSION IS REAL, asserted rather than assumed: the chronology the
-    // old code trusted points at a row that is NOT live.
     const picked = await chronologyPickOf(f.entryId);
     expect(
       picked,
@@ -1235,7 +1008,6 @@ describe("A — TIMESTAMP INVERSION: the live row wins, whatever issued_at says"
     const cycles = await cyclesOf(f.entryId);
     const live = cycles.find((c) => c.id === f.liveId)!;
     expect(live.expired_at, "the true current cycle was not stamped").not.toBeNull();
-    // ...and no historical row was touched by this call.
     for (const c of cycles.filter((x) => x.id !== f.liveId)) {
       expect(c.expired_at, `historical row ${c.id} was expired by this call`).toBeNull();
     }
@@ -1244,11 +1016,6 @@ describe("A — TIMESTAMP INVERSION: the live row wins, whatever issued_at says"
 
 describe("B — SAME issued_at: identity never falls to UUID order", () => {
   it("two cycles sharing an issued_at still resolve to the live one", async () => {
-    // A TIE used to arrive for free: both cycles issued inside ONE transaction
-    // were stamped with that transaction's start, so `issued_at` matched exactly
-    // and `id desc` decided — a coin flip. 0190 anchors issued_at to the
-    // post-lock issuance instant, so same-transaction issues no longer collide
-    // and the tie is now constructed deliberately below.
     const f = await issueExpiringIn("cyc-b", 120);
     const one = await conn();
     await one.query("begin");
@@ -1278,8 +1045,6 @@ describe("B — SAME issued_at: identity never falls to UUID order", () => {
     await one.end();
 
     const liveId0 = (await liveIdOf(f.entryId))!;
-    // Force the collision: every invitation on this entry shares ONE issued_at,
-    // so a chronology sort has nothing left but `id desc` to choose with.
     await withAppendOnlyDisabled(() =>
       adminQuery(
         `update public.new_client_waitlist_invitations
@@ -1338,8 +1103,6 @@ describe("C/D — a historical terminal row never shadows the current live one",
         ),
       );
       const before = await cyclesOf(f.entryId);
-      // Full-precision snapshot of every historical stamp, taken as text so the
-      // comparison after the transition never involves a truncated Date.
       const beforeStamps = new Map<string, string | null>();
       for (const row of before) {
         for (const column of ["expired_at", "released_at"] as const) {
@@ -1358,9 +1121,6 @@ describe("C/D — a historical terminal row never shadows the current live one",
       );
       expect(r.rows[0].r).toBe("expired");
       const after = await cyclesOf(f.entryId);
-      // Unchanged means unchanged at STORED precision. The "before" value was
-      // captured as microsecond text, because handing a JS Date back as a
-      // parameter would compare a truncated copy against its own source.
       for (const b of before.filter((x) => x.id !== liveId)) {
         expect(
           after.some((x) => x.id === b.id),
@@ -1381,8 +1141,6 @@ describe("C/D — a historical terminal row never shadows the current live one",
 describe("I — the invariants the identity law rests on", () => {
   it("at most ONE live invitation per entry is structurally enforced", async () => {
     const f = await issueExpiringIn("cyc-uniq", 120);
-    // A second live row for the same entry is refused by the partial unique
-    // index, which is precisely what makes 'the live row' a definition.
     await expect(
       adminQuery(
         `insert into public.new_client_waitlist_invitations
@@ -1395,9 +1153,6 @@ describe("I — the invariants the identity law rests on", () => {
   });
 
   it("a redeemed entry can never acquire a later cycle", async () => {
-    // This is what makes "any redeemed invitation" and "this entry's CURRENT
-    // cycle was redeemed" the same statement, so the no-live-row branch needs
-    // no chronology.
     const f = await issueExpiringIn("cyc-term", 120);
     expect(
       (
@@ -1429,23 +1184,6 @@ describe("I — the invariants the identity law rests on", () => {
   });
 });
 
-// ===========================================================================
-// 0189 — RELEASE STAMPS FROM A POST-LOCK WALL CLOCK.
-//
-// 0188 stamped both release timestamps with now(). Measured against the frozen
-// function: a transaction that began BEFORE the invitation was issued recorded
-// released_at 14:17:41.822Z against an issued_at of 14:17:41.828Z — a release
-// six milliseconds BEFORE the thing it released, inverting the append-only
-// lifecycle chronology. And a release that waited on the invitation row was
-// backdated by the whole wait: stamped 2,674 ms before the instant that
-// serialized it.
-//
-// Release also has a CLAIM-ONLY path — 0188 permits release from 'claimed',
-// 'invited' and 'expired', and a claimed entry may have no invitation at all —
-// so the invitation lock is conditional while the clock read is not.
-// ===========================================================================
-
-/** A studio + owner + entry in `claimed`, with NO invitation issued. */
 async function seedClaimedNoInvitation(label: string) {
   const s = await seedStudioOwner(label);
   const j = await adminQuery(
@@ -1484,9 +1222,6 @@ describe("RELEASE A — claimed with NO invitation still releases", () => {
       "the claim-only fixture must have no invitation",
     ).toBe(0);
 
-    // Both brackets are POSTGRESQL clock reads, carried as microsecond text so
-    // the round trip does not truncate them. The old +/-5ms slack existed only
-    // to absorb that truncation; the bracket is strictly true without it.
     const before = await readStoredInstant(`select clock_timestamp()`);
     expect(await release(f.studioId, f.entryId, f.userId)).toBe("released");
     const after = await readStoredInstant(`select clock_timestamp()`);
@@ -1528,7 +1263,6 @@ describe("RELEASE C — a release can never predate the invitation it releases",
 
     const b = await conn();
     await b.query("begin");
-    // The invitation is issued AFTER that transaction began.
     expect(
       (
         await adminQuery(
@@ -1543,14 +1277,6 @@ describe("RELEASE C — a release can never predate the invitation it releases",
         [f.entryId],
       )
     ).rows[0] as { id: string; issued_at: Date };
-    // POSTGRESQL DECIDES THIS ORDERING, not JavaScript. `issued_at` and the
-    // releasing transaction's start are both microsecond `timestamptz` values a
-    // few milliseconds apart; read into JS `Date` they truncate to milliseconds
-    // and can land in the same bucket, which is how CI produced
-    // `expected 1788446996275 to be greater than 1788446996275` for an ordering
-    // that was strictly true in the database. Evaluated from inside the OLD
-    // transaction, so `transaction_timestamp()` is exactly the authority the
-    // precondition is about.
     const ordering = (
       await b.query(
         `select i.issued_at > transaction_timestamp() as issued_after_txn_start,
@@ -1580,12 +1306,6 @@ describe("RELEASE C — a release can never predate the invitation it releases",
     const st = await stateOf(inv.id);
     expect(st.released_at).not.toBeNull();
 
-    // THE VERDICT, ALSO DECIDED BY POSTGRESQL. Fixing only the precondition
-    // above would have left the finding half-closed: this comparison is
-    // NON-STRICT, so truncating both microsecond columns to JS milliseconds
-    // turns a real sub-millisecond backdating into an accepted equality — the
-    // test would pass while missing the exact inversion it exists to catch.
-    // Compared in place, against the stored columns.
     const chronology = (
       await adminQuery(
         `select i.released_at >= i.issued_at as release_not_before_issue,
@@ -1600,7 +1320,6 @@ describe("RELEASE C — a release can never predate the invitation it releases",
       `released_at PREDATES issued_at — the lifecycle chronology is inverted ` +
         `(released ${chronology.released_at}, issued ${chronology.issued_at})`,
     ).toBe(true);
-    // ...and the entry agrees with the invitation, to the microsecond.
     await expectEntryMatchesInvitation(
       f.entryId,
       inv.id,
@@ -1625,7 +1344,6 @@ describe("RELEASE D — a wait on the invitation lock does not backdate the stam
     ]);
     await expectBlockedOn(pid, "release never blocked on the invitation");
 
-    // Past the ENTRY mutex and waiting on the INVITATION.
     const third = await conn();
     await third.query("begin");
     const tpid = (await third.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
@@ -1705,8 +1423,6 @@ describe("RELEASE E — a redemption that commits during the wait is seen", () =
 
 describe("RELEASE — terminal evidence is never rewritten", () => {
   it("releasing an EXPIRED entry keeps the invitation's expired_at and moves only the entry", async () => {
-    // 0188 permits release from `expired`; the one-outcome CHECK forbids a
-    // second terminal column on the invitation, so only the ENTRY transitions.
     const f = await issueAlreadyElapsed("rel-exp");
     expect(
       (
@@ -1745,14 +1461,11 @@ describe("RELEASE — terminal evidence is never rewritten", () => {
 
     const cycles = await cyclesOf(f.entryId);
     expect(cycles.find((c) => c.id === f.liveId)!.released_at).not.toBeNull();
-    // The historical rows keep exactly the terminal evidence they had.
     const stamps = await adminQuery(
       `select id, released_at from public.new_client_waitlist_invitations where entry_id=$1 and id <> $2`,
       [f.entryId, f.liveId],
     );
     for (const row of stamps.rows as Array<{ id: string; released_at: Date | null }>) {
-      // Strictly older, judged in PostgreSQL: a re-stamp that landed within the
-      // same millisecond would read as unchanged through JS Date.
       await expectPostgresOrdered(
         {
           sql: `select live.released_at, hist.released_at from public.new_client_waitlist_invitations live, public.new_client_waitlist_invitations hist
@@ -1792,7 +1505,6 @@ describe("RELEASE — concurrency stays coherent", () => {
     ]);
     const e = await entryRow(f.entryId);
     if (iss === "invited") {
-      // Whatever the order, a live token may never survive a released entry.
       const live = await liveIdOf(f.entryId);
       if (e.status === "released") {
         expect(live, "a live token survived a released entry").toBeUndefined();
@@ -1803,45 +1515,14 @@ describe("RELEASE — concurrency stays coherent", () => {
   });
 });
 
-// ===========================================================================
-// TEMPORAL AUTHORITY — the whole lifecycle, not one command at a time.
-//
-// Four reviews in a row found the same defect in a different WAIT-03 command:
-// PostgreSQL's now() is transaction_timestamp(), so any command that stamps
-// with it records an instant that may precede the transition it describes. The
-// tests below stop asking "is THIS command fixed" and ask the class question:
-// can ANY legal lifecycle path be made to run backwards?
-//
-// Measured before the repair, with the commands already fixed but the event
-// trigger still on `default now()`, the append-only log read:
-//     waiting 15:03:34.430 / claimed .444 / released .491 / invited .499
-// — released BEFORE invited. And an adversarial census then found the same
-// inversion in claim, issue's invited_at, and removal.
-// ===========================================================================
-
-/**
- * Events for an entry in TRANSITION order, reconstructed from the state chain
- * ALONE — never from `occurred_at`, which is the evidence under test.
- *
- * THIS IS NOT AN INSERTION-ORDER READ, and it is deliberately no longer named
- * as though it were. The events table stores no sequence: `id` is a random uuid
- * and there is no ordinal. So this recovers an order only when the transition
- * labels determine exactly one, and REFUSES a history that repeats a transition
- * — two release/requeue cycles, say — because the repeats could only be told
- * apart by their timestamps. Those histories use `observed()` below, which knows
- * the order because it watched the operations happen.
- */
 const EV_T = "public.new_client_waitlist_entry_events";
 const EN_T = "public.new_client_waitlist_entries";
 const INV_T = "public.new_client_waitlist_invitations";
 
-/** Transition stamps an entry row can carry. Closed set, so the column name
- *  below is trusted code rather than caller input. */
 type EntryStamp =
   | "joined_at" | "claimed_at" | "invited_at"
   | "released_at" | "expired_at" | "converted_at" | "removed_at";
 
-/** An event's occurred_at IS the entry's transition stamp — one instant, exactly. */
 const expectEventIsEntryStamp = (
   eventId: string,
   entryId: string,
@@ -1857,7 +1538,6 @@ const expectEventIsEntryStamp = (
     why,
   );
 
-/** An entry stamp and its invitation's stamp are the same decision instant. */
 const expectEntryMatchesInvitation = (
   entryId: string,
   invId: string,
@@ -1886,19 +1566,6 @@ async function eventsAlongTransitionChain(entryId: string): Promise<ObservedEven
   return out.ok ? out.chain : [];
 }
 
-// ---------------------------------------------------------------------------
-// INDEPENDENT EVENT IDENTITY.
-//
-// The harness controls the operations, so it — unlike the database — knows what
-// order they ran in. Each controlled transition is bracketed: snapshot the entry's
-// event ids, perform the transition, then take the id that is NEW. That set
-// difference is the identity, and it owes nothing to `occurred_at`, to uuid
-// ordering, to ctid, or to the order a query happened to return rows in.
-//
-// The timestamps are then CHECKED against that independently established order,
-// which is the direction the evidence has to flow.
-// ---------------------------------------------------------------------------
-/** A studio + owner, with no entry yet. */
 async function bareStudio(label: string) {
   return seedStudioOwner(label);
 }
@@ -1909,7 +1576,6 @@ async function joinEntry(s: { studioId: string; uniq: string }) {
   );
   return r.rows[0].entry_id as string;
 }
-/** An independent transaction opened NOW, whose transaction_timestamp is old. */
 async function oldTransaction() {
   const c = await conn();
   await c.query("begin");
@@ -1918,23 +1584,11 @@ async function oldTransaction() {
 }
 
 describe("STALE-TRANSACTION-TIMESTAMP PROBES — the log never runs backwards", () => {
-  // WHAT THESE ARE, EXACTLY. Each case opens a transaction whose
-  // transaction_timestamp() is already old, then performs its own transition
-  // from it. Under 0188's transaction-start stamping every one of these
-  // inverts, so they are a real and load-bearing regression net for THAT
-  // defect.
-  //
-  // WHAT THESE ARE NOT. Nothing here blocks: the preceding transition commits
-  // on a separate autocommit connection, so no successor ever parks on a lock.
-  // They are therefore NOT serialization proofs, and no edge in the manifest is
-  // certified by them. The serialization boundaries live in the edge tests at
-  // the end of this file, where the successor is proven parked before the
-  // predecessor is released.
 
   it("JOIN -> CLAIM", async () => {
     const s = await bareStudio("tmp-a");
     const old = await oldTransaction();
-    const e = await joinEntry(s); // joined AFTER the claiming transaction began
+    const e = await joinEntry(s);
     await old.query(`select public.claim_new_client_waitlist_entry($1,$2,$3)`, [s.studioId, e, s.userId]);
     await old.query("commit");
     await old.end();
@@ -1957,7 +1611,6 @@ describe("STALE-TRANSACTION-TIMESTAMP PROBES — the log never runs backwards", 
       rows.map((x) => x.id),
       "the append-only log runs backwards",
     );
-    // ...and the entry's own evidence agrees with the event, exactly.
     await expectEventIsEntryStamp(
       rows.find((r) => r.to_status === "invited")!.id,
       e,
@@ -2019,8 +1672,6 @@ describe("STALE-TRANSACTION-TIMESTAMP PROBES — the log never runs backwards", 
       rows.map((x) => x.id),
       "the append-only log runs backwards",
     );
-    // requeue CLEARS the cycle columns, so its event takes the trigger's own
-    // post-transition clock rather than a stale joined_at.
     const requeued = rows[rows.length - 1];
     expect(requeued.to_status).toBe("waiting");
     await expectPostgresOrdered(
@@ -2109,7 +1760,6 @@ describe("the event IS the transition, not a second reading of it", () => {
     const released = rows.find((r) => r.to_status === "released")!;
     const drift = boundary.getTime() - released.occurred_at.getTime();
     expect(drift, `the release EVENT is ${drift}ms older than the serializing lock`).toBeLessThan(250);
-    // ...and it still equals the entry stamp exactly, to the microsecond.
     await expectEventIsEntryStamp(
       released.id,
       f.entryId,
@@ -2119,10 +1769,6 @@ describe("the event IS the transition, not a second reading of it", () => {
   });
 
   it("NEGATIVE CONTROL: the column default is still transaction-start", async () => {
-    // The repair is the trigger passing occurred_at explicitly. If someone drops
-    // that argument the column default takes over again — and this proves the
-    // default really is the old, backdating authority, so the control is not
-    // vacuous.
     const d = await adminQuery(
       `select column_default from information_schema.columns
         where table_schema='public' and table_name='new_client_waitlist_entry_events'
@@ -2133,10 +1779,6 @@ describe("the event IS the transition, not a second reading of it", () => {
     const older = await conn();
     await older.query("begin");
     await sleep(400);
-    // PostgreSQL states both facts about its own clocks: `now()` is still
-    // frozen at transaction start, and `clock_timestamp()` has moved past it.
-    // Both readings would otherwise be truncated to JS milliseconds before the
-    // equality was tested.
     const clocks = (
       await older.query(
         `select now() = transaction_timestamp() as frozen,
@@ -2153,24 +1795,8 @@ describe("the event IS the transition, not a second reading of it", () => {
   });
 });
 
-// ===========================================================================
-// BULK CLAIM — the clock must be read INSIDE the candidate-dependent statement.
-//
-// The last shape of this defect was not lock contention at all. A standalone
-// `v_decision_at := clock_timestamp();` is its own PL/pgSQL statement, and under
-// READ COMMITTED the SQL statement that follows takes a FRESH snapshot. A
-// requeue committing in that gap makes a row `waiting` AFTER the clock was read;
-// the candidate scan then sees it, claims it, and stamps it with the earlier
-// instant. FOR UPDATE SKIP LOCKED does not help: it governs contention, and the
-// gap is not contention.
-//
-// Measured on the old shape with the schedule forced: claimed_at 113 ms BEFORE
-// the `waiting` event of the very requeue that created the row it claimed.
-// ===========================================================================
-
 const BULK_BARRIER = 918923;
 
-/** Studio + owner + N waiting entries. */
 async function seedWaiting(label: string, n: number) {
   const s = await seedStudioOwner(label);
   const ids: string[] = [];
@@ -2188,25 +1814,12 @@ async function seedWaiting(label: string, n: number) {
   return { ...s, entryIds: ids, practitionerId: prac.rows[0].id as string };
 }
 
-/** Take an entry through claim -> invite -> release so a requeue is legal. */
 async function toReleased(s: { studioId: string; userId: string }, entryId: string) {
   await adminQuery(`select public.claim_new_client_waitlist_entry($1,$2,$3)`, [s.studioId, entryId, s.userId]);
   await adminQuery(`select public.issue_new_client_waitlist_invitation($1,$2,$3,72)`, [s.studioId, entryId, s.userId]);
   await adminQuery(`select public.release_new_client_waitlist_entry($1,$2,$3)`, [s.studioId, entryId, s.userId]);
 }
 
-/**
- * The event whose `to_status` is `status` — and only when the entry visited that
- * status EXACTLY ONCE.
- *
- * This replaced a helper that took `order by occurred_at desc limit 1`. That was
- * the same circularity as the retired chain reconstruction, hiding in a
- * one-liner: on an entry that reached `waiting` twice it used the timestamp to
- * decide WHICH `waiting` event was meant, and the answer was then used to prove
- * the timestamps were ordered. Where a status genuinely repeats, the caller must
- * capture the event by observed identity instead — this refuses rather than
- * guessing.
- */
 const soleEventAt = async (entryId: string, status: string): Promise<Date> => {
   const rows = (
     await adminQuery(
@@ -2223,14 +1836,6 @@ const soleEventAt = async (entryId: string, status: string): Promise<Date> => {
   return rows[0].occurred_at;
 };
 
-/**
- * Run one bulk-claim SHAPE against a requeue that commits inside the window
- * between the clock read and the candidate snapshot.
- *
- * The schedule is forced with an advisory-lock barrier placed at exactly that
- * point. The barrier is the ONLY difference from production: shape B below is
- * the deployed statement verbatim.
- */
 async function raceRequeueAgainst(fnName: string, s: Awaited<ReturnType<typeof seedWaiting>>, entryId: string) {
   const gate = await conn();
   await gate.query("begin");
@@ -2245,9 +1850,6 @@ async function raceRequeueAgainst(fnName: string, s: Awaited<ReturnType<typeof s
   expect(await waitUntilBlocked(pid), "the claimer never parked on the barrier").not.toBeNull();
 
   await sleep(100);
-  // The requeue commits HERE — after the clock statement, before the snapshot.
-  // The requeue's own event, identified by the id it appended — this entry has
-  // reached `waiting` twice, so a timestamp could not tell them apart.
   const beforeRequeue = await eventIdSet(entryId);
   await adminQuery(`select public.requeue_new_client_waitlist_entry($1,$2,$3)`, [
     s.studioId, entryId, s.userId,
@@ -2270,9 +1872,6 @@ describe("bulk claim — the requeue race", () => {
   const OLD_FN = "zz_bulk_old_shape";
 
   it("A — NEGATIVE CONTROL: the old shape stamps before the requeue that created the row", async () => {
-    // Reconstructs the exact pre-repair structure — clock as its own statement —
-    // with the same barrier. If this ever stops inverting, the repaired
-    // assertion below proves nothing.
     await adminQuery(`
       create or replace function public.${OLD_FN}(p_studio uuid, p_actor uuid, p_count int)
       returns table (result text, entry_id uuid)
@@ -2300,8 +1899,6 @@ describe("bulk claim — the requeue race", () => {
       await toReleased(s, e);
       const r = await raceRequeueAgainst(OLD_FN, s, e);
       expect(r.claimedIt, "the control did not claim the requeued row").toBe(true);
-      // The control must show a STRICT inversion, and the inversion it produces
-      // can be sub-millisecond — so PostgreSQL compares the stored columns.
       const inverted = (
         await adminQuery(
           `select en.claimed_at < ev.occurred_at as old_shape_inverts,
@@ -2323,13 +1920,8 @@ describe("bulk claim — the requeue race", () => {
     const s = await seedWaiting("bulk-fix", 1);
     const e = s.entryIds[0];
     await toReleased(s, e);
-    // The deployed function, with the barrier supplied externally: the claimer
-    // is held on the entry rows themselves rather than an in-function barrier.
     const gate = await conn();
     await gate.query("begin");
-    // Hold ALL waiting rows so the candidate scan cannot proceed, then release
-    // after the requeue commits — the same ordering, without instrumenting the
-    // production body.
     await gate.query(
       `select 1 from public.new_client_waitlist_entries where studio_id=$1 and status='waiting' for update`,
       [s.studioId],
@@ -2357,9 +1949,6 @@ describe("bulk claim — the requeue race", () => {
       },
       "claimed_at precedes the requeue that made the row claimable",
     );
-    // Both events captured by identity, so this compares the SECOND `waiting`
-    // against the SECOND `claimed` — which is the comparison that matters and the
-    // one a timestamp-sorted chain could silently get wrong.
     await expectPostgresOrdered(
       {
         sql: `select a.occurred_at, b.occurred_at from public.new_client_waitlist_entry_events a, public.new_client_waitlist_entry_events b
@@ -2380,8 +1969,6 @@ describe("bulk claim — the requeue race", () => {
       `select id, claimed_at from public.new_client_waitlist_entries where studio_id=$1 order by id`,
       [s.studioId],
     );
-    // ONE instant across all winners, counted by PostgreSQL: two stamps a few
-    // hundred microseconds apart would collapse into one bucket through Date.
     const distinct = await adminQuery(
       `select count(distinct claimed_at)::int as n from ${EN_T} where studio_id = $1`,
       [s.studioId],
@@ -2460,19 +2047,6 @@ describe("bulk claim — the requeue race", () => {
   });
 });
 
-// ===========================================================================
-// CONVERSION — the entry mutex does NOT serialize a redemption.
-//
-// redeem() locks the INVITATION and deliberately never asks for the entry, so
-// it runs to completion while conversion holds the entry row. Conversion read
-// its clock before testing for redemption, so a redemption committing in that
-// window produced converted_at EARLIER than redeemed_at.
-//
-// Measured on the pre-repair shape: redemption committed 19:47:08.980Z while
-// conversion held the entry; conversion stamped 19:47:08.973Z — the conversion
-// recorded BEFORE the redemption that authorised it.
-// ===========================================================================
-
 const CONVERT_GATE = 771144;
 
 async function seedInvitedWithClient(label: string) {
@@ -2505,9 +2079,6 @@ describe("conversion — serialization against an in-flight redemption", () => {
   const OLD_FN = "zz_convert_old_shape";
 
   it("J — NEGATIVE CONTROL: the old ordering stamps before the redemption", async () => {
-    // Reconstructs the pre-repair structure — entry lock, clock, THEN the
-    // redemption test — with a barrier in that gap. If this stops inverting,
-    // the repaired assertions below prove nothing.
     await adminQuery(`
       create or replace function public.${OLD_FN}(p_studio uuid, p_entry uuid, p_client uuid)
       returns text language plpgsql volatile security definer set search_path = pg_catalog, pg_temp as $fn$
@@ -2540,7 +2111,6 @@ describe("conversion — serialization against an in-flight redemption", () => {
       ]);
       expect(await waitUntilBlocked(pid), "the control never parked").not.toBeNull();
 
-      // THE PREMISE: redemption succeeds while conversion holds the ENTRY.
       expect(
         (await adminQuery(`select result from public.redeem_new_client_waitlist_invitation($1)`, [f.token]))
           .rows[0].result,
@@ -2555,9 +2125,6 @@ describe("conversion — serialization against an in-flight redemption", () => {
       await conv.end();
 
       const e = await convertedAt(f.entryId);
-      // The control must show a STRICT inversion, and a sub-millisecond one is
-      // exactly what it is built to produce — so it cannot be judged on
-      // truncated copies either.
       const inverted = (
         await adminQuery(
           `select e.converted_at < i.redeemed_at as old_ordering_inverts,
@@ -2582,8 +2149,6 @@ describe("conversion — serialization against an in-flight redemption", () => {
   });
 
   it("REDEEM->CONVERT — conversion waits for the redemption, then stamps after it", async () => {
-    // NO artificial barrier: the redemption itself holds the invitation, which
-    // is the real production schedule.
     const f = await seedInvitedWithClient("cv-commit");
     const redeemer = await conn();
     await redeemer.query("begin");
@@ -2609,9 +2174,6 @@ describe("conversion — serialization against an in-flight redemption", () => {
     const redeemed = (await redeemedAtOf(f.invId))!;
     const e = await convertedAt(f.entryId);
     expect(e.status).toBe("converted");
-    // Same rule as RELEASE C's verdict: both are microsecond columns and the
-    // margin is a lock wait, so PostgreSQL compares them rather than their
-    // millisecond-truncated copies.
     const order = (
       await adminQuery(
         `select e.converted_at >= i.redeemed_at as converted_not_before_redeem,
@@ -2629,7 +2191,6 @@ describe("conversion — serialization against an in-flight redemption", () => {
         `(converted ${order.converted_at}, redeemed ${order.redeemed_at})`,
     ).toBe(true);
     void redeemed;
-    // ...and the event is the transition, not a second reading of it.
     const convEv = await adminQuery(
       `select id from ${EV_T} where entry_id = $1 and to_status = 'converted'`,
       [f.entryId],
@@ -2680,8 +2241,6 @@ describe("conversion — serialization against an in-flight redemption", () => {
     expect(await convert(f.studioId, f.entryId, f.clientId)).toBe("converted");
     const e = await convertedAt(f.entryId);
     expect(e.converted_at).not.toBeNull();
-    // Conversion cannot precede the redemption it depends on. Both stamps are
-    // stored timestamptz on two rows, so PostgreSQL joins them and compares.
     await expectPostgresOrdered(
       {
         sql: `select e.converted_at, i.redeemed_at
@@ -2734,7 +2293,6 @@ describe("conversion — serialization against an in-flight redemption", () => {
           (x) => x.rows[0].r as string,
         ),
       ]);
-      // Redemption is terminal for the entry, so the other command must refuse.
       expect(other, `conv=${conv} other=${other}`).toBe("already_redeemed");
       expect(conv).toBe("converted");
       expect((await convertedAt(f.entryId)).status).toBe("converted");
@@ -2753,9 +2311,6 @@ describe("conversion — serialization against an in-flight redemption", () => {
   });
 
   it("at most ONE redeemed invitation can exist per entry", async () => {
-    // The assumption the no-live-invitation branch rests on, asserted rather
-    // than commented: conversion never has to identify a redeemed row by
-    // chronology because a second one cannot exist.
     const f = await seedInvitedWithClient("cv-unique");
     await adminQuery(`select public.redeem_new_client_waitlist_invitation($1)`, [f.token]);
     for (const [cmd, expected] of [
@@ -2778,35 +2333,6 @@ describe("conversion — serialization against an in-flight redemption", () => {
   });
 });
 
-// =============================================================================
-// THE TEMPORAL EDGES — one executable proof per serialization boundary.
-//
-// No closure guard watches this list: the registry and the guard this comment
-// used to cite no longer exist, so deleting a test below reduces coverage
-// silently. Review a removal by eye.
-//
-// THREE MECHANISMS, AND THEY ARE NOT INTERCHANGEABLE.
-//   * Both commands touch a row that already exists in a state the successor
-//     accepts -> the successor can be PARKED on the predecessor's lock.
-//   * The predecessor INSERTS the row -> nothing to park on; it is invisible.
-//   * The successor's own predicate excludes the pre-commit row version -> it
-//     matches zero rows and never reaches a lock.
-// The manifest names which one each edge requires, and every one of them was
-// MEASURED here rather than reasoned about: the REQUEUE edges were written as
-// executed races first, and the database refused to produce that schedule.
-//
-// Each test closes its own connections in `finally`. A leaked open transaction
-// does not merely fail its own case — it holds locks that later fixtures need
-// for `ALTER TABLE ... DISABLE TRIGGER`, and one failure becomes a cascade of
-// unrelated timeouts.
-// =============================================================================
-
-// ---------------------------------------------------------------------------
-// DRIVERS. Setup only — each test performs and asserts its own schedule, so the
-// blocking proof and the ordering assertions stay visible where they matter.
-// ---------------------------------------------------------------------------
-
-/** A JOIN that has not committed: the row exists for the joiner and nobody else. */
 async function uncommittedJoin(label: string) {
   const s = await bareStudio(label);
   const joiner = await conn();
@@ -2821,7 +2347,6 @@ async function uncommittedJoin(label: string) {
   return { s, e, joiner };
 }
 
-/** A terminal transition performed and HELD inside its own open transaction. */
 async function heldTerminal(label: string, terminal: "release" | "expire") {
   const f =
     terminal === "release" ? await issueExpiringIn(label, 300) : await issueAlreadyElapsed(label);
@@ -2844,7 +2369,6 @@ async function heldTerminal(label: string, terminal: "release" | "expire") {
   return { f, a };
 }
 
-/** REQUEUE, run from a session that cannot see the uncommitted terminal state. */
 const blindRequeue = async (f: Fixture) =>
   (
     await adminQuery(`select public.requeue_new_client_waitlist_entry($1,$2,$3) as r`, [
@@ -2854,13 +2378,9 @@ const blindRequeue = async (f: Fixture) =>
     ])
   ).rows[0].r as string;
 
-/** A predecessor holding the entry, with REMOVE started and waiting behind it.
- *  The event-id snapshot is taken BEFORE the predecessor runs, so both the
- *  predecessor's event and the removal's can be identified by set difference. */
 async function removeParkedBehind(label: string, terminal: "release" | "expire" | "requeue") {
   const f = terminal === "expire" ? await issueAlreadyElapsed(label) : await issueExpiringIn(label, 300);
   if (terminal === "requeue") {
-    // REQUEUE only acts on an entry that has already left the active set.
     expect(
       (
         await adminQuery(`select public.release_new_client_waitlist_entry($1,$2,$3) as r`, [
@@ -2898,10 +2418,6 @@ async function removeParkedBehind(label: string, terminal: "release" | "expire" 
 
 type RemoveRace = Awaited<ReturnType<typeof removeParkedBehind>>;
 
-/** Let the removal finish and identify BOTH events by the ids they appended —
- *  never by their timestamps. The predecessor's release is deliberately NOT done
- *  here: it is the decisive moment of the schedule, so each test performs it
- *  itself, in the scope the closure guard inspects. */
 async function collectRemoveRace(h: RemoveRace, prevFrom: string, prevTo: string) {
   expect((await h.pending).rows[0].r, "remove lost its deployed vocabulary").toBe("removed");
   await h.b.query("commit");
@@ -2914,8 +2430,6 @@ async function collectRemoveRace(h: RemoveRace, prevFrom: string, prevTo: string
       h.f.entryId,
     ])
   ).rows[0] as { removed_at: Date };
-  // The predecessor's stamp as microsecond text, captured the moment it is
-  // identified, so "it did not move" is checked at stored precision later.
   const prevStamp = await readStoredInstant(
     `select occurred_at from ${EV_T} where id = $1`,
     [prev.id],
@@ -2931,7 +2445,6 @@ describe("temporal edge — JOIN is ordered by row visibility, not by contention
   it("JOIN->CLAIM — an uncommitted join is invisible to the claimer, and the claim that follows is ordered", async () => {
       const { s, e, joiner } = await uncommittedJoin("edge-jc");
       try {
-        // Nothing to park on, because there is nothing to see.
         await expectInvisibleWhileUncommitted(e, "the joining transaction is still open");
         const blind = (
           await adminQuery(`select public.claim_new_client_waitlist_entry($1,$2,$3) as r`, [
@@ -3025,7 +2538,6 @@ describe("temporal edge — CLAIM -> INVITE parks on the entry mutex", () => {
       const claimer = await conn();
       const inviter = await conn();
       try {
-        // TX-CLAIM takes the entry mutex and KEEPS it.
         await claimer.query("begin");
         expect(
           (
@@ -3037,7 +2549,6 @@ describe("temporal edge — CLAIM -> INVITE parks on the entry mutex", () => {
           ).rows[0].r,
         ).toBe("claimed");
 
-        // ISSUE begins while that lock is held, and must park on it.
         await inviter.query("begin");
         const pid = (await inviter.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
         const pending = inviter.query(
@@ -3046,7 +2557,6 @@ describe("temporal edge — CLAIM -> INVITE parks on the entry mutex", () => {
         );
         await expectBlockedOn(pid, "issue never parked on the entry mutex the claim holds");
 
-        // Only NOW is the predecessor released.
         await sleep(HOLD_MS);
         await claimer.query("commit");
 
@@ -3074,7 +2584,6 @@ describe("temporal edge — CLAIM -> INVITE parks on the entry mutex", () => {
         "the invited event and the entry stamp are different instants",
       );
 
-      // The structural law the whole identity model rests on still holds.
       expect(
         (
           await adminQuery(
@@ -3089,17 +2598,6 @@ describe("temporal edge — CLAIM -> INVITE parks on the entry mutex", () => {
 });
 
 describe("temporal edge — REQUEUE is excluded by its own predicate, not parked by a lock", () => {
-  // WHAT WAS MEASURED. These two edges were written first as executed races, on
-  // the reasoning that REQUEUE's UPDATE would take a row lock like any other
-  // writer. It does not. While the terminal transition is uncommitted, every
-  // other session still sees `invited`, REQUEUE's
-  // `status in ('released','expired')` predicate matches zero rows, and the
-  // statement returns `not_requeueable` WITHOUT EVER WAITING. Asserting a lock
-  // wait here would have asserted a schedule PostgreSQL does not produce.
-  //
-  // The temporal claim survives in a stronger form: the successor cannot act
-  // early because it cannot see the state that authorises it, and when it can
-  // see that state, what it writes follows it.
   it("RELEASE->REQUEUE — requeue cannot see the uncommitted release, refuses it, and follows it once committed", async () => {
       const { f, a } = await heldTerminal("rq-release", "release");
       try {
@@ -3111,14 +2609,9 @@ describe("temporal edge — REQUEUE is excluded by its own predicate, not parked
         await closeAll(a);
       }
 
-      // Visible now: requeue acts, and its event is identified by the id it
-      // appended — this entry reaches `waiting` twice, so nothing else could.
       const before = await eventIdSet(f.entryId);
       expect(await blindRequeue(f), "requeue lost its deployed vocabulary").toBe("requeued");
       const requeued = await expectExactlyOneNewEvent(f.entryId, before, "released", "waiting");
-      // Event identity still comes from the captured id and the unique terminal
-      // status — never from a timestamp. PostgreSQL then compares the two
-      // stored occurred_at values.
       await soleEventAt(f.entryId, "released");
       await expectPostgresOrdered(
         {
@@ -3130,8 +2623,6 @@ describe("temporal edge — REQUEUE is excluded by its own predicate, not parked
       );
       expect(await entryStatus(f.entryId)).toBe("waiting");
 
-      // Requeue clears the entry's cycle columns, so the INVITATION's stamp is
-      // the surviving evidence of the cycle that ended. History is not rewritten.
       const st = await stateOf(f.invId);
       expect(st.released_at, "the release stamp was erased from the invitation").not.toBeNull();
       await expectPostgresOrdered(
@@ -3158,9 +2649,6 @@ describe("temporal edge — REQUEUE is excluded by its own predicate, not parked
       const before = await eventIdSet(f.entryId);
       expect(await blindRequeue(f), "requeue lost its deployed vocabulary").toBe("requeued");
       const requeued = await expectExactlyOneNewEvent(f.entryId, before, "expired", "waiting");
-      // Event identity still comes from the captured id and the unique terminal
-      // status — never from a timestamp. PostgreSQL then compares the two
-      // stored occurred_at values.
       await soleEventAt(f.entryId, "expired");
       await expectPostgresOrdered(
         {
@@ -3186,13 +2674,6 @@ describe("temporal edge — REQUEUE is excluded by its own predicate, not parked
 });
 
 describe("temporal edge — REMOVE parks on the entry mutex, whatever it follows", () => {
-  // "WAITING/RELEASED/EXPIRED -> REMOVE" is three source states reached by three
-  // different commands, and one label cannot certify three mechanisms — so each
-  // predecessor is exercised on its own. (The fourth route to `waiting`, a fresh
-  // JOIN, is a visibility edge rather than a lock edge and is proven above.)
-  //
-  // REMOVE locks by identity alone — `where e.id = … for update`, with no status
-  // predicate — which is exactly why it DOES park where REQUEUE does not.
   it("RELEASE->REMOVE — remove parks on the entry mutex the release holds, and is stamped after it", async () => {
       const h = await removeParkedBehind("rm-release", "release");
       try {
@@ -3254,8 +2735,6 @@ describe("temporal edge — REMOVE parks on the entry mutex, whatever it follows
     });
 
   it("REQUEUE->REMOVE — remove parks on the entry mutex the requeue holds, and is stamped after it", async () => {
-      // This entry reaches `waiting` twice, so the predecessor event is picked
-      // out of the ids that appeared since the snapshot — never by timestamp.
       const h = await removeParkedBehind("rm-requeue", "requeue");
       try {
         await expectBlockedOn(h.pid, "remove never parked on the entry mutex the requeue holds");
@@ -3286,48 +2765,6 @@ describe("temporal edge — REMOVE parks on the entry mutex, whatever it follows
     });
 });
 
-// =============================================================================
-// REPEATED LIFECYCLE CYCLES — chronology against an OPAQUE causal sequence.
-//
-// An entry may go round the loop more than once, and that is where reconstructing
-// order from the transition labels stops working: the second `waiting -> claimed`
-// is indistinguishable from the first.
-//
-// WHAT WAS TRIED AND REJECTED. First, sorting the repeats by `occurred_at` —
-// circular, and demonstrably able to hide an inversion
-// (tests/lib/waitlist-event-order.test.ts executes that history). Then, a guard
-// that banned the spellings of the helpers which did it. Review was right that
-// the blacklist was not the invariant: an in-memory sort, a `reduce` picking the
-// minimum, and a composed `order by ${col}` all pass it, and all three reproduce
-// as vacuous green proofs.
-//
-// `occurred_at` is not the problem — validating it is the entire point. The
-// invariant is that it must never CONSTRUCT the order it is validated against.
-// So the sequence is owned by ObservedLifecycleSequence, whose event list is
-// private and can only be appended to by capturing one controlled transition and
-// taking the event id that is new. A caller cannot hand it an array.
-//
-// NOTE WHAT IS *NOT* CLAIMED. The database stores no sequence — `id` is a random
-// uuid and there is no ordinal — and nothing here adds one. The ordering is the
-// HARNESS's knowledge of what it executed.
-// =============================================================================
-
-// =============================================================================
-// REPEATED LIFECYCLE CYCLES.
-//
-// An entry may go round the loop more than once, and that is where reading the
-// order out of the rows stops working: the second `waiting -> claimed` looks
-// exactly like the first, and the table has no ordinal — `id` is a random uuid.
-// Ordering them by `occurred_at` would use the timestamps to decide the sequence
-// the timestamps are then checked against, which can hide a real inversion.
-//
-// So each test below records the order ITSELF. It performs one lifecycle
-// operation at a time, and after each one takes the event id that is new. The
-// resulting list is in execution order because the test executed it, and only
-// then are the timestamps compared along it.
-// =============================================================================
-
-/** One controlled transition: snapshot, act, and take the event that appeared. */
 async function captureStep(
   entryId: string,
   from: string | null,
@@ -3347,7 +2784,6 @@ describe("repeated cycles — the log never runs backwards across two full loops
       const s = await bareStudio(`cyc-${terminal}`);
       const e = await joinEntry(s);
 
-      // The order of this list is the order the test performed the operations.
       const observedEvents: ObservedEvent[] = [];
       observedEvents.push(
         await expectExactlyOneNewEvent(e, new Set<string>(), null, "waiting"),
@@ -3386,8 +2822,6 @@ describe("repeated cycles — the log never runs backwards across two full loops
         observedEvents.push(
           await captureStep(e, "invited", terminalStatus, async () => {
             if (terminal === "expire") {
-              // Bring the deadline forward and PROVE the server clock passed it,
-              // rather than assuming elapsed wall time.
               await waitPastDeadline(await restampExpiry((await liveIdOf(e))!, 1));
             }
             const sql =
@@ -3417,7 +2851,6 @@ describe("repeated cycles — the log never runs backwards across two full loops
         );
       }
 
-      // Two full loops plus the join.
       expect(observedEvents).toHaveLength(9);
       expect(new Set(observedEvents.map((x) => x.id)).size, "an event was counted twice").toBe(9);
       expect(observedEvents.map((x) => x.to_status)).toEqual([
@@ -3432,18 +2865,12 @@ describe("repeated cycles — the log never runs backwards across two full loops
         "waiting",
       ]);
 
-      // Chronology along the order the test executed. The ids are the only
-      // thing carried out of the database; PostgreSQL re-reads the stamps and
-      // counts the inversions itself, at stored precision.
       const chainIds = observedEvents.map((x) => x.id);
       await expectChainChronological(
         chainIds,
         `the repeated ${terminalStatus} cycle is out of order: ` +
         observedEvents.map((x) => `${x.from_status}->${x.to_status}`).join(", "),
       );
-      // NON-VACUITY. The same nine ids in reverse must be rejected, so a green
-      // assertion above means the inversion counter ran, not that it found
-      // nothing to count.
       await expect(
         expectChainChronological([...chainIds].reverse(), "control"),
         "the chronology check accepts a reversed chain",
@@ -3452,9 +2879,6 @@ describe("repeated cycles — the log never runs backwards across two full loops
   }
 
   it("a repeated history cannot be linearized from its transition labels alone", () => {
-    // Why the tests above capture identity as they go: the label chain admits
-    // several orderings once a transition repeats, so the helper refuses rather
-    // than guessing. No database needed.
     const labels = [
       [null, "waiting"],
       ["waiting", "claimed"],
@@ -3478,20 +2902,7 @@ describe("repeated cycles — the log never runs backwards across two full loops
   });
 });
 
-// =============================================================================
-// THE HELPER ITSELF — chronology must be decided at PostgreSQL precision.
-//
-// Every chronology verdict in this file rests on expectPostgresOrdered, so the
-// helper needs its own regression test. The defect it replaced was invisible by
-// inspection: node-postgres converts `timestamptz` to a JS `Date` before any
-// assertion runs, and PostgreSQL stores MICROSECONDS while `Date` stores
-// milliseconds — so a real sub-millisecond inversion arrived as equality and a
-// zero-tolerance comparison passed.
-// =============================================================================
-
 describe("stored chronology is judged by PostgreSQL, not by JS Date", () => {
-  // 300us apart, successor FIRST: a genuine inversion that shares one JS
-  // millisecond. Fixed literals, so this proves the same thing on every host.
   const INVERTED = `select timestamptz '2026-01-01 00:00:00.500300+00',
                            timestamptz '2026-01-01 00:00:00.500600+00'`;
   const ORDERED = `select timestamptz '2026-01-01 00:00:00.500600+00',
@@ -3505,13 +2916,9 @@ describe("stored chronology is judged by PostgreSQL, not by JS Date", () => {
     );
     const row = r.rows[0] as { s: Date; p: Date; pg_ordered: boolean; delta_us: string };
 
-    // PostgreSQL sees the inversion.
     expect(row.pg_ordered, "the fixture is supposed to be inverted").toBe(false);
     expect(Number(row.delta_us), "the inversion should be sub-millisecond").toBe(-300);
 
-    // JavaScript cannot: both timestamps collapse into the same millisecond, so
-    // the retired `predecessor.getTime() - successor.getTime() <= 0` check
-    // yielded 0 and PASSED on this very row.
     expect(row.s.getTime(), "the two stamps must share one JS millisecond").toBe(
       row.p.getTime(),
     );
@@ -3528,10 +2935,6 @@ describe("stored chronology is judged by PostgreSQL, not by JS Date", () => {
     await expectPostgresOrdered({ sql: ORDERED }, "a correctly ordered pair must pass");
   });
 
-  // The same 300us gap, asked as an EQUALITY question. Two stamps this close
-  // are the same JS millisecond, so `a.getTime() === b.getTime()` calls them one
-  // instant; PostgreSQL does not. Ordering and equality fail differently and
-  // each needs its own control.
   const NEAR = `select timestamptz '2026-01-01 00:00:00.500600+00',
                        timestamptz '2026-01-01 00:00:00.500300+00'`;
   const SAME = `select timestamptz '2026-01-01 00:00:00.500600+00',
@@ -3545,14 +2948,9 @@ describe("stored chronology is judged by PostgreSQL, not by JS Date", () => {
     );
     const row = r.rows[0] as { l: Date; r: Date; pg_same: boolean; delta_us: string };
 
-    // PostgreSQL sees two different instants.
     expect(row.pg_same, "the fixture is supposed to be two distinct instants").toBe(false);
     expect(Number(row.delta_us), "the gap should be sub-millisecond").toBe(300);
 
-    // JavaScript cannot: the retired `a.getTime() === b.getTime()` equality
-    // returned true on this very pair, so a stamp copied 300us late — an event
-    // re-reading the clock instead of carrying the transition's instant —
-    // passed as "the same instant".
     expect(row.l.getTime(), "the two stamps must share one JS millisecond").toBe(
       row.r.getTime(),
     );

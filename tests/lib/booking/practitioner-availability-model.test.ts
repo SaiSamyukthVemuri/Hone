@@ -7,9 +7,6 @@ import {
   type ScopePractitioner,
 } from "@/lib/booking/practitioner-availability";
 
-// PR B Part 2 — the server-side effective-schedule model (inheritance +
-// precedence + scope resolution). Pure functions, no DB.
-
 describe("SCH-004 combined calendar uses common hours, never an arbitrary scope", () => {
   const date = "2026-07-06";
   const resolve = (defaults: Parameters<typeof resolveCalendarDayAvailability>[0]["defaults"], overrides: Parameters<typeof resolveCalendarDayAvailability>[0]["overrides"] = [], capacityEnabled = true, activePractitionerIds = ["P", "Q"]) =>
@@ -121,7 +118,7 @@ describe("computeEffectiveWeek", () => {
     expect(week.every((d) => d.source === "studio_default")).toBe(true);
     expect(week.every((d) => d.hasCustom === false)).toBe(true);
     expect(week[1]).toMatchObject({ is_open: true, open_time: "09:00", close_time: "17:00" });
-    expect(week[0]).toMatchObject({ is_open: false }); // no studio row for Sunday
+    expect(week[0]).toMatchObject({ is_open: false });
   });
 
   it("practitioner row wins for its weekday; the rest inherit the studio default", () => {
@@ -132,7 +129,6 @@ describe("computeEffectiveWeek", () => {
       open_time: "11:00",
       close_time: "15:00",
     });
-    // Tuesday has no practitioner row -> inherits studio default, not custom.
     expect(week[2]).toMatchObject({ source: "studio_default", hasCustom: false, open_time: "09:00" });
   });
 

@@ -6,11 +6,6 @@ import {
   INTAKE_LINK_CLOSE_TO_EXPIRY_DAYS,
 } from "@/lib/intake/link-status";
 
-// PR #303 — smart intake resend status / expiry visibility. Migration 0097
-// adds display metadata (last_sent_at, expires_at, send_count) stamped at each
-// link mint; the UI shows an accurate expiry/days-left status. Read-only over a
-// signed-token expiry (never claims delivery); no RLS/enum/token-format change.
-
 const root = path.resolve(__dirname, "../../../");
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 const codeOnly = (src: string) =>
@@ -28,9 +23,6 @@ const base = {
   intake_link_send_count: 0 as number | null,
 };
 
-// ---------------------------------------------------------------------------
-// Migration
-// ---------------------------------------------------------------------------
 describe("migration 0097 adds safe intake-link metadata columns", () => {
   const MIG = read("supabase/migrations/0097_intake_link_metadata.sql");
   it("adds the three columns, nullable / default-safe, non-destructive", () => {
@@ -39,8 +31,6 @@ describe("migration 0097 adds safe intake-link metadata columns", () => {
     expect(MIG).toMatch(/add column if not exists intake_link_send_count integer not null default 0/);
   });
   it("makes no RLS / status-enum / token / destructive change", () => {
-    // Strip SQL (--) comments so the explanatory header (which names what we
-    // avoid) doesn't trip these negative greps on the actual statements.
     const sql = codeOnly(MIG);
     expect(sql).not.toMatch(/create policy|alter policy|drop policy/i);
     expect(sql).not.toMatch(/status_check|enum/i);
@@ -48,9 +38,6 @@ describe("migration 0097 adds safe intake-link metadata columns", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Pure status logic
-// ---------------------------------------------------------------------------
 describe("computeIntakeLinkStatus", () => {
   it("healthy: many days left → Resend intake link (count < 2)", () => {
     const s = computeIntakeLinkStatus(
@@ -92,7 +79,6 @@ describe("computeIntakeLinkStatus", () => {
   });
 
   it("legacy null metadata → usingFallback from started_at + TTL", () => {
-    // started_at 30 days ago, TTL 14 → already past → expired via fallback.
     const s = computeIntakeLinkStatus(base, NOW);
     expect(s.usingFallback).toBe(true);
     expect(s.state).toBe("expired");
@@ -101,9 +87,6 @@ describe("computeIntakeLinkStatus", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Stamping helper + mint-path wiring (source pins)
-// ---------------------------------------------------------------------------
 describe("stamping helper + every mint path stamps metadata", () => {
   const QUERIES = read("lib/intake/queries.ts");
   const ACTIONS = read("app/(app)/clients/[id]/intake/actions.ts");
@@ -114,12 +97,10 @@ describe("stamping helper + every mint path stamps metadata", () => {
     expect(QUERIES).toMatch(/intake_link_send_count: nextCount/);
     expect(QUERIES).toMatch(/if \(opts\.emailed\)/);
     expect(QUERIES).toMatch(/patch\.intake_link_last_sent_at/);
-    // Uses the admin client (no RLS change) and never touches `responses`.
     expect(QUERIES).not.toMatch(/stampIntakeLinkIssued[\s\S]{0,600}responses/);
   });
 
   it("booking/reschedule (ensureIntakeForClient) stamps emailed", () => {
-    // Email is the default carrier; an SMS-only caller (1181-F1) passes false.
     expect(QUERIES).toMatch(/stampIntakeLinkIssued\(admin, intakeId, \{ emailed: params\.emailed \?\? true \}\)/);
   });
 
@@ -133,17 +114,12 @@ describe("stamping helper + every mint path stamps metadata", () => {
   });
 
   it("no raw token stored + no token/PII logging in the stamp", () => {
-    // The stamp only writes the three metadata columns — no token column.
     expect(QUERIES).not.toMatch(/intake_link_token|token:/);
-    // Metadata error log carries no token/PII.
     expect(QUERIES).toMatch(/Failed to stamp intake link metadata/);
     expect(QUERIES).not.toMatch(/console\.[a-z]+\([^)]*token/i);
   });
 });
 
-// ---------------------------------------------------------------------------
-// UI (source pins)
-// ---------------------------------------------------------------------------
 describe("smart status UI on the resend card", () => {
   const CARD = read("app/(app)/clients/[id]/intake/IntakeResendCard.tsx");
   const CARD_CODE = codeOnly(CARD);
@@ -178,14 +154,11 @@ describe("smart status UI on the resend card", () => {
   it("both surfaces compute + pass the status", () => {
     expect(PAGE).toMatch(/status=\{computeIntakeLinkStatus\(intake, Date\.now\(\)\)\}/);
     expect(OVERVIEW).toMatch(/status=\{computeIntakeLinkStatus\(intake, Date\.now\(\)\)\}/);
-    // Legacy linkMaybeExpired prop is still computed (unchanged behavior).
     expect(PAGE).toMatch(/linkMaybeExpired=/);
     expect(OVERVIEW).toMatch(/linkMaybeExpired=/);
   });
 });
 
-// Exercise the existing real creation helpers through the unit DB facade.
-// No live Supabase, mail transport or provider is used.
 const issue = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, inserts: [] as Array<Record<string, unknown>> }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from: () => {
   let inserted: Record<string, unknown> | null = null;
@@ -236,7 +209,6 @@ describe("0246 CAS decoder-first issuance remains unverified", () => {
     expect(issue.inserts).toHaveLength(0);
     expect(row.questionnaire_snapshot).toEqual(original.questionnaire_snapshot);
     expect(row.responses).toEqual(original.responses);
-    // 0243/0248 advance revision on metadata UPDATE too.
     expect(row.revision).toBe(8);
     expect(questionnaireForRow(row.questionnaire_snapshot).kind).toBe(kind);
     expect(issue.rows[0].intake_link_send_count).toBe(1);

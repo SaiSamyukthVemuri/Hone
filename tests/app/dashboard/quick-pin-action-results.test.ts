@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-124 item 19 / Insurance F1+F2. The dashboard quick-pin consumes the pinned-note actions. A caution note is clinical: a refused or failed
-// save must NEVER close the dialog and discard what was typed, and a successful save must draw the pin. Both result shapes are pinned, plus the
-// deploy-skew reading (an old server's bare pin, or undefined, means "went through" - the pre-result behaviour - never a failure).
 const next: { add: unknown; edit: unknown } = { add: undefined, edit: undefined };
 const calls = { add: 0, edit: 0 };
 vi.mock("../clients/[id]/pinned-notes-actions", () => ({ addClientPinnedNoteAction: async () => { calls.add++; if (next.add instanceof Error) throw next.add; return next.add; }, editClientPinnedNoteAction: async () => { calls.edit++; if (next.edit instanceof Error) throw next.edit; return next.edit; } }));
@@ -31,7 +28,7 @@ describe("a refused or failed save keeps the dialog open and the typed note", ()
     const { host, set, save } = await mount();
     await set("Latex allergy - use nitrile");
     await save();
-    expect(host.querySelector("form")).not.toBeNull(); // still open
+    expect(host.querySelector("form")).not.toBeNull();
     expect((host.querySelector("textarea, input[type=text]") as HTMLTextAreaElement).value).toBe("Latex allergy - use nitrile");
     expect(host.querySelector('[role="alert"]')!.textContent).toContain("Shorten the note");
     expect(host.textContent).not.toMatch(/Latex allergy - use nitrile.*Edit/s);

@@ -5,12 +5,6 @@ import type { ConnectionAuthRow, TokenManager, TokenResult } from "@/lib/google-
 
 type EnsureFn = (connectionId: string, studioId: string) => Promise<TokenResult>;
 
-// Phase B2.1 — the transport-neutral handler's eligibility gate + token
-// acquisition + injected-operation dispatch, across the full JobResult matrix.
-// No Google event is ever created here (operations are mocked).
-
-// B2.4: eligibility is DESTINATION-AWARE. A connection needs the EXACT destination
-// scope; broad calendar.events satisfies nothing.
 const EVENTS_OWNED = "https://www.googleapis.com/auth/calendar.events.owned";
 const EVENTS_BROAD = "https://www.googleapis.com/auth/calendar.events";
 
@@ -228,7 +222,7 @@ describe("execution-time revalidation: pre-token + post-token authoritative gate
     const { d, opSpy } = setup({ outbound });
     expect((await handleCalendarSyncJob(job(), d))).toEqual({ code: "retry_ineligible", errorCode: "outbound_flag_off" });
     expect(opSpy).not.toHaveBeenCalled();
-    expect(outbound).toHaveBeenCalledTimes(2); // read pre-token AND immediately before dispatch
+    expect(outbound).toHaveBeenCalledTimes(2);
   });
 
   it("9. valid token.connection -> the operation receives token.connection, NOT the stale pre-token connection", async () => {
@@ -236,7 +230,7 @@ describe("execution-time revalidation: pre-token + post-token authoritative gate
     const r = await handleCalendarSyncJob(job(), d);
     expect(r).toEqual({ code: "ok" });
     expect(captured).toHaveLength(1);
-    expect(captured[0].writeCalendarId).toBe("NEW-CAL"); // the authoritative token.connection
+    expect(captured[0].writeCalendarId).toBe("NEW-CAL");
     expect(captured[0].writeCalendarId).not.toBe("OLD-CAL");
   });
 

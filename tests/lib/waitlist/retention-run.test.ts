@@ -7,7 +7,6 @@ vi.mock("@/lib/waitlist/retention-health", () => ({ raiseRetentionAlert: h.raise
 import { runRetentionForCron } from "@/lib/waitlist/retention-run";
 import type { RetentionRpcClient } from "@/lib/waitlist/retention-cleanup";
 
-// Synthetic only. The fake stands in for the 0326 functions.
 const row = (o: Record<string, unknown> = {}) => ({
   run_id: "r", outcome: "success", erased_answers: 0, failed_answers: 0, purge_failed: 0, purged_erase_records: 0, purged_outbox: 0, purged_runs: 0,
   remaining_answers: 0, remaining_erase_records: 0, remaining_outbox: 0, ...o,
@@ -60,7 +59,6 @@ describe("the cron's erase", () => {
     const k = client([{ error: { code: "PGRST202" } }]);
     expect(await runRetentionForCron(() => k.c)).toEqual({ ok: true, skipped: "not_installed" });
     expect(h.raise).not.toHaveBeenCalled();
-    // the quiet-or-critical decision (flag on / owner email activated) belongs to alertRetentionUnavailable, which the route always asks
     expect(h.unavailable).toHaveBeenCalledWith("not_installed", "/api/cron/waitlist-decline-owner-email");
   });
   it("a client that cannot be built is a route_error failure, not a throw", async () => {

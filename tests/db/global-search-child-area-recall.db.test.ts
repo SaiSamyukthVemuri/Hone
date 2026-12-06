@@ -11,30 +11,9 @@ import {
 import { mergeMemoryBlockRows } from "@/lib/search/treatment-memory-merge";
 import { blockAreasLabel } from "@/lib/sessions/block-areas";
 
-// Global Search child-area recall, against the REAL migrated local database
-// with RLS enforced.
-//
-// The action reaches a treatment down two paths. This suite replays BOTH as the
-// authenticated practitioner — the same filters, the same order, the same caps —
-// so "Studio B is absent" means RLS and the studio filter genuinely excluded it,
-// not that a mock was configured to.
-//
-// The shape under test (mirrors app/(app)/global-search-actions.ts):
-//   1. session_block_areas ILIKE area, studio-scoped, bounded  -> child ids
-//   2. session_blocks by id, studio-scoped, deleted_at is null -> parents
-//   3. merge + dedupe + cap  (the same pure helper the action uses)
-//
-// session_block_areas has NO soft-delete column of its own (migration 0128; it
-// cascades with the parent), so step 2's `deleted_at is null` is the ONLY thing
-// keeping a deleted treatment out of search. That is pinned below.
-
 const MEMORY_CAP = 4;
 const CHILD_CANDIDATE_CAP = MEMORY_CAP * 5;
 
-// Session 1C: the SQL mirrors the action's `!inner` embed plus its two parent
-// filters. The join is what makes an inactive parent remove the BLOCK, and it
-// happens before ORDER BY and LIMIT — so a withdrawn record can never occupy one
-// of the four slots.
 const BLOCK_SELECT = `
   select b.id, b.session_id, b.primary_area, b.side, b.created_at
     from public.session_blocks b
@@ -78,15 +57,10 @@ type BlockRow = {
 let a: SeededStudio;
 let b: SeededStudio;
 
-// Studio A, the block at the heart of the defect: legacy primary_area "Cheek",
-// structured areas "Cheek" (left) + "Sideburn" (right).
 let multiAreaBlockId: string;
 let multiAreaSessionId: string;
-// Studio A, matched by BOTH the parent text and a child area.
 let bothPathsBlockId: string;
-// Studio A, soft-deleted, but its child area still says "Sideburn".
 let deletedBlockId: string;
-// Studio B, a genuine "Sideburn" treatment that must never leak.
 let foreignBlockId: string;
 
 async function seedBlock(
@@ -136,12 +110,6 @@ async function seedBlock(
       [randomUUID(), blockId, studio.studioId, area.area, area.laterality, order++],
     );
   }
-  // `void` is applied LAST, and only via the harness helper. Two 0159 guards
-  // make the ordering mandatory: a session cannot be INSERTed as void ("a
-  // session cannot be finalized or voided"), and once void it is archived and
-  // READ-ONLY, so its blocks and areas can no longer be written. Constructing
-  // the state therefore means: create it live, chart it, then retire it — which
-  // is exactly how a real legacy void record came to exist.
   if (opts.recordStatus && opts.recordStatus !== "draft") {
     await seedLegacyRecordStatus(sessionId, opts.recordStatus);
   }
@@ -193,7 +161,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// Replay the action's two-query strategy as the given practitioner.
 async function searchMemory(
   studio: SeededStudio,
   query: string,
@@ -252,8 +219,6 @@ describe("positive controls — the queries themselves work", () => {
   });
 
   it("the block's LEGACY primary_area really is Cheek, not Sideburn", async () => {
-    // Without this the whole suite could pass vacuously against a block whose
-    // parent column happened to contain the word already.
     await asUser(a.userId, async (q) => {
       const rows = await q(
         `select primary_area from public.session_blocks where id = $1`,
@@ -322,8 +287,6 @@ describe("tenant isolation and parent integrity hold under real RLS", () => {
   });
 
   it("a soft-deleted parent never surfaces, though its child area still matches", async () => {
-    // Prove the child row survived the soft delete first — otherwise the
-    // exclusion below would be proving nothing.
     await asUser(a.userId, async (q) => {
       const child = await q(
         `select id from public.session_block_areas
@@ -337,11 +300,6 @@ describe("tenant isolation and parent integrity hold under real RLS", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Session 1C integration: a live block on an INACTIVE parent session must not be
-// searchable — not through the direct path, not through a child area. Under real
-// RLS, as the studio's own practitioner.
-// ---------------------------------------------------------------------------
 describe("inactive parent sessions are not searchable", () => {
   let deletedSessionDirect: string;
   let deletedSessionChild: string;
@@ -357,8 +315,6 @@ describe("inactive parent sessions are not searchable", () => {
         createdAt: "2026-01-05T00:00:00Z",
       })
     ).blockId;
-    // Every inactive row is NEWER than the active control, so an implementation
-    // that filtered after the cap would return none of the active rows.
     deletedSessionDirect = (
       await seedBlock(a, {
         primaryArea: "Sideburn",
@@ -394,7 +350,6 @@ describe("inactive parent sessions are not searchable", () => {
   });
 
   it("POSITIVE CONTROL: the blocks really exist and their own rows are live", async () => {
-    // Without this, "absent" could mean "never seeded".
     for (const id of [deletedSessionDirect, deletedSessionChild, voidSessionDirect, voidSessionChild]) {
       const r = await adminQuery(
         `select b.deleted_at as block_deleted, s.deleted_at as session_deleted, s.record_status
@@ -436,7 +391,6 @@ describe("inactive parent sessions are not searchable", () => {
     for (const dead of [deletedSessionDirect, deletedSessionChild, voidSessionDirect, voidSessionChild]) {
       expect(ids).not.toContain(dead);
     }
-    // The genuinely active multi-area block is still reachable.
     expect(ids).toContain(multiAreaBlockId);
     expect(rows.length).toBeLessThanOrEqual(MEMORY_CAP);
   });
@@ -463,7 +417,6 @@ describe("deduplication and caps", () => {
     const rows = await searchMemory(a, "Sideburn");
     const hits = rows.filter((r) => r.id === bothPathsBlockId);
     expect(hits).toHaveLength(1);
-    // ...and it really did match both paths.
     await asUser(a.userId, async (q) => {
       const direct = await q(DIRECT_MATCH, [a.studioId, "%Sideburn%"]);
       expect((direct.rows as BlockRow[]).map((r) => r.id)).toContain(bothPathsBlockId);
@@ -491,7 +444,6 @@ describe("deduplication and caps", () => {
     const rows = await searchMemory(extra, "Sideburn");
     expect(rows.length).toBe(MEMORY_CAP);
     expect(new Set(rows.map((r) => r.id)).size).toBe(MEMORY_CAP);
-    // Newest first.
     const dates = rows.map((r) => new Date(r.created_at).getTime());
     expect([...dates].sort((x, y) => y - x)).toEqual(dates);
   });

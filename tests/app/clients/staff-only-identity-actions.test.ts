@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Privacy EO-1 (#1328): a refused save echoes the CURRENT stored values, so the two identity saves state "owner or
-// practitioner" themselves instead of leaning on the membership-wide policies. A caller with any other role is
-// refused with the generic message BEFORE any database client is created, whatever the form carries.
-
 const h = vi.hoisted(() => ({
   role: "owner" as string,
   dbCreated: 0,
@@ -70,9 +66,6 @@ describe("the identity saves are staff-only (owner or practitioner)", () => {
     expect(h.dbCreated).toBe(0);
   });
 
-  // NEGATIVE CONTROL: the same calls with an owner or practitioner are NOT stopped by the role guard. A form with no
-  // client id answers "Missing client id." (past the guard, still before any database client), which a guard that
-  // refused everyone could not produce.
   it.each(["owner", "practitioner"])("control: role %s passes the guard in both actions", async (role) => {
     h.role = role;
     const noId = new FormData();

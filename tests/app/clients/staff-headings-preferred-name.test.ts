@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { clientDisplayName } from "@/lib/clients/identity";
 
-// HON-58: staff headings show the name the client goes by. The client images, intake, assisted-intake and session pages used to
-// select and render the STORED name. Each now reads preferred_name through the shared fallback (a database without the column still
-// renders, with the stored name) and renders clientDisplayName(...). Synthetic names only.
-
 const read = (p: string) => readFileSync(p, "utf8");
 const code = (s: string) => s.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
 

@@ -6,10 +6,6 @@ import { replaceInvitation, type SettleOutcome } from "@/lib/waitlist/over-invit
 import { retryDeliveries } from "@/lib/waitlist/over-invite-retry";
 import { SENDING_WINDOW_MS, tallyItems } from "@/lib/waitlist/over-invite-progress";
 
-// The current replace command differs from the older one in three ways this app must follow: (1) two new closed refusal codes, invitation_ended and
-// invitation_expired; (2) a replaced FAILED item starts a new attempt, so it goes back to `issued` with its old outcome cleared (the older one left it `failed`);
-// (3) the lock order, which is invisible here. These tests pin what the app does with (1) and (2), and that it works with the older and the current command.
-
 const issued = { invitationId: "inv-2", rawToken: "t", issuedAt: new Date(), expiresAt: new Date(), deliveryEmail: "a@b.test", deliveryName: null };
 const target = [{ entryId: "e", itemId: "i", studioId: "s" }];
 
@@ -64,7 +60,6 @@ describe("a retry that finds the invitation over", () => {
   });
 });
 
-// A database model of the item, with the compare-and-swap rules settle_waitlist_batch_item has, and the two behaviours of replace.
 function world(replaceLeavesState: "failed" | "issued") {
   const item = { state: "failed", invitation: "inv-1", reason: "delivery_refused" as string | null };
   const log: string[] = [];

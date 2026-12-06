@@ -2,25 +2,10 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #264. After dropping appointments.cancellation_token (migration 0091),
-// NO application code may read or write the raw column. These source-grep
-// pins lock that in: every link-rebuild surface mints the stateless HMAC
-// token, the public token routes look up cancellation_token_hash only, and
-// the Appointment type no longer carries the raw field. A regression that
-// re-introduces a raw-column reference would throw at runtime against the
-// post-0091 schema; this catches it at unit-test time.
-//
-// `\bcancellation_token\b` matches the RAW column only: it never matches
-// `cancellation_token_hash` (no word boundary before `_hash`) nor the RPC
-// param keys `p_current_cancellation_token` / `p_new_cancellation_token`
-// (no word boundary before `cancellation`).
-
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string): string =>
   readFileSync(path.join(REPO_ROOT, rel), "utf8");
 
-// Strip line + block comments so doc-comments mentioning the historical
-// column never trip the raw-reference check.
 function codeOnly(src: string): string {
   return src
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -52,7 +37,6 @@ describe("no app code references the raw appointments.cancellation_token", () =>
     expect(codeOnly(read("lib/types/database.ts"))).not.toMatch(
       /\n\s*cancellation_token:\s*string/,
     );
-    // The canonical hash field remains.
     expect(read("lib/types/database.ts")).toMatch(
       /cancellation_token_hash:\s*string\s*\|\s*null/,
     );

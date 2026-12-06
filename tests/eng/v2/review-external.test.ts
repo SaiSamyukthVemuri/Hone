@@ -16,16 +16,6 @@ import { ROLLUP_QUERY, parseRollup } from "../../../scripts/eng/v2/adapter/inter
 // @ts-expect-error - .mjs utility ships without type declarations
 import { bindExternal } from "../../../scripts/eng/v2/adapter/internal/bind/external.mjs";
 
-// ===========================================================================
-// ENG-LOOP V1 05A, gap rows 4-6:
-//   4. trusted Codex review provenance at the exact head (ARCH-01 §17-§21,
-//      channel B as the documented 10-hex V1 binding)
-//   5. review threads: trusted opener, resolution and resolver identity
-//   6. external contexts, normalized by EXT-CONTEXT-01's closed tables
-// Every collection is one complete GraphQL response or fails closed (CAP-01 §17).
-// Real fixtures recorded 2026-10-07; synthetic edits are marked.
-// ===========================================================================
-
 const F = path.join(__dirname, "fixtures");
 const load = (p: string) => JSON.parse(readFileSync(path.join(F, p), "utf8"));
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -36,7 +26,6 @@ const ok = (r: any) => {
 const HEAD_800 = "fe62f51f0fd95fc97d2e21eef71d179e2e701358";
 const HEAD_809 = "9dbbdb808748023d8b835d9d3875552cd81d18e0";
 const STALE_809 = "b54e4382847a909dbd448f7c1b175e2ba49866e0";
-/** An OPEN key at `headSha`: the binder accepts nothing less (SPEC-05A §0). */
 const key = (headSha: string) => ({
   prNumber: 809,
   state: "OPEN",
@@ -50,7 +39,6 @@ const key = (headSha: string) => ({
 });
 const HEAD_810_RECORDED = "958b9d536e055e746499262cdc1a740e13501bf2";
 const HEAD_776_RECORDED = "7d25459de1fe63a7fd4ed3348ecb11ab35ab6338";
-/** The PR or commit each fixture was requested for: the parsers require it. */
 const REQUESTED: Record<string, any> = {
   "review/review-800.json": { expectedNumber: 800 },
   "review/review-809.json": { expectedNumber: 809 },
@@ -216,8 +204,6 @@ describe("bindReviews: trusted review artifacts at the exact head", () => {
   });
 
   it("R4-EDIT: a Codex clean comment someone edited never qualifies, however its marker reads", () => {
-    // A writer can edit another account's comment while its author stays Codex. Real Codex clean verdicts are never
-    // edited (#802-#809: 12 of 12); only its running "Codex Review Summary" comment is.
     const body = `Codex Review: Didn't find any major issues.\n\n${marker(HEAD_809.slice(0, 10))}`;
     expect(withComment(body, CODEX).reviews.find((r: any) => r.id === 1)).toMatchObject({ qualifiesAtHead: true });
     expect(withComment(body, CODEX, "2026-10-07T21:00:00Z").reviews.find((r: any) => r.id === 1)).toMatchObject({

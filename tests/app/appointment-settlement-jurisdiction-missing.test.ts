@@ -1,12 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
-// T-0214-2: a settlement for a studio with no payment jurisdiction is refused
-// by the 0214 insert trigger (payment_jurisdiction_missing). The three
-// settlement actions used to answer every command error with "You are not
-// authorized to do that." and log nothing. They now give that one refusal
-// truthful copy and a distinct ops event; every other error is unchanged.
-// All deps mocked; NO db, NO network. Ids are synthetic.
-
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: vi.fn(),
@@ -111,7 +104,6 @@ describe.each(ACTIONS)("%s: payment_jurisdiction_missing", (action, run) => {
     expect(logged[0]).not.toContain("has no payment jurisdiction");
   });
 
-  // Negative controls: the mapping is keyed on the 0214 refusal only.
   it.each([
     ["another check_violation", { code: "23514", message: "payment_currency_mismatch: x" }],
     ["the slug not at the start", { code: "P0001", message: "wrapped: payment_jurisdiction_missing: x" }],
@@ -175,7 +167,6 @@ describe("external checkout fee adjustment", () => {
   });
 });
 
-// 0394 (HON-123): a visit that gained a split-payments bill refuses a single-outcome settlement with PY004 visit_is_billed. A stale page gets a plain sentence, not NOT_AUTHORIZED.
 const BILLED = { code: "PY004", message: "visit_is_billed: this visit is paid through split payments, so a single payment outcome cannot be recorded for it" };
 describe.each(ACTIONS)("%s: visit_is_billed (PY004)", (action, run) => {
   it("says the visit is paid through the visit bill and to reload, never NOT_AUTHORIZED", async () => {

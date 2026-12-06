@@ -12,19 +12,9 @@ const actions = vi.hoisted(() => ({
 }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => actions);
 
-
 import { newViewRef, withRegistry } from "./helpers/draft-registry-probe";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
-
-// HON-8 SAVED MACHINE IDENTITY through the connected wrapper, mounted: the existing workflow as an option in THE selector, the kind reported to the host,
-// a machine the panel resolves on its own carried to a new area's Save, and a saved area's pick written as its record.
-//
-// The sibling suites render with react-dom/server, which never runs effects, so
-// "the hold dies with the entry that owned it" was guarded only by a source
-// regex (machine-setting-draft.test.ts). This mounts the real component in
-// jsdom (this file only; every other suite stays on the node environment) and
-// watches what the host is told and what the controls do. Synthetic records.
 
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -86,9 +76,6 @@ const DEVICE: StudioDevice = {
 };
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
 
-
-
-// The host's registry view, written on every render by the probe that wraps each mount (a stand-in for block-setup-form).
 const view = newViewRef();
 const connectedEl = (props: Record<string, unknown>) => withRegistry(view, createElement(MachineFirstSetupConnected, props as never));
 let host: HTMLElement | null = null;
@@ -213,7 +200,6 @@ describe("a saved machine identity, through the connected wrapper", () => {
 
   it("REGRESSION: choosing the existing workflow on a NEW area is still the draft after the panel finishes resolving", async () => {
     const onIdentityDraft = vi.fn();
-    // A remembered unit is auto-selected first, so the panel resolves a native choice and THEN the practitioner switches.
     await mount({ blockId: null, onIdentityDraft, savedIdentity: null, onSettingDraft: vi.fn(), ctx: { remembered: { deviceId: "room-9", modeKey: "galvanic" } } });
     const open = host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!;
     await act(async () => open.click());
@@ -223,21 +209,13 @@ describe("a saved machine identity, through the connected wrapper", () => {
       set.call(sel, "legacy:xcell");
       sel.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    // A later render hands the panel a NEW callback and re-runs its resolution pass.
     await act(async () => {
       root!.render(connectedEl({ clientId: "c", sessionId: "s", blockId: null, onIdentityDraft, savedIdentity: null, onSettingDraft: vi.fn(), load: vi.fn(async () => CTX) } as never));
     });
-    // The LAST thing the host heard is what its Save records: the panel's own resolution pass must not clear it.
     expect(onIdentityDraft.mock.calls.at(-1)?.[0]).toEqual({ deviceId: null, modeKey: null, profileId: "dectro-apilus:xcell" });
   });
 });
 
-// ===========================================================================
-// THE PANEL TRACKS ITS OWN SUCCESSFUL IDENTITY WRITES
-// ===========================================================================
-// WHICH UNIT AND MODE OPEN: saved, restored and remembered are three sources of one decision, and a saved unit wins.
-// Sources: connected `restoredSelection` (saved identity > loader's restored > none), `initialDeviceId`/`initialModeKey` (remembered; they
-// only seed the PERSISTED preference once a restored selection exists) and the panel's seed (restored, else unusable, else initial).
 describe("which unit opens: a saved unit always wins", () => {
   const DEVICE_B: StudioDevice = { ...DEVICE, deviceId: "room-7", displayName: "Room 7 unit" };
   const B_CTX = {
@@ -267,7 +245,6 @@ describe("which unit opens: a saved unit always wins", () => {
 
   it("no saved unit: the existing fallback still applies (restored, then remembered)", async () => {
     await mount({ blockId: "b1", ctx: B_CTX, savedIdentity: null });
-    // an identity-less existing area opens only on a click; the fallback is the loader's restored selection
     await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
     expect(selected(), "restored selection wins over nothing").toBe("room-7");
     await act(async () => root!.unmount());
@@ -278,7 +255,6 @@ describe("which unit opens: a saved unit always wins", () => {
   });
 });
 
-// What follows the unset-mode state, and the legacy-only saved area now that restoredSelection is null there.
 describe("a saved unit with a null mode: the click, the write, and the retired unit", () => {
   const DEVICE_B: StudioDevice = { ...DEVICE, deviceId: "room-7", displayName: "Room 7 unit" };
   const ONE_MODE: MachineProfile = { ...PROFILE, profileId: "fixture:single", modes: [PROFILE.modes[0]] };
@@ -380,7 +356,6 @@ describe("the component follows its own identity writes", () => {
     actions.clearMachineSelectionAction.mockClear();
     actions.rememberMachineSelectionAction.mockClear();
     await pick("");
-    // No new write, the preference is untouched, and the refusal is visible.
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
     expect(actions.clearMachineSelectionAction).not.toHaveBeenCalled();
     expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
@@ -390,7 +365,6 @@ describe("the component follows its own identity writes", () => {
   it("NEGATIVE CONTROL: an area that never recorded an identity can still clear its (preference-only) choice", async () => {
     await mount({ blockId: "b1", savedIdentity: null });
     await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
-    // Nothing was written for this area, so clearing is only the remembered preference.
     await pick("");
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
     expect(host!.textContent).not.toMatch(/cannot be cleared/i);
@@ -425,7 +399,6 @@ describe("the component follows its own identity writes", () => {
   });
 });
 
-// A NEW area starts on THIS CLIENT's last machine, ahead of the practitioner's remembered preference.
 describe("a new area starts on the client's own last machine", () => {
   it("the client's last machine outranks the remembered preference; the existing workflow is pre-chosen when that was the client's last", async () => {
     await mount({
@@ -472,7 +445,6 @@ describe("an existing area without a saved identity opens exactly as before", ()
       savedIdentity: null,
       ctx: { remembered: null, clientLastMachine: { deviceId: "room-9", modeKey: "galvanic", legacy: false } },
     });
-    // No saved identity: the panel stays closed behind its trigger and nothing is pre-chosen or written.
     expect(host!.querySelector('[data-testid="machine-first-open"]')).not.toBeNull();
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
     await act(async () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.click());
@@ -480,7 +452,6 @@ describe("an existing area without a saved identity opens exactly as before", ()
   });
 });
 
-// An EXISTING area's reading entry reports its unsaved values to the host, so the status stops saying Saved and the leave guard arms.
 describe("an existing area's reading entry reports its unsaved draft to the host", () => {
   const type = async (el: HTMLInputElement, value: string) => {
     const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -511,7 +482,6 @@ describe("an existing area's reading entry reports its unsaved draft to the host
     expect(view.current.anyDraft).toBe(false);
   });
 
-  // A refused pick on a saved native area must not unmount the reading entry (its typed readings would be lost).
   it("a REFUSED 'Choose machine…' leaves the typed readings in place (no unmount, no remount)", async () => {
     await mountExisting();
     const input = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
@@ -531,9 +501,7 @@ describe("an existing area's reading entry reports its unsaved draft to the host
     expect(host!.textContent).toMatch(/cannot be cleared/i);
   });
 
-  // A write that THROWS (server failure), not one that is refused, must not move the panel either.
   it("a THROWN identity write leaves the panel on the saved machine, keeps the typed readings, and says so", async () => {
-    // EVERY attempt throws: the first write and both same-key replays, so the pick is unconfirmed.
     for (let i = 0; i < 3; i += 1) actions.recordBlockMachineIdentityAction.mockRejectedValueOnce(new Error("network") as never);
     await mountExisting();
     const input = host!.querySelector<HTMLInputElement>('input[inputmode="decimal"], input[type="text"], input[type="number"]')!;
@@ -554,7 +522,6 @@ describe("an existing area's reading entry reports its unsaved draft to the host
     expect(host!.textContent).toMatch(/could not confirm/i);
   });
 
-  // A MODE change on a saved area is written first too. A refusal leaves the mode and the readings alone.
   const clickMode = async (label: string) => {
     const btn = [...host!.querySelectorAll<HTMLButtonElement>('[data-testid="machine-mode-picker"] button')].find((b) => b.textContent === label)!;
     await act(async () => btn.click());
@@ -598,7 +565,6 @@ describe("an existing area's reading entry reports its unsaved draft to the host
       expect(after).toBe(input);
       expect(after.value).toBe("120");
     } else {
-      // Only the existing-workflow option exists besides the saved unit in this fixture: it is the same refusal path.
       const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
       await act(async () => {
         set.call(sel, "legacy:xcell");
@@ -653,8 +619,6 @@ describe("an existing area's reading entry reports its unsaved draft to the host
     expect(actions.recordSetupSubmissionAction).toHaveBeenCalledTimes(1);
   });
 
-  // Write-first on a saved area leaves the OLD machine's entry mounted while the change is pending. If the identity
-  // write has landed (A -> B) and the preference request is still pending, "Save these settings" would submit A's readings under B.
   const saveButton = () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-reading-save"]')!;
   it("while an identity change is pending (identity landed, preference not yet) the old entry cannot submit; it works again once the change settles", async () => {
     actions.recordSetupSubmissionAction.mockClear();
@@ -706,8 +670,6 @@ describe("an existing area's reading entry reports its unsaved draft to the host
     expect(actions.recordSetupSubmissionAction, "the save was not repeated").toHaveBeenCalledTimes(1);
   });
 
-  // A save that succeeded but whose refresh was REFUSED unmounts the panel; every hold it reported to the host
-  // (revision unresolved, draft) must be cleared, or "Save settings block" and Cancel stay disabled for ever.
   for (const refused of ["unavailable", "access"] as const) {
     it(`a ${refused} refresh after a save that first LOST its answer clears every hold the host was given`, async () => {
       actions.recordSetupSubmissionAction.mockClear();
@@ -740,15 +702,11 @@ describe("an existing area's reading entry reports its unsaved draft to the host
     for (const [i, el] of fields().entries()) await type(el, String(10 + i));
     await saveEntry();
     expect(view.current.anyUnresolved).toBe(true);
-    // The wrapper goes (the host and its registry stay): the owner removes its own flags.
     await act(async () => root!.render(withRegistry(view, createElement("div"))));
     expect(view.current.anyUnresolved).toBe(false);
     expect(view.current.anyDraft).toBe(false);
   });
 
-  // THE HOST'S REAL CONTRACT, mounted: block-setup-form disables "Save settings block" and Cancel while `revisionUnresolved` is set (pinned
-  // against its source below) and passes setRevisionUnresolved to this wrapper. A harness with the same wiring proves that a refused refresh
-  // after a successful save leaves BOTH enabled.
   it("REGRESSION: a refused refresh after a successful save leaves the host's Save and Cancel ENABLED", async () => {
     const form = readFileSync(path.resolve(__dirname, "../../app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx"), "utf8");
     expect(form).toMatch(/const revisionUnresolved = draftRegistry\.view\.anyUnresolved;/);
@@ -829,9 +787,6 @@ describe("an existing area's reading entry reports its unsaved draft to the host
     expect(actions.recordSetupSubmissionAction).toHaveBeenCalledTimes(1);
   });
 
-  // RC-1 (Privacy, integrity). After a confirmed save whose refresh failed, the readings on screen are stale. The server compares only
-  // the SET of group keys (recordedGroupsMoved), which a same-group revision leaves unchanged, so it would not refuse a second save made
-  // against that stale baseline. The panel therefore blocks further saves until a reload.
   it("RC-1: after a FAILED refresh a second save is blocked (no new capture can be started or submitted), and a successful refresh does not block", async () => {
     actions.recordSetupSubmissionAction.mockClear();
     actions.recordSetupSubmissionAction.mockResolvedValueOnce({ ok: true, submissionId: "sub-1", captures: 1, written: 2, reused: false } as never);
@@ -903,8 +858,6 @@ describe("an existing area's reading entry reports its unsaved draft to the host
   });
 });
 
-// While a SAVED area's machine choice is being written, the host's Save is held, so a block save cannot commit first
-// and turn the choice into a silent stale refusal.
 describe("a saved area's machine write holds the host's Save while it is pending", () => {
   const pickValue = async (value: string) => {
     const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
@@ -947,8 +900,6 @@ describe("a saved area's machine write holds the host's Save while it is pending
   });
 });
 
-// ---------------------------------------------------------------------------
-// ---------------------------------------------------------------------------
 describe("a saved area that already holds xCell Pur readings takes no native machine", () => {
   const SAVED_LEGACY = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
   const open = async () => {
@@ -1079,8 +1030,6 @@ describe("the panel cannot be opened while a create is unresolved", () => {
     expect(host!.querySelector<HTMLButtonElement>('[data-testid="machine-first-open"]')!.disabled).toBe(false);
   });
 
-  // A DIFFERENT identity under the same create key is refused by the database. Here is the app's half: while the
-  // create is unresolved nothing can change the identity the retry will send, so the same key can only ever carry the same identity.
   it("a click on a disabled 'Choose machine' neither loads the panel nor reports any identity draft (the retry keeps its identity)", async () => {
     const onIdentityDraft = vi.fn();
     const load = await mount({ blockId: null, settingDraftFrozen: true, onIdentityDraft, onSettingDraft: vi.fn() });
@@ -1097,14 +1046,7 @@ describe("the panel cannot be opened while a create is unresolved", () => {
   });
 });
 
-// ===========================================================================
-// A LOST ANSWER IS SETTLED BY THE PICK'S KEY.
-// The identity write committed and its reply was lost: the editor asks again with the SAME key, is answered with the version
-// THAT write produced and the identity it stored, keeps unrelated typed edits, and can save again. A different version than the
-// write's own is never adopted: the host only ever receives what the receipt returns.
-// ===========================================================================
 describe("a lost identity-write answer is recovered by its key", () => {
-  // An earlier test's replay timer may still be pending; let it fire (and fail) before this file's mocks are reset.
   beforeEach(async () => {
     await new Promise((r) => setTimeout(r, 700));
   });
@@ -1166,7 +1108,6 @@ describe("a lost identity-write answer is recovered by its key", () => {
     await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion });
     await pickValue("legacy:xcell");
     expect(host!.textContent).toMatch(/could not confirm/i);
-    // RC-1: the screen says the shown machine is only the last CONFIRMED one and offers the reload, never presents it as current.
     expect(host!.textContent).toMatch(/last one confirmed/i);
     expect(host!.textContent).toMatch(/reload the page/i);
     expect(onBlockVersion).not.toHaveBeenCalled();
@@ -1195,13 +1136,13 @@ describe("a lost identity-write answer is recovered by its key", () => {
     actions.recordBlockMachineIdentityAction
       .mockResolvedValueOnce(unknown)
       .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(unknown) // first pick unconfirmed after its replays
+      .mockResolvedValueOnce(unknown)
       .mockResolvedValueOnce({ ok: true, reused: true, updatedAt: "v2-own", identity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null } } as never)
       .mockResolvedValueOnce({ ok: true, updatedAt: "v3", identity: STORED } as never);
     const onBlockVersion = vi.fn();
     await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion });
     await pickValue("legacy:xcell");
-    await pickValue("room-9"); // a different choice
+    await pickValue("room-9");
     const calls = (actions.recordBlockMachineIdentityAction.mock.calls as unknown as [{ idempotencyKey: string; expectedUpdatedAt: string | null }][]).map((c) => c[0]);
     expect(calls).toHaveLength(5);
     expect(calls[3].idempotencyKey, "the earlier pick is settled by its own key").toBe(calls[0].idempotencyKey);
@@ -1209,8 +1150,6 @@ describe("a lost identity-write answer is recovered by its key", () => {
     expect(calls[4].expectedUpdatedAt, "the new pick goes against the version the earlier write produced").toBe("v2-own");
   });
 
-  // A->B committed with every reply lost; C is picked; B is recovered and adopted; C is then REFUSED. The
-  // panel used to go back to A (the machine from before the call) while the database and the host's version held B.
   const XCELL = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
   const settledB = { ok: true, reused: true, updatedAt: "v2-own", identity: XCELL } as never;
   async function lostThenRefused(...afterB: unknown[]) {
@@ -1218,10 +1157,9 @@ describe("a lost identity-write answer is recovered by its key", () => {
     actions.recordBlockMachineIdentityAction
       .mockResolvedValueOnce(unknown)
       .mockResolvedValueOnce(unknown)
-      .mockResolvedValueOnce(unknown) // B unconfirmed after its replays
-      .mockResolvedValueOnce(settledB); // C's pick settles B first
-    for (const a of afterB) actions.recordBlockMachineIdentityAction.mockResolvedValueOnce(a as never); // then C
-    // The host adopts whatever version is reported, as block-setup-form does.
+      .mockResolvedValueOnce(unknown)
+      .mockResolvedValueOnce(settledB);
+    for (const a of afterB) actions.recordBlockMachineIdentityAction.mockResolvedValueOnce(a as never);
     let rerender: (v: string) => void = () => undefined;
     const onBlockVersion = vi.fn((v: string) => rerender(v));
     await mount({ blockId: "b1", savedIdentity: STORED, blockVersion: "v1", onBlockVersion });
@@ -1231,8 +1169,8 @@ describe("a lost identity-write answer is recovered by its key", () => {
           connectedEl({ clientId: "c", sessionId: "s", load: vi.fn(async () => CTX), blockId: "b1", savedIdentity: STORED, blockVersion: v, onBlockVersion } as never),
         );
       }) as unknown as void;
-    await pickValue("legacy:xcell"); // B
-    await pickValue("room-9"); // C (the unit A was)
+    await pickValue("legacy:xcell");
+    await pickValue("room-9");
     return onBlockVersion;
   }
   const shown = () => host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.value;
@@ -1250,14 +1188,11 @@ describe("a lost identity-write answer is recovered by its key", () => {
   });
 
   it("A->B lost, pick C, C itself UNCONFIRMED: the panel still shows B, the machine already confirmed", async () => {
-    const onBlockVersion = await lostThenRefused(unknown, unknown, unknown); // C's own write is unconfirmed after its replays
+    const onBlockVersion = await lostThenRefused(unknown, unknown, unknown);
     expect(onBlockVersion).toHaveBeenCalledWith("v2-own");
     expect(shown()).toBe("legacy:xcell");
   });
 
-  // The FAKES MUST ANSWER AS THE PRODUCTION RPC DOES. A native pick carries no profile id (the unit's profile is derived
-  // server-side) and the record's reply names the unit's REAL profile id, so a comparison that included the profile read every successful
-  // native change as "a different machine" and returned before the remembered preference was written.
   const REAL_NATIVE = (modeKey: string) => ({ profileId: "fixture:mounted", deviceId: "room-9", modeKey });
   const SETTLED_DIFFERENT = /already settled as a different machine/i;
 
@@ -1333,7 +1268,6 @@ describe("a lost identity-write answer is recovered by its key", () => {
     expect(shown()).toBe("room-9");
   });
 
-  // The action now refuses a unit/mode pair the model does not offer, before anything is written.
   it("a refused unit/mode pick shows the action's clear copy and leaves the panel on the saved machine, never on the refused one", async () => {
     const COPY = "That machine does not offer that mode. Choose the machine and mode again. Nothing was saved.";
     actions.recordBlockMachineIdentityAction.mockReset();
@@ -1359,17 +1293,11 @@ describe("(b) a lost readings answer: the replay's stored version reaches the ho
   it("LEGACY: a reused reply with NO version (a submission made before the receipts) adopts nothing: the source never falls back to a read or a guess", () => {
     const src = readFileSync(path.join(process.cwd(), "components/machines/machine-first-setup-connected.tsx"), "utf8");
     const onRecord = src.slice(src.indexOf("const onRecord"), src.indexOf("const selectMachineInner"));
-    // The only adoption is the reply's own updatedAt; nothing reads session_blocks, the readings or `new Date()` for a version.
     expect(onRecord.match(/onBlockVersion\?\./g)).toHaveLength(1);
     expect(onRecord).not.toMatch(/updated_at|new Date|Date\.now/);
   });
 });
 
-// ===========================================================================
-// SAM'S NAMED ASSERTION (6 Nov 2026): an UNRELATED draft field holds the SAME value after a lost-answer recovery, and the next
-// save then succeeds. The host form's own note is rendered beside the wrapper, owned by the host (not by the panel), and the host
-// holds the block version the way block-setup-form does (it adopts whatever onBlockVersion reports).
-// ===========================================================================
 describe("an unrelated draft field survives each lost-answer recovery, and the next save then succeeds", () => {
   const STORED = { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" };
   const note = () => host!.querySelector<HTMLInputElement>('[data-testid="host-note"]')!;
@@ -1463,10 +1391,10 @@ describe("an unrelated draft field survives each lost-answer recovery, and the n
     await mountHost();
     await typeNote("another unrelated draft");
     await typeReadings();
-    await saveReadings(); // the answer is lost: unknown
+    await saveReadings();
     expect(held(), "nothing is adopted from an unknown answer").toBe("v1");
     expect(note().value).toBe("another unrelated draft");
-    await saveReadings(); // the retry, same key
+    await saveReadings();
     const keys = (actions.recordSetupSubmissionAction.mock.calls as unknown as [{ idempotencyKey: string }][]).map((c) => c[0].idempotencyKey);
     expect(keys).toHaveLength(2);
     expect(keys[1], "the retry reuses the save's key").toBe(keys[0]);
@@ -1494,16 +1422,6 @@ describe("an unrelated draft field survives each lost-answer recovery, and the n
   });
 });
 
-// ---------------------------------------------------------------------------------------------------------------------------------
-// THE IN-SESSION HALF OF THE STALE-SNAPSHOT PROPERTY.
-//
-// create-mode step 11 used to prove this in a browser by clearing the machine and re-picking it. Since HON-8 a saved native area refuses a
-// clear and the saved view has no entry element, so that step now reloads (a server-fresh snapshot, step 10's path) and can no longer reach a
-// remount that keeps the panel's OWN in-memory snapshot. A MODE change on a saved area still remounts the entry (its key includes the mode),
-// without a reload, so it is the real in-session remount: save two groups, change the mode, change back, and the entry must be seeded from the
-// snapshot the post-save refresh installed. If the refresh stopped updating `ctx.recordedSetup`, the entry would offer ONE fresh g1 while the
-// screen showed two probes' captures, and a change to the former g2 would be filed as a revision of g1.
-// ---------------------------------------------------------------------------------------------------------------------------------
 describe("an in-session remount of the entry is seeded from the snapshot the post-save refresh installed", () => {
   const GROUPS_PROFILE: MachineProfile = {
     ...PROFILE,

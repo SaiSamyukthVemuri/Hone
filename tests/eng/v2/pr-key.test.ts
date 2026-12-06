@@ -15,20 +15,6 @@ import {
   type MutationCase,
 } from "./support/key-mutations";
 
-// ===========================================================================
-// ENG-LOOP V1 05A, gap row 1: coherent PR identity, including the draft flag.
-//
-// THE INVARIANT UNDER TEST: a raw GraphQL answer becomes a PrSnapshotKey only
-// when it satisfies the contract exactly (PR-SNAPSHOT-01 §2; `isDraft` from
-// PR-SNAPSHOT-DRAFT-01 §15). Anything else is `malformed`, or `read_failed`
-// when GitHub reported an error or no pull request. Validation happens on the
-// RAW answer, before any projection: there is no default branch.
-//
-// Fixtures are real, unedited answers recorded on 2026-10-07 for #800 (OPEN,
-// draft), #809 (MERGED), #776 (OPEN on a non-production base) and #623 (CLOSED,
-// never merged).
-// ===========================================================================
-
 const FIXTURES = path.join(__dirname, "fixtures", "pr-key");
 const load = (f: string) => JSON.parse(readFileSync(path.join(FIXTURES, f), "utf8"));
 const REAL: Record<string, { file: string; number: number }> = {
@@ -41,7 +27,6 @@ const REAL: Record<string, { file: string; number: number }> = {
 type Result = { ok: true; key: any } | { ok: false; reason: string; detail?: string };
 type Validator = (raw: unknown, opts: { expectedNumber: number }) => Result;
 
-/** Run every spec-derived case against a validator; return the failures. */
 function specFailures(validator: Validator): string[] {
   const failures: string[] = [];
   const check = (c: MutationCase, expectedNumber: number) => {
@@ -68,7 +53,6 @@ function specFailures(validator: Validator): string[] {
   return failures;
 }
 
-/** Seeded random fuzzing: safety properties only, since outcomes are not predictable. */
 function fuzzFailures(validator: Validator, iterations: number, seed: number): string[] {
   const rand = mulberry32(seed);
   const entries = Object.values(REAL);
@@ -263,9 +247,6 @@ describe("PrSnapshotKey: equality is structural over all nine fields", () => {
 });
 
 describe("the harness has teeth: an unsafe validator is detected", () => {
-  // The coercing projection CP-005a uses today (`Boolean(pr.draft)`, `?? null`)
-  // applied to this answer. It is exactly the failure mode the contract forbids:
-  // a missing or mistyped field silently becomes a plausible value.
   const coercing: Validator = (raw: any) => {
     const p = raw?.data?.repository?.pullRequest ?? {};
     return {

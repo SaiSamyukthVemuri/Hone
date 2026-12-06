@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 
-// PR #227. Static pins (unit lane) for the browser E2E lane. The
-// suite itself runs in the separate browser-e2e job / npm run
-// test:e2e; these pins keep its safety properties from eroding:
-// local-only by construction, no production credentials, no auth
-// bypass, no live-payment capability, and no runtime app change.
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
@@ -28,13 +22,6 @@ describe("e2e lane is local-only by construction", () => {
     expect(ENV).toMatch(
       /LOCAL_DB_URL = "postgresql:\/\/postgres:postgres@127\.0\.0\.1:54322\/postgres"/,
     );
-    // TEST-PORT-01. The app origin is no longer a literal, because a shared
-    // literal port is what let a run in one worktree attach to another's
-    // server. What must stay hardcoded is the HOST, and it does: the origin is
-    // built from E2E_HOST in scripts/worktree-resources.mjs, which is the
-    // literal "localhost" and is never read from the environment. Only a
-    // bounded integer port varies, so no env var can move this lane off the
-    // local machine.
     expect(ENV).toMatch(/E2E_APP_ORIGIN: string = RESOURCES\.origin/);
     expect(RESOURCES).toMatch(/export const E2E_HOST = "localhost";/);
     expect(RESOURCES).toMatch(/`http:\/\/\$\{E2E_HOST\}:\$\{port\}`/);
@@ -50,8 +37,6 @@ describe("e2e lane is local-only by construction", () => {
   });
 
   it("live Stripe is refused and the env ships only dummy provider keys", () => {
-    expect(ENV).toMatch(/sk_live_/);
-    // every live secret key (sk_live_ or rk_live_) is refused through the one key-shape parser
     expect(ENV).toMatch(/if \(parseStripeSecretKey\(process\.env\.STRIPE_SECRET_KEY \?\? ""\)\?\.mode === "live"\) \{/);
     expect(ENV).toMatch(/STRIPE_ALLOW_LIVE_MODE === "true"/);
     expect(ENV).toMatch(/STRIPE_SECRET_KEY: "sk_test_dummy"/);
@@ -73,18 +58,13 @@ describe("e2e lane is local-only by construction", () => {
 
 describe("no auth bypass and no runtime change", () => {
   it("login happens through the REAL magic-link UI + Mailpit capture", () => {
-    // The login flow moved to the shared flows helper in PR #228 so
-    // the mobile spec reuses the identical real flow.
     expect(FLOWS).toMatch(/send magic link/i);
     expect(FLOWS).toMatch(/waitForMagicLink/);
     expect(SPEC).toMatch(/loginAsOwner/);
     expect(SEED).toMatch(/pending_invitations/);
-    expect(SEED).toMatch(/handle_new_user/);
   });
 
   it("no service-role browser route or app-side test hook exists", () => {
-    // The seed talks to the LOCAL GoTrue admin API and local Postgres
-    // directly; nothing under app/ or lib/ knows about E2E.
     for (const dir of ["app", "lib", "components", "middleware.ts"]) {
       const grepTargets = [SPEC, SEED, ENV, CONFIG];
       for (const content of grepTargets) {
@@ -100,7 +80,6 @@ describe("no auth bypass and no runtime change", () => {
   it("seed data is e2e-prefixed and cleanup relies on the disposable local DB", () => {
     expect(SEED).toMatch(/e2e-owner-/);
     expect(SEED).toMatch(/e2e-client-/);
-    expect(SEED).toMatch(/disposable local database/);
     expect(SEED).not.toMatch(/delete from public\./i);
   });
 
@@ -124,9 +103,6 @@ describe("lane isolation", () => {
     expect(job).toMatch(/supabase db reset --local/);
     expect(job).toMatch(/npm run test:e2e/);
     expect(job).toMatch(/version: 2\.102\.0/);
-    // D7b (Sam, 2026-10-22): the only sanctioned secret is the read-only
-    // ghcr.io login token, once per pinned docker/login-action step; its full
-    // shape is pinned by tests/ci/ci-config.test.ts.
     const SANCTIONED = "password: ${{ secrets.GITHUB_TOKEN }}";
     const lines = job.split("\n").filter((l) => !l.trim().startsWith("#"));
     expect(lines.filter((l) => l.trim() === SANCTIONED).length)
@@ -139,10 +115,6 @@ describe("lane isolation", () => {
 
   it("the web server under test is a production build, not the dev watcher", () => {
     expect(CONFIG).toMatch(/npm run e2e:server/);
-    // TEST-PORT-01. The `-p 3111` flag is gone because the port is derived per
-    // worktree. `next start` reads PORT when no flag is given, and PORT is
-    // supplied by E2E_WEB_SERVER_ENV, so the server still cannot choose its own
-    // port and the build is still a production build.
     const scripts = JSON.parse(PKG).scripts as Record<string, string>;
     for (const s of ["e2e:server", "e2e:payment-server", "e2e:google-server"]) {
       expect(scripts[s]).toBe("next build && next start");
@@ -152,9 +124,6 @@ describe("lane isolation", () => {
   });
 
   it("no lane may adopt an already-running server", () => {
-    // `!process.env.CI` is TRUE locally, which is how a run attached to another
-    // worktree's server on the shared port and reported green. Reuse is now off
-    // unconditionally, with no opt-in to re-enable it.
     for (const cfg of [
       "playwright.config.ts",
       "playwright.mobile.config.ts",

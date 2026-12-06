@@ -9,10 +9,6 @@ import {
   windowCoversAllOffsets,
 } from "@/lib/cron/reminder-schedule";
 
-// PR #258: schedule/window compatibility invariant. The deterministic model
-// here is the single source of truth shared with the route + vercel.json: a
-// reminder window W wide, sampled every P minutes, is missable iff W < P.
-
 describe("2h reminder window coverage under the configured cadence", () => {
   it("the configured */15 cadence covers EVERY appointment minute offset (0-59)", () => {
     expect(uncoveredOffsets(105, 135, CRON_INTERVAL_MINUTES)).toEqual([]);
@@ -27,8 +23,6 @@ describe("2h reminder window coverage under the configured cadence", () => {
 
   it("the 2h window is wide enough to survive a single skipped cron fire", () => {
     const w = REMINDER_WINDOW_MINUTES["2h"];
-    // 30 min = 2 * 15 -> at least 2 grid points in the closed window, so one
-    // skipped fire still leaves one in-window.
     expect(w.end - w.start).toBe(2 * CRON_INTERVAL_MINUTES);
   });
 });

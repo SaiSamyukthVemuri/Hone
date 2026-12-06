@@ -4,9 +4,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-// These tests script the appointments queries IN ORDER (current, comparison, history, past, future), which is the reference loader's order, so they run the
-// "separate" strategy: they pin what each separate read means. The default "shared" strategy (one read cut in memory, falling back to these reads whenever it
-// cannot be certain) is proved EQUAL to this reference, including under failure and at the caps, in overview-read-equivalence.test.ts.
 const READS = "separate" as const;
 const SERVER_MAX_ROWS = 1000;
 type Result = { data: unknown; error: unknown };
@@ -25,7 +22,6 @@ function recording(results: Record<string, Result | Result[]>) {
             return (res: (v: unknown) => void) => {
               const q = queues.get(table) ?? [{ data: [], error: null }];
               const r = q.length > 1 ? q.shift() : q[0];
-              // The API's max_rows (1000) truncates silently whatever limit was asked for.
               const cap = Math.min(asked ?? SERVER_MAX_ROWS, SERVER_MAX_ROWS);
               res(r && Array.isArray(r.data) && r.data.length > cap ? { ...r, data: r.data.slice(0, cap) } : r);
             };
@@ -170,7 +166,6 @@ describe("the Overview read: whole or nothing, studio-scoped, never writing", ()
 });
 
 describe("price evidence: what the loader says it read equals what it queried", () => {
-  // Each kind of price evidence and the table its candidates come from. A new class has no entry here until someone adds one, and the exhaustive check fails first.
   const SOURCE_TABLE: Record<string, string> = { recorded_at_visit: "appointment_settlements", online_booking: "appointment_payments" };
   it("every class has a declared source, so a new class cannot be added silently", async () => {
     const { PRICE_EVIDENCE_CLASSES } = await import("@/lib/business-analytics/service-value");
@@ -222,14 +217,12 @@ describe("the history reads", () => {
     const { client, calls } = recording(healthy());
     await load("owner", client, { period: "previous_month" });
     const filters = appts(calls).filter((c) => ["gte", "lt"].includes(c.method)).map((c) => `${c.method}:${String(c.args[1])}`);
-    // current + comparison windows (gte+lt each), history (lt only), past (lt only), future (gte only)
     expect(filters.filter((f) => f.startsWith("lt:")).length).toBe(4);
     expect(filters.filter((f) => f.startsWith("gte:")).length).toBe(3);
     for (const c of appts(calls).filter((x) => x.method === "eq" && x.args[0] === "studio_id")) expect(c.args[1]).toBe(studio.id);
   });
   it("history over the appointment cap says so for returning and interval only", async () => {
     const res = healthy();
-    // every appointments read returns a full page forever, so each keyset read hits MAX_PAGES: too_many_appointments
     const page = Array.from({ length: 500 }, (_, i) => ({ id: `x${i}`, client_id: "c1", starts_at: `2026-11-03T15:00:${String(i % 60).padStart(2, "0")}+00:00`, status: "completed", practitioner_id: null, service_id: null, duration_minutes: 30 }));
     res.appointments = ok(page);
     const r = await load("owner", recording(res).client);
@@ -240,7 +233,6 @@ describe("the history reads", () => {
   });
   it("a past read that succeeds but a future read that fails: no next booking says why, and nothing is thrown", async () => {
     const q = healthy();
-    // reads in order: current window, comparison, history, past, future
     q.appointments = [ok([]), ok([]), ok([]), ok([]), { data: null, error: { message: "boom" } }];
     const r = await load("owner", recording(q).client);
     if (!(r.access === "granted" && r.ok)) throw new Error("expected a view");
@@ -251,7 +243,7 @@ describe("the history reads", () => {
   it("the future read at its appointment cap: no next booking says too many appointments, and nothing is thrown", async () => {
     const page = Array.from({ length: 500 }, (_, i) => ({ id: `f${i}`, client_id: "c1", starts_at: `2026-12-03T15:00:${String(i % 60).padStart(2, "0")}+00:00`, status: "confirmed", practitioner_id: null, service_id: null, duration_minutes: 30 }));
     const q = healthy();
-    q.appointments = [ok([]), ok([]), ok([]), ok([]), ok(page)]; // the last entry repeats: every further page is full
+    q.appointments = [ok([]), ok([]), ok([]), ok([]), ok(page)];
     const r = await load("owner", recording(q).client);
     if (!(r.access === "granted" && r.ok)) throw new Error("expected a view");
     expect(r.view.noNextBooking).toEqual({ available: false, reason: "too_many_appointments" });
@@ -262,13 +254,11 @@ describe("the history reads", () => {
     const { client, calls } = recording(healthy());
     await load("owner", client, { period: "custom", from: "2026-11-01", to: "2026-11-10" });
     const startUtc = utcInstantFromLocal("2026-11-01", "00:00", studio.timezone).toISOString();
-    // each appointments query is one contiguous run of calls beginning at its select
     const runs: Call[][] = [];
     for (const c of calls.filter((x) => x.table === "appointments")) {
       if (c.method === "select") runs.push([]);
       runs[runs.length - 1].push(c);
     }
-    // the comparison read also ends where the period starts, but it has a lower bound; the history read is the one with none
     const ending = runs.filter((r) => r.some((c) => c.method === "lt" && c.args[1] === startUtc));
     const history = ending.filter((r) => !r.some((c) => c.method === "gte"));
     expect(history.length, "exactly one unbounded-below read, and it ends at the period start").toBe(1);

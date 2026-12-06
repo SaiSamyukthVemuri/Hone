@@ -3,25 +3,6 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
 import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 
-// The DB-observable half of the stale-form race.
-//
-// The behavioural fix lives in lib/consent/sign-consent-form.ts and is proven
-// by tests/app/portal/consent-stale-form-integrity.test.ts. What THIS file
-// pins is the database property that makes the race reachable in the first
-// place, because that property is a schema fact and not an application one:
-//
-//   editing a live consent template changes title/body/version but leaves
-//   status='active' AND is_live=true UNTOUCHED,
-//
-// which is exactly why the signing action's four-clause lookup still resolves
-// the row after an edit and would happily snapshot the new text. If a future
-// migration ever made an edit drop a template out of 'live' (a plausible
-// "fix" someone might reach for), the integrity comparison would still be
-// correct but this test would go red and tell them the threat model moved.
-//
-// It also pins that the canonical hash actually discriminates across such an
-// edit -- a hash that did not change would make the comparison vacuous.
-
 afterAll(async () => {
   await closePool();
 });
@@ -66,8 +47,6 @@ describe("consent template edits keep the row signable (why the race exists)", (
     expect(before.status).toBe("active");
     expect(before.is_live).toBe(true);
 
-    // Exactly what updateConsentTemplateAction does: rewrite the content and
-    // bump the version, touching neither status nor is_live.
     await adminQuery(
       `update public.consent_form_templates
           set title = $2, body = $3, version = version + 1
@@ -80,10 +59,6 @@ describe("consent template edits keep the row signable (why the race exists)", (
     expect(after.title).not.toBe(before.title);
     expect(after.body).not.toBe(before.body);
 
-    // THE POINT: still live, still active, so the signing action's
-    // four-clause lookup still resolves it. Nothing at the DB layer stops a
-    // post-edit submission from finding this row -- which is precisely why
-    // the integrity comparison has to exist in the application.
     expect(after.status).toBe("active");
     expect(after.is_live).toBe(true);
   });
@@ -110,8 +85,6 @@ describe("consent template edits keep the row signable (why the race exists)", (
   });
 
   it("a version-only bump also changes the hash", async () => {
-    // The version participates in the canonical form, so a bump with
-    // identical text is still a different document for signing purposes.
     const studio = await seedStudio("consentRaceVer");
     const templateId = randomUUID();
     await adminQuery(
@@ -132,9 +105,6 @@ describe("consent template edits keep the row signable (why the race exists)", (
   });
 
   it("client_consent_signatures is still INSERT-only for authenticated users", async () => {
-    // The ceremony's immutability posture is unchanged by this PR: the table
-    // has only a SELECT policy, so the service-role INSERT in the core
-    // remains the sole write path.
     const { rows } = await adminQuery(
       `select cmd from pg_policies
         where schemaname = 'public' and tablename = 'client_consent_signatures'`,

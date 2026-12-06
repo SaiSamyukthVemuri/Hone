@@ -8,12 +8,6 @@ import {
 } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
 
-// PR B Part 3B-0 — the two-flag capacity state model:
-//   Legacy (cap=F,book=F) / Configuring (cap=T,book=F) / Live (cap=T,book=T) /
-//   Draining (cap=T,book=F). Invalid: cap=F,book=T. Emergency pause = flip
-//   booking OFF (instant, keeps parallel appts). Structural deactivation =
-//   preflighted retirement RPC.
-
 let B: SynthStudio;
 let clientB: string;
 
@@ -63,7 +57,7 @@ const memberUser = () => B.practitioners.find((p) => p.role === "practitioner")!
 
 describe("Part 3B-0: both flags are operator-controlled", () => {
   it("owner cannot flip the booking flag directly (guard 42501)", async () => {
-    await setCap(true); // capacity must be on before booking (CHECK)
+    await setCap(true);
     await expect(
       asUser(ownerUser(), (q) =>
         q(`update public.studios set practitioner_capacity_booking_enabled = true where id = $1`, [B.studioId]),
@@ -73,8 +67,6 @@ describe("Part 3B-0: both flags are operator-controlled", () => {
 
   it("a non-owner practitioner and anon cannot flip the booking flag", async () => {
     await setCap(true);
-    // Non-owner is blocked by the studios owner-update RLS (0 rows) BEFORE the
-    // guard fires; either way the flag does not change.
     const member = await asUser(memberUser(), (q) =>
       q(`update public.studios set practitioner_capacity_booking_enabled = true where id = $1`, [B.studioId]),
     );
@@ -85,7 +77,6 @@ describe("Part 3B-0: both flags are operator-controlled", () => {
       .then((r) => ({ rows: r.rowCount, err: null as string | null }))
       .catch((e) => ({ rows: null, err: e.code as string }));
     expect(anon.rows === 0 || anon.err != null).toBe(true);
-    // Confirm the flag never changed.
     const s = await adminQuery(
       `select practitioner_capacity_booking_enabled b from public.studios where id = $1`,
       [B.studioId],
@@ -108,8 +99,8 @@ describe("Part 3B-0: state validity", () => {
   });
 
   it("Legacy -> Configuring -> Live is valid", async () => {
-    await expect(setCap(true)).resolves.toBeTruthy(); // Configuring
-    await expect(setBook(true)).resolves.toBeTruthy(); // Live
+    await expect(setCap(true)).resolves.toBeTruthy();
+    await expect(setBook(true)).resolves.toBeTruthy();
     const s = await adminQuery(
       `select practitioner_capacity_enabled c, practitioner_capacity_booking_enabled b from public.studios where id = $1`,
       [B.studioId],
@@ -121,22 +112,20 @@ describe("Part 3B-0: state validity", () => {
 describe("Part 3B-0: emergency pause vs structural retirement", () => {
   it("emergency pause (Live -> Draining) succeeds even with overlapping practitioner appointments", async () => {
     await setCap(true);
-    await setBook(true); // Live
-    // Parallel appointments for two practitioners.
+    await setBook(true);
     await insertAppt(B.practitioners[0].practitionerId, T10, T11);
     await insertAppt(B.practitioners[1].practitionerId, T1030, T1130);
-    // Flip booking OFF — instant, no rematerialization, appts stay valid.
     await expect(setBook(false)).resolves.toBeTruthy();
     const s = await adminQuery(
       `select practitioner_capacity_enabled c, practitioner_capacity_booking_enabled b from public.studios where id = $1`,
       [B.studioId],
     );
-    expect(s.rows[0]).toMatchObject({ c: true, b: false }); // Draining, capacity intact
+    expect(s.rows[0]).toMatchObject({ c: true, b: false });
     const appts = await adminQuery(
       `select count(*)::int as n from public.appointments where studio_id = $1 and status = 'confirmed'`,
       [B.studioId],
     );
-    expect(appts.rows[0].n).toBe(2); // both parallel appointments remain
+    expect(appts.rows[0].n).toBe(2);
   });
 
   it("structural retirement is blocked by overlaps, then succeeds once resolved", async () => {
@@ -144,23 +133,20 @@ describe("Part 3B-0: emergency pause vs structural retirement", () => {
     await setBook(true);
     const a1 = (await insertAppt(B.practitioners[0].practitionerId, T10, T11)).rows[0].id;
     await insertAppt(B.practitioners[1].practitionerId, T1030, T1130);
-    await setBook(false); // Draining (retire requires booking off)
+    await setBook(false);
 
-    // Retire while overlaps exist -> fails closed with a reason code + count.
     await expect(
       adminQuery(`select public.retire_practitioner_capacity($1)`, [B.studioId]),
     ).rejects.toMatchObject({
       code: "23P01",
       message: expect.stringContaining("overlapping_appointments"),
     });
-    // Capacity is still ON (retirement rolled back).
     const mid = await adminQuery(
       `select practitioner_capacity_enabled c from public.studios where id = $1`,
       [B.studioId],
     );
     expect(mid.rows[0].c).toBe(true);
 
-    // Resolve the conflict (cancel one), then retire succeeds -> Legacy.
     await adminQuery(`update public.appointments set status = 'cancelled' where id = $1`, [a1]);
     await expect(
       adminQuery(`select public.retire_practitioner_capacity($1)`, [B.studioId]),
@@ -174,7 +160,7 @@ describe("Part 3B-0: emergency pause vs structural retirement", () => {
 
   it("retirement is blocked while booking is still enabled", async () => {
     await setCap(true);
-    await setBook(true); // still Live
+    await setBook(true);
     await expect(
       adminQuery(`select public.retire_practitioner_capacity($1)`, [B.studioId]),
     ).rejects.toMatchObject({ message: expect.stringContaining("booking_still_enabled") });
@@ -192,20 +178,15 @@ describe("Part 3B-0: emergency pause vs structural retirement", () => {
 
 describe("Part 3B-2: capacity-participation predicate (preflight == rematerialize)", () => {
   it("retirement is NOT blocked by expired (historical) completed parallel appointments", async () => {
-    await setCap(true); // Configuring/Draining (booking stays false)
-    // Two overlapping COMPLETED appointments in the PAST for different
-    // practitioners — historical parallel work that must not participate.
+    await setCap(true);
     await insertAppt(B.practitioners[0].practitionerId, "2020-01-01T10:00:00Z", "2020-01-01T11:00:00Z", "completed");
     await insertAppt(B.practitioners[1].practitionerId, "2020-01-01T10:30:00Z", "2020-01-01T11:30:00Z", "completed");
 
-    // Blockers report zero overlaps (predicate excludes expired completed).
     const bl = await adminQuery(
       `select overlapping_appointments o from public.practitioner_capacity_retirement_blockers($1)`,
       [B.studioId],
     );
     expect(bl.rows[0].o).toBe(0);
-    // Retirement succeeds — preflight and rematerialization agree (neither counts
-    // nor re-keys the expired rows), so no studio-wide 23P01.
     await expect(
       adminQuery(`select public.retire_practitioner_capacity($1)`, [B.studioId]),
     ).resolves.toBeTruthy();
@@ -251,15 +232,13 @@ describe("Part 3B-4: retirement serializes per studio via the advisory lock", ()
     await b.connect();
     try {
       await a.query("begin");
-      await a.query("select public.acquire_studio_capacity_lock($1)", [B.studioId]); // A holds it
+      await a.query("select public.acquire_studio_capacity_lock($1)", [B.studioId]);
       await b.query("begin");
       await b.query("set local statement_timeout = '800ms'");
-      // B blocks on the SAME lock -> statement timeout (57014).
       await expect(
         b.query("select public.acquire_studio_capacity_lock($1)", [B.studioId]),
       ).rejects.toMatchObject({ code: "57014" });
       await b.query("rollback").catch(() => undefined);
-      // A releases on rollback; B can then acquire.
       await a.query("rollback");
       await b.query("begin");
       await expect(

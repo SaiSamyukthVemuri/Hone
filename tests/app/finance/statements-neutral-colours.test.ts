@@ -5,9 +5,6 @@ import { describe, expect, it } from "vitest";
 import { PILL_TONE } from "@/app/(app)/financials/statements/statements-chrome";
 import { documentVisitTone, studioVisitStatus } from "@/lib/finance/statement-methods";
 
-// Direction from the product owner: no decorative sage across Hone, including Statements; meaningful status colours stay. These tests pin the PROPERTY
-// (no tint anywhere in the Statements screens; status colour carries the status), not the spelling of a class.
-
 const ROOTS = ["app/(app)/financials/statement", "app/(app)/financials/statements"];
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
@@ -28,8 +25,7 @@ describe("no decorative sage in the Statements screens", () => {
     for (const f of FILES) {
       const lines = readFileSync(f, "utf8").split("\n");
       lines.forEach((l, i) => {
-        const code = l.replace(/\/\/.*$/, ""); // a comment may name a value; code may not
-        // the one allowed literal is the neutral black alpha of the active segment's shadow
+        const code = l.replace(/\/\/.*$/, "");
         expect(code.replace(/shadow-\[0_1px_4px_#0002\]/g, ""), `${f}:${i + 1}`).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
       });
     }
@@ -51,7 +47,7 @@ describe("no decorative sage in the Statements screens", () => {
   });
   it("the print paper carries no colour of its own (ink on white only)", () => {
     const src = readFileSync("app/(app)/financials/statements/statement-print-view.tsx", "utf8");
-    expect(src).not.toMatch(/\b(?:bg|border)-(?![btlrxy]\b|line\b)[a-z]+/); // edge directions (border-t) and the neutral rule colour are the only forms
+    expect(src).not.toMatch(/\b(?:bg|border)-(?![btlrxy]\b|line\b)[a-z]+/);
   });
 });
 

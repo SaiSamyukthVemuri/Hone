@@ -25,7 +25,7 @@ describe("top spenders: order and ties", () => {
   });
   it("breaks an equal spend by more visits, then by name, then by id (never shown)", () => {
     const v = rank([fig("z1", 1, 5000, null), fig("a2", 2, 5000, null), fig("m3", 1, 5000, null)], { lookup: lookup(["z1", "a2", "m3"], (id) => ({ z1: "Zed", a2: "Zed", m3: "Amy" })[id] as string) });
-    expect(names(spenders(v))).toEqual(["Zed", "Amy", "Zed"]); // a2 has more visits; then Amy before Zed
+    expect(names(spenders(v))).toEqual(["Zed", "Amy", "Zed"]);
     const same = rank([fig("id2", 1, 100, null), fig("id1", 1, 100, null)], { lookup: lookup(["id1", "id2"], () => "Same Name") });
     expect(spenders(same).map((r) => r.rowKey)).toEqual(["spend-1", "spend-2"]);
   });
@@ -39,7 +39,7 @@ describe("top spenders: order and ties", () => {
     const v = rank([fig("a", 1, 9000, null)], { moneyFailure: "read_failed" });
     expect(v.spenders).toEqual({ available: false, reason: "read_failed" });
     expect(v.highestSpend).toBeNull();
-    expect(v.mostVisits).toHaveLength(1); // the visit lists still render
+    expect(v.mostVisits).toHaveLength(1);
   });
   it("the highest spend is the first spender", () => {
     const v = rank([fig("a", 1, 5000, null), fig("b", 1, 9000, null)]);
@@ -60,7 +60,7 @@ describe("most visits and most frequent returns", () => {
   });
   it("an equal gap is broken by more visits in the period, then by name", () => {
     const v = rank([fig("a", 1, 1, 10), fig("b", 3, 1, 10), fig("c", 3, 1, 10)], { lookup: lookup(["a", "b", "c"], (id) => ({ a: "Aaa", b: "Zed", c: "Bob" })[id] as string) });
-    expect(names(returns(v))).toEqual(["Bob", "Zed", "Aaa"]); // 3 visits before 1; then Bob before Zed
+    expect(names(returns(v))).toEqual(["Bob", "Zed", "Aaa"]);
   });
   it("the fewer-than-two-visit-dates count is a number only when history was read", () => {
     const f = [fig("a", 1, 1, null), fig("b", 1, 1, 5)];
@@ -76,7 +76,7 @@ describe("most visits and most frequent returns", () => {
   it("an unreadable history makes only the returns list unavailable", () => {
     const v = rank([fig("a", 1, 100, null)], { historyFailure: "read_failed" });
     expect(v.frequentReturns).toEqual({ available: false, reason: "read_failed" });
-    expect(v.fewerThanTwoDates).toBeNull(); // no history means no gaps for anyone: counting "fewer than two visit dates" would count everyone
+    expect(v.fewerThanTwoDates).toBeNull();
     expect(spenders(v)).toHaveLength(1);
   });
 });
@@ -132,7 +132,6 @@ describe("who is listed, and the cap", () => {
   });
 });
 
-// A recording stand-in for the query builder: every call is kept so the filters can be pinned.
 function fakeSupabase(rowsFor: (ids: string[], select: string) => Array<{ id: string; name: string | null; preferred_name?: string | null }>, fail = false, missingPreferred = false) {
   const calls: Array<{ table: string; select: string; eq: Array<[string, unknown]>; is: Array<[string, unknown]>; inIds: string[] }> = [];
   const client = {
@@ -202,7 +201,7 @@ describe("the name shown is the app's display name, never the legal name", () =>
     const f = fakeSupabase((_ids, select) => (select.includes("preferred_name") ? [] : [{ id: "a", name: "Stored Name" }]), false, true);
     const r = await readClientNames(f.client, "studio-1", ["a"]);
     expect(f.calls.map((c) => c.select)).toEqual(["preferred_name, id, name", "id, name"]);
-    expect(f.calls[1].is).toEqual([["archived_at", null]]); // the fallback keeps every filter
+    expect(f.calls[1].is).toEqual([["archived_at", null]]);
     expect(f.calls[1].eq).toEqual([["studio_id", "studio-1"]]);
     expect(r.ok && r.names.get("a")).toBe("Stored Name");
   });

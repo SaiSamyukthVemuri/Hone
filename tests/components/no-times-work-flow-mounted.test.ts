@@ -1,10 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// MOUNTED (jsdom, this file only). The recipient's two-choice flow (HON-7): choices first; "None of these times work" only REVEALS the questions
-// (client state, no request, no record); "Send response" sends; "I no longer need an appointment" goes straight to the existing withdrawal
-// confirmation with no question asked; Back returns to the choices. The server actions are mocked; no server, no database.
-
 const loadAction = vi.fn();
 const noTimesWork = vi.fn();
 const noLongerNeed = vi.fn();

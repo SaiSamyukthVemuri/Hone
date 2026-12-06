@@ -1,24 +1,9 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- raw GitHub answers are untyped JSON on purpose */
-// Independent verifier support: a small "GitHub world" description for one open
-// PR, and builders that turn it into the RAW answers SPEC-05A's parsers receive.
-//
-// Every raw answer is cloned from a REAL recorded answer and then edited, so the
-// strict parsers see GitHub's real shapes (including fields they must ignore,
-// such as a workflow run's `pull_requests`). The real sources are:
-//   tests/eng/v2/fixtures/base/compare-810.json, head-branch-prs-810.json   (builder, real)
-//   tests/eng/v2/verify/fixtures/real/runs-810-pull-request.json            (verifier, real)
-//   tests/eng/v2/verify/fixtures/real/runs-6cdd830b-push.json               (verifier, real)
-//   tests/eng/v2/verify/fixtures/real/jobs-810-run-latest.json              (verifier, real)
-//   tests/eng/v2/verify/fixtures/real/activity-pr-merge-week.json           (verifier, real)
-//   tests/eng/v2/verify/fixtures/real/activity-branch-creation-year.json    (verifier, real)
-//   tests/eng/v2/verify/fixtures/builder-real/review-*.json, rollup-*.json  (builder-recorded real answers,
-//     copied from feat/eng-loop-v1-05a@203ed1f4; their `number` / `oid` echo is part of the amended query)
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { clone } from "./deep";
 
-// --- Policy (SPEC-05A §2, §3) ------------------------------------------------
 export const PRODUCTION_REF = "claude/build-hone-saas-hOex7";
 export const PROD_REF_FULL = `refs/heads/${PRODUCTION_REF}`;
 export const TARGET_REPO_ID = 1240764106;
@@ -40,13 +25,12 @@ export const FAILED_CONCLUSIONS = [
 ] as const;
 export const PENDING_STATUSES = ["queued", "in_progress", "waiting", "requested", "pending"] as const;
 
-// --- Real values -------------------------------------------------------------
-export const H810 = "958b9d536e055e746499262cdc1a740e13501bf2"; // #810 head at its compare/run (real)
-export const P0 = "6cdd830b0bcc5e3532016bc612bd0298db3533fb"; // production tip at #810's compare (real)
-export const HEAD_REF_810 = "feat/eng-loop-v1-05a"; // real
-export const RUN_810 = 37680787947; // real run id, run_number 2855, created 2026-10-07T20:16:44Z
+export const H810 = "958b9d536e055e746499262cdc1a740e13501bf2";
+export const P0 = "6cdd830b0bcc5e3532016bc612bd0298db3533fb";
+export const HEAD_REF_810 = "feat/eng-loop-v1-05a";
+export const RUN_810 = 37680787947;
 export const RUN_810_CREATED = "2026-10-07T20:16:44Z";
-export const PUSH_RUN_6CDD = 37672136569; // real push run at production 6cdd830b, run_number 2853
+export const PUSH_RUN_6CDD = 37672136569;
 
 export const JOB = {
   changes: "changed-path detection",
@@ -71,7 +55,6 @@ export const REAL = {
   builder: (f: string) => load(BUILDER_FIXTURES, f),
 };
 
-// --- The world ---------------------------------------------------------------
 export interface RunSpec {
   id: number;
   runNumber: number;
@@ -84,7 +67,6 @@ export interface RunSpec {
   conclusion: string | null;
   runAttempt: number;
   createdAt: string;
-  /** which real run answer this record is cloned from */
   template?: "pull_request" | "push";
 }
 export interface JobSpec {
@@ -110,7 +92,6 @@ export interface World {
     baseSha: string;
   };
   compare: {
-    /** the base the compare answer reports; defaults to the key's live base tip */
     baseSha?: string;
     status: "ahead" | "behind" | "diverged" | "identical";
     behindBy: number;
@@ -121,20 +102,11 @@ export interface World {
   prContext: {
     createdAt: string;
     changedFiles: number;
-    /** BaseRefChangedEvent nodes returned on the one page */
     baseRefEvents: number;
-    /**
-     * Further base-change nodes after those, by __typename (SPEC §2.2 as amended at 4b0662a2):
-     * "AutomaticBaseChangeSucceededEvent", "AutomaticBaseChangeFailedEvent", or any other type (malformed).
-     */
     extraBaseEvents?: string[];
     baseRefHasNext: boolean;
     associated: number[];
     associatedHasNext: boolean;
-    /**
-     * The unfiltered timeline count GitHub reports as totalCount (SPEC §0 trap).
-     * Never part of the spec-shaped answer; only a totalCount-reading mutant sees it.
-     */
     timelineTotalCount?: number;
   };
   headBranchPrs: { number: number; state: "open" | "closed" }[];
@@ -145,7 +117,6 @@ export interface World {
     branchCreation: ActivityEvent[];
   };
   runs: RunSpec[];
-  /** total_count override for the runs listing */
   runsTotalCount?: number;
   jobs: Record<number, JobsSpec>;
   classification: Record<string, boolean>;
@@ -167,7 +138,6 @@ export const APPLICATION_ONLY: Record<string, boolean> = {
   full_matrix_required: false,
 };
 
-/** #810's real job names, every one completed/success (synthetic: the real validate job failed). */
 export function allGreenJobs(): JobSpec[] {
   return REAL.verify("jobs-810-run-latest.json").jobs.map((j: any) => ({
     name: j.name,
@@ -175,7 +145,6 @@ export function allGreenJobs(): JobSpec[] {
     conclusion: j.name === JOB.validate ? "success" : j.conclusion,
   }));
 }
-/** #810's real job listing, unedited (validate failed; db/payment/mobile/google skipped). */
 export function realJobs(): JobSpec[] {
   return REAL.verify("jobs-810-run-latest.json").jobs.map((j: any) => ({
     name: j.name,
@@ -184,7 +153,6 @@ export function realJobs(): JobSpec[] {
   }));
 }
 
-/** Production's real creation event, as recorded for the year on 2026-10-07. */
 export function realCreation(): ActivityEvent[] {
   return REAL.verify("activity-branch-creation-year.json").map((e: any) => ({ timestamp: e.timestamp, before: e.before, after: e.after }));
 }
@@ -207,13 +175,6 @@ export function ownRun(over: Partial<RunSpec> = {}): RunSpec {
   };
 }
 
-/**
- * The golden world: #810 as recorded on 2026-10-07 (key values, compare, head-branch
- * listing, activity and job names are real), with three synthetic edits so every
- * rule passes: production rules present (real: none), the run concluded success
- * (real: failure) and the validate job succeeded (real: failure).
- * Required outcome: SUCCEEDED with the one applicable run.
- */
 export function golden(): World {
   return {
     pr: {
@@ -234,12 +195,10 @@ export function golden(): World {
       baseRefHasNext: false,
       associated: [810],
       associatedHasNext: false,
-      // Real: the recorded #810 context answer carries timelineItems totalCount 4.
       timelineTotalCount: 4,
     },
     headBranchPrs: [{ number: 810, state: "open" }],
     rules: ["deletion", "non_fast_forward"],
-    // Real (2026-10-07): no force push, no deletion, and production's one creation (2026-05-16).
     activity: { forcePush: [], branchDeletion: [], branchCreation: realCreation() },
     runs: [ownRun()],
     jobs: { [RUN_810]: allGreenJobs() },
@@ -248,7 +207,6 @@ export function golden(): World {
   };
 }
 
-// --- Raw answers --------------------------------------------------------------
 const hexFrom = (n: number) => n.toString(16).padStart(40, "0").slice(-40);
 
 export function rawKeyFor(w: World): any {
@@ -374,8 +332,6 @@ export function rawRunsFor(w: World): any {
     t.conclusion = r.conclusion;
     t.run_attempt = r.runAttempt;
     t.created_at = r.createdAt;
-    // `pull_requests` keeps the real template's entry (#810 for PR runs): GitHub lists
-    // open PRs whose head matches, not the triggering PR. Binding must never read it.
     return t;
   });
   return { total_count: w.runsTotalCount ?? workflow_runs.length, workflow_runs };

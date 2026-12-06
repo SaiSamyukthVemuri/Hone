@@ -1,14 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the mocked child_process signatures are untyped on purpose */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — mutant "the child inherits the caller's environment"
-// (SPEC-05A §5.1 "a child environment built from nothing … No credential is
-// inherited"). node:child_process is wrapped so that, while the mutant is ON,
-// every child gets process.env merged under whatever env the primitive passed.
-// The primitive's source is neither read nor edited: only its process boundary.
-// ===========================================================================
-
 const { mutant, wrapChildProcess } = vi.hoisted(() => {
   const mutant = { inheritEnv: false };
   const wrapChildProcess = (actual: any) => {

@@ -1,18 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// THE SERVER-SIDE GATE for the diabetes / thyroid subtype, driven through the
-// real submitIntakeAction — never through the predicate in isolation.
-//
-// WHY THAT DISTINCTION MATTERS HERE. lib/intake tests prove
-// findMissingRequiredAnswers and findInvalidChoiceAnswers return the right
-// lists. That is NOT the same as proving the submit action calls them and
-// honours the refusal — the sibling live-consent file exists because exactly
-// that gap once shipped. So the oracle in this file is always the STORED ROW:
-// "blocked" means the row is still in_progress and nothing about it moved.
-//
-// Nothing here involves a browser. The whole point of the gate is that hiding a
-// control client-side is not validation.
-
 type Row = Record<string, unknown>;
 
 const INTAKE_ID = "11111111-1111-4111-8111-111111111111";
@@ -89,8 +76,6 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from: (t: keyof typeof db) => makeBuilder(t),
-    // Unit facade for the one governed command. Real locking/profile rollback
-    // and ACLs are separately prepared in the existing DB suite, not proved here.
     rpc: async (fn: string, args: Record<string, unknown>) => {
       if (fn !== "write_intake_revision") throw new Error("unexpected writer");
       const row = db.client_intake_forms.find((r) => r.id === args.p_intake_id && r.studio_id === args.p_studio_id && r.client_id === args.p_client_id && !r.deleted_at);
@@ -102,8 +87,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (profileRace) { const edit = profileRace; profileRace = null; edit(); }
         const client = db.clients.find((c) => c.id === row.client_id && c.studio_id === row.studio_id)!;
         const contribution = args.p_profile as Record<string, string | null>;
-        // 0243 casts date_of_birth with ::date inside the transaction; a value
-        // the cast rejects raises and rolls the whole submission back.
         const dob = contribution.date_of_birth;
         if (!db.clients.find((c) => c.id === row.client_id)?.date_of_birth && dob
             && (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || Number.isNaN(Date.parse(dob)))) {
@@ -137,9 +120,6 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({
 import { saveIntakeStepAction, submitIntakeAction } from "@/app/intake/[token]/actions";
 import { getQuestionByKey, INTAKE_STEPS } from "@/lib/intake/questions";
 
-// Every required, UNCONDITIONAL answer. Conditional questions are skipped on
-// purpose — that is what lets each test below choose its own medical_conditions
-// and have the subtype requirement be the only thing in play.
 function completeAnswers(
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
@@ -188,9 +168,6 @@ beforeEach(() => {
   profileRace = null; profileFailure = false;
   db.client_intake_forms = [];
   db.clients = [{ id: CLIENT_ID, studio_id: STUDIO_ID }];
-  // No live consent templates: the consent gate yields null and submission
-  // proceeds exactly as it did before that feature, so the ONLY thing that can
-  // block a submit in this file is the subtype.
   db.consent_form_templates = [];
   db.client_consent_signatures = [];
   seedIntake();
@@ -231,7 +208,6 @@ describe("1. a new intake reporting the condition must state the type", () => {
     });
 
     expect(res.ok).toBe(false);
-    // The stored row is the oracle: still in progress, never submitted.
     expect(storedRow().status).toBe("in_progress");
     expect(storedRow().submitted_at).toBeNull();
   });
@@ -247,8 +223,6 @@ describe("1. a new intake reporting the condition must state the type", () => {
   });
 
   it("accepts EVERY canonical diabetes type, catch-alls included", async () => {
-    // Driven off the option list, so a newly offered value cannot ship without
-    // a proof that a real client can actually submit with it.
     const options = getQuestionByKey("diabetes_type")?.options ?? [];
     expect(options.length).toBeGreaterThan(0);
     for (const opt of options) {
@@ -287,8 +261,6 @@ describe("1. a new intake reporting the condition must state the type", () => {
   });
 
   it("lets a gestational or unsure client through — the point of the change", async () => {
-    // The first draft made this client choose between a wrong answer and an
-    // unfinished intake. Both must now submit cleanly and store what they said.
     seedIntake();
     const gestational = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
@@ -367,12 +339,6 @@ describe("2. the browser does not decide what is a valid type", () => {
   });
 
   it("refuses a non-string value", async () => {
-    // Refused by the REQUIRED check rather than the choice check — a
-    // single_select answer that is not a string is not a provided answer at
-    // all, so it never reaches the membership test. Verified by negative
-    // control: disabling the choice gate leaves this case still refused.
-    // Recorded here because a reader would otherwise assume this proves the
-    // choice gate, and it does not.
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
       responses: completeAnswers({
@@ -386,10 +352,6 @@ describe("2. the browser does not decide what is a valid type", () => {
   });
 
   it("catches a bad value planted by an earlier draft save", async () => {
-    // Draft saves stay permissive by design. That is only safe because the
-    // submit gate re-checks the MERGED map rather than just this request's
-    // payload — so a value smuggled in earlier is caught at the gate, not
-    // waved through because this particular request looks clean.
     seedIntake({
       responses: { medical_conditions: ["diabetes"], diabetes_type: "forged" },
     });
@@ -404,9 +366,6 @@ describe("2. the browser does not decide what is a valid type", () => {
   });
 
   it("does not block on a stale value the client can no longer see", async () => {
-    // Type picked, then the condition unchecked. The stale value is still in
-    // the map (nothing deletes it), the question no longer applies, and the
-    // client must not be trapped behind a field the wizard will not render.
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(storedRow().revision),
       responses: completeAnswers({
@@ -422,9 +381,6 @@ describe("2. the browser does not decide what is a valid type", () => {
 
 describe("3. intakes that predate the subtype are untouched", () => {
   it("does not re-validate — or rewrite — an already-submitted intake", async () => {
-    // The legacy shape: submitted with a generic "diabetes" and no type. Under
-    // today's rules that map would be refused; a submitted intake is terminal
-    // and must never be re-judged by rules written after it.
     const legacy = { medical_conditions: ["diabetes"], legal_name: "Dana" };
     seedIntake({
       status: "submitted",
@@ -461,8 +417,6 @@ describe("3. intakes that predate the subtype are untouched", () => {
       }),
     });
 
-    // Accepted as a no-op, and — the part that matters — no type was grafted
-    // onto a record the client completed before the question existed.
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.code).toBe("terminal");
     expect(storedRow()).toEqual(before);
@@ -470,9 +424,6 @@ describe("3. intakes that predate the subtype are untouched", () => {
   });
 
   it("lets a legacy IN-PROGRESS intake finish, once the type is given", async () => {
-    // Started before the change, resumed after it. The client is asked the new
-    // question on the step they are on; nothing about their saved answers is
-    // lost, and no migration or backfill was involved.
     seedIntake({ responses: { medical_conditions: ["diabetes"] } });
 
     const blocked = await submitIntakeAction({
@@ -493,7 +444,6 @@ describe("3. intakes that predate the subtype are untouched", () => {
   });
 });
 
-
 describe("4332229852 whole-map draft navigation", () => {
   it.each(["historic-unknown", false, { legacy: "unknown" }])("preserves unchanged legacy %j posted with the whole public map", async (legacy) => {
     seedIntake({ responses: { has_allergies: legacy, preferred_name: "Before" } });
@@ -510,7 +460,6 @@ describe("4332229852 whole-map draft navigation", () => {
     expect((await saveIntakeStepAction({ token: "good", expectedRevision: String(storedRow().revision), step: 3, responses: { ...storedResponses(), has_allergies: "no" } })).ok).toBe(true);
   });
 });
-
 
 describe("0243 public snapshot conflicts through real actions", () => {
   it("two editors with the same snapshot cannot overwrite the first save", async () => {
@@ -529,7 +478,6 @@ describe("0243 public snapshot conflicts through real actions", () => {
     expect(JSON.stringify(storedRow())).toBe(before);
   });
 });
-
 
 describe("0243 profile synchronization through the real submit action", () => {
   it("preserves a practitioner edit interleaved with the old profile read/write window", async () => {

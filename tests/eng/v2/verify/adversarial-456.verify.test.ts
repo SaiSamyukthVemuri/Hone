@@ -36,15 +36,6 @@ import {
 } from "./support/rows456";
 import { budgetGuard } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — adversarial pass on rows 4-6 (SPEC-05A §4, ARCH-01 §17-§21,
-// §24, §41, EXT-CONTEXT-01). 05A computes qualifiesAtHead and carries identities;
-// trust (who is Codex, who may resolve) is 05B's. Each sequence asserts what the spec
-// MANDATES; the verdict says whether that is safe, and which layer owns the gap.
-// GitHub facts used (docs, read 2026-10-07): anyone with write access can EDIT and
-// DELETE other users' comments on pull requests; an edit keeps the original author.
-// ===========================================================================
-
 const IMPL: Impl456 = { parsePrKey, parseReviewEvidence, bindReviews, parseRollup, bindExternal, policy: REVIEW_POLICY };
 const BOT = `Bot:${CODEX_ID}`;
 
@@ -54,7 +45,6 @@ interface Seq {
   layer: string;
   sequence: string;
   row: ReviewRow | RollupRow;
-  /** evaluate with another policy (default: REVIEW_POLICY) */
   policy?: any;
 }
 

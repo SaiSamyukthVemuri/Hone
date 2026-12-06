@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { resolveNextAction } from "@/lib/dashboard/next-action";
 import { resolveDayNextAction } from "@/lib/dashboard/day-next-action";
 
-// HON-45: charting no longer completes an appointment, so a past CONFIRMED appointment that has a chart is still OPEN. The
-// dashboard must say so (otherwise it stays confirmed forever), and the pointer must never complete, send or charge.
 const base = { clientId: "c1", appointmentId: "a1", hasHistory: true, sessionId: "s1", hasChartedArea: true } as const;
 
 describe("a charted but unfinished visit is surfaced", () => {

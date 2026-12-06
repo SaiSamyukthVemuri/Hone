@@ -48,8 +48,6 @@ test("reception sees client names, opens contact details, and books an afternoon
   await expect(details).toContainText(phone);
   await details.getByRole("button", { name: "Close" }).click();
 
-  // Tomorrow has one owner visit and zero for the member. Filtering the owner
-  // out must clear that visit; the empty practitioner's calendar remains usable.
   const owner = page.getByRole("checkbox", { name: /E2E Owner/ });
   await owner.uncheck();
   await expect(visit).toHaveCount(0);
@@ -58,7 +56,6 @@ test("reception sees client names, opens contact details, and books an afternoon
 
   for (const mode of ["Week", "Day", "Month"]) {
     await page.getByRole("link", { name: mode, exact: true }).click();
-    // Wait for the navigation itself: the visit is already visible on the old view, and a late commit would reset an open booking panel.
     await expect(page).toHaveURL(new RegExp(`view=${mode.toLowerCase()}`));
     await expect(visit.first()).toBeVisible();
   }
@@ -91,9 +88,6 @@ test("reception sees client names, opens contact details, and books an afternoon
   expect(readResendLedger(mail).filter(message => message.to === returningEmail)).toEqual([]);
 });
 
-// A view change can commit LATE. The receptionist opens "Find an opening" and starts filling it in while the Month response is still in flight; when
-// it lands, the calendar changes to Month and the open panel and what was typed into it stay exactly as they were. The Month response is HELD
-// until the test releases it (not a timer), so the in-flight window is certain rather than raced.
 test("a late view change replaces the calendar, not an open booking panel or what was typed into it", async ({ page }) => {
   const studio = await seedE2eStudio();
   await signInAsDesk(page, studio);
@@ -121,7 +115,7 @@ test("a late view change replaces the calendar, not an open booking panel or wha
   await book.getByLabel("From", { exact: true }).fill(typedDate);
   await expect(book.getByLabel("From", { exact: true })).toHaveValue(typedDate);
 
-  release(); // the slow Month response lands now
+  release();
   await expect(month).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(/view=month/);
   await expect(week).not.toHaveAttribute("aria-current", "page");

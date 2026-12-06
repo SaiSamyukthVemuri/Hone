@@ -15,10 +15,6 @@ import {
 } from "../helpers/seed";
 import { loginByMagicLink } from "../helpers/flows";
 
-// HON-48 five-user proof: shared fixture. One synthetic team studio (owner + four members, capacity booking ON,
-// America/Los_Angeles, every practitioner open 06:00-22:00 every weekday, eligible for the seeded service), a client per
-// user, and FIVE separate browser contexts (five cookie jars, five authenticated sessions). Synthetic data only.
-
 export const TZ = "America/Los_Angeles";
 export const SLOT = /^\d{1,2}:\d{2}\s?(AM|PM)$/i;
 export const DRAWER = (page: Page) => page.getByRole("dialog", { name: "New appointment" });
@@ -45,7 +41,6 @@ export async function clientNameOf(seed: E2eSeed, clientId: string): Promise<str
   return row.name;
 }
 
-/** `daysAhead` days from today in the studio's timezone, as YYYY-MM-DD. */
 export async function setupFiveUserTeam(browser: Browser, daysAhead = 3): Promise<Team> {
   const seed = await seedE2eStudio();
   await setStudioTimezone(seed.studioId, TZ);
@@ -69,8 +64,6 @@ export async function setupFiveUserTeam(browser: Browser, daysAhead = 3): Promis
     const { clientId } = await seedE2eClient(seed);
     users.push({ ...p, clientId, clientName: await clientNameOf(seed, clientId) });
   }
-  // Logins run one after another: magic links are single use and the inbox is shared, so this is setup, not the
-  // concurrency under test.
   const contexts: Team["contexts"] = [];
   for (const u of users) {
     const ctx = await browser.newContext();
@@ -97,7 +90,6 @@ export async function openDrawerForColumn(page: Page, day: string, u: User, yOff
   await expect(DRAWER(page)).toBeVisible({ timeout: 20_000 });
 }
 
-/** Fill the drawer for `client` and pick a slot (the last one by default); returns the submit button (not yet clicked). */
 export async function prepareBooking(page: Page, client: string, serviceId: string, target?: User, slotIndex = -1) {
   const d = DRAWER(page);
   await d.getByPlaceholder("Find existing client").fill(client);

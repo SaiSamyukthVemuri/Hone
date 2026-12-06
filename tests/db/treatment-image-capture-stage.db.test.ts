@@ -1,18 +1,3 @@
-// TREATMENT IMAGE CAPTURE STAGE — 0232 (FETT photos, HON-43).
-//
-// A practitioner labels a VISIT photo as taken before or after treatment.
-// Proved here against a real database, with synthetic rows only:
-//   * set 'before', change to 'after', clear with null; area photos too;
-//   * the column admits only 'before' / 'after' (CHECK), even on a direct
-//     admin UPDATE, and the command refuses anything else;
-//   * a CLIENT-scoped photo (no visit) cannot carry a stage;
-//   * an archived photo, another client's id pairing, another studio, a
-//     DEACTIVATED practitioner and a RECEPTIONIST all get NULL and change
-//     nothing; anon cannot call it (EXECUTE revoked);
-//   * the new column never blocks the existing create / note / archive path;
-//   * a photo on a LEGACY finalized or void session (0159) gets NULL before any
-//     write, never the finalized guard's raise.
-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
@@ -42,7 +27,6 @@ let otherClientInA: string;
 let visitA: { sessionId: string; blockId: string };
 let visitB: { sessionId: string; blockId: string };
 
-/** Create an image through the REAL write command, as the studio's owner. */
 async function image(
   s: SeededStudio,
   clientId: string,
@@ -157,7 +141,6 @@ describe("0232: only 'before' or 'after', only on a visit photo", () => {
     const r = await refusal(
       userQuery(A.userId, `update public.treatment_images set capture_stage = 'before' where id = $1`, [img]),
     );
-    // Direct clinical DML is revoked from authenticated (0169): never a write.
     expect(r.code).toBe(INSUFFICIENT_PRIVILEGE);
     expect(await stageOf(img)).toBeNull();
   });
@@ -181,10 +164,8 @@ describe("0232: every wrong target or actor gets NULL and changes nothing", () =
     const visit = await image(A, A.clientId, { sessionId: visitA.sessionId });
     const clientScoped = await image(A, A.clientId);
     expect((await userQuery(B.userId, STAGE, [visit, A.clientId, "before"])).rows[0].id).toBeNull();
-    // Same NULL for a photo the caller would otherwise learn is client-scoped.
     expect((await userQuery(B.userId, STAGE, [clientScoped, A.clientId, "before"])).rows[0].id).toBeNull();
     expect(await stageOf(visit)).toBeNull();
-    // B's own visit photo still works: the refusal is about A's row, not B.
     const own = await image(B, B.clientId, { sessionId: visitB.sessionId });
     expect((await userQuery(B.userId, STAGE, [own, B.clientId, "after"])).rows[0].id).toBe(own);
   });
@@ -225,10 +206,8 @@ describe("0232: a LEGACY finalized or void session refuses cleanly (0159 retired
     it(`a photo on a ${status} session gets NULL, unchanged, and never raises`, async () => {
       const visit = await seedSession(A);
       const img = await image(A, A.clientId, { sessionId: visit.sessionId });
-      // Positive control: labelable while the session is an ordinary record.
       expect((await userQuery(A.userId, STAGE, [img, A.clientId, "before"])).rows[0].id).toBe(img);
       await seedLegacyRecordStatus(visit.sessionId, status);
-      // Now immutable: the command refuses BEFORE the finalized guard can raise.
       expect((await userQuery(A.userId, STAGE, [img, A.clientId, "after"])).rows[0].id).toBeNull();
       expect((await userQuery(A.userId, STAGE, [img, A.clientId, null])).rows[0].id).toBeNull();
       expect(await stageOf(img)).toBe("before");
@@ -257,9 +236,6 @@ describe("0232: privilege matrix", () => {
   });
 });
 
-// Codex 4309998087: privileged table INSERT is an allowed writer (0092).
-// Source tests pin event wiring; these cases must prove actual row behaviour
-// on a granted local DB slot, including a visit-linked positive control.
 describe("0232: direct INSERT cannot retain a label without a visit", () => {
   for (const role of ["postgres", "service_role"] as const) {
     for (const stage of ["before", "after"] as const) {
@@ -282,8 +258,6 @@ describe("0232: direct INSERT cannot retain a label without a visit", () => {
 
           const client = await insert(null);
           expect(client).toEqual({ id: client.id, session_id: null, capture_stage: null });
-          // A trigger that clears EVERY label would falsely satisfy the first
-          // assertion. A real visit's label must survive the very same INSERT.
           const visit = await insert(visitA.sessionId);
           expect(visit).toEqual({ id: visit.id, session_id: visitA.sessionId, capture_stage: stage });
           const updated = await query(
@@ -293,7 +267,7 @@ describe("0232: direct INSERT cannot retain a label without a visit", () => {
           expect(updated.rows).toEqual([{ session_id: null, capture_stage: null }]);
         };
         if (role === "service_role") {
-          await asRole("service_role", probe); // existing helper rolls this probe back
+          await asRole("service_role", probe);
         } else {
           await probe(adminQuery);
         }
@@ -302,11 +276,6 @@ describe("0232: direct INSERT cannot retain a label without a visit", () => {
   }
 });
 
-// Codex 4308037526: hard-deleting a visit runs 0092's ON DELETE SET NULL on
-// session_id. The photo becomes client-scoped, so its before/after label must
-// go too, and the delete must still SUCCEED (a CHECK would make the cascade
-// throw). Negative control: a photo of a visit that is NOT deleted keeps its
-// label and its session.
 describe("0232: a photo that loses its visit loses its label (and the visit delete succeeds)", () => {
   it("label → hard-delete the session → session_id and capture_stage are both NULL; the other visit's photo is untouched", async () => {
     const doomed = await seedSession(A);
@@ -317,14 +286,13 @@ describe("0232: a photo that loses its visit loses its label (and the visit dele
     expect((await userQuery(A.userId, STAGE, [stays, A.clientId, "after"])).rows[0].id).toBe(stays);
     expect(await stageOf(goes)).toBe("before");
 
-    await adminQuery("delete from public.sessions where id = $1", [doomed.sessionId]); // must not throw
+    await adminQuery("delete from public.sessions where id = $1", [doomed.sessionId]);
 
     expect((await adminQuery("select count(*)::int n from public.sessions where id = $1", [doomed.sessionId])).rows[0].n).toBe(0);
     const after = (
       await adminQuery(`select session_id, capture_stage, deleted_at from public.treatment_images where id = $1`, [goes])
     ).rows[0];
     expect(after).toEqual({ session_id: null, capture_stage: null, deleted_at: null });
-    // NEGATIVE CONTROL: the surviving visit's photo keeps both.
     const control = (
       await adminQuery(`select session_id, capture_stage from public.treatment_images where id = $1`, [stays])
     ).rows[0];

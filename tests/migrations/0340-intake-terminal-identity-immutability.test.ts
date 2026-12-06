@@ -3,9 +3,6 @@ import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// 0340: rollback file and application-writer census. Behaviour is proved against a real database in
-// tests/db/intake-terminal-identity.db.test.ts.
-
 const root = join(__dirname, "..", "..");
 const NAME = "0340_intake_terminal_identity_immutability";
 const exec = (sql: string) => sql.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
@@ -22,7 +19,6 @@ describe("0340: rollback", () => {
 });
 
 describe("0340: no application path writes the pinned columns on an existing intake", () => {
-  // If a later change adds such a writer on the user-scoped client, the guard will refuse it for terminal rows.
   it("no .update() on client_intake_forms sets client_id, studio_id or deleted_at", () => {
     const files = execSync(`grep -rlE 'from\\("client_intake_forms"\\)' app lib || true`, { cwd: root, encoding: "utf8" })
       .split("\n")

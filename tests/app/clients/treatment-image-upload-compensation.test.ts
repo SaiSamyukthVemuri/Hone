@@ -2,26 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// ===========================================================================
-// L18 Phase 4 — the upload's storage/metadata boundary.
-// ===========================================================================
-//
-// Storage and Postgres are two planes and CANNOT share a transaction: the
-// sanitized bytes go to the private bucket through the SERVICE-ROLE storage
-// client, and the metadata row is written through the AUTHENTICATED database
-// client via create_treatment_image_metadata (migration 0168).
-//
-// Moving the metadata write onto a command does NOT make that atomic. These
-// cases pin the compensation that covers the gap:
-//
-//   * bytes are uploaded BEFORE the metadata command runs;
-//   * a metadata failure REMOVES the uploaded object;
-//   * a cleanup failure raises the CRITICAL orphaned-object alert;
-//   * a metadata SUCCESS never removes the object.
-//
-// If a future change deletes the cleanup because "the command is transactional",
-// these fail.
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
 const PRACT = "44444444-4444-4444-4444-444444444444";
@@ -42,8 +22,6 @@ vi.mock("@/lib/supabase/queries", () => ({
     studio: { id: STUDIO },
   })),
 }));
-// Table-aware read mock: the ownership lookup must find the client, or the
-// action returns "Client not found." before reaching any storage work.
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => ({
     from: vi.fn((table: string) => {
@@ -128,7 +106,6 @@ describe("upload: storage first, then the metadata command", () => {
     expect(lastRpc?.name).toBe("create_treatment_image_metadata");
     expect(lastRpc?.params.p_client_id).toBe(CLIENT);
     expect(lastRpc?.params.p_storage_bucket).toBe("treatment-images");
-    // Derived inside the command from auth.uid().
     expect(lastRpc?.params).not.toHaveProperty("p_studio_id");
     expect(lastRpc?.params).not.toHaveProperty("p_uploaded_by");
   });
@@ -147,7 +124,6 @@ describe("upload: compensation when the planes disagree", () => {
     rpcResult = { data: null, error: { message: "boom" } };
     const res = await uploadTreatmentImageAction(formData());
     expect(res.ok).toBe(false);
-    // The object must not be left orphaned.
     expect(order).toEqual(["upload", "metadata", "remove"]);
     expect(removed).toHaveLength(1);
     expect(alerts).toContainEqual({
@@ -188,8 +164,6 @@ describe("upload: compensation when the planes disagree", () => {
 });
 
 describe("upload source shape: the boundary is documented and intact", () => {
-  // The signer moved into sign-treatment-image.ts (shared with the re-mint
-  // route, Codex P1 4307807754); the surface is both files together.
   const ACTIONS =
     readFileSync(join(process.cwd(), "app/(app)/clients/[id]/images/actions.ts"), "utf8") +
     "\n" +

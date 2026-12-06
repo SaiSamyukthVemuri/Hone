@@ -4,14 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
 
-// A MOUNTED test of the panel's transport-hold release (Codex #1205 4400713832).
-//
-// The sibling suites render with react-dom/server, which never runs effects, so
-// "the hold dies with the entry that owned it" was guarded only by a source
-// regex (machine-setting-draft.test.ts). This mounts the real component in
-// jsdom (this file only; every other suite stays on the node environment) and
-// watches what the host is told and what the controls do. Synthetic records.
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -91,7 +83,6 @@ function fill(testId: string, value: string) {
   });
 }
 
-/** Mount, enter a reading, press Save, and leave the save UNANSWERED. */
 function mountWithSaveInFlight(viewRef: ReturnType<typeof newViewRef>) {
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -147,7 +138,6 @@ describe("a stored mode the unit does not offer is never re-sent, mounted", () =
     for (const call of onResolvedChoice.mock.calls) expect(JSON.stringify(call)).not.toContain("not-offered");
   });
 
-  // The notice says "choose a mode", so on a single-mode unit a picker must exist.
   it("F1: a single-mode unit with an unoffered stored key renders the picker, with nothing pressed, and choosing the offered mode resolves it", async () => {
     const onRecord = vi.fn(async () => ({ ok: true }));
     const onSelectMachine = vi.fn(async () => ({ ok: true }));
@@ -167,7 +157,6 @@ describe("a stored mode the unit does not offer is never re-sent, mounted", () =
     expect(host.querySelector('[data-testid="machine-reading-entry"]'), "the entry form mounts for the chosen mode").not.toBeNull();
   });
 
-  // F2: an empty-string key is set and not offered; truthiness used to let it fall back to the first mode.
   it("F2: an empty-string stored key is unresolved, not the first mode", () => {
     host = document.createElement("div");
     document.body.appendChild(host);

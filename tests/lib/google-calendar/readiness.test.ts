@@ -12,13 +12,8 @@ import {
   CALENDAR_APP_CREATED_SCOPE,
 } from "@/lib/google-calendar/destination-scopes";
 
-// Phase B2.4 — connection readiness is DERIVED (never stored). The event scope
-// requirement is DESTINATION-AWARE (exact set membership), and the derivation
-// expresses the per-mode setup progression (permission required -> provisioning/
-// selection pending -> ready) plus a fail-closed needs-attention state.
 const EVENTS_BROAD = "https://www.googleapis.com/auth/calendar.events";
 
-// A fully-configured, READY existing_owned connection as the baseline; tests vary it.
 function input(overrides: Partial<ReadinessInput> = {}): ReadinessInput {
   return {
     connectionStatus: "connected",
@@ -50,7 +45,6 @@ describe("deriveConnectionReadiness — connection health", () => {
 describe("deriveConnectionReadiness — destination progression", () => {
   it("connected_no_destination when no mode is chosen (NULL never defaults to a mode)", () => {
     expect(deriveConnectionReadiness(input({ destinationMode: null }))).toBe("connected_no_destination");
-    // Even with an event scope granted, a null destination is not ready.
     expect(
       deriveConnectionReadiness(input({ destinationMode: null, grantedScopes: [CALENDAR_DISCOVERY_SCOPE, CALENDAR_EVENTS_OWNED_SCOPE] })),
     ).toBe("connected_no_destination");

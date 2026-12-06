@@ -15,10 +15,6 @@ import {
   type RawJoinProfileInput,
 } from "@/lib/waitlist/join-profile";
 
-// Waitlist single legal name (HON-58). A person with ONE legal name is supported without a made-up
-// family name. The answer is an explicit flag, never inferred from a blank last name, and the
-// two-name path is unchanged.
-
 function input(over: Partial<RawJoinProfileInput> = {}): RawJoinProfileInput {
   return {
     firstName: "Cher",
@@ -90,7 +86,6 @@ describe("completeness and invitation eligibility", () => {
     expect(assessProfileCompleteness({ ...base, lastName: null }).status).toBe(PROFILE_INCOMPLETE);
   });
   it("the flag does not excuse a stored last name that is also present (flag needs an absent last name)", () => {
-    // A row with both is complete through the normal two-name rule, not through the flag.
     expect(assessProfileCompleteness({ ...base, lastName: "Jones", singleLegalName: true }).status).toBe(PROFILE_COMPLETE);
   });
   it("legacy rows (no flag) behave exactly as before", () => {
@@ -117,7 +112,6 @@ describe("completion patch", () => {
   });
 });
 
-// ---- the adapter -----------------------------------------------------------
 type Call = { fn: string; args: Record<string, unknown> };
 const h: { calls: Call[] } = { calls: [] };
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -209,7 +203,6 @@ describe("adapter routing once enabled", () => {
   });
 });
 
-// Privacy C1/C2: the option cannot be switched on early, and no join form can offer it.
 function walk(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
     if (n === "node_modules" || n === ".next" || n.startsWith(".")) continue;

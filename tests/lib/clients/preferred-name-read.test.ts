@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 
-// HON-58: a read that adds preferred_name must keep working BEFORE migration
-// 0258 exists, and must never hide a real failure.
-
 const MISSING = { code: "42703", message: 'column clients_1.preferred_name does not exist' };
 
 describe("readWithPreferredName", () => {

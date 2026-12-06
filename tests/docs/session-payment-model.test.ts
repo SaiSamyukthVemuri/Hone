@@ -2,16 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #169. Pin the session-payment product model documented in
-// docs/16 §12 + docs/02. Every assertion below is a load-
-// bearing product decision; a future PR that contradicts one of
-// them must either update the doc OR be the live-mode enablement
-// PR that deliberately retires the constraint.
-//
-// These are docs-only tests. The runtime guards on the Stripe path
-// live in tests/lib/billing/live-mode-blockers.test.ts (PR #168) and
-// scripts/check-stripe-gates.mjs (tests/scripts/check-stripe-gates.test.ts).
-
 function readDoc(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
@@ -29,17 +19,11 @@ describe("docs/16 §12: session payment product model exists", () => {
   });
 
   it("§12 declares the charge-after-session decision explicitly", () => {
-    // Section 12.1 is the load-bearing v1 product decision. The
-    // phrasing must remain unambiguous: charge AFTER, not at
-    // booking.
     expect(READINESS).toMatch(/12\.1[\s\S]{0,200}[Cc]harge after session/);
     expect(READINESS).toMatch(/charge AFTER the session, with a practitioner-confirmed amount/i);
   });
 
   it("§12 enumerates the three and only three canonical charge reasons", () => {
-    // The product supports exactly three reasons. A future PR that
-    // tries to silently add a fourth (deposit, package, gift card)
-    // must update this enumeration and the doc.
     expect(READINESS).toMatch(/session_payment/);
     expect(READINESS).toMatch(/late_cancellation_fee/);
     expect(READINESS).toMatch(/no_show_fee/);
@@ -74,9 +58,6 @@ describe("docs/16 §12.4: v1 session payment flow forbids auto-charge", () => {
   });
 
   it("auto-charge from service price / duration / area / hair count is forbidden", () => {
-    // The negation list is pinned because each item has tempted a
-    // past discussion ("we already know the duration, why not just
-    // charge..."). The answer is no.
     const forbiddenList = [
       "services.price_cents",
       "appointment duration",
@@ -93,10 +74,6 @@ describe("docs/16 §12.4: v1 session payment flow forbids auto-charge", () => {
 
 describe("docs/16 §12.5: off-session SetupIntent already satisfied", () => {
   it("the positive finding cites the actual source line", () => {
-    // The audit's positive finding: lib/stripe/setup-intent.ts:202
-    // already uses usage: "off_session". A future SetupIntent
-    // refactor that drops or weakens this property must update
-    // both the code AND this doc.
     expect(READINESS).toMatch(/lib\/stripe\/setup-intent\.ts:202/);
     expect(READINESS).toMatch(/usage:\s*"off_session"/);
   });
@@ -104,8 +81,6 @@ describe("docs/16 §12.5: off-session SetupIntent already satisfied", () => {
 
 describe("docs/16 §12.6: card authorization wording requirement", () => {
   it("the production gap (body=\"test\") is documented explicitly", () => {
-    // Production query confirmed both Willow studios have body
-    // length = 4, body = "test". This is the legal blocker.
     expect(READINESS).toMatch(
       /body = "test".*4 characters|body length = 4|body_chars[\s\S]{0,20}4/i,
     );
@@ -157,10 +132,6 @@ describe("docs/16 §12.8: no tax calculation in v1", () => {
 
 describe("docs/16 §12.9: paid status derived from charge rows", () => {
   it("no appointments.paid or sessions.paid boolean in v1", () => {
-    // The doc renders "No separate `appointments.paid` or
-    // `sessions.paid` boolean." -- the backticks between the
-    // identifier and "boolean" mean the regex must allow
-    // arbitrary punctuation between them.
     expect(READINESS).toMatch(/No separate.{0,10}appointments\.paid/i);
     expect(READINESS).toMatch(/sessions\.paid[^\w]{0,5}boolean/i);
   });
@@ -174,7 +145,6 @@ describe("docs/16 §12.9: paid status derived from charge rows", () => {
 
 describe("docs/16 §12.11: risk-ordered enablement", () => {
   it("session_payment ships live FIRST, then cancellation, then no-show", () => {
-    // Pin the order: lower dispute risk first.
     const m = READINESS.match(/12\.11[\s\S]*?12\.12/);
     expect(m).not.toBeNull();
     const block = m?.[0] ?? "";
@@ -292,11 +262,6 @@ describe("docs/13 decision log has the PR #169 entry", () => {
 
 describe("docs/14 AI handoff references the PR #169 product model", () => {
   it("the status line names a current PR (PR #169 or later)", () => {
-    // Same forward-rolling pattern as the PR #168 test: the
-    // status line is allowed to name a later PR so a future docs
-    // PR does not need to back-edit this test file. The PR #169
-    // decision content (the new payments bullet below) must
-    // still be present in the handoff regardless.
     const m = HANDOFF.match(/Current production status \(as of PR #(\d+)\)/);
     expect(m).not.toBeNull();
     if (m) {
@@ -318,14 +283,7 @@ describe("docs/14 AI handoff references the PR #169 product model", () => {
 });
 
 describe("PR #169 changes nothing in the runtime tree (docs + tests only)", () => {
-  // These tests duplicate the spirit of
-  // tests/lib/billing/live-mode-blockers.test.ts so a single
-  // failure here surfaces immediately if PR #169 accidentally
-  // included code changes. The detailed guards live in that
-  // file; here we just confirm the baseline did not move.
 
-  // PR #218 removed lib/billing/manual-fee-charge.ts; the unified
-  // executor's single call site is pinned in the gates tests.
   const RUNTIME_FILES_THAT_SHOULD_BE_UNCHANGED = [
     "lib/stripe/server.ts",
     "lib/billing/manual-fee-eligibility.ts",
@@ -350,9 +308,6 @@ describe("PR #169 changes nothing in the runtime tree (docs + tests only)", () =
   });
 
   it("STRIPE_ALLOW_LIVE_MODE=true string still lives in exactly one file", () => {
-    // The literal string occurs once in lib/stripe/server.ts (the
-    // error message). Anywhere else is a P0 violation. This
-    // mirrors the check-stripe-gates.mjs assertion.
     const stripeServer = readDoc("lib/stripe/server.ts");
     expect(stripeServer.match(/STRIPE_ALLOW_LIVE_MODE=true/g)?.length).toBe(1);
   });

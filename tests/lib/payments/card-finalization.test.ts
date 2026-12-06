@@ -4,15 +4,6 @@ import {
   type CardConfirmResult,
 } from "@/lib/payments/card-finalization";
 
-// BEHAVIOURAL proof of the card finalization state machine.
-//
-// This is the real code path the portal runs — the component delegates to
-// pollForCardPersistence. It is tested here rather than through the browser
-// because the unit lane's environment is "node" with no DOM shim or React
-// testing library, and the fake-Stripe browser lane cannot drive Stripe
-// Elements (confirmSetup needs real Stripe.js and a live client_secret; the
-// payment E2E lane exercises server-authoritative charge flows instead).
-
 const saved = (): CardConfirmResult => ({
   ok: true,
   state: "saved",
@@ -23,19 +14,6 @@ const pending = (): CardConfirmResult => ({ ok: true, state: "pending" });
 const rejected = (): CardConfirmResult => ({ ok: true, state: "rejected" });
 const failed = (): CardConfirmResult => ({ ok: false, error: "transient" });
 
-// ---------------------------------------------------------------------------
-// FAKE CLOCK — scheduling a timer is NOT the same event as it firing.
-//
-// The previous harness advanced time inside `sleep`, which was also called to
-// construct the losing branch of the timeout race. A confirmation that resolved
-// instantly still "spent" its full unused 5s budget, so every fast path was
-// mismodelled and the deadline arithmetic was never really under test.
-//
-// Here `setTimer` only ENQUEUES. Time moves when the code under test awaits
-// something that cannot resolve without a timer, at which point the clock jumps
-// to the earliest pending timer and fires it. Already-resolved promises win
-// their race before any timer runs, so a fast confirm advances the clock by 0.
-// ---------------------------------------------------------------------------
 function fakeClock() {
   let t = 0;
   let seq = 0;
@@ -49,7 +27,6 @@ function fakeClock() {
     };
   };
 
-  /** Fire the earliest pending timer, advancing the clock to its due time. */
   const advanceToNextTimer = (): boolean => {
     let next: { id: number; at: number; fire: () => void } | null = null;
     for (const [id, timer] of timers) {
@@ -62,12 +39,6 @@ function fakeClock() {
     return true;
   };
 
-  /**
-   * Drive the machine to completion. Each turn drains the microtask queue with
-   * a real macrotask tick; if the result still has not resolved, the machine
-   * must be parked on a timer, so we fire the earliest one. A fast confirm
-   * therefore never advances the clock.
-   */
   const drain = () => new Promise<void>((r) => setImmediate(r));
   const run = async <T>(work: Promise<T>): Promise<T> => {
     let done = false;
@@ -78,7 +49,7 @@ function fakeClock() {
     for (let guard = 0; guard < 100_000 && !done; guard++) {
       await drain();
       if (done) break;
-      if (!advanceToNextTimer()) break; // parked on nothing: let it settle
+      if (!advanceToNextTimer()) break;
     }
     return result;
   };
@@ -118,8 +89,6 @@ describe("A — ACCEPTED then SAVED", () => {
   });
 
   it("5 — a fast successful confirm does NOT advance the clock by its unused timeout", async () => {
-    // The specific harness defect this replaces: scheduling the losing timeout
-    // used to consume its full budget even when the read won instantly.
     const c = fakeClock();
     const r = responder([saved()]);
     const out = await c.run(
@@ -134,7 +103,6 @@ describe("A — ACCEPTED then SAVED", () => {
     expect(out.outcome).toBe("saved");
     expect(out.attemptsMade).toBe(1);
     expect(c.elapsed()).toBe(0);
-    // …and the losing timer was cleared rather than left armed.
     expect(c.pending()).toBe(0);
   });
 
@@ -222,15 +190,11 @@ describe("C — the wall-clock deadline is HARD", () => {
     );
     expect(out.outcome).toBe("pending");
     expect(out.deadlineReached).toBe(true);
-    // Four 5s hangs exhaust exactly 20s; it must not run to 100 attempts.
     expect(c.elapsed()).toBe(20_000);
     expect(out.attemptsMade).toBeLessThanOrEqual(4);
   });
 
   it("3 — a single attempt cannot exceed the remaining deadline (isolates the attempt clamp)", async () => {
-    // ONE attempt, so the inter-attempt clamp cannot mask this. 3s deadline vs a
-    // 5s per-attempt budget on a hung read: clamped it settles at exactly 3s;
-    // unclamped it would run to 5s and overshoot the whole window.
     const c = fakeClock();
     const r = responder(["hang"]);
     const out = await c.run(
@@ -250,8 +214,6 @@ describe("C — the wall-clock deadline is HARD", () => {
   });
 
   it("4 — interval sleeps cannot push beyond the deadline", async () => {
-    // Instant pending replies, so ONLY the inter-attempt pauses consume time.
-    // An unclamped 5s interval would overshoot a 12s deadline to 15s.
     const c = fakeClock();
     const r = responder([pending()]);
     const out = await c.run(
@@ -342,7 +304,6 @@ describe("7 — CHECK STATUS AGAIN", () => {
   });
 
   it("issues no Stripe submission path — the module cannot create or confirm a SetupIntent", async () => {
-    // Structural, and necessarily so: this asserts the ABSENCE of a call.
     const { readFileSync } = await import("node:fs");
     const { join } = await import("node:path");
     const src = readFileSync(

@@ -1,11 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-12 / #1172 Codex P2: when the notice's record is not among the newest 200
-// rows, the Records page fetches THAT one record with the same RLS-scoped server
-// client, scoped to this studio and to not-yet-discarded (the notice's own
-// condition). Anything else (unknown id, other studio's id, malformed id) renders
-// the page exactly as before. Synthetic ids only.
-
 const state = vi.hoisted(() => ({
   created: 0,
   calls: [] as Array<[string, ...unknown[]]>,

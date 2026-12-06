@@ -5,9 +5,6 @@ import { describe, expect, it } from "vitest";
 import { RowSafetyLines } from "@/app/(app)/dashboard/row-safety-lines";
 import { CLINICAL_UNAVAILABLE_HEADLINE } from "@/components/clinical-unavailable-notice";
 
-// The CLOSED Today row must keep its safety lines visible (Insurance D-1/E-1). Photos could not put the
-// failed-read marker on screen in a browser, so it is proved here by rendering the real component.
-
 const html = (p: { pinnedNotes?: { id: string; text: string }[] | null; unavailable?: boolean; caution?: string | null }) =>
   renderToStaticMarkup(createElement(RowSafetyLines, { pinnedNotes: p.pinnedNotes ?? null, unavailable: p.unavailable ?? false, caution: p.caution ?? null }));
 
@@ -72,7 +69,6 @@ describe("compact row layout pins (OPS 1308: full-width visit information)", () 
     expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/data-testid="today-row-actions" className="order-1 [^"]*basis-full/);
   });
   it("on a phone Open starts at the text column (mobile-ux pins every action's left edge to the body's)", () => {
-    // 5.75rem = 80px time cell + 12px gap = the body text column offset from the card's content edge
     expect(row).toMatch(/ml-\[5\.75rem\]/);
     expect(row).not.toMatch(/order-2 ml-auto/);
   });

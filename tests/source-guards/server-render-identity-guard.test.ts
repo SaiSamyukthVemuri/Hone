@@ -3,66 +3,12 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 
-// ===========================================================================
-// SENTRY-IDENTITY-01 — server-rendered modules resolve identity through the
-// REDIRECTING guard, and never through the throwing backstop.
-// ===========================================================================
-//
-// lib/supabase/queries.ts has two resolvers over the same request identity:
-//
-//   requirePractitionerWithStudio()     REDIRECTS: anonymous -> /login,
-//                                       no active membership -> /no-access,
-//                                       2+ with no valid selection -> chooser
-//   getCurrentPractitionerWithStudio()  THROWS on those states — the backstop
-//                                       for server actions, whose try/catch
-//                                       would swallow a redirect
-//
-// A page, layout or server component must use the redirecting one. Next renders
-// a route's layouts and its page IN PARALLEL, so the shell layout's redirect
-// does not stop a page from running: a page that throws on an expected identity
-// state still reaches `onRequestError` (Sentry) on every full load, and on a
-// soft navigation — where the shell layout is not re-rendered at all — the
-// throw IS what the practitioner sees. That is the production group
-// "No active practitioner found for the signed-in user." on /calendar/[id].
-// A page that resolves NO identity is exposed to the same race: /clients/new
-// handed a removed practitioner the new-client form.
-//
-// THE AUTHORITY IS BEHAVIOURAL. tests/app/authenticated-pages-identity-sweep.test.ts
-// renders EVERY authenticated page and layout/template through the real
-// resolvers in each identity state and asserts the controlled redirect,
-// whatever syntax the module uses;
-// tests/app/calendar/appointment-detail-identity-boundary.test.ts covers the
-// incident page in depth. This file is the FAST SYNTACTIC HINT that names the
-// offending line before a render is needed, in both directions: nothing
-// server-rendered calls the backstop, and every authenticated page calls the
-// guard itself — no exemptions.
-//
-// WHAT "CALLS" MEANS HERE. A call counts only when its callee RESOLVES, through
-// the module's import declarations, to the export of lib/supabase/queries: a
-// named import (aliases included), or a namespace import (`q.x()`, `q["x"]()`).
-// The spelling of a callee proves nothing, so a local function that merely
-// shares a resolver's name resolves to nothing, and an aliased backstop is still
-// the backstop. Shapes this resolution cannot see through are REPORTED, never
-// guessed at: a local declaration that shadows or impersonates a resolver, a
-// dynamic import of the queries module, and an `export … from` re-export of
-// either resolver.
-//
-// STATED LIMITS, deliberately not chased here (SENTRY-IDENTITY-01, section 7.4
-// stop law, owner ruling): a parenthesised or comma callee (`(fn)()`,
-// `(0, fn)()`), `fn.call()` / `fn.apply()`, a module that forwards an imported
-// resolver with a local `export { fn }`, a resolver carried as a value
-// (`const f = fn`), and a wrapper that calls the backstop from another module.
-// A syntactic tripwire can always be walked around by one more shape; the
-// behavioural sweep cannot, which is why it, not this file, owns the property.
-
 const ROOT = path.resolve(__dirname, "../..");
 const QUERIES = "lib/supabase/queries";
 const BACKSTOP = "getCurrentPractitionerWithStudio";
 const GUARD = "requirePractitionerWithStudio";
 const RESOLVERS = new Set([BACKSTOP, GUARD]);
 
-// Next's server-rendered route-segment conventions. error.tsx / global-error
-// are client components by definition and are excluded by their directive.
 const SEGMENT_FILE = /^(page|layout|template|default|not-found|forbidden|unauthorized)\.(tsx|ts|jsx|js)$/;
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -75,7 +21,6 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** The module's leading directive ("use client" / "use server"), if any. */
 function directive(sf: ts.SourceFile): string | null {
   for (const statement of sf.statements) {
     if (
@@ -97,7 +42,6 @@ function parse(fileName: string, source: string): ts.SourceFile {
 const lineOf = (sf: ts.SourceFile, node: ts.Node) =>
   sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
 
-/** Does `specifier`, written in module `rel`, name lib/supabase/queries? */
 function isQueriesModule(rel: string, specifier: string): boolean {
   if (specifier === `@/${QUERIES}`) return true;
   if (!specifier.startsWith(".")) return false;
@@ -107,7 +51,6 @@ function isQueriesModule(rel: string, specifier: string): boolean {
 
 type Bindings = { named: Map<string, string>; namespaces: Set<string> };
 
-/** How a module binds lib/supabase/queries: local name -> export, and namespaces. */
 function queriesBindings(rel: string, sf: ts.SourceFile): Bindings {
   const named = new Map<string, string>();
   const namespaces = new Set<string>();
@@ -129,7 +72,6 @@ function queriesBindings(rel: string, sf: ts.SourceFile): Bindings {
 
 type ResolvedCall = { exportName: string; line: number };
 
-/** Every call whose callee resolves, by import binding, to a queries export. */
 function resolvedQueriesCalls(rel: string, sf: ts.SourceFile): ResolvedCall[] {
   const { named, namespaces } = queriesBindings(rel, sf);
   const calls: ResolvedCall[] = [];
@@ -166,11 +108,6 @@ const callsTo = (rel: string, sf: ts.SourceFile, exportName: string) =>
     .filter((c) => c.exportName === exportName)
     .map((c) => c.line);
 
-/**
- * Shapes the binding resolution cannot see through, reported (fail CLOSED):
- * a local declaration that shadows a queries import or impersonates either
- * resolver by name, and a dynamic import of the queries module.
- */
 function unresolvableShapes(rel: string, sf: ts.SourceFile): string[] {
   const { named, namespaces } = queriesBindings(rel, sf);
   const watched = new Set([...named.keys(), ...namespaces, ...RESOLVERS]);
@@ -198,10 +135,6 @@ function unresolvableShapes(rel: string, sf: ts.SourceFile): string[] {
   return found;
 }
 
-/**
- * An `export … from` re-export of either resolver (or of the whole queries
- * module). A local `export { fn }` of an imported binding is a stated limit.
- */
 function resolverReExports(rel: string, sf: ts.SourceFile): string[] {
   const found: string[] = [];
   for (const s of sf.statements) {
@@ -234,11 +167,6 @@ function loadModules(dirs: string[]): Module[] {
 
 const ALL = loadModules(["app", "lib", "components"]);
 
-/**
- * Every module that renders on the server as part of a route: the segment
- * convention files, plus any .tsx module under app/ or components/ that is
- * neither a client component nor a server-action module.
- */
 const MODULES = ALL.filter(({ rel, sf }) => {
   if (rel.startsWith("lib/")) return false;
   const d = directive(sf);
@@ -251,11 +179,6 @@ const byRel = new Map(MODULES.map((m) => [m.rel, m]));
 const isAuthenticatedPage = (rel: string) =>
   rel.startsWith("app/(app)/") && /\/page\.(tsx|ts|jsx|js)$/.test(rel);
 
-/**
- * Authenticated pages that do not resolve identity THEMSELVES through the
- * guard. A client-component page is reported too: it cannot resolve identity
- * on the server at all.
- */
 function pagesMissingGuard(modules: Module[]): string[] {
   return modules
     .filter(({ rel }) => isAuthenticatedPage(rel))
@@ -272,10 +195,6 @@ describe("server-rendered modules resolve identity through the redirecting guard
   });
 
   it("every authenticated page resolves identity ITSELF with the guard — no exemptions", () => {
-    // Not calling the backstop is not enough. A layout's guard does not run on
-    // a soft navigation, so a page that resolves nothing renders for a
-    // practitioner whose membership was removed after the middleware admitted
-    // the request.
     expect(pagesMissingGuard(ALL)).toEqual([]);
   });
 
@@ -312,7 +231,6 @@ describe("anti-vacuity: the scan sees what it claims to rule out", () => {
 
   it("covers the authenticated app's pages, not an empty set", () => {
     const appPages = ALL.filter(({ rel }) => isAuthenticatedPage(rel));
-    // Floors, not pins: adding a page must not red this file.
     expect(appPages.length).toBeGreaterThan(30);
     expect(MODULES.filter(({ rel, sf }) => callsTo(rel, sf, GUARD).length > 0).length).toBeGreaterThan(30);
   });
@@ -323,7 +241,6 @@ describe("anti-vacuity: the scan sees what it claims to rule out", () => {
     expect(action, "the scan must reach the action module").toBeDefined();
     expect(directive(action!.sf)).toBe("use server");
     expect(callsTo(rel, action!.sf, BACKSTOP).length).toBeGreaterThan(0);
-    // ...and that module is correctly NOT in the server-rendered set.
     expect(byRel.has(rel)).toBe(false);
   });
 
@@ -375,7 +292,6 @@ describe("anti-vacuity: the scan sees what it claims to rule out", () => {
           "app/(app)/aliased/page.tsx",
           `import { ${GUARD} as guard } from ${Q};\nexport default async function P() { await guard(); return <p />; }`,
         ),
-        // Outside the authenticated group the rule does not apply.
         at("app/book/[slug]/page.tsx", "export default function P() { return <p />; }"),
       ]),
     ).toEqual(["app/(app)/bare/page.tsx", "app/(app)/look-alike/page.tsx", "app/(app)/client/page.tsx"]);

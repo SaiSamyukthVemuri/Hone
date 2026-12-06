@@ -38,7 +38,6 @@ describe("buildBookingMarketingConsentRow", () => {
       consent_source: "public_booking",
     });
     expect(MARKETING_CONSENT_TEXT_VERSION).toBe("marketing_analytics_v1");
-    // No contact/clinical keys leak into the row.
     const keys = Object.keys(row).join(",");
     for (const forbidden of ["email", "phone", "name", "notes", "intake", "area", "photo", "contraindication"]) {
       expect(keys).not.toContain(forbidden);
@@ -53,11 +52,6 @@ describe("buildBookingMarketingConsentRow", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Source pins (vitest env is "node" — no jsdom/RTL, so the rendered form + the
-// full server action cannot be behaviorally executed here). These pin the
-// wiring, NOT rendered UI.
-// ---------------------------------------------------------------------------
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -74,14 +68,10 @@ describe("booking form — optional consent checkbox (source)", () => {
     expect(FORM).not.toMatch(/marketingConsent[\s\S]{0,80}defaultChecked/);
   });
   it("compact UI: short visible label, full privacy detail in a collapsed <details>", () => {
-    // Compact, non-conversion-hostile visible label.
     expect(FORM).toMatch(/Optional: help this studio measure ad performance\./);
-    // Detailed explanation moved into a collapsed (no `open`) expandable.
     expect(FORM).toMatch(/<details/);
     expect(FORM).not.toMatch(/<details[^>]*\bopen\b/);
     expect(FORM).toMatch(/What does this mean\?/);
-    // Privacy/legal meaning preserved: privacy-safe tools, no clinical/treatment
-    // data, and booking still works when left unchecked.
     expect(FORM).toMatch(/privacy-safe marketing and analytics tools/);
     expect(FORM).toMatch(/does not send clinical or treatment details/);
     expect(FORM).toMatch(/You can book even if you leave this unchecked\./);
@@ -94,20 +84,15 @@ describe("booking form — optional consent checkbox (source)", () => {
 describe("booking action — non-blocking consent capture (source)", () => {
   it("parses consent + inserts one booking_tracking_consents row AFTER the appointment is created", () => {
     expect(ACTION).toMatch(/const marketingConsent = parseMarketingConsent\(/);
-    // Migration 0170: the appointment is no longer INSERTed here — it is created
-    // by the create_public_appointment command, so that call is the anchor. The
-    // invariant is unchanged: consent capture happens only after the booking has
-    // committed.
     const insertIdx = ACTION.indexOf('"create_public_appointment"');
     const consentIdx = ACTION.indexOf('.from("booking_tracking_consents")');
     expect(insertIdx).toBeGreaterThan(-1);
-    expect(consentIdx).toBeGreaterThan(insertIdx); // consent after booking commit
+    expect(consentIdx).toBeGreaterThan(insertIdx);
     expect(ACTION).toMatch(/buildBookingMarketingConsentRow\(\{/);
   });
   it("is fire-and-forget + swallows failure so a booking never fails on consent", () => {
     expect(ACTION).toMatch(/void \(async \(\) => \{[\s\S]*booking_tracking_consents/);
     expect(ACTION).toMatch(/Consent capture must never break a confirmed booking\./);
-    // Failure logs a safe, PII-free signal (code + studioId only).
     expect(ACTION).toMatch(/public_booking_marketing_consent_insert_failed/);
   });
 });
@@ -115,10 +100,7 @@ describe("booking action — non-blocking consent capture (source)", () => {
 describe("conversion dispatch is wired but gated (no browser pixel; inert by default)", () => {
   it("the booking action calls the gated dispatcher fire-and-forget (no browser pixel)", () => {
     expect(ACTION).toMatch(/void dispatchBookingConversion\(\{/);
-    // The dispatcher is gated on consent inside itself; the action passes the
-    // captured consent value.
     expect(ACTION).toMatch(/consentGranted: marketingConsent/);
-    // No browser pixel/tag is added to the booking flow.
     expect(ACTION).not.toMatch(/graph\.facebook|fbq\(|gtag\(|ttq\./);
   });
   it("the dispatcher only sends after consent + an enabled provider config", () => {

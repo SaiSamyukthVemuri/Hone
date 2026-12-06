@@ -2,19 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #282. Docs-level guardrails for the payment reconciliation +
-// controlled live-payment readiness runbook (docs/16 §17). This PR is
-// READINESS + RECONCILIATION ONLY — it does not enable live payments,
-// change any Stripe key/env, or alter charge/refund/webhook behavior.
-//
-// These pins prove the runbook documents the safe procedure (forbidden
-// actions, rollback, read-only reconciliation queries) and that the
-// reconciliation SQL snippets are genuinely SELECT-only. The runtime
-// dormancy guards are pinned elsewhere (tests/lib/billing/live-mode-
-// blockers.test.ts); the prior readiness pins live in
-// tests/docs/live-payments-readiness.test.ts (still green — PR #282 is
-// additive).
-
 function readDoc(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
@@ -25,9 +12,6 @@ const DEPLOY = readDoc("docs/10_DEPLOYMENT_AND_ENV.md");
 const SMOKE = readDoc("docs/12_SMOKE_TESTS.md");
 const HANDOFF = readDoc("docs/14_AI_HANDOFF.md");
 
-// Extract the §17 runbook block so prose elsewhere in the long doc
-// (e.g. "conditional UPDATE" in §4d-style descriptions) cannot satisfy
-// or pollute these assertions.
 const SECTION_17 = (() => {
   const start = READINESS.indexOf(
     "## 17. Payment reconciliation + controlled live-payment readiness runbook",
@@ -36,18 +20,10 @@ const SECTION_17 = (() => {
   return READINESS.slice(start);
 })();
 
-// ---------------------------------------------------------------------------
-// Readiness state: live payments still disabled, enablement is separate.
-// ---------------------------------------------------------------------------
 describe("docs/16 §17: current post-live state (live-capable; Willow still supervised)", () => {
-  // Post-live-proof (2026-07-05): live billing was proven on a controlled test
-  // studio, so §17 now leads with the current truth. The pre-flip snapshot is
-  // retained but clearly labeled historical (2026-07-02). These pins were
-  // consciously updated from the old "live payments are disabled" posture.
   it("states the current post-live truth (live-capable, proven on a controlled test studio)", () => {
     expect(SECTION_17).toMatch(/production is now LIVE-CAPABLE/i);
     expect(SECTION_17).toMatch(/Live billing (is|has been) PROVEN on a controlled test studio/i);
-    // The pre-flip snapshot is retained but clearly labeled historical.
     expect(SECTION_17).toMatch(/\(historical — 2026-07-02\)/);
   });
 
@@ -55,8 +31,6 @@ describe("docs/16 §17: current post-live state (live-capable; Willow still supe
     expect(SECTION_17).toMatch(/Willow still requires her (OWN|own) (live )?onboarding/i);
     expect(SECTION_17).toMatch(/supervised/i);
     expect(SECTION_17).toMatch(/Public booking card collection is OFF/i);
-    // The PR #282 historical scope note (enablement was a separate step) is
-    // preserved as a record of what that PR did.
     expect(SECTION_17).toMatch(/separate[\s,]*explicit[\s\S]{0,40}owner-approved[\s\S]{0,20}future step/i);
   });
 
@@ -77,9 +51,6 @@ describe("docs/16 §17: current post-live state (live-capable; Willow still supe
   });
 });
 
-// ---------------------------------------------------------------------------
-// Forbidden actions + rollback are listed.
-// ---------------------------------------------------------------------------
 describe("docs/16 §17: forbidden actions without owner approval", () => {
   it("lists the four forbidden live-enablement actions", () => {
     expect(SECTION_17).toMatch(/STRIPE_ALLOW_LIVE_MODE=true/);
@@ -115,14 +86,7 @@ describe("docs/16 §17: Before / During / After controlled-payment checklist", (
   });
 });
 
-// ---------------------------------------------------------------------------
-// Reconciliation SQL snippets are READ-ONLY (SELECT only).
-// ---------------------------------------------------------------------------
 describe("docs/16: reconciliation SQL snippets are read-only", () => {
-  // The §17.7 reconciliation snippets must all be SELECT-only. (We scope
-  // to §17 deliberately: docs/16 §12.12 contains a FUTURE schema sketch
-  // with DDL in ```sql fences that is informational, not a runnable
-  // reconciliation query.)
   const sqlBlocks = Array.from(
     SECTION_17.matchAll(/```sql\n([\s\S]*?)```/g),
   ).map((m) => m[1]);
@@ -145,8 +109,6 @@ describe("docs/16: reconciliation SQL snippets are read-only", () => {
   });
 
   it("no sql block contains INSERT/UPDATE/DELETE/DROP/ALTER/TRUNCATE as a statement keyword", () => {
-    // Strip SQL comments first so prose like "did not persist" or a
-    // "-- ..." note cannot trip the keyword scan.
     for (const block of sqlBlocks) {
       const code = block
         .split("\n")
@@ -157,9 +119,6 @@ describe("docs/16: reconciliation SQL snippets are read-only", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Stripe gate expectations remain documented (unchanged by this PR).
-// ---------------------------------------------------------------------------
 describe("docs/16 §17: Stripe gate expectations unchanged", () => {
   it("documents one paymentIntents.create / one refunds.create / zero charges / zero checkout", () => {
     expect(SECTION_17).toMatch(/\*\*one\*\*\s*`paymentIntents\.create`/i);
@@ -169,16 +128,12 @@ describe("docs/16 §17: Stripe gate expectations unchanged", () => {
   });
 
   it("the corrected §7.2 names session-payment-charge.ts, not the deleted manual-fee-charge.ts", () => {
-    // The stale reference must be gone from the operator command block.
     expect(READINESS).toMatch(
       /1 occurrence in lib\/billing\/session-payment-charge\.ts only/,
     );
   });
 });
 
-// ---------------------------------------------------------------------------
-// Reconciliation snippets reference the right tables + the #281 events.
-// ---------------------------------------------------------------------------
 describe("docs/16 §17.7: reconciliation queries cover the essential checks", () => {
   it("queries pending_stripe age, ops_alerts, and stripe_events", () => {
     expect(SECTION_17).toMatch(/status = 'pending_stripe'/);
@@ -196,9 +151,6 @@ describe("docs/16 §17.7: reconciliation queries cover the essential checks", ()
   });
 });
 
-// ---------------------------------------------------------------------------
-// Cross-doc pointers exist and stay consistent (readiness, not enablement).
-// ---------------------------------------------------------------------------
 describe("supporting docs frame PR #282 as readiness, not enablement", () => {
   it("docs/06 points at the §17 runbook and says no enablement", () => {
     expect(PAYMENTS).toMatch(/PR #282/);
@@ -217,17 +169,9 @@ describe("supporting docs frame PR #282 as readiness, not enablement", () => {
   });
 
   it("docs/14 current-status is at PR #282 or later and keeps live payments disabled", () => {
-    // The handoff status header rolls forward with each docs PR; assert it is
-    // at #282 or higher (so PR #282's contract holds without locking later
-    // PRs to back-edit this file).
     const m = HANDOFF.match(/Current production status \(as of PR #(\d+)\)/);
     expect(m).not.toBeNull();
     if (m) expect(Number(m[1])).toBeGreaterThanOrEqual(282);
-    // AMENDED 2026-07-27: this required docs/14 to KEEP the string "Live payments remain
-    // disabled". That is false today (live session payments are enabled for approved
-    // studios and production-exercised), and docs/14 is an append-only historical log whose
-    // dated entries are explicitly disarmed by its banner. Pin the disarming instead of the
-    // stale claim.
     expect(HANDOFF).toMatch(/HISTORICAL, APPEND-ONLY PER-PR HANDOFF LOG/);
     expect(HANDOFF).toMatch(/None of them is current state/i);
   });

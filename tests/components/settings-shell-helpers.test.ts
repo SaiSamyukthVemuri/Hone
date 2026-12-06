@@ -215,13 +215,10 @@ describe("Insurance #1301 G1-G3 (1 Nov)", () => {
   const read = (rel: string) => readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
   it("G1: a refused save restores the pre-submit baseline EVERY time, keyed on the server response, not on the error param appearing", async () => {
     const { baselineAfterArrival } = await import("@/components/settings/form-dirty-guard");
-    // first refusal and a second refusal at the same URL behave identically
     for (let i = 0; i < 2; i++) {
       expect(baselineAfterArrival({ awaiting: true, refused: true, before: "A" })).toBe("A");
     }
-    // a successful save keeps the baseline taken at submit
     expect(baselineAfterArrival({ awaiting: true, refused: false, before: "A" })).toBeNull();
-    // nothing pending: nothing changes
     expect(baselineAfterArrival({ awaiting: false, refused: true, before: "A" })).toBeNull();
     const src = read("components/settings/form-dirty-guard.tsx");
     expect(src).toMatch(/\[token, hasError\]/);
@@ -345,12 +342,10 @@ describe("R2-F1 (Photos, 1 Nov): every rail view's heading carries the focus mar
   const root = path.resolve(__dirname, "../..");
   const registry = readFileSync(path.join(root, "lib/settings/nav-registry.ts"), "utf8");
   const hrefs = Array.from(new Set(Array.from(registry.matchAll(/href:\s*"(\/settings\/[a-z0-9/-]+)"/g), (m) => m[1])));
-  // A group's own href is its first child's route; only leaf routes are views.
   const leaves = hrefs.filter((h) => !hrefs.some((o) => o !== h && o.startsWith(h + "/")));
 
   function sourcesFor(href: string): string {
     const dir = path.join(root, "app/(app)", href);
-    // booking/ and payments/ render their views from a shared component in the parent folder.
     const dirs = [dir, ...(/^\/settings\/(booking|payments)\//.test(href) ? [path.dirname(dir)] : [])];
     const dyn = path.join(path.dirname(dir), "[view]");
     if (existsSync(dyn)) dirs.push(dyn);
@@ -399,7 +394,6 @@ describe("Reference fidelity (1 Nov): names, scope chip, same-route pick and Sta
         .filter((d) => existsSync(d))
         .flatMap((d) => readdirSync(d).filter((f) => /\.tsx?$/.test(f)).map((f) => readFileSync(path.join(d, f), "utf8")))
         .join("\n");
-      // Team's rail item is a flat link whose view is headed "Practitioners".
       if (label === "Team" || !/SettingsViewHeading/.test(src)) continue;
       const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "(?:&|and)");
       expect(src, `${href} heading should read "${label}"`).toMatch(new RegExp(`(title=\\{?"${escaped}"|data-settings-heading[^>]*>${escaped}<)`));

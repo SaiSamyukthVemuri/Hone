@@ -1,16 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 
-// SCH-005 at the PAGE level. The loader (getAppointmentsForRange) is proved in
-// tests/lib/booking/calendar-color-migration-order.test.ts: it pages past the
-// API's 1000-row ceiling and refuses a partial range. Two things were not
-// pinned: that the real week and month views HAND every loaded appointment to
-// their children (nothing in the page re-caps or truncates), and that a failed
-// read makes the page throw, so the app's error boundary renders, instead of
-// the page catching it and drawing an empty calendar. The boundary's own
-// render is covered by tests/app/reliability/authenticated-error-boundary.test.ts.
-// Synthetic ids only; the loader is faked, the real page runs.
-
 const state = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   fail: false,
@@ -53,7 +43,6 @@ const { PractitionerWeek } = await import("@/app/(app)/calendar/PractitionerWeek
 
 type Props = Record<string, unknown>;
 
-// Visit every element the page itself returned (children are not rendered).
 function elements(node: ReactNode, out: ReactElement<Props>[] = []): ReactElement<Props>[] {
   if (node === null || node === undefined || typeof node === "boolean") return out;
   if (Array.isArray(node)) { node.forEach((n) => elements(n, out)); return out; }
@@ -73,8 +62,6 @@ function appt(i: number, startsAt: string, status = "confirmed") {
   };
 }
 
-// Noon Toronto (16:00Z) on the given October 2026 days, so no row sits near a
-// local-date boundary.
 const at = (day: number) => `2026-10-${String(day).padStart(2, "0")}T16:00:00Z`;
 
 beforeEach(() => {
@@ -83,7 +70,6 @@ beforeEach(() => {
 
 describe("SCH-005 the real views receive every loaded appointment", () => {
   it("week view: 1,100 appointments in one week all reach the day columns (none re-capped at 1,000)", async () => {
-    // Week of Sunday 2026-10-18; spread over the seven days.
     state.rows = Array.from({ length: 1100 }, (_, i) => appt(i, at(18 + (i % 7))));
     const tree = await CalendarPage({ searchParams: Promise.resolve({ week: "2026-10-18" }) });
     const columns = elements(tree as ReactNode).filter((e) => e.type === DayColumn);

@@ -16,9 +16,6 @@ import { buildStatementDocument } from "@/lib/finance/statement-document";
 import { methodBreakdown } from "@/lib/finance/statement-methods";
 import { VISIT_STATE_LABEL } from "@/lib/finance/statement-screen";
 
-// The visual pass changes how the statement screens LOOK. These tests pin what must NOT change (every figure and sentence still reaches the page,
-// unchanged) and what the new presentation adds (a prominent total, a payment-method breakdown that can never disagree with the total, readable
-// badges, expandable details). Synthetic records only.
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
 const fmt = (c: number) => "$" + (c / 100).toFixed(2);
@@ -58,7 +55,7 @@ describe("the payment-method breakdown adds no rule: it regroups the lines and m
   it("includes collected money on a fee item (a no-show or cancellation fee), not only on visits", () => {
     const noShow = { appointmentId: "f1", clientId: "c1", localDate: "2026-11-06", startsAt: "2026-11-06T15:00:00Z", reason: "no_show_fee", feeCandidates: [{ source: "settlement_quote", cents: 2500 }], lines: [{ kind: "collected_card_fee", cents: 2500, source: "card" }] };
     const d = docFor([visit()], { feeItems: [noShow] });
-    expect(d.totals.paidCents).toBe(8500); // the visit's $60.00 plus the fee's $25.00
+    expect(d.totals.paidCents).toBe(8500);
     const m = methodBreakdown(d)!;
     expect(m.map((x) => [x.kind, x.cents])).toEqual([["collected_card_session", 6000], ["collected_card_fee", 2500]]);
     expect(m.reduce((n, x) => n + x.cents, 0)).toBe(d.totals.paidCents);
@@ -72,7 +69,7 @@ describe("the payment-method breakdown adds no rule: it regroups the lines and m
   it("is null when nothing was collected, and null whenever the groups do not add up to the total (never a figure beside a different total)", () => {
     expect(methodBreakdown(docFor([visit({ lines: [], feeCandidates: [] })]))).toBeNull();
     const d = docFor([visit()]);
-    d.totals.paidCents += 1; // a document whose total the lines cannot explain
+    d.totals.paidCents += 1;
     expect(methodBreakdown(d)).toBeNull();
   });
   it("is a pure read of the document: no I/O, clock or request", () => {
@@ -89,7 +86,6 @@ describe("the client statement, restyled", () => {
     expect(out).toMatch(/\$120\.00 paid<\/p>/);
     expect(out).toMatch(/2 visits/);
     expect(out).toMatch(/Collected by method/);
-    // short method words in the card (the amounts carry no currency suffix; CAD is shown once beside the total); the unchanged basis wording is methodBreakdown's own label
     expect(out).toMatch(/<span>Card<\/span><span[^>]*>\$100\.00<\/span>/);
     expect(out).toMatch(/<span>E-transfer<\/span><span[^>]*>\$20\.00<\/span>/);
   });
@@ -98,7 +94,6 @@ describe("the client statement, restyled", () => {
     expect(out).not.toMatch(/Collected by method/);
     expect(out).toMatch(/Balance due is not shown yet/);
     expect(out).not.toMatch(/Balance due \$/);
-    // the balance sentence lives in the Full payment breakdown (kept, not dropped)
     const breakdown = out.slice(out.indexOf("Full payment breakdown"), out.indexOf('aria-labelledby="cs-visits"'));
     expect(breakdown).toMatch(/Balance due is not shown yet/);
   });
@@ -111,8 +106,8 @@ describe("the client statement, restyled", () => {
     expect(out).toMatch(/Duration/);
     expect(out).toMatch(/Practitioner One/);
     expect(out).toMatch(/No payment recorded/);
-    expect(out).toMatch(/rounded-\[20px\][^"]*bg-success-surface text-success-fg[^"]*">Paid</); // Paid keeps the success green, in the Studio tab's pill shape
-    expect(out).toMatch(/rounded-\[20px\][^"]*bg-warning-surface text-warning-fg[^"]*">Payment not confirmed</); // a visit that needs attention is amber
+    expect(out).toMatch(/rounded-\[20px\][^"]*bg-success-surface text-success-fg[^"]*">Paid</);
+    expect(out).toMatch(/rounded-\[20px\][^"]*bg-warning-surface text-warning-fg[^"]*">Payment not confirmed</);
   });
   it("ONE responsive row set serves the wide and the phone layout: the pill, the unchanged label and the expander are each present exactly once per visit", () => {
     const out = html(docFor([visit()]));
@@ -124,7 +119,6 @@ describe("the client statement, restyled", () => {
   it("the summary cards of the Studio tab and the client statement share ONE neutral tone: white with the static edge, no tint", () => {
     const out = html(docFor([visit()]));
     expect(out).toMatch(/border border-line bg-surface/);
-    // the Clients tab no longer has a tinted summary strip (the reference's header is plain), so only the two card screens use the tone
     for (const f of ["client-statement-view.tsx", "clients-view.tsx", "../statement/statement-view.tsx"]) {
       expect(read("app/(app)/financials/statements/" + f), f).not.toMatch(/bg-success-surface\/\d+/);
     }

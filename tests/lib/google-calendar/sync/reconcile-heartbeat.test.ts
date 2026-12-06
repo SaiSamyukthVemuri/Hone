@@ -13,9 +13,6 @@ import {
 } from "@/lib/google-calendar/sync/reconcile-heartbeat";
 import type { ReconcileRunResult } from "@/lib/google-calendar/sync/reconcile";
 
-// Phase B2.3-b — heartbeat outcome model + alert deciders + dead-row alert. Pure
-// cores are deterministic (nowMs injected). Observability is fail-open.
-
 const NOW = Date.UTC(2026, 6, 14, 12, 0, 0);
 
 function run(over: Partial<ReconcileRunResult> = {}): ReconcileRunResult {

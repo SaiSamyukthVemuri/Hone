@@ -12,18 +12,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// L18 Phase 2 — session_blocks + electrolysis_entries commands (migration 0166)
-// ===========================================================================
-//
-// Three workflows previously wrote a block AND an entry for ONE user intent
-// across SEPARATE transactions. Each command below performs its whole workflow
-// in one function body, so a failure anywhere rolls the lot back.
-//
-// SCOPE: additive. No table privilege is revoked, so direct DML still works —
-// asserted below so this PR cannot be mistaken for having revoked production
-// access. L18 remains OPEN.
-
 const CHECK_VIOLATION = "23514";
 const INSUFFICIENT_PRIVILEGE = "42501";
 
@@ -135,10 +123,6 @@ const countEntries = async (s: string) =>
   (await adminQuery(`select count(*)::int n from public.electrolysis_entries where session_id=$1`, [s]))
     .rows[0].n as number;
 
-// --------------------------------------------------------------------------
-// 1-3. Happy paths.
-// --------------------------------------------------------------------------
-
 describe("0166 — authorized workflows succeed", () => {
   it("1. same-studio block + entry creation succeeds atomically", async () => {
     const r = await userQuery(A.userId, CREATE_SQL, createArgs());
@@ -174,7 +158,6 @@ describe("0166 — authorized workflows succeed", () => {
       [entry_id]);
     expect(e.rows[0].area).toBe("lip");
     expect(e.rows[0].pulse_count).toBe(2);
-    // PicoBlend precision must not truncate.
     expect(Number(e.rows[0].thermolysis_duration_seconds)).toBe(0.733);
   });
 
@@ -205,10 +188,6 @@ describe("0166 — authorized workflows succeed", () => {
   });
 
   it("3c. the default block it creates keeps probe_type and probe_size", async () => {
-    // 0129's create INSERT column list contains neither, so routing the legacy
-    // block-less caller through this command would otherwise have silently
-    // stopped persisting both on the auto-created "Main" block — the same
-    // field-drop class this migration exists to close.
     const fresh = await adminQuery(
       `insert into public.sessions (studio_id, client_id, practitioner_id, modality)
        values ($1,$2,$3,'electrolysis') returning id`,
@@ -238,8 +217,6 @@ describe("0166 — authorized workflows succeed", () => {
        values ($1,$2,$3,'electrolysis') returning id`,
       [A.studioId, A.clientId, A.practitionerId]);
     const sid = fresh.rows[0].id as string;
-    // studio_id/session_id/deleted_at are never taken from the bag: the command
-    // derives them. A forged value is ignored, not applied.
     const r = await userQuery(A.userId, PASS_SQL, passArgs({
       session: sid, block: null, area: "neck",
       defaults: JSON.stringify({
@@ -256,14 +233,9 @@ describe("0166 — authorized workflows succeed", () => {
   });
 });
 
-// --------------------------------------------------------------------------
-// 4-5. Atomicity — the point of this phase.
-// --------------------------------------------------------------------------
-
 describe("0166 — atomicity: no partial charting state survives", () => {
   it("4. a failing ENTRY write rolls back the block (and its areas)", async () => {
     const before = await countBlocks(sessionA);
-    // An invalid mode fails the electrolysis CHECK *after* the block insert.
     await expectDenied(A.userId, CREATE_SQL, createArgs({ mode: "not_a_mode" }));
     expect(
       await countBlocks(sessionA),
@@ -286,7 +258,6 @@ describe("0166 — atomicity: no partial charting state survives", () => {
   it("5. a failing BLOCK/area write rolls back the entry (nothing is written)", async () => {
     const b0 = await countBlocks(sessionA);
     const e0 = await countEntries(sessionA);
-    // A malformed area payload fails inside the 0129 area command.
     let threw = false;
     try {
       await userQuery(A.userId, CREATE_SQL, createArgs({
@@ -298,10 +269,6 @@ describe("0166 — atomicity: no partial charting state survives", () => {
     expect(await countEntries(sessionA)).toBe(e0);
   });
 });
-
-// --------------------------------------------------------------------------
-// 6-11. Tenancy and forgery.
-// --------------------------------------------------------------------------
 
 describe("0166 — cross-studio and forged relationships are refused", () => {
   it("6. a cross-studio session id is rejected", async () => {
@@ -334,7 +301,6 @@ describe("0166 — cross-studio and forged relationships are refused", () => {
   it("10. an entry from another block cannot be edited", async () => {
     const c = await userQuery(A.userId, CREATE_SQL, createArgs());
     const entryId = c.rows[0].entry_id as string;
-    // Same studio + session, but a DIFFERENT block.
     await expectDenied(A.userId,
       `select * from public.update_block_with_entry(
          $1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9,$10,$11::text[],$12,$13,$14,$15,$16,$17,$18::jsonb,
@@ -372,14 +338,9 @@ describe("0166 — cross-studio and forged relationships are refused", () => {
     try {
       await adminQuery(PASS_SQL, passArgs());
     } catch (e) { code = (e as { code?: string }).code; }
-    // service_role has no EXECUTE at all, so this is a privilege refusal.
     expect([INSUFFICIENT_PRIVILEGE, CHECK_VIOLATION]).toContain(code);
   });
 });
-
-// --------------------------------------------------------------------------
-// 12-17. Existing protections survive.
-// --------------------------------------------------------------------------
 
 describe("0166 — existing clinical protections are preserved", () => {
   it("12/13. retirement + legacy snapshot protections are untouched", async () => {
@@ -396,10 +357,6 @@ describe("0166 — existing clinical protections are preserved", () => {
   it("14. immutable lineage columns cannot be changed through the command", async () => {
     const c = await userQuery(A.userId, CREATE_SQL, createArgs());
     const entryId = c.rows[0].entry_id as string;
-    // 0160 guards re-pointing an entry to another session. After 0169 there are
-    // TWO layers, and both are asserted: `authenticated` is refused by the
-    // PRIVILEGE layer, and the 0160 trigger itself is proven still live through
-    // service_role, which retains DML.
     let privCode: string | undefined;
     try {
       await userQuery(A.userId,
@@ -415,7 +372,6 @@ describe("0166 — existing clinical protections are preserved", () => {
           [entryId, sessionB]));
     } catch (e) { trigCode = (e as { code?: string }).code; }
     expect(trigCode).toBe(CHECK_VIOLATION);
-    // And the command itself exposes no lineage parameter.
     const args = await adminQuery(
       `select pg_get_function_arguments(p.oid) a from pg_proc p
          join pg_namespace n on n.oid=p.pronamespace
@@ -435,14 +391,11 @@ describe("0166 — existing clinical protections are preserved", () => {
       [blockId]);
     expect(row.rowCount, "the row must still exist — soft delete only").toBe(1);
     expect(row.rows[0].deleted_at).not.toBeNull();
-    // deleted_by is derived from auth.uid(), never caller-supplied.
     expect(row.rows[0].deleted_by).toBe(A.practitionerId);
     expect(row.rows[0].delete_reason).toBe("removed during automated verification");
   });
 
   it("16. probe inventory linkage stays studio-consistent", async () => {
-    // A probe lot from another studio must be refused by the existing FK/CHECK
-    // rather than silently accepted.
     let threw = false;
     try {
       await userQuery(A.userId, PASS_SQL, passArgs({ probeLotId: B.studioId }));
@@ -465,10 +418,6 @@ describe("0166 — existing clinical protections are preserved", () => {
     expect(areas.rows[0].s).toBe(A.studioId);
   });
 });
-
-// --------------------------------------------------------------------------
-// 18-20. Privileges.
-// --------------------------------------------------------------------------
 
 describe("0166 — effective EXECUTE privileges", () => {
   const COMMANDS = [
@@ -543,9 +492,6 @@ describe("0166 — effective EXECUTE privileges", () => {
   });
 
   it("direct table DML is revoked by 0169; 0166 itself revoked nothing", async () => {
-    // This phase revoked nothing — correct for its own scope. Migration 0169 is
-    // the cutover that removes the capability, so the assertion is INVERTED here
-    // rather than deleted, and SELECT is asserted retained.
     const r = await adminQuery(
       `select has_table_privilege('authenticated','public.session_blocks','insert') b,
               has_table_privilege('authenticated','public.electrolysis_entries','insert') e,
@@ -557,14 +503,6 @@ describe("0166 — effective EXECUTE privileges", () => {
     expect(r.rows[0].es).toBe(true);
   });
 });
-
-// --------------------------------------------------------------------------
-// Strict allow-list block patch (the 0129 field gap this migration closes).
-// 0129's update explicitly excludes block_name/block_notes and never touched
-// probe_type/probe_size/started_at/ended_at; its insert also omits
-// block_notes/probe_type/probe_size. Delegating alone would have SILENTLY
-// stopped persisting them.
-// --------------------------------------------------------------------------
 
 const UPDATE_SQL = `select * from public.update_block_with_entry(
   $1,$2,$3,$4::jsonb,$5::jsonb,$6::jsonb,$7,$8,$9,$10,$11::text[],$12,$13,$14,$15,$16,$17,$18::jsonb,
@@ -589,8 +527,6 @@ const readBlock = async (id: string) =>
 
 describe("0166 — the area set and the inventory link are never silently lost", () => {
   it("an ABSENT area set (p_areas null) leaves the recorded areas untouched", async () => {
-    // The legacy single-area edit path submits no areas. 0129's update always
-    // REPLACES the set, so coalescing null to '[]' would delete them.
     const c = await userQuery(A.userId, CREATE_SQL, createArgs({
       areas: JSON.stringify([
         { area: "chin", laterality: "midline", display_order: 0 },
@@ -604,7 +540,7 @@ describe("0166 — the area set and the inventory link are never silently lost",
     expect(before.rows).toHaveLength(2);
 
     const args = patchArgs(id, {});
-    args[5] = null; // p_areas ABSENT
+    args[5] = null;
     await userQuery(A.userId, UPDATE_SQL, args);
 
     const after = await adminQuery(
@@ -619,7 +555,7 @@ describe("0166 — the area set and the inventory link are never silently lost",
     }));
     const id = c.rows[0].block_id as string;
     const args = patchArgs(id, {});
-    args[5] = JSON.stringify([]); // deliberate removal
+    args[5] = JSON.stringify([]);
     await userQuery(A.userId, UPDATE_SQL, args);
     const after = await adminQuery(
       `select count(*)::int n from public.session_block_areas where session_block_id=$1`, [id]);
@@ -627,8 +563,6 @@ describe("0166 — the area set and the inventory link are never silently lost",
   });
 
   it("probe_inventory_item_id survives create AND update", async () => {
-    // 0129 writes this column on neither path; without the allow-list entry the
-    // 0155 inventory link would be dropped by every writer.
     const item = await adminQuery(
       `insert into public.record_keeping_sterile_items (studio_id, date_purchased, item_description)
        values ($1, current_date, 'Ballet F2 probes') returning id`, [A.studioId]);
@@ -649,9 +583,6 @@ describe("0166 — the area set and the inventory link are never silently lost",
   });
 
   it("a cross-studio inventory id is refused by the composite FK, not accepted", async () => {
-    // session_blocks FKs (studio_id, probe_inventory_item_id) into
-    // record_keeping_sterile_items, so the allow-list writer cannot be used to
-    // point a block at another studio's item.
     const other = await adminQuery(
       `insert into public.record_keeping_sterile_items (studio_id, date_purchased, item_description)
        values ($1, current_date, 'Other studio probes') returning id`, [B.studioId]);
@@ -663,7 +594,7 @@ describe("0166 — the area set and the inventory link are never silently lost",
     } catch (e) {
       code = (e as { code?: string }).code;
     }
-    expect(code).toBe("23503"); // foreign_key_violation
+    expect(code).toBe("23503");
   });
 });
 
@@ -721,7 +652,6 @@ describe("0166 — strict allow-list block patch", () => {
                        "deleted_at", "deleted_by", "created_at"]) {
       await expectDenied(A.userId, UPDATE_SQL, patchArgs(id, { [key]: null }));
     }
-    // and nothing was mutated by the refused attempts
     const b = await adminQuery(
       `select studio_id, session_id, deleted_at from public.session_blocks where id=$1`, [id]);
     expect(b.rows[0].studio_id).toBe(A.studioId);
@@ -734,7 +664,6 @@ describe("0166 — strict allow-list block patch", () => {
     const e0 = await countEntries(sessionA);
     const a0 = (await adminQuery(
       `select count(*)::int n from public.session_block_areas`)).rows[0].n as number;
-    // Unknown key raises AFTER 0129 has created the block + areas.
     await expectDenied(A.userId, CREATE_SQL, createArgs({
       extra: JSON.stringify({ bogus_column: 1 }),
       areas: JSON.stringify([{ area: "chin", laterality: "left", display_order: 0 }]),
@@ -748,17 +677,12 @@ describe("0166 — strict allow-list block patch", () => {
   });
 
   it("14. the extra UPDATE does not duplicate audit/lineage triggers", async () => {
-    // The block is written twice inside one command (0129 + the extra patch).
-    // Confirm the lineage guards still fire and the row is coherent — a second
-    // UPDATE must not corrupt or re-tenant it.
     const id = await freshBlock({ block_notes: "audit check" });
     const b = await adminQuery(
       `select studio_id, session_id, deleted_at from public.session_blocks where id=$1`, [id]);
     expect(b.rows[0].studio_id).toBe(A.studioId);
     expect(b.rows[0].session_id).toBe(sessionA);
     expect(b.rows[0].deleted_at).toBeNull();
-    // Re-pointing is still refused by 0160 — proven through service_role, since
-    // after 0169 `authenticated` no longer reaches the trigger at all.
     let trigCode: string | undefined;
     try {
       await asRole("service_role", (q) =>
@@ -781,22 +705,15 @@ describe("0166 — strict allow-list block patch", () => {
   });
 });
 
-// 0244 proof preparation: existing studio/role helpers, no cleanup bypass.
-// RESTRICT evidence is deliberately retained; afterAll only closes the pool.
 describe("0244 — attributable routine reading correction history", () => {
-  // Practitioner corrections use the existing governed command, never table DML.
   async function correctionArgs(f: { sessionId: string; blockId: string }, patch: unknown) {
     const args = patchArgs(f.blockId, {});
     args[0] = f.sessionId;
-    // 0129 replaces its allow-listed fields rather than applying a sparse
-    // patch. Preserve the existing reading payload exactly, as the form does.
     const current = (await adminQuery("select to_jsonb(b) as value from public.session_blocks b where id=$1", [f.blockId])).rows[0].value;
     args[3] = JSON.stringify({ ...current, ...patch as Record<string, unknown> });
-    args[5] = null; // Preserve the area set this caller does not own.
+    args[5] = null;
     return args;
   }
-  // Low-level lineage/legacy/laser trigger fixtures need owner privileges but
-  // still supply a real active actor. This is NOT an authenticated DML path.
   const ownerCorrection = (text: string, params: unknown[]) => adminTx(async q => {
     await q("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: A.userId, role: "authenticated" })]);
     return q(text, params);
@@ -831,7 +748,7 @@ describe("0244 — attributable routine reading correction history", () => {
       await q("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: A.userId, role: "authenticated" })]);
       await q(UPDATE_SQL, await correctionArgs(f, { energy_level: 12 }));
       expect((await q("select id from public.treatment_reading_change_events where source_id=$1", [f.blockId])).rowCount).toBe(1);
-    }); // existing helper ALWAYS rolls back; no special history deletion.
+    });
     expect(await events(f.blockId)).toEqual([]);
   });
   it.each(["NaN", "Infinity", "-Infinity"])("legacy numeric %s can be corrected without losing its stored history", async sentinel => {
@@ -881,7 +798,6 @@ describe("0244 — attributable routine reading correction history", () => {
     expect(event.changed_fields).toEqual(["equipment_params.fluence", "equipment_params.pulse_width"]);
     expect(event.changes["equipment_params.fluence"]).toEqual({ old: { present: false, value: null }, new: { present: true, value: " 003i " } });
     expect(event.changes["equipment_params.pulse_width"]).toEqual({ old: { present: false, value: null }, new: { present: true, value: null } });
-    // Targeted new synthetic source-row cleanup cannot cascade-delete evidence.
     await adminQuery("delete from public.laser_entries where id=$1", [entry]);
     expect(await events(entry)).toEqual([event]);
   });
@@ -907,8 +823,6 @@ describe("0244 — attributable routine reading correction history", () => {
     expect(event).toMatchObject({ actor_practitioner_id: A.practitionerId, actor_user_id: A.userId });
     const rollback = new Error("rollback owner-scoped practitioner fixture");
     await expect(adminTx(async q => {
-      // Practitioner maintenance is owner-only, not a service-role privilege.
-      // Throw below rolls all rename/deactivation/role changes back, even on success.
       await q("update public.practitioners set display_name='renamed synthetic' where id=$1 and studio_id=$2", [A.practitionerId, A.studioId]);
       await q("set local role authenticated");
       await q("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: A.userId, role: "authenticated" })]);
@@ -925,8 +839,6 @@ describe("0244 — attributable routine reading correction history", () => {
     expect(await events(f.blockId)).toEqual([event]);
   });
   it("same-studio receptionist-only membership cannot read clinical history, active clinical member can", async context => {
-    // The integrated train already owns this membership foundation. Never
-    // fabricate its schema or label a missing-role fixture as a passed check.
     const membership = (await adminQuery("select to_regclass('public.studio_receptionists') as relation")).rows[0].relation;
     if (!membership) context.skip("UNRUN receptionist history proof: aligned candidate must include existing Team receptionist foundation; no schema imported here.");
     const f = await fixture();
@@ -957,9 +869,6 @@ describe("0244 — attributable routine reading correction history", () => {
     const visibleParent = parent === "clients" ? otherClient : visible.sessionId;
     const policy = `cln007_test_${parent}_${hidden.sessionId.replaceAll("-", "")}`;
     const rollback = new Error("rollback restrictive parent visibility fixture");
-    // Existing transaction helper, owner-created RESTRICTIVE policy only.
-    // Deliberate throw guarantees all policy DDL/role settings roll back even
-    // on success; no production policy/trigger is weakened or disabled.
     await expect(adminTx(async q => {
       await q(`create policy ${policy} on public.${parent} as restrictive for select to authenticated using (id <> '${hiddenParent}'::uuid)`);
       await q("set local role authenticated");

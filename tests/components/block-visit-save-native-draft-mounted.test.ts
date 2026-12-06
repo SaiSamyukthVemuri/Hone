@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Save visit: an EXISTING area whose editor holds unsaved NATIVE-machine readings must be HELD, not saved (saving closes the form and
-// loses them). Mounted: the real BlockSetupForm, the real registry, the real Save visit; the machine panel is replaced by a stand-in that reports a
-// draft the way the real collector does.
 const nav = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: nav.refresh }),

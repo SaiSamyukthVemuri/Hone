@@ -48,7 +48,6 @@ describe("a MultiPlex draft parked while she looks at another machine or mode co
     const reports2: { groups: unknown[]; blocking: string | null }[] = [];
     mount({ restore: parked, onDraftChange: (d: { groups: unknown[]; blocking: string | null }) => reports2.push(d), onPark: () => undefined });
     expect(inputs().map((i) => i.value)).toEqual(typedValues);
-    // the FIRST report after the remount already carries her values (never an empty draft that a Save could send)
     expect(reports2.length).toBeGreaterThan(0);
     expect(reports2[0].groups.length).toBeGreaterThan(0);
     expect(JSON.stringify(reports2[0].groups)).toContain("12.5");
@@ -77,7 +76,7 @@ describe("a MultiPlex draft parked while she looks at another machine or mode co
     expect(retired.size).toBeGreaterThanOrEqual(3);
     removeAllButFirst();
     expect(parked!.groups.length, "control: only the first group is left").toBe(1);
-    add(); // a new group after removals: its id must not be one that was issued and removed
+    add();
     const fresh = parked!.groups.map((g) => g.id).filter((id) => !retired.has(id) || id === parked!.groups[0].id);
     expect(parked!.groups.length).toBe(2);
     expect(parked!.groups.map((g) => g.id).filter((id) => retired.has(id)).length, "the added group's id is new, not a removed group's").toBe(1);

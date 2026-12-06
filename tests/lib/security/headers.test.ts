@@ -19,8 +19,6 @@ function findHeader(headers: { key: string; value: string }[], key: string) {
 }
 
 function cspDirective(csp: string, name: string): string {
-  // Directives are separated by `; ` in the rendered value. Lookup
-  // by leading directive name.
   const part = csp.split(";").map((s) => s.trim()).find((s) =>
     s === name || s.startsWith(`${name} `),
   );
@@ -33,8 +31,6 @@ describe("buildGlobalSecurityHeaders", () => {
   it("includes Strict-Transport-Security with one year + includeSubDomains, NO preload", () => {
     const h = findHeader(headers, "Strict-Transport-Security");
     expect(h?.value).toBe("max-age=31536000; includeSubDomains");
-    // PR #150 pre-merge patch: preload is intentionally omitted for
-    // this baseline (longer-term commitment; separate decision).
     expect(h?.value).not.toContain("preload");
   });
 
@@ -128,12 +124,9 @@ describe("buildContentSecurityPolicy", () => {
     expect(cspDirective(csp, "connect-src")).toContain(
       "https://abc123xyz.supabase.co",
     );
-    // PR #150 pre-merge patch: matching WSS origin must be present
-    // so the Supabase realtime websocket is not silently blocked.
     expect(cspDirective(csp, "connect-src")).toContain(
       "wss://abc123xyz.supabase.co",
     );
-    // The wildcard forms must NOT appear when a concrete URL was supplied.
     expect(cspDirective(csp, "connect-src")).not.toContain(
       "https://*.supabase.co",
     );
@@ -163,11 +156,8 @@ describe("buildContentSecurityPolicy", () => {
 
   it("does NOT include a wildcard `*` source", () => {
     const csp = buildContentSecurityPolicy(PROD_ARGS);
-    // Allow specific tokens like `data:` and the *.supabase.co fallback
-    // but reject a standalone `*`.
     const tokens = csp.split(/[\s;]+/).filter(Boolean);
     expect(tokens).not.toContain("*");
-    // Also reject `default-src *` and similar wildcards.
     expect(csp).not.toMatch(/[a-z-]+-src\s+\*/);
   });
 
@@ -184,7 +174,6 @@ describe("buildContentSecurityPolicy", () => {
 
   it("includes upgrade-insecure-requests as a valueless directive", () => {
     const csp = buildContentSecurityPolicy(PROD_ARGS);
-    // The directive renders with no value (no trailing tokens).
     expect(csp).toMatch(/(^|;\s)upgrade-insecure-requests($|;)/);
   });
 

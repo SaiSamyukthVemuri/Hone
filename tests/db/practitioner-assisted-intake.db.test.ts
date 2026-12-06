@@ -12,17 +12,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Practitioner-assisted intake — the DATABASE half, on the REAL migrated
-// local database.
-//
-// 0243 retires blind authenticated/service-role protected writes. Authorized
-// assisted/public answers use the existing service-only CAS command; current
-// server actions still resolve the caller/tenant and client-owned boundaries.
-// Direct notes/review/link metadata remains governed by the existing RLS and
-// terminal rules. The protected-write trigger runs after those frozen guards.
-//
-// Only non-clinical placeholder answers are used.
-
 let A: SeededStudio;
 let B: SeededStudio;
 
@@ -89,13 +78,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// ---------------------------------------------------------------------------
-// The desk directory's source hash, read from the migration file that defines its CURRENT body (frozen once applied), so
-// the reviewed-delegate pin follows the reviewed text. 0374 replaced the body 0274 created, and 0380 replaced 0374's, each
-// changing only the display, search and order expressions: the intake-status and consent facts are byte for byte the same,
-// which tests/migrations/receptionist-name-rule-0374.test.ts and receptionist-name-rule-0380.test.ts pin. The CURRENT
-// body is 0380's, and its hash is also written out below, so a further edit to the body fails here until it is reviewed.
-// Absent file = no second delegate is allowed.
 function deskDirectorySha(): string | null {
   const candidates: Array<[string, string]> = [
     ["supabase/migrations/0380_receptionist_name_rule.sql", "create or replace function public.receptionist_client_directory("],
@@ -115,7 +97,6 @@ function deskDirectorySha(): string | null {
 }
 const DESK_DIRECTORY_SHA_VALUE = deskDirectorySha() ?? "absent";
 const DESK_DIRECTORY_SHA = `'${DESK_DIRECTORY_SHA_VALUE}'`;
-// The reviewed hashes of the directory body, by the migration that installed it. 0374's was 21d94010...; 0380's replaces it.
 const DIRECTORY_BODY_SHA_0380 = "d1258e9d819de7c9152bd339b9f7ce808e1ff0ea2cbac2f1664291c7a083e42b";
 const DESK_DIRECTORY_SIGNATURE =
   "'public.receptionist_client_directory(pg_catalog.uuid,pg_catalog.text,pg_catalog.text[],pg_catalog.text,pg_catalog.int4,pg_catalog.int4)'";
@@ -144,15 +125,11 @@ describe("1. authorized assisted entry uses the governed draft command", () => {
   });
 
   it("the updated_at concurrency token really moves on every write", async () => {
-    // The assisted action's optimistic-concurrency predicate is only
-    // meaningful if the 0015 trigger actually bumps updated_at.
     const id = await seedIntake(A, "in_progress");
     const before = await adminQuery(
       `select updated_at from public.client_intake_forms where id = $1`,
       [id],
     );
-    // now() is the transaction start and getTime() is millisecond-grained:
-    // without a gap the seed and the update can land in one millisecond.
     await adminQuery(`select pg_sleep(0.02)`, []);
     await userQuery(
       A.userId,
@@ -175,13 +152,11 @@ describe("1. authorized assisted entry uses the governed draft command", () => {
       [id],
     );
     const staleToken = first.rows[0].updated_at;
-    // Someone else writes.
     await userQuery(
       A.userId,
       `update public.client_intake_forms set practitioner_notes = 'Other note' where id = $1`,
       [id],
     );
-    // Our write, carrying the token we last saw, must now match nothing.
     const res = await userQuery(
       A.userId,
       `update public.client_intake_forms
@@ -197,7 +172,6 @@ describe("1. authorized assisted entry uses the governed draft command", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("2. the client-owned submission boundary is enforced by the DATABASE", () => {
   it("an authenticated member CANNOT move an intake to submitted", async () => {
     const id = await seedIntake(A, "in_progress");
@@ -251,7 +225,6 @@ describe("2. the client-owned submission boundary is enforced by the DATABASE", 
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("3. assisted answers and provenance freeze with the record", () => {
   for (const state of ["submitted", "reviewed"] as const) {
     it(`a ${state} intake's responses cannot be rewritten by a member`, async () => {
@@ -298,7 +271,6 @@ describe("3. assisted answers and provenance freeze with the record", () => {
   }
 });
 
-// ---------------------------------------------------------------------------
 describe("4. cross-studio isolation", () => {
   it("a member of another studio cannot write a draft's responses", async () => {
     const id = await seedIntake(A, "in_progress");
@@ -325,11 +297,8 @@ describe("4. cross-studio isolation", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("5. direct runtime provenance forgery is refused", () => {
   it("a member cannot directly write provenance naming a colleague", async () => {
-    // The approved amendment explicitly retires this old direct-write path.
-    // Legitimate server-derived provenance is exercised through CAS above.
     const id = await seedIntake(A, "in_progress");
     const colleague = await adminQuery(
       `select id, display_name from public.practitioners
@@ -347,9 +316,6 @@ describe("5. direct runtime provenance forgery is refused", () => {
   });
 });
 
-
-// 0243 command-level concurrency/ACL proof. Prepared only: requires the
-// composed 0243 chain and a separately granted paired isolated DB target.
 describe("0243 public/assisted revision and atomic profile boundary", () => {
   const command = "select * from public.write_intake_revision($1,$2,$3,$4,$5::jsonb,$6,$7,$8::jsonb)";
   function parameters(id: string, revision: string, operation = "save", responses: Record<string, unknown> = {}, profile: Record<string, unknown> = {}, studio = A.studioId, client = A.clientId) {
@@ -384,9 +350,6 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
     expect((await write(parameters(id, "1", "save", { legal_name: "Stale assisted" }))).outcome).toBe("conflict");
     expect((await storedResponses(id)).legal_name).toBe("Current public");
   });
-  // Intentionally blocks closure until the direct-writer boundary is governed.
-  // The earlier case proves direct-before-CAS invalidation, not this reverse
-  // ordering. Do not mark this expected failure green or weaken preservation.
   it("a stale authenticated direct response update cannot overwrite a governed CAS winner", async () => {
     const id = await seedIntake(A, "in_progress", { legal_name: "Original draft" });
     const initial = await userQuery(A.userId,
@@ -400,8 +363,6 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
     const winner = await write(parameters(id, stale.revision, "save", governedAnswers));
     expect(winner).toEqual({ outcome: "saved", new_revision: "1" });
 
-    // Model the existing blind whole-map writer: correct tenant, authenticated
-    // member and draft status, but no expected-revision predicate.
     const direct = await userQuery(A.userId,
       "update public.client_intake_forms set responses=$3::jsonb where id=$1 and studio_id=$2 and status='in_progress' returning id",
       [id, A.studioId, JSON.stringify({ ...stale.responses, legal_name: "Stale direct draft" })],
@@ -409,8 +370,6 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
       (result) => ({ refused: result.rowCount === 0, writtenRows: result.rowCount }),
       () => ({ refused: true, writtenRows: 0 }),
     );
-    // Always read back before asserting so a failure records the real clobber
-    // and revision advance, rather than stopping at the UPDATE's success.
     const { rows: [stored] } = await adminQuery(
       "select revision::text, responses from public.client_intake_forms where id=$1", [id]);
     expect({ direct, responses: stored.responses, revision: stored.revision }).toEqual({
@@ -431,10 +390,6 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
     expect(await write(parameters(id, stale.revision, "save", answers)))
       .toEqual({ outcome: "saved", new_revision: "1" });
 
-    // Model the pre-CAS public server artifact: service-role, correct tenant,
-    // draft predicate, whole-map answers + submitted status/time, no revision.
-    // Its transaction commits if mistakenly permitted, so a broken guard
-    // produces a real clobber diagnostic rather than a rolled-back false pass.
     const direct = await adminTx(async q => {
       await q("set local role service_role");
       expect((await q("select current_user as role")).rows[0].role).toBe("service_role");
@@ -446,7 +401,6 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
       result => ({ writtenRows: result.rowCount, code: null, message: null }),
       error => ({ writtenRows: 0, code: error.code, message: error.message }),
     );
-    // Read first even if the old writer was incorrectly admitted.
     const { rows: [stored] } = await adminQuery(
       "select responses,status,submitted_at,revision::text from public.client_intake_forms where id=$1", [id]);
     expect({ direct, stored }).toEqual({
@@ -469,8 +423,6 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
     expect(context.writer_definer).toBe(true); expect(context.guard_definer).toBe(false);
     expect(context.writer_config).toEqual(['search_path=""']);
     expect(context.guard_config).toEqual(['search_path=""']);
-    // Role metadata is authoritative here. SET ROLE in this harness would
-    // still have a postgres session_user and could falsely appear permitted.
     const { rows } = await adminQuery(`select r.rolname,
       pg_catalog.pg_has_role(r.oid,w.proowner,'MEMBER') as is_owner_member,
       pg_catalog.pg_has_role(r.oid,w.proowner,'SET') as can_assume_owner,
@@ -557,15 +509,11 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
         and p.prosrc ~* '(^|[^a-z0-9_])client_intake_forms([^a-z0-9_]|$)'
         and p.proname like 'receptionist\\_%'
       order by 1`);
-    // regprocedure text drops the schema when public is on the search_path.
     const bare = (signature: unknown) => String(signature).replace(/^public\./, "");
     const names = rows.map((r) => bare(r.signature).split("(")[0]);
-    // On a chain without 0274 the directory function is absent; with it, it is the only addition.
     expect(names.every((n) => n === "receptionist_client_contacts" || n === "receptionist_client_directory")).toBe(true);
     const directory = rows.find((r) => bare(r.signature).startsWith("receptionist_client_directory("));
     if (directory) expect(directory.sha).toBe(DESK_DIRECTORY_SHA_VALUE);
-    // On a chain that includes 0380 the installed directory body is exactly 0380's, by a hash written out in this file.
-    // The 0380 file must exist: the pin cannot pass by falling back to an older file.
     expect(existsSync("supabase/migrations/0380_receptionist_name_rule.sql")).toBe(true);
     if (directory) expect(directory.sha).toBe(DIRECTORY_BODY_SHA_0380);
   });
@@ -579,8 +527,6 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
     await adminTx(async q => {
       await q("savepoint additive_phase");
       try {
-        // Simulate only the earlier additive function inside a rolled-back
-        // catalog savepoint. No migration-history rows or frozen SQL change.
         await q(additiveGuard);
         await q("set local role authenticated");
         await q("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: A.userId, role: "authenticated" })]);
@@ -597,7 +543,6 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
       } finally {
         await q("rollback to savepoint additive_phase");
       }
-      // The exact final guard and original row are restored, not dropped.
       await expect(q("select 1")).resolves.toBeDefined();
     });
     expect((await adminQuery("select revision::text,responses from public.client_intake_forms where id=$1", [id])).rows[0])
@@ -608,11 +553,6 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
     const migration = readFileSync("supabase/migrations/0248_intake_protected_write_enforcement.sql", "utf8");
     const preflight = migration.slice(migration.lastIndexOf("do $$"), migration.lastIndexOf("\ncommit;"));
     await adminTx(async (q) => {
-      // Positive actual full-chain context first; mutants live only inside
-      // this transaction/savepoint and cannot alter another test's catalog.
-      // The reviewed 0274 delegate (pinned above by source hash and ACL) postdates the frozen 0248 block;
-      // close it, inside a savepoint that is rolled back at the end of this test (adminTx commits),
-      // so the block is replayed in its historical context.
       await q("savepoint desk_closed");
       await q(`do $$ begin
         if to_regprocedure(${DESK_DIRECTORY_SIGNATURE}) is not null then
@@ -631,18 +571,6 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
         } else if (change === "writer grant option") {
           await q("grant execute on function public.write_intake_revision(uuid,uuid,uuid,bigint,jsonb,integer,text,jsonb) to service_role with grant option");
         } else {
-          // FORWARD TRAP (Insurance PEER-0266-0248-PREFLIGHT P1): this replays the frozen 0248
-          // DO-block at the chain head, and it refuses ANY callable definer that mentions
-          // client_intake_forms and is not the exact reviewed v1. The desk's intake/consent
-          // completion facts were served only by v1, which 0266 closes, so the held desk branch
-          // will need a NEW reviewed command that reads client_intake_forms. When it lands this
-          // test goes red at the head. 0248 cannot be edited: move the reviewed-definer list into
-          // an allowlist test (source sha + exact ACL) BEFORE that command is written, so adding
-          // one definer is a reviewed diff, not a loosening of this test.
-          // 0266 revokes EXECUTE on the v1 finder from every role, which correctly takes it out of
-          // the preflight's "callable intake definer" set. The mutant must therefore be callable
-          // again for the preflight to be asked about its body or its helper; this grant lives only
-          // inside the rolled-back savepoint and changes nothing on a chain without 0266.
           await q("grant execute on function public.receptionist_client_contacts(uuid,text,integer) to authenticated");
           const signature = change === "changed transitive helper"
             ? "public.receptionist_actor_id(uuid)" : "public.receptionist_client_contacts(uuid,text,integer)";
@@ -659,7 +587,6 @@ describe("0243 public/assisted revision and atomic profile boundary", () => {
         await q("rollback to savepoint delegate_negative");
       }
       await q(preflight);
-      // adminTx COMMITS: put the reviewed 0274 delegate back for every later test in this database.
       await q("rollback to savepoint desk_closed");
     });
   });

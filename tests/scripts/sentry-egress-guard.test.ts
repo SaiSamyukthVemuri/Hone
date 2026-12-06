@@ -5,11 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import type { EgressRecord } from "../../e2e/helpers/sentry-egress";
 
-// The e2e env modules refuse, AT IMPORT, any Supabase URL that is not the local
-// stack - and the unit lane sets NEXT_PUBLIC_SUPABASE_URL to a hosted-looking
-// placeholder on purpose, for the build. So they are imported only after this
-// file clears those variables, and the stub is undone afterwards. (A static
-// import here failed the whole file in CI while passing on a bare shell.)
 let E2E_SENTRY_EGRESS_GUARD: string;
 let E2E_SENTRY_EGRESS_LOG: string;
 let E2E_WEB_SERVER_ENV: Record<string, string>;
@@ -36,26 +31,10 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 
-// SENTRY-E2E-NOISE-02. Unit-lane proof for e2e/helpers/sentry-egress-guard.cjs,
-// the preload that keeps every local browser lane out of the operational Sentry
-// project. The browser half - the real server, the real SDK, the real tunnel -
-// is proved in e2e/authenticated-route-error-containment.spec.ts. This file
-// proves the guard itself on every request stack, with no network.
-//
-// SAFETY, TWICE OVER, because a broken guard must fail this suite rather than
-// reach sentry.io from it:
-//   * every probe that addresses a Sentry host first checks that the guard
-//     armed in its own process, and exits 90 WITHOUT sending otherwise;
-//   * every probe runs with tests/fixtures/sentry-dns-backstop.cjs preloaded
-//     UNDERNEATH the guard, which refuses to resolve any Sentry host. An armed
-//     guard whose patch is wrong (reverted, or matching the wrong host) then
-//     fails with the backstop's resolution error, never with a sent request.
-
 const ROOT = path.resolve(__dirname, "../..");
 const GUARD = path.join(ROOT, "e2e", "helpers", "sentry-egress-guard.cjs");
 const BACKSTOP = path.join(ROOT, "tests", "fixtures", "sentry-dns-backstop.cjs");
 
-// The production DSN's own hosts, exactly as the SDKs derive them.
 const INGEST_HOST = "o4511758551941120.ingest.us.sentry.io";
 const ENVELOPE_PATH = "/api/4511758557839360/envelope/";
 const DSN = `https://83582fd24c2d75b0a2ada024251147bc@${INGEST_HOST}/4511758557839360`;
@@ -144,9 +123,6 @@ function envelopes(probe: Probe): EnvelopeRecord[] {
 }
 
 describe("this suite's own backstop really stops every stack (so a broken guard cannot leak)", () => {
-  // Run WITHOUT the guard, against a name that does not exist: if the backstop
-  // failed, the system resolver would answer NXDOMAIN and no request could be
-  // made either, so this check is itself incapable of reaching Sentry.
   const host = "hone-backstop-check.sentry.io";
 
   it.each([
@@ -252,9 +228,6 @@ describe("a Sentry-bound request is answered locally and recorded, on every requ
   });
 
   it("Next's own tunnel proxy (proxyRequest), the path /monitoring takes in next start", () => {
-    // The browser never reaches Sentry itself: it posts to the same-origin
-    // /monitoring rewrite, and THIS function forwards it. Driving it directly
-    // proves the guard catches the browser's events where they actually leave.
     const probe = runWithGuard(`${INTERLOCK}
       const http = require("node:http");
       const url = require("node:url");
@@ -328,9 +301,6 @@ describe("what it records stays private to the user running the lane", () => {
 
 describe("a raw connection to a Sentry host is refused and recorded", () => {
   it("Next's edge-runtime fetch (its own bundled undici, used by middleware)", () => {
-    // Reaches neither the https export nor the global fetch: it opens its socket
-    // through tls.connect. Without the connect-level refusal an edge-runtime
-    // Sentry event from this lane would still reach the operational project.
     const probe = runWithGuard(`${INTERLOCK}
       const { fetch: edgeFetch } = require("next/dist/compiled/@edge-runtime/primitives/fetch.js");
       edgeFetch("https://" + ${JSON.stringify(INGEST_HOST)} + ${JSON.stringify(ENVELOPE_PATH)}, { method: "POST", body: "x" })
@@ -401,9 +371,6 @@ describe("everything else is untouched", () => {
   });
 
   it("a host that merely CONTAINS sentry.io is not treated as Sentry", () => {
-    // It must reach the ORIGINAL connect untouched - which is why it fails
-    // inside the caller's own lookup below, and so no refusal is recorded. The
-    // lookup is supplied so this never queries a resolver.
     const probe = runWithGuard(`${INTERLOCK}
       const s = require("node:net").connect({
         host: "sentry.io.example.test",
@@ -420,14 +387,7 @@ describe("everything else is untouched", () => {
 });
 
 describe("an inherited deployed-runtime signal aborts the lane instead of disarming it", () => {
-  // Codex P1 at de43cb15. Only the local lanes load the guard, so a deployed
-  // signal here was inherited (a developer's AWS_REGION, a runner on
-  // Kubernetes). Standing down would let every spec before the containment
-  // probe send to the operational project; refusing to start fails the lane
-  // before its web server - or npm itself - is up.
   it.each(DEPLOYED_SIGNALS)("%s: the process refuses to start and runs none of its code", (_label, signal) => {
-    // Nothing could be sent here: the probe below would not even reach a
-    // request, and it must never print at all.
     const probe = runWithGuard(`console.log(JSON.stringify({ ran: true }));`, signal);
 
     expect(probe.status).not.toBe(0);
@@ -448,9 +408,6 @@ describe("an inherited deployed-runtime signal aborts the lane instead of disarm
   });
 
   it("the deployed-signal list is the SAME set as the route-fault harness's", () => {
-    // The guard cannot import lib/reliability/e2e-route-fault.ts (TypeScript,
-    // server-only), so it carries a copy. A copy that silently missed a signal
-    // was caught once already (#784); this holds the two to one set.
     const envNames = (src: string, fn: string): string[] => {
       const start = src.indexOf(`function ${fn}`);
       const body = src.slice(start, src.indexOf("\n}", start));
@@ -521,8 +478,6 @@ describe("every browser lane loads it, and nothing deployed can", () => {
   });
 
   it("globalSetup refuses, before any spec, a lane whose server env lost the guard", () => {
-    // Codex P1 at de43cb15: the containment spec's runtime probe only runs
-    // when that spec does; every spec before it would send unguarded.
     for (const env of [E2E_WEB_SERVER_ENV, PAYMENT_WEB_SERVER_ENV, GOOGLE_WEB_SERVER_ENV]) {
       expect(() => assertSentryEgressGuardWired(env)).not.toThrow();
     }
@@ -532,8 +487,6 @@ describe("every browser lane loads it, and nothing deployed can", () => {
       assertSentryEgressGuardWired({ ...E2E_WEB_SERVER_ENV, NODE_OPTIONS: "--max-old-space-size=4096" }),
     ).toThrow(/NOT WIRED/);
 
-    // And it is the FIRST thing globalSetup does, on the env Playwright hands
-    // the server - so it runs for every lane, ahead of the schema preflight.
     const setup = readFileSync(path.join(ROOT, "e2e", "global-setup.ts"), "utf8");
     const body = setup.slice(setup.indexOf("export default async function globalSetup"));
     const firstStatement = body

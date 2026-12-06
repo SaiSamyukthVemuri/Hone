@@ -3,18 +3,10 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
-// Consistency guards for the 2026-07-30 exact-production findings reconciliation.
-// These prove the register is internally coherent and that a retired product
-// direction cannot creep back in via a scheduled remediation item.
-
 const DIR = join(process.cwd(), "docs/audits/2026-07-30");
 const read = (f: string) => readFileSync(join(DIR, f), "utf8");
 const REG = JSON.parse(read("MASTER_FINDINGS_REGISTER.json"));
 const CSV = read("MASTER_FINDINGS_REGISTER.csv");
-// Current production head. The 60 findings were verified at AUDIT_SHA; production has
-// since moved via PR #485 and PR #488 with no migration, and only the findings that
-// delta touches were re-verified at the new head. Both SHAs are legitimate; which one a
-// finding carries is a statement about where it was actually read.
 const PROD_SHA = "395532489a07defd16d5c3a04ce26d2aedf46096";
 const AUDIT_SHA = "c64366c9ba4130283932bbe21e32bf2ed62c4975";
 const RE_VERIFIED_AT_NEW_HEAD = ["CHLOE-001", "CHLOE-002", "F-PAY-001"];
@@ -36,10 +28,6 @@ const csvData = csvRows.slice(1);
 const col = (name: string) => csvHeader.indexOf(name);
 
 describe("findings register — CSV structural integrity", () => {
-  // The first frozen-head review found the CSV shipped with 21 headers and 20
-  // fields on every row: `production_reachable` was missing from the row builder,
-  // silently shifting every later column left by one. A register whose columns do
-  // not line up is worse than no register, so this is asserted first.
   it("every data row has exactly as many fields as the header", () => {
     const bad = csvData
       .map((r, i) => ({ line: i + 2, got: r.length }))
@@ -130,9 +118,6 @@ describe("findings register — classification integrity", () => {
   });
 
   it("no signed-record capability is scheduled in any remediation wave", () => {
-    // Detect SCHEDULING, not mention. A sentence that forbids the retired work
-    // ("must NOT be built", "explicitly off the roadmap") is exactly what we want
-    // to see, so a bare keyword match would fire on the correct text.
     const BANNED = /snapshot ?-?v2|signed[- ]correction|re-?enable (the )?finalization|enable clinical_finalization/i;
     const NEGATED = /\b(not|never|no longer|must not|cannot|off the roadmap|retired|rejected|superseded|forbidden|do not|does not)\b/i;
     for (const f of REG.findings) {
@@ -182,7 +167,6 @@ describe("findings register — counts agree across Markdown, CSV and JSON", () 
   it("JSON counts block matches the findings array and is self-describing", () => {
     expect(REG.counts.canonical_total).toBe(REG.findings.length);
     for (const [k, v] of Object.entries(REG.counts.canonical_by_severity)) expect(sev(k)).toBe(v);
-    // The counts block must not imply the source rows live in `findings`.
     expect(REG.counts.note, "counts block must explain the CSV/JSON shape difference").toMatch(/canonical/i);
     expect(REG.counts).toHaveProperty("source_rows_in_csv_total");
   });
@@ -217,14 +201,7 @@ describe("findings register — counts agree across Markdown, CSV and JSON", () 
   });
 });
 
-// ---------------------------------------------------------------------------
-// Pass-2 guards. Each corresponds to a defect the first frozen-head review found.
-// ---------------------------------------------------------------------------
 describe("findings register — source preservation is diffed, not asserted", () => {
-  // Pass 2 found five source columns dropped for every historical row — July-18
-  // willow_impact and rationale on all 34, July-10 business impact / risk-at-stake /
-  // confidence on all 40 — while the map claimed full carry-through. The July-18
-  // register is in-repo, so the claim is now proved by diff rather than by assertion.
   const j18Path = join(process.cwd(), "docs/roadmap/P1_MASTER_REGISTER_2026-07-18.csv");
   const j18 = parseCSV(readFileSync(j18Path, "utf8"));
   const j18Header = j18[0];
@@ -232,8 +209,6 @@ describe("findings register — source preservation is diffed, not asserted", ()
 
   it("every non-empty July-18 source cell appears in some audit column", () => {
     const idIdx = j18Header.indexOf("original_id");
-    // canonical_id / last_verified_date are the source register's own bookkeeping,
-    // superseded by this register's canonical_id and last_verified_at columns.
     const skip = new Set(["canonical_id", "last_verified_date"]);
     const dropped: Record<string, number> = {};
     for (const srcRow of j18Rows) {
@@ -251,8 +226,6 @@ describe("findings register — source preservation is diffed, not asserted", ()
   });
 
   it("no audit column packs several source columns under an undocumented convention", () => {
-    // The pass-1 register packed five July-18 status columns into
-    // source_rollout_considerations as `code=…; migration=…; …`. Each now has its own column.
     for (const c of ["source_code_status", "source_migration_status", "source_deployment_status",
                      "source_enabled_status", "source_exercised_status"]) {
       expect(csvHeader, `${c} must be its own column`).toContain(c);
@@ -264,8 +237,6 @@ describe("findings register — source preservation is diffed, not asserted", ()
   });
 
   it("July-10 source columns land in columns whose names mean the same thing", () => {
-    // Pass 1 filed `Existing controls` under source_production_evidence and
-    // `Required regression tests` under source_test_limitations — inverting both.
     for (const c of ["source_existing_controls", "source_why_controls_insufficient",
                      "source_required_regression_tests", "source_reproduction",
                      "source_risk_at_stake", "source_business_impact", "source_confidence"]) {
@@ -273,8 +244,6 @@ describe("findings register — source preservation is diffed, not asserted", ()
     }
     const j10 = csvData.filter((r) => r[col("source_register")].includes("2026-07-10"));
     expect(j10.length).toBe(40);
-    // The July-10 register has no test-limitations, rollout or production-evidence column,
-    // so those must be empty rather than filled with the nearest-looking source field.
     for (const c of ["source_test_limitations", "source_rollout_considerations",
                      "source_production_evidence", "source_failure_scenario"]) {
       expect(j10.every((r) => r[col(c)] === ""), `${c} must be empty for July-10 rows`).toBe(true);
@@ -300,7 +269,6 @@ describe("findings register — source preservation is real, not claimed", () =>
     expect(rows.length).toBe(34);
     const disp = col("source_recorded_disposition");
     expect(rows.filter((r) => !r[disp]?.trim()).length, "July-18 rows missing classification").toBe(0);
-    // the 8 rows that register already recorded as closed must remain visible
     const closed = rows.filter((r) => /DEPLOYED|PRODUCTION VERIFIED/i.test(r[disp]));
     expect(closed.length, "July-18 DEPLOYED/PRODUCTION VERIFIED rows must not be lost").toBe(8);
   });
@@ -359,10 +327,6 @@ describe("findings register — trains, PRs and gates", () => {
     expect(cycles, "canonical depends_on must be acyclic").toEqual([]);
   });
 
-  // Pass 2 mutation-proved the previous version of this guard useless: deleting real
-  // "Depends on" cells from the PR train left the suite 34/34 green, so every PR
-  // ordering edge — including the L18 app-first constraint — was unguarded. This
-  // version reads the train table itself.
   it("every PR's stated dependencies match the derived graph, and PR-11 waits for PR-10 deployed", () => {
     const train = read("FIRST_REMEDIATION_PR_TRAIN.md");
     const rows = train.split("\n").filter((l) => /^\| \*\*PR-\d+\*\*/.test(l));
@@ -387,7 +351,6 @@ describe("findings register — trains, PRs and gates", () => {
         }
       }
     }
-    // The single highest-risk ordering constraint in the audit, asserted explicitly.
     expect(derived["PR-11"], "L18 cannot be solved revoke-first").toContain("PR-10 deployed");
     expect(stated["PR-11"]).toContain("PR-10 deployed");
   });
@@ -404,8 +367,6 @@ describe("findings register — trains, PRs and gates", () => {
     expect(Object.keys(g).map((k) => walk(k, [])).filter(Boolean)).toEqual([]);
   });
 
-  // A code-only P1 packaged with migration work needs migration-only authorization
-  // it does not need, which delays a live defect behind a heavier approval path.
   it("no code-only P1 is trapped behind migration authorization", () => {
     const byPR: Record<string, any[]> = {};
     for (const f of REG.findings) for (const p of f.required_prs ?? []) (byPR[p] ??= []).push(f);
@@ -423,8 +384,6 @@ describe("findings register — trains, PRs and gates", () => {
     expect(trapped.map((f: any) => f.source_ids[0])).toEqual([]);
   });
 
-  // The PR train's Migration and Rollback columns are derived, not asserted:
-  // pass 2 found PR-13 and PR-15 marked "no" while their own findings required one.
   it("each PR's Migration and Rollback cells match its findings", () => {
     const train = read("FIRST_REMEDIATION_PR_TRAIN.md");
     const byPR: Record<string, any[]> = {};
@@ -448,11 +407,6 @@ describe("findings register — trains, PRs and gates", () => {
   });
 
   it("a closed finding carries no forward gate and no schedule", () => {
-    // NOT_A_LAUNCH_REQUIREMENT is excluded deliberately: it means "not required for the
-    // current phase", and its gate records the phase at which it WOULD become required.
-    // The statuses below are terminal — a forward gate on any of them is a contradiction.
-    // DEPLOYED_NOT_VERIFIED means the fix shipped but the reporter has not accepted it.
-    // It carries no forward gate and no remediation, like the other terminal statuses.
     const CLOSED = ["RETIRED", "SUPERSEDED_BY_PRODUCT_DECISION",
                     "PRODUCTION_VERIFIED", "DEPLOYED_NOT_VERIFIED", "FALSE_POSITIVE"];
     const FORWARD = ["WILLOW_NOW", "BEFORE_STUDIO_2", "BEFORE_THREE_STUDIOS", "BEFORE_TEN_STUDIOS",
@@ -500,16 +454,10 @@ describe("findings register — pass-2 corrections hold", () => {
     expect(find("L19a").production_reachable, "TRUNCATE grants are not browser-reachable").toBe(false);
   });
 
-  // Pass 2 mutation-proved the original guard vacuous: it grepped CURRENT_P0_P1_REPORT.md
-  // for "practitioner count is unknown", a phrase that appears in no artifact, while six
-  // live locations still said the count could not be determined. It now scans the corpus.
   it("one authoritative Willow practitioner fact is stated, and nothing still calls it unknown", () => {
     expect(REG.willow_practitioner_fact).toMatch(/1 ACTIVE owner/);
     expect(REG.willow_practitioner_fact).toMatch(/[Aa]ctive non-owner practitioners: 0/);
 
-    // Pass 3 mutation-proved the first version too narrow: it matched only the active
-    // voice, so "I also have no evidence of the number of non-owner practitioners"
-    // passed. The count is hosted-verified; no phrasing may still call it open.
     const STALE = /(could not (be )?(determine|determined|establish|established)|no evidence of|cannot say how many|not established|undetermined|unknown)[^.]{0,140}(practitioner|non-owner)/i;
     const offenders: string[] = [];
     for (const f of REG.findings) {
@@ -523,14 +471,9 @@ describe("findings register — pass-2 corrections hold", () => {
     expect(offenders, "the Willow practitioner count is hosted-verified; nothing may still call it undetermined").toEqual([]);
   });
 
-  // The escalation rule must be stated in terms of ACTIVE non-owner practitioners.
-  // Willow HAS a non-owner practitioner row (inactive), so an unqualified
-  // "if Willow already has an employee practitioner" reads as already triggered.
   it("the payment gate's escalation rule is qualified by ACTIVE, not merely by existence", () => {
     const pay = REG.findings.find((f: any) => f.source_ids[0] === "F-PAY-001");
     const text = `${pay.missing_evidence} ${pay.rationale} ${pay.Willow_risk}`;
-    // Pass 3: the gate is WILLOW_NOW because the AMOUNT half is live today regardless of
-    // practitioner count; only the AUTHORIZATION half is bounded to the owner.
     expect(pay.launch_gate).toBe("WILLOW_NOW");
     expect(text).toMatch(/ACTIVE non-owner|active non-owner/);
     expect(text).not.toMatch(/if Willow already has an employee practitioner/i);
@@ -574,8 +517,6 @@ describe("findings register — pass-2 review corrections hold", () => {
       const heading = new RegExp(`### ${gate} — ${count} open/partial`);
       expect(gateDoc, `${gate} heading must report ${count} open/partial`).toMatch(heading);
     }
-    // CHLOE-002 was the only EVIDENCE_LIMITATION row and PR #488 discharged it, so the
-    // set is now empty. Any new one must be deliberate, not a silent reclassification.
     const el = REG.findings.filter((f: any) => f.current_status === "EVIDENCE_LIMITATION");
     expect(el.map((f: any) => f.source_ids[0])).toEqual([]);
   });
@@ -584,7 +525,6 @@ describe("findings register — pass-2 review corrections hold", () => {
     const unscheduled = openish.filter((f: any) => (f.required_prs ?? []).length === 0);
     const silent = unscheduled.filter((f: any) => !f.unscheduled_reason);
     expect(silent.map((f: any) => f.source_ids[0]), "silent truncation reads as full coverage").toEqual([]);
-    // Nothing above P3 may be left out of the first tranche.
     expect(unscheduled.filter((f: any) => f.current_severity !== "P3").map((f: any) => f.source_ids[0])).toEqual([]);
     const plan = read("DEPENDENCY_REMEDIATION_PLAN.md");
     for (const f of unscheduled) expect(plan, `${f.source_ids[0]} must be listed as unscheduled`).toContain(f.source_ids[0]);
@@ -601,9 +541,6 @@ describe("findings register — pass-2 review corrections hold", () => {
       const row = plan.split("\n").find((l) => l.startsWith(`| **${t}**`));
       expect(row, `train ${t} missing from the plan`).toBeDefined();
       for (const m of members) expect(row, `${t} must list ${m}`).toContain(m);
-      // and must not list a finding that is not in that train
-      // Column 2 is the Findings cell. Column 4 holds per-finding dependencies, whose
-      // targets legitimately live in other trains, so it must not be scanned here.
       const findingsCell = row!.split("|")[2];
       const listed = [...findingsCell.matchAll(/`([A-Z0-9-]+)`/g)].map((m) => m[1]);
       const strayFindings = listed.filter((x) => !members.includes(x));
@@ -628,18 +565,14 @@ describe("findings register — pass-2 review corrections hold", () => {
     expect(exec.exact_hosted_evidence).toContain(AUDIT_SHA);
     const ev = read("EVIDENCE_LIMITATIONS.md");
     expect(ev).toContain("30572200532");
-    // the audit branch's own run must not be presented as production evidence
     expect(ev).not.toContain("30577864921");
   });
 
   it("no finding still cites the Upstash configuration question that F-OPS-001 closed", () => {
-    // Pass 3 mutation-proved the first version too narrow: it read missing_evidence
-    // only, with one literal phrase, so F-SCALE-002's exact_hosted_evidence kept the
-    // resolved question and F-SCHED-003's original phrasing would have passed.
     const STALE = /(whether|if)[^.]{0,80}(upstash|rate.limit)[^.]{0,80}(configured|env vars|are set)/i;
     const stale: string[] = [];
     for (const f of REG.findings) {
-      if (f.source_ids[0] === "F-OPS-001") continue; // the finding that RESOLVES it
+      if (f.source_ids[0] === "F-OPS-001") continue;
       for (const [k, v] of Object.entries(f)) {
         if (typeof v === "string" && STALE.test(v) && !/CLOSED by F-OPS-001|closed by F-OPS-001/.test(v)) {
           stale.push(`${f.source_ids[0]}.${k}`);
@@ -680,9 +613,6 @@ describe("findings register — pass-2 review corrections hold", () => {
 
   it("every review item in all four passes has a final disposition and no artifact contradicts it", () => {
     const closure = read("REVIEW_CLOSURE_REGISTER.md");
-    // Both tables carry the disposition in a **bolded** cell; read that cell alone.
-    // Scanning the whole row matches quoted prose (e.g. a correction that says an item
-    // "was open"), which is exactly the kind of false trigger this suite has to avoid.
     const rows = closure
       .split("\n")
       .filter((l) => /^\| \d+ \| P[123] \| \*\*/.test(l))
@@ -691,7 +621,6 @@ describe("findings register — pass-2 review corrections hold", () => {
     const FINAL = /^\*\*(CORRECTED_AND_VERIFIED|REOPENED_IN_PASS_2 → CORRECTED_AND_VERIFIED|DUPLICATE_OF_REVIEW_ITEM_\d+|REFUTED)\*\*$/;
     const notFinal = rows.filter((r) => !FINAL.test(r.disposition));
     expect(notFinal, "every review item needs a final disposition").toEqual([]);
-    // Every DUPLICATE must point at a real item other than itself.
     for (const r of rows) {
       const m = r.disposition.match(/DUPLICATE_OF_REVIEW_ITEM_(\d+)/);
       if (!m) continue;
@@ -699,23 +628,11 @@ describe("findings register — pass-2 review corrections hold", () => {
       expect(Number(m[1])).toBeLessThanOrEqual(33);
       expect(m[1]).not.toBe(r.n);
     }
-    // The pass-1 artifact must not contradict the closure register.
     const pass1 = read("INDEPENDENT_REVIEW_FINDINGS.md");
     const contradictions = pass1.split("\n").filter((l) => /^\| \d+ \|/.test(l) && /OPEN — deferred/.test(l));
     expect(contradictions, "INDEPENDENT_REVIEW_FINDINGS.md must not mark an item open that the closure register closes").toEqual([]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Pass-3 derivation guards.
-//
-// The pass-3 independent review mutation-proved that almost every human-readable
-// artifact was unguarded: the production SHA could be falsified in all nine
-// documents, three live P1s could be downgraded in the CSV, the gate matrix could
-// lose its blocker bullets, and whole report files could be replaced — all with
-// the suite fully green. The register is only trustworthy if the documents a
-// reader actually opens are DERIVED from it and checked here.
-// ---------------------------------------------------------------------------
 
 const MD_FILES = [
   "RECONCILIATION_REPORT.md", "CURRENT_P0_P1_REPORT.md", "P2_DISPOSITION_REPORT.md",
@@ -730,9 +647,6 @@ const prMembers = (pr: string) => REG.findings.filter((f: any) => (f.required_pr
 const canonRows = () => csvData.filter((r) => r[col("canonical_id")] !== "UNMAPPED_HISTORICAL" && r[col("canonical_id")] !== "");
 
 describe("findings register — every artifact carries the same baseline", () => {
-  // Mutation-proved gap: the SHA and migration max could be falsified in all nine
-  // Markdown files while the suite stayed green. Every document's H1 states the
-  // baseline as its provenance claim, so every document must be checked.
   const ALLOWED_OTHER_SHAS = new Set([
     "1468d051b5ed5bbcf2d8909b23bf4e9c1b6aeee0", // pass-1 review head, named as such
     "7566a9c82f5ca8eb0ba86bac90b8c5ca2eac67ef", // pass-2 review head, named as such
@@ -770,9 +684,6 @@ describe("findings register — every artifact carries the same baseline", () =>
 });
 
 describe("findings register — the CSV and the JSON cannot disagree", () => {
-  // Mutation-proved gap: F-PAY-001, F-CLIN-004 and N-DOC-001 could each be set to
-  // P3 / PRODUCTION_VERIFIED / POST_GA / no-PR in the CSV — the file a non-engineer
-  // opens — while the JSON still held them as live P1s, and the suite stayed green.
   it("every canonical CSV row matches the JSON field for field", () => {
     const bad: string[] = [];
     for (const r of canonRows()) {
@@ -798,11 +709,8 @@ describe("findings register — the CSV and the JSON cannot disagree", () => {
   });
 
   it("the preserved source content is pinned by digest, so a source cell cannot be emptied", () => {
-    // Two of the three source registers live outside the repository, so content
-    // fidelity cannot be re-diffed here. It is pinned instead.
     const manifest = JSON.parse(read("AUDIT_INPUT_MANIFEST.json"));
     const pinned = manifest.preserved_source_content_digests;
-    // The july_18 digest was re-pinned on 2026-11-24 (one slug replaced by an alias) and on 2026-11-28 (a personal email replaced by a placeholder) for the record privacy scrubs; see the manifest note.
     expect(pinned, "the manifest must pin the preserved source content").toBeDefined();
 
     const SEP1 = String.fromCharCode(1), SEP2 = String.fromCharCode(2);
@@ -875,9 +783,6 @@ describe("findings register — the reports are derived, not written", () => {
     for (const s of sections) {
       const gate = s.split(" ")[0];
       const listed = new Set([...s.matchAll(/^- `([A-Za-z0-9-]+)`/gm)].map((m) => m[1]));
-      // The section lists open blockers AND, in its own labelled subsection, any
-      // evidence-limited row at that gate — which the heading advertises and which
-      // must therefore be visible rather than merely counted.
       const expected = new Set<string>(
         REG.findings
           .filter((f: any) => f.launch_gate === gate &&
@@ -886,7 +791,6 @@ describe("findings register — the reports are derived, not written", () => {
       );
       for (const id of expected) if (!listed.has(id)) bad.push(`${gate}: ${id} belongs in this section but is not listed`);
       for (const id of listed) if (!expected.has(id)) bad.push(`${gate}: ${id} is listed but does not belong there`);
-      // every "(N)" sub-count must equal the bullets that follow it
       const groups = s.split(/\*\*(.+?) \((\d+)\)\*\*/).slice(1);
       for (let i = 0; i + 2 < groups.length + 1; i += 3) {
         const claimed = Number(groups[i + 1]);
@@ -906,7 +810,6 @@ describe("findings register — the reports are derived, not written", () => {
     const listed = new Set([...table.matchAll(/^\| `([A-Za-z0-9-]+)`/gm)].map((m) => m[1]));
     expect([...p1.map((f: any) => f.source_ids[0])].filter((id) => !listed.has(id)), "a P1 is missing from the table").toEqual([]);
     expect([...listed].filter((id) => !p1.some((f: any) => f.source_ids[0] === id)), "the table lists a non-P1").toEqual([]);
-    // and each P1 gets its own evidence section with a stated Willow risk
     for (const f of p1) {
       expect(doc, `${f.source_ids[0]} needs an evidence section`).toContain(`#### \`${f.source_ids[0]}\``);
       expect(f.Willow_risk, `${f.source_ids[0]} must state its Willow risk`).toBeTruthy();
@@ -932,8 +835,6 @@ describe("findings register — the PR train is derived from the register", () =
                  verification: c[8], rollback: c[9], gate: c[10] }; });
 
   it("pr_dependencies is derivable from canonical depends_on, not hand-maintained", () => {
-    // Mutation-proved gap: a fabricated PR edge could be added to pr_dependencies and
-    // to both documents consistently, and nothing tied any of it back to canonical data.
     const capabilityPR = (id: string) => {
       const f = findingBy(id);
       if (!f) return null;
@@ -949,7 +850,6 @@ describe("findings register — the PR train is derived from the register", () =
         for (const d of scoped) { const c = capabilityPR(d); if (c && c !== pr) derived[pr]?.add(c); }
       }
     }
-    // The one hard edge that is a product fact rather than a data derivation, declared here.
     derived["PR-11"].add("PR-10 deployed"); derived["PR-10"].add("PR-01"); derived["PR-11"].add("PR-01");
     for (const [pr, deps] of Object.entries(REG.pr_dependencies) as [string, string[]][]) {
       expect([...deps].sort(), `${pr} dependencies must be derivable from canonical data`).toEqual([...derived[pr]].sort());
@@ -982,7 +882,6 @@ describe("findings register — the PR train is derived from the register", () =
       if (JSON.stringify(stated.sort()) !== JSON.stringify(gates.sort())) {
         bad.push(`${r.pr}: states [${stated}] but carries findings gated [${gates}]`);
       }
-      // "Closes" is only permitted when the PR covers every open finding at that gate
       for (const m of r.gate.matchAll(/Closes ([A-Z_0-9]+)/g)) {
         const open = REG.findings.filter((f: any) => f.launch_gate === m[1] && OPEN_STATUSES.includes(f.current_status));
         const covered = new Set(members.map((f: any) => f.canonical_id));
@@ -1016,8 +915,6 @@ describe("findings register — the PR train is derived from the register", () =
   });
 
   it("the plan's PR-level graph and per-finding dependencies match the register", () => {
-    // Mutation-proved gap: the plan carries a SECOND dependency table that no test read,
-    // so the L18 app-first edge could be deleted there while the train still stated it.
     const plan = read("DEPENDENCY_REMEDIATION_PLAN.md");
     const bad: string[] = [];
     for (const [pr, deps] of Object.entries(REG.pr_dependencies) as [string, string[]][]) {
@@ -1042,22 +939,17 @@ describe("findings register — the PR train is derived from the register", () =
   });
 
   it("a finding's depends_on does not contradict a blocking phrase in its own prose", () => {
-    // Pass 3 found four findings whose remediation_dependency named a blocker in prose
-    // while depends_on was empty, and the acyclicity result depended on the omission.
     const IDS = REG.findings.map((f: any) => f.source_ids[0]);
     const bad: string[] = [];
     for (const f of REG.findings) {
       if (!OPEN_STATUSES.includes(f.current_status)) continue;
       const prose: string = f.remediation_dependency ?? "";
-      // "the same X as Y" is co-scheduling, not a dependency; co_requisites cover genuinely
-      // mutual pairs, which cannot be expressed as a direction without inventing one.
       const coreq: string[] = f.co_requisites ?? [];
       for (const m of prose.matchAll(/(hard-blocked on|blocked on|sequenced after|depends on)([^.]{0,160})/gi)) {
         if (/\bsame\b[^.]{0,60}\bas\b/i.test(m[0])) continue;
         for (const id of IDS) {
           if (id === f.source_ids[0] || !m[2].includes(id)) continue;
           if ((f.depends_on ?? []).includes(id)) continue;
-          // an explicitly reconciled non-merge-order relationship is allowed, and must say so
           if ((f.operational_sequencing ?? "").includes(id)) continue;
           if (coreq.includes(id)) continue;
           if ((f.depends_on_by_pr_note ?? "").includes(id)) continue;
@@ -1071,11 +963,6 @@ describe("findings register — the PR train is derived from the register", () =
 });
 
 describe("findings register — the scope bar holds across every artifact", () => {
-  // Mutation-proved gap: the sanitization guard read only the five Chloe CSV rows,
-  // so a client name or treatment detail inserted into a canonical JSON finding,
-  // or into any report, passed green.
-  // These match CONTENT that must never appear, not descriptions of it. "no client name"
-  // in an evidence field is a statement about a defect, not a customer name.
   const BANNED: [RegExp, string][] = [
     [/\b(see|attached|per|in) the screenshot\b/i, "a screenshot reference"],
     [/\.(png|jpg|jpeg|heic|gif)\b/i, "an image attachment"],
@@ -1110,9 +997,6 @@ describe("findings register — the scope bar holds across every artifact", () =
 });
 
 describe("findings register — each acceptance criterion belongs to its own finding", () => {
-  // Pass 3 found the L19a / L19b / L20 acceptance criteria rotated: L19b carried L20's
-  // closure test, so PR-09 would have built the wrong fix and L19b would have stayed
-  // open on evidence that never mentions it. Nothing detected the rotation.
   it("no two findings share an acceptance criterion", () => {
     const seen = new Map<string, string>();
     const dupes: string[] = [];
@@ -1127,8 +1011,6 @@ describe("findings register — each acceptance criterion belongs to its own fin
   });
 
   it("each open limitation's acceptance criterion names its own subject", () => {
-    // The four limitations are close enough in subject to be rotated unnoticed, so
-    // each is pinned to a token only its own remediation can satisfy.
     const SUBJECT: Record<string, RegExp> = {
       L18: /clinical tables/i,
       L19a: /TRUNCATE/i,
@@ -1147,15 +1029,12 @@ describe("findings register — each acceptance criterion belongs to its own fin
 
 describe("findings register — the retired direction cannot re-enter through acceptance criteria", () => {
   it("no scheduled finding's acceptance criterion asks for a retired capability", () => {
-    // The July-27 criteria predate the retirement; three of them named finalized
-    // states, a finalization/correction surface and a snapshot migration.
     const RETIRED = /finaliz|snapshot v2|snapshot migration|signed[- ]record/i;
     const bad: string[] = [];
     for (const f of REG.findings) {
       if (!(f.required_prs ?? []).length) continue;
       const acc: string = f.acceptance_evidence ?? "";
       if (!RETIRED.test(acc)) continue;
-      // permitted only when the text explicitly restates it against this baseline
       if (/RESTATED for this baseline/.test(acc)) continue;
       bad.push(`${f.source_ids[0]}: acceptance criterion asks for a retired capability`);
     }
@@ -1163,23 +1042,7 @@ describe("findings register — the retired direction cannot re-enter through ac
   });
 });
 
-// ---------------------------------------------------------------------------
-// Pass-4 derivation guards.
-//
-// Pass 4 mutation-proved that derivation had been applied to the ROWS of the
-// reports but not to their CELLS: a live P1 could be shown NOT_REACHABLE at
-// POST_GA, a P2 could be shown PRODUCTION_VERIFIED, an entire canonical finding
-// could be deleted and every artifact regenerated, and the pass-3 severity
-// raises could be silently reverted — all with the suite green.
-//
-// It also proved the limit of this approach, which is stated in
-// EVIDENCE_LIMITATIONS.md rather than left for a later pass to discover: these
-// guards make STRUCTURED drift detectable. They cannot make prose self-verifying.
-// ---------------------------------------------------------------------------
-
 describe("findings register — the canonical set itself is pinned", () => {
-  // Mutation-proved gap: F-OPS-004 could be deleted from the register, its CSV row
-  // relabelled UNMAPPED_HISTORICAL, and every derived artifact regenerated, green.
   it("every non-historical source row maps to a canonical finding, and the mapped count is pinned", () => {
     const mapped = csvData.filter((r) => {
       const reg = r[col("source_register")];
@@ -1196,11 +1059,7 @@ describe("findings register — the canonical set itself is pinned", () => {
   });
 
   it("the severity and gate of every P1, and the Willow aggregate, are pinned", () => {
-    // These are the judgements three review passes were spent establishing. A silent
-    // revert of any of them is the single most damaging undetected edit possible.
     const EXPECTED: Record<string, [string, string]> = {
-      // CHLOE-001's fix shipped in PR #485, so it carries no forward gate; it stays P1
-      // as the record of what was fixed and is DEPLOYED_NOT_VERIFIED pending Chloe.
       "F-PAY-001": ["P1", "WILLOW_NOW"], "F-PRIV-001": ["P1", "WILLOW_NOW"],
       "F-COMP-001": ["P1", "WILLOW_NOW"], "F-CLIN-004": ["P1", "WILLOW_NOW"],
       "N-DOC-001": ["P1", "WILLOW_NOW"], "F-RET-001": ["P1", "WILLOW_NOW"],
@@ -1225,8 +1084,6 @@ describe("findings register — the canonical set itself is pinned", () => {
   });
 
   it("a discovered finding's original severity survives a later re-rating", () => {
-    // Pass 3 raised L18 P2 -> P1 and the CSV's source_original_severity followed it,
-    // destroying the record of what it was first rated.
     const ORIGINAL: Record<string, string> = { L18: "P2", L19a: "P2", L19b: "P2", L20: "P3", L21: "P3" };
     for (const [id, sev] of Object.entries(ORIGINAL)) {
       const row = csvData.find((r) => r[col("source_id")] === id);
@@ -1258,7 +1115,6 @@ describe("findings register — report cells, not just report rows", () => {
   });
 
   it("each P1's evidence section carries its real evidence, not a stub", () => {
-    // Mutation-proved gap: all 12 sections could be replaced with bare headings.
     const doc = read("CURRENT_P0_P1_REPORT.md");
     const bad: string[] = [];
     for (const f of REG.findings.filter((x: any) => x.current_severity === "P1")) {
@@ -1302,7 +1158,6 @@ describe("findings register — report cells, not just report rows", () => {
     const doc = read("RECONCILIATION_REPORT.md");
     const n = (p: (f: any) => boolean) => REG.findings.filter(p).length;
     const sev = (s: string) => REG.findings.filter((f: any) => f.current_severity === s);
-    // §A severity rows
     for (const s of ["P0", "P1", "P2", "P3"]) {
       const row = doc.split("\n").find((l) => l.startsWith(`| ${s} |`));
       if (!row) { expect(sev(s).length, `${s} has findings but no §A row`).toBe(0); continue; }
@@ -1311,11 +1166,9 @@ describe("findings register — report cells, not just report rows", () => {
       expect(Number(c[4]), `${s} partial`).toBe(n((f) => f.current_severity === s && f.current_status === "PARTIALLY_FIXED"));
       expect(Number(c[9]), `${s} evidence-limited`).toBe(n((f) => f.current_severity === s && f.current_status === "EVIDENCE_LIMITATION"));
     }
-    // canonical/source totals and the P1 heading
     expect(doc).toContain(`**Canonical total: ${REG.counts.canonical_total}**`);
     expect(doc).toContain(`source rows in the CSV: **${REG.counts.source_rows_in_csv_total}**`);
     expect(doc).toContain(`## C. Current P1s (${sev("P1").length})`);
-    // §F limitation rows
     const sectionF = doc.slice(doc.indexOf("## F. Open limitations"), doc.indexOf("## G."));
     for (const id of ["L18", "L19a", "L19b", "L20", "L21"]) {
       const f = REG.findings.find((x: any) => x.source_ids[0] === id);
@@ -1327,7 +1180,6 @@ describe("findings register — report cells, not just report rows", () => {
       expect(c[6], `${id} §F gate`).toBe(f.launch_gate);
       expect(c[7], `${id} §F train`).toBe(f.train);
     }
-    // §I must not restate a severity mix the register contradicts
     const limSev: Record<string, number> = {};
     for (const id of ["L18", "L19a", "L19b", "L20", "L21"]) {
       const f = REG.findings.find((x: any) => x.source_ids[0] === id);
@@ -1340,8 +1192,6 @@ describe("findings register — report cells, not just report rows", () => {
 
 describe("findings register — the closure register cannot be hollowed out", () => {
   it("every disposition row carries a defect, a correction and a verification", () => {
-    // Mutation-proved gap: all 91 rows could be blanked, and every disposition
-    // flipped, with the suite green.
     const rows = read("REVIEW_CLOSURE_REGISTER.md").split("\n")
       .filter((l) => /^\| \d+ \| P[123] \| \*\*/.test(l))
       .map((l) => l.split("|").map((c) => c.trim()));
@@ -1356,7 +1206,6 @@ describe("findings register — the closure register cannot be hollowed out", ()
       if (!isDupe && correction.length < 40) bad.push(`item ${n}: correction is not stated`);
     }
     expect(bad).toEqual([]);
-    // the disposition mix is pinned so a wholesale flip is visible
     const counts: Record<string, number> = {};
     for (const c of rows) {
       const key = c[3].replace(/\*/g, "").replace(/DUPLICATE_OF_REVIEW_ITEM_\d+/, "DUPLICATE");
@@ -1367,9 +1216,6 @@ describe("findings register — the closure register cannot be hollowed out", ()
   });
 
   it("the pass-1 record's status column matches the closure register item by item", () => {
-    // Mutation-proved gap: all 33 status cells could be rewritten to "NOT FIXED"
-    // (and the manifest hash refreshed) with the suite green. The previous guard
-    // was a single grep for one literal phrase.
     const closure = read("REVIEW_CLOSURE_REGISTER.md");
     const pass1Table = closure.slice(closure.indexOf("## Pass 1 —"), closure.indexOf("## Pass 2 —"));
     const dispositions = new Map<string, string>();
@@ -1402,7 +1248,6 @@ describe("findings register — remaining artifact integrity", () => {
     for (const text of [manifest, read("MASTER_FINDINGS_REGISTER.json")]) {
       for (const m of text.matchAll(/\b[0-9a-f]{40}\b/g)) {
         if (m[0] === PROD_SHA) continue;
-        // review heads and the July-27 audit's own ZIP comment are named elsewhere
         if (["1468d051b5ed5bbcf2d8909b23bf4e9c1b6aeee0", "7566a9c82f5ca8eb0ba86bac90b8c5ca2eac67ef",
              "0e5357404eab654769dd9765ca46105f96050d7f", "2f9b9e9dda6108f48d6255f674a8b49832d2f02d",
              "c64366c9ba4130283932bbe21e32bf2ed62c4975", // the audit verification head
@@ -1416,7 +1261,6 @@ describe("findings register — remaining artifact integrity", () => {
   });
 
   it("no source_* column can be renamed away", () => {
-    // Column identity is what makes "no source column is dropped" checkable.
     const REQUIRED = [
       "source_register", "source_id", "source_title", "source_original_severity", "source_date",
       "source_baseline_sha", "source_recorded_disposition", "source_evidence", "source_acceptance_criteria",

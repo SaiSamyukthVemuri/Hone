@@ -37,7 +37,7 @@ describe("fixed copy that must stay true", () => {
     expect(INTERVAL_NOTE).toContain("With a team-member filter, only that team member's visits are used.");
     expect(FIRST_TIME_NOTE).toContain("first visit recorded in Hone");
     expect(noNextBookingNote(12)).toContain("last 12 months");
-    expect(noNextBookingNote()).not.toMatch(/last \d+ month/); // no look-back in use, none named
+    expect(noNextBookingNote()).not.toMatch(/last \d+ month/);
     expect(beyondUsualNote(1.5)).toContain("1.5 times");
     expect(TREATMENT_CONTEXT_NOTE).toContain("how many treatments were recorded and the date of the latest");
   });
@@ -66,9 +66,9 @@ describe("the analytics modules stay pure (no I/O, no routes, no UI, no studio i
       const src = readFileSync(path.join(dir, f), "utf8");
       const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       expect(code).not.toMatch(/server-only|@\/lib\/supabase|from "next|from "react|createClient|\.from\(|fetch\(|process\.env|Date\.now|new Date\(\)/);
-      expect(code).not.toMatch(/services\.price_cents|price_cents/); // a past visit is never priced from today's list
-      expect(src).not.toMatch(/revenue|by payment date/i); // neither money figure is ever called revenue or "by payment date"
-      expect(code).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i); // no id literal
+      expect(code).not.toMatch(/services\.price_cents|price_cents/);
+      expect(src).not.toMatch(/revenue|by payment date/i);
+      expect(code).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     });
   }
 });

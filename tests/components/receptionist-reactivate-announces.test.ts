@@ -2,8 +2,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 
-// Codex P2 on #1839. A successful Reactivate revalidates the page, the member becomes active, and the team row swaps ReceptionistActiveForm for the Deactivate
-// ConfirmActionForm. A confirmation held in the form's own state unmounts with it. The confirmation must go to the page-level live region, which survives the swap.
 const { createElement, act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ReceptionistActiveForm } = await import("@/app/(app)/settings/team/ReceptionistActiveForm");
@@ -12,7 +10,6 @@ const { ReceptionistActiveForm } = await import("@/app/(app)/settings/team/Recep
 const mounts: HTMLElement[] = [];
 afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); });
 
-/** The real shape: a live region outside the row, and a row that is the reactivate form while inactive and something else once active (the revalidated render). */
 function mountRow(announce: boolean) {
   const action = vi.fn(async (_fd: FormData) => undefined);
   function Team() {

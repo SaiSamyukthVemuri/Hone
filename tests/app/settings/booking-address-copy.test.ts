@@ -1,13 +1,3 @@
-// HON-50. The Settings > Booking address control must say where the address
-// actually appears. studios.address is rendered on the public booking page AND
-// in the client confirmation (html, text and its .ics LOCATION), the 24h and 2h
-// reminders, and the appointment-update email (#1089). The old copy named only
-// the booking page.
-//
-// Each claim in the copy is pinned to the code that makes it true, so the copy
-// cannot keep promising a surface that stops reading the address (or miss one
-// that starts).
-
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";

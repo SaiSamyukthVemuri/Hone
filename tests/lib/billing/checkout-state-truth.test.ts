@@ -2,21 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// HON-11 #2 and #6, two checkout surfaces that disagreed with the payment card.
-//
-// #2 (dashboard/calendar row). getAppointmentPaymentStates returned
-//   `refunded_full` BEFORE it read settlements. A fully refunded visit later
-//   recorded as "Paid · cash" therefore showed "✓ Refunded" + "Record outcome"
-//   forever, opening onto an outcome already recorded. The payment card treats a
-//   full refund as no card money held (`cardMoneyHeld`) and shows the
-//   settlement; the row now agrees. A PARTIAL refund is still money held and is
-//   unchanged.
-//
-// #6 (session page). The card's cash/e-transfer amount prefills from
-//   `settlementQuotedAmountCents` when the prepare form is hidden (the typical
-//   no-card client). Quick checkout passed it; the session page did not, so the
-//   same visit showed "120.00" on the dashboard and a blank box on the chart.
-
 const h = vi.hoisted(() => ({
   rows: {} as Record<string, Array<Record<string, unknown>>>,
   errors: {} as Record<string, unknown>,
@@ -24,7 +9,6 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => true }));
 
-// Honours .eq()/.in() like PostgREST (same harness as appointment-payment-state).
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ((globalThis as { __mkSb?: () => unknown }).__mkSb = () => ({
     from: (table: string) => {
@@ -60,7 +44,6 @@ vi.mock("@/lib/supabase/server", () => ({
   }))(),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  // 0303: client_pricing reads run on the service role; serve the same fake as the user client.
   createAdminClient: () => (globalThis as { __mkSb?: () => unknown }).__mkSb!(),
 }));
 
@@ -209,11 +192,10 @@ describe("a billed visit is marked so the row can offer Manage payments (Codex P
   });
 });
 
-// Codex P2 on #1827 (appointment-payment-state:445): a billed visit's card money is read BY APPOINTMENT, never through live charts. A soft-deleted chart still holds the real payment.
 describe("a billed visit whose chart was soft-deleted still reads paid (and a missing card still reads owed)", () => {
   const billed = (cards: boolean) => {
     scenario({ refundCents: null });
-    h.rows.sessions = [];                                   // the only chart is soft-deleted: no live session
+    h.rows.sessions = [];
     h.rows.visit_bills = [{ appointment_id: APPT, studio_id: STUDIO, total_cents: CHARGED, currency: "cad", superseded_at: null }];
     h.rows.payment_charge_attempts = cards ? [{ ...h.rows.payment_charge_attempts[0], appointment_id: APPT, visit_bill_id: "bill-1", currency: "cad" }] : [];
   };

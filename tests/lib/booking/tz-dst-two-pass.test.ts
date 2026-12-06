@@ -5,24 +5,8 @@ import {
   utcInstantFromLocal,
 } from "@/lib/booking/tz";
 
-// PR #184. utcInstantFromLocal previously corrected the naive instant
-// with a single offset sample taken at the naive instant. When the
-// naive and corrected instants straddle a DST transition that sample
-// is the pre-transition offset, so local times in the hours after a
-// spring-forward jump were stored one hour late (Toronto 2026-03-08
-// 03:30 became 08:30Z, which renders back as 04:30). The fix
-// re-samples the offset at the corrected instant and re-applies when
-// it differs. These tests pin the round-trip property: local wall
-// time -> UTC -> local wall time must be the identity for every real
-// wall-clock time, on DST days and normal days alike.
-
 const TZ = "America/Toronto";
 
-// PR #185 moved the ICU hour-24 normalization (some ICU builds render
-// hour 0 as "24" under en-CA + hour12:false) out of this file and
-// into localTimeString itself, so the round trips below now also pin
-// the production normalization: on an h24-cycle ICU these assertions
-// fail without it.
 function roundTrip(date: string, time: string, tz: string) {
   const utc = utcInstantFromLocal(date, time, tz);
   return {
@@ -62,9 +46,6 @@ describe("utcInstantFromLocal: Toronto spring-forward day 2026-03-08", () => {
   });
 
   it("a full-day [00:00, next-day 00:00) blockout window spans 23 hours, not 24", () => {
-    // The day-long projection used by blockouts and the calendar grid
-    // anchors both endpoints through utcInstantFromLocal. On the
-    // spring-forward day the local day really is 23 hours long.
     const start = utcInstantFromLocal("2026-03-08", "00:00", TZ);
     const end = utcInstantFromLocal("2026-03-09", "00:00", TZ);
     expect((end.getTime() - start.getTime()) / 3_600_000).toBe(23);
@@ -126,12 +107,6 @@ describe("utcInstantFromLocal: Toronto fall-back day 2026-11-01 (documented conv
 
 describe("utcInstantFromLocal: spring-forward nonexistent gap (documented convention)", () => {
   it("02:30 does not exist locally on 2026-03-08; it maps one hour before the wall-clock string", () => {
-    // No convention can round-trip a wall time that never occurs. The
-    // two-pass algorithm settles on the pre-transition offset sampled
-    // at the corrected instant, which lands the instant at local
-    // 01:30 EST (06:30Z). The pre-fix single-pass mapped it forward
-    // to 03:30 EDT (07:30Z); neither renders back as 02:30. Pinned so
-    // a future change to gap handling is a conscious decision.
     const r = roundTrip("2026-03-08", "02:30", TZ);
     expect(r.utcIso).toBe("2026-03-08T06:30:00.000Z");
     expect(r.localTime).toBe("01:30");

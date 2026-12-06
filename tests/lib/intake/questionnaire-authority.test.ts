@@ -49,22 +49,6 @@ describe("CLN-004 canonical yes/no answers", () => {
   });
 });
 
-// PARITY GUARD for the shared questionnaire authority.
-//
-// The conditional-visibility predicate and the per-step required / email /
-// date-of-birth rules used to live privately inside
-// app/intake/[token]/IntakeWizard.tsx. They were lifted into
-// lib/intake/questions.ts so the practitioner-assisted editor evaluates the
-// questionnaire with the SAME code rather than a lookalike.
-//
-// The functions below are the ORIGINAL wizard implementations, transcribed
-// verbatim from production commit 88d9949 (PR #518 merge). They are the
-// reference oracle: every assertion in this file compares the shared exports
-// against them over the real INTAKE_STEPS catalogue and a broad set of
-// response maps. If anyone edits the shared predicate — or reintroduces a
-// private fork that drifts — these go red.
-
-// --- ORIGINAL: IntakeWizard.tsx isVisible (88d9949, lines 250-259) ----------
 const EMAIL_RE_ORIGINAL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function isVisibleOriginal(
@@ -81,7 +65,6 @@ function isVisibleOriginal(
   return false;
 }
 
-// --- ORIGINAL: IntakeWizard.tsx validateStep (88d9949, lines 101-134) -------
 function validateStepOriginal(
   visibleQuestions: ReadonlyArray<Question>,
   responses: Record<string, unknown>,
@@ -121,11 +104,6 @@ function validateStepOriginal(
   return stepErrors;
 }
 
-// ---------------------------------------------------------------------------
-// A deterministic spread of response maps that actually exercises the
-// conditionals: every conditional parent is driven to each of its trigger
-// values, to a non-trigger value, to an array form, and to absent/wrong types.
-// ---------------------------------------------------------------------------
 const ALL_QUESTIONS: Question[] = INTAKE_STEPS.flatMap((s) => [...s.questions]);
 const CONDITIONALS = ALL_QUESTIONS.filter((q) => q.conditional);
 
@@ -152,7 +130,6 @@ function responseMaps(): Array<Record<string, unknown>> {
     maps.push({ [parentKey]: true });
     maps.push({ [parentKey]: { nested: "object" } });
   }
-  // A fully answered map so the "no errors" path is exercised too.
   const complete: Record<string, unknown> = {};
   for (const q of ALL_QUESTIONS) {
     if (q.type === "multi_select") complete[q.key] = [q.options?.[0]?.value ?? "x"];
@@ -170,7 +147,6 @@ function responseMaps(): Array<Record<string, unknown>> {
 const MAPS = responseMaps();
 const NOW = Date.parse("2026-08-07T12:00:00.000Z");
 
-// ---------------------------------------------------------------------------
 describe("conditional visibility matches the original wizard predicate", () => {
   it("covers a meaningful number of cases (guards against a vacuous sweep)", () => {
     expect(CONDITIONALS.length).toBeGreaterThanOrEqual(10);
@@ -195,7 +171,6 @@ describe("conditional visibility matches the original wizard predicate", () => {
       }
     }
     expect(compared).toBeGreaterThan(1000);
-    // Both outcomes must actually occur, or the comparison proves nothing.
     expect(visibleTrue).toBeGreaterThan(0);
     expect(visibleFalse).toBeGreaterThan(0);
   });
@@ -248,7 +223,6 @@ describe("conditional visibility matches the original wizard predicate", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("required / email / date validation matches the original wizard", () => {
   it("agrees on the full error map for every step and every response map", () => {
     let withErrors = 0;
@@ -314,7 +288,6 @@ describe("required / email / date validation matches the original wizard", () =>
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("the practitioner-enterable / client-owned step split", () => {
   it("the acknowledgements step is the last step", () => {
     expect(ACKNOWLEDGEMENTS_STEP_ID).toBe(INTAKE_STEPS[INTAKE_STEPS.length - 1].id);
@@ -338,9 +311,6 @@ describe("the practitioner-enterable / client-owned step split", () => {
   });
 
   it("no practitioner-enterable step contains a checkbox", () => {
-    // If one ever does, it becomes client-owned automatically (proved in
-    // entry-provenance.test.ts) — this asserts today's shape so the change
-    // is noticed rather than silently reducing what a practitioner can enter.
     for (const s of PRACTITIONER_ENTERABLE_STEPS) {
       for (const q of s.questions) {
         expect(q.type).not.toBe("checkbox");
@@ -348,7 +318,6 @@ describe("the practitioner-enterable / client-owned step split", () => {
     }
   });
 });
-
 
 import { intakeRevision } from "@/lib/intake/revision";
 import { writeIntakeRevision } from "@/lib/intake/write-revision";
@@ -395,8 +364,6 @@ describe("0243 revision and governed write response boundary", () => {
   });
 });
 
-// CLN-008: the shipped issue document is the authority for known rows, even
-// after the current catalogue is edited. Legacy NULL is deliberately different.
 describe("0246 issued questionnaire authority", () => {
   it("pins the full TS catalogue, deterministic digest and exact migration literal", async () => {
     const { ISSUED_QUESTIONNAIRE } = await import("@/lib/intake/questionnaire");

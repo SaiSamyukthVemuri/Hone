@@ -25,24 +25,10 @@ import {
 } from "@/lib/sessions/appointment-prep-memory";
 import type { PointOfCareBlock } from "@/lib/sessions/point-of-care-memory";
 
-// APPOINTMENT PREPARATION MEMORY, proven against the REAL migrated local
-// database as the `authenticated` role — so RLS, the 0128 structured-area child
-// rows, the soft-delete columns, `record_status`, the 0068 appointment FK and
-// the actual stored types are all exercised rather than mocked.
-//
-// The SQL below mirrors the loader's PostgREST selects. That mirroring is NOT
-// left to a comment: `describe("0.")` below asserts, column by column, that
-// every identifier in the shipped TypeScript constants appears in its SQL twin.
-// The equivalent claim in tests/db/point-of-care-memory.db.test.ts:52 was a
-// prose comment, and it had already silently drifted by one column
-// (custom_area_detail) before this test was written.
-
 let s: SeededStudio;
 let other: SeededStudio;
 let otherClientId: string;
 
-
-// The appointment being prepared.
 const APPT_STARTS_AT = "2026-08-06T14:00:00Z";
 let appointmentId: string;
 let otherAppointmentId: string;
@@ -51,8 +37,6 @@ const CHARTED_AT = "2026-01-01T10:00:00Z";
 const EMPTY_AT = "2026-06-01T10:00:00Z";
 const DELETED_AT = "2026-06-05T10:00:00Z";
 const VOID_AT = "2026-06-10T10:00:00Z";
-// Strictly before the appointment start — the reachable case where a
-// practitioner starts charting a few minutes early.
 const LINKED_AT = "2026-08-06T13:55:00Z";
 const FUTURE_AT = "2026-09-01T10:00:00Z";
 
@@ -69,10 +53,6 @@ let singleAreaBlockId: string;
 const MULTILINE_SESSION_NOTES =
   "Client arrived early and was comfortable.\n\nDiscussed spacing the next two visits.\nAgreed to keep the same probe.";
 const LONG_REACTION_NOTE = `${"Erythema persisted longer than usual. ".repeat(8)}Resolved by evening.`;
-
-// ---------------------------------------------------------------------------
-// The loader's selects, as SQL.
-// ---------------------------------------------------------------------------
 
 const BLOCK_SQL = `
   select b.id, b.session_id, b.sort_order, b.block_name, b.primary_area, b.side,
@@ -98,8 +78,6 @@ const BLOCK_SQL = `
      and b.deleted_at is null
    order by b.sort_order asc`;
 
-// The bounded candidate window: studio, client, soft-delete, the strict
-// appointment bound, newest-first, limited.
 const SESSION_SQL = `
   select s.id, s.started_at, s.modality, s.record_status, s.deleted_at,
          s.appointment_id, s.session_notes, s.next_session_note,
@@ -140,13 +118,6 @@ type Counted = {
   blockReads: () => number;
 };
 
-// Wraps a harness query fn so a test can prove the read is bounded.
-//
-// A bare statement count is VACUOUS here — loadLastChartedTreatmentForClient
-// contains two literal calls, so it can only ever return 2 no matter how the
-// data grows. `sessionReads` and `blockReads` are the assertions that mean
-// something: they count executions of the two batched statements, which is
-// where an N+1 (one read per session, per block or per area) would show up.
 function counting(query: UserQuery): Counted {
   let n = 0;
   let sessions = 0;
@@ -221,9 +192,6 @@ beforeAll(async () => {
     "2026-08-20T14:00:00Z",
   );
 
-  // 1. THE REAL PREVIOUS TREATMENT: multi-area block (Cheek/left +
-  //    Sideburn/right) plus a single-area block, full setup, full outcomes,
-  //    multiline narrative.
   chartedSessionId = await insertSession(s, s.clientId, CHARTED_AT);
   await adminQuery(
     `update public.sessions
@@ -275,8 +243,6 @@ beforeAll(async () => {
     [singleAreaBlockId],
   );
 
-  // Two live passes with their own Additional notes, plus one soft-deleted
-  // pass that must contribute nothing at all.
   await adminQuery(
     `insert into public.electrolysis_entries
        (session_id, block_id, area, mode, hairs_treated,
@@ -298,11 +264,8 @@ beforeAll(async () => {
     [randomUUID(), chartedSessionId, multiAreaBlockId],
   );
 
-  // 2. A NEWER session with nothing charted on it — the exact row that used to
-  //    win `order started_at desc limit 1` and hide the treatment above.
   emptySessionId = await insertSession(s, s.clientId, EMPTY_AT);
 
-  // 3. A NEWER, fully-charted, but soft-DELETED session.
   deletedSessionId = await insertSession(s, s.clientId, DELETED_AT);
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area, minutes_performed)
@@ -313,9 +276,6 @@ beforeAll(async () => {
     deletedSessionId,
   ]);
 
-  // 4. A NEWER, fully-charted, VOID session. Constructing this state requires
-  //    the sanctioned harness escape hatch — 0159 permanently blocks the
-  //    transition for every role, which is itself the proof there is no bypass.
   voidSessionId = await insertSession(s, s.clientId, VOID_AT);
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area, minutes_performed)
@@ -324,8 +284,6 @@ beforeAll(async () => {
   );
   await seedLegacyRecordStatus(voidSessionId, "void");
 
-  // 5. THIS appointment's own linked session — charted, and started BEFORE the
-  //    appointment's clock time, so only the appointment_id excludes it.
   linkedSessionId = await insertSession(s, s.clientId, LINKED_AT, {
     appointmentId,
   });
@@ -335,7 +293,6 @@ beforeAll(async () => {
     [randomUUID(), s.studioId, linkedSessionId],
   );
 
-  // 6. A charted session AFTER the appointment starts.
   futureSessionId = await insertSession(s, s.clientId, FUTURE_AT);
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area, minutes_performed)
@@ -343,7 +300,6 @@ beforeAll(async () => {
     [randomUUID(), s.studioId, futureSessionId],
   );
 
-  // 7. Cross-client and cross-studio noise, both newer, both fully charted.
   const otherClientSession = await insertSession(s, otherClientId, EMPTY_AT);
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, primary_area, minutes_performed)
@@ -363,8 +319,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// The whole read path, exactly as loadLastChartedTreatmentForClient performs
-// it: ONE bounded candidate read, then ONE batched block read.
 async function loadPrep(opts: {
   userId: string;
   studioId: string;
@@ -475,11 +429,7 @@ const forStudioA = () =>
     excludeAppointmentId: appointmentId,
   });
 
-// ---------------------------------------------------------------------------
-
 describe("0. the SQL mirrors the shipped selects, column for column", () => {
-  // Without this, adding a column to the TypeScript constant leaves this suite
-  // testing the OLD shape — green, and blind to the change.
   const identifiers = (select: string) =>
     select
       .replace(/[\w]+:/g, "")
@@ -532,7 +482,6 @@ describe("1. positive controls — every excluded fixture genuinely EXISTS", () 
     expect(new Date(byId[futureSessionId].started_at).toISOString()).toBe(
       new Date(FUTURE_AT).toISOString(),
     );
-    // And each excluded one really is NEWER than the treatment we expect.
     for (const id of [emptySessionId, deletedSessionId, voidSessionId, linkedSessionId]) {
       expect(
         new Date(byId[id].started_at).getTime(),
@@ -576,7 +525,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
 
   it("no excluded record leaks into the rendered model", async () => {
     const r = await forStudioA();
-    // THE assertion that matters: nothing excluded reaches what is rendered.
     expect(JSON.stringify(r.memory)).not.toMatch(/FORBIDDEN-/);
   });
 
@@ -591,18 +539,11 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
     ]) {
       expect(ids).not.toContain(excluded);
     }
-    // The empty row IS a candidate — it is rejected on CONTENT, one layer
-    // later. That distinction is the whole point of the two-half selector, so
-    // it is asserted rather than glossed over.
     expect(ids).toContain(emptySessionId);
     expect(ids).toContain(chartedSessionId);
   });
 
   it("a soft-deleted pass crosses the wire but never reaches the model", async () => {
-    // Soft-deleted entries are filtered in JS, not in SQL — the same contract
-    // every other read path in the product uses. Proving BOTH halves means the
-    // 'not rendered' assertion above cannot pass merely because the row was
-    // never fetched.
     const r = await forStudioA();
     const fetched = r.candidates.find((c) => c.id === chartedSessionId);
     expect(
@@ -628,7 +569,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
       // excludeAppointmentId deliberately omitted.
     });
     expect(r.selected?.id).toBe(linkedSessionId);
-    // Which is exactly why the page passes it.
     const guarded = await forStudioA();
     expect(guarded.selected?.id).toBe(chartedSessionId);
   });
@@ -684,7 +624,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
        values ($1,'Chin','Zone cleared well.\nNo adverse response.')`,
       [laser],
     );
-    // A newer empty row, so the fixture also proves the selector.
     await insertSession(iso, iso.clientId, EMPTY_AT);
 
     const r = await loadPrep({
@@ -697,7 +636,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
     expect(r.memory?.areas).toEqual([]);
     expect(r.memory?.blocklessNote).toContain("charted as laser passes");
     expect(r.memory?.blocklessNote).not.toMatch(/not recorded/i);
-    // The notes stay visible for a blockless treatment.
     expect(r.memory?.notes.general[0].text).toBe("Full-face laser pass.");
     expect(r.memory?.notes.forNextVisit?.text).toBe("Reduce fluence next time");
     const laserNote = r.memory?.notes.additional.find(
@@ -733,10 +671,6 @@ describe("2. selection — the newest CHARTED treatment before this appointment"
     expect(r.memory?.blocklessNote).not.toMatch(
       /Area not recorded|Setup not recorded/i,
     );
-    // REGRESSION (adversarial review, P1): this fixture seeded a comment from
-    // the start, and the test asserted only the blockless copy — so it passed
-    // green while the note was unreachable. A blockless pass's narrative has NO
-    // other channel to the card.
     expect(r.memory?.notes.hasAny).toBe(true);
     expect(r.memory?.notes.general[0].text).toBe(
       "Charted before settings blocks existed.",
@@ -806,15 +740,10 @@ describe("3. complete areas and settings, read back from the real columns", () =
     const m = (await forStudioA()).memory!;
     const blend = m.areas[0].setup.readings.map((r) => r.field);
     const thermo = m.areas[1].setup.readings.map((r) => r.field);
-    // NON-VACUITY FIRST. `not.toContain` on an empty array passes for the wrong
-    // reason, so assert the gate actually produced readings before asserting
-    // what it withheld.
     expect(blend.length).toBeGreaterThan(0);
     expect(thermo.length).toBeGreaterThan(0);
-    // Blend sees both halves...
     expect(blend).toContain("galvanicMa");
     expect(blend).toContain("thermolysisDurationSeconds");
-    // ...the thermolysis block sees only its own, from the same stored rows.
     expect(thermo).toContain("energyLevel");
     expect(thermo).not.toContain("galvanicMa");
     expect(thermo).not.toContain("galvanicDurationSeconds");
@@ -836,8 +765,6 @@ describe("3. complete areas and settings, read back from the real columns", () =
     expect(o.cautionFlag).toBe(true);
     expect(m.totalMinutes).toBe(42);
     expect(m.totalHairs).toBe(65);
-    // The soft-deleted pass contributed nothing.
-    // By VALUE, not by substring over the whole JSON: a random id or timestamp can contain "9999" (see tests/lib/json-leaves.test.ts).
     expect(leavesLeaking(m, { numbers: [9999], texts: ["FORBIDDEN-DELETED-PASS"] })).toEqual([]);
   });
 
@@ -884,7 +811,6 @@ describe("4. the full narrative comes back whole", () => {
   });
 
   it("a reaction note LONGER than 140 characters survives in full", async () => {
-    // The compact summary silently drops these; this surface must not.
     const m = (await forStudioA()).memory!;
     expect(LONG_REACTION_NOTE.length).toBeGreaterThan(140);
     expect(m.notes.responses[0].text).toBe(LONG_REACTION_NOTE);
@@ -910,7 +836,6 @@ describe("4. the full narrative comes back whole", () => {
       "Second pass:\nmuch faster once the area warmed up.",
     ]);
     expect(comments.every((n) => n.areaKey === multiAreaBlockId)).toBe(true);
-    // The deleted pass's note is not among them.
     expect(comments.map((n) => n.text).join()).not.toContain("FORBIDDEN");
   });
 
@@ -959,8 +884,6 @@ describe("5. tenant isolation is enforced by RLS, not by the query", () => {
     const r = await forStudioA();
     expect(JSON.stringify(r)).not.toMatch(/FORBIDDEN-OTHER-STUDIO/);
 
-    // Belt and braces: asking for the foreign studio's rows directly returns
-    // nothing for this user, at BOTH statements.
     const leakBlocks = await asUser(s.userId, (q) =>
       q(BLOCK_SQL, [other.studioId, [foreignSessionId]]),
     );
@@ -997,7 +920,6 @@ describe("6. the read is bounded — no N+1 per session, per block, per area or 
     expect(r.sessionReads).toBe(1);
     expect(r.blockReads).toBe(1);
     expect(r.queries).toBe(2);
-    // Two blocks, three structured areas, three passes were seeded.
     expect(r.memory?.areas).toHaveLength(2);
   });
 
@@ -1034,7 +956,6 @@ describe("6. the read is bounded — no N+1 per session, per block, per area or 
       clientId: iso.clientId,
       excludeAppointmentId: appt,
     });
-    // 8 sessions, 8 blocks, 16 structured areas, 8 passes — still 1 + 1.
     expect(r.sessionReads).toBe(1);
     expect(r.blockReads).toBe(1);
     expect(r.queries).toBe(2);
@@ -1058,8 +979,6 @@ describe("6. the read is bounded — no N+1 per session, per block, per area or 
   });
 
   it("a future-heavy history does not push the real treatment out of the window", async () => {
-    // The SQL bound is load-bearing: without `started_at < $3` these 30 future
-    // sessions would fill the LIMIT and the real treatment would vanish.
     const iso = await seedStudio("prep-future-heavy");
     const appt = await insertAppointment(iso, iso.clientId, APPT_STARTS_AT);
     const real = await insertSession(iso, iso.clientId, CHARTED_AT);
@@ -1103,7 +1022,6 @@ describe("7. the appointment surfaces this page owns are untouched", () => {
       ),
     );
     expect(rows.rows[0].id).toBe(linkedSessionId);
-    // And it is precisely the row the prep memory refuses to show.
     const prep = await forStudioA();
     expect(prep.selected?.id).not.toBe(rows.rows[0].id);
   });
@@ -1116,8 +1034,6 @@ describe("7. the appointment surfaces this page owns are untouched", () => {
       before: "2026-08-20T14:00:00Z",
       excludeAppointmentId: otherAppointmentId,
     });
-    // From the LATER appointment's point of view, the linked session of the
-    // earlier appointment is legitimate history.
     expect(r.selected?.id).toBe(linkedSessionId);
   });
 });

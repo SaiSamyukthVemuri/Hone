@@ -9,29 +9,17 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// HON-58 shared UI lesson, proved as ONE real click journey on /clients:
-// search > filter > sort > page > open overview > book > back > close > Escape > clear.
-//
-// What it pins (not screenshots, not types): no anchor or field jump (scroll offset
-// and the opened row's own position are unchanged), the overview opens FOCUSED and
-// inside its row, closing restores focus to that row and the search, filters, sort
-// and page exactly, the sort, last-visit and quick-filter controls are visible with a 44px
-// target at phone width, and an active filter reads as active (checked, in the URL
-// and in words). Synthetic data on the owned local stack.
-
 const T = 20_000;
 const PAGE_SIZE = 25;
 
 async function seedDirectory(): Promise<E2eSeed> {
   const seed = await seedE2eStudio();
-  // 60 clients, so a filtered set still spans three pages (25 + 25 + the rest).
   await sql(
     `insert into public.clients (id, studio_id, name, email)
      select gen_random_uuid(), $1, 'Journey ' || lpad(n::text, 2, '0'), 'journey-' || $2 || '-' || n || '@harness.local'
        from generate_series(1, 60) n`,
     [seed.studioId, seed.runId],
   );
-  // Four of them have an upcoming appointment, so "No upcoming appointment" removes exactly four.
   const practitionerId = await getOwnerPractitionerId(seed.studioId);
   const names = ["Journey 01", "Journey 02", "Journey 03", "Journey 04"];
   const ids = await sql<{ id: string; name: string }>(
@@ -70,7 +58,6 @@ async function top(locator: Locator): Promise<number> {
   return box!.y;
 }
 
-/** The label that wraps a visually-hidden checkbox: this is the control a person taps. */
 function chip(page: Page, control: Locator): Locator {
   return page.locator("label", { has: control });
 }
@@ -95,7 +82,6 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
     await expect(page.getByRole("heading", { name: "Clients" })).toBeVisible({ timeout: T });
     await expect(page.getByText("60 clients · showing 1–25")).toBeVisible({ timeout: T });
 
-    // SEARCH: Enter submits, the text stays, the URL carries it, nothing jumps.
     await search(page).fill("journey");
     await search(page).press("Enter");
     await expect(page).toHaveURL(/[?&]q=journey/, { timeout: T });
@@ -103,7 +89,6 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
     await expect(search(page)).toHaveValue("journey");
     expect(new URL(page.url()).hash).toBe("");
 
-    // FILTER: applies on change, keeps focus on the chip and the typed text, reads as active.
     await applyFilter(page, "No upcoming appointment");
     await expect(page).toHaveURL(/filter=no_upcoming/, { timeout: T });
     await expect(page.getByText("56 matches · showing 1–25")).toBeVisible({ timeout: T });
@@ -112,14 +97,12 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
     await expect(page.getByText("Showing:")).toBeVisible();
     await expect(page.getByRole("search").getByRole("link", { name: "Clear search and filters" })).toBeVisible();
 
-    // SORT: applies on change, the chosen option reads as selected, filters and search persist.
     await sort(page).selectOption("next");
     await expect(page).toHaveURL(/sort=next/, { timeout: T });
     await expect(sort(page)).toHaveValue("next");
     await expect(filter(page, "No upcoming appointment")).toBeChecked();
     await expect(search(page)).toHaveValue("journey");
 
-    // PAGE: the whole state travels with the page link.
     await page.getByRole("link", { name: "Next", exact: true }).click();
     await expect(page).toHaveURL(/page=2/, { timeout: T });
     await expect(pageOf(page)).toHaveText("Page 2 of 3");
@@ -127,7 +110,6 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
     const list = params(page);
     expect([list.get("q"), list.get("filter"), list.get("sort")]).toEqual(["journey", "no_upcoming", "next"]);
 
-    // OPEN OVERVIEW: in place under its row, focused, nothing moved, no fragment.
     const row = rowLinks(page).nth(3);
     await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
     const rowId = (await row.getAttribute("id"))!;
@@ -151,7 +133,6 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
       "2",
     ]);
 
-    // BOOK: the link goes to the profile's booking; going Back restores the directory exactly.
     const openUrl = page.url();
     const book = overview.getByRole("link", { name: "Book appointment" });
     await expect(book).toHaveAttribute("href", `/clients/${clientId}?book=1`);
@@ -165,7 +146,6 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
     await expect(sort(page)).toHaveValue("next");
     await expect(pageOf(page)).toHaveText("Page 2 of 3");
 
-    // CLOSE: same list, focus back on the row that opened it, row and scroll where they were.
     const closeRowTop = await top(row);
     const closeY = await scrollY(page);
     await overview.getByRole("link", { name: /^Close overview/ }).click();
@@ -187,7 +167,6 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
     await expect(sort(page)).toHaveValue("next");
     await expect(pageOf(page)).toHaveText("Page 2 of 3");
 
-    // The row also opens the full profile directly. Browser Back restores the list and scroll.
     const listUrl = page.url();
     const profile = page.locator(`li#client-${clientId} a[href="/clients/${clientId}"]`);
     await profile.evaluate(el => el.scrollIntoView({ block: "center" }));
@@ -202,7 +181,6 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
     await expect(pageOf(page)).toHaveText("Page 2 of 3");
     await expect.poll(() => top(profile)).toBeCloseTo(profileTop, 0);
 
-    // ESCAPE: closes from the keyboard and returns focus to the same row.
     await row.click();
     await expect(overview).toBeVisible({ timeout: T });
     await expect(overview.getByRole("heading", { level: 2 })).toBeFocused();
@@ -210,7 +188,6 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
     await expect(overview).toHaveCount(0, { timeout: T });
     await expect(row).toBeFocused();
 
-    // CLEAR: one control resets the text, the filter and the sort together.
     await page.getByRole("search").getByRole("link", { name: "Clear search and filters" }).click();
     await expect(page).toHaveURL(/\/clients$/, { timeout: T });
     await expect(search(page)).toHaveValue("");
@@ -230,7 +207,6 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
       await page.goto("/clients");
       await expect(page.getByText("60 clients · showing 1–25")).toBeVisible({ timeout: T });
 
-      // The search, sort menu, visit-history menu, and both quick filters have touch-sized targets.
       for (const control of [
         search(page),
         page.getByRole("button", { name: "Search", exact: true }),
@@ -258,12 +234,10 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
       );
       expect(overflow).toBeLessThanOrEqual(1);
 
-      // Filter on a phone: applies, stays focused, scroll untouched.
       await applyFilter(page, "No upcoming appointment");
       await expect(page).toHaveURL(/filter=no_upcoming/, { timeout: T });
       await expect(page.getByText("56 matches")).toBeVisible({ timeout: T });
 
-      // Overview in place, focused; close returns to the row; state intact.
       const row = rowLinks(page).nth(2);
       await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
       const rowTop = await top(row);

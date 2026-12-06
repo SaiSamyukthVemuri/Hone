@@ -8,16 +8,10 @@ import {
   BLANKET_FUNCTION_GRANT,
 } from "./helpers/grant-posture";
 
-// 0232 · FETT photos (HON-43): label a visit photo before or after treatment.
-// Source contract only; the behaviour (refusals, scope, actor) is proved
-// against a real database in tests/db/treatment-image-capture-stage.db.test.ts.
-
 const VERSION = "0232";
 const FILE = "supabase/migrations/0232_treatment_image_capture_stage.sql";
 const sql = readFileSync(FILE, "utf8");
-/** Executable SQL only — line comments stripped before block comments. */
 const EXECUTABLE = sql.replace(/--[^\n]*/g, " ").replace(/\/\*[\s\S]*?\*\//g, " ");
-/** Top level only (function bodies blanked). */
 const TOP_LEVEL = EXECUTABLE.replace(/\$\$[\s\S]*?\$\$/g, " <body> ");
 
 const COMMAND = "set_treatment_image_capture_stage";
@@ -25,9 +19,6 @@ const COMMAND_ARGS = "uuid, uuid, text";
 
 describe("0232 sits correctly in the migration sequence", () => {
   it("is present exactly once, above the photo table and actor it builds on", () => {
-    // NO isRepoMax PIN, for the reason 0225's, 0228's and 0231's tests record:
-    // it is a claim about which TREE the test runs in and goes red in
-    // composition.
     const versions = migrationVersions();
     expect(countVersion(VERSION)).toBe(1);
     expect(versions, "treatment_images is created by 0092").toContain("0092");
@@ -57,12 +48,6 @@ describe("0232's transaction and shape", () => {
   });
 
   it("adds exactly ONE trigger, and leaves the pinned 0168 commands alone", () => {
-    // treatment_images' trigger set is pinned by the 0093/0168/0169 guards;
-    // tests/db/treatment-image-write-commands.db.test.ts names this one.
-    // Codex 4308037526: a photo that loses its visit (0092's ON DELETE SET
-    // NULL) loses its label. It REPAIRS, never refuses, so a session delete
-    // can never be blocked; and it is no CHECK, which would make the cascade
-    // throw.
     const triggers = TOP_LEVEL.match(/\bcreate (or replace )?trigger\b/gi) ?? [];
     expect(triggers).toHaveLength(1);
     expect(TOP_LEVEL).toMatch(
@@ -77,7 +62,6 @@ describe("0232's transaction and shape", () => {
       );
     }
     expect(TOP_LEVEL).not.toMatch(/grant execute on function public\.treatment_images_clear_stage_without_session/);
-    // No table CHECK ties the label to a session.
     expect(TOP_LEVEL).not.toMatch(/check \([^)]*session_id/i);
     for (const pinned of [
       "create_treatment_image_metadata",
@@ -92,8 +76,6 @@ describe("0232's transaction and shape", () => {
 
 describe("0232 visit-only cleanup: Codex 4309998087", () => {
   it("repairs sessionless inserts as well as updates through the same trigger", () => {
-    // Structural tripwire only: real service_role/postgres INSERT behaviour
-    // and the unchanged ON DELETE SET NULL cascade are DB-suite proofs.
     const trigger = TOP_LEVEL.match(
       /create trigger treatment_images_clear_stage_without_session\s+before\s+([\s\S]*?)\s+on public\.treatment_images\s+for each row\s+when \(([\s\S]*?)\)\s+execute function public\.treatment_images_clear_stage_without_session\(\);/i,
     );

@@ -1,15 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pagedSource, type PagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 
-// MSG-LOG-RAW-ERROR-2. BEHAVIOUR: drive real code paths with HOSTILE errors, one
-// per class, and read what actually reached the console. The source contract
-// (tests/lib/logging/raw-error-log-contract.test.ts) proves no file passes an
-// error's text to a log call; this proves the lines that DO get written carry
-// the classified code and nothing the error said.
-//
-// The hostile text stands for what real errors quote: a constraint's value, a
-// destination address, a URL with a token, a record id.
-
 const HOSTILE =
   "duplicate key value violates unique constraint: Key (email)=(synthetic.person@example.test) " +
   "phone +1 604 555 0184 https://example.test/portal?token=abc123 " +
@@ -53,9 +44,6 @@ const logged = () => errors.join("\n");
 const lines = () => errors.map((e) => JSON.parse(e) as Record<string, unknown>);
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
-// ---------------------------------------------------------------------------
-// DB class: lib/portal-messages/queries.ts
-// ---------------------------------------------------------------------------
 describe("database error -> its code only (portal messages for the practitioner view)", () => {
   const failing = (error: unknown): Admin => ({
     rpc: () => undefined,
@@ -82,9 +70,6 @@ describe("database error -> its code only (portal messages for the practitioner 
   });
 });
 
-// ---------------------------------------------------------------------------
-// DB class AND thrown class: lib/notifications/practitioner-notifications.ts
-// ---------------------------------------------------------------------------
 describe("practitioner notification writer: a returned database error and a thrown one", () => {
   const input = {
     studioId: "studio-1",
@@ -133,9 +118,6 @@ describe("practitioner notification writer: a returned database error and a thro
   });
 });
 
-// ---------------------------------------------------------------------------
-// The Twilio inbound webhook: thrown (body read, scan) and database (opt-out, audit)
-// ---------------------------------------------------------------------------
 describe("Twilio inbound STOP webhook", () => {
   type Row = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
   const row: Row = { id: "c1", studio_id: "s1", phone: "+16475551234", sms_opted_out_at: null };
@@ -219,9 +201,6 @@ describe("Twilio inbound STOP webhook", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// THROWN class through a wrapped SDK: the rate-limit backend alarm
-// ---------------------------------------------------------------------------
 describe("rate-limit backend outage alarm", () => {
   const saved: Record<string, string | undefined> = {};
   beforeEach(() => {
@@ -254,7 +233,7 @@ describe("rate-limit backend outage alarm", () => {
     });
     const { limitMobileVerificationIp } = await import("@/lib/rate-limit/public");
     const result = await limitMobileVerificationIp("start", { headers: new Headers({ "x-forwarded-for": "203.0.113.9" }) });
-    expect(result).toEqual({ allowed: true }); // fail open is unchanged
+    expect(result).toEqual({ allowed: true });
   }
 
   it("a network failure is logged as 'network', with the SDK's text left out", async () => {
@@ -277,9 +256,6 @@ describe("rate-limit backend outage alarm", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// card-on-file: a thrown failure keeps its synthetic 'unavailable' code AND gains a class
-// ---------------------------------------------------------------------------
 describe("card-on-file batch lookup (the one site whose structure changed)", () => {
   it("a returned database error logs its SQLSTATE only", async () => {
     const { getCardOnFileStatuses } = await import("@/lib/payment-methods/card-on-file");
@@ -308,9 +284,6 @@ describe("card-on-file batch lookup (the one site whose structure changed)", () 
   });
 });
 
-// ---------------------------------------------------------------------------
-// A STORED field: the Stripe webhook's release-claim error (#1138 F3)
-// ---------------------------------------------------------------------------
 describe("Stripe webhook: the error stored with a released claim", () => {
   it("is a bounded label, not the handler's free-text message (source contract)", async () => {
     const { readFileSync } = await import("node:fs");
@@ -329,9 +302,6 @@ describe("team removal failure line (the one site whose fallback logic changed)"
   });
 });
 
-// N1 (Insurance PEER-1138-DELTA): `dbErrorCode(x) ?? fallback` is dead code, because dbErrorCode
-// never returns nullish, so a call that failed by RESULT (no error object) logged 'unknown'. Each
-// pattern below is pinned at its sites; the unit behaviour is tests/lib/logging/error-class.test.ts.
 describe("failing-RPC result codes still reach the log when there is no error object (N1)", () => {
   const read = async (file: string) => (await import("node:fs")).readFileSync(file, "utf8");
 

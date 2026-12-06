@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { RETURN_TARGETS, returnToDestination, returnToKeyFor } from "@/lib/auth/return-to";
 
-// HON-7 / HON-104. The sign-in return allow-list is exact. These pin what it REFUSES, so that when the queue's path is later changed the allow-list can
-// be extended by reviewed lines and never loosened. Nothing here changes the allow-list.
-
 describe("return-to refuses every lookalike of an allowed page", () => {
   const PATHS = [
     "/Waitlist", "/SETTINGS/waitlist", "/settings//waitlist", "//waitlist", "/waitlist//", "/waitlist/.",

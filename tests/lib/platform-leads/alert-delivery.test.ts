@@ -3,12 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
 
-// LEAD-ALERT-01 (#826): the delivery worker's decisions, with the database
-// and the provider replaced by recording fakes. The real database path is
-// proved in tests/db/platform-lead-alerts.db.test.ts; this file pins what is
-// awkward there: the provider's literal 15-second timeout, the outcome
-// mapping for every answer, and that the worker never throws.
-
 const ops = vi.hoisted(() => ({ calls: [] as unknown[] }));
 const afterCtl = vi.hoisted(() => ({ handed: [] as unknown[], throws: false }));
 vi.mock("next/server", () => ({
@@ -59,7 +53,6 @@ const CLAIMED = {
 };
 
 const FREEZE = "freeze_platform_lead_alert_message";
-/** The database's first-writer-wins answer when nothing was frozen before. */
 const echoFreeze = (args: Record<string, unknown>) => [
   { result: "frozen", message: args.p_message, recipient_sha256: args.p_recipient_sha256 },
 ];
@@ -160,7 +153,6 @@ describe("deliverPlatformLeadAlert", () => {
     const calls: Call[] = [];
     let sends = 0;
     const summary = await sweepPlatformLeadAlerts({
-      // the row carries every claimed field on purpose: only its result says "none", so a worker that trusted the fields would send
       admin: fakeAdmin({ expire_platform_lead_alerts: 0, claim_platform_lead_alert: [{ ...CLAIMED, result: "none" }] }, calls),
       transport: transport(async () => {
         sends += 1;
@@ -187,7 +179,6 @@ describe("deliverPlatformLeadAlert", () => {
       env: { ADMIN_EMAILS: OPS },
       appOrigin: () => "https://hone.example",
     });
-    // ok: true is what the cron route answers 200 for; the blocker is data, not a failure of the run
     expect(summary).toMatchObject({ ok: true, blocked: "recipient_not_configured", blockedAlerts: 3, attempted: 0, accepted: 0 });
     expect(calls.map((c) => c.fn)).toEqual(["expire_platform_lead_alerts", "record_platform_lead_alerts_unconfigured"]);
     expect(sends).toBe(0);
@@ -354,10 +345,6 @@ describe("leadAlertConfigurationStatus", () => {
   });
 });
 
-// Codex P2 4243922093 and 4244064458: a database write that failed is never a
-// successful run. EVERY database call the worker makes is failed in turn, and
-// the sweep must answer ok:false. The source guard below keeps this table and
-// the code in step, so a new call cannot reintroduce the per-branch gap.
 describe("every worker database call: its failure fails the run", () => {
   const SWEEP_CALLS = [
     "expire_platform_lead_alerts",
@@ -383,7 +370,6 @@ describe("every worker database call: its failure fails the run", () => {
       const summary = await sweepPlatformLeadAlerts({
         admin,
         transport: transport(async () => ({ data: { id: "m" }, error: null })),
-        // The blocker path runs only when configuration is missing.
         env: blocked ? { ADMIN_EMAILS: OPS } : ENV,
         appOrigin: () => "https://hone.example",
         maxAlerts: 1,
@@ -410,9 +396,6 @@ describe("every worker database call: its failure fails the run", () => {
   });
 });
 
-// Codex P2 4244387544: ONE KEY, ONE REQUEST. The first attempt of a
-// generation freezes the message; every later attempt sends those bytes,
-// whatever changed in between.
 describe("the payload is frozen per generation", () => {
   type Sent = { payload: Record<string, unknown>; key: string | undefined };
   const recording = (sent: Sent[]): IdempotentEmailTransport => ({
@@ -436,11 +419,8 @@ describe("the payload is frozen per generation", () => {
     const freeze = calls.find((c) => c.fn === FREEZE)!.args;
     expect(freeze).toMatchObject({ p_alert_id: ALERT, p_claim_token: "token-1", p_recipient_sha256: recipientDigest(OPS) });
     expect(Object.keys(freeze.p_message as object).sort()).toEqual(["from", "html", "subject", "text"]);
-    // The first send is exactly what was frozen, to the configured recipient.
     expect(sent[0].payload).toEqual({ ...(freeze.p_message as object), to: OPS });
 
-    // Attempt 2: the database returns the frozen message with the claim. The
-    // origin and even the lead's fields differ now; nothing is re-rendered.
     const calls2: Call[] = [];
     await deliverPlatformLeadAlert(ALERT, {
       admin: fakeAdmin({
@@ -525,9 +505,6 @@ describe("the payload is frozen per generation", () => {
   });
 });
 
-// Codex P2 4249961225 (SENTRY-AFTER-01): post-response work is handed to
-// after() as a STARTED PROMISE, never a callback, and starts only after the
-// action has returned.
 describe("schedulePlatformLeadAlert", () => {
   beforeEach(() => {
     afterCtl.handed.length = 0;

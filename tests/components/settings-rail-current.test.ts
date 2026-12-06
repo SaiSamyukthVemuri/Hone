@@ -15,9 +15,6 @@ import {
   type SettingsNavItem,
 } from "@/lib/settings/nav";
 
-// The FULL rail an owner can see: every registry entry and every child, with no
-// visibleWhen filtering (a hidden entry cannot be current, so the full map is the
-// strictest case for "exactly one").
 const items: SettingsNavItem[] = SETTINGS_NAV.map((e) => ({
   id: e.id,
   group: e.group,
@@ -27,7 +24,6 @@ const items: SettingsNavItem[] = SETTINGS_NAV.map((e) => ({
   children: (e.children ?? []).map((c) => ({ id: c.id, label: c.label, href: c.href })),
 }));
 
-// Every selectable rail id: a child, or a flat entry.
 const selectable = items.flatMap((i) => (i.children.length ? i.children.map((c) => c.id) : [i.id]));
 
 const routes = items.flatMap((i) => (i.children.length ? i.children.map((c) => c.href) : [i.href]));
@@ -49,7 +45,6 @@ describe("exactly one current rail item per route (Sam's walkthrough, 1 Nov)", (
           : [],
     );
     expect(owners).toEqual([current]);
-    // The ids that would take aria-current in the rail, counted the way the shell renders them.
     const marked = selectable.filter((id) => id === current);
     expect(marked).toHaveLength(1);
   });

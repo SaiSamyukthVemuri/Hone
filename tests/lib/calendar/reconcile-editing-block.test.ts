@@ -2,9 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { reconcileEditingBlock } from "@/lib/calendar/reconcile-editing-block";
 
-// Codex P2 on #1222: after a stale refusal the drawer must hold the refreshed
-// block (new updated_at), or every later save is refused again.
-
 const b = (id: string, updated_at: string, note = "") => ({ id, updated_at, note });
 
 describe("reconcileEditingBlock", () => {

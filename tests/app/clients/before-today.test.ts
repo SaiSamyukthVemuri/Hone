@@ -6,12 +6,6 @@ import {
   type BeforeTodayInput,
 } from "@/lib/sessions/before-today";
 
-// PR #211: "Before today" pre-treatment briefing. Pure assembler over
-// data the Overview already loads; recorded-history wording only.
-// PR #237: briefing reading order (Remember today first, then the
-// last treatment snapshot, then client response, then record
-// reminders) with chips and wrapping notes.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -154,7 +148,6 @@ describe("buildBeforeToday", () => {
       probe: "Ballet F3",
       modeLabel: "Thermolysis",
       energyLevel: 14,
-      // PR #268: the latest setup is tied to its treatment area.
       areaName: "Chin",
     });
     expect(b.latestSetupLine).toBe("27.12 MHz · Ballet F3 · Thermolysis · EL 14");
@@ -270,7 +263,6 @@ describe("placement + card", () => {
     expect(CARD).toMatch(/Tolerance \{response\.toleranceRating\}\/5/);
     expect(CARD).toMatch(/\{response\.reactionLabel\}/);
     expect(CARD).toMatch(/\{response\.reactionNotes\}/);
-    // Notes and reminders wrap instead of overflowing on phones.
     expect(CARD.match(/break-words/g)?.length).toBeGreaterThanOrEqual(4);
     expect(CARD).toMatch(/whitespace-pre-wrap break-words/);
   });
@@ -303,16 +295,7 @@ describe("safety", () => {
   });
 });
 
-// PR #259: imported treatment memory surfaced in Before Today. The read
-// model's void-exclusion / newest-first ordering / cap / provenance labels
-// are already proven in tests/lib/imported-treatment-memory.test.ts (and its
-// RLS scoping by tests/db/imported-treatment-memory.db.test.ts); these pins
-// cover the NEW wiring: the page loads it RLS-scoped + capped + voided-excluded
-// and passes it to the card, and the card renders a labelled, provenance-noted,
-// read-only section.
 describe("imported treatment memory in Before Today (PR #259)", () => {
-  // Slice the imported section out of the card so assertions don't match the
-  // unrelated live-charted JSX above it.
   const importedStart = CARD.indexOf("importedMemory?.hasItems");
   const importedSection = CARD.slice(importedStart);
 
@@ -324,14 +307,11 @@ describe("imported treatment memory in Before Today (PR #259)", () => {
   it("renders a clearly labelled, provenance-noted section gated on hasItems", () => {
     expect(importedStart).toBeGreaterThan(-1);
     expect(importedSection).toMatch(/Imported treatment memory/);
-    // The constant resolves to "Imported history, not charted live in Hone."
     expect(importedSection).toMatch(/IMPORTED_PROVENANCE_NOTE/);
     expect(importedSection).toMatch(/History imported from paper, Jane, or a spreadsheet/);
   });
 
   it("renders separately from live charted history (after the hasHistory block, regardless of it)", () => {
-    // The live empty/“Record reminders” block ends before the imported guard,
-    // so the imported section is a sibling that shows even with no live history.
     expect(importedStart).toBeGreaterThan(
       CARD.indexOf("Procedure record looks complete"),
     );
@@ -372,17 +352,14 @@ describe("imported treatment memory in Before Today (PR #259)", () => {
   });
 
   it("the page loads imported memory RLS-scoped (studio+client), capped, voided excluded, and passes it to the card", () => {
-    // The RLS-backed helper (not the service-role admin client).
     expect(PAGE).toMatch(
       /getImportedTreatmentMemoriesForClient\(studio\.id, client\.id/,
     );
     expect(PAGE).toMatch(/limit: BEFORE_TODAY_IMPORTED_CAP/);
-    // Default options exclude voided rows (no includeVoided override here).
     const callStart = PAGE.indexOf("getImportedTreatmentMemoriesForClient(studio.id, client.id");
     const callChunk = PAGE.slice(callStart, callStart + 180);
     expect(callChunk).not.toMatch(/includeVoided/);
     expect(PAGE).toMatch(/importedMemory=\{importedMemory\}/);
-    // Imported memory comes from the RLS helper, not a service-role read.
     expect(PAGE).not.toMatch(/createAdminClient[\s\S]*imported_treatment/);
   });
 });

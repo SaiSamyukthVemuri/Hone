@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-130: the draft actions take studio and practitioner from the SESSION, refuse with a closed code and store NOTHING while the
-// server-side switch is off, and never put draft text in a log.
 const S = "11111111-1111-4111-8111-111111111111";
 const C = "33333333-3333-4333-8333-333333333333";
 const W = "44444444-4444-4444-8444-444444444444";
@@ -74,9 +72,9 @@ describe("switch ON for this studio", () => {
   });
   it("a conflict returns the stored draft sanitised; cleared / gone / refused pass through as closed codes", async () => {
     rpc.mockResolvedValueOnce({ data: [{ status: "conflict", revision: 4, fields: { body: "theirs", evil: 1 }, updated_at: "t", generation: G2 }], error: null });
-    expect(await saveNoteDraftAction(input)).toEqual({ status: "conflict", revision: 4, fields: { body: "theirs" }, savedAt: "t", generation: G2 }); // the OTHER lifecycle's generation, so Keep mine / Use theirs can take it over
+    expect(await saveNoteDraftAction(input)).toEqual({ status: "conflict", revision: 4, fields: { body: "theirs" }, savedAt: "t", generation: G2 });
     rpc.mockResolvedValueOnce({ data: [{ status: "cleared", revision: 7, fields: {}, updated_at: null }], error: null });
-    expect(await saveNoteDraftAction(input)).toEqual({ status: "cleared", revision: 7 }); // the tombstone's revision, so a fresh session can continue from it
+    expect(await saveNoteDraftAction(input)).toEqual({ status: "cleared", revision: 7 });
     for (const status of ["gone", "refused"]) {
       rpc.mockResolvedValueOnce({ data: [{ status, revision: 0, fields: {}, updated_at: null }], error: null });
       expect(await saveNoteDraftAction(input)).toEqual({ status });
@@ -90,7 +88,7 @@ describe("switch ON for this studio", () => {
     expect(await discardNoteDraftAction(input.key, `someone-else:${S}`, G)).toEqual({ ok: false });
     expect(rpc).not.toHaveBeenCalled();
     rpc.mockResolvedValueOnce({ data: [{ status: "ok", revision: 1, fields: { body: "x" }, updated_at: "t" }], error: null });
-    expect((await saveNoteDraftAction(input)).status).toBe("ok"); // the matching scope still works
+    expect((await saveNoteDraftAction(input)).status).toBe("ok");
   });
 
   it("a discard the database did not confirm (false: no live draft of that generation) is NOT reported as ok", async () => {

@@ -8,11 +8,6 @@ import { join } from "node:path";
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// 0325 -- decline answers, withdrawal requests and the owner follow-up.
-// Synthetic markers prove NO name/email/answer text reaches the bell or the outbox.
-// ===========================================================================
-
 afterAll(async () => {
   await closePool();
 });
@@ -80,7 +75,6 @@ describe("decline with answers", () => {
     expect(fu).toHaveLength(1);
     expect(fu[0]).toMatchObject({ kind: "decline", status: "open", invitation_id: d[0].invitation_id });
 
-    // Bell: EVERY column, synthetic markers prove no client text.
     const bell = await q(`select * from public.practitioner_notifications where studio_id=$1`, [f.studioId]);
     expect(bell).toHaveLength(1);
     expect(bell[0]).toMatchObject({
@@ -102,7 +96,6 @@ describe("decline with answers", () => {
       expect(s).not.toContain("TimesMarkQ7");
     }
 
-    // Outbox: ids/status/counts only.
     const ob = await q(`select * from public.waitlist_decline_owner_emails where studio_id=$1`, [f.studioId]);
     expect(ob).toHaveLength(1);
     for (const row of ob) {
@@ -161,7 +154,6 @@ describe("owner reads and resolution", () => {
     const sub = new Date(rows[0].submitted_at).getTime();
     expect(rows[0].closed_at).toBeNull();
     expect(new Date(rows[0].erase_by).getTime()).toBe(sub + 90 * 86_400_000);
-    // Once handled, erase_by is the EARLIER of closed_at + 30d and submitted_at + 90d.
     const fid0 = (await q(`select id from public.waitlist_followups where entry_id=$1`, [e.id]))[0].id;
     await q(`select * from public.mark_waitlist_decline_handled($1,$2,$3)`, [f.studioId, f.userId, fid0]);
     const closed = (await q(`select * from public.read_waitlist_followups($1,$2,$3)`, [f.studioId, f.userId, d[0].invitation_id]))[0];
@@ -230,7 +222,6 @@ describe("withdrawal", () => {
     const e1 = await entry(f, "q1");
     const e2 = await entry(f, "q2");
     const e3 = await entry(f, "q3");
-    // The owner's waiting queue is ordered by joined_at, then id (the same order the settings page reads).
     const queue = () =>
       q<{ id: string }>(
         `select id from public.new_client_waitlist_entries where studio_id=$1 and status='waiting' order by joined_at asc, id asc`,
@@ -239,7 +230,6 @@ describe("withdrawal", () => {
     const before = await queue();
     expect(before).toHaveLength(3);
     expect(new Set(before)).toEqual(new Set([e1.id, e2.id, e3.id]));
-    // e2 must NOT be last, so a reset to the back of the queue cannot go unseen.
     expect(before.indexOf(e2.id)).toBeLessThan(before.length - 1);
     const joinedBefore = (await entryRow(e2.id)).joined_at;
 
@@ -253,7 +243,6 @@ describe("withdrawal", () => {
     expect(afterWithdraw.joined_at).toEqual(joinedBefore);
     expect(await queue()).toEqual(before);
 
-    // Keep closes the follow-up row and writes nothing to the entry.
     const full = (id: string) =>
       q(`select status, joined_at, claimed_at, claimed_by_practitioner_id, invited_at, released_at, expired_at from public.new_client_waitlist_entries where id=$1`, [id]).then((r) => r[0]);
     const entryBeforeKeep = await full(e2.id);
@@ -287,7 +276,6 @@ describe("Remove erases", () => {
     const t = await invite(f, e.id);
     await decline(t);
     const t2 = await invite(f, e.id).catch(() => null);
-    // A second admit is refused while a follow-up is open once the hold lands; here the withdrawal is raised from the declined invitation's entry directly.
     if (t2) await q(`select * from public.request_waitlist_withdrawal($1,$2)`, [t2.token, t2.cap]);
     const r = await q(`select public.remove_new_client_waitlist_entry($1,$2,$3) as r`, [f.studioId, e.id, f.userId]);
     expect(r[0].r).toBe("removed");
@@ -329,16 +317,12 @@ describe("D4: owner functions refuse non-owners and other studios", () => {
       const l = await q(`select * from public.link_waitlist_followup_appointment($1,$2,$3,$4)`, [c.studio, c.user, fid, "00000000-0000-4000-8000-000000000001"]);
       expect(["not_owner", "not_found"]).toContain(l[0].result);
     }
-    // Nothing changed.
     expect((await q(`select status from public.waitlist_followups where id=$1`, [fid]))[0].status).toBe("open");
     expect((await q(`select erased_at from public.waitlist_decline_answers where followup_id=$1`, [fid]))[0].erased_at).toBeNull();
   });
 });
 
 describe("link a booking (the narrow waiting -> converted edge)", () => {
-  // Each appointment gets its OWN day, from a counter, so two appointments of one studio can never overlap: the studio-wide
-  // exclusion constraint (no_overlapping_appointments_studio_wide) is left exactly as it is. A random hour offset collided
-  // whenever two draws in one test matched (CI run 44375993388).
   let aptSeq = 0;
   async function apt(f: F, email: string, status = "confirmed") {
     const c = await q(`select id from public.clients where studio_id=$1 and lower(btrim(email))=lower($2)`, [f.studioId, email]).then(async (r) =>
@@ -382,7 +366,6 @@ describe("link a booking (the narrow waiting -> converted edge)", () => {
       q(`update public.new_client_waitlist_entries set status='converted', converted_at=now(), converted_client_id=$2,
                 claimed_at=now(), claimed_by_practitioner_id=$3, invited_at=now() where id=$1`, [e.id, f.clientId, f.practitionerId]),
     ).rejects.toThrow(/illegal lifecycle transition/);
-    // Setting the key by hand inside a plain session does not survive the transaction boundary.
     const rows = await q(`select current_setting('hone.waitlist_manual_link', true) as v`);
     expect([null, "", "off"]).toContain(rows[0].v);
   });
@@ -398,7 +381,6 @@ describe("the 0324 competing count is not narrowed to one round", () => {
     const count = async () =>
       Number((await q(`select public.count_waitlist_competing_invitations_internal($1,$2,$3,null) as n`, [f.studioId, from, to]))[0].n);
     expect(await count()).toBeGreaterThanOrEqual(1);
-    // Close the round the offer was issued in (direct write: the owner command refuses while offers are live) and open a new one.
     await q(`update public.studio_waitlist_admission_rounds set closed_at = now(), closed_by_practitioner_id=$2 where studio_id=$1 and closed_at is null`, [f.studioId, f.practitionerId]);
     await q(`insert into public.studio_waitlist_admission_rounds (studio_id, allowance, opened_by_practitioner_id) values ($1, 100, $2)`, [f.studioId, f.practitionerId]);
     expect(await count()).toBeGreaterThanOrEqual(1);
@@ -469,14 +451,12 @@ describe("S3: a hard delete leaves a cascade erase record that survives the casc
     await decline(await invite(f, e.id));
     const fid = (await q(`select id from public.waitlist_followups where entry_id=$1`, [e.id]))[0].id;
     await q(`delete from public.new_client_waitlist_entries where id=$1`, [e.id]).catch(async () => {
-      // Entries refuse delete outside a studio cascade; delete the studio instead.
       await q(`delete from public.studios where id=$1`, [f.studioId]);
     });
     expect(await q(`select 1 from public.waitlist_decline_answers where followup_id=$1`, [fid])).toHaveLength(0);
     const rec = await q(`select * from public.waitlist_erase_records where followup_id=$1`, [fid]);
     expect(rec).toHaveLength(1);
     expect(rec[0]).toMatchObject({ reason: "cascade", studio_id: f.studioId });
-    // D8: the kind is the follow-up's actual kind where it is still visible during the cascade, else 'unknown'; never a silent default.
     expect(["decline", "withdrawal", "unknown"]).toContain(rec[0].kind);
     expect(JSON.stringify(rec[0])).not.toMatch(/MarkQ7/);
   });
@@ -566,7 +546,6 @@ describe("H2: client erasure is studio-scoped and idempotent", () => {
     const f = await seed("y1");
     const g = await seed("y2");
     const e = await entry(f, "y1");
-    // The other studio's person shares the SAME email as the first studio's client.
     const e2 = await q(`select * from public.create_practitioner_waitlist_entry($1,$2,$3,$4,null,null)`, [g.studioId, g.userId, "Other studio person", e.email]);
     expect(e2[0].result).toBe("created");
     await decline(await invite(f, e.id));
@@ -575,15 +554,12 @@ describe("H2: client erasure is studio-scoped and idempotent", () => {
     await q(`update public.clients set email = $2 where id = $1`, [g.clientId, e.email]);
     const fidF = (await q(`select id from public.waitlist_followups where entry_id=$1`, [e.id]))[0].id;
     const fidG = (await q(`select id from public.waitlist_followups where entry_id=$1`, [e2[0].entry_id]))[0].id;
-    // Already erased by the owner: the client erasure must not write a second record or fail.
     await q(`select * from public.erase_waitlist_decline_answers($1,$2,$3)`, [f.studioId, f.userId, fidF]);
     await q(`delete from public.clients where id=$1`, [f.clientId]);
     expect(await q(`select 1 from public.waitlist_erase_records where followup_id=$1 and reason='client_erased'`, [fidF])).toHaveLength(0);
     expect(await q(`select 1 from public.waitlist_erase_records where followup_id=$1 and reason='owner_erase'`, [fidF])).toHaveLength(1);
-    // The other studio's answer survives with its text.
     const g1 = await q(`select why_not_work, erased_at from public.waitlist_decline_answers where followup_id=$1`, [fidG]);
     expect(g1[0]).toMatchObject({ why_not_work: WHY, erased_at: null });
-    // Erasing the other studio's client erases only that studio's answer, once.
     await q(`delete from public.clients where id=$1`, [g.clientId]);
     expect(await q(`select 1 from public.waitlist_erase_records where followup_id=$1 and reason='client_erased'`, [fidG])).toHaveLength(1);
   });
@@ -628,7 +604,6 @@ describe("Codex :534: withdrawal after expires_at does not strand the person", (
     expect((await q(`select * from public.keep_waitlist_withdrawal($1,$2,$3)`, [f.studioId, f.userId, fid]))[0].result).toBe("kept");
     const again = await invite(f, e.id);
     expect(again.token).toBeTruthy();
-    // Privacy: the lapsed invitation is explicitly RELEASED (not merely closed some other way).
     const lapsed = await q(`select released_at, declined_at from public.new_client_waitlist_invitations where id = (select invitation_id from public.waitlist_followups where id=$1)`, [fid]);
     expect(lapsed[0].released_at).toBeTruthy();
     expect(lapsed[0].declined_at).toBeNull();

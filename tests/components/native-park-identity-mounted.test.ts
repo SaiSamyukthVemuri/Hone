@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// WHAT A NEW AREA SENDS AFTER MULTIPLEX, AND WHAT IS PARKED FOR WHICH IDENTITY (Insurance mutants M1, M2, M6, M7, M9 on #1790).
-// The REAL form, the real connected wrapper and panel, one mocked loader. Synthetic records.
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push, refresh: vi.fn() }),
@@ -30,10 +28,6 @@ import { readFileSync } from "node:fs";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
 import { multiplexPill as multiplexPillOf, ensureThermolysis, chooseMultiplex, modeButton } from "./helpers/multiplex-modality";
-
-// ONE MODE CONTROL, on the REAL form: MultiPlex is a choice in Thermolysis's Modality control, offered under the existing xCell
-// choice on a NEW area. Choosing it binds the area to the registered unit and swaps the charting fields; choosing any other pill is
-// exactly today's form. Senior and Junior units, legacy-valued areas and saved areas are unaffected. Synthetic records.
 
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
 const PUR: StudioDevice = { deviceId: "unit-pur", studioId: "studio-synthetic", profileId: "dectro-apilus:xcell-pur", profileVersion: 1, displayName: "Dectro xCell", installedOptions: [], retiredAt: null };
@@ -130,18 +124,15 @@ describe("Save pressed while the leave-MultiPlex request is HELD (M1, behavioura
     await pick("legacy:xcell");
     await click(pill("Thermolysis"));
     await setValue(labelled("Thermolysis intensity"), "42");
-    // a pulse count above 1 opens the pulse delay; type a NON-default delay so a leak would be visible (the default would read as null by accident)
     await click(host!.querySelector('[aria-label="Increase thermolysis pulse count"]'));
     const delay = host!.querySelector<HTMLInputElement>('[aria-label="Pulse delay in seconds"]');
     expect(delay, "the pulse delay input is open once the count is above 1").not.toBeNull();
     await setValue(delay!, "0.55");
     expect(delay!.value).toBe("0.55");
     await click(Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "27.12 MHz")!);
-    // the MultiPlex pick's preference write never settles, so the panel holds the next request (machine-first-setup-panel.tsx: `if (selectionPending) return;`)
     actions.rememberMachineSelectionAction.mockImplementationOnce(() => new Promise(() => undefined) as never);
     await chooseMultiplex(host!);
     await click(pill("Blend"));
-    // the form's draft now says Blend while the panel is still native; Save is not disabled by a pending PREFERENCE write
     await click(Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "Chin")!);
     await click(host!.querySelector('[data-testid="save-treatment-area"]'));
     expect(blockActions.createTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
@@ -198,15 +189,15 @@ describe("saving the area drops what was parked for it (M6)", () => {
     await pick("unit-senior");
     await click(host!.querySelector('[data-testid="machine-mode-flash"]'));
     await setValue(draftInputs().find((i) => i.type === "number")!, "55");
-    await pick("legacy:xcell"); // the Senior draft is parked under its own identity
+    await pick("legacy:xcell");
     const rerender = (block: Record<string, unknown> | null) => act(async () => {
       root!.render(createElement(BlockSetupForm, {
         sessionId: "s1", clientId: "c1", previousBlock: null, block: block as never, firstEntry: null,
         initialAreas: [{ area: "Upper lip", side: "center" }] as never, defaultMachineFrequency: null, onCancel: () => undefined,
       }));
     });
-    await rerender(BLOCK); // the area is saved: a block exists, so the park dies with it
-    await rerender(null); // and a NEW area in the same panel starts clean
+    await rerender(BLOCK);
+    await rerender(null);
     await pick("unit-senior");
     await click(host!.querySelector('[data-testid="machine-mode-flash"]'));
     expect(firstDraftValue(), "nothing parked before the save comes back").toBe("");
@@ -215,8 +206,6 @@ describe("saving the area drops what was parked for it (M6)", () => {
 
 describe("the create guard's mode line (M1) is defence in depth, so it is pinned by source", () => {
   it("the create payload's mode, modality and energy level are each gated on the native kind", () => {
-    // Under a native machine the switch has already cleared the draft's mode (the Mode pills EXIT MultiPlex, they never set a mode beside it),
-    // so a behavioural test cannot tell this line from its absence. The guard exists for the paths that reach the save with a stale draft.
     const FORM = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
     expect(FORM).toMatch(/mode: nativeCreate \? null : \(\(draft\.mode \|\| null\) as ElectrolysisMode \| null\),/);
     expect(FORM).toMatch(/apilusModality: nativeCreate \? null : \(\(draft\.apilusModality \|\| null\) as ApilusModality \| null\),/);

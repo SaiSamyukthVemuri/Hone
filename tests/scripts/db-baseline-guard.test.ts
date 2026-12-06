@@ -93,8 +93,6 @@ describe("build refuses a database that is not synthetic", () => {
 });
 
 describe("the committed allowed seeded-table list", () => {
-  // Pinned from the first stack run: the chain holds exactly these two single-row tables, both platform tables with no studio,
-  // client, staff or session data (calendar_sync_control: one control row; waitlist_retention_runs: one bootstrap run-log row).
   it("is exactly the two migration-seeded reference tables the run found", () => {
     const list = JSON.parse(readFileSync(path.join(process.cwd(), "scripts/db-baseline/allowed-seeded-tables.json"), "utf8"));
     expect(list).toEqual(["calendar_sync_control", "waitlist_retention_runs"]);

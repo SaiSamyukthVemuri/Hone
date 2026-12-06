@@ -2,12 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
 import { fakeLeadAlertDb } from "./helpers/fake-transports";
 
-// Several recipients, one email each. FAKE transport and FAKE addresses only: the real list is server config set at release.
-//
-// How a replay never mails anyone twice without a migration: every recipient has its OWN idempotency key (the alert's key x the
-// recipient). A retry of the alert re-presents every key, and the provider answers an already-accepted key with its original result
-// instead of sending again. The fake provider below behaves exactly so: a repeated key is a replay, not a new delivery.
-
 vi.mock("next/server", () => ({ after: (task: unknown) => void task }));
 const ops = vi.hoisted(() => ({ calls: [] as Array<{ event: string; safeDetails?: Record<string, unknown>; message?: string }> }));
 vi.mock("@/lib/ops/alerts", () => ({
@@ -24,9 +18,8 @@ const ENV = { LEAD_ALERT_RECIPIENTS: `${R1},${R2},${R3}` };
 
 type Behaviour = (to: string, attempt: number) => "accept" | "reject" | "unavailable";
 
-/** A provider with key memory: a key it has accepted before is replayed, never delivered again. */
 function fakeProvider(behaviour: Behaviour = () => "accept") {
-  const delivered = new Map<string, string>(); // key -> recipient
+  const delivered = new Map<string, string>();
   const requests: Array<{ to: string; key: string | undefined }> = [];
   const attempts = new Map<string, number>();
   const transport: IdempotentEmailTransport = {
@@ -35,7 +28,7 @@ function fakeProvider(behaviour: Behaviour = () => "accept") {
         const to = String((payload as { to: unknown }).to);
         const key = options?.idempotencyKey;
         requests.push({ to, key });
-        if (key && delivered.has(key)) return { data: { id: `msg-${key}` }, error: null } as never; // replay
+        if (key && delivered.has(key)) return { data: { id: `msg-${key}` }, error: null } as never;
         const n = (attempts.get(to) ?? 0) + 1;
         attempts.set(to, n);
         const how = behaviour(to, n);
@@ -127,7 +120,6 @@ describe("one recipient failing does not block the others", () => {
     db.alert(A).nextAttemptAt = 0;
     await sweepPlatformLeadAlerts(deps(db, p));
     expect(p.delivered.size).toBe(3);
-    // nobody was mailed twice: R1 and R3 were presented again under their keys and replayed, so exactly three distinct deliveries exist
     expect([...p.delivered.values()].sort()).toEqual([R1, R2, R3].sort());
     expect(db.alert(A).status).toBe("accepted");
   });
@@ -178,7 +170,6 @@ describe("an invalid list entry is refused at config: nothing is sent", () => {
   });
 });
 
-// Codex P2 on #1818 (1): the sends run AT ONCE inside the sweep's deadline, not one after another.
 describe("recipients are sent concurrently inside the deadline", () => {
   afterEach(() => vi.useRealTimers());
 
@@ -209,7 +200,6 @@ describe("recipients are sent concurrently inside the deadline", () => {
   });
 });
 
-// Codex P2 on #1818 (2): after an attempt in which some recipient may have been accepted, a changed list is NOT known-unsent.
 describe("A accepted, B retryable, then the recipient list changes", () => {
   it("the alert fails as 'may have been sent' (provider_exception), never recipient_changed, so a requeue cannot re-mail A under a new key", async () => {
     const { leadAlertMayHaveBeenSent } = await import("@/lib/platform-leads/alert-status");
@@ -218,7 +208,7 @@ describe("A accepted, B retryable, then the recipient list changes", () => {
     const p = fakeProvider((to, attempt) => (to === R2 && attempt === 1 ? "unavailable" : "accept"));
     const two = { LEAD_ALERT_RECIPIENTS: `${R1},${R2}` };
     expect(await deliverPlatformLeadAlert(A, deps(db, p, two))).toEqual({ result: "retry_scheduled" });
-    expect([...p.delivered.values()]).toEqual([R1]); // A was mailed
+    expect([...p.delivered.values()]).toEqual([R1]);
 
     db.alert(A).nextAttemptAt = 0;
     const changed = { LEAD_ALERT_RECIPIENTS: `${R1},${R3}` };
@@ -228,7 +218,6 @@ describe("A accepted, B retryable, then the recipient list changes", () => {
     expect(row.lastErrorCode).toBe("provider_exception");
     expect(row.lastErrorCode).not.toBe("recipient_changed");
     expect(leadAlertMayHaveBeenSent(row.lastErrorCode, row.attempts)).toBe(true);
-    // nothing further was sent to anyone
     expect([...p.delivered.values()]).toEqual([R1]);
   });
 });

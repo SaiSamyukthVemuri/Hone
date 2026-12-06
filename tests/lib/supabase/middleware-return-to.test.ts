@@ -6,8 +6,6 @@ vi.mock("@/lib/admin", () => ({ isAdmin: () => false }));
 import { middleware } from "@/middleware";
 import { updateSession } from "@/lib/supabase/middleware";
 
-// HON-7. Signed out: the redirect to /login remembers WHICH allowlisted page was asked for (a key in an HttpOnly cookie), and nothing else.
-
 const ORIGIN = "https://hone.example.test";
 const req = (pathAndQuery: string) => new NextRequest(new URL(pathAndQuery, ORIGIN));
 
@@ -61,8 +59,6 @@ describe("signed-out redirect", () => {
   });
 });
 
-// HON-90 (Insurance F1). Stripe POSTs to the webhook routes with no session, so middleware must let EXACTLY those two paths through. Driven
-// through the real middleware (importing the route directly cannot see this layer).
 describe("Stripe webhook routes are public by EXACT path only", () => {
   const post = (path: string) => middleware(new NextRequest(new URL(path, ORIGIN), { method: "POST", body: "{}" }));
   const redirectsToLogin = (res: Response) => res.status >= 300 && res.status < 400 && new URL(res.headers.get("location") ?? "/", ORIGIN).pathname === "/login";

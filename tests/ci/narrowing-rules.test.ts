@@ -7,8 +7,6 @@ import { classify } from "../../scripts/classify-changes.mjs";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { dbHelperReach } from "../../scripts/import-graph.mjs";
 
-// CI-SELECT-02 R1 and R2. Both used to force the FULL matrix. Each is narrowed only where the claim "nothing else can run this" is PROVED, and
-// every case the proof cannot cover keeps the full matrix.
 type R = { full_matrix_required: boolean; database: boolean; payment: boolean; mobile: boolean; google_calendar: boolean; ci_workflows: boolean; browser_core: boolean };
 const c = (...f: string[]) => classify(f) as R;
 
@@ -87,7 +85,7 @@ describe("R2: a test of the selector is a unit test, not a CI-system change", ()
   it("FAIL-SAFE: anything else under tests/ci, the selector itself and the workflows still force the full matrix", () => {
     for (const f of ["tests/ci/fixtures/plan.json", "tests/ci/helpers/x.ts", "scripts/classify-changes.mjs", "scripts/test-dependencies.mjs", "scripts/import-graph.mjs", ".github/workflows/ci.yml"]) {
       const r = c(f);
-      if (f === "scripts/import-graph.mjs") continue; // asserted below
+      if (f === "scripts/import-graph.mjs") continue;
       expect(r.ci_workflows, f).toBe(true);
       expect(r.full_matrix_required, f).toBe(true);
     }

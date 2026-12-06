@@ -6,10 +6,6 @@ import {
 } from "@/lib/google-calendar/destination-scopes";
 import { buildAuthorizationUrl, fetchTokenInfoScopes } from "@/lib/google-calendar/oauth";
 
-// Phase B2.4 — the DESTINATION scope-upgrade authorization URL + the granted-scope
-// tokeninfo fallback. Broad calendar.events is fully retired: only the exact
-// destination scopes (calendar.app.created / calendar.events.owned) are ever
-// requested.
 const EVENTS_BROAD = "https://www.googleapis.com/auth/calendar.events";
 
 const saved = {
@@ -46,12 +42,11 @@ describe("destination scope-upgrade authorization URL", () => {
     expect(scope).toBe(CALENDAR_APP_CREATED_SCOPE);
     expect(scope).not.toContain(EVENTS_BROAD);
     expect(scope).not.toContain("calendar.readonly");
-    expect(scope).not.toMatch(/auth\/calendar($|\s)/); // no broad full-calendar scope
+    expect(scope).not.toMatch(/auth\/calendar($|\s)/);
   });
   it("existing-owned: requests ONLY calendar.events.owned (and NOT broad calendar.events)", () => {
     const scope = upgradeUrl(CALENDAR_EVENTS_OWNED_SCOPE).searchParams.get("scope") ?? "";
     expect(scope).toBe(CALENDAR_EVENTS_OWNED_SCOPE);
-    // The exact-match: the broad prefix scope must NOT be requested on its own.
     expect(scope.split(" ")).not.toContain(EVENTS_BROAD);
   });
   it("preserves the Phase-A grant via include_granted_scopes=true + offline + prompt=consent", () => {

@@ -3,11 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { NEEDS_ATTENTION_COMPACT_COUNT } from "@/app/(app)/dashboard/needs-attention-panel";
 
-// HON-65 shared UI lesson, applied to the Needs Attention panel: no anchor
-// jumps, state and focus preserved, nothing that writes. These are source
-// guards; the real click journey (expand with the keyboard, focus stays on the
-// toggle, phone width) is a browser proof owned by Photos and is not claimed here.
-
 const SRC = readFileSync(
   join(process.cwd(), "app/(app)/dashboard/needs-attention-panel.tsx"),
   "utf8",

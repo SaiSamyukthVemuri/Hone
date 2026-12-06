@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The admit and replace results carry a delivery email, a name and the raw token. Prove none of the three reaches a logger, an error reporter, a
-// redirect, a thrown error or a returned result, on success and on every failure path.
-
 const h = vi.hoisted(() => ({
   mode: "success" as string,
   unknownRun: false,
@@ -40,7 +37,6 @@ vi.mock("@/lib/waitlist/send-time-fit", () => ({ computeConsultationFit: async (
 vi.mock("@/lib/waitlist/over-invite-deliver", () => ({
   mayStillSend: async () => "sendable" as const,
   deliverIssued: async (_s: string, issued: { rawToken: string; deliveryEmail: string | null; deliveryName: string | null }) => {
-    // The deliverer holds the secrets; a failing mode throws an error that CARRIES them, as a careless provider error might.
     if (h.mode === "deliver_throws") throw new Error(`provider failed for ${issued.deliveryEmail} ${issued.rawToken} ${issued.deliveryName}`);
     return h.mode === "delivery_refused" ? "refused" : "accepted";
   },

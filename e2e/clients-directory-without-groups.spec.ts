@@ -2,9 +2,6 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 
-// Custom client groups were removed, and their tables were never applied. This spec proves the standard directory
-// works on a database WITHOUT those tables, for an owner and for a practitioner, and that no group control, link,
-// warning or old route survives. It never installs or removes schema.
 const GONE = [/Client groups?/i, /Manage groups/i, /All groups/i, /Reload to try again/i, /Groups unavailable/i];
 
 async function noGroupUi(page: Page, who: string) {
@@ -25,7 +22,6 @@ async function standardDirectory(page: Page, who: string) {
   await expect(page.getByRole("link", { name: "Active clients" })).toHaveAttribute("aria-current", "page");
   await noGroupUi(page, who);
 
-  // Search
   const search = page.getByRole("searchbox", { name: "Search clients" });
   await search.fill("Gx 02");
   await search.press("Enter");
@@ -34,8 +30,6 @@ async function standardDirectory(page: Page, who: string) {
   await expect(page.getByText("Gx 01")).toHaveCount(0);
   await noGroupUi(page, who);
 
-  // Standard filter and sort, then clear
-  // The quick-filter checkbox is visually hidden inside its label.
   await page.locator("label", { has: page.getByRole("checkbox", { name: "No upcoming appointment" }) }).click();
   await expect(page.getByRole("checkbox", { name: "No upcoming appointment" })).toBeChecked();
   await expect(page).toHaveURL(/filter=no_upcoming/);
@@ -45,7 +39,6 @@ async function standardDirectory(page: Page, who: string) {
   await expect(page).not.toHaveURL(/[?&](q|filter|sort)=/);
   await expect(page.getByText("Gx 01").first()).toBeVisible();
 
-  // Archived view
   await page.getByRole("link", { name: "Archived clients" }).click();
   await expect(page).toHaveURL(/view=archived/);
   await expect(page.getByRole("link", { name: "Archived clients" })).toHaveAttribute("aria-current", "page");
@@ -54,7 +47,6 @@ async function standardDirectory(page: Page, who: string) {
   await expect(page.getByRole("combobox", { name: "Last visit" })).toHaveCount(0);
   await noGroupUi(page, who);
 
-  // Old links land on the standard directory (a group parameter keeps only the standard ones)
   await page.goto("/clients/groups");
   await expect(page).toHaveURL(/\/clients$/);
   await page.goto("/clients?group=3f2c0000-0000-4000-8000-000000000000&q=Gx");
@@ -62,7 +54,6 @@ async function standardDirectory(page: Page, who: string) {
   await expect(page.getByText("Gx 01").first()).toBeVisible();
   await noGroupUi(page, who);
 
-  // A client profile has no groups card
   await page.goto("/clients");
   await page.getByRole("link", { name: /^Open Gx 01|Gx 01/ }).first().click();
   await noGroupUi(page, who);

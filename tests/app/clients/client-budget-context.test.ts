@@ -3,22 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { exportSpec } from "@/lib/export/resource-registry";
 
-// CLIENT BUDGET CONTEXT — Chloe pilot feedback.
-//
-// Budget moved OFF treatment plans (where a client with three plans had three
-// budget answers) and ONTO the client, surfaced on the existing Consultation &
-// Skin/Hair tab.
-//
-// Section 1 is BEHAVIOURAL: the real updateClientBudgetContextAction runs
-// against an in-memory fake implementing the PostgREST semantics it uses, so a
-// test that says "persisted" is asserting the row the action actually wrote.
-//
-// Section 2 pins the SINGLE-AUTHORITY and NO-DATA-LOSS contracts on the
-// treatment-plan side by source, following the convention stated in
-// tests/app/clients/intake-review-ui-state.ts: the unit lane runs
-// `environment: "node"` and the repo ships no jsdom / RTL, so rendered
-// behaviour is proven in the browser lane and structure is pinned here.
-
 type Row = Record<string, unknown>;
 
 type DbState = {
@@ -35,12 +19,8 @@ const PRAC = "prac-a";
 
 const state: DbState = { clients: [], budget: [], failUpsertWith: null };
 
-// Supports exactly the chains the action uses:
-//   clients:               .select(cols).eq().eq().maybeSingle()
-//   client_budget_context: rpc("upsert_client_budget_context", ...)  (HON-130: the SECURITY INVOKER wrapper of the same upsert)
 function makeFakeSupabase(db: DbState) {
   return {
-    // The wrapper's behaviour, modelled: the practitioner and the studio come from the SESSION and the client row, never from an argument.
     async rpc(name: string, args: Row) {
       if (name !== "upsert_client_budget_context") throw new Error(`fake supabase: unexpected rpc ${name}`);
       if (db.failUpsertWith) {
@@ -128,8 +108,6 @@ function currentBudget(clientId = CLIENT): Row | undefined {
 beforeEach(() => {
   state.clients = [
     { id: CLIENT, studio_id: STUDIO },
-    // A client that exists but belongs to ANOTHER studio. The session below
-    // is always scoped to STUDIO, so this is the forged-pointer case.
     { id: FOREIGN_CLIENT, studio_id: OTHER_STUDIO },
   ];
   state.budget = [];
@@ -141,10 +119,6 @@ beforeEach(() => {
     studio: { id: STUDIO },
   });
 });
-
-// ---------------------------------------------------------------------------
-// 1. BEHAVIOURAL — the real action against a fake PostgREST
-// ---------------------------------------------------------------------------
 
 describe("client budget context: persistence", () => {
   it("A. a client with no context has no row at all (empty state, no chip)", () => {
@@ -254,7 +228,6 @@ describe("client budget context: persistence", () => {
         client_id: CLIENT,
         budget_level: "no_stated_limit",
         budget_notes: "",
-        // Both of these are attacker-controlled and must be ignored.
         updated_by_practitioner_id: "prac-attacker",
         studio_id: OTHER_STUDIO,
       }),
@@ -285,7 +258,6 @@ describe("client budget context: authorization", () => {
       }),
     );
     expect(r).toEqual({ ok: false, error: "Client not found." });
-    // The decisive assertion: no row for the foreign client, and no row at all.
     expect(currentBudget(FOREIGN_CLIENT)).toBeUndefined();
     expect(state.budget).toHaveLength(0);
   });
@@ -317,7 +289,6 @@ describe("client budget context: authorization", () => {
       ),
     );
     expect(src).toContain("getCurrentPractitionerWithStudio()");
-    // No admin/service-role escape hatch on this path.
     expect(src).not.toContain("createAdminClient");
     expect(src).not.toMatch(/formData\.get\(\s*["']studio_id["']\s*\)/);
     expect(src).not.toMatch(
@@ -336,7 +307,6 @@ describe("client budget context: input validation", () => {
       }),
     );
     expect(r).toEqual({ ok: false, error: "Unrecognised budget level." });
-    // A silent downgrade would have written a row and reported success.
     expect(state.budget).toHaveLength(0);
   });
 
@@ -373,10 +343,6 @@ describe("client budget context: input validation", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 2. SINGLE AUTHORITY + NO DATA LOSS on the treatment-plan side
-// ---------------------------------------------------------------------------
-
 const ROOT = join(__dirname, "../../..");
 const PLAN_ACTIONS = readFileSync(
   join(ROOT, "app/(app)/clients/[id]/treatment-plans-actions.ts"),
@@ -395,11 +361,6 @@ const CLIENT_PAGE = readFileSync(
   "utf8",
 );
 
-// Strip comments so these pins assert what the code DOES, not what a comment
-// happens to mention. JSX comment blocks ({/* … */}) and /* … */ blocks are
-// removed whole — a line-only filter leaves their continuation lines behind,
-// which is exactly how a "the old control is gone" assertion can be fooled by
-// the comment explaining that it is gone.
 function codeOnly(src: string): string {
   return src
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
@@ -423,9 +384,6 @@ describe("treatment plan: no longer a budget authority", () => {
   });
 
   it("the plan writer never writes budget_notes — the column is left ALONE", () => {
-    // This is the data-loss tripwire. If budget_notes reappears in the update
-    // object it resolves from an absent form field to null, and the next
-    // unrelated plan edit silently erases a historical note.
     expect(PLAN_ACTIONS_CODE).not.toMatch(/budget_notes\s*:/);
     expect(PLAN_ACTIONS_CODE).not.toMatch(
       /formData\.get\(\s*["']budget_notes["']\s*\)/,
@@ -434,7 +392,6 @@ describe("treatment plan: no longer a budget authority", () => {
 
   it("J. a legacy non-empty plan budget note still renders, clearly labelled", () => {
     expect(PLAN_CARD).toContain("Legacy plan budget note");
-    // Guarded on non-emptiness: no empty legacy section.
     expect(PLAN_CARD_CODE).toMatch(/\{plan\.budget_notes && \(/);
   });
 
@@ -445,32 +402,15 @@ describe("treatment plan: no longer a budget authority", () => {
       join(ROOT, "app/(app)/settings/data/actions.ts"),
       "utf8",
     );
-    // Still selected into, and still a column of, treatment_plans.csv.
-    // TRUTH-01A/F4: the export SELECT moved to EXPORT_SELECTS, keyed by the
-    // resource the query feeds. Pinned against that map rather than the file.
-    // TRUTH-01A/F7: there is no static select map any more — the audited
-    // SELECT is the one the query executes. The durable pin is the registry
-    // declaration, which the exporter refuses to contradict at run time.
     expect(exportSpec("treatment_plans").includedColumns).toContain(
       "treatment_goal_minutes_override",
     );
     expect(exportSpec("treatment_plans").includedColumns).toContain("budget_notes");
-    // TRUTH-01A: the emitted header row moved to the export resource registry.
-    // The invariant is the same — treatment_plans.csv still carries the legacy
-    // budget column — and is now asserted against the declaration the exporter
-    // actually reads.
     expect(exportSpec("treatment_plans").csvHeaders).toContain("budget_notes");
     expect(exportSpec("treatment_plans").includedColumns).toContain("budget_notes");
   });
 
   it("there is exactly ONE writer of client budget context, repo-wide", () => {
-    // A second writer anywhere is a competing storage authority, which is the
-    // exact class of bug this whole change exists to remove. Grep the tree
-    // rather than a hand-listed set of files, so a NEW file cannot introduce a
-    // second authority without failing here.
-    // Matches BOTH the string literal and the shared constant, so moving a
-    // call site onto CLIENT_BUDGET_CONTEXT_RELATION cannot hide it from this
-    // census.
     const touchers = require("node:child_process")
       .execSync(
         `grep -rlE 'from\\("client_budget_context"\\)|from\\(CLIENT_BUDGET_CONTEXT_RELATION\\)' app lib components 2>/dev/null || true`,
@@ -481,12 +421,9 @@ describe("treatment plan: no longer a budget authority", () => {
       .filter(Boolean)
       .sort();
     expect(touchers).toEqual([
-      // the export (read-only)
       "app/(app)/settings/data/actions.ts",
-      // the single reader for the UI
       "lib/budget/queries.ts",
     ].sort());
-    // HON-130: the single WRITER now calls the database command that wraps the upsert. Exactly one caller, repo-wide.
     const writers = require("node:child_process")
       .execSync(`grep -rl 'upsert_client_budget_context' app lib components 2>/dev/null || true`, { cwd: ROOT, encoding: "utf8" })
       .trim()
@@ -495,7 +432,6 @@ describe("treatment plan: no longer a budget authority", () => {
       .sort();
     expect(writers).toEqual(["app/(app)/clients/[id]/budget-context-actions.ts"]);
 
-    // Of those, only the action mutates.
     const mutators = touchers.filter((f: string) => {
       const src = readFileSync(join(ROOT, f), "utf8");
       const idx = src.search(
@@ -503,7 +439,7 @@ describe("treatment plan: no longer a budget authority", () => {
       );
       return /\.(upsert|insert|update|delete)\(/.test(src.slice(idx, idx + 400));
     });
-    expect(mutators).toEqual([]); // no direct table write remains: the one writer goes through the command
+    expect(mutators).toEqual([]);
   });
 });
 
@@ -542,12 +478,10 @@ describe("consultation surface", () => {
   });
 
   it("M. chips meet the 44px touch-target floor", () => {
-    // min-h-11 == 2.75rem == 44px.
     const chipBlock = BUDGET_CARD.slice(
       BUDGET_CARD.indexOf("CLIENT_BUDGET_LEVELS.map"),
     );
     expect(chipBlock).toContain("min-h-11");
-    // Chips wrap rather than overflow a 390px viewport.
     expect(BUDGET_CARD).toContain("flex flex-wrap gap-2");
   });
 
@@ -557,8 +491,6 @@ describe("consultation surface", () => {
   });
 
   it("selecting a chip does NOT inject boilerplate into the textarea", () => {
-    // The chip only sets state; the textarea stays uncontrolled on its own
-    // defaultValue. Any setNotes(...) driven by a chip would be the bug.
     expect(BUDGET_CARD).toContain("onClick={() => chooseLevel(selected ? null : value)}");
     expect(BUDGET_CARD).not.toMatch(/setNotes\(/);
     expect(BUDGET_CARD).not.toMatch(/Budget classification/i);
@@ -567,9 +499,6 @@ describe("consultation surface", () => {
 
 describe("N. budget context never reaches a client-facing surface", () => {
   it("no public/portal/email/sms/cron/stripe surface imports it", () => {
-    // Mirrors the client_personal_notes import audit. The grep is over the
-    // whole tree so a new importer anywhere fails this rather than only the
-    // directories that existed when it was written.
     const out = require("node:child_process")
       .execSync(
         "grep -rln 'client-budget-card\\|budget-context-actions\\|client_budget_context\\|lib/budget/' " +

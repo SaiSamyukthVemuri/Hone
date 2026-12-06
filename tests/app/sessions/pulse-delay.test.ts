@@ -8,12 +8,6 @@ import {
   PULSE_DELAY_RANGE_ERROR,
 } from "@/lib/constants";
 
-// Feature B (Chloe charting feedback): when multiple high-frequency pulses are
-// recorded (pulse_count > 1), a "Pulse delay" field appears (seconds, default
-// 0.5, range 0.03–1.90) and saves onto electrolysis_entries.pulse_delay_seconds
-// (migration 0102). Single-pulse entries are unaffected (null). Source-grep the
-// wiring across both live forms, both write paths, and the display surface.
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -87,7 +81,6 @@ describe("pulse delay: saved only when pulse_count > 1 (single-pulse unaffected)
   it("block-actions resolves null when pulse_count <= 1", () => {
     expect(BLOCK_ACTIONS).toMatch(/function resolvePulseDelaySeconds/);
     expect(BLOCK_ACTIONS).toMatch(/if \(count <= 1\) return null/);
-    // Written at the entry insert/update sites.
     expect(BLOCK_ACTIONS).toMatch(
       /pulse_delay_seconds: resolvePulseDelaySeconds\(readings\)/,
     );
@@ -104,7 +97,6 @@ describe("pulse delay: displays in previous-session / treatment memory", () => {
       /pulseCount > 1 &&\s*\n?\s*entry\.pulse_delay_seconds != null/,
     );
     expect(ENTRY_ROW).toMatch(/toFixed\(2\)\}s delay/);
-    // Pushed alongside every pulse-count render path.
     expect(
       (ENTRY_ROW.match(/push\(pulseDelayLabel\)/g) ?? []).length,
     ).toBeGreaterThanOrEqual(3);

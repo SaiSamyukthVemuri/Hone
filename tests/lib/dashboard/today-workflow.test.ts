@@ -12,10 +12,6 @@ import {
   type TodayWorkflowInput,
 } from "@/lib/dashboard/today-workflow";
 
-// Chloe: "Today and the Daily Prep Brief are redundant." They were: every
-// appointment rendered twice on one screen, and the two lists disagreed about
-// the same facts. These prove the ONE combined derivation.
-
 function input(over: Partial<TodayWorkflowInput> = {}): TodayWorkflowInput {
   return {
     appointmentId: "appt-1",
@@ -24,8 +20,6 @@ function input(over: Partial<TodayWorkflowInput> = {}): TodayWorkflowInput {
     timeLabel: "9:00 AM",
     status: "confirmed",
     serviceName: "Electrolysis 30",
-    // CLIN-BEFORE-TODAY-F2: the reads returned. Every case in this file is a
-    // successful read, so the fail-closed cases live in their own suite.
     unavailable: false,
     hasHistory: true,
     nextVisitNote: null,
@@ -40,9 +34,6 @@ function input(over: Partial<TodayWorkflowInput> = {}): TodayWorkflowInput {
 
 describe("1. chronological order is the input order — never re-sorted", () => {
   it("preserves input order even when priorities would reorder it", () => {
-    // Priority 6 (nothing notable) first, priority 1 (a recorded note) last.
-    // The old brief sorted by priority; the day must not be reordered, because
-    // she works through it in time.
     const items = buildTodayWorkflow([
       input({ appointmentId: "a", timeLabel: "9:00 AM" }),
       input({
@@ -58,7 +49,6 @@ describe("1. chronological order is the input order — never re-sorted", () => 
       "10:00 AM",
       "11:00 AM",
     ]);
-    // Priority is still computed — as an in-card signal only.
     expect(items[1].priority).toBe(1);
     expect(items[0].priority).toBe(6);
   });
@@ -72,7 +62,6 @@ describe("2-4. identity: one appointment → one item, joined by appointmentId",
   });
 
   it("TWO appointments for the SAME client stay two separate items", () => {
-    // The real case: a consultation at 9 and a treatment at 2, same person.
     const items = buildTodayWorkflow([
       input({
         appointmentId: "appt-morning",
@@ -94,7 +83,6 @@ describe("2-4. identity: one appointment → one item, joined by appointmentId",
       "appt-morning",
       "appt-afternoon",
     ]);
-    // ...each keeping its OWN status and charting state.
     expect(items[0].status).toBe("completed");
     expect(items[0].charting).toBe("needs");
     expect(items[1].status).toBe("confirmed");
@@ -110,7 +98,6 @@ describe("2-4. identity: one appointment → one item, joined by appointmentId",
     expect(map.size).toBe(2);
     expect(map.get("a1")?.timeLabel).toBe("9:00 AM");
     expect(map.get("a2")?.timeLabel).toBe("2:00 PM");
-    // Joining by client would have collapsed these to one.
     expect(new Set([...map.values()].map((i) => i.clientId)).size).toBe(1);
   });
 
@@ -124,9 +111,6 @@ describe("2-4. identity: one appointment → one item, joined by appointmentId",
 
 describe("5-7. the note facts each resolve ONCE", () => {
   it("Remember comes from nextVisitNote, and is never also the caution text", () => {
-    // compactBeforeToday's `rememberLine` is `watchLines[0] ?? plan`, so when a
-    // watch line existed the old Today card printed the CAUTION under
-    // "Remember:" and the brief printed it again under "Caution noted:".
     const [item] = buildTodayWorkflow([
       input({
         nextVisitNote: "Try 0.6 mA next time.",
@@ -162,8 +146,6 @@ describe("5-7. the note facts each resolve ONCE", () => {
     const [noHistory] = buildTodayWorkflow([
       input({ hasHistory: false, setupLine: "27.12 MHz · Ballet F3" }),
     ]).items;
-    // A "latest setup" for someone with no charted history is noise; the
-    // no-history state already says everything.
     expect(noHistory.setup).toBeNull();
   });
 });
@@ -173,8 +155,6 @@ describe("8-9. intake and charting are single-sourced states, not reminder lines
     for (const intake of ["reviewed", "submitted", "in_progress", "none"] as const) {
       const [item] = buildTodayWorkflow([input({ intake })]).items;
       expect(item.intake).toBe(intake);
-      // The old brief pushed "Intake incomplete" / "Intake awaiting review" /
-      // "No intake on file" as extra lines beside the pill. Gone.
       expect(item.missingRecords.join(" ")).not.toMatch(/intake/i);
     }
   });
@@ -239,8 +219,6 @@ describe("11. relationship state is stated once", () => {
 
   it("the model emits no 'Returning client' badge string", () => {
     const [item] = buildTodayWorkflow([input({ hasHistory: true })]).items;
-    // The old brief built a subtitle "Returning client · <service>" and a
-    // duplicate tags array. Both duplicated facts already visible on the card.
     expect(JSON.stringify(item)).not.toMatch(/Returning client/);
     expect(JSON.stringify(item)).not.toMatch(/No prior treatment history yet/);
     expect(item).not.toHaveProperty("tags");
@@ -320,9 +298,6 @@ describe("13. purity", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Wiring pins: the dashboard renders ONE list and the old brief is gone.
-// ---------------------------------------------------------------------------
 describe("dashboard wiring", () => {
   const PAGE = readFileSync(
     join(process.cwd(), "app/(app)/dashboard/page.tsx"),
@@ -339,23 +314,12 @@ describe("dashboard wiring", () => {
     expect(PAGE).not.toMatch(/DailyPrepBriefCard/);
     expect(PAGE).not.toMatch(/daily-prep-brief/);
     expect(PAGE).not.toMatch(/buildDailyPrepBrief/);
-    // Exactly ONE rendered appointment list: one <AppointmentRow>, one <li>
-    // keyed by appointment. (Other visibleAppointments.map() calls extract ids
-    // for batched lookups and render nothing.)
     expect(PAGE.match(/<AppointmentRow/g) ?? []).toHaveLength(1);
     expect(PAGE.match(/<li key=\{appt\.id\}>/g) ?? []).toHaveLength(1);
-    // ...and only ONE place maps the appointments into JSX at all, so a second
-    // list cannot be reintroduced beside it.
     expect(PAGE.match(/visibleAppointments\.map\(\(appt\) => \(/g) ?? []).toHaveLength(1);
-    // No RENDERED "Daily prep brief" heading. (The code comments explain why
-    // the card was retired; that prose is not a rendered heading.)
     const rendered = PAGE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
     expect(rendered).not.toMatch(/Daily prep brief/i);
   });
-
-  // DASH-TRUTH-04: the daily workspace no longer asks a practitioner to email
-  // the founder. The quiet pilot feedback footers under Today and To do are
-  // gone, along with the earlier large "Pilot learning" card.
 
   const row = PAGE.slice(PAGE.indexOf("function AppointmentRow(")).replace(/\/\*[\s\S]*?\*\//g, "");
   const safety = readFileSync("app/(app)/dashboard/row-safety-lines.tsx", "utf8");
@@ -381,7 +345,6 @@ describe("dashboard wiring", () => {
   });
 
   it("adds NO new database query for the combined view", () => {
-    // The workflow is derived from facts already loaded; it must not await.
     const start = PAGE.indexOf("const todayWorkflowInputs");
     const end = PAGE.indexOf("const workflowByAppointment");
     expect(start).toBeGreaterThan(-1);
@@ -389,10 +352,6 @@ describe("dashboard wiring", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// One Today empty state. DaySummary used to print "No appointments today." as
-// well as EmptyDayState, so the empty day said it twice.
-// ---------------------------------------------------------------------------
 describe("empty day renders ONE empty state", () => {
   const PAGE = readFileSync(
     join(process.cwd(), "app/(app)/dashboard/page.tsx"),
@@ -401,10 +360,6 @@ describe("empty day renders ONE empty state", () => {
   const rendered = PAGE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
   it("only EmptyDayState renders the empty-day sentence", () => {
-    // The sentence itself moved into `emptyDayMessage`, which says "today"
-    // only when the roster really is showing today. What this test guards is
-    // unchanged: exactly ONE surface prints it, and that surface is
-    // EmptyDayState.
     expect(rendered.match(/emptyDayMessage\(/g) ?? []).toHaveLength(1);
     const emptyState = rendered.slice(rendered.indexOf("function EmptyDayState("));
     expect(emptyState).toContain("emptyDayMessage(selectedDay, todayLocal)");
@@ -415,7 +370,6 @@ describe("empty day renders ONE empty state", () => {
     expect(rendered).not.toContain("function DaySummary(");
     expect(rendered).not.toContain("<DaySummary");
     const strip = readFileSync(join(process.cwd(), "app/(app)/dashboard/summary-strip.tsx"), "utf8");
-    // no sub-label on an empty day (EmptyDayState says it once); otherwise "N client(s)"
     expect(strip).toMatch(/appointmentCount > 0 &&/);
     expect(strip).toMatch(/clientCount === 1 \? "client" : "clients"/);
     expect(strip).not.toContain("No appointments today.");
@@ -423,10 +377,6 @@ describe("empty day renders ONE empty state", () => {
   });
 
   it("the Book appointment action still points at the calendar", () => {
-    // Its href is no longer a literal: it carries the day being viewed, so
-    // stepping to a date and pressing the obvious book button does not land
-    // on today's week. On actual today the helper still yields "/calendar",
-    // which is asserted where the helper itself is tested.
     expect(rendered).toMatch(
       /calendarHrefForDashboardDay\([\s\S]{0,120}\)[\s\S]{0,300}Book appointment/,
     );

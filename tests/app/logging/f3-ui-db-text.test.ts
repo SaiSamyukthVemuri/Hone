@@ -3,15 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { captureConsole } from "../../lib/sms/helpers/log-capture";
 import { classifyDbFailure, userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 
-// MSG-LOG-RAW-ERROR (F3). Server actions that RETURN a failure to the page
-// must not put a database error's text in the result. Eleven sites across
-// treatment-plans-actions.ts and settings/data/actions.ts. Every case below
-// feeds a fake error whose message, details and hint all carry synthetic text
-// (an address, a phone number, a constraint name and an
-// "invalid input syntax ... \"<value>\"" sentence) and asserts none of it
-// reaches the returned result or the log; known SQLSTATEs keep a distinct
-// fixed sentence. Synthetic values only.
-
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
@@ -22,9 +13,6 @@ const LEAKS = ["leak.probe", "example.test", "555 010", "5550100199", "clients_e
 type Hostile = { code?: string; message: string; details: string; hint: string };
 const hostile = (code?: string): Hostile => ({ code, message: HOSTILE, details: HOSTILE, hint: HOSTILE });
 
-// A scripted, chainable stand-in for the user-scoped Supabase client. Every
-// builder method returns the same proxy; awaiting it (or .single/.maybeSingle)
-// answers from the script, which sees the table and the first verb used.
 type Answer = { data: unknown; error: Hostile | null };
 const world = vi.hoisted(() => ({
   script: (_table: string, _verb: string): { data: unknown; error: unknown } => ({ data: null, error: null }),
@@ -40,7 +28,6 @@ function makeClient() {
         get(_t, prop: string) {
           if (prop === "then") return (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => answer().then(res, rej);
           if (prop === "single" || prop === "maybeSingle") return () => answer();
-          // The export reads the executed select off the built request (provenance).
           if (prop === "url") return { searchParams: new URLSearchParams({ select: selected }) };
           return (..._a: unknown[]) => {
             if (prop === "insert" || prop === "update" || prop === "delete" || prop === "upsert") verb = prop;
@@ -61,8 +48,6 @@ vi.mock("@/lib/supabase/queries", () => ({
     studio: { id: "s1", name: "Willow Studio" },
   }),
 }));
-// The saved-answers export reads through the owner-gated function with the admin client. Here it answers with no rows unless a test scripts it, so
-// every other read in these cases is what actually fails.
 let answersRpc: () => { data: unknown; error: unknown } = () => ({ data: [], error: null });
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: async () => answersRpc() }) }));
 
@@ -104,7 +89,6 @@ async function plans() {
   return import("@/app/(app)/clients/[id]/treatment-plans-actions");
 }
 
-// Script helper: the plan check passes; the named table/verb fails.
 function failAt(table: string, verb: string, error: Hostile): void {
   world.script = (t, v) => {
     if (t === "treatment_plans" && v === "select") return { data: PLAN_OK, error: null };
@@ -119,7 +103,6 @@ describe("the classifier", () => {
     expect(classifyDbFailure("42501")).toBe("permission");
     for (const c of ["40001", "40P01", "55P03", "57014"]) expect(classifyDbFailure(c)).toBe("busy");
     for (const c of ["23503", "23505", "23P01"]) expect(classifyDbFailure(c)).toBe("conflict");
-    // PEER-1162 L1: a missing required value and a failed CHECK are not collisions with other records.
     for (const c of ["23502", "23514"]) expect(classifyDbFailure(c)).toBe("invalid");
     for (const c of ["22P02", "XX000", "unknown", "42P01"]) expect(classifyDbFailure(c)).toBe("generic");
   });

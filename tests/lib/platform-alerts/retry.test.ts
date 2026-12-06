@@ -7,8 +7,6 @@ import {
   type KeyedSendOutcome,
 } from "@/lib/platform-alerts/retry";
 
-// HON-84: bounded in-call retry for an operator alert email. Fake timers only; nothing is sent anywhere.
-
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-12-04T12:00:00Z"));
@@ -21,7 +19,6 @@ const ok = (id = "msg_1"): KeyedSendOutcome => ({ status: "accepted", messageId:
 const refused = (code: string | null): KeyedSendOutcome => ({ status: "rejected", code } as KeyedSendOutcome);
 const unsure: KeyedSendOutcome = { status: "ambiguous", reason: "timeout" };
 
-/** Answers in order; records the virtual time each attempt started. */
 function scripted(answers: Array<KeyedSendOutcome | "hang">) {
   const startedAt: number[] = [];
   const send = vi.fn(async () => {
@@ -143,8 +140,6 @@ describe("reading the provider's answer", () => {
 });
 
 describe("an SDK-level transport failure is ambiguous, never a refusal (Codex P2 on #1948)", () => {
-  // resend's fetchRequest RETURNS (does not throw) { name: "application_error", statusCode: null } when fetch itself fails, and an
-  // application_error with the HTTP status when the response body cannot be read. Either way the request may have been accepted.
   const fetchFailed = { data: null, error: { name: "application_error", statusCode: null, message: "Unable to fetch data." } };
   const unreadable = { data: null, error: { name: "application_error", statusCode: 502, message: "Internal server error." } };
   const refusal = { data: null, error: { name: "validation_error", statusCode: 422 } };

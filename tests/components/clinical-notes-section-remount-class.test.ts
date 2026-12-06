@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// HON-130, Codex P2s on 87e92b688 / e3f32fe0b (one family: a card remounted while an operation of its key is out, or a view holding a stale copy of what the
-// registry entry owns). The entry is the single owner of a draft lifecycle: its generation, its busy flag, and the result of a Save that finished.
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -12,8 +10,8 @@ const { ClinicalNotesSection } = await import("@/components/clinical-notes-secti
 const { endIdentity, acquireEntry, publishSaved, subscribeSaved } = await import("@/lib/note-drafts/draft-registry");
 
 const C = "33333333-3333-4333-8333-333333333333";
-const N1 = "77777777-7777-4777-8777-777777777777"; // the OLDER note: not superseded, not the latest
-const N2 = "88888888-8888-4888-8888-888888888888"; // the latest note
+const N1 = "77777777-7777-4777-8777-777777777777";
+const N2 = "88888888-8888-4888-8888-888888888888";
 const NEW = "99999999-9999-4999-8999-999999999999";
 const G1 = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const note = (id: string, occurred: string) => ({
@@ -45,15 +43,15 @@ describe("the older-note panel's Discard is an operation of the key's registry e
     const discard = vi.fn(() => new Promise<{ ok: boolean }>((r) => (answer = r)));
     const props = { clientId: C, sections: [section(NOTES)], addAction: noop, reviseAction: noop, drafts: [stored], draftActions: { scope: "p:s", save: (async () => ({ status: "ok", revision: 3, savedAt: "t", generation: G1 })) as never, discard: discard as never } };
     const one = await render(props);
-    await click(button(one.host, "Cancel")); // the reopened editor is cancelled: the panel is the way to the draft
+    await click(button(one.host, "Cancel"));
     await click(panelDiscard(one.host));
-    await click(button(one.host, "Discard")); // confirm: the request is out
+    await click(button(one.host, "Discard"));
     expect(discard).toHaveBeenCalledTimes(1);
-    await act(async () => one.root.unmount()); // the person switches away from Treatment ...
-    const two = await render(props); // ... and back: the page's draft reopens the editor
+    await act(async () => one.root.unmount());
+    const two = await render(props);
     const ta = two.host.querySelector("textarea") as HTMLTextAreaElement;
     expect(ta).toBeTruthy();
-    expect(ta.readOnly).toBe(true); // the Discard is still out on the ENTRY, so nothing typed now can be queued for the settle to delete
+    expect(ta.readOnly).toBe(true);
     await act(async () => { answer({ ok: false }); });
     expect((two.host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(false);
     await act(async () => two.root.unmount());
@@ -64,7 +62,6 @@ describe("the older-note panel discards the entry's CURRENT generation", () => {
   it("K00U: another tab ended G1 and this tab went on as a new lifecycle G2; the panel's Discard names G2, not the page-load G1", async () => {
     const discard = vi.fn<(...a: unknown[]) => Promise<{ ok: boolean }>>(async () => ({ ok: true }));
     const actions = { scope: "p:s", save: (async () => ({ status: "ok", revision: 3, savedAt: "t", generation: G1 })) as never, discard: discard as never };
-    // This tab's entry: created from the page's draft (G1), whose lifecycle then ended elsewhere; typing here starts a new lifecycle with a new generation.
     const entry = acquireEntry(KEY, stored, actions, () => undefined);
     entry.saver.settle();
     entry.saver.change({ body: "NEWER TEXT HERE" });
@@ -93,11 +90,11 @@ describe("a Save that finishes after the card was remounted reaches the replacem
     await act(async () => { one.host.querySelector("form")!.requestSubmit(); });
     await act(async () => one.root.unmount());
     const two = await render(props);
-    await click(button(two.host, "Add note")); // locked while the Save is out
+    await click(button(two.host, "Add note"));
     expect((two.host.querySelector("textarea") as HTMLTextAreaElement).readOnly).toBe(true);
     await act(async () => { answer({ ok: true, note: { ...note(NEW, "2026-11-20T00:00:00Z"), body: "SAVED NOTE BODY" }, author_name: "P" }); });
-    expect(two.host.textContent).toContain("SAVED NOTE BODY"); // the replacement card learned the result
-    expect(two.host.querySelector("textarea")).toBeNull(); // and its editor is closed, not unlocked with the submitted text
+    expect(two.host.textContent).toContain("SAVED NOTE BODY");
+    expect(two.host.querySelector("textarea")).toBeNull();
     await act(async () => two.root.unmount());
   });
 });

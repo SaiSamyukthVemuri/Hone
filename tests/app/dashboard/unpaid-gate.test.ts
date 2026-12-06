@@ -4,11 +4,6 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-65: the Needs attention unpaid reminders (#1356) are behind HONE_DASHBOARD_UNPAID_ENABLED, default OFF. With it OFF the unpaid
-// loader is never called, the panel has no unpaid item, no window note, no "Show all outstanding" link and no "Could not check unpaid
-// balances" entry, `?unpaid=all` changes nothing, and the heading count excludes unpaid. With it ON, behaviour is #1356's, unchanged.
-// These render the REAL section and heading count (as loader-failure-degrades does), with only the data loaders faked.
-
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/dashboard/attention-actions", () => ({ dismissAttentionAction: vi.fn(), restoreAttentionAction: vi.fn() }));
@@ -38,7 +33,6 @@ const ok = {
   expiringSupplies: () => Promise.resolve([]) as never,
 };
 
-// A fresh props object per render: the resolver memoises on the attentionSources promise.
 function props(over: Record<string, unknown> = {}) {
   const p: Record<string, unknown> = {
     isOwner: true,

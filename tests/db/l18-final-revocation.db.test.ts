@@ -1,19 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool, seedSession, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
 
-// ===========================================================================
-// L18 FINAL — migration 0169 behavioural proof, against a fresh chain.
-// ===========================================================================
-//
-// The cutover: `authenticated` keeps SELECT on all six clinical tables and
-// loses INSERT, UPDATE and DELETE. Every write must now go through a command.
-//
-// The denial must be a DATABASE PRIVILEGE denial (42501), not a zero-row RLS
-// result — a zero-row UPDATE would look identical to a successful no-op and
-// would prove nothing. Every probe below therefore uses a predicate that
-// matches NO rows: if the privilege were still granted the statement would
-// SUCCEED with rowCount 0, and the test would fail. Nothing is mutated.
-
 const INSUFFICIENT_PRIVILEGE = "42501";
 
 const TABLES = [
@@ -35,7 +22,6 @@ afterAll(async () => {
   await closePool();
 });
 
-/** Run a statement as `authenticated` and return its SQLSTATE, or null. */
 async function codeFor(sql: string): Promise<string | null> {
   try {
     await asRole("authenticated", (q) => q(sql));
@@ -52,8 +38,6 @@ describe("0169 — authenticated SELECT is retained on every table", () => {
         `select has_table_privilege('authenticated','public.${t}','SELECT') p`,
       );
       expect(r.rows[0].p).toBe(true);
-      // And it genuinely runs (RLS may return zero rows; that is fine — this
-      // asserts the privilege layer does not refuse the statement).
       expect(await codeFor(`select count(*) from public.${t}`)).toBeNull();
     });
   }
@@ -73,9 +57,6 @@ describe("0169 — authenticated INSERT/UPDATE/DELETE are denied by PRIVILEGE", 
     });
 
     it(`${t}: a no-row UPDATE is refused with 42501, not a silent zero-row success`, async () => {
-      // The predicate matches nothing. With the privilege granted this would
-      // return rowCount 0 and no error; the 42501 proves the refusal is the
-      // privilege layer and not RLS filtering.
       const code = await codeFor(
         `update public.${t} set id = id where id = '00000000-0000-0000-0000-000000000000'`,
       );
@@ -90,9 +71,6 @@ describe("0169 — authenticated INSERT/UPDATE/DELETE are denied by PRIVILEGE", 
     });
 
     it(`${t}: an INSERT is refused with 42501`, async () => {
-      // Deliberately invalid column values — if the privilege check did not
-      // fire first this would fail with a DIFFERENT code (not-null / type),
-      // so 42501 proves privilege is evaluated before anything else.
       const code = await codeFor(`insert into public.${t} default values`);
       expect(code).toBe(INSUFFICIENT_PRIVILEGE);
     });
@@ -126,9 +104,6 @@ describe("0169 — anon and PUBLIC hold no direct write privilege", () => {
 });
 
 describe("0169 — service_role is unchanged from the pre-0169 baseline", () => {
-  // Baseline measured in production before writing 0169: service_role held
-  // SELECT+INSERT+UPDATE+DELETE on all six tables. It must be untouched, or the
-  // migration has reached beyond its scope.
   for (const t of TABLES) {
     it(`${t}: service_role retains SELECT, INSERT, UPDATE, DELETE`, async () => {
       const r = await adminQuery(
@@ -178,14 +153,6 @@ describe("0169 — the command surface is untouched", () => {
     "archive_treatment_image",
   ];
 
-  // 0181 gave start_session a SECOND overload (the explicit-studio command
-  // alongside the retained four-argument compatibility wrapper), so a raw ROW
-  // count is no longer the right shape — one command name can legitimately map
-  // to several signatures. The guard's actual claim is unchanged and is now
-  // asserted directly: every listed command NAME is present, and EVERY
-  // signature of it is authenticated-only. That is strictly stronger than the
-  // old count, because a new overload must now satisfy the privilege rule too
-  // rather than merely shifting a number.
   it("all sixteen commands still exist and EVERY signature is authenticated-EXECUTE only", async () => {
     const r = await adminQuery(
       `select p.proname,
@@ -231,7 +198,6 @@ describe("0169 — the command surface is untouched", () => {
         group by c.relname order by c.relname`,
     );
     const byTable = Object.fromEntries(r.rows.map((x) => [x.t, x.n]));
-    // 0214 adds the jurisdiction lock; preserve every prior clinical guard.
     expect(byTable.sessions).toBe(5);
     const sessionTriggers = await adminQuery(
       "select tgname from pg_trigger where tgrelid='public.sessions'::regclass and not tgisinternal order by tgname",
@@ -243,18 +209,13 @@ describe("0169 — the command surface is untouched", () => {
       "sessions_immutable_lineage",
       "sessions_price_jurisdiction_lock",
     ]);
-    // 0232 adds treatment_images_clear_stage_without_session to the three existing guards.
     expect(byTable.treatment_images).toBe(4);
-    // The remaining tables keep whatever guards they had; assert non-zero so a
-    // dropped trigger cannot hide behind this cutover.
     for (const t of ["session_blocks", "electrolysis_entries", "laser_entries"]) {
       expect(byTable[t], `${t} triggers`).toBeGreaterThan(0);
     }
   });
 
   it("a command still writes successfully after the revocation", async () => {
-    // The end-to-end point of the whole programme: the practitioner path works
-    // while the direct path does not.
     const r = await userQuery(
       A.userId,
       `select * from public.start_session($1,$2,$3,$4)`,
@@ -262,7 +223,6 @@ describe("0169 — the command surface is untouched", () => {
     );
     expect(r.rows[0].session_id).toBeTruthy();
 
-    // ...and the same actor cannot reach the table directly.
     expect(
       await codeFor(
         `update public.sessions set id = id where id = '00000000-0000-0000-0000-000000000000'`,

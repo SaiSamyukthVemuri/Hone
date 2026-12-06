@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// MOUNTED (jsdom). The recipient's screen, in each state a person reaches by pressing something, asserted on the TEXT on that screen.
-// No assertion compares a constant with itself. The server actions are mocked; no server, no database.
-
 const loadAction = vi.fn();
 const noTimesWork = vi.fn();
 const noLongerNeed = vi.fn();
@@ -85,7 +82,6 @@ describe("the screen before and after 'None of these times work' is pressed", ()
     expect(labels()).toEqual(["Why don't these times work?", "What days and times work better for you?"]);
     expect(text()).toContain("Within your studio, only the studio owner can see your answers.");
     expect(button("Send response")).toBeTruthy();
-    // The notice is read before the first question.
     expect(text().indexOf("only the studio owner can see your answers")).toBeLessThan(text().indexOf("Why don't these times work?"));
   });
 });
@@ -97,7 +93,6 @@ describe("the screen after 'I no longer need an appointment' is pressed", () => 
     await click(button("I no longer need an appointment"));
     expect(text()).toContain("Thanks. We've passed this on to the studio. Nothing is booked.");
     expect(host.querySelector("textarea")).toBeNull();
-    // It does not claim they are still on the list.
     expect(text()).not.toContain("still on the waitlist");
   });
 });

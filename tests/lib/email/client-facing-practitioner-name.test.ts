@@ -4,9 +4,6 @@ import {
   clientFacingPractitionerName,
 } from "@/lib/email/client-facing-practitioner-name";
 
-// HON-48. The client-facing practitioner name: the display name, or exactly
-// "your practitioner" (product decision, 5 Dec 2026). Never an email address.
-
 describe("clientFacingPractitionerName", () => {
   it("the fallback copy is exactly 'your practitioner', lowercase because it always sits mid-sentence", () => {
     expect(CLIENT_FACING_PRACTITIONER_FALLBACK).toBe("your practitioner");
@@ -45,9 +42,6 @@ describe("clientFacingPractitionerName", () => {
   });
 });
 
-// Sam, 5 Dec 2026: lowercase mid-sentence. Every client surface places the name
-// after other words on its line ("with …", "Cancelled by: …", "contact …"), so
-// the rendered copy never starts a sentence or a line with it.
 describe("the fallback reads as part of the sentence it sits in", () => {
   const name = clientFacingPractitionerName({ display_name: "", email: "ana@example.test" })!;
 

@@ -40,17 +40,8 @@ import { rng } from "./support/prng";
 import { FAILED_CONCLUSIONS, P0, PRODUCTION_REF, RUN_810, RUN_810_CREATED, ownRun, allGreenJobs, sha40 } from "./support/world";
 import { budgetGuard } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — SPEC-05A §5.3 (passes) and §5.4 (Evidence), f75ca255.
-// The readers are the REAL createReaders over the verifier's own strict fake
-// transport (support/collector.ts, written from §5.1's table). Expected outcomes
-// come from §5.3/§5.4, PR-SNAPSHOT-01 §3-§4 and ARCH-01 §15 alone.
-// ===========================================================================
-
 const ROOT = path.resolve(__dirname, "..", "..", "..", "..");
 const NOW = "2026-10-07T21:00:00Z";
-// The recorded golden world's own local definition (see historicalLocal); the
-// checkout-hashing helper localFrom keeps its own control below.
 const LOCAL = () => historicalLocal(classify);
 
 interface Run {
@@ -67,14 +58,12 @@ async function run(w: CWorld, opts: FakeOptions = {}, extra: { now?: () => any; 
   const v: any = out.value;
   return { r: v && typeof v.then === "function" ? await v : v, fake };
 }
-/** keys from read n onward take these values (a lasting move, not a flicker) */
 const fromRead = (n: number, over: Partial<KeyVals>, upTo = 12): Record<number, Partial<KeyVals>> =>
   Object.fromEntries(Array.from({ length: upTo - n + 1 }, (_, i) => [n + i, over]));
 const expectFailure = (r: any, reason: string | string[], stage: "collect" | "confirm", label = "") => {
   expect(r?.ok, `${label}: ${JSON.stringify(r).slice(0, 300)}`).toBe(false);
   expect([reason].flat(), `${label}: reason ${r?.reason}`).toContain(r?.reason);
   expect(r?.stage, `${label}: stage`).toBe(stage);
-  // §5.4 "never partial evidence"
   for (const k of Object.keys(r)) expect(["ok", "reason", "detail", "stage", "diagnostics"], `${label}: failure carries ${k}`).toContain(k);
 };
 const twoPasses = (w: CWorld) => [...passKinds(w), ...passKinds(w)];
@@ -270,7 +259,6 @@ describe("collector §5.3: the first failure ends the pass with its reason — a
     });
   }
 
-  // §0 "reason is always a member of contract/reasons.mjs": a transport bug must not leak an open reason
   for (const [what, fault] of [
     ["a failure whose reason is outside the closed set", { kind: "fail", reason: "teapot", detail: "x" }],
     ["an answer that is undefined", { kind: "raw", value: undefined }],
@@ -296,7 +284,6 @@ describe("collector §5.3: the first failure ends the pass with its reason — a
   });
 
   it("precedence is the fixed read order: with two failures, the earlier read's reason wins", async () => {
-    // runs (position 9) too large, review (position 10) incomplete, rollup (position 11) malformed
     const tooLarge = (b: any) => ({ ...b, total_count: 101 });
     const incomplete = (b: any) => ((b.data.repository.pullRequest.reviews.pageInfo.hasNextPage = true), b);
     const { r } = await run(goldenC(), {
@@ -488,9 +475,6 @@ describe("collector §5.4: evidenceHash", () => {
     }
   });
 
-  // §5.4 (63bd3b6e): the hash is SHA-256 of { schema, key, body, localCi: { blobs, tablePinned } }; "the observation
-  // time … enters the rows only through rule 8's 360-day window, so two collections with equal hashes bind equal rows
-  // unless an applicable run crosses that window between them".
   it("the local CI definition is in the hash: the pin flag and either local blob change it", async () => {
     const a = (await run(goldenC())).r;
     const unpinned = (await run(goldenC(), {}, { local: { ...LOCAL(), tablePinned: false } })).r;
@@ -506,7 +490,7 @@ describe("collector §5.4: evidenceHash", () => {
 
   it("the clock is the one input outside the hash: an applicable run crossing the 360-day window binds a different row under an equal hash (as §5.4 states)", async () => {
     const w = goldenC();
-    w.base.activity.branchCreation = []; // production older than the recorded year
+    w.base.activity.branchCreation = [];
     w.base.runs = [ownRun({ createdAt: "2025-10-13T09:00:00Z" })];
     const a = (await run(w, {}, { now: () => "2026-10-07T21:00:00Z" })).r;
     const b = (await run(w, {}, { now: () => "2026-10-08T21:00:00Z" })).r;
@@ -522,8 +506,6 @@ describe("collector §5.4: evidenceHash", () => {
     expect(JSON.stringify(b.evidence.rows)).toBe(JSON.stringify(a.evidence.rows));
   });
 
-  // §5.4 (18d541a5): "With V1's policy fixed by step 0, it names everything the rows were bound from except the
-  // clock." The pass-4 counterexample (repoId 1 binding fork_head under the golden hash) now never reaches binding.
   it("a policy other than V1's never reaches binding, so it cannot bind other rows under the golden hash", async () => {
     const fake = fakeTransport(goldenC());
     const readers = createReaders({ request: fake.request, policy: POLICY });
@@ -541,13 +523,6 @@ describe("collector §5.4: evidenceHash", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §5.3 step 0 (amended 63bd3b6e): "Before the first request, every option is checked: a positive PR number, all
-// eleven readers, a complete local CI definition (§5.2: a classifier, a 40-hex blob for each path, the pin flag)
-// and a clock that returns a time — milliseconds, a valid Date, or an ISO-8601 UTC string. Anything else is
-// { ok: false, reason: "malformed", stage: "collect" } with no request made, never a throw." (63bd3b6e; the policy
-// clause is 18d541a5's)
-// ---------------------------------------------------------------------------
 describe("collector §5.3 step 0: every option is checked before the first request", () => {
   const READER_NAMES = [
     "readPrKey",
@@ -562,7 +537,6 @@ describe("collector §5.3 step 0: every option is checked before the first reque
     "readCommitRollup",
     "readFileBlob",
   ];
-  /** collect with one option replaced; counts the requests the fake saw */
   const attempt = async (over: (o: any) => any) => {
     const fake = fakeTransport(goldenC());
     const readers = createReaders({ request: fake.request, policy: POLICY });
@@ -581,13 +555,11 @@ describe("collector §5.3 step 0: every option is checked before the first reque
   const L = () => LOCAL();
   const blobs = () => L().blobs as Record<string, string>;
   const CASES: Array<[string, (o: any) => any]> = [
-    // the PR number
     ["a string PR number", (o) => ({ ...o, prNumber: "810" })],
     ["PR number zero", (o) => ({ ...o, prNumber: 0 })],
     ["a negative PR number", (o) => ({ ...o, prNumber: -810 })],
     ["a fractional PR number", (o) => ({ ...o, prNumber: 810.5 })],
     ["no PR number", (o) => ({ ...o, prNumber: undefined })],
-    // the readers
     ["no readers", (o) => ({ ...o, readers: undefined })],
     ["null readers", (o) => ({ ...o, readers: null })],
     ["empty readers", (o) => ({ ...o, readers: {} })],
@@ -600,7 +572,6 @@ describe("collector §5.3 step 0: every option is checked before the first reque
       },
     ]),
     ["a reader that is not a function", (o) => ({ ...o, readers: { ...o.readers, readCompare: "compare" } })],
-    // the local CI definition (§5.2)
     ["no local CI definition", (o) => ({ ...o, local: undefined })],
     ["a null local CI definition", (o) => ({ ...o, local: null })],
     ["a local CI definition without a classifier", (o) => ({ ...o, local: { blobs: blobs(), tablePinned: true } })],
@@ -612,7 +583,6 @@ describe("collector §5.3 step 0: every option is checked before the first reque
     ["a blob that is not hex", (o) => ({ ...o, local: { ...L(), blobs: { ...blobs(), [BLOB_CI]: "z".repeat(40) } } })],
     ["no pin flag", (o) => ({ ...o, local: { classify, blobs: blobs() } })],
     ["a pin flag that is the string 'true'", (o) => ({ ...o, local: { ...L(), tablePinned: "true" } })],
-    // the clock
     ["a clock that is a string, not a function", (o) => ({ ...o, now: NOW })],
     ["no clock", (o) => ({ ...o, now: undefined })],
     ["a clock that returns prose", (o) => ({ ...o, now: () => "not a time" })],
@@ -625,12 +595,9 @@ describe("collector §5.3 step 0: every option is checked before the first reque
     ["a clock that returns milliseconds as a string", (o) => ({ ...o, now: () => String(Date.parse(NOW)) })],
     ["a clock that returns nothing", (o) => ({ ...o, now: () => undefined })],
     ["a clock that throws", (o) => ({ ...o, now: () => { throw new Error("clock exploded"); } })],
-    // the options themselves
     ["null options", () => null],
     ["undefined options", () => undefined],
     ["options that are a string", () => "810"],
-    // the policy (18d541a5): "`policy` may be omitted; if given, it must equal V1's fixed policy (§2, §3: the owner,
-    // name, repository id, production ref and workflow id) exactly."
     ["a null policy", (o) => ({ ...o, policy: null })],
     ["an empty policy", (o) => ({ ...o, policy: {} })],
     ["a policy for another owner", (o) => ({ ...o, policy: { ...POLICY, owner: "someone-else" } })],
@@ -694,12 +661,6 @@ describe("collector §5.3 step 0: every option is checked before the first reque
   });
 });
 
-// ---------------------------------------------------------------------------
-// Pass 5's finding, closed at 14522609 (§5.1: "readers are never built for another repository, production ref or
-// workflow, so the history and CI reads cannot be pointed elsewhere"). A §2.5 activity record and a §2.4 rules record
-// carry no branch, so readers for another production ref would bind another branch's clean history as production's;
-// the control shows what is at stake, and construction now refuses those readers.
-// ---------------------------------------------------------------------------
 describe("collector: readers for another production ref cannot be built (§5.1, 14522609)", () => {
   const forcePushed = () => {
     const w = goldenC();
@@ -722,8 +683,6 @@ describe("collector: readers for another production ref cannot be built (§5.1, 
   });
 });
 
-// The golden world's local definition is historical (historicalLocal), so these
-// rows prove localFrom - the helper that DOES read the checkout - is not vacuous.
 describe("localFrom hashes actual file bytes; historicalLocal is the recorded pair", () => {
   it("equals git's own blob id for this checkout's ci.yml and classifier", () => {
     const local = localFrom(ROOT, classify).blobs as Record<string, string>;
@@ -741,7 +700,7 @@ describe("localFrom hashes actual file bytes; historicalLocal is the recorded pa
       writeFileSync(path.join(root, p), "hello");
     }
     const a = localFrom(root, classify).blobs as Record<string, string>;
-    expect(a[BLOB_CI]).toBe("b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0"); // git hash-object of "hello"
+    expect(a[BLOB_CI]).toBe("b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0");
     writeFileSync(path.join(root, BLOB_CI), "hellp");
     const b = localFrom(root, classify).blobs as Record<string, string>;
     expect(b[BLOB_CI]).not.toBe(a[BLOB_CI]);

@@ -1,5 +1,3 @@
-// Receipt guarantees against the real receipts.mjs exports (black box), plus receipt-layer mutants.
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import path from "node:path";
@@ -31,8 +29,6 @@ const RECEIPTS = path.resolve(__dirname, "../../../../scripts/eng/v2/receipts.mj
 const rows: Record<string, any> = {};
 const mutantCaught: Record<string, string[]> = {};
 
-/** The real implementation gets the full workload; each mutant a lighter one that still reaches every row it must
- * fail (each mutant's catching rows are asserted below). Every run works in its own scope, removed when it ends. */
 async function allRows(mutant: string) {
   const real = mutant === "real";
   return inScope(real ? "real" : mutant.slice(0, 6), async () => {
@@ -67,7 +63,6 @@ beforeAll(timed("receipts beforeAll (real + 11 mutants)", async () => {
         .map((r: any) => `${r.row.padEnd(10)} checked ${String(r.checked).padStart(3)}  violations ${r.total}${r.total ? "  e.g. " + JSON.stringify(r.violations[0]) : ""}${r.notes.length ? "\n           notes: " + r.notes.join(" | ") : ""}`)
         .join("\n"),
   );
-  // A mutant is caught by a row when that row reports a violation the real implementation does not.
   const baseline = new Set(Object.values(rows).flatMap((r: any) => r.violations.map((v: any) => `${r.row}|${v.id}|${v.msg}`)));
   for (const m of Object.keys(RECEIPT_MUTANTS)) {
     mutantCaught[m] = (await allRows(m)).filter((r: any) => r.violations.some((v: any) => !baseline.has(`${r.row}|${v.id}|${v.msg}`))).map((r) => r.row);
@@ -87,8 +82,6 @@ describe("receipt rows (real receipts.mjs)", () => {
 });
 
 describe("receipt mutants", () => {
-  // Attribution only to deterministic rows: the crash and race rows are probabilistic under load (they still run, and
-  // must pass, for the real implementation).
   const expected: [string, string][] = [
     ["R-M1 accepts a tampered checksum", "R-TAMPER"],
     ["R-M2 interrupted writes counted as complete", "R-ENTRIES"],

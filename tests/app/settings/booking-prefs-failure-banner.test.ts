@@ -2,11 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { captureConsole } from "../../lib/sms/helpers/log-capture";
 
-// MSG-LOG-RAW-ERROR R1 (F5). updateStudioBookingPrefsAction returns a thrown
-// message to the person as the banner AND puts it in the redirect query, so a
-// database message there reached the page and the URL. The fallback is now a
-// fixed sentence; the log carries the SQLSTATE only. Synthetic values only.
-
 vi.mock("server-only", () => ({}));
 
 const EMAIL = "leak.probe@example.test";

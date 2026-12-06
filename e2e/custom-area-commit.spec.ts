@@ -7,24 +7,6 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// Custom-area keystroke duplication hotfix (Chloe production feedback) — real
-// browser, real local stack, DB rows as ground truth.
-//
-// REPRODUCED DEFECT (production head c64366c9): the multi-area settings-block
-// editor treated every AreaPicker onChange as a COMMITTED area, and the picker's
-// free-text "Other" input fired onChange on every keystroke. Typing an 8-letter
-// custom area appended EIGHT selected rows (one per prefix), the write action
-// persisted all eight as session_block_areas rows, and session_blocks.
-// primary_area was projected from the FIRST fragment — a single letter.
-//
-// These specs type CHARACTER BY CHARACTER with pressSequentially. fill() emits a
-// single input event and would pass even against the broken build, so it must
-// NOT be used here.
-//
-// The custom label used below ("Glabella") is a neutral anatomical term that is
-// already the app's own placeholder example. No client name, no client data, and
-// nothing from the reporter's screenshots appears in this fixture.
-
 const T = 20_000;
 const CUSTOM_AREA = "Glabella";
 
@@ -34,7 +16,6 @@ const areaRows = (page: Page) => page.locator('[data-testid^="area-row-"]');
 
 async function openBlockForm(page: Page, clientId: string, sessionId: string) {
   await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
-  // Charting polish (PR #476): the form no longer auto-opens.
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await expect(page.getByText(/Areas treated with these settings/i)).toBeVisible({ timeout: T });
 }
@@ -52,9 +33,6 @@ async function noOverflow(page: Page, label: string) {
   expect(w.s, `${label}: no horizontal overflow (${w.s} vs ${w.c})`).toBeLessThanOrEqual(w.c);
 }
 
-// ---------------------------------------------------------------------------
-// Desktop/iPad profile — the full commit contract.
-// ---------------------------------------------------------------------------
 test.describe("custom area commits once, not once per keystroke", () => {
   test.use({ viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true });
 
@@ -72,7 +50,6 @@ test.describe("custom area commits once, not once per keystroke", () => {
         await input.pressSequentially(CUSTOM_AREA[i - 1], { delay: 20 });
         const typedSoFar = CUSTOM_AREA.slice(0, i);
         await expect(input).toHaveValue(typedSoFar);
-        // THE regression assertion. On the broken build this is `i` rows.
         await expect(areaRows(page), `after typing "${typedSoFar}"`).toHaveCount(0);
       }
       await expect(page.getByText(/No areas selected yet/i)).toBeVisible();
@@ -91,8 +68,6 @@ test.describe("custom area commits once, not once per keystroke", () => {
     });
 
     await test.step("the form did not submit when Enter was pressed", async () => {
-      // Enter inside the custom-area input must commit the area, never submit
-      // the settings block: the editor is still open and nothing is saved yet.
       await expect(page.getByText(/Areas treated with these settings/i)).toBeVisible();
       expect(await getSessionBlockAreas(sessionId)).toEqual([]);
     });
@@ -110,7 +85,6 @@ test.describe("custom area commits once, not once per keystroke", () => {
       await expect
         .poll(async () => (await getSessionBlockAreas(sessionId)).join(","), { timeout: T })
         .toBe(`${CUSTOM_AREA}|left`);
-      // The legacy projection is the committed area, NOT a one-letter fragment.
       expect(await getSessionBlockPrimaryAreas(sessionId)).toEqual([CUSTOM_AREA]);
     });
 
@@ -169,7 +143,6 @@ test.describe("custom area commits once, not once per keystroke", () => {
       await addButton(page).click();
       await expect(areaRows(page)).toHaveCount(4);
       await expect(page.getByText(/is already in this settings block/i)).toBeVisible();
-      // A canonical chip already added also dedupes through the text path.
       await customInput(page).pressSequentially("cheeks", { delay: 10 });
       await addButton(page).click();
       await expect(areaRows(page)).toHaveCount(4);
@@ -195,11 +168,6 @@ test.describe("custom area commits once, not once per keystroke", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// iPhone profile (390px, hasTouch) — Chloe's actual device dimensions.
-// ENGINE NOTE: the repo E2E engine is Chromium; this is an iPhone-dimension
-// Chromium run, not real iOS Safari/WebKit (see playwright.mobile.config.ts).
-// ---------------------------------------------------------------------------
 test.describe("iPhone profile", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -221,7 +189,6 @@ test.describe("iPhone profile", () => {
       await expect(areaRows(page), `@390 after "${CUSTOM_AREA.slice(0, i)}"`).toHaveCount(0);
     }
 
-    // The commit affordance is reachable and tappable at 390px.
     const add = addButton(page);
     await expect(add).toBeVisible();
     const box = await add.boundingBox();

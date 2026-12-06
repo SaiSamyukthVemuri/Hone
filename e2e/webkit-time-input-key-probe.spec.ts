@@ -1,34 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
 
-// HON-62 discriminator (#1094, run 40087568090). In Playwright's Linux WebKit
-// the availability editor's keyboard test typed '08' into "Monday opens" and
-// the value stayed 06:00 (the key delivery checkpoint). Two explanations:
-//
-//   ENGINE_LIMIT  Playwright's Linux WebKit does not take typed digits into
-//                 the segments of ANY <input type="time">; the app is not
-//                 involved and a human Safari check is the only evidence.
-//   APP_DEFECT    A bare time input takes the digits and the editor's
-//                 controlled TimeField loses them; that would reproduce in
-//                 Safari and is the customer's "could not type a time".
-//
-// This probe takes the app out. It runs on about:blank with no server data and
-// no login: bare inputs only, plus one that mimics a controlled React input.
-// It does NOT assert the engine's behaviour; it asserts only that the harness
-// delivered the keys at all (keydown reached the focused input), then prints
-// one machine-readable line per case:
-//
-//   HON62-PROBE {"case": "...", "value": "...", "events": [...]}
-//
-// Reading it: P1 or P2 value "08:00" (with P3 "07:00") means segment entry
-// works in this engine, so a failing editor test points at the app. P1 and P2
-// both "06:00" while P3 changes the value means arrow keys reach the segments
-// but digit typing does not (ENGINE_LIMIT for typing). All three "06:00" with
-// keydown events recorded means keys are not reaching the segments at all
-// (ENGINE_LIMIT). The controlled mimic (P5) must equal P1; if it differs, a
-// re-assigned value is what drops the digits.
-//
-// WebKit only: every other project skips it. Synthetic, no network, no data.
-
 test.skip(({ browserName }) => browserName !== "webkit", "WebKit-only discriminator for HON-62");
 
 const MARKUP = `<!doctype html><meta charset="utf-8"><title>probe</title>
@@ -60,7 +31,6 @@ async function report(page: Page, name: string, id: string) {
   return { value, events };
 }
 
-// The harness check: the keys reached the focused element. Not an engine claim.
 function keysDelivered(events: string[], id: string, n: number) {
   expect(events.filter((e) => e.startsWith(`${id}:keydown`)).length, `${id} keydown events`).toBe(n);
 }

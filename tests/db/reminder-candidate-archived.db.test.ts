@@ -6,20 +6,6 @@ import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env"
 import { buildReminderCandidateQuery } from "@/lib/cron/reminder-candidate-query";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// ===========================================================================
-// MSG-ARCH-01: the reminder cron's candidate query against the REAL stack.
-//
-// The route filters archived clients IN THE QUERY with an inner embed
-// (client:clients!inner(...)) and .is("client.archived_at", null). A wrong
-// embedded-filter path would make the selection return nothing, or error, for
-// EVERY client, and a fake client cannot show it. This runs the route's exact
-// builder (lib/cron/reminder-candidate-query.ts, the module the route calls)
-// through real PostgREST over seeded rows. Synthetic data only; assertions
-// are scoped by this run's studio ids, never by global counts.
-// ===========================================================================
-
-// supabase-js builds a Realtime client eagerly; Node 20 has no native WebSocket.
-// Same stub as tests/db/client-directory-row-ceiling.db.test.ts (REST only here).
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -28,7 +14,6 @@ const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
-// A day far from any other suite's rows, unique per run so reruns coexist.
 const DAY = `2031-0${1 + (Math.floor(Math.random() * 8))}-1${Math.floor(Math.random() * 9)}`;
 const at = (h: number) => `${DAY}T${String(h).padStart(2, "0")}:00:00.000Z`;
 const WINDOW = { startIso: `${DAY}T00:00:00.000Z`, endIso: `${DAY}T23:59:59.000Z` };
@@ -64,7 +49,6 @@ beforeAll(async () => {
     active: await insertAppt(A, A.clientId, 10),
     archived: await insertAppt(A, archivedClientId, 12),
     other: await insertAppt(B, B.clientId, 14),
-    // Window filter control: already reminded, must stay excluded.
     sent: await insertAppt(A, A.clientId, 16, at(1)),
   };
 });

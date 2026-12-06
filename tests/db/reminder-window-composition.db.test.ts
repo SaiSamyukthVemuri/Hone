@@ -6,35 +6,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// 0186 — the ~24h / ~2h window email, on the REAL migrated database
-// ===========================================================================
-//
-// The source contract (tests/app/api/cron/reminder-window-composition.test.ts)
-// proves the route SAYS the six-case law and says it in the right order. It
-// cannot prove a race. This file proves the properties that would actually
-// hurt if they were wrong, by executing the same RPCs the cron executes:
-//
-//   1. ONE CLAIM OWNS THE WINDOW. Whatever the pass composes - a plain
-//      reminder, a reminder carrying an intake CTA, or a standalone intake
-//      reminder - it claims the SAME reminder_24h / reminder_2h slot. So the
-//      standalone fallback structurally cannot race the ordinary reminder.
-//   2. AT MOST ONE SUCCESSFUL EMAIL PER APPOINTMENT PER WINDOW, including
-//      across a toggle flip mid-window and across retries.
-//   3. RETRY / EXHAUSTION SEMANTICS ARE UNCHANGED by the new composition.
-//   4. THE 7d/3d STATE IS PRESERVED, not reinterpreted: its columns and its
-//      claim branches still exist and still behave exactly as 0098 left them.
-//   5. THE NEW SETTING defaults TRUE, so applying 0186 changes no studio's
-//      behaviour on its own.
-//
-// THE DECISION IS EXECUTED, NOT ASSUMED. `decide()` below mirrors the route's
-// predicate (wantsReminder / intakeEnabled / intakeIncomplete) but reads REAL
-// rows, so each of the six cases is driven from real studio settings and real
-// intake status rather than from a fixture the test invented.
-//
-// Every assertion is scoped by ids seeded here, never by global counts, so the
-// suite is safe to re-run against a database other worktrees are sharing.
-
 let s: SeededStudio;
 
 const WINDOWS = ["reminder_24h", "reminder_2h"] as const;
@@ -53,8 +24,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// Each seeded appointment gets its OWN future slot: the studio-wide overlap
-// exclusion constraint is real and would otherwise reject the second insert.
 let slot = 0;
 async function seedAppointment(): Promise<string> {
   const hoursOut = 24 + slot++ * 2;
@@ -82,7 +51,6 @@ async function setToggles(win: Window, reminder: boolean, intake: boolean) {
   );
 }
 
-/** Latest non-deleted intake, or null. Mirrors readLatestIntake in the route. */
 async function seedIntake(status: string | null): Promise<string | null> {
   await adminQuery(`delete from public.client_intake_forms where client_id = $1`, [
     s.clientId,
@@ -132,11 +100,6 @@ type Outcome =
   | "intake_only"
   | "nothing";
 
-/**
- * The route's decision, executed against real rows. Returns what the pass
- * WOULD compose, and whether it claims at all. Deliberately reads the studio
- * and the intake fresh, in the order the route reads them.
- */
 async function decide(
   apptId: string,
   win: Window,
@@ -160,7 +123,6 @@ async function decide(
   const incomplete =
     intakeEnabled && intakeRow.rows[0]?.status === "in_progress";
 
-  // Cases 4/5: whether to claim at all depends on intake state.
   if (!wantsReminder && !incomplete) return { outcome: "nothing", claims: false };
 
   if (wantsReminder) {
@@ -172,9 +134,6 @@ async function decide(
   return { outcome: "intake_only", claims: true };
 }
 
-// ---------------------------------------------------------------------------
-// 5. The new setting
-// ---------------------------------------------------------------------------
 describe("0186 — studios.send_intake_reminders", () => {
   it("exists and defaults TRUE, so applying the migration changes nothing on its own", async () => {
     const col = await adminQuery(
@@ -196,9 +155,6 @@ describe("0186 — studios.send_intake_reminders", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The six cases, each driven from real settings + real intake state
-// ---------------------------------------------------------------------------
 describe.each(WINDOWS)("%s — the six-case law", (win) => {
   const cases: Array<{
     n: number;
@@ -227,7 +183,6 @@ describe.each(WINDOWS)("%s — the six-case law", (win) => {
       expect(d.claims).toBe(c.claims);
 
       if (!d.claims) {
-        // CASES 5 and 6: no claim at all, so no attempt is ever counted.
         const before = await sendState(apptId, win);
         expect(before.attempts).toBe(0);
         expect(before.sent_at).toBeNull();
@@ -260,9 +215,6 @@ describe.each(WINDOWS)("%s — the six-case law", (win) => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 1 + 2. Coalescing: one claim owns the window
-// ---------------------------------------------------------------------------
 describe.each(WINDOWS)("%s — at most one email per appointment per window", (win) => {
   it("two concurrent runs: exactly ONE wins the claim", async () => {
     const apptId = await seedAppointment();
@@ -271,15 +223,10 @@ describe.each(WINDOWS)("%s — at most one email per appointment per window", (w
 
     const [a, b] = await Promise.all([claim(apptId, win), claim(apptId, win)]);
     expect([a, b].filter(Boolean)).toHaveLength(1);
-    // The loser did not silently bump a second attempt.
     expect((await sendState(apptId, win)).attempts).toBe(1);
   });
 
   it("THE SINGLE-SLOT PROOF: a standalone-intake run and a reminder run contend for the SAME slot", async () => {
-    // Run A evaluates CASE 4 (reminder off). Between the two runs the studio
-    // enables the reminder, so run B evaluates CASE 1. With two independent
-    // slots each would win its own and the client would get two emails. They
-    // share one slot, so exactly one send happens.
     const apptId = await seedAppointment();
     await setToggles(win, false, true);
     await seedIntake("in_progress");
@@ -301,9 +248,9 @@ describe.each(WINDOWS)("%s — at most one email per appointment per window", (w
     await setToggles(win, false, true);
     await seedIntake("in_progress");
     expect(await claim(apptId, win)).toBe(true);
-    await record(apptId, win, true); // CASE 4 sent
+    await record(apptId, win, true);
 
-    await setToggles(win, true, true); // studio turns the reminder back on
+    await setToggles(win, true, true);
     expect(await claim(apptId, win)).toBe(false);
     const st = await sendState(apptId, win);
     expect(st.attempts).toBe(1);
@@ -315,23 +262,18 @@ describe.each(WINDOWS)("%s — at most one email per appointment per window", (w
     await seedIntake("in_progress");
     expect(await claim(apptId, win)).toBe(true);
 
-    // The client submits between the pre-claim probe and the live re-read.
     await seedIntake("submitted");
     await record(apptId, win, false);
 
     const st = await sendState(apptId, win);
     expect(st.sent_at).toBeNull();
-    expect(st.claimed_at).toBeNull(); // claim released promptly, not left stale
-    expect(st.attempts).toBe(1); // the attempt the claim counted stands
+    expect(st.claimed_at).toBeNull();
+    expect(st.attempts).toBe(1);
 
-    // Every later fire exits at the pre-claim probe, so nothing else is spent.
     expect((await decide(apptId, win)).claims).toBe(false);
   });
 });
 
-// ---------------------------------------------------------------------------
-// 3. Retry / exhaustion
-// ---------------------------------------------------------------------------
 describe.each(WINDOWS)("%s — retry and exhaustion", (win) => {
   it("a failed send leaves the row retryable and never stamps sent_at", async () => {
     const apptId = await seedAppointment();
@@ -376,9 +318,6 @@ describe.each(WINDOWS)("%s — retry and exhaustion", (win) => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 4. The retired cadence is preserved, not reinterpreted
-// ---------------------------------------------------------------------------
 describe("the 7d/3d intake state survives 0186 untouched", () => {
   it("keeps every 0098 column", async () => {
     const r = await adminQuery(
@@ -411,9 +350,6 @@ describe("the 7d/3d intake state survives 0186 untouched", () => {
          from public.appointments where id = $1`,
       [apptId],
     );
-    // A legacy claim moves ONLY the legacy counter. The two are independent,
-    // which is exactly why the new cadence needed its own state rather than a
-    // reinterpretation of these columns.
     expect(st.rows[0].legacy_attempts).toBe(1);
     expect(st.rows[0].window_attempts).toBe(0);
   });
@@ -430,9 +366,6 @@ describe("the 7d/3d intake state survives 0186 untouched", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// SMS: the same one-message-per-window guarantee, on the existing SMS slot
-// ---------------------------------------------------------------------------
 async function claimSms(apptId: string, win: Window): Promise<boolean> {
   const r = await adminQuery(
     `select public.claim_sms_send($1::uuid, $2::text) as ok`,
@@ -478,7 +411,6 @@ describe.each(WINDOWS)("%s — at most ONE SMS per appointment per window", (win
     expect(st.sent_at).not.toBeNull();
     expect(st.attempts).toBe(2);
 
-    // Once sent, the window is closed for SMS too.
     expect(await claimSms(apptId, win)).toBe(false);
   });
 
@@ -494,16 +426,15 @@ describe.each(WINDOWS)("%s — at most ONE SMS per appointment per window", (win
 
   it("the SMS slot is INDEPENDENT of the email slot: one email AND one SMS is allowed", async () => {
     const apptId = await seedAppointment();
-    expect(await claim(apptId, win)).toBe(true); // email window
+    expect(await claim(apptId, win)).toBe(true);
     await record(apptId, win, true);
-    expect(await claimSms(apptId, win)).toBe(true); // SMS window, unaffected
+    expect(await claimSms(apptId, win)).toBe(true);
     await recordSms(apptId, win, true);
 
     const email = await sendState(apptId, win);
     const sms = await smsState(apptId, win);
     expect(email.sent_at).not.toBeNull();
     expect(sms.sent_at).not.toBeNull();
-    // Neither channel counted the other's attempt.
     expect(email.attempts).toBe(1);
     expect(sms.attempts).toBe(1);
   });
@@ -519,9 +450,6 @@ describe.each(WINDOWS)("%s — at most ONE SMS per appointment per window", (win
 });
 
 describe("SMS intake CTA follows the SAME definition of incomplete", () => {
-  // "Incomplete" is exactly: the LATEST non-deleted intake row for this
-  // studio+client has status 'in_progress'. Submitted or reviewed means no
-  // intake CTA in the appointment SMS and no intake SMS at all.
   it.each(["submitted", "reviewed"])(
     "a %s latest intake yields no CTA",
     async (status) => {
@@ -577,8 +505,6 @@ describe("the SMS consent model is untouched by the intake composition", () => {
          from public.studios where id = $1`,
       [s.studioId],
     );
-    // The SMS toggles keep their own default (false, 0049); the new master
-    // intake toggle defaults true and cannot enable SMS on its own.
     expect(r.rows[0].send_24h_sms_reminders).toBe(false);
     expect(r.rows[0].send_2h_sms_reminders).toBe(false);
     expect(r.rows[0].send_intake_reminders).toBe(true);

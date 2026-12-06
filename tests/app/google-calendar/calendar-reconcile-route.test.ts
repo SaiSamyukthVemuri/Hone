@@ -2,21 +2,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReconcileRunResult } from "@/lib/google-calendar/sync/reconcile";
 import type { DeadRowSweepResult } from "@/lib/google-calendar/sync/reconcile-heartbeat";
 
-// Phase B2.3-b — the reconcile route flow (§5/§6/§11/§12). Dependencies are mocked so
-// the Case A/B/C control flow + heartbeat tiers are proven directly. finalHeartbeatOutcome
-// and reconcileHeartbeatFromRun stay REAL (via importActual).
-
 const h = vi.hoisted(() => ({
   runReconciliation: vi.fn(),
   sweepCalendarDeadRowAlerts: vi.fn(),
   recordReconcileRun: vi.fn(async (_i?: unknown) => {}),
   pruneMetricEvents: vi.fn(async () => 3),
   recordOpsAlert: vi.fn(async (_i?: unknown) => {}),
-  // PR OPS-01: this route now also evaluates reminder-scheduler health in a
-  // `finally`. Mocked here so these cases stay about RECONCILE behaviour —
-  // unmocked it reads an unconfigured Upstash, classifies "missing", and adds
-  // a second recordOpsAlert call to every case. The wiring itself is proven in
-  // tests/app/cron/reminder-heartbeat-wiring.test.ts.
   recordReminderSchedulerHealthAlert: vi.fn(async () => ({
     status: "healthy" as const,
     alerted: false,
@@ -103,7 +94,7 @@ describe("Case A — main coordinator HELD", () => {
     const res = await GET(req());
     expect(res.status).toBe(202);
     await expect(res.json()).resolves.toMatchObject({ ok: true, outcome: "skipped_held", coordinator_skipped: "held" });
-    expect(h.recordReconcileRun).not.toHaveBeenCalled(); // stale heartbeat is NOT refreshed
+    expect(h.recordReconcileRun).not.toHaveBeenCalled();
     expect(h.sweepCalendarDeadRowAlerts).not.toHaveBeenCalled();
     expect(h.pruneMetricEvents).not.toHaveBeenCalled();
     expect(h.recordOpsAlert).toHaveBeenCalledTimes(1);
@@ -181,13 +172,6 @@ describe("reconciliation-run failure", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// PR OPS-01. This cron is one of three independent detectors for a dead
-// external reminder scheduler. The detection value comes entirely from it
-// running on EVERY exit path — including the early returns that bypass the
-// reconciliation work — so it is asserted here behaviourally, not just by
-// source grep.
-// ---------------------------------------------------------------------------
 describe("reminder-scheduler health is evaluated on every exit path (PR OPS-01)", () => {
   it("on the normal completed run", async () => {
     h.runReconciliation.mockResolvedValue(runResult({ outcome: "ok" }));
@@ -216,8 +200,6 @@ describe("reminder-scheduler health is evaluated on every exit path (PR OPS-01)"
     h.runReconciliation.mockRejectedValue(new Error("boom"));
     const res = await GET(req());
     expect(res.status).toBe(500);
-    // The whole point: an unrelated reconcile failure must not remove that
-    // day's reminder-scheduler monitoring.
     expect(h.recordReminderSchedulerHealthAlert).toHaveBeenCalledTimes(1);
   });
 
@@ -227,7 +209,6 @@ describe("reminder-scheduler health is evaluated on every exit path (PR OPS-01)"
       new Error("health check exploded"),
     );
     const res = await GET(req());
-    // Still the route's genuine success, not a 500 and not a false success.
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toMatchObject({ ok: true });
   });

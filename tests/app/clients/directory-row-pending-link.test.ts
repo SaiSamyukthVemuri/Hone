@@ -2,8 +2,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-// The whole-row profile link must acknowledge a tap (UI-01): an uncached profile navigation keeps the old page painted until the next one arrives, so a
-// plain Link looks idle. This test sees the props the row gives PendingLink; the Details control stays an in-place link and, since HON-109, acknowledges the tap too.
 vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ href, children, pendingLabel, className, ...rest }: { href: string; children?: unknown; pendingLabel?: string; className?: string; [k: string]: unknown }) =>
     createElement("a", { href, "data-pending-label": pendingLabel, className, ...rest }, children as never),

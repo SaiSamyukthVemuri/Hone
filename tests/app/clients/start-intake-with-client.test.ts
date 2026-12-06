@@ -2,20 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// "Start intake with client" — the Health & Forms entry point into the
-// practitioner-assisted workflow.
-//
-// Section 1 is BEHAVIOURAL: the real server action runs against an in-memory
-// fake implementing the PostgREST filter semantics it uses, with the existing
-// creation helper spied on. A test that says "reused" is asserting the creation
-// helper was genuinely never called.
-//
-// Sections 2-3 are SOURCE PINS for the button and the Health & Forms card,
-// following the convention stated in tests/app/clients/intake-review-ui-state.ts:
-// the unit lane runs `environment: "node"` and the repo ships no jsdom / RTL, so
-// rendered behaviour is proven in the browser lane
-// (e2e/practitioner-assisted-intake.spec.ts) and structure is pinned here.
-
 type Row = Record<string, unknown>;
 
 type DbState = {
@@ -28,9 +14,6 @@ function matches(r: Row, predicates: Array<(r: Row) => boolean>): boolean {
   return predicates.every((p) => p(r));
 }
 
-// Supports exactly the chain the action under test uses:
-//   .select(cols).eq().is().eq().order().limit().maybeSingle()
-// plus the .eq().maybeSingle() shape loadAuthorisedClient uses for `clients`.
 function makeFakeSupabase(state: DbState) {
   function rowsFor(table: string): Row[] {
     if (table === "clients") return state.clients;
@@ -98,10 +81,6 @@ function makeFakeSupabase(state: DbState) {
     },
   };
 }
-
-// ---------------------------------------------------------------------------
-// Module mocks
-// ---------------------------------------------------------------------------
 
 const STUDIO = "studio-1";
 const CLIENT = "client-1";
@@ -217,14 +196,12 @@ beforeEach(() => {
   asPractitioner();
 });
 
-// ---------------------------------------------------------------------------
 describe("1. starting an intake with the client present", () => {
   it("creates one blank intake and returns its id", async () => {
     const res = await startAssistedIntakeAction(fd());
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     expect(res.intakeId).toBe(NEW_INTAKE);
-    // Exactly one creation, through the EXISTING helper.
     expect(createIntakeRequestForClient).toHaveBeenCalledTimes(1);
     expect(createIntakeRequestForClient).toHaveBeenCalledWith(
       expect.objectContaining({ studioId: STUDIO, clientId: CLIENT }),
@@ -234,25 +211,18 @@ describe("1. starting an intake with the client present", () => {
   it("sends NO email — the client is standing in the room", async () => {
     const res = await startAssistedIntakeAction(fd());
     expect(res.ok).toBe(true);
-    // The email itself is never sent...
     expect(sendIntakeUpdateRequestToClient).not.toHaveBeenCalled();
-    // ...and the row is stamped as NOT emailed, so the link status the
-    // practitioner later sees does not claim a send that never happened.
     expect(stampIntakeLinkIssued).toHaveBeenCalledWith(expect.anything(), NEW_INTAKE, {
       emailed: false,
     });
   });
 
   it("does not even consult the client-email rate limiter", async () => {
-    // requestIntakeUpdateAction only rate-limits when it is about to email.
-    // A limiter call would therefore mean send_email had gone true.
     await startAssistedIntakeAction(fd());
     expect(limitPractitionerClientEmail).not.toHaveBeenCalled();
   });
 
   it("a browser-supplied send_email cannot turn the email back on", async () => {
-    // The action reads no email flag from its own FormData; it pins "false"
-    // when delegating. A crafted payload must not change that.
     const res = await startAssistedIntakeAction(fd(CLIENT, { send_email: "true" }));
     expect(res.ok).toBe(true);
     expect(sendIntakeUpdateRequestToClient).not.toHaveBeenCalled();
@@ -263,16 +233,12 @@ describe("1. starting an intake with the client present", () => {
     const res = await startAssistedIntakeAction(fd());
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    // The bearer link the creation helper minted must not reach the browser
-    // through this path — the practitioner is going to the authenticated
-    // assisted route, and the hand-off owns the token.
     expect(res).not.toHaveProperty("intakeUrl");
     expect(JSON.stringify(res)).not.toContain("tok-secret");
     expect(JSON.stringify(res)).not.toContain("/intake/");
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("2. duplicate safety", () => {
   it("reuses an existing in-progress intake instead of creating a second", async () => {
     state.intakes = [intakeRow()];
@@ -286,7 +252,6 @@ describe("2. duplicate safety", () => {
   it("two sequential clicks produce ONE intake, not two", async () => {
     const first = await startAssistedIntakeAction(fd());
     expect(first.ok).toBe(true);
-    // The first click's row now exists, exactly as the database would have it.
     state.intakes = [intakeRow({ id: NEW_INTAKE })];
     const second = await startAssistedIntakeAction(fd());
     expect(second.ok).toBe(true);
@@ -313,8 +278,6 @@ describe("2. duplicate safety", () => {
       const res = await startAssistedIntakeAction(fd());
       expect(res.ok, status).toBe(true);
       if (!res.ok) continue;
-      // The clinical record is never rewritten; a new blank row is the
-      // correction model, exactly as Send a new intake form already works.
       expect(res.intakeId, status).toBe(NEW_INTAKE);
       expect(createIntakeRequestForClient, status).toHaveBeenCalledTimes(1);
     }
@@ -351,7 +314,6 @@ describe("2. duplicate safety", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("3. authorization", () => {
   it("an inactive practitioner is denied and nothing is created", async () => {
     asPractitioner(false);
@@ -398,7 +360,6 @@ describe("3. authorization", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("4. failure behaviour", () => {
   it("a refused creation returns an error and no intake id", async () => {
     createIntakeRequestForClient.mockResolvedValue(null);
@@ -439,14 +400,8 @@ describe("4. failure behaviour", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Source pins — the button and the Health & Forms card.
-// ---------------------------------------------------------------------------
-
 const ROOT = process.cwd();
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
-// Strip // line comments and {/* jsx */} blocks so negative greps target real
-// code, not prose that legitimately names a forbidden shape.
 const codeOnly = (src: string) =>
   src
     .split("\n")
@@ -476,14 +431,10 @@ describe("5. the button", () => {
     expect(BUTTON_CODE).toMatch(/const inFlight = useRef\(false\)/);
     expect(BUTTON_CODE).toMatch(/if \(inFlight\.current\) return;/);
     expect(BUTTON_CODE).toMatch(/inFlight\.current = true;/);
-    // Exactly one release site, and it is in a `finally`. Releasing only on
-    // the refusal path would leave the latch shut forever if the action threw
-    // rather than returned — the button would look enabled and be inert.
     expect(BUTTON_CODE.match(/inFlight\.current = false/g) ?? []).toHaveLength(1);
     expect(BUTTON_CODE).toMatch(
       /\} finally \{[\s\S]{0,300}?if \(!navigating\) inFlight\.current = false;/,
     );
-    // ...and it is NOT released when we are navigating away on success.
     expect(BUTTON_CODE).toMatch(/navigating = true;[\s\S]{0,140}?router\.push/);
   });
 
@@ -494,9 +445,7 @@ describe("5. the button", () => {
       BUTTON_CODE.indexOf("} finally {"),
     );
     expect(caught).toMatch(/setError\(UNEXPECTED_FAILURE\)/);
-    // A fault is not a reason to navigate.
     expect(caught).not.toMatch(/router\./);
-    // ...and the fallback copy names no provider detail.
     expect(BUTTON_CODE).toMatch(
       /const UNEXPECTED_FAILURE =\s*\n?\s*"Could not start an intake for this client\. Please try again\.";/,
     );
@@ -509,8 +458,6 @@ describe("5. the button", () => {
   });
 
   it("never navigates to the client's tokenized intake route", () => {
-    // The public route is /intake/<token>. Nothing in this component may
-    // build it, and the action gives it no URL to build one from.
     expect(BUTTON_CODE).not.toMatch(/intakeUrl/);
     expect(BUTTON_CODE).not.toMatch(/router\.(push|replace)\(\s*`?\/intake\//);
     expect(BUTTON_CODE).not.toMatch(/window\.location/);
@@ -546,11 +493,6 @@ describe("5. the button", () => {
   });
 });
 
-// One status branch of the Health intake card, sliced from its own gate to the
-// next sibling gate or the close of the section. Slicing on the bare
-// `{intake?.status === "submitted" &&` marker would land on the STATUS PILL at
-// the top of the card and swallow every branch below it, which is how an
-// earlier version of this test passed while asserting nothing.
 function healthBranch(gate: string): string {
   const start = PROFILE_CODE.indexOf(gate);
   expect(start, `gate not found: ${gate}`).toBeGreaterThan(-1);

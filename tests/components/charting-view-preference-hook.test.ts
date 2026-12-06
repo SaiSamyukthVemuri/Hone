@@ -60,9 +60,9 @@ describe("useChartingViewPreference", () => {
     const api = mount("current", () => new Promise((r) => pending.push(r)));
     await act(async () => api.current.setView("new"));
     await act(async () => api.current.setView("current"));
-    await act(async () => pending[1]!({ ok: true })); // newest succeeds
+    await act(async () => pending[1]!({ ok: true }));
     expect(api.current.notice).toBeNull();
-    await act(async () => pending[0]!({ ok: false })); // an older one fails late
+    await act(async () => pending[0]!({ ok: false }));
     expect(api.current.notice).toBeNull();
   });
   it("ignores a value that is not one of the two views", async () => {

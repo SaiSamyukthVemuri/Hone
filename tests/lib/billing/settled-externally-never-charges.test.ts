@@ -1,32 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// PAY-SETTLE / 0187 — THE CALLER MUST RESPECT THE DATABASE'S REFUSAL.
-//
-// THE DEFECT THIS FILE EXISTS TO PIN. 0187 taught
-// claim_session_payment_charge_attempt to refuse a visit already recorded as
-// paid in cash / by e-transfer / another way / waived: it takes the shared
-// appointment advisory key, returns `settled_externally`, and leaves the
-// attempt in `ready`. tests/db/appointment-settlement.db.test.ts proves that
-// half against the real database.
-//
-// It proves NOTHING about the layer above. runSessionPaymentCharge recognised a
-// FIXED SET of claim results and let everything else fall through to
-// stripe.paymentIntents.create — so the database refused, the application
-// charged the client's card anyway, and the success write then matched zero
-// rows and reported manual review. A guarantee the caller routes around is not
-// a guarantee.
-//
-// So this file does not read source and does not trust a type. It drives the
-// real executor with the real result code and asserts, behaviourally, that
-// Stripe is never contacted — and then arms a CONTROL proving the same harness
-// DOES reach Stripe when the claim succeeds. Without the control, "zero Stripe
-// calls" could simply mean the fixture never got that far.
-
 class Tripwire extends Error {}
 
 const h = vi.hoisted(() => ({
   claimResult: "settled_externally" as string,
-  // Set true by the negative control to simulate the pre-repair caller.
   bypassRepair: false,
   stmts: [] as Array<{ table: string; op: string }>,
   rpcs: [] as string[],
@@ -34,9 +11,6 @@ const h = vi.hoisted(() => ({
   rows: {} as Record<string, unknown>,
 }));
 
-// --- provider spy ----------------------------------------------------------
-// Every Stripe surface is recorded AND throws. Recording answers "how many
-// times"; throwing makes an accidental reach impossible to miss.
 function stripeTripwire(): never {
   throw new Tripwire("Stripe was contacted on an externally-settled visit");
 }
@@ -95,10 +69,6 @@ vi.mock("@/lib/consent/current-card-authorization", () => ({
   }),
 }));
 
-// --- write spy -------------------------------------------------------------
-// Reads resolve. Any WRITE is recorded and throws: the claim of this repair is
-// that the attempt is left EXACTLY as the database left it — no transition to
-// pending_stripe, no success row, no failure row, no manual-review record.
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -126,16 +96,11 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       q.delete = () => write("delete");
       return q;
     },
-    // THE REAL CLAIM CONTRACT, mirrored. The shape matches what 0187's
-    // `returns table (...)` sends back through PostgREST.
     rpc: async (name: string) => {
       h.rpcs.push(name);
       if (name !== "claim_session_payment_charge_attempt") {
         return { data: null, error: null };
       }
-      // THE NEGATIVE CONTROL. When armed, the RPC reports the pre-0187 shape
-      // for the same situation — an unrecognised result — which is exactly what
-      // the caller used to receive and fall through on.
       const result = h.bypassRepair ? "some_unhandled_result" : h.claimResult;
       if (result === "claimed") {
         return {
@@ -164,10 +129,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           error: null,
         };
       }
-      // The refusal shape: the identifying columns only. Every money column is
-      // null, exactly as 0187 returns them, so a caller that fell through would
-      // be charging against nulls — which is what made the bug survivable
-      // enough to reach review rather than crashing loudly.
       return {
         data: [
           {
@@ -206,9 +167,6 @@ const APPOINTMENT = "66666666-6666-4666-8666-666666666666";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
 const PRACTITIONER = "44444444-4444-4444-8444-444444444444";
 
-// A completely healthy prepared attempt: every guard BEFORE the claim passes,
-// so the claim result is the ONLY thing that can stop this charge. If the row
-// were malformed the test would pass for the wrong reason.
 const HEALTHY_ATTEMPT = {
   id: ATTEMPT,
   studio_id: STUDIO,
@@ -256,7 +214,6 @@ beforeEach(() => {
       stripe_account_id: HEALTHY_ATTEMPT.stripe_account_id,
       stripe_livemode: false,
     },
-    // Explicit verified synthetic configuration; no runtime country default.
     studio_payment_jurisdictions: { payment_country: "CA", payment_currency: "cad" },
     client_stripe_customers: {
       stripe_customer_id: HEALTHY_ATTEMPT.stripe_customer_id,
@@ -271,8 +228,6 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
       studioId: STUDIO,
       practitionerId: PRACTITIONER,
     });
-    // The path reached the claim (so the refusal is not an earlier guard
-    // passing for an unrelated reason) and stopped there.
     expect(h.rpcs).toContain("claim_session_payment_charge_attempt");
   });
 
@@ -292,8 +247,6 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
       studioId: STUDIO,
       practitionerId: PRACTITIONER,
     });
-    // The attempt is left EXACTLY as the database left it. No transition to
-    // pending_stripe, no charged_at, no failure row, no receipt.
     expect(h.stmts.filter((s) => s.op !== "select")).toEqual([]);
   });
 
@@ -305,25 +258,16 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
     });
     expect(res.ok).toBe(false);
     if (res.ok) throw new Error("unreachable");
-    // Not "succeeded", not "failed", not "needs_manual_review" — nothing that
-    // would imply Stripe ran.
     expect(res.outcome).toBe("blocked");
     expect(["succeeded", "failed", "needs_manual_review"]).not.toContain(
       res.outcome,
     );
-    // Specific enough to act on: a generic "not chargeable" would send the
-    // practitioner hunting for a card problem that does not exist.
     expect(res.message).toMatch(/already has a recorded outcome/i);
     expect(res.message).toMatch(/no card charge was made/i);
-    // And no database text or raw code reaches a practitioner.
     expect(res.message).not.toMatch(/settled_externally|PGRST|supabase|57014/i);
   });
 
   it("NEGATIVE CONTROL — bypassing the new branch turns the Stripe spy red", async () => {
-    // The same harness, the same fixture, the same refusal SITUATION — but the
-    // RPC reports a result the caller does not recognise, which is precisely
-    // the pre-repair behaviour. If this did NOT reach Stripe, every assertion
-    // above would be passing for some unrelated reason.
     h.bypassRepair = true;
     const res = await runSessionPaymentCharge({
       attemptId: ATTEMPT,
@@ -331,14 +275,8 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
       practitionerId: PRACTITIONER,
     });
 
-    // THE SPY WENT RED. The card was charged for a visit already settled.
     expect(h.stripeCalls).toContain("paymentIntents.create");
 
-    // AND THIS IS THE REPORTED SYMPTOM, REPRODUCED EXACTLY. The Stripe reach
-    // throws inside the executor, which cannot classify it, so the practitioner
-    // is told the charge needs manual review — for a visit that was never
-    // chargeable, after a card call that should never have happened. That is
-    // the shape of the defect this repair removes.
     expect(res.ok).toBe(false);
     if (res.ok) throw new Error("unreachable");
     expect(res.outcome).toBe("needs_manual_review");
@@ -351,18 +289,12 @@ describe("settled_externally is terminal, and lands BEFORE Stripe", () => {
       studioId: STUDIO,
       practitionerId: PRACTITIONER,
     });
-    // A legitimate charge is NOT blocked by this repair: the same harness that
-    // records zero Stripe calls above records one here. Without this, the
-    // refusal could be over-broad and every charge could be silently dead.
     expect(h.stripeCalls).toContain("paymentIntents.create");
   });
 });
 
 describe("no other consumer of the claim result can fall through", () => {
   it("runSessionPaymentCharge is the ONLY runtime caller of the claim RPC", async () => {
-    // A second caller with its own result switch would need its own branch, and
-    // this repair would be half-applied. Source-level, deliberately: the point
-    // is that no OTHER call site exists to drive.
     const { readFileSync, readdirSync, statSync } = await import("node:fs");
     const { join, resolve } = await import("node:path");
     const root = resolve(__dirname, "../../..");

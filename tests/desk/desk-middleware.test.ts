@@ -2,9 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { isDeskEnabled, isDeskPath } from "@/lib/desk/flag";
 
-// The desk carve-out: with the flag off nothing about routing changes; with it on, only /desk is exempt from the
-// practitioner gate, and only for an authenticated user.
-
 let practitioners: unknown[] = [];
 let user: { id: string; email: string } | null = { id: "u", email: "r@example.test" };
 

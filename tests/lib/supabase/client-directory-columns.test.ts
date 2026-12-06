@@ -1,15 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// DAT-001 minimal returned fields: the client directory read used to be
-// `select("*")`, returning every clients column (date of birth, allergies,
-// contraindications, skin and private notes, emergency contacts, SMS consent
-// evidence) to surfaces that use seven of them. It now names its columns on
-// every page. The list is the union of what the directory's consumers read:
-// /clients (ClientSearch, ClientsDirectory), the calendar quick-book
-// drawer, and the records exposed-person selector, procedure filter and print.
-// tests/app/clients/directory-minimal-fields.test.ts pins what crosses to the
-// browser.
-
 const selects = vi.hoisted(() => [] as string[]);
 const pages = vi.hoisted(() => ({ served: 0 }));
 
@@ -25,7 +15,6 @@ vi.mock("@/lib/supabase/server", () => ({
         order: () => query,
         range: () => query,
         then: (resolve: (value: unknown) => unknown) => {
-          // One page of one row, then the empty page that ends traversal.
           const data = pages.served++ === 0 ? [{ id: "c1", name: "A", archived_at: "2026-10-20T10:00:00Z" }] : [];
           return Promise.resolve({ data, error: null }).then(resolve);
         },

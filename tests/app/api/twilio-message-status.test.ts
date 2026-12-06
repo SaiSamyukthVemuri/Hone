@@ -2,19 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
 import { readFileSync } from "node:fs";
 
-// ===========================================================================
-// SMS-00 — the delivery-status callback route, with the REAL signature check.
-//
-// Every request below is signed exactly as Twilio signs it (HMAC-SHA1 over the
-// full URL plus the sorted form fields), so these cases prove the route's own
-// security model rather than a mock of it: the ledger row id travels in the
-// URL's query and is therefore covered by the signature, and a request whose
-// URL or body was altered after signing is refused before any database work.
-//
-// Substituted: the database (one rpc) and the ops-alert writer. Real: the
-// signature validator, the status normaliser and every guard in the route.
-// ===========================================================================
-
 type RpcCall = { fn: string; args: Record<string, unknown> };
 const h: {
   calls: RpcCall[];
@@ -53,11 +40,6 @@ function sign(url: string, params: Record<string, string>): string {
   return crypto.createHmac("sha1", TOKEN).update(payload).digest("base64");
 }
 
-/**
- * POST to the route. `requestUrl` is what the runtime sees (Vercel's internal
- * host); `signedUrl` is what Twilio signed (the public base). They differ in
- * production, which is exactly why the route re-derives the signed URL.
- */
 function callback(
   params: Record<string, string>,
   opts: { query?: string; signedQuery?: string; signature?: string | null; tamperBody?: boolean } = {},
@@ -222,7 +204,6 @@ describe("a failed delivery is the one fact an operator must see", () => {
         provider_error_code: 30003,
       },
     });
-    // No phone number reaches the alert.
     expect(JSON.stringify(alert)).not.toMatch(/\+1\d{10}|5550001111|6475550123/);
   });
 
@@ -267,14 +248,6 @@ describe("logging discipline", () => {
   });
 });
 
-// ===========================================================================
-// MSG-007 — the SUCCESS-path lines carry no record id.
-// ===========================================================================
-//
-// `messageId` is the delivery-ledger row's UUID, written through raw
-// console.log. #828 G-26: a record id beside messaging context is linkable,
-// so it must not reach the runtime log drain. The fixed facts stay: the event,
-// the normalised status, the command's result word, Twilio's error code.
 describe("MSG-007 success-path log privacy", () => {
   async function minimum() {
     const { expectMinimumNecessary } = await import("@/tests/lib/sms/helpers/log-capture");

@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// HON-124 item 19 (PR-2): the five availability actions behind AvailabilityClient RETURN a sentence instead of throwing (production redacts a
-// thrown message). A refusal writes nothing, no database text or code reaches the sentence, and the client keeps the typed input.
 const scenario = { role: "owner" as "owner" | "practitioner", rpc: "ok" as string | null, rpcError: null as null | { code: string; message: string }, deleteError: null as null | { code: string; message: string } };
 const rpcCalls: string[] = [];
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));

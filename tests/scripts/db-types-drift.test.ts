@@ -2,14 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #221. Static pins (unit lane) for the generated-types drift
-// check. The check itself runs in the db-integration lane against
-// the local migrated database; these pins keep its wiring and
-// safety properties from eroding, and pin that the recently added
-// columns the check exists to protect are declared in the app types
-// (so even the fast lane catches an accidental revert of the
-// drift-fix declarations).
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
@@ -40,8 +32,6 @@ describe("drift check is local-only by construction", () => {
     expect(SCRIPT).toMatch(
       /execFileSync\("supabase", \["gen", "types", "typescript", "--local"\]/,
     );
-    // Scan executable lines only; the header comment legitimately
-    // documents that --linked and project refs are NOT used.
     const executable = SCRIPT.split("\n")
       .filter((l) => !l.trim().startsWith("//"))
       .join("\n");
@@ -62,7 +52,6 @@ describe("drift check is local-only by construction", () => {
     expect(SCRIPT).not.toMatch(/process\.env\.STRIPE/);
     const envReads = SCRIPT.match(/process\.env\.[A-Z_]+/g) ?? [];
     expect([...new Set(envReads)].sort()).toEqual([]);
-    // Env vars are consulted only via the guarded name list.
     expect(SCRIPT).toMatch(/\["SUPABASE_DB_URL", "HONE_LOCAL_DB_URL"\]/);
   });
 });
@@ -148,8 +137,6 @@ describe("app types declare the columns the drift check protects", () => {
   });
 
   it("the PR #221 drift fixes stay declared", () => {
-    // Found by the first run of the drift check: these live columns
-    // were missing from the hand-rolled types.
     for (const col of [
       "calendar_feed_token_hash",
       "terms_accepted_at",

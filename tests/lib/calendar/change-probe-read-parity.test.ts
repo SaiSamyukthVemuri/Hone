@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The loop this guards against: the page fingerprints the rows ITS loaders returned, the probe fingerprints the rows ITS
-// reads return. If their filters differ, the probe sees "changed" for data the screen can never show, and the screen
-// refreshes forever. So run the page's loaders and the probe's reader against a recording client and require the same
-// table, studio and range predicates.
-
 type Call = { table: string; filters: string[] };
 const calls = vi.hoisted(() => [] as Array<{ table: string; filters: string[] }>);
 
@@ -74,12 +69,10 @@ describe("the probe reads what the page loads, with the same filters", () => {
       for (const table of ["appointments", "studio_timed_blocks", "studio_blockouts", "studio_recurring_break_occurrences"]) {
         expect(probe.has(table), `${table} is read by the probe`).toBe(true);
         expect(page.has(table), `${table} is read by the page`).toBe(true);
-        // The page's loaders may add filters the probe lacks only if they are not row-selecting; compare as sets.
         const pageFilters = new Set((page.get(table) ?? []).flat());
         const probeFilters = new Set((probe.get(table) ?? []).flat());
         expect([...probeFilters].sort(), `${table} filters (${view})`).toEqual([...pageFilters].sort());
       }
-      // the studio comes from the caller's argument on every read, and nothing else is read
       expect(new Set(probe.keys())).toEqual(new Set(["appointments", "studio_timed_blocks", "studio_blockouts", "studio_recurring_break_occurrences"]));
       for (const c of calls) expect(c.filters).toContain(`eq(studio_id, ${STUDIO})`);
     });

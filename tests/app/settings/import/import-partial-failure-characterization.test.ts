@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// CHARACTERIZATION of confirmImportAction on partial failure. Every test is named for what the code does TODAY, so a later fix flips a test on purpose
-// instead of by accident. In-memory fake of the three tables the action writes; no database, no real import.
 type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({
   clients: [] as Row[],
@@ -117,7 +115,7 @@ describe("confirmImportAction on partial failure (today's behaviour)", () => {
     expect(again.ok === false && again.error).toContain("Every row matched an existing client");
     expect(db.clients).toHaveLength(2);
     expect(db.memories).toHaveLength(0);
-    expect(db.batches).toHaveLength(1); // the retry never even opened a batch
+    expect(db.batches).toHaveLength(1);
   });
 
   it("when only the final completed_at update fails: the import is reported as NOT complete (with a do-not-rerun sentence), the data stays, and the batch is neither completed nor voided", async () => {

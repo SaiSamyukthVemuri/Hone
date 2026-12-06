@@ -2,21 +2,12 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// Google Calendar — Phase B2.3-a (migration 0125). Behavioural proof of the
-// outbound enqueue + claim ACTIVATION BOUNDARY: the appointment-transition matrix,
-// INTENT vs HEALTH gating, the genuinely-never-raise triggers, the health-aware
-// expired-lease reaper, the append-only suppression telemetry, the repair
-// primitives (full-unique-safe), the entity-CHECK relaxation, the queue-health
-// view, and DORMANCY (flags OFF + worker OFF => zero rows / zero mutations).
-
 const OWNED = "https://www.googleapis.com/auth/calendar.events.owned";
 const PHASE_A = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/calendar.calendarlist.readonly",
 ];
-// Google bundles userinfo.profile even though Phase A never requested it — the
-// SUPERSET eligibility check must still treat this as healthy.
 const HEALTHY_SCOPES = [OWNED, ...PHASE_A, "https://www.googleapis.com/auth/userinfo.profile"];
 
 let clock = 0;
@@ -47,9 +38,6 @@ async function seedConn(
   } = opts;
   const id = randomUUID();
   await adminQuery(
-    // B2.4: readiness is destination-aware — these B2.3-a scenarios use the
-    // existing-owned destination (calendar.events.owned). Not-ready cases still
-    // arise from missing scope / secret / flag, unchanged.
     `insert into public.calendar_connections
        (id, studio_id, practitioner_id, connection_status, is_studio_calendar_owner, write_calendar_id, granted_scopes, destination_mode)
      values ($1,$2,$3,$4,$5,$6,$7,'existing_owned')`,
@@ -117,18 +105,17 @@ afterAll(async () => {
   await closePool();
 });
 
-// =========================================================================
 describe("dormancy (flags OFF, worker OFF)", () => {
   it("a confirmed booking with NO product intent creates zero outbox/link rows", async () => {
     const a = await seedStudio("dorm1");
-    const appt = await insertAppt(a); // no connection, flag OFF
+    const appt = await insertAppt(a);
     expect(await outbox(appt)).toHaveLength(0);
     expect(await links(appt)).toHaveLength(0);
   });
 
   it("an owner connection + write calendar but flag OFF still enqueues nothing", async () => {
     const a = await seedStudio("dorm2");
-    await seedConn(a, { flag: false }); // owner + write_calendar, but studio flag OFF
+    await seedConn(a, { flag: false });
     const appt = await insertAppt(a);
     expect(await outbox(appt)).toHaveLength(0);
     expect(await links(appt)).toHaveLength(0);
@@ -136,8 +123,7 @@ describe("dormancy (flags OFF, worker OFF)", () => {
 
   it("claim is inert while the global worker control is OFF (no dead, no claim)", async () => {
     const a = await seedStudio("dorm3");
-    const conn = await seedConn(a); // fully healthy
-    // A processing row past its lease at max attempts would be deaded IF healthy+enabled.
+    const conn = await seedConn(a);
     const id = randomUUID();
     await adminQuery(
       `insert into public.calendar_sync_outbox
@@ -146,16 +132,14 @@ describe("dormancy (flags OFF, worker OFF)", () => {
        values ($1,$2,$3,'event.create','appointment',$4,$5,'processing',8,8,$6,$7,$6)`,
       [id, a.studioId, conn, randomUUID(), `k-${randomUUID()}`, past(), randomUUID()],
     );
-    // worker OFF (beforeEach default)
     const r = await claim(25);
     expect(r.rowCount).toBe(0);
     const row = (await adminQuery(`select status, attempts from public.calendar_sync_outbox where id=$1`, [id])).rows[0];
-    expect(row.status).toBe("processing"); // NOT deaded merely because claim was invoked
+    expect(row.status).toBe("processing");
     expect(Number(row.attempts)).toBe(8);
   });
 });
 
-// =========================================================================
 describe("enqueue transition matrix (product intent ON)", () => {
   it("INSERT confirmed -> one pending link + event.create:1", async () => {
     const a = await seedStudio("mx1");
@@ -164,8 +148,6 @@ describe("enqueue transition matrix (product intent ON)", () => {
     const l = await links(appt);
     expect(l).toHaveLength(1);
     expect(l[0].google_event_id).toBeNull();
-    // Migration 0132 (B2.3-c1 §6): a placeholder link starts at last_hone_version=0
-    // — it never claims the appointment version was applied before Google confirms.
     expect(Number(l[0].last_hone_version)).toBe(0);
     const o = await outbox(appt);
     expect(o).toHaveLength(1);
@@ -197,7 +179,7 @@ describe("enqueue transition matrix (product intent ON)", () => {
     await seedConn(a);
     const appt = await insertAppt(a);
     await adminQuery(`update public.appointments set notes='hello' where id=$1`, [appt]);
-    expect(await outbox(appt)).toHaveLength(1); // only the create
+    expect(await outbox(appt)).toHaveLength(1);
     const v = (await adminQuery(`select sync_version from public.appointments where id=$1`, [appt])).rows[0];
     expect(Number(v.sync_version)).toBe(1);
   });
@@ -237,20 +219,15 @@ describe("enqueue transition matrix (product intent ON)", () => {
   it("reschedule successor WITH predecessor link -> rebinds link + resets last_hone_version to pending/0, preserving provider coordinates", async () => {
     const a = await seedStudio("mx8");
     await seedConn(a);
-    const pred = await insertAppt(a); // link created (last_hone_version 0)
-    // Simulate prior syncs so the predecessor's version is non-zero and bound.
+    const pred = await insertAppt(a);
     await adminQuery(`update public.calendar_event_links set last_hone_version=5, google_event_id='ev-pred', sync_status='synced' where hone_entity_id=$1`, [pred]);
     const succ = await insertAppt(a, { rescheduled_from: pred });
-    // Predecessor's active link is rebound to the successor.
     expect(await links(pred)).toHaveLength(0);
     const sl = await links(succ);
     expect(sl).toHaveLength(1);
-    // 0132 (B2.3-c1 §6): the rebind RESETS the applied-version proof to pending/0 —
-    // it must not claim the successor's timing was applied before Google is updated —
-    // while PRESERVING the provider identity/coordinates.
     expect(Number(sl[0].last_hone_version)).toBe(0);
     expect(sl[0].sync_status).toBe("pending");
-    expect(sl[0].google_event_id).toBe("ev-pred"); // carried forward
+    expect(sl[0].google_event_id).toBe("ev-pred");
     const o = await outbox(succ);
     expect(o).toHaveLength(1);
     expect(o[0].op_type).toBe("event.update");
@@ -260,10 +237,10 @@ describe("enqueue transition matrix (product intent ON)", () => {
   it("reschedule successor WITHOUT a predecessor active link -> event.create + new link", async () => {
     const a = await seedStudio("mx9");
     await seedConn(a);
-    const pred = await insertAppt(a); // real predecessor (valid FK) whose link we soft-delete
+    const pred = await insertAppt(a);
     await adminQuery(`update public.calendar_event_links set deleted_at=now() where hone_entity_id=$1`, [pred]);
     const succ = await insertAppt(a, { rescheduled_from: pred });
-    expect((await links(succ)).filter((l) => l.deleted_at === null)).toHaveLength(1); // fresh active link
+    expect((await links(succ)).filter((l) => l.deleted_at === null)).toHaveLength(1);
     expect((await outbox(succ))[0].op_type).toBe("event.create");
   });
 
@@ -272,9 +249,8 @@ describe("enqueue transition matrix (product intent ON)", () => {
     await seedConn(a);
     const pred = await insertAppt(a);
     await adminQuery(`update public.appointments set status='cancelled', cancellation_kind='rescheduled' where id=$1`, [pred]);
-    // Only the original create; no delete enqueued (the successor will rebind the link).
     expect((await outbox(pred)).map((x) => x.op_type)).toEqual(["event.create"]);
-    expect(await links(pred)).toHaveLength(1); // link left active for the successor
+    expect(await links(pred)).toHaveLength(1);
   });
 
   it("hard delete WITH an active synced link -> event.delete tombstone from the link", async () => {
@@ -290,49 +266,45 @@ describe("enqueue transition matrix (product intent ON)", () => {
 
   it("hard delete WITHOUT an active link -> no-op", async () => {
     const a = await seedStudio("mx12");
-    const appt = await insertAppt(a); // no intent -> no link
+    const appt = await insertAppt(a);
     await adminQuery(`delete from public.appointments where id=$1`, [appt]);
     expect(await outbox(appt)).toHaveLength(0);
   });
 
   it("intent gate requires OWNER + write_calendar (not just the flag)", async () => {
     const a = await seedStudio("mx13");
-    await seedConn(a, { owner: false }); // flag ON, but not the calendar owner
+    await seedConn(a, { owner: false });
     const appt = await insertAppt(a);
     expect(await outbox(appt)).toHaveLength(0);
 
     const b = await seedStudio("mx14");
-    await seedConn(b, { writeCalendar: null }); // owner + flag, but no write calendar chosen
+    await seedConn(b, { writeCalendar: null });
     const appt2 = await insertAppt(b);
     expect(await outbox(appt2)).toHaveLength(0);
   });
 });
 
-// =========================================================================
 describe("intent vs health: intent survives a connection outage; claim holds it", () => {
   it("a change during an outage enqueues (intent) and drains only when health returns", async () => {
     const a = await seedStudio("ih1");
-    // Unhealthy: owner + flag + write_calendar, but reconnect_required (+ no usable claim health).
     const conn = await seedConn(a, { status: "reconnect_required" });
     const appt = await insertAppt(a);
-    // INTENT still recorded despite the outage.
     const o = await outbox(appt);
     expect(o).toHaveLength(1);
     expect(o[0].status).toBe("pending");
 
     await setWorker(true);
-    expect((await claim(25)).rowCount).toBe(0); // HEALTH gate: not connected -> not claimable
+    expect((await claim(25)).rowCount).toBe(0);
     const held = (await adminQuery(`select status, attempts from public.calendar_sync_outbox where id=$1`, [o[0].id])).rows[0];
     expect(held.status).toBe("pending");
-    expect(Number(held.attempts)).toBe(0); // no attempt decay while ineligible
+    expect(Number(held.attempts)).toBe(0);
 
     await adminQuery(`update public.calendar_connections set connection_status='connected' where id=$1`, [conn]);
     const r = await claim(25);
-    expect(r.rows.map((x) => x.id)).toContain(o[0].id); // drains on recovery
+    expect(r.rows.map((x) => x.id)).toContain(o[0].id);
   });
 });
 
-// =========================================================================
 describe("genuine never-raise (a sync fault never aborts a booking)", () => {
   async function withFailingTrigger(table: string, fn: () => Promise<void>) {
     const fname = `_t_fail_${table}_${randomUUID().slice(0, 8)}`;
@@ -352,7 +324,7 @@ describe("genuine never-raise (a sync fault never aborts a booking)", () => {
     await seedConn(a);
     const appt = randomUUID();
     await withFailingTrigger("calendar_sync_outbox", async () => {
-      await insertAppt(a, { id: appt }); // must SUCCEED despite the enqueue fault
+      await insertAppt(a, { id: appt });
     });
     expect((await adminQuery(`select id from public.appointments where id=$1`, [appt])).rowCount).toBe(1);
     expect(await outbox(appt)).toHaveLength(0);
@@ -361,7 +333,6 @@ describe("genuine never-raise (a sync fault never aborts a booking)", () => {
       [appt],
     );
     expect(marker.rowCount).toBe(1);
-    // PHI-free marker.
     expect(JSON.stringify(marker.rows[0].safe_details)).not.toMatch(/@|client|name|email|phone/i);
   });
 
@@ -371,7 +342,7 @@ describe("genuine never-raise (a sync fault never aborts a booking)", () => {
     const appt = randomUUID();
     await withFailingTrigger("calendar_sync_outbox", async () => {
       await withFailingTrigger("ops_alerts", async () => {
-        await insertAppt(a, { id: appt }); // both enqueue AND marker fail -> booking still succeeds
+        await insertAppt(a, { id: appt });
       });
     });
     expect((await adminQuery(`select id from public.appointments where id=$1`, [appt])).rowCount).toBe(1);
@@ -384,18 +355,17 @@ describe("genuine never-raise (a sync fault never aborts a booking)", () => {
     await seedConn(a);
     const appt = randomUUID();
     await withFailingTrigger("calendar_sync_outbox", async () => {
-      await insertAppt(a, { id: appt }); // marker 1 (dedup_key = appointment:<id>)
+      await insertAppt(a, { id: appt });
       const later = slot();
-      await adminQuery(`update public.appointments set starts_at=$2, ends_at=$3 where id=$1`, [appt, later.start, later.end]); // 2nd failing enqueue, same dedup_key
+      await adminQuery(`update public.appointments set starts_at=$2, ends_at=$3 where id=$1`, [appt, later.start, later.end]);
     });
     const markers = await adminQuery(
       `select id, safe_details from public.ops_alerts
         where event='calendar_enqueue_skipped' and studio_id=$1 and resolved_at is null`,
       [a.studioId],
     );
-    expect(markers.rowCount).toBe(1); // deduped via ON CONFLICT DO NOTHING on the partial unique index
+    expect(markers.rowCount).toBe(1);
     expect(markers.rows[0].safe_details.dedup_key).toBe(`appointment:${appt}`);
-    // A resolved marker never blocks a fresh one: resolve it, fail again -> a new marker.
     await adminQuery(`update public.ops_alerts set resolved_at=now() where id=$1`, [markers.rows[0].id]);
     await withFailingTrigger("calendar_sync_outbox", async () => {
       const later = slot();
@@ -412,22 +382,21 @@ describe("genuine never-raise (a sync fault never aborts a booking)", () => {
     const appt = await insertAppt(a);
     await adminQuery(`update public.calendar_event_links set google_event_id='ev-d' where hone_entity_id=$1`, [appt]);
     await withFailingTrigger("calendar_sync_outbox", async () => {
-      await adminQuery(`delete from public.appointments where id=$1`, [appt]); // delete must SUCCEED despite the enqueue fault
+      await adminQuery(`delete from public.appointments where id=$1`, [appt]);
     });
-    expect((await adminQuery(`select id from public.appointments where id=$1`, [appt])).rowCount).toBe(0); // deleted
+    expect((await adminQuery(`select id from public.appointments where id=$1`, [appt])).rowCount).toBe(0);
     const marker = await adminQuery(
       `select appointment_id, safe_details from public.ops_alerts
         where event='calendar_enqueue_skipped' and studio_id=$1 and route='trigger:enqueue_calendar_outbound_on_delete'`,
       [a.studioId],
     );
     expect(marker.rowCount).toBe(1);
-    expect(marker.rows[0].appointment_id).toBeNull(); // never references the just-deleted appointment
+    expect(marker.rows[0].appointment_id).toBeNull();
     expect(marker.rows[0].safe_details.dedup_key).toBe(`appointment:${appt}`);
     expect(JSON.stringify(marker.rows[0].safe_details)).not.toMatch(/@|client|name|email|phone/i);
   });
 });
 
-// =========================================================================
 describe("condition 2: health-aware expired-lease reaper", () => {
   async function seedProcessing(studio: SeededStudio, conn: string, attempts: number) {
     const id = randomUUID();
@@ -448,13 +417,12 @@ describe("condition 2: health-aware expired-lease reaper", () => {
     await adminQuery(`update public.calendar_connections set connection_status='reconnect_required' where id=$1`, [conn]);
     await setWorker(true);
     const r1 = await claim(25);
-    expect(r1.rowCount).toBe(0); // released row is pending but ineligible (unhealthy)
+    expect(r1.rowCount).toBe(0);
     const rel = (await adminQuery(`select status, attempts, claim_token, lease_expires_at from public.calendar_sync_outbox where id=$1`, [id])).rows[0];
     expect(rel.status).toBe("pending");
-    expect(Number(rel.attempts)).toBe(7); // restored, not deaded
+    expect(Number(rel.attempts)).toBe(7);
     expect(rel.claim_token).toBeNull();
     expect(rel.lease_expires_at).toBeNull();
-    // Restore health -> claimable.
     await adminQuery(`update public.calendar_connections set connection_status='connected' where id=$1`, [conn]);
     expect((await claim(25)).rows.map((x) => x.id)).toContain(id);
   });
@@ -498,12 +466,11 @@ describe("condition 2: health-aware expired-lease reaper", () => {
   it("single-health-read: exactly ONE transition per stale row (never released AND deaded)", async () => {
     const a = await seedStudio("rp5");
     const conn = await seedConn(a);
-    const id = await seedProcessing(a, conn, 8); // unhealthy-at-max after we flip status
+    const id = await seedProcessing(a, conn, 8);
     await adminQuery(`update public.calendar_connections set connection_status='reconnect_required' where id=$1`, [conn]);
     await setWorker(true);
     await claim(25);
     const row = (await adminQuery(`select status, attempts from public.calendar_sync_outbox where id=$1`, [id])).rows[0];
-    // Released exactly once (attempts 8->7). If two predicates had both fired it would be dead or 6.
     expect(row.status).toBe("pending");
     expect(Number(row.attempts)).toBe(7);
   });
@@ -512,16 +479,15 @@ describe("condition 2: health-aware expired-lease reaper", () => {
     const a = await seedStudio("rp6");
     const conn = await seedConn(a);
     const id = await seedProcessing(a, conn, 8);
-    await adminQuery(`update public.calendar_connections set connection_status='reconnect_required' where id=$1`, [conn]); // unhealthy
+    await adminQuery(`update public.calendar_connections set connection_status='reconnect_required' where id=$1`, [conn]);
     await setWorker(true);
-    await Promise.all([claim(25), claim(25)]); // both run the reaper concurrently
+    await Promise.all([claim(25), claim(25)]);
     const row = (await adminQuery(`select status, attempts from public.calendar_sync_outbox where id=$1`, [id])).rows[0];
     expect(row.status).toBe("pending");
-    expect(Number(row.attempts)).toBe(7); // released ONCE (not 6) — SKIP LOCKED prevented double-processing
+    expect(Number(row.attempts)).toBe(7);
   });
 });
 
-// =========================================================================
 describe("claim eligibility (superset scope + usable secret + intent)", () => {
   async function seedPendingJob(studio: SeededStudio, conn: string) {
     const id = randomUUID();
@@ -536,19 +502,15 @@ describe("claim eligibility (superset scope + usable secret + intent)", () => {
 
   it("required-plus-extra scopes are healthy; missing .owned / missing secret / flag OFF are not", async () => {
     await setWorker(true);
-    // healthy (has .owned + extra bundled scopes)
     const a = await seedStudio("el1");
     const cA = await seedConn(a);
     const jA = await seedPendingJob(a, cA);
-    // missing .owned (Phase A only)
     const b = await seedStudio("el2");
     const cB = await seedConn(b, { scopes: PHASE_A });
     const jB = await seedPendingJob(b, cB);
-    // missing secret
     const c = await seedStudio("el3");
     const cC = await seedConn(c, { secret: false });
     const jC = await seedPendingJob(c, cC);
-    // studio flag OFF
     const d = await seedStudio("el4");
     const cD = await seedConn(d, { flag: false });
     const jD = await seedPendingJob(d, cD);
@@ -558,7 +520,6 @@ describe("claim eligibility (superset scope + usable secret + intent)", () => {
     expect(claimed).not.toContain(jB);
     expect(claimed).not.toContain(jC);
     expect(claimed).not.toContain(jD);
-    // The ineligible jobs did not decay.
     for (const j of [jB, jC, jD]) {
       expect(Number((await adminQuery(`select attempts from public.calendar_sync_outbox where id=$1`, [j])).rows[0].attempts)).toBe(0);
     }
@@ -574,13 +535,12 @@ describe("claim eligibility (superset scope + usable secret + intent)", () => {
   });
 });
 
-// =========================================================================
 describe("repair primitives (full-unique-safe; a dead/done row never blocks a repair)", () => {
   it("a genuine sync_version bump mints a NEW organic key past a prior done/dead row", async () => {
     for (const terminal of ["done", "dead"] as const) {
       const a = await seedStudio(`rep_${terminal}`);
       await seedConn(a);
-      const appt = await insertAppt(a); // event.create:1
+      const appt = await insertAppt(a);
       await adminQuery(
         `update public.calendar_sync_outbox set status=$2, processed_at=case when $2='done' then now() else null end where hone_entity_id=$1`,
         [appt, terminal],
@@ -590,7 +550,7 @@ describe("repair primitives (full-unique-safe; a dead/done row never blocks a re
       const rows = await outbox(appt);
       const repair = rows.find((x) => x.idempotency_key === `appointment:${appt}:event.update:2`);
       expect(repair).toBeTruthy();
-      expect(repair!.status).toBe("pending"); // a genuinely new, claimable row
+      expect(repair!.status).toBe("pending");
     }
   });
 
@@ -607,14 +567,11 @@ describe("repair primitives (full-unique-safe; a dead/done row never blocks a re
     expect(first).not.toBe("no_active_link");
     const row = (await adminQuery(`select op_type, hone_entity_id, idempotency_key from public.calendar_sync_outbox where connection_id=$1`, [conn])).rows[0];
     expect(row.op_type).toBe("event.delete");
-    expect(row.hone_entity_id).toBeNull(); // entity-less tombstone (relaxed CHECK)
+    expect(row.hone_entity_id).toBeNull();
     expect(row.idempotency_key).toBe(`connection:${conn}:link:${linkId}:event.delete#reconcile:0`);
-    // Second call while a delete is in-flight -> guarded no dup.
     expect((await adminQuery(`select public.repair_enqueue_orphan_link_delete($1) as r`, [linkId])).rows[0].r).toBe("delete_in_flight");
-    // Mark done, same generation -> suppressed (key already present under FULL unique).
     await adminQuery(`update public.calendar_sync_outbox set status='done', processed_at=now() where connection_id=$1`, [conn]);
     expect((await adminQuery(`select public.repair_enqueue_orphan_link_delete($1) as r`, [linkId])).rows[0].r).toBe("suppressed");
-    // New reconcile generation -> a fresh key re-issues.
     await adminQuery(`update public.calendar_connections set reconcile_generation=1 where id=$1`, [conn]);
     const reissue = (await adminQuery(`select public.repair_enqueue_orphan_link_delete($1) as r`, [linkId])).rows[0].r;
     expect(reissue).not.toBe("suppressed");
@@ -622,7 +579,6 @@ describe("repair primitives (full-unique-safe; a dead/done row never blocks a re
   });
 });
 
-// =========================================================================
 describe("entity CHECK relaxation (tombstone delete only)", () => {
   it("event.delete may be entity-less; create/update may not; full.resync unchanged", async () => {
     const a = await seedStudio("ec");
@@ -633,12 +589,12 @@ describe("entity CHECK relaxation (tombstone delete only)", () => {
          values ($1,$2,$3,$4,$5,$6)`,
         [a.studioId, conn, op, withEntity ? "appointment" : null, withEntity ? randomUUID() : null, `k-${randomUUID()}`],
       );
-    await expect(ins("event.delete", false)).resolves.toBeTruthy(); // NEW: entity-less tombstone delete OK
-    await expect(ins("event.delete", true)).resolves.toBeTruthy(); // normal entity-backed delete OK
-    await expect(ins("event.create", false)).rejects.toThrow(); // create needs an entity
-    await expect(ins("event.update", false)).rejects.toThrow(); // update needs an entity
-    await expect(ins("full.resync", true)).rejects.toThrow(); // resync must carry none
-    await expect(ins("full.resync", false)).resolves.toBeTruthy(); // resync OK entity-less
+    await expect(ins("event.delete", false)).resolves.toBeTruthy();
+    await expect(ins("event.delete", true)).resolves.toBeTruthy();
+    await expect(ins("event.create", false)).rejects.toThrow();
+    await expect(ins("event.update", false)).rejects.toThrow();
+    await expect(ins("full.resync", true)).rejects.toThrow();
+    await expect(ins("full.resync", false)).resolves.toBeTruthy();
   });
 
   it("invalid PARTIAL entity shapes fail (type xor id) for create/update/resync", async () => {
@@ -650,18 +606,15 @@ describe("entity CHECK relaxation (tombstone delete only)", () => {
          values ($1,$2,$3,$4,$5,$6)`,
         [a.studioId, conn, op, type, entityId, `k-${randomUUID()}`],
       );
-    // create/update: type-without-id and id-without-type both reject.
     await expect(insPartial("event.create", "appointment", null)).rejects.toThrow();
     await expect(insPartial("event.create", null, randomUUID())).rejects.toThrow();
     await expect(insPartial("event.update", "appointment", null)).rejects.toThrow();
     await expect(insPartial("event.update", null, randomUUID())).rejects.toThrow();
-    // full.resync: any partial entity rejects (must carry neither).
     await expect(insPartial("full.resync", "appointment", null)).rejects.toThrow();
     await expect(insPartial("full.resync", null, randomUUID())).rejects.toThrow();
   });
 });
 
-// =========================================================================
 describe("queue-health view + append-only suppression telemetry", () => {
   it("a studio with ZERO outbox rows but an open skip marker still appears", async () => {
     const a = await seedStudio("hv1");
@@ -676,7 +629,6 @@ describe("queue-health view + append-only suppression telemetry", () => {
   });
 
   it("splits ELIGIBLE vs PARKED pending; parked still counts in total pending + oldest_pending_due", async () => {
-    // Eligible studio (healthy conn) with a pending job.
     const elig = await seedStudio("hvElig");
     const cElig = await seedConn(elig);
     await adminQuery(
@@ -691,7 +643,6 @@ describe("queue-health view + append-only suppression telemetry", () => {
     expect(vElig.oldest_eligible_pending_due).not.toBeNull();
     expect(vElig.oldest_parked_pending_due).toBeNull();
 
-    // Parked studio (unhealthy conn: reconnect_required) with a pending job.
     const park = await seedStudio("hvPark");
     const cPark = await seedConn(park, { status: "reconnect_required" });
     await adminQuery(
@@ -700,7 +651,6 @@ describe("queue-health view + append-only suppression telemetry", () => {
       [park.studioId, cPark, randomUUID(), `k-${randomUUID()}`],
     );
     const vPark = (await adminQuery(`select * from public.calendar_sync_queue_health where studio_id=$1`, [park.studioId])).rows[0];
-    // Parked work is NOT invisible: it still counts in total pending + oldest_pending_due.
     expect(Number(vPark.pending)).toBe(1);
     expect(vPark.oldest_pending_due).not.toBeNull();
     expect(Number(vPark.eligible_pending)).toBe(0);
@@ -712,7 +662,6 @@ describe("queue-health view + append-only suppression telemetry", () => {
   it("suppression telemetry is append-only (no shared counter row; no (studio,metric,day) unique)", async () => {
     const a = await seedStudio("hv2");
     const conn = await seedConn(a);
-    // Force TWO suppressions for the same studio by pre-seeding the exact keys.
     for (let i = 0; i < 2; i++) {
       const appt = randomUUID();
       await adminQuery(
@@ -720,18 +669,18 @@ describe("queue-health view + append-only suppression telemetry", () => {
          values ($1,$2,'event.create','appointment',$3,$4)`,
         [a.studioId, conn, appt, `appointment:${appt}:event.create:1`],
       );
-      await insertAppt(a, { id: appt }); // enqueue hits the existing key -> suppressed -> one metric event
+      await insertAppt(a, { id: appt });
     }
     const events = await adminQuery(
       `select id from public.calendar_sync_metric_events where studio_id=$1 and metric='idempotency_suppressed'`,
       [a.studioId],
     );
-    expect(events.rowCount).toBe(2); // two INDEPENDENT rows, not one merged counter
+    expect(events.rowCount).toBe(2);
     const uniques = await adminQuery(
       `select count(*)::int as n from pg_constraint
         where conrelid='public.calendar_sync_metric_events'::regclass and contype='u'`,
     );
-    expect(uniques.rows[0].n).toBe(0); // no unique constraint that would serialize concurrent suppressions
+    expect(uniques.rows[0].n).toBe(0);
     const v = (await adminQuery(`select idempotency_suppressed_24h from public.calendar_sync_queue_health where studio_id=$1`, [a.studioId])).rows[0];
     expect(Number(v.idempotency_suppressed_24h)).toBe(2);
   });

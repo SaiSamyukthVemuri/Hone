@@ -10,11 +10,6 @@ import {
   type UnchartedAppointment,
 } from "@/lib/dashboard/missing-records-assistant";
 
-// Missing Records / Follow-up Assistant V1 (PR #249). Rules-based only
-// (no AI, no model, no provider). The pure builder is tested directly;
-// the loader's no-write / no-sensitive-surface / no-provider guarantees
-// and the dashboard wiring are source-pinned at the bottom.
-
 function appt(over: Partial<UnchartedAppointment> = {}): UnchartedAppointment {
   return {
     appointmentId: "ap1",
@@ -96,15 +91,6 @@ describe("buildMissingRecordsAssistant item types", () => {
     expect(item.href).toBe("/clients/c1");
   });
 
-  // DASH-TRUTH-01: a for-next-visit note with nothing booked is clinical
-  // memory, not a missing record. The assistant must not manufacture a task
-  // from it — the note itself is untouched and still shows in Today/Remember,
-  // Treatment Memory, appointment prep and history.
-  // Review 3779063526. This used to be proved by passing a plan into the
-  // builder and asserting nothing came out. The plan fields are gone from this
-  // loader entirely, so the guarantee is now STRUCTURAL and strictly stronger:
-  // the builder cannot express a plan, so it cannot manufacture a task from one
-  // and cannot transport the text.
   it("P2 a plan for the next visit cannot even reach this builder", () => {
     const built = buildMissingRecordsAssistant({
       unchartedAppointments: [],
@@ -227,7 +213,6 @@ describe("safety: source pins (helper + loader file)", () => {
 
   it("adds no AI / model / provider integration", () => {
     expect(SRC).not.toMatch(/anthropic|openai|gemini|@ai-sdk|\bllm\b/i);
-    // No external fetch; reads go through the studio-scoped supabase client.
     expect(executable).not.toMatch(/fetch\(/);
   });
 
@@ -237,8 +222,6 @@ describe("safety: source pins (helper + loader file)", () => {
   });
 
   it("reads no sensitive surface in executable lines (exposure / payment / token / audit)", () => {
-    // The header comment legitimately names what it does NOT read; only
-    // executable lines are asserted.
     expect(executable).not.toMatch(/exposure|stripe|payment|charge|token|audit/i);
   });
 
@@ -254,8 +237,6 @@ describe("safety: source pins (helper + loader file)", () => {
       "client_intake_forms",
     ]);
     for (const t of fromTables) expect(allowed.has(t)).toBe(true);
-    // Every query filters by studio_id (RLS backstop) and uses no
-    // service-role / admin client.
     const fromCount = fromTables.length;
     const studioFilterCount = [
       ...executable.matchAll(/\.eq\("studio_id", studioId\)/g),
@@ -266,17 +247,7 @@ describe("safety: source pins (helper + loader file)", () => {
 });
 
 describe("dashboard wiring (source pins)", () => {
-  // PERF-01C: the secondary stack (To do, Birthdays, snapshot, setup cards) now
-// renders from app/(app)/dashboard/secondary-stack.tsx behind a Suspense
-// boundary, so the day's roster no longer waits on studio paperwork. These
-// assertions are about what RENDERS and in what order, so they read the
-// COMPOSED source (page with the child spliced in where it renders) rather
-// than half the page. See tests/app/dashboard/helpers/composed-dashboard.ts.
   const PAGE = COMPOSED_DASHBOARD;
-  // Dashboard V2 Part 2B: the standalone "Follow-up assistant" card is gone.
-  // Its items now flow through the ONE normalized To-do model and render in
-  // the single To-do list. The loader and the item contract are unchanged, so
-  // these pins moved to the surfaces that actually carry them.
   const LIST = readFileSync(
     join(process.cwd(), "app/(app)/dashboard/todo-list.tsx"),
     "utf8",
@@ -290,13 +261,10 @@ describe("dashboard wiring (source pins)", () => {
     expect(PAGE).toMatch(/getMissingRecordsAssistant\(/);
     expect(PAGE).toMatch(/assistant: followUpAssistant/);
     expect(PAGE).toMatch(/<NeedsAttentionPanel\s+needs=\{v\.shown\}/);
-    // ...and the retired card is really gone, not merely unrendered.
     expect(PAGE).not.toMatch(/FollowUpAssistantCard/);
   });
 
   it("every assistant gap type still reaches the unified list", () => {
-    // The five types are mapped 1:1 onto To-do kinds; a dropped mapping would
-    // silently stop surfacing that gap.
     for (const t of ["charting", "aftercare", "probe_lot", "intake"]) {
       expect(MODEL, `${t} is not mapped into the To-do model`).toMatch(
         new RegExp(`${t}:`),
@@ -304,25 +272,16 @@ describe("dashboard wiring (source pins)", () => {
     }
   });
 
-  // The invariant is that the list performs no MUTATION and no I/O: every row's
-  // action is a real link, and the list never submits a form, invokes a server
-  // action, or fetches. DASH-TRUTH-02 adds one purely presentational disclosure
-  // toggle (show/hide already-loaded rows), which mutates nothing and is
-  // explicitly permitted — so the check now targets the real hazards.
   it("the unified list stays link-only for ACTIONS (no form, no server action, no fetch)", () => {
     expect(LIST).not.toMatch(/<form|action=|fetch\(/);
-    // each row action is still a Link, never a button
     const rowAction = LIST.slice(LIST.indexOf("{item.action.label}") - 800, LIST.indexOf("{item.action.label}"));
     expect(rowAction).toMatch(/<PendingLink\b/);
-    // the only interactive control is the disclosure toggle
     const buttons = LIST.match(/<button/g) ?? [];
     expect(buttons).toHaveLength(1);
     expect(LIST).toMatch(/data-testid="todo-disclosure-toggle"/);
   });
 });
 
-// HON-45: starting a chart no longer completes the appointment, so a PAST appointment that is still CONFIRMED and has a chart is
-// open until Finish. It must surface here or it stays confirmed forever. A pointer only: nothing is completed, sent or charged.
 describe("unfinished visits (past, confirmed, charted)", () => {
   const unfinished = (over: Record<string, unknown> = {}) => ({
     appointmentId: "ap9",

@@ -3,22 +3,8 @@ import { getAvailableSlots, filterFutureSlots, type ReservationExclusion } from 
 import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
 
-// SCH-003 regression: "Next available" on a reschedule link.
-//
-// fetchNextAvailableDateForRescheduleAction finds the date with the bulk range
-// loader (loadPublicSlotsByDate, stopAfterFirstMatch), but the page then fills
-// that date with the per-day loader (getAvailableSlots via
-// fetchRescheduleSlotsAction). If the two disagree, the link lands on a date
-// that shows no times, or skips a date that has them. The existing tests mock
-// one side or the other; this one runs BOTH real loaders over the same
-// in-memory rows, across DST changes and far-east timezones, with the original
-// practitioner, the own-reservation exclusion, a buffer, a blockout and a
-// reservation that crosses local midnight. Synthetic ids only.
-
 type Row = Record<string, unknown>;
 
-// A small PostgREST-shaped fake over in-memory tables: just the operators the
-// two loaders use. Every query is answered from the same rows.
 function fakeAdmin(tables: Record<string, Row[]>) {
   return {
     from(table: string) {
@@ -84,17 +70,11 @@ function datesFrom(first: string, count: number): string[] {
   return Array.from({ length: count }, (_, i) => addDays(first, i));
 }
 
-// Each case is a studio zone and a window crossing that zone's awkward dates.
 const CASES = [
-  // DST ends Sunday 2026-11-01 (25-hour day).
   { tz: "America/Toronto", now: "2026-10-28T13:00:00Z", first: "2026-10-28" },
-  // DST starts Sunday 2027-03-14 (23-hour day).
   { tz: "America/Toronto", now: "2027-03-10T13:00:00Z", first: "2027-03-10" },
-  // UTC+13 then +12: NZ DST ends Sunday 2027-04-04.
   { tz: "Pacific/Auckland", now: "2027-03-31T20:00:00Z", first: "2027-04-01" },
-  // UTC+14, no DST: local date is a day ahead of UTC for most of the day.
   { tz: "Pacific/Kiritimati", now: "2026-07-01T00:00:00Z", first: "2026-07-01" },
-  // Half-hour offset and half-hour DST: Lord Howe starts DST 2026-10-04.
   { tz: "Australia/Lord_Howe", now: "2026-09-30T00:00:00Z", first: "2026-09-30" },
 ] as const;
 
@@ -103,29 +83,21 @@ function world(tz: string, first: string) {
   return {
     studio_availability_default: [
       ...[0, 1, 2, 3, 4, 5, 6].map((dow) => weekly(dow, "09:00:00", "17:00:00", null)),
-      // P's own week: late on one weekday, closed on another.
       weekly(2, "13:00:00", "23:30:00", P),
       weekly(4, null, null, P),
-      // Q's schedule must never leak into P's.
       weekly(5, null, null, Q),
     ],
     studio_availability_overrides: [
       dated(d(1), null, null, null), // studio closed on day 1
       dated(d(3), "10:00:00", "12:00:00", P), // P's own short day
       dated(d(6), "07:00:00", "23:59:00", null), // studio long day
-      // P works late on day 4, which is the 25-hour day in the first Toronto
-      // case: a booking after 23:00 local is past 24 hours from midnight.
       dated(d(4), "13:00:00", "23:59:00", P),
     ],
     studio_blockouts: [{ id: "b1", studio_id: STUDIO, starts_on: d(8), ends_on: d(8) }],
     studio_calendar_reservations: [
-      // P is busy across local midnight from day 4 into day 5.
       reservation("r-midnight", tz, d(4), "23:15", 180, P),
-      // P's own appointment on day 0 must not block its own reschedule.
       reservation("r-own", tz, d(0), "09:00", 480, P, "appt-own"),
-      // Q is booked solid on day 2; P is unaffected.
       reservation("r-q", tz, d(2), "00:00", 1440, Q),
-      // A late appointment the buffer must still respect.
       reservation("r-late", tz, d(6), "16:00", 60, P),
     ],
   };
@@ -162,7 +134,6 @@ describe("SCH-003 reschedule Next available matches the date page's slots", () =
         expect(rangeByDate.get(date) ?? [], `${c.tz} ${date}`).toEqual(slots);
       }
 
-      // The scenario must exercise both empty and non-empty dates.
       expect([...perDay.values()].some((s) => s.length === 0)).toBe(true);
       expect([...perDay.values()].some((s) => s.length > 0)).toBe(true);
 
@@ -187,10 +158,8 @@ describe("SCH-003 reschedule Next available matches the date page's slots", () =
     const withOwn = await loadPublicSlotsByDate(admin, { ...ctx, excludeReservation: OWN }, [c.first, ...tomorrow], new Date());
     const withoutExclusion = await loadPublicSlotsByDate(admin, ctx, [c.first], new Date());
     if (!withOwn.ok || !withoutExclusion.ok) throw new Error("range read failed");
-    // Day 0 is fully held by the own appointment: only the exclusion frees it.
     expect(withoutExclusion.byDate).toEqual([]);
     expect(withOwn.byDate.map((g) => g.date)).toContain(c.first);
-    // Day 2 is Q's fully booked day; P is still offered times.
     expect(withOwn.byDate.map((g) => g.date)).toContain(addDays(c.first, 2));
   });
 });

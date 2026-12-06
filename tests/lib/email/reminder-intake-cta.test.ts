@@ -9,15 +9,8 @@ import {
   INTAKE_SECTION_COPY,
 } from "@/lib/email/templates/intake-reminder";
 
-// The intake CTA COMPOSED INTO the appointment reminder (0186). One email per
-// appointment per window: when the client's latest intake is still in_progress
-// at the send decision, the cron passes a fresh link and the reminder grows an
-// intake section. When it does not, the reminder is byte-for-byte what it was.
-
 const INTAKE_URL = "https://hone.care/intake/eyJhbGciOi.sig";
 
-// The templates HTML-escape their copy, so the 2h body's apostrophe reaches
-// the markup as &#39;. Assert against the same escaping the template applies.
 const htmlEscape = (s: string) =>
   s
     .replace(/&/g, "&amp;")
@@ -25,7 +18,6 @@ const htmlEscape = (s: string) =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-
 
 const base = {
   clientName: "Sam",
@@ -98,7 +90,6 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
   });
 
   it("ADDS to the appointment reminder rather than replacing it", () => {
-    // Everything the plain reminder said is still said.
     for (const fragment of [
       base.serviceName,
       base.studioName,
@@ -113,10 +104,6 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
   });
 
   it("carries the completed-form caveat, so it stays true if the client submits before delivery", () => {
-    // Intake state is read LIVE before the send decision, but the client can
-    // still submit between that read and provider delivery. This line is what
-    // keeps the section truthful when it loses that race - the same constant
-    // the standalone intake email uses, never a second wording.
     expect(email.text).toContain(INTAKE_IGNORE_LINE);
     expect(email.html).toContain(htmlEscape(INTAKE_IGNORE_LINE));
   });
@@ -130,15 +117,10 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
 
   it("keeps the appointment-reminder subject, with no intake wording", () => {
     expect(email.subject).toBe(plain.subject);
-    // SUBJECT RULE (#828): no service or time in a subject.
     expect(email.subject).toMatch(/^Appointment reminder from /);
     expect(email.subject).not.toMatch(/intake|incomplete|form/i);
   });
 
-  // PLACEMENT IS THE PRIVACY GUARD. These templates carry no preheader
-  // element, so mail clients derive preview text from the first visible nodes.
-  // Keeping the intake section BELOW the appointment details keeps
-  // intake-completion state off the recipient's lock screen.
   it("renders the intake section AFTER the appointment details, in html and text", () => {
     for (const rendered of [email.html, email.text]) {
       const detailsAt = rendered.indexOf(base.serviceName);
@@ -149,7 +131,6 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
   });
 
   it("puts nothing about intake in the first 120 characters of the text body", () => {
-    // A crude but honest proxy for the preview-text window.
     const preview = email.text.slice(0, 120);
     expect(preview).not.toMatch(/intake/i);
   });
@@ -162,9 +143,6 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
   });
 });
 
-// ---------------------------------------------------------------------------
-// THE INVARIANT the P2 was raised against
-// ---------------------------------------------------------------------------
 describe("every composed branch that carries the intake CTA carries the caveat", () => {
   it("holds for both windows, both renderings, with and without a link", () => {
     const checked: string[] = [];
@@ -177,7 +155,6 @@ describe("every composed branch that carries the intake CTA carries the caveat",
         ];
         for (const [label, rendered, caveat] of branches) {
           const hasCta = rendered.includes(INTAKE_CTA_LABEL);
-          // CTA present => caveat present. CTA absent => neither.
           expect(
             rendered.includes(caveat),
             `${label} (link=${intakeUrl !== null})`,
@@ -186,7 +163,6 @@ describe("every composed branch that carries the intake CTA carries the caveat",
         }
       }
     }
-    // Guard against the loop silently checking nothing.
     expect(checked).toHaveLength(8);
   });
 });

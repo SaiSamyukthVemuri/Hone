@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-84: the critical ops alert email is routed through the validated ops list and retried, boundedly, under ONE idempotency key.
-// The Resend client is replaced by a scripted fake: nothing leaves the machine, and only .test addresses appear.
-
 type Call = { payload: { to: string[]; subject: string; text: string }; options?: { idempotencyKey?: string } };
 type Answer = { data: { id?: string } | null; error: { name?: string } | null } | "throw" | "hang";
 

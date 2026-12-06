@@ -8,8 +8,6 @@ import {
   type MultiplexLoadState,
 } from "@/lib/machines/multiplex-load";
 
-// THE WHOLE STATE MACHINE, EXHAUSTIVELY: every state x every event. A cell that is not listed in SPECIFIED must leave the state UNCHANGED, so a new
-// state or event cannot silently change what an old combination does. Tokens: the current loading token is 4; 3 is a stale one.
 const CUR = 4;
 const STALE = 3;
 const off: MultiplexLoadState = { phase: "off", seq: CUR, want: false, reason: null };
@@ -32,13 +30,10 @@ const EVENTS: Record<string, MultiplexLoadEvent> = {
 };
 const minted = (want: boolean, phase: "loading" | "off"): MultiplexLoadState => ({ phase, seq: CUR + 1, want, reason: null });
 
-// [state, event] -> expected next state. Everything else is unchanged.
 const SPECIFIED = new Map<string, MultiplexLoadState>();
 const set = (st: string, ev: string, next: MultiplexLoadState) => SPECIFIED.set(`${st}|${ev}`, next);
 for (const st of Object.keys(STATES)) {
-  // a select mints a NEW token and loads, from every phase but loading (that is the double open, unchanged)
   if (st !== "loading") set(st, "select", minted(true, "loading"));
-  // undo and a legacy mode ALWAYS mint a new token and go off, whatever the phase
   set(st, "undo", minted(false, "off"));
   set(st, "legacy", minted(false, "off"));
 }
@@ -48,7 +43,6 @@ set("loading", "applied (current)", { ...loading, phase: "ready" });
 set("loading", "notApplied (current)", { ...loading, phase: "failed", reason: "not_applied" });
 set("loading", "panelGone (current)", { ...loading, phase: "failed", reason: "panel_gone" });
 set("loading", "identityWritten", { ...loading, phase: "failed", reason: "stale_identity" });
-// "settled ok (current)" leaves loading UNCHANGED on purpose: the apply or refusal that follows is what ends it.
 
 describe("the MultiPlex load state machine: every state x every event", () => {
   for (const [sn, state] of Object.entries(STATES)) {
@@ -66,7 +60,6 @@ describe("the MultiPlex load state machine: every state x every event", () => {
       if (en === "select") expect(next.phase).toBe("loading");
       else expect(next.phase, en).not.toBe("loading");
     }
-    // so a saved MultiPlex area, "Choose machine" and an automatic open (none of which mint a token) can never hold or refuse a Save
     expect(multiplexSaveGate(multiplexLoadStep(MULTIPLEX_LOAD_INITIAL, { t: "settled", token: 1, result: "error" }))).toBe("open");
   });
 
@@ -77,7 +70,7 @@ describe("the MultiPlex load state machine: every state x every event", () => {
       s = multiplexLoadStep(s, { t: ev });
       seen.push(s.seq);
     }
-    expect(seen).toEqual([1, 2, 3, 4, 5, 5]); // the last select is a double open: the SAME token
+    expect(seen).toEqual([1, 2, 3, 4, 5, 5]);
   });
 
   it("the Save gate: held while loading, refused when failed, open otherwise", () => {

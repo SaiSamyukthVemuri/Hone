@@ -9,22 +9,6 @@ import {
 } from "@/e2e/helpers/local-env";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "@/tests/db/helpers/harness";
 
-// FETT photos (HON-43): GET /api/clients/[clientId]/images/[imageId]/signed-url
-// against the REAL local database, RLS and storage: the endpoint returns signed
-// URLs, so its refusals are proved with real rows, real sessions and the real
-// signer — not a mock of them. Each refusal is paired with a POSITIVE CONTROL:
-// the same image, asked for by its own studio's owner for its own client, gets
-// a URL from this very stack.
-//
-// The handler is called directly, with the caller's REAL Supabase session in
-// the cookie jar. The session middleware (which refuses logged-out and
-// no-practitioner callers even earlier) is proved through the real request
-// path by e2e/fett-photos-thumbnail-recovery.spec.ts.
-//
-// NEEDS storage-api (the signer signs real objects). CI's database lane starts
-// Supabase without it, so this suite SKIPS there, loudly, rather than passing
-// its refusal cases without their controls.
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -39,7 +23,6 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => jar.set(name, value),
   }),
 }));
-// Not the subject; keeps a rejected-path alert from reaching any sink.
 const alerts = vi.hoisted(() => [] as unknown[]);
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: vi.fn(async (a: unknown) => {
@@ -107,7 +90,6 @@ async function createAuthUser(label: string) {
   return { id, email, password };
 }
 
-/** Put `who`'s REAL session in the cookie jar (or none). */
 async function as(who: keyof typeof users | "anonymous") {
   jar.clear();
   if (who === "anonymous") return;
@@ -161,8 +143,6 @@ describe.skipIf(!STORAGE_UP)("signed-url route on the real stack (needs storage-
       ]);
       users[key] = u;
     }
-    // Signed in, but no practitioner row anywhere: how a receptionist or an
-    // uninvited account reaches this handler.
     users.noPractitioner = await createAuthUser("nopract");
 
     const pA1 = `${A.studioId}/${A.clientId}/${img.a1}.png`;
@@ -190,7 +170,6 @@ describe.skipIf(!STORAGE_UP)("signed-url route on the real stack (needs storage-
     const t = await call(A.clientId, img.a1, "thumb");
     expect(t.status).toBe(200);
     expect(JSON.parse(t.text).url).toContain(`${img.a1}.thumb.webp`);
-    // ...and the URL really serves the object.
     expect((await fetch(JSON.parse(o.text).url)).status).toBe(200);
   });
 
@@ -209,10 +188,6 @@ describe.skipIf(!STORAGE_UP)("signed-url route on the real stack (needs storage-
   });
 
   it("PATH/CLIENT MISMATCH cannot even be stored: 0093's path-shape CHECK refuses the row (the route's own refusal is unit-tested)", async () => {
-    // A row of client A1 whose stored path sits under client A2. The signer
-    // would refuse it (validateTreatmentImagePath, bound to the route's
-    // clientId; tests/app/clients/treatment-image-signed-url-route.test.ts),
-    // but the database is the first line: such a row never exists.
     const id = randomUUID();
     await expect(insertImage(id, A.studioId, A.clientId, `${A.studioId}/${clientA2}/${id}.png`)).rejects.toMatchObject({
       code: "23514",

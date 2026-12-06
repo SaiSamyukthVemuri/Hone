@@ -2,14 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
 import { fakeLeadAlertDb } from "./helpers/fake-transports";
 
-// HON-84. One operator alert per lead event, however it is replayed, raced or reordered. The recipient is a FAKE
-// transport: nothing here can reach a real inbox, and the recipient has no default (alert-config).
-//
-// What makes a send happen exactly once, as the 0213 contract has it (fake-transports.ts models it in memory):
-//   * the alert row is the dedupe unit: one row per saved lead, claimed under a fresh fence token;
-//   * a settled (accepted) alert is never claimable again;
-//   * every attempt of one alert goes out under that alert's own idempotency key.
-
 vi.mock("next/server", () => ({ after: (task: unknown) => void task }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
 
@@ -86,7 +78,6 @@ describe("two lead events arriving reordered", () => {
     db.add(A);
     db.add(B);
     const sent: Sent[] = [];
-    // B's request finishes first, although A was saved first: the worker leases whichever is due, so the keys, not the order, identify the sends.
     await deliverPlatformLeadAlert(B, deps(db, sent));
     await sweepPlatformLeadAlerts(deps(db, sent));
     await sweepPlatformLeadAlerts(deps(db, sent));
@@ -118,7 +109,6 @@ describe("two lead events arriving reordered", () => {
     const db = fakeLeadAlertDb();
     db.add(A);
     const sent: Sent[] = [];
-    // recipient_not_configured: the blocker is recorded through a command the fake does not model, so the worker answers blocked or threw, never accepted
     const out = await deliverPlatformLeadAlert(A, { ...deps(db, sent), env: {} });
     expect(out.result).not.toBe("accepted");
     expect(sent).toHaveLength(0);

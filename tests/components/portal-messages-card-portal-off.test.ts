@@ -4,10 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { PortalMessagesCard } from "@/components/portal-messages-card";
 import { PORTAL_MESSAGES_OFF_NOTE } from "@/lib/booking/client-self-service-policy";
 
-// HON-47 (Sam's decision): with client portal access off, the staff "New message" action is HIDDEN with a short note.
-// Rendered through react-dom/server (output, not a source grep). The server refusal is
-// tests/app/clients/portal-message-portal-off.test.ts. Synthetic data only.
-
 const base = {
   clientId: "c1",
   clientName: "Client One",

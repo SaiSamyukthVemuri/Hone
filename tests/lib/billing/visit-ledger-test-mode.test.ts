@@ -2,12 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-// Sam, 27 Nov 2026: the visit's TEST-mode entries are found with the statement's own signal: stripe_livemode === true is live; false, NULL or anything else is test.
 const h = vi.hoisted(() => ({ rows: {} as Record<string, unknown[]>, noLiveAttempts: false }));
 const client = () => ({
   from: (table: string) => {
     const q: Record<string, unknown> = {};
-    let probe = false; // the studio-live probe filters on stripe_livemode = true
+    let probe = false;
     for (const m of ["select", "is", "not", "order", "limit"]) q[m] = () => q;
     q.eq = (col: string, v: unknown) => { if (col === "stripe_livemode" && v === true) probe = true; return q; };
     q.maybeSingle = async () => ({ data: (h.rows[table] ?? [])[0] ?? null, error: null });

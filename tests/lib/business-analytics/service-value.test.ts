@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { EVIDENCE_LABELS, MISSING_PRICE_EVIDENCE_LABEL, SERVICE_VALUE_LABEL, COLLECTED_LABEL, noNextBookingNote, beyondUsualNote, SERVICE_VALUE_DEFINITION, COLLECTED_DEFINITION, NEVER_SUMMED_NOTE } from "@/lib/business-analytics/copy";
 import { PRICE_EVIDENCE_CLASSES, resolveVisitPrice, serviceValue, type PriceCandidate } from "@/lib/business-analytics/service-value";
 
-// Synthetic prices only. Service value is subtotals per evidence class plus a count of visits with no evidence.
 const rec = (cents: number | null): PriceCandidate => ({ evidence: "recorded_at_visit", cents });
 const onl = (cents: number | null): PriceCandidate => ({ evidence: "online_booking", cents });
 

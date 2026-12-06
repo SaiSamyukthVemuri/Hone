@@ -28,13 +28,6 @@ import {
 } from "./support/world";
 import { budgetGuard } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — ENG-LOOP V1 05A row 2: production base, drift, PR context.
-// Oracle: SPEC-05A §0 and §2 (b5f3affb; re-derived at 203ed1f4 and f75ca255). Real answers are named "real"; every
-// edit of one is "synthetic". Expected values are read off the recorded answers
-// and the spec text, never off the implementation.
-// ===========================================================================
-
 const C776 = "6a4cff35f050411a9e63c5a23128d862dd5a9e7c";
 const C800_BASE = "c26bbdec96c3fb6cde0845e2d75ef012daa09755";
 
@@ -45,9 +38,6 @@ const failsWith = (r: any, reasons: string[], label = "") => {
 };
 const sorted = (xs: unknown) => [...(xs as string[])].sort();
 
-// ---------------------------------------------------------------------------
-// §2.1 parseCompare
-// ---------------------------------------------------------------------------
 describe("row 2 verify: parseCompare (§2.1)", () => {
   const COMPARE_CONSUMED = {
     status: true,
@@ -166,9 +156,6 @@ describe("row 2 verify: parseCompare (§2.1)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §2.2 parsePrContext — GraphQL, exact fields; the totalCount trap
-// ---------------------------------------------------------------------------
 describe("row 2 verify: parsePrContext (§2.2)", () => {
   const params = { expectedNumber: 810 };
   const spec810 = () => rawPrContextFor(golden());
@@ -201,9 +188,6 @@ describe("row 2 verify: parsePrContext (§2.2)", () => {
   });
 
   it("REAL (verifier, read-only GraphQL with §2.2's exact query, 2026-10-07): #810 at 958b9d53 — 0 base changes, and #815 (stacked on #810) shares the commit", () => {
-    // fixtures/real/pr-context-810-at-958b9d53.json. changedFiles is the PR's count at the time of the read (61),
-    // not at that head. associatedPullRequests lists every PR whose head branch contains the commit: #815 is the
-    // 05B draft stacked on #810, so §3.4 rule 5 reads #810 as shared_head (see row 3, "LIVE stacked PR").
     const r = parsePrContext(REAL.verify("pr-context-810-at-958b9d53.json"), params);
     expect(r.ok, JSON.stringify(r)).toBe(true);
     expect(r.record).toEqual({ createdAt: "2026-10-07T20:16:40Z", changedFiles: 61, baseRefChanges: 0, associatedPrNumbers: [810, 815] });
@@ -215,7 +199,6 @@ describe("row 2 verify: parsePrContext (§2.2)", () => {
     expect(r.record).toMatchObject({ baseRefChanges: 1, associatedPrNumbers: [720] });
   });
 
-  // §2.2 as amended at 4b0662a2 (R-AUTOBASE): three base-change event types, each counted; any other type malformed.
   const withTypes = (types: unknown[], hasNext = false) => {
     const raw = spec810();
     raw.data.repository.pullRequest.baseRefChanges = { pageInfo: { hasNextPage: hasNext }, nodes: types.map((t) => (t === undefined ? {} : { __typename: t })) };
@@ -269,7 +252,6 @@ describe("row 2 verify: parsePrContext (§2.2)", () => {
     expect(r800.record).toMatchObject({ baseRefChanges: 0, associatedPrNumbers: [800] });
     const r810 = parsePrContext(REAL.verify("pr-context-widened-810.json"), params);
     expect(r810.ok, JSON.stringify(r810)).toBe(true);
-    // at #810's pushed head 6e7663c4, two PRs are stacked on it now: #815 and #817 (§7 R-STACK)
     expect(r810.record).toMatchObject({ createdAt: "2026-10-07T20:16:40Z", baseRefChanges: 0, associatedPrNumbers: [810, 815, 817] });
   });
 
@@ -281,8 +263,6 @@ describe("row 2 verify: parsePrContext (§2.2)", () => {
   });
 
   it("TRAP: the builder's #810 context answer as recorded at b5f3affb carries an unfiltered totalCount 4 and no nodes — malformed, never 4", () => {
-    // fixtures/builder-real/pr-context-810-b5f3affb.json (the builder re-recorded it at 203ed1f4): baseRefChanges
-    // { totalCount: 4 }, no number, no pageInfo, no nodes, no __typename. It is not the §2.2 shape.
     const r = parsePrContext(REAL.builder("pr-context-810-b5f3affb.json"), params);
     expect(r.ok && r.record.baseRefChanges === 4).toBe(false);
     failsWith(r, ["malformed"], "recorded #810 answer");
@@ -359,9 +339,6 @@ describe("row 2 verify: parsePrContext (§2.2)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §2.3 parseHeadBranchPrs
-// ---------------------------------------------------------------------------
 describe("row 2 verify: parseHeadBranchPrs (§2.3)", () => {
   const ref = "feat/eng-loop-v1-05a";
   const real = () => REAL.base("head-branch-prs-810.json");
@@ -375,7 +352,6 @@ describe("row 2 verify: parseHeadBranchPrs (§2.3)", () => {
 
   it("closed and merged PRs (state closed) count; a deleted head repository (null) is allowed", () => {
     const raw = [element(), element({ number: 702, state: "closed", head: { ...element().head, repo: null } })];
-    // §0 canonical order: head-branch numbers by number
     expect(parseHeadBranchPrs(raw, { headRef: ref }).record.numbers).toEqual([702, 810]);
   });
 
@@ -416,9 +392,6 @@ describe("row 2 verify: parseHeadBranchPrs (§2.3)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §2.4 parseBranchRules
-// ---------------------------------------------------------------------------
 describe("row 2 verify: parseBranchRules (§2.4)", () => {
   it("real answer: production has no rules today", () => {
     const r = parseBranchRules(REAL.base("rules-production-unprotected.json"));
@@ -457,9 +430,6 @@ describe("row 2 verify: parseBranchRules (§2.4)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §2.5 parseActivity
-// ---------------------------------------------------------------------------
 describe("row 2 verify: parseActivity (§2.5)", () => {
   const p = (activityType: string) => ({ activityType, ref: PROD_REF_FULL });
   const realMerges = () => REAL.verify("activity-pr-merge-week.json");
@@ -494,7 +464,6 @@ describe("row 2 verify: parseActivity (§2.5)", () => {
     const r = parseActivity(realMerges().map((e: any) => ({ ...e, activity_type: "branch_creation" })), p("branch_creation"));
     expect(r.ok).toBe(true);
     expect(r.record.capped).toBe(false);
-    // §0 fixes the order but does not name it: compare as a set.
     expect(r.record.events.map((e: any) => `${e.timestamp} ${e.before.slice(0, 8)} ${e.after.slice(0, 8)}`).sort()).toEqual(
       [
         "2026-10-07T19:07:46Z c26bbdec 6cdd830b",
@@ -552,13 +521,9 @@ describe("row 2 verify: parseActivity (§2.5)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §2.6 bindBase
-// ---------------------------------------------------------------------------
 describe("row 2 verify: bindBase (§2.6)", () => {
   const key810 = () => parsePrKey(rawKeyFor(golden()), { expectedNumber: 810 }).key;
   const ctx = (raw = rawPrContextFor(golden())) => parsePrContext(raw, { expectedNumber: 810 }).record;
-  /** a spec-shaped context answer for another PR (same values otherwise) */
   const ctxFor = (key: any) => {
     const w = golden();
     w.pr.number = key.prNumber;
@@ -590,7 +555,6 @@ describe("row 2 verify: bindBase (§2.6)", () => {
   });
 
   it("REAL #800: a compare record taken at another base than the key's live tip is malformed (step 2)", () => {
-    // #800's key reads the live production tip 6cdd830b; its recorded compare was taken at c26bbdec.
     const key800 = parsePrKey(REAL.prKey("pr-800-open-draft.json"), { expectedNumber: 800 }).key;
     expect(key800.baseSha).toBe(P0);
     const stale = cmp("compare-800-behind0.json", C800_BASE);
@@ -634,10 +598,6 @@ describe("row 2 verify: bindBase (§2.6)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// §0 as amended at 203ed1f4: required parameters, canonical order, malformed wins,
-// exotic input is malformed.
-// ---------------------------------------------------------------------------
 describe("row 2 verify: §0 request parameters are required (even for an empty answer)", () => {
   const cmp = () => REAL.base("compare-810.json");
   const ctx = () => rawPrContextFor(golden());

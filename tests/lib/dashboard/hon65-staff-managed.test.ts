@@ -4,8 +4,6 @@ import { isStaffManagedClinic, loadStaffManagedClinic } from "@/lib/dashboard/st
 import { buildDashboardTodo, type BuildDashboardTodoInput } from "@/lib/dashboard/todo-model";
 import type { PracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 
-// HON-65: the staff-booked clinic slice. The posture comes ONLY from the two existing HON-47 settings; it is not a portal-off flag.
-
 vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ children }: { children: unknown }) => children,
 }));
@@ -26,7 +24,6 @@ describe("isStaffManagedClinic (both existing HON-47 settings, default posture o
   });
 });
 
-// A tiny fake of the PostgREST builder over TWO studios; it answers only for the id the loader filtered on.
 function fakeClient(rows: Record<string, unknown>, opts: { error?: boolean; throws?: boolean } = {}) {
   const asked: string[] = [];
   const client = {
@@ -138,7 +135,6 @@ describe("wiring and boundaries (source guards)", () => {
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
   const mod = readFileSync("lib/dashboard/staff-managed.ts", "utf8");
   it("the page reads the posture for ITS studio only and the stack passes it to both consumers", () => {
-    // WS-DB: the checked variant keeps "unknown" distinct; the copy posture still defaults to standard.
     expect(page).toMatch(/loadStaffManagedClinicChecked\(\s*supabase,\s*studio\.id,?\s*\)/);
     expect(page).toMatch(/v === STAFF_MANAGED_UNKNOWN \? false : v/);
     expect(stack).toMatch(/staffManaged,\n\s*\},/);

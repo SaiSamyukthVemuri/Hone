@@ -3,11 +3,6 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
 
-// HON-123 / HON-122 (Privacy condition on #1827). The free-text fields of the split-payments ledger are owner-written and can hold anything:
-//   payment_refunds.reason, visit_external_payments.note, visit_bills.fee_adjustment_reason (and the void reason stored with a transfer).
-// They are shown to the owner only. This pins, over the source, that none reaches a log line, an ops alert, Stripe metadata, a receipt or an email, and that the
-// set of files allowed to read these tables is exactly the reviewed one, so a new reader must be reviewed on purpose.
-
 const ROOT = process.cwd();
 const FREE_TEXT = /\b(reason|note|notes|feeAdjustmentReason|fee_adjustment_reason|failureReason)\b/;
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
@@ -22,7 +17,6 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-/** Every call whose callee looks like a log, alert or notification, and every object literal key named metadata: the argument text. */
 function sinks(file: string): Array<{ kind: string; text: string }> {
   const sf = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true);
   const found: Array<{ kind: string; text: string }> = [];
@@ -43,7 +37,6 @@ const HANDLERS = ["lib/billing/payment-partial-refund.ts", "lib/billing/visit-pa
 
 describe("owner-written free text on money records stays private", () => {
   it("no log, alert, notification, email call or Stripe metadata in the ledger code mentions a reason or note", () => {
-    // Not vacuous: the refund runner has several log calls and a Stripe metadata object, and the scan must see them.
     expect(sinks("lib/billing/payment-partial-refund.ts").length).toBeGreaterThanOrEqual(4);
     for (const f of HANDLERS) for (const s of sinks(f)) expect(FREE_TEXT.test(s.text), `${f}: ${s.kind}(${s.text.slice(0, 120)})`).toBe(false);
   });

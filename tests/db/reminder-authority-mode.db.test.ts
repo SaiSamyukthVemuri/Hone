@@ -5,14 +5,6 @@ import { adminQuery } from "@/tests/db/helpers/harness";
 
 vi.mock("server-only", () => ({}));
 
-// 0247 compatibility against a REAL database and a real PostgREST. This file is
-// phase-agnostic on purpose: it passes on a database WITHOUT 0247 (mode legacy)
-// and on one WITH it (mode operation), and fails if the probe ever disagrees with
-// what the database actually has, or if the two legacy RPCs and the mode ever
-// point different ways. Run it on both sides of 0247 before releasing either.
-
-// supabase-js needs a global WebSocket at construction; Node 20 has none and this test
-// opens no realtime channel (the same stub other DB tests use).
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -41,11 +33,9 @@ describe("reminder email authority mode on a real database", () => {
     const claim = await serviceRoleCanExecute("public.claim_email_send(uuid,text)");
     const record = await serviceRoleCanExecute("public.record_email_result(uuid,text,boolean)");
     if (mode === "legacy") {
-      // Pre-0247: the legacy claim path is the one that works.
       expect(claim, "legacy mode needs claim_email_send callable").toBe(true);
       expect(record, "legacy mode needs record_email_result callable").toBe(true);
     } else {
-      // Post-0247: the legacy reminder RPCs are closed and must never be the path.
       expect(claim, "operation mode: claim_email_send must be revoked").toBe(false);
       expect(record, "operation mode: record_email_result must be revoked").toBe(false);
     }

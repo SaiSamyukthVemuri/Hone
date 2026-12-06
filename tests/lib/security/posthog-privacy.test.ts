@@ -3,11 +3,6 @@ import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 
-// Pins the PostHog CONFIGURATION posture (P1-ANALYTICS-01/-02/-03 + scenario
-// 14). Behavioral coverage of the boundary is in tests/lib/analytics/*. This
-// file guards that a wizard re-run or refactor cannot silently regress the
-// init switches or reintroduce browser identify / inline flush.
-
 const CLIENT = readFileSync(
   join(process.cwd(), "instrumentation-client.ts"),
   "utf8",

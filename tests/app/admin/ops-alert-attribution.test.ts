@@ -1,21 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// 0178 — OPS-ALERT PRACTITIONER ATTRIBUTION, DRIVEN.
-//
-// Resolving an ops alert is a PLATFORM-GLOBAL operation: there is no target
-// studio, so there is no studio to disambiguate a multi-studio admin with. Two
-// separate defects lived in that gap and are fixed independently:
-//
-//   PLURALITY   `.maybeSingle()` did not remove the ambiguity — for an admin
-//               with two active memberships it ERRORED, and the discarded error
-//               left the id null by accident rather than by rule.
-//   FAILURE     a genuine query failure and "no membership" both produced NULL,
-//               so the record could not distinguish them.
-//
-// This drives the REAL action through mocked dependencies for all four cases
-// rather than recomputing the rule in the test — recomputation would pass even
-// if the action ignored its own resolver.
-
 const state: {
   rows: Array<{ id: string }> | null;
   lookupError: { code: string } | null;
@@ -30,7 +14,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       q.select = () => q;
       q.eq = () => q;
       q.is = () => q;
-      // The practitioner membership lookup resolves here.
       q.then = (r: (v: unknown) => unknown) =>
         r({ data: state.lookupError ? null : state.rows, error: state.lookupError });
       q.update = (payload: Record<string, unknown>) => {
@@ -96,7 +79,6 @@ describe("0178 — ops-alert attribution is plurality-safe AND failure-explicit"
   });
 
   it("TWO memberships attributes NOBODY — ambiguity is not resolved by picking", async () => {
-    // The old `.maybeSingle()` threw here; the throw then decided attribution.
     state.rows = [{ id: "practitioner-1" }, { id: "practitioner-2" }];
     await resolveOpsAlertAction(fd());
     expect(state.update?.resolved_by_practitioner_id).toBeNull();
@@ -104,8 +86,6 @@ describe("0178 — ops-alert attribution is plurality-safe AND failure-explicit"
   });
 
   it("a LOOKUP FAILURE fails soft to NULL, logs a bounded diagnostic, and still resolves", async () => {
-    // The case the previous revision could not express: this is NOT "the admin
-    // has no membership", and the record should not imply that it is.
     state.lookupError = { code: "57014" };
     await resolveOpsAlertAction(fd());
 
@@ -117,8 +97,6 @@ describe("0178 — ops-alert attribution is plurality-safe AND failure-explicit"
       .join("\n");
     expect(logged).toContain("ops_alert_resolver_practitioner_lookup_failed");
     expect(logged).toContain("57014");
-    // BOUNDED: a stable event name and an error code only — no raw database
-    // text, no SQL, no email, no row data.
     expect(logged).not.toMatch(/admin@hone\.care|select |from public\./i);
   });
 });

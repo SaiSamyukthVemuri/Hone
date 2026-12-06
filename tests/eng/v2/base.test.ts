@@ -15,11 +15,6 @@ import { bindBase } from "../../../scripts/eng/v2/adapter/internal/bind/base.mjs
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { POLICY, createReaders } from "../../../scripts/eng/v2/adapter/internal/github/index.mjs";
 
-// ===========================================================================
-// ENG-LOOP V1 05A, gap row 2: live production drift and the PR's base context
-// (SPEC-05A §2). Real fixtures, recorded 2026-10-07, unless marked synthetic.
-// ===========================================================================
-
 const F = path.join(__dirname, "fixtures");
 const load = (p: string) => JSON.parse(readFileSync(path.join(F, p), "utf8"));
 const clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
@@ -105,7 +100,6 @@ describe("parsePrContext (GraphQL, exact fields)", () => {
   };
 
   it("never trusts a filtered timelineItems totalCount: requesting it is not this query's answer", () => {
-    // Live 2026-10-07: totalCount counts EVERY timeline item (#720: 36), so it is never requested.
     expect(ctx((r) => (r.data.repository.pullRequest.baseRefChanges.totalCount = 4))).toMatchObject({
       ok: false,
       reason: "malformed",
@@ -234,7 +228,6 @@ describe("every row-2 parser: the request is required, and nothing throws", () =
         throw new Error("hostile proxy");
       },
     });
-  // [label, parser, a real answer, the valid request, requests that must be refused]
   const cases: Array<[string, (raw: any, opts?: any) => any, any, object, any[]]> = [
     ["parseCompare", parseCompare, load("base/compare-810.json"), { baseSha: BASE_TIP },
       [undefined, null, {}, { baseSha: BASE_TIP.slice(1) }, { baseSha: BASE_TIP.toUpperCase() }]],
@@ -299,8 +292,6 @@ describe("rule 4 sees every base change, manual or automatic", () => {
   });
 
   it("an automatic retarget, succeeded or failed, counts as a base change; mixed events count each", () => {
-    // Recorded #800 and #810 answers carry no base-change event under either query (live check 2026-10-08), so
-    // the synthetic events below are the only difference.
     for (const kinds of [["AutomaticBaseChangeSucceededEvent"], ["AutomaticBaseChangeFailedEvent"], ["BaseRefChangedEvent", "AutomaticBaseChangeSucceededEvent"]]) {
       const raw = clone(load("base/pr-context-810.json"));
       raw.data.repository.pullRequest.baseRefChanges.nodes = kinds.map((__typename) => ({ __typename }));

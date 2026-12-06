@@ -1,33 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Terminal-rejection ownership, proved through the REAL action.
-//
-// WHY THIS FILE EXISTS
-// The structural guard in card-persistence-truth.test.ts pins the shape of the
-// ownership query, and the DB lane proves the query PAIR returns the right
-// answer — but it re-implements that pair inside the test rather than calling
-// the action. Neither closes application-side drift: two negative controls
-// (deleting the client_id binding from the ownership query, and returning
-// `rejected` without the `if (owner)` proof) survived both lanes while
-// reopening a same-studio cross-client status oracle.
-//
-// This drives `confirmCardPersistedAction` itself against a fake Supabase, so
-// the authorization decision under test is the one the application actually
-// makes.
-//
-// A SetupIntent id is NOT authorization. The portal binds a rejection to the
-// caller through Hone's own provisioning table (client_stripe_customers, unique
-// on account+livemode+customer), and fails CLOSED to "pending" whenever
-// ownership cannot be proved.
-
 type Row = Record<string, unknown>;
 const tables: Record<string, Row[]> = {};
 
-/**
- * Minimal PostgREST-shaped fake. Supports the operators this action uses and
- * nothing else, so an unsupported call fails loudly rather than silently
- * matching everything.
- */
 function builder(table: string) {
   const preds: Array<(r: Row) => boolean> = [];
   let capped: number | null = null;
@@ -36,8 +11,6 @@ function builder(table: string) {
       return chain;
     },
     eq(col: string, value: unknown) {
-      // `payload_summary->>key` reads a JSON field as text, exactly as
-      // PostgREST does.
       const arrow = col.match(/^(\w+)->>(\w+)$/);
       if (arrow) {
         const [, jsonCol, key] = arrow;
@@ -93,7 +66,6 @@ const { createAdminClient, getCurrentPortalSession } = vi.hoisted(() => ({
 
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient }));
 vi.mock("@/lib/portal/session", () => ({ getCurrentPortalSession }));
-// Imported by the module under test for other actions; never reached here.
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: vi.fn() }));
 vi.mock("@/lib/stripe/setup-intent", () => ({
   createCardOnFileSetupIntent: vi.fn(),
@@ -104,8 +76,6 @@ vi.mock("@/lib/consent/current-card-authorization", () => ({
 }));
 
 import { confirmCardPersistedAction } from "@/app/portal/payment-method-actions";
-
-// ---------------------------------------------------------------------------
 
 const STUDIO = "studio-1";
 const CLIENT_A = "client-a";
@@ -119,7 +89,6 @@ function signInAs(clientId: string, studioId: string = STUDIO) {
   getCurrentPortalSession.mockResolvedValue({ studioId, clientId });
 }
 
-/** A processed, terminally-rejected setup_intent.succeeded event. */
 function seedRejection(opts: {
   setupIntentId?: string;
   customerId?: string | null;
@@ -151,7 +120,6 @@ function seedRejection(opts: {
   });
 }
 
-/** Hone's own provisioning row: this customer belongs to exactly one client. */
 function seedCustomerOwnership(clientId: string, customerId = CUSTOMER_A) {
   tables.client_stripe_customers.push({
     studio_id: STUDIO,
@@ -175,8 +143,6 @@ async function confirm(setupIntentId = SETI) {
   return confirmCardPersistedAction(setupIntentId);
 }
 
-// ---------------------------------------------------------------------------
-
 describe("CASE A — the rightful client sees their own terminal rejection", () => {
   it("returns rejected when the customer on the event resolves to this client", async () => {
     seedRejection();
@@ -195,8 +161,6 @@ describe("CASE A — the rightful client sees their own terminal rejection", () 
 
 describe("CASE B — a SAME-STUDIO different client cannot observe it", () => {
   it("client B holding the exact SetupIntent id gets pending, not rejected", async () => {
-    // One event, one customer, owned by A. B is in the SAME studio and knows
-    // the SetupIntent id — which is exactly the oracle this must refuse.
     seedRejection();
     seedCustomerOwnership(CLIENT_A);
 
@@ -208,7 +172,6 @@ describe("CASE B — a SAME-STUDIO different client cannot observe it", () => {
   });
 
   it("B's answer is indistinguishable from a SetupIntent that does not exist", async () => {
-    // Existence must not leak through a different shape or message.
     seedRejection();
     seedCustomerOwnership(CLIENT_A);
     signInAs(CLIENT_B);

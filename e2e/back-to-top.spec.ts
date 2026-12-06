@@ -1,26 +1,17 @@
 import { test, expect, type Page } from "@playwright/test";
 import { installWebkitLocalhostFix, isWebKit } from "./helpers/webkit-localhost";
 
-// HON-124 item 13: a keyboard-operable "Back to top" on the long public pages. Public, static pages: no seed and no sign-in.
-//   - it is not there at the top of the page, and it appears once the visitor has scrolled well down;
-//   - with the keyboard alone: End scrolls to the bottom, Shift+Tab from there lands on it (it is the last control on the page), Enter returns to the top;
-//   - FOCUS is restored: afterwards the focus is the top of the page (not lost on the removed button), so the next Tab reaches the skip link;
-//   - reduced motion: the return to the top is immediate, with no smooth scroll.
-// Phone width, touch, as the app's visitors use it.
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
 const PAGES = ["/pricing", "/privacy", "/resources/electrolysis-treatment-record-checklist"];
 const BUTTON = "[data-back-to-top]";
 
-// WebKit only: strip the https upgrade the app sends for http://localhost (e2e/helpers/webkit-localhost.ts). A no-op in Chromium.
 test.beforeEach(async ({ page }) => {
   if (isWebKit(page)) await installWebkitLocalhostFix(page.context());
 });
 
 const scrollY = (page: Page) => page.evaluate(() => Math.round(window.scrollY));
 
-/** The End key scrolls with the browser's own animation; wait until the page has stopped moving before acting on its position. */
 async function settled(page: Page) {
   await expect
     .poll(async () => {
@@ -65,7 +56,6 @@ test("opening the phone menu hides it: it is neither visible nor clickable and f
   const dialog = page.getByRole("dialog", { name: "Site navigation" });
   await expect(dialog).toBeVisible();
   await expect(page.locator(BUTTON), "gone while the menu is open").toHaveCount(0);
-  // Nothing at the button's corner position can be the button, and focus is still inside the dialog.
   const hit = await page.evaluate(() => document.elementFromPoint(window.innerWidth - 40, window.innerHeight - 30)?.closest("[data-back-to-top]") !== null);
   expect(hit, "the button is not under that point").toBe(false);
   expect(await page.evaluate(() => !!document.activeElement?.closest("#site-navigation-dialog")), "focus is inside the dialog").toBe(true);
@@ -82,7 +72,6 @@ test("reduced motion: the return to the top is immediate", async ({ page }) => {
   await settled(page);
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Enter");
-  // One animation frame is enough for a jump; a smooth scroll over this distance would still be far from the top.
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => r(null))));
   expect(await scrollY(page), "no smooth scroll under reduced motion").toBeLessThan(50);
 });

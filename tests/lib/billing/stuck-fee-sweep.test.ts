@@ -15,7 +15,6 @@ vi.mock("@/lib/ops/alerts", () => ({
 }));
 const { sweepStuckFeeAttempts, STUCK_FEE_SWEEP_READ_FAILED_EVENT, STUCK_FEE_AFTER_MINUTES, STUCK_FEE_EVENT, STUCK_FEE_REASON_NO_PI, STUCK_FEE_REASON_PI_UNRECONCILED, STUCK_FEE_BATCH_LIMIT, STUCK_FEE_MAX_PAGES } = await import("@/lib/billing/stuck-fee-sweep");
 
-// A fake database that RECORDS every call. The sweep may read two tables and must never write anything itself.
 type Call = { table: string; op: string; filters: Array<[string, unknown]> };
 function fakeAdmin(opts: { attempts: unknown; attemptsError?: boolean; existingAlerts?: Array<{ attempt_id: string; reason: string }>; dedupeError?: boolean }) {
   const calls: Call[] = [];
@@ -35,7 +34,6 @@ function fakeAdmin(opts: { attempts: unknown; attemptsError?: boolean; existingA
         q.then = (resolve: (v: unknown) => unknown) => {
           if (table === "payment_charge_attempts") {
             if (opts.attemptsError) return resolve({ data: null, error: { code: "57014" } });
-            // Evaluate the age filter the way the database would: coalesce(claimed_at, updated_at) < cutoff.
             const orArg = String((filters.find(([c]) => c === "or")?.[1] as unknown[] | undefined)?.[0] ?? "");
             const m = /^claimed_at\.lt\.([^,]+),and\(claimed_at\.is\.null,updated_at\.lt\.([^)]+)\)$/.exec(orArg);
             const rows = (opts.attempts as Array<{ claimed_at?: string | null; updated_at: string }>) ?? [];
@@ -130,7 +128,6 @@ describe("stuck fee sweep: which states (requires_action is not an attempt statu
     expect(check).not.toMatch(/requires_action/);
     const src = readFileSync(join(process.cwd(), "lib/billing/stuck-fee-sweep.ts"), "utf8").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
     expect(src).not.toMatch(/requires_action/);
-    // the runner turns a requires_action PaymentIntent into a cancelled intent and a FAILED attempt, never a resting state
     const runner = readFileSync(join(process.cwd(), "lib/billing/session-payment-charge.ts"), "utf8");
     expect(runner).toMatch(/failureCode: "requires_action_canceled"/);
   });

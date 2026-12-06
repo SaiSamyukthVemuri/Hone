@@ -10,15 +10,6 @@ import {
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
 
-// Migration 0141 — existing-user invitation reconciliation, proven end to end
-// against the real local stack (real magic-link login via Mailpit; no auth
-// bypass). The RPC evidence/atomicity logic is covered exhaustively by
-// tests/db/invitation-reconciliation.db.test.ts; these specs prove the
-// auth-callback ROUTING, the /accept-invitation page, and the chooser/conflict
-// destinations in a real browser.
-
-// Sign in via the REAL magic-link flow, following the link but NOT asserting a
-// specific landing page (each case lands somewhere different).
 async function signIn(page: Page, email: string): Promise<void> {
   await page.goto("/login");
   await page.getByLabel("I am using my invited email address").check();
@@ -45,23 +36,17 @@ test.describe("invitation reconciliation — existing accounts", () => {
 
     await signIn(page, owner);
 
-    // Reconcile has no evidence to copy -> explicit acceptance page.
     await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
     await expect(
       page.getByRole("heading", { name: "Join your studio" }),
     ).toBeVisible();
-    // The studio name appears in both the lede and the Join button; the lede
-    // (first in DOM order) is enough to prove the correct invite was resolved.
     await expect(page.getByText(studio.name).first()).toBeVisible();
-    // The join button is disabled until the current-policy box is checked.
     const join = page.getByRole("button", { name: /Join .* as/ });
     await expect(join).toBeDisabled();
 
-    // Cannot enter the app before accepting: /dashboard bounces (0 memberships).
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/no-access/);
 
-    // Accept the current policies -> membership created -> into the app.
     await page.goto("/accept-invitation");
     await page
       .getByLabel(/I agree to the current/)
@@ -75,15 +60,12 @@ test.describe("invitation reconciliation — existing accounts", () => {
   }) => {
     const owner = email("recon2");
     const userId = await createLocalAuthUser(owner);
-    // Inactive evidence row (valid current terms/privacy) -> 0 active studios,
-    // so after linking the single new studio the user lands on the dashboard.
     await insertEvidenceMembership(userId, owner, false);
     const studio = await insertBareStudio("recon2-target");
     await insertPendingInvite(studio.studioId, owner);
 
     await signIn(page, owner);
 
-    // Straight into the app — no /accept-invitation detour.
     await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
     await expect(page).not.toHaveURL(/\/accept-invitation/);
   });
@@ -93,8 +75,6 @@ test.describe("invitation reconciliation — existing accounts", () => {
   }) => {
     const owner = email("recon3");
     const userId = await createLocalAuthUser(owner);
-    // An ACTIVE prior membership (also valid evidence) -> after linking the new
-    // studio the user has 2 active memberships -> the truthful chooser.
     await insertEvidenceMembership(userId, owner, true);
     const studio = await insertBareStudio("recon3-target");
     await insertPendingInvite(studio.studioId, owner);
@@ -114,11 +94,8 @@ test.describe("invitation reconciliation — existing accounts", () => {
   }) => {
     const invitedEmail = email("recon6");
     const target = await insertBareStudio("recon6-target");
-    // Another auth user already holds a membership in the target under the
-    // invited email (a conflicting state the RPC must never overwrite).
     const otherId = await createLocalAuthUser(email("recon6-other"));
     await insertMembershipInStudio(target.studioId, otherId, invitedEmail);
-    // The invited (existing) account signs in.
     await createLocalAuthUser(invitedEmail);
     await insertPendingInvite(target.studioId, invitedEmail);
 
@@ -130,7 +107,6 @@ test.describe("invitation reconciliation — existing accounts", () => {
     await expect(
       page.getByText(/contact the studio or Hone support/i),
     ).toBeVisible();
-    // No raw DB/Auth internals leaked.
     await expect(page.getByText(/duplicate key|violates|constraint|auth\./i)).toHaveCount(0);
   });
 
@@ -139,8 +115,6 @@ test.describe("invitation reconciliation — existing accounts", () => {
   }) => {
     const invitedEmail = email("recon7");
     const target = await insertBareStudio("recon7-target");
-    // The caller's OWN row exists but is inactive; another auth user holds an
-    // ACTIVE row in the same studio under the same invited email.
     const callerId = await createLocalAuthUser(invitedEmail);
     await insertMembershipInStudio(target.studioId, callerId, invitedEmail, false);
     const otherId = await createLocalAuthUser(email("recon7-other"));
@@ -149,10 +123,7 @@ test.describe("invitation reconciliation — existing accounts", () => {
 
     await signIn(page, invitedEmail);
 
-    // The inactive same-user row routes to explicit acceptance (not auto-link).
     await page.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
-    // Ticking consent and submitting must NOT reactivate into a second active
-    // membership sharing the email — it lands on the safe conflict destination.
     await page.getByLabel(/I agree to the current/).check();
     await page.getByRole("button", { name: /Join .* as/ }).click();
     await page.waitForURL(/\/no-access\?reason=invite-conflict/, {

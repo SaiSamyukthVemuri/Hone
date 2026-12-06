@@ -3,27 +3,11 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asRole, closePool, seedMember, seedStudio } from "./helpers/harness";
 import { prospectMayReceiveSms } from "@/lib/waitlist/prospect-sms-consent";
 
-// 0208 — BEHAVIOUR, against a real database.
-//
-// The source contract (the carried guard, privileges, statement inventory) is
-// pinned in tests/migrations/0208-*. This file proves what the commands write,
-// what they refuse, and what the guard and the evidence check make impossible:
-//   - only an ACTIVE OWNER of the entry's own studio may record;
-//   - a second recording, or one over a form consent, changes nothing;
-//   - a missing or malformed answer writes nothing;
-//   - STOP wins over every consent, recorded before or after it;
-//   - consent evidence and the stored phone are write-once.
-
 afterAll(closePool);
 
 const SCOPE = "waitlist_operational";
 const EVIDENCE = "Owner confirmation 2026-10-09: consent given directly to the studio";
 
-/**
- * A studio whose new-client admission is a PERSISTED waitlist, so joins land.
- * Set the way the supported command sets it: permit-armed, in one transaction,
- * because the studios guard refuses any other writer of the admission fields.
- */
 async function waitlistStudio(label: string) {
   const s = await seedStudio(label);
   await adminTx(async (q) => {
@@ -41,7 +25,6 @@ async function waitlistStudio(label: string) {
 
 const uniqueEmail = (tag: string) => `${tag}-${randomUUID().slice(0, 8)}@example.com`;
 
-/** The live signup command (0208). */
 async function signup(
   studioId: string,
   over: Partial<{ name: string; email: string; phone: string | null; consent: boolean | null }> = {},
@@ -59,7 +42,6 @@ async function signup(
   return r.rows[0] as { result: string; entry_id: string | null };
 }
 
-/** A legacy-shaped prospect: joined before any consent question existed. */
 async function legacyEntry(studioId: string, phone: string | null = "416-555-0102") {
   const r = await adminQuery(
     `select * from public.join_new_client_waitlist($1, $2, $3, $4)`,
@@ -121,8 +103,6 @@ const NO_CONSENT = {
 const stopEntry = (id: string) =>
   adminQuery(`select * from public.suppress_waitlist_prospects($1::uuid[], now())`, [[id]]);
 
-// ---------------------------------------------------------------------------
-
 describe("an owner records consent given outside Hone", () => {
   it("records source practitioner, the recorder, scope, evidence and the recording instant", async () => {
     const s = await waitlistStudio("c08-rec");
@@ -137,16 +117,11 @@ describe("an owner records consent given outside Hone", () => {
     expect(row.sms_consent_scope).toBe(SCOPE);
     expect(row.sms_consent_evidence_ref).toBe(EVIDENCE);
     expect(row.sms_consent_given_on).toBe("2026-09-12");
-    // The recording instant, from the database clock, never back-dated to
-    // the day the person agreed.
     expect(row.sms_consent_at.getTime()).toBeGreaterThanOrEqual(before.getTime() - 2_000);
     expect(row.sms_consent_at.getTime()).toBeLessThanOrEqual(after.getTime() + 2_000);
-    // NO INVENTED WORDING: nobody was shown the public sentence.
     expect(row.sms_consent_text_version).toBeNull();
-    // Consent is not verification, and the binding is the stored number.
     expect(row.mobile_verified_at).toBeNull();
     expect(row.phone).toBe("416-555-0102");
-    // D4(2): the recorded consent makes the prospect eligible.
     expect(prospectMayReceiveSms(row)).toBe(true);
   });
 
@@ -526,7 +501,7 @@ describe("the live signup requires an explicit Yes or No", () => {
   });
 
   it("the admission gate still decides first: a studio not taking joins writes nothing", async () => {
-    const s = await seedStudio("c08-su-closed"); // admission defaults to open, never waitlist
+    const s = await seedStudio("c08-su-closed");
     const email = uniqueEmail("closed");
     const out = await signup(s.studioId, { email, consent: true });
     expect(out.result).toBe("new_client_admission_refused");

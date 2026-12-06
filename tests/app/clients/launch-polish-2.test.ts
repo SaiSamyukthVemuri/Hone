@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #194. Pins for Chloe's launch-polish round 2: treatment time
-// tracker framing, collapsible session groups, shared last-session
-// summary, copy-from-last-session, price wording, allergies-first
-// overview, birthday year, calendar today contrast.
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 
@@ -61,8 +56,6 @@ describe("3 + 4. collapsible session groups", () => {
   });
 
   it("history is unified (PR #197): timeline History group + walk-in fallback only", () => {
-    // "Charted" and "Session history" merged; the appointment
-    // timeline's History group is the single history surface.
     expect(CLIENT_PAGE).not.toMatch(/>All sessions</);
     expect(CLIENT_PAGE).not.toMatch(/>\s*Session history/);
     expect(CLIENT_PAGE).toMatch(/Sessions without an appointment/);
@@ -90,13 +83,12 @@ describe("5. whole-session copy is TEMPORARILY CONTAINED (zero writes)", () => {
     expect(action).toMatch(
       /Copy all areas from last session is temporarily unavailable/,
     );
-    // No source-session lookup, no session_blocks read/insert, no revalidate.
     expect(action).not.toContain("createClient(");
     expect(action).not.toContain('.from("session_blocks")');
     expect(action).not.toContain('.from("sessions")');
     expect(action).not.toContain(".insert(");
     expect(action).not.toContain("copiedCount");
-    expect(action).not.toContain("previousSessionId)"); // never dereferenced
+    expect(action).not.toContain("previousSessionId)");
   });
 
   it("the control is a NON-INTERACTIVE notice — it never calls the action", () => {
@@ -104,15 +96,11 @@ describe("5. whole-session copy is TEMPORARILY CONTAINED (zero writes)", () => {
     expect(COPY_BUTTON).not.toContain('"use client"');
     expect(COPY_BUTTON).not.toContain("onClick");
     expect(COPY_BUTTON).toMatch(/Temporarily unavailable/);
-    expect(COPY_BUTTON).toMatch(/Copy settings/); // points to the safe in-form path
-    // Never implies data loss.
+    expect(COPY_BUTTON).toMatch(/Copy settings/);
     expect(COPY_BUTTON).not.toMatch(/lost|deleted|removed your/i);
   });
 
   it("the draft-model copy panel (0157) renders only on an empty electrolysis chart with a canonical eligible source", () => {
-    // Migration 0157 replaced the paused one-tap copy with the ephemeral editable
-    // preview panel (CopyPreviousAreasPanel), gated on the CANONICAL source
-    // descriptor (same authority the commit RPC derives its source from).
     expect(SESSION_PAGE).toMatch(
       /blockData\.blocks\.length === 0 &&\s*\n?\s*canCopyFromPrevious && \(/,
     );

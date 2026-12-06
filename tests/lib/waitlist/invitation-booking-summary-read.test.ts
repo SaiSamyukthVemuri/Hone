@@ -43,7 +43,6 @@ describe("loadCommandCounts", () => {
   });
 });
 
-/** A fake builder that records every filter applied and answers with the count the test gives for that exact filter set. */
 function headClient(answer: (filters: string[]) => { count: number | null; error: unknown } | Error) {
   const seen: Array<{ table: string; select: unknown; filters: string[] }> = [];
   const client = {

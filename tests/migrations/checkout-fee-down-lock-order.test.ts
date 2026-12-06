@@ -1,10 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// The checkout fee down file refuses once any adjusted settlement exists, because that evidence must be kept.
-// The refusal is only sound if it is made while holding the table lock: a row written between an unlocked
-// check and the column drop would be destroyed with the column. So, inside the one transaction and after the
-// lock timeout, the table is locked BEFORE the existence check, and the check comes before every drop.
 describe("0381 down file: lock, then check, then drop", () => {
   const sql = readFileSync("supabase/rollbacks/0381_adjusted_external_checkout_fee.down.sql", "utf8");
   const at = (needle: string | RegExp) => {

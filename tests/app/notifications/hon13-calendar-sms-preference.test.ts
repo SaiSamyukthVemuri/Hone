@@ -1,17 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-13 (NOTIF-PREFS-01), matrix cell: internal (calendar) booking x
-// send_confirmation_sms.
-//
-// The public booking and reschedule surfaces keep the confirmation SMS
-// INDEPENDENT of the confirmation email: the reschedule action even documents
-// that nesting it "silently lost SMS too" for a studio that turned email
-// confirmations off. The calendar's dispatchBookingEmails still nests it, so a
-// studio's SMS choice is overridden by its EMAIL choice and by whether the
-// client happens to have an email address.
-//
-// Fake providers only: the email and SMS senders are spies, nothing is sent.
-
 const h = vi.hoisted(() => ({
   studio: {} as Record<string, unknown>,
   client: {} as Record<string, unknown>,
@@ -139,8 +127,6 @@ describe("HON-13: internal booking honours send_confirmation_sms on its own", ()
     h.studio.send_confirmation_emails = false;
     h.client.sms_opted_out_at = "2026-09-02T00:00:00Z";
     await book();
-    // The helper owns the STOP/consent decision; the caller must hand it the
-    // live opt-out rather than deciding for it.
     expect(h.sms).toHaveBeenCalledWith(
       expect.objectContaining({
         client: expect.objectContaining({ sms_opted_out_at: "2026-09-02T00:00:00Z" }),
@@ -159,9 +145,6 @@ describe("HON-13: internal booking honours send_confirmation_sms on its own", ()
   });
 });
 
-// 1181-F1: issuing an intake link creates a blank intake row and stamps the link
-// as emailed. That must happen only when something can actually carry the link:
-// the confirmation email, or a confirmation SMS that passes the FULL consent gate.
 describe("1181-F1: no intake row or issued stamp unless a message can carry the link", () => {
   beforeEach(() => {
     h.studio.send_confirmation_emails = false;
@@ -187,7 +170,6 @@ describe("1181-F1: no intake row or issued stamp unless a message can carry the 
   it("control: a consented client with a valid phone gets the link via SMS", async () => {
     await book();
     expect(h.ensure).toHaveBeenCalledTimes(1);
-    // Only an SMS carries it, so the issued stamp must not claim an email.
     expect(h.ensure).toHaveBeenCalledWith(expect.objectContaining({ emailed: false }));
   });
 

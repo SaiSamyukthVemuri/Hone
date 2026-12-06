@@ -3,9 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { currentHistoryIndex, historyDelta, useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
 
-// Popstate carries no direction. The guard put the entry back with a fixed history.go(1), which is
-// wrong for Forward (it must go back by one) and a NO-OP at the end of the stack, so Stay left the browser on the destination,
-// Leave went the wrong way, and the "own move" flag stayed set so the next navigation slipped past the guard.
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -49,7 +46,6 @@ beforeEach(() => {
       return { index: entry };
     },
   };
-  // jsdom would really traverse history; record the request instead.
   go = vi.spyOn(window.history, "go").mockImplementation(() => undefined);
 });
 afterEach(() => {
@@ -74,7 +70,6 @@ async function mount(onLeave: (proceed: () => void) => void) {
     root!.render(createElement(Probe, { onLeave }));
   });
 }
-/** The browser moved to `to` and raised popstate. */
 const navigate = async (to: number) => {
   entry = to;
   await act(async () => {
@@ -89,7 +84,7 @@ describe("the guard puts history back the way it came", () => {
     await navigate(4);
     expect(go).toHaveBeenLastCalledWith(1);
     expect(proceed).not.toBeNull();
-    await navigate(5); // the restore's own popstate
+    await navigate(5);
     proceed!();
     expect(go).toHaveBeenLastCalledWith(-1);
   });
@@ -118,7 +113,6 @@ describe("the guard puts history back the way it came", () => {
     delete (window as unknown as { navigation?: unknown }).navigation;
     let proceed: (() => void) | null = null;
     await mount((p) => (proceed = p));
-    // The destination is an entry this guard never saw: it carries no stamp.
     window.history.replaceState(null, "");
     await act(async () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
@@ -133,7 +127,6 @@ describe("the guard puts history back the way it came", () => {
     await mount(() => undefined);
     const stamped = (window.history.state as Record<string, number>).__unsavedGuardIdx;
     expect(typeof stamped).toBe("number");
-    // Forward to an entry stamped one higher, as it would be had the guard been mounted there.
     window.history.replaceState({ __unsavedGuardIdx: stamped + 1 }, "");
     await act(async () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
@@ -155,12 +148,12 @@ describe("the own-move flag cannot stay set after a move that raised no popstate
     vi.useFakeTimers();
     const onLeave = vi.fn();
     await mount(onLeave);
-    await navigate(6); // guarded: a restore go(-1) was requested, but this browser never raises its popstate
+    await navigate(6);
     expect(onLeave).toHaveBeenCalledTimes(1);
     await act(async () => {
       vi.advanceTimersByTime(600);
     });
-    await navigate(7); // the practitioner navigates again
+    await navigate(7);
     expect(onLeave, "the second navigation must be asked about, not swallowed as the guard's own move").toHaveBeenCalledTimes(2);
   });
 
@@ -169,7 +162,7 @@ describe("the own-move flag cannot stay set after a move that raised no popstate
     await mount(onLeave);
     await navigate(6);
     expect(onLeave).toHaveBeenCalledTimes(1);
-    await navigate(5); // the restore, immediately
+    await navigate(5);
     expect(onLeave).toHaveBeenCalledTimes(1);
   });
 });
@@ -207,13 +200,11 @@ describe("where the Navigation API exists the traversal is cancelled before it h
     expect(nav.traverseTo).not.toHaveBeenCalled();
     proceed!();
     expect(nav.traverseTo).toHaveBeenCalledWith("k4");
-    // The replay raises popstate too: it is the guard's own move, so it is NOT asked about a second time.
-    nav.currentEntry.index = 4; // the replayed traversal landed
+    nav.currentEntry.index = 4;
     await act(async () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     expect(onLeaveCalls, "Leave reaches the destination with no second prompt").toBe(1);
-    // The replayed traversal itself is let through, once.
     expect(traverse(nav).defaultPrevented).toBe(false);
     expect(traverse(nav).defaultPrevented, "and only once").toBe(true);
   });

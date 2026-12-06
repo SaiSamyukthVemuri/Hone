@@ -5,18 +5,12 @@ import { afterAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs utility without type declarations
 import { evaluateOutOfOrder, getMigrationState, PERMANENTLY_SKIPPED } from "../../scripts/migration-state.mjs";
 
-// `hosted_without_repo_file`: migrations production HAS applied whose file is not in this tree yet (the carrier PR has not merged).
-// They are neither a gap nor "unhosted_below" (that field means "deliberately NOT hosted"), and they are not hosted_out_of_order
-// entries either (that rule requires a repo file). Each is declared with the apply record it comes from.
-// Every case drives the pure evaluator so the controls do not depend on the live repository state.
-
 const range = (a: number, b: number) =>
   Array.from({ length: b - a + 1 }, (_, i) => a + i).filter((n) => !PERMANENTLY_SKIPPED.includes(n));
 const REC = "01-ops/RECORD-0301-APPLIED-20261106.md";
 const recFor = (v: string) => `01-ops/RECORD-${v}-APPLIED-20261106.md`;
 const run = (numbers: number[], hostedMaxNumber: number, hostedWithoutFile: unknown, declared: unknown[] = []) =>
   evaluateOutOfOrder({ numbers, hostedMaxNumber, declared, hostedWithoutFile });
-// Files 1..299 and 303, hosted max 303: 0300..0302 have no file.
 const NUMBERS = range(1, 299).concat(303);
 
 describe("hosted_without_repo_file", () => {
@@ -80,7 +74,6 @@ describe("hosted_without_repo_file", () => {
     }
   });
 
-  // Insurance F1: every shape gets its own wrong-folder, wrong-version and wrong-suffix case, plus anchors.
   const refused = (v: string, rec: string) =>
     run(range(1, Number(v) - 1).concat(Number(v) + 1), Number(v) + 1, [{ version: v, apply_record: rec }]).invalid_declarations.join(" ");
   const NOT_A_PATH = /apply_record is not an operator apply-record path/;

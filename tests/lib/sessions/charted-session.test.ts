@@ -8,15 +8,6 @@ import {
   type ChartedBlockRow,
 } from "@/lib/sessions/charted-session";
 
-// THE defect this module exists to prevent: previous-context surfaces selected
-// the newest session ROW (`order started_at desc limit 1`), so an empty session
-// — which start_session creates the instant a practitioner taps a modality —
-// permanently hid the real previous treatment.
-//
-// Every test here is behavioural. Restoring "newest row wins" (dropping the
-// hasChartedContent check from pickNewestChartedSession) must red the first
-// describe block; that negative control is recorded in the PR.
-
 type S = {
   id: string;
   started_at: string;
@@ -70,8 +61,6 @@ describe("the newest CHARTED session beats a newer empty one", () => {
 
     expect(candidates[0].id).toBe("s-new");
     expect(picked?.id).toBe("s-old");
-    // This inequality is exactly what the card renders "a newer session has no
-    // treatment details yet" from.
     expect(candidates[0].id).not.toBe(picked?.id);
   });
 

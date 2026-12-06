@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 import { runUploadBatch, selectUploads, type UploadBatchFile } from "@/lib/images/upload-batch";
 import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
 
-// HON-43 "upload/progress/retry": a treatment photo whose upload fails on a bad
-// connection must stay available to retry. On a phone the photo may have come
-// straight from the camera and exist nowhere else, so clearing it after a
-// failed attempt loses the clinical evidence and forces a retake.
-
 function file(name: string, type = "image/jpeg", size = 1000): UploadBatchFile {
   return { name, type, size };
 }
@@ -100,8 +95,6 @@ describe("runUploadBatch", () => {
   });
 });
 
-// Codex P2 on #1951: a retry must resend the SAME upload id, so the server can
-// recognise a photo it already stored when only the response was lost.
 describe("selectUploads", () => {
   it("gives each picked file one id at selection, and a retry resends that same id", async () => {
     let n = 0;

@@ -6,7 +6,6 @@ import {
   resolveLeadAlertRecipients,
 } from "@/lib/platform-leads/alert-config";
 
-// The recipients are fake addresses on a reserved test domain. The real list is server config, set at release, never in the repo.
 const A = "one@hone.example";
 const B = "two@hone.example";
 const C = "three@hone.example";

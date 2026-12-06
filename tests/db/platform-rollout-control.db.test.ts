@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// Platform rollout control: DB behaviour. While the proposal is unnumbered it is applied ONTO AN OWNED local stack once (skipped when numbered).
-// Synthetic data only. The service-role commands run in a COMMITTING transaction (asRole rolls back).
 const KEY = "charting_new_view_xcell";
 const SQL_PATH = "supabase/migrations/0362_platform_rollout_control.sql";
 const ACTOR = randomUUID();
@@ -152,7 +150,7 @@ describe("the audit row", () => {
     expect(rows[1].metadata.studio_id).toBe(A.studioId);
     expect(rows[1].studio_id).toBe(A.studioId);
     expect(rows[3].metadata).toEqual({ mode_before: "pilot", mode_after: "all" });
-    expect((await adminQuery(`select updated_by from public.platform_rollouts where key=$1`, [KEY])).rows[0].updated_by).toBe(ACTOR); // a user id, never an email
+    expect((await adminQuery(`select updated_by from public.platform_rollouts where key=$1`, [KEY])).rows[0].updated_by).toBe(ACTOR);
     await setMode("off");
   });
   it("a blocked non-admin attempt: user id only, ONE row per user per action per 10 minutes, none for an unknown action or no user", async () => {
@@ -161,14 +159,13 @@ describe("the audit row", () => {
     const log = (u: string | null, a: string) => svc(async (q) => (await q(`select public.log_refused_platform_rollout_attempt($1,$2) as r`, [u, a])).rows[0].r as boolean);
     expect(await log(user, "platform_rollout_mode_set")).toBe(true);
     for (let i = 0; i < 5; i++) expect(await log(user, "platform_rollout_mode_set")).toBe(false);
-    expect(await log(user, "platform_rollout_studio_added")).toBe(true); // a different action is its own bucket
-    expect(await log(randomUUID(), "platform_rollout_mode_set")).toBe(true); // a different user too
+    expect(await log(user, "platform_rollout_studio_added")).toBe(true);
+    expect(await log(randomUUID(), "platform_rollout_mode_set")).toBe(true);
     expect(await log(null, "platform_rollout_mode_set")).toBe(false);
     expect(await log(user, "something_else")).toBe(false);
     const rows = await audit();
     expect(rows).toHaveLength(3);
     for (const r of rows) expect(r).toMatchObject({ outcome: "blocked", actor_email: null, metadata: {} });
-    // after the window a new row is allowed again
     await adminQuery(`update public.admin_action_events set created_at = now() - interval '11 minutes' where target_type='platform_rollout' and actor_user_id=$1`, [user]);
     expect(await log(user, "platform_rollout_mode_set")).toBe(true);
   });
@@ -222,13 +219,11 @@ describe("rollback", () => {
     await expect(adminQuery(RB)).rejects.toThrow(/REFUSED/);
     await add(A.studioId);
     await setMode("off");
-    await expect(adminQuery(RB)).rejects.toThrow(/REFUSED/); // off but a pilot row remains
+    await expect(adminQuery(RB)).rejects.toThrow(/REFUSED/);
     await remove(A.studioId);
     await adminQuery(RB);
     expect((await adminQuery(`select to_regclass('public.platform_rollouts') as t`)).rows[0].t).toBeNull();
-    await adminQuery(readFileSync(SQL_PATH, "utf8")); // re-apply so later suites on this stack still find it
-    // The replay recreated the table as 0362 made it. When 0394 is on this stack (the split_payments key and its refusal of mode 'all'), put back
-    // exactly what 0394 adds to this table, or every later file that switches a studio on finds no 'split_payments' row.
+    await adminQuery(readFileSync(SQL_PATH, "utf8"));
     if ((await adminQuery(`select to_regprocedure('public.ensure_visit_bill(uuid,uuid,integer,text,boolean)') as f`)).rows[0].f) {
       await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
         alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments'));

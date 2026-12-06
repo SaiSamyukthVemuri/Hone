@@ -2,9 +2,6 @@ import { CLIENT_NAME_MAX } from "@/lib/clients/identity";
 import { describe, expect, it, vi } from "vitest";
 import { DESK_FIELD_MAX, DESK_NAME_ON_FILE, DESK_SCHEDULE_ROW_CAP, DeskScheduleIncompleteError, mapDeskScheduleRow, readDeskSchedule, type DeskRpc } from "@/lib/desk/read";
 
-// The desk's read is a closed projection: it copies named fields only, including just the display name resolved by the versioned scheduling RPC.
-// Fixtures are synthetic.
-
 const STORED = "Zeta Stored-Surname";
 const PREFERRED = "Preferred-Zeta";
 const row = (over: Record<string, unknown> = {}) => ({

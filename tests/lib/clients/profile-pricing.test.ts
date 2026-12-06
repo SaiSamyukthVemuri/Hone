@@ -32,7 +32,6 @@ describe("the price-free column lists stay in step with the row types", () => {
   });
 });
 
-// A recording Supabase client: every table read answers empty, and each .from/.select is logged.
 const log: { table: string; select?: string }[] = [];
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -136,7 +135,7 @@ describe("pinned notes: Overview AND the notes tab, one source, no second write 
   });
   it("the three actions are passed in that one place only", () => {
     for (const a of ["addClientPinnedNoteAction", "editClientPinnedNoteAction", "removeClientPinnedNoteAction"]) {
-      expect((PAGE.match(new RegExp(`${a}\\b`, "g")) ?? []).length).toBe(2); // import + the one prop
+      expect((PAGE.match(new RegExp(`${a}\\b`, "g")) ?? []).length).toBe(2);
     }
   });
   it("one read serves both, and the deferred-read contract covers the notes tab", () => {

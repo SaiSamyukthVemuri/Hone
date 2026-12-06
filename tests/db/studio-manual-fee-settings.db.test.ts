@@ -2,9 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// 0351: the two per-studio manual-fee switches. Defaults and owner-only writes against the real migrated chain.
-// Synthetic data only. NOT RUN by the author on a shared stack: needs a local stack at the 0351 head.
-
 let studio: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let other: SeededStudio;
@@ -68,10 +65,6 @@ describe("0351 owner-only writes (role authenticated with the caller's own JWT)"
   });
 });
 
-
-// ---------------------------------------------------------------------------
-// 0351 extension: mode, percentage, attempt basis, change record, sweep dedupe query. Synthetic ids only.
-// ---------------------------------------------------------------------------
 const settings = async (id: string) =>
   (await adminQuery(
     `select late_cancel_fee_mode, no_show_fee_mode, late_cancel_fee_percent_bp, no_show_fee_percent_bp from public.studios where id = $1`,
@@ -156,7 +149,6 @@ describe("0351 attempt calculation basis", () => {
     for (const set of ["calc_mode = 'fixed', basis_cents = null, percent_bp = null", "basis_cents = 13000", "percent_bp = 5000", "calc_mode = null, basis_cents = null, percent_bp = null"]) {
       await expect(adminQuery(`update public.payment_charge_attempts set ${set} where id = $1`, [id]), set).rejects.toMatchObject({ code: "23514" });
     }
-    // an unrelated status update is fine and leaves the basis alone
     await adminQuery(`update public.payment_charge_attempts set internal_note = 'x' where id = $1`, [id]);
     const r = (await adminQuery(`select calc_mode, basis_cents, percent_bp from public.payment_charge_attempts where id = $1`, [id])).rows[0];
     expect(r).toEqual({ calc_mode: "percent", basis_cents: 12000, percent_bp: 7500 });

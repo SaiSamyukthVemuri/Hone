@@ -1,28 +1,3 @@
-// APPOINTMENT BOUNDARY B4 — behavioural suite for migration 0173.
-//
-// 0173 adds the two governed repair commands that replace the operational
-// hatch 0172 removed: `revert_appointment_outcome` (owner-only terminal ->
-// confirmed) and `set_appointment_notes` (member notes correction).
-//
-// THREE TRAPS THIS FILE IS BUILT AROUND
-//
-//  1. A REFUSAL THAT MUTATES. The whole point of a closed result code is that
-//     the appointment is untouched when it is returned. Asserting only the code
-//     would pass even if the command had already written the row and then
-//     bailed. Every refusal test therefore snapshots the ENTIRE appointment row
-//     before and after and compares it, and separately asserts the audit row
-//     count for that appointment is unchanged.
-//
-//  2. A SUCCESS THAT WRITES TWO AUDIT ROWS, OR NONE. The count is asserted
-//     exactly, scoped to the appointment, never globally.
-//
-//  3. AN EXACT BOUNDARY THAT IS NOT ACTUALLY EXACT. `now()` is stable within a
-//     transaction, so the 72-hour tests set the baseline's `created_at` to
-//     `now() - interval '72 hours'` and call the command IN THE SAME
-//     TRANSACTION. The elapsed interval is then exactly 72 hours rather than
-//     "72 hours and however long the test took", which is what makes the
-//     `>` / `>=` distinction genuinely testable.
-
 import { describe, it, expect, afterAll } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
@@ -50,8 +25,6 @@ const BASELINE_ACTION: Record<TerminalStatus, string> = {
 
 const VALID_REASON = "Marked complete by mistake, client rebooked";
 
-// A service is required only where the test cares about one; appointments
-// permit a null service_id.
 async function seedService(studio: SeededStudio): Promise<string> {
   const id = randomUUID();
   await adminQuery(
@@ -62,8 +35,6 @@ async function seedService(studio: SeededStudio): Promise<string> {
   return id;
 }
 
-// `studio_payment_settings` is the FK target the whole card chain hangs off.
-// `stripe_account_id` is globally UNIQUE, so callers pass their own.
 async function seedPaymentSettings(
   studio: SeededStudio,
   stripeAccountId: string,
@@ -76,9 +47,6 @@ async function seedPaymentSettings(
   );
 }
 
-// Seed an appointment in a given status, with the audit baseline that the
-// repair window is anchored to. `baselineAgo` is a Postgres interval literal;
-// pass null to seed NO baseline (the no_audit_baseline case).
 async function seedAppointment(
   studio: SeededStudio,
   opts: {
@@ -106,12 +74,6 @@ async function seedAppointment(
     ],
   );
   if (opts.status !== "confirmed" && opts.baselineAgo !== null) {
-    // B5/0174: appointment_audit.created_at is now derived from the database
-    // clock at INSERT, so a plain INSERT can no longer seed a HISTORICAL
-    // baseline — the value would be silently replaced by now() and every
-    // window test would measure zero elapsed time. The owner-only harness
-    // fixture is the sanctioned way to build that state; it ships in no
-    // migration and no runtime role can reach it.
     await seedHistoricalAppointmentAudit({
       appointmentId: id,
       actorType: "practitioner",
@@ -153,9 +115,6 @@ async function revert(
   return r.rows[0].code as string;
 }
 
-// Assert a refusal is a TOTAL no-op: same code, byte-identical row, unchanged
-// audit count. This is the assertion that would catch a command that writes
-// first and validates second.
 async function expectRefusal(
   appointmentId: string,
   run: () => Promise<string>,
@@ -173,8 +132,6 @@ async function expectRefusal(
   );
 }
 
-// ---------------------------------------------------------------------------
-
 describe("0173 — revert_appointment_outcome: actor gates", () => {
   it("a non-member is refused, and cannot use the command as an existence oracle", async () => {
     const studio = await seedStudio("b4-nonmember");
@@ -187,8 +144,6 @@ describe("0173 — revert_appointment_outcome: actor gates", () => {
       "not_a_member",
     );
 
-    // The SAME code comes back for an appointment that does not exist at all,
-    // so a non-member learns nothing about whether the id is real.
     const code = await revert(
       randomUUID(),
       studio.studioId,
@@ -224,9 +179,6 @@ describe("0173 — revert_appointment_outcome: actor gates", () => {
   });
 
   it("the browser cannot forge a role: the command reads it from the database", async () => {
-    // The command takes NO role parameter at all — there is nothing to forge.
-    // Proven structurally: promoting the same user to owner flips the outcome
-    // with an otherwise identical call.
     const studio = await seedStudio("b4-forge");
     const member = await seedMember(studio, "b4-forge-m");
     const appt = await seedAppointment(studio, { status: "completed" });
@@ -250,8 +202,6 @@ describe("0173 — revert_appointment_outcome: scoping and existence", () => {
     const other = await seedStudio("b4-wrongstudio-2");
     const appt = await seedAppointment(studio, { status: "completed" });
 
-    // `other`'s owner asking about `studio`'s appointment under `other`'s
-    // studio id: the appointment is real, but scoped lookup finds nothing.
     await expectRefusal(
       appt,
       () => revert(appt, other.studioId, other.userId, "completed"),
@@ -310,8 +260,6 @@ describe("0173 — revert_appointment_outcome: status gates", () => {
         [appt],
       );
       expect(row.rows[0].status).toBe("confirmed");
-      // The cancellation triplet is cleared, so a restored appointment does not
-      // read as "confirmed but cancelled by the client".
       expect(row.rows[0].cancelled_at).toBeNull();
       expect(row.rows[0].cancelled_by).toBeNull();
       expect(row.rows[0].cancellation_reason).toBeNull();
@@ -319,36 +267,9 @@ describe("0173 — revert_appointment_outcome: status gates", () => {
     });
   }
 
-  // MUTATION-CONTROL RESULT, recorded because it is a real limit of this file.
-  //
-  // Neutering the owner check (`v_role <> 'owner'` -> `false`) turns 2 tests
-  // red. Widening the window comparison (`>` -> `>=`) turns the exact-72h test
-  // red. But REMOVING `and a.status = p_expected_status` from the UPDATE's own
-  // predicate turns NOTHING red here.
-  //
-  // That is not a hole in the command — it is a property of the lock protocol.
-  // `lock_appointment_for_command` holds the row FOR UPDATE from GATE 4, so no
-  // concurrent writer can change `status` between GATE 5's check and the
-  // UPDATE; a competing transaction blocks instead. The predicate is therefore
-  // genuine defence-in-depth whose failure mode is unreachable while the lock
-  // is correct, which is exactly why it cannot be driven from here.
-  //
-  // It is NOT unguarded: `tests/migrations/0173-appointment-repair-commands.test.ts`
-  // ("the UPDATE carries the expected status in its own predicate") fails if it
-  // is removed from the migration, which is the edit a developer would actually
-  // make. Verified by mutating the file and watching that test go red.
   it("a stale expected status cannot overwrite a concurrent real change", async () => {
     const studio = await seedStudio("b4-stale");
     const appt = await seedAppointment(studio, { status: "completed" });
-    // Someone else already reverted it after the page was rendered.
-    //
-    // B6 / 0175 NOTE: this fixture used to simulate the concurrent change as
-    // completed -> cancelled. That edge is now REFUSED by the transition guard
-    // (it can no longer occur in production at all), so the fixture was
-    // manufacturing an impossible state to test a real rule. Reverting to
-    // confirmed is a LEGAL concurrent change and exercises exactly the same
-    // optimistic-concurrency property: a caller holding a stale
-    // expected_status must be refused rather than overwrite what happened.
     await adminQuery(
       `update public.appointments set status = 'confirmed' where id = $1`,
       [appt],
@@ -380,7 +301,6 @@ describe("0173 — revert_appointment_outcome: status gates", () => {
     const afterFirst = await snapshotAppointment(appt);
     const auditAfterFirst = await auditCount(appt);
 
-    // The row is now 'confirmed', so the expected status no longer matches.
     expect(await revert(appt, studio.studioId, studio.userId, "completed")).toBe(
       "status_mismatch",
     );
@@ -449,7 +369,6 @@ describe("0173 — revert_appointment_outcome: the repair window", () => {
       status: "completed",
       baselineAgo: null,
     });
-    // Absence must REFUSE, never fall through to permitted.
     await expectRefusal(
       appt,
       () => revert(appt, studio.studioId, studio.userId, "completed"),
@@ -463,9 +382,6 @@ describe("0173 — revert_appointment_outcome: the repair window", () => {
       status: "completed",
       baselineAgo: null,
     });
-    // B5/0174: a 'practitioner' row must name its actor
-    // (appointment_audit_actor_id_type_ck). The point of the test is the
-    // ACTION being wrong, not the actor being absent.
     await adminQuery(
       `insert into public.appointment_audit (appointment_id, actor_type, actor_id, action, details)
        values ($1, 'practitioner', $2, 'created', '{}'::jsonb)`,
@@ -481,15 +397,6 @@ describe("0173 — revert_appointment_outcome: the repair window", () => {
   it("EXACTLY 72 hours is still inside the window (the boundary is inclusive)", async () => {
     const studio = await seedStudio("b4-boundary-in");
     const appt = await seedAppointment(studio, { status: "completed" });
-    // Same transaction => now() is identical for the UPDATE and the command,
-    // so the elapsed interval is exactly 72 hours.
-    //
-    // B5/0174: the UPDATE is the append-only trigger's business now, so the
-    // backdate runs with that trigger disabled as the table OWNER (harness
-    // fixture, no runtime path). `adminTx` keeps both statements on one
-    // connection in one transaction — without that the backdate and the
-    // command would observe two different clocks and "exactly 72 hours" would
-    // silently become "72 hours plus a few milliseconds".
     const code = await adminTx(async (q) => {
       await q(
         `alter table public.appointment_audit disable trigger appointment_audit_append_only`,
@@ -551,14 +458,10 @@ describe("0173 — revert_appointment_outcome: the repair window", () => {
 
   it("the NEWEST establishing event wins when an outcome was set more than once", async () => {
     const studio = await seedStudio("b4-newest");
-    // An ancient baseline would expire the window; a recent one must win.
     const appt = await seedAppointment(studio, {
       status: "completed",
       baselineAgo: "30 days",
     });
-    // B5/0174: a 'practitioner' audit row must now name its actor
-    // (appointment_audit_actor_id_type_ck), and created_at is derived at INSERT
-    // — so the recent baseline is seeded through the owner-only fixture.
     await seedHistoricalAppointmentAudit({
       appointmentId: appt,
       actorType: "practitioner",
@@ -639,8 +542,6 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
     const studio = await seedStudio("b4-block-fee");
     const appt = await seedAppointment(studio, { status: "no_show" });
 
-    // `stripe_account_id` is globally UNIQUE on studio_payment_settings, so
-    // every seeded studio needs its own.
     const acct = `acct_fee_${randomUUID().slice(0, 8)}`;
     await seedPaymentSettings(studio, acct);
     await adminQuery(
@@ -785,14 +686,10 @@ describe("0173 — revert_appointment_outcome: blocking dependents", () => {
 describe("0173 — revert_appointment_outcome: slot collision (23P01)", () => {
   it("refuses with slot_conflict when the freed interval was re-let", async () => {
     const studio = await seedStudio("b4-collide");
-    // A cancelled appointment at a fixed future instant...
     const cancelled = await seedAppointment(studio, {
       status: "cancelled",
       startsAt: "date_trunc('hour', now() + interval '45 days')",
     });
-    // ...whose slot is subsequently taken by a real confirmed booking. The
-    // exclusion constraint only covers status='confirmed', so this insert is
-    // legal precisely because the first appointment is cancelled.
     const replacement = await seedAppointment(studio, {
       status: "confirmed",
       startsAt: "date_trunc('hour', now() + interval '45 days')",
@@ -807,8 +704,6 @@ describe("0173 — revert_appointment_outcome: slot collision (23P01)", () => {
   });
 
   it("the collision is real: the same restore succeeds once the occupier is gone", async () => {
-    // Negative control. Without this, `slot_conflict` above could be produced
-    // by any unrelated failure and the test would still pass.
     const studio = await seedStudio("b4-collide-control");
     const cancelled = await seedAppointment(studio, {
       status: "cancelled",
@@ -940,7 +835,6 @@ describe("0173 — set_appointment_notes", () => {
   it("the ceiling is measured AFTER the trim", async () => {
     const studio = await seedStudio("b4-notes-len-trim");
     const appt = await seedAppointment(studio, { status: "confirmed" });
-    // 2000 real characters wrapped in whitespace is 2010 raw but 2000 trimmed.
     expect(
       await setNotes(
         appt,
@@ -972,7 +866,6 @@ describe("0173 — set_appointment_notes", () => {
     expect(details.new_length).toBe(secret.length);
     expect(details.cleared).toBe(false);
 
-    // The whole audit payload for this appointment must not contain the text.
     const all = await adminQuery(
       `select coalesce(string_agg(details::text, ' '), '') blob
          from public.appointment_audit where appointment_id = $1`,
@@ -1039,18 +932,6 @@ describe("0173 — EXECUTE grant matrix", () => {
     });
   }
 
-  // write_appointment_audit MOVED OUT of the list above at B5/0174, and the
-  // move is the assertion. 0173 created it service_role-executable alongside
-  // the two repair commands; B5 revoked that because the census proved it has
-  // ZERO application callers and exactly two callers anywhere — B4's own
-  // revert_appointment_outcome and set_appointment_notes, both postgres-owned
-  // SECURITY DEFINER commands that reach it as their OWNER, not as
-  // service_role.
-  //
-  // Left service_role-executable it is a forgery primitive that survives every
-  // other control in 0174: it takes actor_type, actor_id, action and details as
-  // PARAMETERS, so a service caller could mint an audit event naming any
-  // colleague as the actor of any action. That is exactly P1-3.
   it("public.write_appointment_audit is INTERNAL: no role may execute it directly", async () => {
     const r = await adminQuery(
       `select has_function_privilege('service_role', $1, 'EXECUTE') svc,
@@ -1066,16 +947,10 @@ describe("0173 — EXECUTE grant matrix", () => {
   });
 
   it("...and its B4 internal callers still audit successfully through it", async () => {
-    // The positive control that makes the revoke meaningful. If EXECUTE were
-    // load-bearing for B4, this is where it would show up as a failure rather
-    // than as a silently-missing audit row.
     const studio = await seedStudio("b5-wab-internal");
     const appt = await seedAppointment(studio, { status: "completed" });
     const before = await auditCount(appt);
 
-    // The delta MUST be read inside the same transaction: asRole always rolls
-    // back (harness.ts), so an audit count taken after it returns would observe
-    // the pre-command state and this test would pass while proving nothing.
     const observed = await asRole("service_role", async (q) => {
       const r = await q(
         `select public.revert_appointment_outcome($1, $2, $3, 'completed', $4) code`,
@@ -1111,14 +986,12 @@ describe("0173 — EXECUTE grant matrix", () => {
         }
       });
       expect(failure, `${role} must not execute the command`).not.toBeNull();
-      // 42501 is shared with RLS, so the message is what discriminates.
       expect(failure?.code).toBe("42501");
       expect(failure?.message ?? "").toMatch(/permission denied for function/i);
     }
   });
 
   it("B4 does not re-open direct appointment DML for the browser roles", async () => {
-    // 0173 must not have re-granted anything 0172 took away.
     const r = await adminQuery(
       `select r.rolname::text role,
               has_table_privilege(r.rolname, 'public.appointments', 'INSERT') ins,

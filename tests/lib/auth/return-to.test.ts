@@ -7,8 +7,6 @@ import {
   returnToKeyFor,
 } from "@/lib/auth/return-to";
 
-// HON-7. The return-to boundary: a signed-out request maps to a KEY of a fixed table; the key maps to an internal destination. No input is ever used as a destination.
-
 const HOSTILE = [
   "//evil.com",
   "/\\evil.com",

@@ -20,7 +20,6 @@ import { monthRange, shiftYearMonth, isYearMonth, yearMonthOf } from "@/lib/fina
 import { MONEY_FORMS } from "@/lib/dashboard/other-money-forms";
 import { INSURER_FIELD_GAPS } from "@/lib/clinical-records/insurer-field-gaps";
 
-// HON-64 Slice A. Synthetic rows only. Groups 1 (pure statement), 2 (reconciliation), 3 (period), 4 (practitioner), 6 (insurer), 7 (copy), 8 (limitation).
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
 
@@ -156,7 +155,6 @@ describe("group 2: reconciliation (nothing lost, nothing double counted)", () =>
         expect(s.byPractitioner.reduce((a, p) => a + p.bucket.kinds[k].cents, 0)).toBe(s.all.kinds[k].cents);
       }
       expect(s.byPractitioner.reduce((a, p) => a + p.bucket.collectedCents, 0)).toBe(s.all.collectedCents);
-      // collected is only ever the sum of the collected kinds
       expect(COLLECTED_KINDS.reduce((a, k) => a + s.all.kinds[k].cents, 0)).toBe(s.all.collectedCents);
     }
   });
@@ -182,17 +180,16 @@ describe("group 3: the month, in the studio's timezone", () => {
   });
   it("the window instants come from local midnight TWICE (a DST month is not 30 days of 24h), in the studio's zone, not the server's", async () => {
     const { utcInstantFromLocal } = await import("@/lib/booking/tz");
-    const r = monthRange("2026-11"); // US/Canada DST ends 1 Nov 2026
+    const r = monthRange("2026-11");
     const start = utcInstantFromLocal(r.startLocal, "00:00", "America/Toronto");
     const end = utcInstantFromLocal(r.endLocalExclusive, "00:00", "America/Toronto");
-    expect(start.toISOString()).toBe("2026-11-01T04:00:00.000Z"); // still EDT at 00:00 on 1 Nov
-    expect(end.toISOString()).toBe("2026-12-01T05:00:00.000Z"); // EST by 1 Dec
-    expect((end.getTime() - start.getTime()) / 3_600_000).toBe(30 * 24 + 1); // 30 days plus the repeated hour
+    expect(start.toISOString()).toBe("2026-11-01T04:00:00.000Z");
+    expect(end.toISOString()).toBe("2026-12-01T05:00:00.000Z");
+    expect((end.getTime() - start.getTime()) / 3_600_000).toBe(30 * 24 + 1);
     const west = utcInstantFromLocal(r.startLocal, "00:00", "America/Vancouver");
     expect(west.toISOString()).toBe("2026-11-01T07:00:00.000Z");
-    // a visit at 23:30 Toronto on 30 Nov is IN November, one at 00:30 on 1 Dec is not
-    const inNov = new Date("2026-12-01T04:30:00Z"); // 23:30 EST 30 Nov
-    const inDec = new Date("2026-12-01T05:30:00Z"); // 00:30 EST 1 Dec
+    const inNov = new Date("2026-12-01T04:30:00Z");
+    const inDec = new Date("2026-12-01T05:30:00Z");
     expect(inNov < end && inNov >= start).toBe(true);
     expect(inDec < end).toBe(false);
   });

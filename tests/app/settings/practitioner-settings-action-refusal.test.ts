@@ -1,19 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-44 slice 1b: every server action behind an owner-managed Settings section
-// refuses a signed-in practitioner ON THE SERVER, before any write. Hiding the
-// nav entry and refusing the page are navigation; this is the authority.
-//
-// Sections covered: Client forms & care (postcare, policy, consent forms, client
-// portal), Messages (email, text messages), Team, Business (studio details,
-// display, self-service, managed appointments, payments, fees, import, data,
-// tracking), Analytics / statements exports (route handlers).
-//
-// Each action is called as a practitioner with input an owner could submit. It
-// must (a) answer with an owner refusal (a returned refusal or a thrown error
-// naming the owner), and (b) make no write: no insert/update/upsert/delete/rpc
-// on either the session or the service-role client. Synthetic ids only.
-
 const PRACTITIONER = {
   practitioner: { id: "00000000-0000-4000-8000-0000000000p1", role: "practitioner", active: true, user_id: "00000000-0000-4000-8000-0000000000u1" },
   studio: { id: "00000000-0000-4000-8000-0000000000s1", name: "Synthetic Studio", slug: "synthetic", timezone: "UTC" },
@@ -22,7 +8,6 @@ const PRACTITIONER = {
 
 const h = vi.hoisted(() => ({ writes: [] as string[], clients: [] as string[] }));
 
-// A database client that answers every read with nothing and records every write.
 function recordingClient(kind: string) {
   h.clients.push(kind);
   const WRITES = new Set(["insert", "update", "upsert", "delete"]);
@@ -200,8 +185,6 @@ const ACTIONS: Record<string, Record<string, Call>> = {
   },
 };
 
-// Every refusal names the owner, except the data export, whose fixed refusal is
-// "You do not have permission to export data." (pinned in its own tests).
 const OWNER_REFUSAL = /owner|do not have permission/i;
 
 async function outcome(call: Call): Promise<string> {

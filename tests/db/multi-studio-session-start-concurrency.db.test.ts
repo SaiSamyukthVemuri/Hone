@@ -1,22 +1,3 @@
-// START_SESSION — REAL TWO-CONNECTION CONCURRENCY (0181).
-//
-// 0167 asserted, in a comment carried into 0181, that
-// "FOR UPDATE closes the read-then-insert race that could produce two sessions
-// for one visit". That is only true when the coalesce window ALREADY CONTAINS a
-// row: `for update` locks rows, and an EMPTY result set locks nothing. Two
-// overlapping FIRST taps therefore both observed an empty window and both
-// inserted, and no unique constraint stops them — the guarantee failed in
-// exactly the double-tap case coalescing exists to prevent.
-//
-// Raised by Codex on PR #573, which also correctly noted that the sequential
-// DB6 cases in multi-studio-session-authority.db.test.ts cannot reach this: two
-// awaited calls never overlap. This file uses TWO REAL CONNECTIONS, in the same
-// shape as tests/db/whole-session-copy-concurrency.db.test.ts.
-//
-// 0181 takes a transaction-scoped advisory lock keyed on the coalesce
-// dimensions before the lookup, so the read and the insert are one atomic
-// decision per visit.
-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -53,7 +34,6 @@ afterAll(async () => {
   await closePool();
 });
 
-/** Two independent connections, each presenting the same authenticated user. */
 async function withTwoUserClients<T>(
   userId: string,
   fn: (ca: Client, cb: Client) => Promise<T>,
@@ -100,22 +80,18 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
       return { settled: results, count: await liveSessionCount(B.clientId) };
     });
 
-    // Neither caller may fail, and certainly not with a deadlock.
     for (const r of settled) {
       if (r.status === "rejected") {
         expect((r.reason as { code?: string }).code).not.toBe("40P01");
         throw new Error(`racing start rejected: ${String(r.reason)}`);
       }
     }
-    // THE ASSERTION. Before the advisory lock this was 2.
     expect(count).toBe(1);
 
-    // Both callers must have been handed the SAME session id — one visit.
     const ids = (settled as PromiseFulfilledResult<{ rows: { session_id: string }[] }>[]).map(
       (r) => r.value.rows[0].session_id,
     );
     expect(ids[0]).toBe(ids[1]);
-    // Exactly one of them created it; the other reused.
     const reused = (
       settled as PromiseFulfilledResult<{ rows: { reused: boolean }[] }>[]
     ).map((r) => r.value.rows[0].reused);
@@ -140,8 +116,6 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
       },
     );
     expect(settled.every((r) => r.status === "fulfilled")).toBe(true);
-    // The lock is keyed on the coalesce identity, so two different visits are
-    // independent — one session each, never merged, never serialized away.
     expect(aCount).toBe(1);
     expect(bCount).toBe(1);
 
@@ -171,13 +145,10 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
       return { settled: results, count: await liveSessionCount(B.clientId) };
     });
     expect(settled.every((r) => r.status === "fulfilled")).toBe(true);
-    // Modality is part of the coalesce identity, so these are two visits.
     expect(count).toBe(2);
   });
 
   it("the LEGACY four-argument signature is serialized too", async () => {
-    // The compatibility wrapper delegates into the explicit command, so it
-    // inherits the lock rather than needing its own.
     await purge(B.clientId);
     const LEGACY = "select * from public.start_session($1,$2,$3,$4)";
     const { settled, count } = await withTwoUserClients(sharedUser, async (ca, cb) => {
@@ -197,9 +168,6 @@ describe("start_session — overlapping first taps (empty coalesce window)", () 
   });
 });
 
-// 0241/CLN-002: the same existing two-connection fixture, appointment identity
-// added to the lookup decision without narrowing the coarse advisory lock.
-// Prepared only until executed against an aligned target under an OPS grant.
 describe("0241 — appointment identity under the existing coalesce lock", () => {
   let slot = 1000;
   async function appointment() {

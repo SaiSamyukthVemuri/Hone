@@ -1,78 +1,5 @@
 "use strict";
 /* eslint-disable @typescript-eslint/no-require-imports -- a CommonJS preload, loaded by `node --require` */
-/**
- * SENTRY-E2E-NOISE-02 - the local browser lanes never reach the operational
- * Sentry project.
- *
- * Loaded into the LOCAL E2E web server (`next build && next start`) with
- * `node --require`, through the NODE_OPTIONS that e2e/helpers/local-env.ts puts
- * in E2E_WEB_SERVER_ENV - the environment every browser lane (core, payment,
- * mobile, Google) spreads. Nothing a deployment runs sets NODE_OPTIONS to this
- * file: Vercel builds and serves the app without Playwright.
- *
- * WHAT STILL LEAKED AFTER SENTRY-NOISE-01 (#784), MEASURED ON THIS LANE.
- * #784 drops a deliberate fault in the SERVER runtime's beforeSend, and it
- * works there. It cannot do the same in the browser - deciding there needs a
- * NEXT_PUBLIC_* input, a deployable bypass - so it keeps the client-throw event
- * by design. That event leaves the browser for the same-origin /monitoring
- * tunnel, and the tunnel is a Next rewrite this very server proxies to
- * *.ingest.sentry.io. Everything else the lane emits went to the same project:
- * a real failure raised during a run, sessions, transactions and client
- * reports, sent by the server SDK directly or by the browser through the
- * tunnel - all tagged environment=production.
- *
- * WHY THE NETWORK BOUNDARY, AND NOT ANOTHER beforeSend RULE.
- *   * One choke point covers every runtime. Server-SDK envelopes and the
- *     browser envelopes the tunnel forwards both leave THIS process, so the
- *     browser is contained without the client ever deciding anything - no
- *     NEXT_PUBLIC_* input, and no change to what ships to a visitor.
- *   * It never reads event content, so no request-controlled text (the canary
- *     is not secret) can widen or narrow it.
- *   * The Sentry runtime wiring is untouched: sentry.*.config.ts and
- *     instrumentation*.ts are byte-identical, so deployed and preview
- *     reporting has nothing new that could fail. (next.config.ts gains one
- *     build option, and only inside a process where this guard armed.)
- *   * It covers what a per-event rule cannot. Measured on this lane with
- *     SENTRY-NOISE-01 in place: the server's request-session aggregates still
- *     counted every dropped synthetic throw as a CRASHED session, browser
- *     sessions recorded the client-throw error, and transactions and client
- *     reports flowed from all three runtimes - all as environment=production.
- *   * Nothing is thrown away. A request bound for Sentry is answered by a
- *     loopback sink that records what would have been sent, which is what lets
- *     e2e/authenticated-route-error-containment.spec.ts assert on the REAL
- *     runtime path rather than on a predicate in isolation.
- *
- * Same posture as scripts/block-google-fonts.cjs, which CI loads the same way,
- * and the same lesson: node:http / node:https AND global fetch are separate
- * stacks, and covering one does not cover the other. A third applies here.
- * Next's edge sandbox (middleware) carries its own bundled undici
- * (next/dist/compiled/@edge-runtime/primitives/fetch.js) that reaches neither
- * the https export nor the global fetch, and opens its socket through
- * tls.connect. So a raw connect to a Sentry host is REFUSED (and recorded):
- * there is no plaintext request to answer on a TLS socket.
- *
- * dns.lookup is deliberately NOT patched. block-google-fonts.cjs records that a
- * dns patch hung `next build` partway through the client compile.
- *
- * A DEPLOYED-RUNTIME SIGNAL ABORTS THE LANE (Codex P1 at de43cb15). Only the
- * local lanes load this file, so a Vercel/AWS/Kubernetes signal here is a
- * contradiction - an AWS_REGION inherited from a developer shell, a runner on
- * Kubernetes - never a deployment. Standing down would silently reopen the
- * leak for every spec that runs before anything probes the guard, so it
- * refuses to start instead: the process exits, the web server never comes up,
- * and the lane fails before a single spec runs. A real deployment cannot reach
- * this branch at all: nothing it runs sets NODE_OPTIONS to this file, and the
- * file is not traced into the server bundle. The signal list mirrors
- * deployedEnvironmentSignal in lib/reliability/e2e-route-fault.ts (that module
- * is TypeScript and server-only, so it cannot be required here); a test holds
- * the two lists to the same set.
- *
- * WHEN ARMED, IT SAYS SO ON globalThis[Symbol.for("hone.e2e.sentryEgressGuard")].
- * next.config.ts reads that mark to stop the lane's `next build` from creating
- * releases or uploading source maps: those calls are made by the native
- * sentry-cli binary, which no Node preload can intercept (Codex P2 at
- * de43cb15).
- */
 
 const fs = require("node:fs");
 const http = require("node:http");
@@ -85,7 +12,6 @@ const zlib = require("node:zlib");
 
 const GUARD_KEY = Symbol.for("hone.e2e.sentryEgressGuard");
 
-/** Any Sentry SaaS host, including the regional ingest hosts and a trailing-dot FQDN. */
 const SENTRY_HOST = /(^|\.)sentry\.io\.?$/i;
 
 function deployedEnvironmentSignal(env) {
@@ -100,7 +26,6 @@ function normalizeHost(host) {
   if (typeof host !== "string") return null;
   let h = host.trim().toLowerCase();
   if (h.startsWith("[")) return h.slice(1, h.indexOf("]"));
-  // host may carry a port ("o1.ingest.sentry.io:443")
   const colon = h.lastIndexOf(":");
   if (colon > -1 && /^\d+$/.test(h.slice(colon + 1))) h = h.slice(0, colon);
   return h;
@@ -111,14 +36,7 @@ function isSentryHost(host) {
   return h !== null && SENTRY_HOST.test(h);
 }
 
-// ---------------------------------------------------------------------------
-// Recording
-// ---------------------------------------------------------------------------
-
 const LOG = process.env.HONE_E2E_SENTRY_EGRESS_LOG || "";
-// Private to this user: records carry event text, and the sink socket lives
-// here too, so another local account can neither read the one nor write into
-// the other.
 const PRIVATE_DIR = LOG ? path.dirname(LOG) : null;
 let privateDirReady = false;
 
@@ -182,11 +100,6 @@ function parseEnvelope(buf) {
   return { header, items };
 }
 
-/** What a spec needs to attribute an envelope, and nothing more. */
-// Attribution fields for an error event, sanitized: a URL keeps only its path
-// (a query or fragment can carry a token), frames keep location only, and only
-// the newest breadcrumbs are kept. Enough to tie a one-in-many diagnostic such
-// as React #418 to its page, component and the navigation that led there.
 function pathOnly(value) {
   if (typeof value !== "string" || value === "") return undefined;
   try {
@@ -270,12 +183,6 @@ function recordEnvelope(meta, body) {
   return JSON.stringify({ id: event ? event.event_id : null });
 }
 
-// ---------------------------------------------------------------------------
-// The loopback sink: a Unix socket, so its address is known synchronously (a
-// pipe binds inside listen(); an IP listen resolves first and has no address
-// until a later tick), created on first use, never keeping a process alive.
-// ---------------------------------------------------------------------------
-
 const originalHttpRequest = http.request;
 let sinkPath = null;
 
@@ -318,8 +225,6 @@ function ensureSink() {
       res.end(reply);
     });
   });
-  // A sink that cannot listen must not take the server under test down with
-  // it: the redirected request then fails locally, which still sends nothing.
   server.on("error", (e) => record({ kind: "sink-error", error: clip(String(e), 200) }));
   server.listen(candidate);
   server.unref();
@@ -334,11 +239,6 @@ function ensureSink() {
   return sinkPath;
 }
 
-// ---------------------------------------------------------------------------
-// Request-issuing surfaces
-// ---------------------------------------------------------------------------
-
-/** Resolve the target of an http(s).request/get call the way Node does. */
 function requestTarget(args) {
   let url = null;
   let options = {};
@@ -399,9 +299,6 @@ function refusedSocket(via, host) {
     new Error(`connect ECONNREFUSED ${host} (refused by the E2E Sentry egress guard)`),
     { code: "ECONNREFUSED", syscall: "connect", address: String(host) },
   );
-  // Deferred so the caller has attached its listeners, and an error is only
-  // emitted to someone listening: an unhandled socket 'error' would crash the
-  // server under test, which is worse than the event this refusal exists for.
   setImmediate(() => {
     if (socket.listenerCount("error") > 0) socket.destroy(err);
     else socket.destroy();
@@ -409,7 +306,6 @@ function refusedSocket(via, host) {
   return socket;
 }
 
-/** Host of a net.connect / net.createConnection call, or null for IPC. */
 function netTarget(args) {
   const [a, b] = args;
   if (a && typeof a === "object") return a.path ? null : a.host || "localhost";
@@ -419,7 +315,6 @@ function netTarget(args) {
   return null;
 }
 
-/** Host (or SNI name) of a tls.connect call, or null for IPC. */
 function tlsTarget(args) {
   const [a, b, c] = args;
   if (a && typeof a === "object") return a.path ? null : a.host || a.servername || "localhost";
@@ -452,7 +347,6 @@ function install() {
     };
   }
 
-  // net.connect and net.createConnection are the same function, exported twice.
   const originalNetConnect = net.connect;
   const guardedNetConnect = function guardedNetConnect(...args) {
     const host = netTarget(args);
@@ -485,12 +379,8 @@ function install() {
         target = null;
       }
       if (!target || !isSentryHost(target.hostname)) {
-        // Forward without rebinding `this`: undici rejects an unexpected receiver.
         return originalFetch(input, init);
       }
-      // Answered in-process: the sink records the body exactly as it would a
-      // proxied one, and no socket is opened. Built inside the chain so that a
-      // malformed request rejects, as fetch does, rather than throwing here.
       return Promise.resolve()
         .then(() => new Request(input, init).arrayBuffer())
         .then((buffer) => {
@@ -515,8 +405,6 @@ function install() {
 
 const signal = deployedEnvironmentSignal(process.env);
 if (signal) {
-  // Thrown from a --require preload, this ends the process before any of its
-  // own code runs - for `npm run e2e:server`, before npm itself starts.
   throw new Error(
     `[sentry-egress-guard] REFUSING TO START (pid ${process.pid}): this environment carries a ` +
       `deployed-runtime signal (${signal}). This guard is loaded only by the local browser lanes ` +

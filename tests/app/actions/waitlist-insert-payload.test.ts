@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Hosted public.waitlist has no `source` column, so a write that names it fails with PGRST204 and the signup is lost.
-// The signup is saved by the service-role-only command record_platform_early_access_signup (0213, LEAD-ALERT-01), which is
-// handed the email ALONE; where the column exists its default ('landing', migration 0004) fills it.
-
 const rpc = vi.fn();
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -17,7 +13,6 @@ vi.mock("@/lib/rate-limit/public", () => ({
 
 import { submitWaitlistEntry } from "@/app/actions/waitlist";
 
-// Hosted public.waitlist columns. Change this list only with hosted evidence, never from the repo's migrations.
 const HOSTED_WAITLIST_COLUMNS = ["id", "email", "practice_name", "created_at"];
 const ABSENT_ON_HOSTED = ["source"];
 

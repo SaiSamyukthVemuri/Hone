@@ -7,12 +7,6 @@ import {
 } from "@/lib/booking/new-client-waitlist";
 import { isCurrentSection } from "@/app/(app)/PrimaryNavLink";
 
-// "Waitlist" in the main navigation.
-//
-// The rule is the Settings tab's rule, REUSED: the same function decides both, so these tests compare the two decisions across the
-// whole matrix instead of restating the rule. Admission being Closed never hides it; a practitioner never sees it; another
-// studio's queue never lights it; a failed read hides it. Synthetic studios and ids only.
-
 const SLUG_A = "studio-a";
 const SLUG_B = "studio-b";
 const scenario = {
@@ -158,7 +152,6 @@ describe("placement and target (read from the real shell source)", () => {
   it("mobile: Waitlist sits between Calendar and Records, only when shown, and defaults to hidden", () => {
     expect(mobile).toMatch(/\{ href: "\/calendar", label: "Calendar" \},\s*\.\.\.\(showWaitlist \? \[\{ href: WAITLIST_PATH, label: "Waitlist" \}\] : \[\]\),\s*\{ href: "\/records", label: "Records" \}/);
     expect(mobile).toMatch(/showWaitlist = false/);
-    // The layout hands the one decision to the header cluster, which hands it to the compact menu.
     expect(layout).toMatch(/<HeaderCluster[\s\S]*?showWaitlist=\{showWaitlist\}/);
     expect(readFileSync("app/(app)/HeaderCluster.tsx", "utf8")).toMatch(/<MobileMenu[\s\S]*?showWaitlist=\{showWaitlist\}/);
   });
@@ -192,7 +185,6 @@ describe("receptionists never reach this navigation, and the gate is false for t
     const loader = queries.slice(queries.indexOf("async function loadActiveMembershipRows"), queries.indexOf("// PERF-01A. ONE identity resolution per request."));
     expect(loader).toMatch(/\.from\("practitioners"\)/);
     expect(loader).not.toMatch(/studio_receptionists/);
-    // no active practitioner row -> /no-access, in the redirecting guard the layout uses
     expect(queries).toMatch(/membership\.kind === "none"\) \{\s*\/\/ Authenticated but no studio membership: invite-only gate\.\s*redirect\("\/no-access"\)/);
     expect(read("app/(app)/layout.tsx")).toContain("requirePractitionerWithStudio()");
   });

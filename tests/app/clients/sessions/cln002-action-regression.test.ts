@@ -1,13 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// CLN-002 REGRESSION (test-only). Behavioural cases for the deployed #978
-// containment in startSessionAction that were pinned only as source text, or
-// not at all: the reverse-skew PGRST202 fallback, a refused command, lineage
-// refusals before the command, and the side-effect gates for a B that is not
-// a confirmed, ended appointment. Synthetic ids; no database, no provider.
-// The atomic selection fix itself (0241) and its concurrency proof are DB-level
-// and live in tests/db/multi-studio-session-start-concurrency.db.test.ts.
-
 const runtime = vi.hoisted(() => ({
   from: vi.fn(), rpc: vi.fn(), adminRpc: vi.fn(), revalidate: vi.fn(),
   postcare: vi.fn(), analytics: vi.fn(),
@@ -98,14 +90,12 @@ describe("a refused or empty command never reaches the lineage readback or a sid
     runtime.rpc.mockResolvedValue(answer);
     await expect(startSessionAction(form())).rejects.toThrow("Failed to start session");
     expect(runtime.rpc).toHaveBeenCalledTimes(1);
-    expect(runtime.from).toHaveBeenCalledTimes(1); // the appointment lookup only, never sessions
+    expect(runtime.from).toHaveBeenCalledTimes(1);
     expectNoSideEffects();
   });
 });
 
 describe("appointment lineage is refused before the command runs", () => {
-  // HON-54: each refusal is EXPECTED, so it is answered by redirecting to the new-session page with a refusal code (which renders the sentence)
-  // instead of being thrown into the generic error boundary. Nothing is written and the command is never called.
   const refusedHref = (code: string) => `REDIRECT:/clients/client/sessions/new?appointment_id=${B}&refused=${code}`;
   it.each([
     ["another studio", { studio_id: "other-studio" }, "appointment_missing"],
@@ -180,7 +170,6 @@ describe("a correctly linked B chart completes B only when B is confirmed and ha
   });
 
   it("HON-45: a PAST CONFIRMED appointment stays confirmed when its chart is started: no completion, no postcare", async () => {
-    // The default appointment here is confirmed and ended in the past, i.e. exactly what PR #180 used to auto-complete.
     await expect(startSessionAction(form())).rejects.toThrow("REDIRECT:/clients/client/sessions/chart");
     expect(runtime.adminRpc).not.toHaveBeenCalled();
     expect(runtime.postcare).not.toHaveBeenCalled();

@@ -17,7 +17,6 @@ const { NeedsAttentionPanel } = await import("@/app/(app)/dashboard/needs-attent
 const { buildNeedsAttention } = await import("@/lib/dashboard/needs-attention-model");
 
 beforeEach(() => {
-  // These cases are about the gate being ON (migration 0298 applied); the OFF cases live in dismissals-gate.test.ts.
   vi.stubEnv("HONE_DASHBOARD_DISMISSALS_ENABLED", "true");
   role.value = "owner";
   rpc.mockClear();
@@ -66,7 +65,7 @@ describe("the panel", () => {
     const html = render({ isOwner: true });
     expect(html).toContain("Hone can see $50.00 CAD still owed");
     expect(html).toContain("Amount unavailable");
-    expect(html.match(/data-testid="attention-dismiss"/g)).toHaveLength(2); // the intake and the known unpaid; not the unknown one
+    expect(html.match(/data-testid="attention-dismiss"/g)).toHaveLength(2);
     expect(html).not.toMatch(/\$0\.00 still owed/);
   });
   it("non-owner: no Dismiss, no Dismissed view, even if rows were passed", () => {
@@ -98,7 +97,6 @@ describe("the panel", () => {
     expect(html).toContain("finished in the last 90 days");
     expect(html).toContain('data-testid="needs-attention-unpaid-capped"');
     expect(html).toContain('href="?period=day&amp;unpaid=all"');
-    // HON-65 (Insurance F-2): a count-only line, no amounts, so skipped unknowns are never silently invisible.
     expect(html).toContain('data-testid="needs-attention-unpaid-unlisted"');
     expect(html).toContain("2 finished visits have no price or payment detail Hone can verify, so they are not listed.");
     const all = render({ isOwner: true, unpaidAll: true, unpaid: { windowDays: null, notReturned: 0, unlisted: 0 }, unpaidHrefs: { all: "?unpaid=all", recent: "?" } });

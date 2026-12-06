@@ -8,14 +8,6 @@ import {
 } from "@/lib/billing/cad-amount";
 import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 
-// F-PAY-002. THE strict money parser, exercised on the inputs that made the
-// old Number()+Math.round() approach unsafe.
-//
-// The value this produces becomes payment_charge_attempts.amount_cents and
-// then the integer handed to Stripe, so "close enough" is not a category that
-// exists here. Every case below is a real keystroke sequence a practitioner or
-// a hostile client could produce.
-
 const CEILING = SESSION_PAYMENT_AMOUNT_CEILING_CENTS;
 
 function cents(raw: string): number | null {
@@ -50,21 +42,6 @@ describe("ordinary CAD amounts parse to exact cents", () => {
   }
 });
 
-// WHAT THIS BLOCK DOES AND DOES NOT PROVE.
-//
-// It proves the OUTPUT is exact for every accepted input, including the values
-// whose naive `Number(x) * 100` is not the integer it looks like. It does NOT
-// prove the implementation avoids floating point, and no black-box test could:
-// inside the accepted domain (0 .. the ceiling, at most two decimals) a
-// `Math.round(Number(x) * 100)` implementation returns the SAME answers, because
-// rounding repairs the representation error at these magnitudes. The inputs
-// that would separate them — three decimals, scientific notation, magnitudes
-// past 2^53 — are rejected by the grammar before arithmetic happens at all.
-//
-// So the "no floating point" property is pinned STRUCTURALLY, in the separate
-// test below, and this block is named for what it actually checks. Claiming
-// otherwise here is the kind of assertion that reads as strong and proves
-// nothing.
 describe("cents are exact for every accepted input", () => {
   const FLOAT_HOSTILE: Array<[string, number]> = [
     ["0.07", 7],
@@ -84,8 +61,6 @@ describe("cents are exact for every accepted input", () => {
   }
 
   it("agrees with exact decimal arithmetic across the whole cent range", () => {
-    // Exhaustive over a range wide enough to catch a systematic off-by-one
-    // from a float path, and cheap enough to run every time.
     for (let c = 0; c <= 5_000; c += 1) {
       expect(cents(centsToAmountInputValue(c))).toBe(c);
     }
@@ -178,8 +153,6 @@ describe("the ceiling rejects rather than clamps", () => {
   });
 
   it("stays exact past Number.MAX_SAFE_INTEGER instead of losing precision", () => {
-    // 9007199254740993 is the first integer a double cannot represent. The
-    // answer must be a rejection, never a silently rounded neighbour.
     expect(cents("9007199254740993")).toBeNull();
     expect(cents("90071992547409.93")).toBeNull();
   });
@@ -198,10 +171,6 @@ describe("the ceiling rejects rather than clamps", () => {
 });
 
 describe("the implementation itself never multiplies a float", () => {
-  // The structural half of the claim the block above deliberately stopped
-  // making. It is a source pin BECAUSE the property is not observable from
-  // outputs — see the reasoning there. Kept narrow: exactly the operations that
-  // would reintroduce IEEE-754 into a cents computation.
   const SRC = readFileSync(
     path.resolve(__dirname, "../../../lib/billing/cad-amount.ts"),
     "utf8",
@@ -218,7 +187,6 @@ describe("the implementation itself never multiplies a float", () => {
     expect(SRC).not.toMatch(/Math\.max\(/);
     expect(SRC).not.toMatch(/parseFloat\(/);
     expect(SRC).not.toMatch(/toFixed\(/);
-    // Number() appears exactly once, narrowing an already-bounded BigInt.
     expect((SRC.match(/Number\(/g) ?? []).length).toBe(1);
   });
 });
@@ -234,7 +202,6 @@ describe("formatting round-trips with parsing", () => {
   });
 
   it("formats a negative amount without losing the sign", () => {
-    // Not reachable from the parser, but refund/adjustment call sites exist.
     expect(formatCadFromCents(-2_500)).toBe("-$25.00");
   });
 
@@ -246,10 +213,6 @@ describe("formatting round-trips with parsing", () => {
   });
 
   it("normalises a value outside its domain rather than emitting nonsense", () => {
-    // The prefill is only ever handed a positive reference price. Anything else
-    // has no representation in the grammar (no sign, no sub-cent), so it
-    // collapses to a parseable zero instead of a string like "-1.-50" that the
-    // parser would reject and that would read as a broken form to the operator.
     for (const bad of [0, -1, -2_500, NaN, Infinity, -Infinity, 12.7]) {
       const out = centsToAmountInputValue(bad);
       expect(out).toMatch(/^\d+\.\d{2}$/);

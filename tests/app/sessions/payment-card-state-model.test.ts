@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #181. Source-grep tests for the payment card: processor identifiers are
-// owner-only, and forbidden copy never appears on the payment surface.
-
 const CARD_PATH = path.resolve(
   __dirname,
   "../../../components/session-payment-prepare-card.tsx",
@@ -44,11 +41,6 @@ describe("PR #181: prepareJustSucceeded banner is single-render", () => {
   });
 
   it("the stale 'Attempt id: ... No charge has been run' banner is gone", () => {
-    // The previous copy said:
-    //   Attempt id: <code>{prepareJustSucceeded.attemptId}</code>. No charge
-    //   has been run. Refresh to see the persisted state...
-    // PR #181 removed both the attempt-id render and the
-    // "No charge has been run" line.
     expect(CARD).not.toMatch(/No charge has been run/);
     expect(CARD).not.toMatch(
       /Refresh to see the persisted state and the Run charge affordance/,
@@ -80,14 +72,12 @@ describe("PR #181: SucceededPanel promotes refund_status='succeeded' to the top 
     const block = blockFor("SucceededPanel");
     expect(block).toMatch(/<PaymentSummaryCard/);
     expect(block).toMatch(/derivePaymentSummary\(attempt\)/);
-    // No hard-coded competing headings.
     expect(block).not.toMatch(/"Payment refunded\."/);
     expect(block).not.toMatch(/"Charge succeeded\."/);
   });
 
   it("the refunded variant uses a neutral (not green) palette", () => {
     const block = blockFor("SucceededPanel");
-    // Insurance N1: the container is keyed on the SUMMARY KIND. Only paid / paid_receipt_failed are emerald.
     expect(block).toMatch(/summary\.kind === "paid" \|\| summary\.kind === "paid_receipt_failed"\s*\?[\s\S]{0,120}border-emerald-200/);
     expect(block).toMatch(/border-neutral-200 bg-white/);
   });
@@ -96,7 +86,6 @@ describe("PR #181: SucceededPanel promotes refund_status='succeeded' to the top 
     const block = blockFor("SucceededPanel");
     expect(block).toMatch(/attempt\.refundedAt/);
     expect(block).toMatch(/formatMoney\(attempt\.refundAmountCents, attempt\.currency\)/);
-    // The raw refund id is NOT inline — it lives in the owner-only disclosure.
     expect(block).not.toMatch(/Refund:\s*\{?\s*attempt\.stripeRefundId/);
   });
 

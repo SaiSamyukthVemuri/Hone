@@ -2,14 +2,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asRole, closePool, seedMember, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
 
-// 0340: an intake cannot be moved to another client or studio (any state, any caller), and a submitted
-// or reviewed one cannot be hidden or restored by a signed-in member using their own session against the table (the Data API path). Real migrated chain,
-// synthetic placeholder answers only.
-
-let A: SeededStudio; // owner of studio A, with clientId
-let member: { userId: string; practitionerId: string }; // active non-owner practitioner of A
-let B: SeededStudio; // another studio
-let otherClient: string; // a second client of studio A
+let A: SeededStudio;
+let member: { userId: string; practitionerId: string };
+let B: SeededStudio;
+let otherClient: string;
 
 async function seedIntake(state: "in_progress" | "submitted" | "reviewed"): Promise<string> {
   const id = randomUUID();
@@ -104,7 +100,6 @@ describe.each(["submitted", "reviewed"] as const)("0340: a %s intake keeps its c
     ).toBe(CHECK);
     const after = await stored(id);
     expect([after.studio_id, after.client_id]).toEqual([A.studioId, A.clientId]);
-    // a service-role write that names the guarded columns without changing them still passes
     const same = await asRole("service_role", (q) =>
       q(`update public.client_intake_forms set client_id = client_id, studio_id = studio_id where id = $1`, [id]),
     );
@@ -120,7 +115,6 @@ describe.each(["submitted", "reviewed"] as const)("0340: a %s intake keeps its c
 });
 
 describe("0340: the legitimate intake writers still work", () => {
-  // The governed revision command, called by the service role exactly as the token page and the assisted flow do.
   const revise = (id: string, expected: number, step: number, op: "save" | "submit", answers: object) =>
     adminTx(async (q) => {
       await q("set local role service_role");
@@ -171,10 +165,8 @@ describe("0340: what the guard does not change", () => {
     const id = await seedIntake("in_progress");
     expect(await code(userQuery(member.userId, `update public.client_intake_forms set client_id = $2 where id = $1`, [id, otherClient]))).toBe(CHECK);
     expect((await stored(id)).client_id).toBe(A.clientId);
-    // deleted_at on a row the client has not submitted is outside this change
     expect((await userQuery(member.userId, `update public.client_intake_forms set deleted_at = now() where id = $1`, [id])).rowCount).toBe(1);
     expect((await stored(id)).deleted_at).not.toBeNull();
-    // and can clear it again, as before 0340
     expect((await userQuery(member.userId, `update public.client_intake_forms set deleted_at = null where id = $1`, [id])).rowCount).toBe(1);
     expect((await stored(id)).deleted_at).toBeNull();
   });

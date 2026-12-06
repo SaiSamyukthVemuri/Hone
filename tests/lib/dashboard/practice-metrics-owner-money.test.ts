@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-44 (b): studio money totals are owner-only at the SERVER read, not just
-// in the rendered card. A non-owner practitioner's dashboard must never query
-// payment_charge_attempts or service prices, and must get no money object to
-// render, so a later UI change cannot leak a figure that was never read.
-
 const fixture = vi.hoisted(() => ({
   reads: [] as Array<{ table: string; columns: string }>,
 }));
@@ -48,8 +43,6 @@ beforeEach(() => { fixture.reads = []; });
 
 describe("HON-44 practice metrics money is owner-only at the read", () => {
   it("the loader REFUSES a non-owner before issuing any read", async () => {
-    // WS-DB: it no longer runs for a non-owner at all. The cast stands in for a
-    // caller that bypasses the `true`-only type.
     await expect(
       getPracticeDashboardMetrics("studio-A", "America/Toronto", "week", {
         viewerIsOwner: false as unknown as true,

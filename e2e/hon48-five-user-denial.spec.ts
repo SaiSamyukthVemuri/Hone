@@ -3,16 +3,6 @@ import { seedE2eStudio, seedE2eClient, getOwnerPractitionerId, getE2eServiceId, 
 import { loginByMagicLink } from "./helpers/flows";
 import { closeTeam, clientNameOf, rows, setupFiveUserTeam, TZ, type Team } from "./hon48-support/five-user-team";
 
-// HON-48 five-user proof, part 3: ROLE AND TWO-STUDIO DENIAL, by direct request (not by hidden buttons).
-//
-// Runs in the required calendar lane. The five-user studio (A) and a SECOND studio (B) with its own owner, client and appointment.
-//
-//   X  every one of the five users requests studio B's appointment page directly: not found, and none of B's data is on
-//      their calendar; the same holds the other way round for studio B's owner against an appointment of studio A
-//   O  an owner-only page (payments) shows the owner-only notice to each of the four members and not to the owner
-//
-// Synthetic data only.
-
 test.describe.configure({ mode: "serial" });
 
 let t: Team;
@@ -51,7 +41,6 @@ test("X: each of the five users is refused studio B's appointment and sees none 
     await page.goto(`/calendar?view=week&day=${t.day}`);
     await expect(page.getByRole("main")).not.toContainText(bClientName);
   }
-  // Nothing about studio B moved.
   expect((await rows(b, (await getOwnerPractitionerId(b.studioId)))).length).toBe(1);
 });
 

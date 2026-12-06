@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildPortalMagicLinkEmail } from "@/lib/email/templates/portal-magic-link";
 
-// PR #166. The magic-link expiry was raised from 30 minutes to
-// 1 hour to absorb real-world email delivery latency (Chloe's
-// "secure link stopped working under 30 mins" bug). The TTL
-// constant lives in app/portal/login/actions.ts and the human-
-// facing copy lives in this template. This file pins the body
-// copy so a drift between the two is caught at test time.
-
 describe("buildPortalMagicLinkEmail", () => {
   it("the subject names the studio and signals freshness", () => {
     const out = buildPortalMagicLinkEmail({
@@ -38,16 +31,11 @@ describe("buildPortalMagicLinkEmail", () => {
   });
 
   it("the body never names the client (no enumeration leak)", () => {
-    // Same client-anonymity guarantee PR #127 introduced. PR #166
-    // does not loosen it; we only changed the expiry copy.
     const out = buildPortalMagicLinkEmail({
       studioName: "Willow",
       magicLink: "https://example.test/portal/verify/abc123",
     });
     expect(out.text).not.toMatch(/\bclient[_-]?id\b/i);
-    // The template does not accept a client name input at all, so
-    // the strongest assertion is on the shape of the input type;
-    // we check the body has no name-like greeting structure.
     expect(out.text).not.toMatch(/^Hi [A-Z]/m);
     expect(out.html).not.toMatch(/>Hi [A-Z]/);
   });

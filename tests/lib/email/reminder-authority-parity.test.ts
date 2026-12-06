@@ -3,11 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { detectReminderAuthorityMode } from "@/lib/email/reminder-authority-mode";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// 0247 compatibility. (1) The mode probe: which email authority the database has.
-// (2) Render parity: the operation-path email must make the SAME disclosure
-// decisions the legacy reminder makes (address visibility, self-service links),
-// because the SQL projection does not carry them. Synthetic data only.
-
 vi.mock("server-only", () => ({}));
 
 const NIL = "00000000-0000-0000-0000-000000000000";
@@ -100,7 +95,6 @@ describe("operation-path render parity with the legacy reminder", () => {
   });
 
   it("an unreadable visibility hides the address (less disclosure, never more)", async () => {
-    // The caller passes "booking_page" when the studio read fails; proved at the caller below.
     const { all } = await render({}, "booking_page");
     expect(all).not.toContain("1 Synthetic Street");
   });
@@ -207,14 +201,14 @@ describe("the reminder email's portal link follows the portal switch", () => {
     const miss = { code: "42703", message: 'column studios.client_portal_enabled does not exist' };
     expect(r({ data: null, error: miss })).toBe(true);
     expect(r({ data: null, error: { code: "PGRST204", message: "Could not find the 'client_portal_enabled' column of 'studios' in the schema cache" } })).toBe(true);
-    expect(r({ data: {}, error: null })).toBe(true); // key absent: the policy loader's default
+    expect(r({ data: {}, error: null })).toBe(true);
     expect(r({ data: { client_portal_enabled: true }, error: null })).toBe(true);
     expect(r({ data: { client_portal_enabled: false }, error: null })).toBe(false);
-    expect(r({ data: null, error: null })).toBe(false); // no row
+    expect(r({ data: null, error: null })).toBe(false);
     expect(r({ data: { client_portal_enabled: null }, error: null })).toBe(false);
     expect(r({ data: { client_portal_enabled: "false" }, error: null })).toBe(false);
     expect(r({ data: null, error: { code: "57014", message: "statement timeout" } })).toBe(false);
-    expect(r({ data: null, error: { code: "42703", message: "column studios.other does not exist" } })).toBe(false); // a DIFFERENT missing column is not ours
+    expect(r({ data: null, error: { code: "42703", message: "column studios.other does not exist" } })).toBe(false);
   });
 
   it("the operation caller reads the switch before freezing the request and passes it to the renderer (source contract)", async () => {
@@ -225,11 +219,9 @@ describe("the reminder email's portal link follows the portal switch", () => {
     expect(body).toContain('resolveOperationPortalEnabled(selfServiceRead)');
     expect(body).toMatch(/buildAppointmentEmailOperationPayload\(original, purpose, appointmentId, addressVisibility, nameFields, portalEnabled, studioManaged\)/);
     expect(body.indexOf("client_portal_enabled")).toBeLessThan(body.indexOf("adapter.freeze("));
-    // the renderer feeds the flag into the shared link decision, with no literal
     expect(src).toMatch(/portalLoginUrlForStudio\(\{ slug: p\.studio\.slug\.trim\(\), client_portal_enabled: portalEnabled \}\)/);
   });
 });
-
 
 describe("studio-managed reminder composition",()=>{
   beforeEach(()=>{vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN","https://app.harness.local");vi.stubEnv("APPOINTMENT_SIGNING_SECRET","synthetic-appointment-secret-32-bytes");vi.stubEnv("INTAKE_SIGNING_SECRET","synthetic-intake-secret-32-bytes")});

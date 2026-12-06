@@ -2,29 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// HON-58 / Roles: which name does a surface show? Ordinary staff surfaces and client communications show the PREFERRED
-// identity (lib/clients/identity.ts: clientDisplayName / clientCommunicationName); only clinical and insurer-facing output
-// uses the legal identity. This is a CENSUS RATCHET, not a proof that every surface is right, and it says so:
-//
-//   WHAT IT SEES. Every source file under app/, components/ and lib/ that reads a client's STORED name by one of the spellings in
-//   RAW_NAME (client.name, client?.name, data.client.name, a.client?.name, ...). A name that reaches a surface through a variable
-//   with a different spelling is NOT seen. It cannot tell a surface that replaced `name` with the display name upstream from one
-//   that did not; the status column records what a person verified.
-//
-//   WHAT IT ENFORCES. (1) a file that starts reading a stored name must be added here, with a status, by a person; (2) it cannot
-//   read it more often than recorded; (3) a recorded file that stops reading it must be removed; (4) the confirmed gaps are an
-//   EXACT set, so fixing one cannot leave it listed, and a fix cannot be undone silently.
-//
-// Statuses:
-//   helper      the file imports the identity helpers; its raw reads sit beside them (a person reviewed the file with the helper in it)
-//   upstream    the surface draws a name its loader already replaced with the display name; pinned by calendar-display-name-surfaces.test.ts
-//   gap         CONFIRMED: renders the stored name on a staff surface or in a client communication although a preferred name may exist
-//               (the read selects the stored name only). Evidence in GAP_EVIDENCE. These are findings, not accepted behaviour.
-//   unrendered  the stored name is PASSED but the output never renders it (so nothing is shown); pinned by the test named in
-//               UNRENDERED_EVIDENCE, which fails if a greeting is ever added. Which name a future greeting uses is a product rule.
-//   fine        reviewed: correct as it is, for the reason in FINE_REASON
-//   unreviewed  reads a stored name; nobody has yet judged whether the name is already the display name, or whether this is a
-//               clinical / insurer-facing surface where the legal identity is the rule. Reducing this set is the work.
 type Status = "helper" | "upstream" | "gap" | "unrendered" | "fine" | "unreviewed";
 
 const RAW_NAME =
@@ -59,7 +36,6 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["lib/record-keeping/queries.ts", 2, "unreviewed"],
 ];
 
-// Why each "gap" is one. Confirmed by reading the file; NOT fixed in the PR that records them (each is a separate decision or change).
 const GAP_EVIDENCE: Record<string, string> = {
   "app/(app)/clients/[id]/clinical-notes/print/page.tsx": "clinical output prints the stored name; the rule is the legal identity (clientClinicalName) when one is set",
   "lib/billing/manual-fee-card-view.ts": "owner-facing fee card shows the client by the stored name",
@@ -118,10 +94,6 @@ describe("client-name census: which files read a stored client name", () => {
   });
 });
 
-// The staff emails that name the client (the practitioner new-booking email, the cancellation email's Client row) and the calendar-invite
-// attendee name carry the communication name through the send-boundary loader. That is pinned by what the emails RENDER, not by a source
-// needle: tests/lib/email/client-email-names.test.ts sends each through a captured transport and asserts the name in the output.
-
 describe("statuses are true of the files they are attached to", () => {
   const read = (f: string) => readFileSync(f, "utf8");
 
@@ -139,7 +111,6 @@ describe("statuses are true of the files they are attached to", () => {
     const of = (s: Status) => BASELINE.filter(([, , x]) => x === s).map(([f]) => f).sort();
     expect(of("unrendered")).toEqual(Object.keys(UNRENDERED_EVIDENCE).sort());
     expect(of("fine")).toEqual(Object.keys(FINE_REASON).sort());
-    // the postcare template must still render no client name (one occurrence: the type), and its pin test must still exist
     const tpl = read("lib/email/templates/postcare.ts");
     expect((tpl.match(/clientName/g) ?? []).length, "the postcare template now uses clientName: decide which name it greets with, then reclassify").toBe(1);
     expect(read("tests/app/calendar/calendar-communication-preview-name.test.ts")).toContain("does not render the client's name today");

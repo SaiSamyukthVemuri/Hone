@@ -7,10 +7,6 @@ import { OBSERVED_KEY_CONTEXT } from "@/lib/permissions/observe-permission";
 import { NOT_STAFF_CLASSES, censusPaths, censusRpcs, decisionOf, notStaffClass, type PathEntry } from "./permission-census";
 import { DYNAMIC_RPC_FILES, FINDINGS, PATH_DECISIONS, RPC_NAMES } from "./permission-coverage.registry";
 
-// Every path that can write or release protected data has an explicit decision, and each decision equals what the
-// code does. See permission-coverage.registry.ts for how to read it and what it does not claim. The census parses
-// the real tree (about 4 seconds), so it is computed once and given a generous timeout.
-
 const ROOT = process.cwd();
 let entries: PathEntry[] = [];
 let rpcs: Array<{ name: string; file: string }> = [];
@@ -126,19 +122,7 @@ describe("a receptionist cannot pass the staff helper (what 'staff' rests on)", 
     const q = readFileSync(join(ROOT, "lib/supabase/queries.ts"), "utf8");
     expect(q).toMatch(/async function loadActiveMembershipRows[\s\S]{0,400}\.from\("practitioners"\)/);
     expect(q).not.toContain("studio_receptionists");
-    // The only app or lib file that names the receptionist table is the export registry. When the receptionist desk
-    // lands this must change on purpose: the 'staff' decisions above stop meaning "no receptionist".
     const out = execSync(`grep -rl "studio_receptionists" app lib components --include=*.ts --include=*.tsx || true`, { cwd: ROOT }).toString().trim().split("\n").filter(Boolean);
-    // The front desk (lib/desk) reads the caller's OWN receptionist rows, on purpose and only there (its guard and its entry); it is the receptionist
-    // surface, not a staff path, so it does not weaken what "staff" means. A new file naming the table must be added here deliberately.
-    // The owner's Team settings also name the table, on purpose: the page LISTS the studio's own front-desk rows and the invite action checks for a
-    // duplicate, both under the OWNER's session and the owner-only read policy (a receptionist reads only their own row). Neither feeds the staff helper,
-    // so a receptionist still cannot pass it. This is a reviewed extension of the invariant, not a loosening of the helper checks above.
-    // lib/admin/staff-sign-in.ts is the operator-only reader (HON-82): the /admin studio page sits under the isAdmin layout gate and this loader reads
-    // display_name, active and user_id on the service-role client, to LIST staff and their last sign-in. It is never used to authorize anyone, so it does not
-    // feed the staff helper and a receptionist still cannot pass it.
-    // The operator's Studios list also reads active receptionist memberships to
-    // aggregate account sign-ins. That read is behind the platform-admin gate.
     expect([...out].sort()).toEqual([
       "app/(app)/settings/team/actions.ts",
       "app/(app)/settings/team/page.tsx",
@@ -148,8 +132,6 @@ describe("a receptionist cannot pass the staff helper (what 'staff' rests on)", 
       "lib/desk/guard.ts",
       "lib/export/resource-registry.ts",
     ]);
-    // Both Team files read the table on the user-session client, never the admin client: the page file has no admin client at all, and in the action
-    // file every read of the table hangs off `supabase` (the user-session client), none off an admin client.
     const team = (f: string) => readFileSync(join(ROOT, f), "utf8");
     expect(team("app/(app)/settings/team/page.tsx")).not.toContain("createAdminClient");
     const actions = team("app/(app)/settings/team/actions.ts");
@@ -183,9 +165,6 @@ describe("the `desk` not-staff class names ONE file, so a new desk action is und
   });
 });
 
-// --------------------------------------------------------------------------------------------------------------
-// The census itself, on fixtures: it must claim a gate only where there is one.
-// --------------------------------------------------------------------------------------------------------------
 describe("the census claims only what is there (fixtures)", () => {
   const dir = mkdtempSync(join(tmpdir(), "permission-census-"));
   const put = (rel: string, text: string) => {

@@ -4,12 +4,6 @@ import { adminQuery, closePool, seedStudio } from "./helpers/harness";
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// 0319 — decline_waitlist_invitation_times_unsuitable: the recipient says the
-// offered times do not work. The SAME entry returns to waiting with its join
-// date and priority; the optional text is stored owner-only.
-// ===========================================================================
-
 const DECLINE = `select public.decline_waitlist_invitation_times_unsuitable($1,$2,$3) as r`;
 
 afterAll(async () => {
@@ -77,16 +71,13 @@ describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
     expect((await invitation(first.entryId)).declined_at).not.toBeNull();
     expect((await invitation(first.entryId)).redeemed_at).toBeNull();
 
-    // No second entry was created for the person.
     const n = await q<{ n: number }>(
       `select count(*)::int as n from public.new_client_waitlist_entries where studio_id=$1 and name='Prospect first'`,
       [f.studioId],
     );
     expect(n[0].n).toBe(1);
-    // The other invitee is untouched.
     expect((await entryRow(second.entryId)).status).toBe("invited");
 
-    // PRIORITY: ordered by (joined_at, id), the returned entry is still ahead of the later one.
     const order = await q<{ id: string }>(
       `select id from public.new_client_waitlist_entries where studio_id=$1 and id = any($2::uuid[]) order by joined_at, id`,
       [f.studioId, [second.entryId, first.entryId]],
@@ -185,10 +176,7 @@ describe("0319 decline_waitlist_invitation_times_unsuitable", () => {
         `select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,null,72,1000)`,
         [f.studioId, f.userId, p.entryId, f.serviceId, from, end],
       );
-    // 0192 refuses only the IDENTICAL offer to an entry that declined it; the
-    // person's return to waiting does not make the same offer reissuable.
     expect((await admit(to))[0].result).toBe("already_declined_offer");
-    // A different window is a new offer and is admitted.
     const later = new Date(Date.now() + 31 * 86_400_000).toISOString().slice(0, 10);
     expect((await admit(later))[0].result).toBe("admitted");
   });

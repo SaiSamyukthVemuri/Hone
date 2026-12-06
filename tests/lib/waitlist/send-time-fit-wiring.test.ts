@@ -3,20 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMPOSER_FIELD_NAMES } from "@/lib/waitlist/b4-invitation-draft";
 
-// ===========================================================================
-// 0324 -- THE SEND COMPUTES ITS OWN FIT, AND THE ROUND IS PLUMBING
-//
-// The database guard enforces the fit it is given, so the only thing standing
-// between a crafted client and an inflated limit is that the fit comes from the
-// SEND server action and from nowhere else. This file proves that two ways: by
-// behaviour (a forged field changes nothing) and by source (no browser input
-// path can name a fit).
-//
-// RESIDUAL, NOT CLAIMED CLOSED: availability can change between the fit
-// computation here and the database's studio lock. See
-// tests/db/waitlist-atomic-send-allowance.db.test.ts "the residual race".
-// ===========================================================================
-
 const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
 let admitReplies: Array<{ data: unknown; error: unknown }> = [];
 let openReply: { data: unknown; error: unknown } = { data: [{ result: "opened" }], error: null };
@@ -174,7 +160,6 @@ describe("source tripwire: no browser input path can name a fit", () => {
 
   it("p_fit is assigned from the server's own computation and nothing else", () => {
     const assignments = ADAPTER.match(/p_fit:\s*[^,\n]+/g) ?? [];
-    // The one other value is the owner's explicit "Invite anyway": the command's largest accepted number, chosen only on `input.beyondEstimate === true`.
     expect(assignments).toEqual(["p_fit: fitForCommand"]);
     expect(ADAPTER).toMatch(/const fit = await computeConsultationFit\(/);
     expect(ADAPTER).toMatch(/fitForCommand = fit\.fit;/);

@@ -6,20 +6,9 @@ import type { Studio } from "@/lib/types/database";
 
 type Filter = { op: string; args: unknown[] };
 
-/**
- * Far enough either side of any real clock that these are deterministic without
- * injecting a reference instant into the loader. The TIE and the exact boundary
- * are pinned in the model test, where the instant IS a parameter.
- */
 const LONG_PAST = "2000-01-01T00:00:00.000Z";
 const FAR_FUTURE = "2099-01-01T00:00:00.000Z";
 
-/**
- * A thenable builder proxy, the same shape tests/lib/dashboard/owner-capacity-model
- * uses. It records the table and every filter so the window this module builds
- * can be asserted, and it records whether it was touched AT ALL — which is the
- * security-relevant claim for a non-owner.
- */
 function stubClient(stub: {
   rows?: Array<{ status: string; starts_at: string }>;
   count?: number | null;
@@ -86,9 +75,6 @@ describe("the owner gate is authority, and it runs before anything is read", () 
   });
 
   it("A REFUSED PRACTITIONER CAUSES NO READ AT ALL — not a hidden aggregate", async () => {
-    // The claim is stronger than "is not shown the total". No studio-wide query
-    // is issued, so there is no aggregate payload in the response for anything
-    // downstream to leak.
     const { client, tables, filters } = stubClient({ rows: [{ status: "completed", starts_at: LONG_PAST }] });
     const view = await loadFinancialsView(
       { role: "practitioner" },
@@ -114,9 +100,6 @@ describe("the owner gate is authority, and it runs before anything is read", () 
 
 describe("the read projects enough to answer 'still to happen' truthfully", () => {
   it("SELECTS starts_at ALONGSIDE status, and nothing financial", async () => {
-    // Status alone cannot distinguish an upcoming appointment from one that
-    // passed and was never closed out, so the projection is the fix's load
-    // bearing half. It must widen by exactly one temporal column.
     const { client, filters, tables } = stubClient({ rows: [] });
     await loadFinancialsView(OWNER, studio("America/Toronto"), "month", client);
 
@@ -125,7 +108,6 @@ describe("the read projects enough to answer 'still to happen' truthfully", () =
     const projection = String(select!.args[0]);
     expect(projection).toContain("status");
     expect(projection).toContain("starts_at");
-    // Still ONE table, and still no money.
     expect(tables).toEqual(["appointments"]);
     for (const forbidden of [
       "price",
@@ -154,7 +136,6 @@ describe("the read projects enough to answer 'still to happen' truthfully", () =
 
     expect(calendar.stillToHappen).toEqual({ known: true, value: 1 });
     expect(calendar.pastConfirmed).toEqual({ known: true, value: 1 });
-    // Neither row is dropped, and neither gains an outcome it did not earn.
     expect(calendar.booked).toEqual({ known: true, value: 2 });
     expect(calendar.completed).toEqual({ known: true, value: 0 });
     expect(calendar.noShow).toEqual({ known: true, value: 0 });
@@ -169,17 +150,12 @@ describe("the period window is the STUDIO's, in the studio's timezone", () => {
 
     expect(tables).toEqual(["appointments"]);
     expect(argOf(filters, "eq", "studio_id")).toBe("studio-1");
-    // Half-open: gte on the start, lt on the end. `lte` would double-count the
-    // boundary instant into two periods.
     expect(argOf(filters, "gte", "starts_at")).toBeDefined();
     expect(argOf(filters, "lt", "starts_at")).toBeDefined();
     expect(filters.some((f) => f.op === "lte")).toBe(false);
   });
 
   it("THE BOUNDARY IS STUDIO-LOCAL MIDNIGHT, not UTC midnight", async () => {
-    // Non-circular: Toronto is UTC-4 or UTC-5, so its local midnight can never
-    // land on a UTC hour of 00. If the browser's or the server's timezone ever
-    // starts driving this, that hour changes and this test fails.
     const toronto = stubClient({ rows: [] });
     await loadFinancialsView(OWNER, studio("America/Toronto"), "today", toronto.client);
     const start = argOf(toronto.filters, "gte", "starts_at")!;
@@ -196,8 +172,6 @@ describe("the period window is the STUDIO's, in the studio's timezone", () => {
     const view = await loadFinancialsView(OWNER, studio("America/Toronto"), "today", client);
     expect(view.access).toBe("granted");
     if (view.access !== "granted") return;
-    // The dates are local calendar strings; the INSTANTS are derived from them
-    // separately, which is what makes a 23- or 25-hour DST day come out right.
     expect(view.briefing.endLocalExclusive).not.toBe(view.briefing.startLocal);
     expect(view.briefing.endLocalInclusive).toBe(view.briefing.startLocal);
     expect(argOf(filters, "gte", "starts_at")).not.toBe(argOf(filters, "lt", "starts_at"));
@@ -223,8 +197,6 @@ describe("the period window is the STUDIO's, in the studio's timezone", () => {
 
 describe("a read that did not succeed never becomes a zero", () => {
   it("A FAILED READ RENDERS AS UNAVAILABLE, not as an empty studio", async () => {
-    // supabase-js RESOLVES with { data: null, error }. Discarding that error is
-    // how "no appointments" reaches an owner who in fact had a full week.
     const { client } = stubClient({ error: { code: "57014" } });
     const view = await loadFinancialsView(OWNER, studio("UTC"), "today", client);
     if (view.access !== "granted") throw new Error("expected granted");
@@ -244,9 +216,6 @@ describe("a read that did not succeed never becomes a zero", () => {
   });
 
   it("A TRUNCATED READ IS NOT ENUMERABLE — the row ceiling never becomes a total", async () => {
-    // supabase/config.toml sets max_rows = 1000 and is tracked, so the Data API
-    // clips before any app-side limit. The exact Content-Range count is what
-    // exposes it; a shorter row set with a larger count is a short read.
     const { client } = stubClient({
       rows: Array.from({ length: 1_000 }, () => ({ status: "completed", starts_at: LONG_PAST })),
       count: 4_210,

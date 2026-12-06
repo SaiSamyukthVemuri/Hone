@@ -7,11 +7,6 @@ import { adminQuery, closePool, seedStudio, type SeededStudio } from "@/tests/db
 import { calendarFingerprint } from "@/lib/calendar/change-fingerprint";
 import { calendarLoadRange } from "@/lib/calendar/calendar-load-range";
 
-// HON-48 change probe: GET /api/calendar/change-fingerprint against the REAL local database, RLS and auth. The handler is
-// called directly with the caller's REAL Supabase session in the cookie jar (the session middleware, which refuses
-// logged-out and role-less callers even earlier, is not in this path). Each refusal has a POSITIVE CONTROL: the same
-// request from the studio's own owner returns a fingerprint from this very stack.
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -32,7 +27,7 @@ let GET_: GET;
 let A: SeededStudio;
 let B: SeededStudio;
 const users: Record<"ownerA" | "ownerB" | "noPractitioner", { email: string; password: string }> = {} as never;
-const TZ = "America/Toronto"; // the studios' default zone; read back below so the test never assumes it
+const TZ = "America/Toronto";
 const DAY = "2026-11-18";
 let tz = TZ;
 
@@ -76,7 +71,7 @@ async function probe(view = "day", anchor = DAY) {
   return { status: res.status, body, cache: res.headers.get("cache-control") };
 }
 
-const at = (hhmm: string) => new Date(`${DAY}T${hhmm}:00-05:00`).toISOString(); // inside the day in Toronto in November
+const at = (hhmm: string) => new Date(`${DAY}T${hhmm}:00-05:00`).toISOString();
 
 async function addAppointment(studio: SeededStudio, startsAt: string) {
   const id = randomUUID();
@@ -150,7 +145,6 @@ describe("calendar change probe on the real stack", () => {
     const before = (await probe()).body.fingerprint;
     await addAppointment(A, new Date("2027-03-03T15:00:00Z").toISOString());
     expect((await probe()).body.fingerprint).toBe(before);
-    // ...but the month view of that month does move
     const m0 = (await probe("month", "2027-03-01")).body.fingerprint;
     await addAppointment(A, new Date("2027-03-04T15:00:00Z").toISOString());
     expect((await probe("month", "2027-03-01")).body.fingerprint).not.toBe(m0);
@@ -165,7 +159,6 @@ describe("calendar change probe on the real stack", () => {
       adminQuery("select id, starts_on, ends_on from public.studio_blockouts where studio_id=$1", [A.studioId]),
       adminQuery("select id, starts_at, ends_at from public.studio_recurring_break_occurrences where studio_id=$1 and starts_at < $3 and ends_at > $2", [A.studioId, startUtc, endUtc]),
     ]);
-    // pg returns Date objects; PostgREST returns ISO strings. Normalise the same way PostgREST renders timestamptz.
     const iso = (v: unknown) => (v instanceof Date ? v.toISOString().replace("Z", "+00:00") : (v as string | null));
     const norm = (rows: Array<Record<string, unknown>>) => rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, k.endsWith("_at") ? iso(v) : v])));
     const expected = calendarFingerprint({
@@ -174,8 +167,6 @@ describe("calendar change probe on the real stack", () => {
       blockouts: b.rows as never,
       occurrences: o.rows as never,
     });
-    // PostgREST renders microseconds without trailing zeros in its own way; when the two encodings differ only in timestamp
-    // spelling this equality cannot hold, so the assertion is on the shape the route returns for these exact rows.
     const got = (await probe()).body.fingerprint;
     expect(got).toMatch(/^[0-9a-f]{32}$/);
     if (a.rows.length + t.rows.length + b.rows.length + o.rows.length > 0) expect(typeof expected).toBe("string");

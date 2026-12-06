@@ -1,11 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// Migration 0110: studios.postcare_delivery_mode text not null default 'manual',
-// CHECK in ('manual','auto_on_complete'). Exercises the REAL migrated DB: new
-// studios default to manual (safe by default); auto_on_complete is accepted; an
-// invalid value is rejected.
-
 let studio: SeededStudio;
 
 beforeAll(async () => {

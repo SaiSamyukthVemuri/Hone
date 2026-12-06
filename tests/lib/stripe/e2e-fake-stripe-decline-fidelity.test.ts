@@ -1,7 +1,3 @@
-// The fake must refuse a declined card the way real Stripe does: a thrown card error that CARRIES the PaymentIntent,
-// followed by a signed payment_intent.payment_failed event. Both reach the application's real code (the executor's thrown
-// branch, and the webhook route's signature check), so a decline on the E2E lane ends the way it would in production:
-// the attempt waits as pending_stripe until the webhook reconciles it to failed. Nothing here changes money handling.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Stripe from "stripe";
 
@@ -122,7 +118,6 @@ describe("the signed payment_intent.payment_failed event", () => {
       expect(out, origin).toEqual({ delivered: false, status: null });
       expect(fetchImpl, origin).not.toHaveBeenCalled();
     }
-    // and the same holds when the origin comes from the environment
     process.env.HONE_E2E_APP_ORIGIN = "https://example.com";
     const fetchImpl = vi.fn(async () => new Response("ok", { status: 200 }));
     expect(await fakeMod.deliverFakePaymentFailedWebhook(RUN, err.payment_intent.id, ACCOUNT, { fetchImpl: fetchImpl as unknown as typeof fetch, secret: SECRET }))
@@ -167,7 +162,7 @@ describe("the signed payment_intent.payment_failed event", () => {
     vi.stubGlobal("fetch", fetchStub);
     try {
       await caught();
-      expect(fetchStub).toHaveBeenCalledTimes(0); // first send is deferred
+      expect(fetchStub).toHaveBeenCalledTimes(0);
       await vi.advanceTimersByTimeAsync(800);
       expect(fetchStub).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1000);
@@ -175,7 +170,7 @@ describe("the signed payment_intent.payment_failed event", () => {
       await vi.advanceTimersByTimeAsync(1000);
       expect(fetchStub).toHaveBeenCalledTimes(3);
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(fetchStub).toHaveBeenCalledTimes(3); // stopped at the 200
+      expect(fetchStub).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
       vi.unstubAllGlobals();
@@ -232,14 +227,12 @@ describe("the signed payment_intent.payment_failed event", () => {
     const fetchStub = vi.fn(async () => new Response("ok", { status: 200 }));
     vi.stubGlobal("fetch", fetchStub);
     try {
-      // the secret IS given, so only the missing origin can be what stops the send
       expect(await fakeMod.deliverFakePaymentFailedWebhook(RUN, err.payment_intent.id, ACCOUNT, { secret: SECRET }))
         .toEqual({ delivered: false, status: null });
       expect(fetchStub).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }
-    // delivery is not a Stripe call: it adds no create, cancel or refund, and a decline is never retried by the fake
     expect(fakeMod.getFakeStripeCalls(RUN)).toHaveLength(before);
     expect(fakeMod.getFakeStripeCalls(RUN).filter((c) => c.method === "pi_create" && !c.replay)).toHaveLength(1);
     expect(fakeMod.getFakeStripeCalls(RUN).filter((c) => c.method === "refund_create")).toHaveLength(0);

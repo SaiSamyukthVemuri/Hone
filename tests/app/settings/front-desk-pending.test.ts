@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 
-// The Front desk Deactivate / Reactivate control must acknowledge the press and refuse a second one while the action runs (DESIGN.md: every async
-// control reports its own progress). PendingButton is the canonical control: pending disables it, so the duplicate-submit guard is not advisory.
-
 const code = (p: string) =>
   readFileSync(p, "utf8")
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "")
@@ -11,7 +8,6 @@ const code = (p: string) =>
     .replace(/^\s*\/\/.*$/gm, "");
 
 const PAGE = code("app/(app)/settings/team/page.tsx");
-// HON-124 item 20: the control moved into one client form that reads the action result.
 const CONTROL = code("app/(app)/settings/team/ReceptionistActiveForm.tsx");
 const FRONT_DESK = PAGE.slice(PAGE.indexOf("function FrontDesk("), PAGE.indexOf("function CurrentPractitioners("));
 

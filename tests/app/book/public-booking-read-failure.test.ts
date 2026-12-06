@@ -3,30 +3,6 @@ import type { AddressInfo } from "node:net";
 import type { ReactNode } from "react";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// SENTRY-BOOKING-ERR-01 (B). What the public booking PAGE does with each read
-// outcome. The real page function runs against a loopback server that plays
-// PostgREST through the real createAdminClient and supabase-js, and each read
-// can be made to fail on its own.
-//
-// THE RULE: a read that did not complete answers nothing. Only a read that
-// COMPLETED may produce a negative answer:
-//
-//   studio row absent            -> notFound() (404)
-//   studio read failed           -> throw, to app/book/[slug]/error.tsx (500)
-//   no active service / open day -> the setup notice, a true statement
-//   services / availability read FAILED -> throw, NOT the setup notice
-//
-// The last row is the defect this file pins. Those two reads used to discard
-// `error`, so a failed read became an empty list and an OPEN, fully configured
-// studio was shown to visitors as "Online booking is not available for this
-// studio yet." The two FAILED-read cases below resolve to exactly that copy on
-// the unrepaired page, which is what makes them able to fail.
-//
-// The transport flavour of a failed read ("TypeError: fetch failed") is
-// reproduced in tests/lib/booking/studio-by-slug-read-contract.test.ts. Here a
-// 500 stands in for it: the page branches on `error`, not on its kind, and a
-// 500 is not retried by supabase-js, so these cases stay fast.
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -49,8 +25,6 @@ vi.mock("next/link", async () => {
   };
 });
 
-// The form is a client component whose module graph is the whole set of public
-// booking Server Actions. What matters here is only WHETHER the page chose it.
 vi.mock("@/app/book/[slug]/PublicBookForm", async () => {
   const react = await import("react");
   return {
@@ -206,8 +180,6 @@ describe("reads that COMPLETED may answer negatively", () => {
   });
 
   it("a studio with genuinely no active service still gets the setup notice", async () => {
-    // The repair must not delete the legitimate negative: a COMPLETED read that
-    // found nothing is a true statement about the studio's setup.
     answers.services = OK([]);
     const outcome = await visit();
     expect(outcome.kind).toBe("rendered");
@@ -249,9 +221,6 @@ describe("a read that FAILED answers nothing", () => {
   });
 
   it("an unreadable ADMISSION mode keeps its own truthful surface (unchanged by this repair)", async () => {
-    // getNewClientAdmissionMode already turns a failed read into `unknown`,
-    // which has a surface of its own. The page must keep rendering it rather
-    // than escalating to the error boundary.
     answers.admission = FAIL;
     const outcome = await visit();
     expect(outcome.kind).toBe("rendered");

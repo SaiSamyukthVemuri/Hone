@@ -3,28 +3,6 @@ import { createHash } from "node:crypto";
 import { adminQuery, asUser, closePool, seedStudio } from "./helpers/harness";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "@/e2e/helpers/local-env";
 
-// ===========================================================================
-// The EMAILED invitation link and the EMAILED code, end to end
-// ===========================================================================
-//
-// Existing tests prove the parts: the database stores sha256(raw token) as the
-// token hash, one source-pinned builder spends the raw token into
-// `<origin>/invitation/<token>`, and the proof code parsed from a delivered email
-// completes real proof. Nothing joined them. This file does, on ONE invitation:
-//
-//   real adapter (`admissionCommandAdapter.inviteToBook`) -> real admit RPC ->
-//   real email composition -> captured provider payload ->
-//   the token parsed from the delivered link (text AND html) ->
-//   sha256 of it equals the stored token_hash of the invitation that send created ->
-//   the code parsed from the delivered code email -> real proof -> real booking.
-//
-// THE ONLY FAKES: the external email provider; `next/headers` (with a real cookie
-// jar, as in waitlist-recipient-journey); the practitioner SESSION lookup (there
-// is no browser here, so the owner's session is the one input that has to be
-// supplied); and `after` (there is no request scope to defer into). The admit
-// command, the delivery policy, the renderer, the proof challenge, the identity
-// command and the booking engine are all real.
-
 type SentMail = {
   payload: { from: string; to: string; subject: string; html: string; text: string; replyTo?: string };
   idempotencyKey?: string;
@@ -138,11 +116,6 @@ async function seedProspect(label: string) {
   );
   expect(round.rows[0].result, "the fixture must actually open a round").toBe("opened");
   const email = `p-${label}-${studio.studioId.slice(0, 8)}@harness.local`;
-  // THE PATH THE APP USES: the guarded join, which decides admission in the same transaction. It
-  // answers only while the studio is on Waitlist, so the owner switches the mode through the
-  // owner command, the prospect joins, and the mode goes back to Closed (the launch setting)
-  // before anything is invited. The raw `join_new_client_waitlist` is not used: it is the
-  // internal command the guarded one wraps.
   const setMode = (mode: string) =>
     asUser(studio.userId, (query) =>
       query("select * from public.set_new_client_admission_mode($1, $2)", [studio.studioId, mode]),
@@ -172,7 +145,6 @@ async function seedProspect(label: string) {
   return { studio, entryId, serviceId: svc.rows[0].id as string, email };
 }
 
-/** Send the invitation through the REAL adapter and return what was DELIVERED. */
 async function sendInvitation(p: Awaited<ReturnType<typeof seedProspect>>) {
   const { admissionCommandAdapter } = await import("@/lib/waitlist/invite-to-book-adapter");
   const outcome = await admissionCommandAdapter.inviteToBook({
@@ -185,7 +157,6 @@ async function sendInvitation(p: Awaited<ReturnType<typeof seedProspect>>) {
   return { outcome, mail: invitationMails[0] };
 }
 
-/** Every `<origin>/invitation/<token>` URL in a body, tokens only. */
 function linkTokens(body: string): string[] {
   return [...body.matchAll(/https:\/\/hone-link-proof\.test\/invitation\/([A-Za-z0-9_-]+)/g)].map((m) => m[1]);
 }
@@ -203,7 +174,6 @@ describe("the emailed link and the emailed code, end to end", () => {
     const p = await seedProspect("link-e2e");
     const { mail } = await sendInvitation(p);
 
-    // (1) The link, in the text AND the html, carries one and the same token.
     const inText = linkTokens(mail.payload.text);
     const inHtml = linkTokens(mail.payload.html);
     expect(inText, "one link in the text body").toHaveLength(1);
@@ -212,7 +182,6 @@ describe("the emailed link and the emailed code, end to end", () => {
     const token = inText[0];
     expect(mail.payload.to).toBe(p.email);
 
-    // (2) sha256(that token) is the stored token_hash of THE invitation this send created.
     const stored = await adminQuery(
       `select id, token_hash from public.new_client_waitlist_invitations where entry_id = $1`,
       [p.entryId],
@@ -221,7 +190,6 @@ describe("the emailed link and the emailed code, end to end", () => {
     expect(stored.rows[0].token_hash).toBe(sha256(token));
     expect(stored.rows[0].token_hash).not.toBe(token);
 
-    // (3) The emailed code, taken from the delivered code email, proves the recipient.
     const { requestInvitationProofAction, submitInvitationProofAction, loadInvitationAction, bookInvitationSlotAction } =
       await actions();
     const requested = await requestInvitationProofAction(token);
@@ -238,7 +206,6 @@ describe("the emailed link and the emailed code, end to end", () => {
     });
     expect(submitted.kind).toBe("offer");
 
-    // (4) Then a real booking through the real engine, on the invitation the email named.
     const loaded = await loadInvitationAction(token);
     if (loaded.kind !== "offer") throw new Error(`expected the proven offer, got ${loaded.kind}`);
     const slots = loaded.days.flatMap((d) => [...d.slots]);
@@ -261,30 +228,21 @@ describe("the emailed link and the emailed code, end to end", () => {
     const { mail } = await sendInvitation(p);
     const token = linkTokens(mail.payload.text)[0];
     expect(token).toBeTruthy();
-    // One character different, same length and alphabet. A raw token is 64 lowercase hex characters
-    // (the commands accept only that shape, `^[a-f0-9]{64}$`), so the control must be a WELL-FORMED
-    // hex string that is simply not the invitation's token. Anything else would be refused by the
-    // shape check before the hash is ever compared, and the control would prove nothing about it.
     expect(token).toMatch(/^[a-f0-9]{64}$/);
     const first = token[0];
     const corrupt = (first === "a" ? "b" : "a") + token.slice(1);
     expect(corrupt).toMatch(/^[a-f0-9]{64}$/);
     expect(corrupt).not.toBe(token);
-    // The corrupt value cannot be the stored hash's preimage.
     const stored = await adminQuery(
       `select token_hash from public.new_client_waitlist_invitations where entry_id = $1`,
       [p.entryId],
     );
     expect(sha256(corrupt)).not.toBe(stored.rows[0].token_hash);
 
-    // Its own client address, so the positive test's calls cannot have used up this one's allowance:
-    // a refusal here must be the token being unknown, not the proof throttle.
     hoisted.requestHeaders = new Headers({ "x-forwarded-for": "203.0.113.22" });
     const before = hoisted.sends.length;
     const { requestInvitationProofAction, loadInvitationAction, bookInvitationSlotAction } = await actions();
     const requested = await requestInvitationProofAction(corrupt);
-    // The exact refusal for an unknown token: a terminal error, not retryable. The throttle's answer
-    // is a different state (a proof stage of "unavailable", retryable), so this cannot be the throttle.
     expect(requested).toEqual({ kind: "error", retryable: false });
     expect(hoisted.sends.length, "no code email may be sent for a token that is not the invitation's").toBe(before);
     const loaded = await loadInvitationAction(corrupt);
@@ -293,7 +251,6 @@ describe("the emailed link and the emailed code, end to end", () => {
     expect(booked.kind).not.toBe("booked");
     const appts = await adminQuery(`select id from public.appointments where studio_id = $1`, [p.studio.studioId]);
     expect(appts.rows).toHaveLength(0);
-    // The real invitation is untouched and still unredeemed.
     const row = await adminQuery(
       `select redeemed_at from public.new_client_waitlist_invitations where entry_id = $1`,
       [p.entryId],

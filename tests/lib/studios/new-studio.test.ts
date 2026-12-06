@@ -5,11 +5,6 @@ import {
   parseNewStudioInput,
 } from "@/lib/studios/new-studio";
 
-// PR #254: pure validation for the internal New Studio Wizard. Unit-tested
-// directly (no Supabase) so the slug/email/timezone/normalization rules cannot
-// silently regress. The operator gate + DB writes are covered by
-// tests/app/admin/new-studio-wizard.test.ts and tests/db/new-studio-wizard.db.test.ts.
-
 const VALID = {
   name: "Laura's Electrolysis",
   slug: "lauraelectrolysis",

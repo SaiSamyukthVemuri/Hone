@@ -2,9 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
-// Manual late-cancel / no-show fees: the rules that make a fee safe, run as behaviour where a mock can
-// reach them and as source pins where it cannot. Synthetic data, fake Stripe (never called), no live charge.
-
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const codeOnly = (src: string) => src.replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
@@ -35,8 +32,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 const updates: Array<Record<string, unknown>> = [];
-// A stateful studios row: the amounts action READS the switches/modes, then UPDATEs with those values as conditions. `beforeWrite`
-// lets a test change the row between the two (another tab), and the UPDATE applies only if every condition still holds.
 const studioRow: Record<string, unknown> = {};
 let beforeWrite: (() => void) | null = null;
 const resetStudioRow = () => Object.assign(studioRow, { late_cancel_fee_enabled: false, no_show_fee_enabled: false, late_cancel_fee_mode: "fixed", no_show_fee_mode: "fixed", late_cancel_fee_cents: null, no_show_fee_cents: null });
@@ -196,9 +191,6 @@ describe("the fee receipt names the fee and the amount, never a session payment"
 });
 
 describe("the percentage engine is bounded and cancellation rates come from the tier model", () => {
-  // Decision trail: PR #145 shipped fixed amounts only and this guard said "no percentage engine". the platform operator later authorised a
-  // percent-of-session-price mode (0351), so the guard is EXTENDED, not loosened: the arithmetic lives in ONE pure module, the
-  // files below still compute nothing, and no form field ever carries a charge amount.
   const NO_CALC = [
     "app/(app)/calendar/[id]/ManualFeeChargeCard.tsx",
     "app/(app)/settings/payments/fee-amounts-actions.ts",

@@ -2,15 +2,6 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio } from "./helpers/seed";
 
-// HON-124 item 7, Settings > Availability (AvailabilityClient.tsx): its buttons take the shared feedback. Each must show THREE distinct, measurable states
-// (a mouse hovers, a finger only presses, a keyboard only focuses) and be tall enough to tap.
-//   hover   : background (or, for the text button, colour) differs from rest
-//   pressed : (mouse button held) differs from BOTH rest and hover
-//   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not
-// Covered: a Quick set preset, a weekday column of the week grid (and the one being edited), Save, Cancel and "Close this day" in the day editor, and the two
-// "+ Add ..." buttons. The special-hours and blocked-time Save/Cancel pairs share the same buttonClasses and are not opened here.
-// Each state is read after the 120-180ms transition has settled, or a half-finished hover would differ from the held press by itself.
-
 const T = 20_000;
 const SETTLE = 400;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
@@ -28,7 +19,7 @@ async function threeStates(page: Page, row: Locator, label: string, measure: (l:
   await page.mouse.down();
   await page.waitForTimeout(SETTLE);
   const pressed = await measure(row);
-  await page.mouse.move(1, 1); // release off the control: a press that ends elsewhere is not a click
+  await page.mouse.move(1, 1);
   await page.mouse.up();
   expect(pressed, `${label}: pressed differs from rest`).not.toBe(rest);
   if (distinctPressed) expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
@@ -40,7 +31,7 @@ async function focusRing(page: Page, row: Locator, label: string) {
   const rest = await ring(row);
   await row.focus();
   await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab"); // arrive by keyboard, so :focus-visible applies
+  await page.keyboard.press("Tab");
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
@@ -71,13 +62,11 @@ async function check(page: Page, floor: number) {
     await focusRing(page, row, label);
   }
 
-  // The day being edited keeps its own fill, but must still show the keyboard ring.
   await page.getByRole("button", { name: "Edit Monday" }).click();
   await expect(page.getByLabel("Monday opens")).toBeVisible({ timeout: T });
   const monday = page.getByRole("button", { name: "Edit Monday" });
   const tuesday = page.getByRole("button", { name: "Edit Tuesday" });
   await focusRing(page, monday, "the day being edited");
-  // The day being edited is told apart by more than colour (aria-current), and its fill differs from both a resting and a hovered column.
   await expect(monday, "the edited day is marked aria-current").toHaveAttribute("aria-current", "true");
   await expect(tuesday, "another day is not").not.toHaveAttribute("aria-current", /.*/);
   await page.mouse.move(1, 1);
@@ -106,7 +95,6 @@ async function check(page: Page, floor: number) {
   expect(overflow, "no horizontal scroll").toBeLessThanOrEqual(0);
 }
 
-// A Playwright Chromium has a precise pointer at every width, so the compact 32px floor of the small buttons is what is asserted here; the touch test below holds the 44px.
 test("desktop: the availability buttons show hover, pressed and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await check(page, 32);

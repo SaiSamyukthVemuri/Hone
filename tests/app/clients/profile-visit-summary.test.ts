@@ -6,7 +6,6 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next/link", () => ({
   default: (p: { href: string; className?: string; children?: unknown }) =>
     createElement("a", { href: p.href, className: p.className }, p.children as never),
-  // PendingLink (HON-109 Records) reads the link's pending state; a static render is never pending.
   useLinkStatus: () => ({ pending: false }),
 }));
 
@@ -36,7 +35,6 @@ describe("three distinct values, none replacing another", () => {
     expect(cell(out, "profile-last-visit")).toContain("October 30, 2026");
     expect(cell(out, "profile-last-charted-treatment")).toContain("October 20, 2026");
     expect(cell(out, "profile-next-appointment")).toContain("November 12, 2026");
-    // the last visit (an uncharted appointment) is NOT the last charted treatment
     expect(cell(out, "profile-last-visit")).not.toContain("October 20");
   });
   it("links to the real record of each value", () => {
@@ -84,7 +82,7 @@ describe("an unavailable charted-treatment read is not an empty one", () => {
 
 describe("dates are STUDIO time, not the viewer's clock", () => {
   it("23:30 Toronto on Oct 30 is Oct 31 in UTC, and renders as Oct 30 in Toronto but Oct 31 in Tokyo", () => {
-    const at = "2026-10-31T03:30:00Z"; // 23:30 on Oct 30 in Toronto (EDT, UTC-4)
+    const at = "2026-10-31T03:30:00Z";
     const toronto = html({ lastVisit: { kind: "session", id: "s1", at }, timezone: "America/Toronto" });
     const tokyo = html({ lastVisit: { kind: "session", id: "s1", at }, timezone: "Asia/Tokyo" });
     expect(cell(toronto, "profile-last-visit")).toContain("October 30, 2026");

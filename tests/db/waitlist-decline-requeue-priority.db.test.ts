@@ -4,13 +4,6 @@ import { adminQuery, closePool, seedStudio } from "./helpers/harness";
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// The flag-OFF decline (0192) releases the entry. The owner's "Return to
-// waitlist" (requeue) puts the SAME row back: id and joined_at never change
-// (0188), so the person keeps their original place ahead of anyone who joined
-// later. This is the owner-assisted path the declined-times card points at.
-// ===========================================================================
-
 afterAll(async () => {
   await closePool();
 });
@@ -68,7 +61,6 @@ describe("decline (flag off) then requeue keeps the original place", () => {
 
     const released = await row(early);
     expect(released.status).toBe("released");
-    // The signal the owner card derives from: the decline stamps ONE instant on both rows.
     const inv = await q<{ same: boolean }>(
       `select (i.declined_at = e.released_at) as same
          from public.new_client_waitlist_invitations i
@@ -97,7 +89,6 @@ describe("decline (flag off) then requeue keeps the original place", () => {
     );
     expect(order.map((o) => o.id)).toEqual([early, later]);
 
-    // One person, one row.
     const n = await q<{ n: number }>(
       `select count(*)::int as n from public.new_client_waitlist_entries where studio_id=$1 and name='Prospect early'`,
       [f.studioId],

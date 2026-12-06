@@ -4,19 +4,10 @@ import {
   readExpectedBlockVersion,
 } from "@/lib/booking/timed-block-version";
 
-// HON-48 five-user acceptance: two people editing or deleting one calendar block
-// must not silently overwrite each other. The block row already carries
-// updated_at, so the protection needs no schema: the form sends back the version
-// it loaded and the write only applies when the row still has it. The REAL
-// actions run against an in-memory table that applies the same filters
-// PostgREST would, so "refused" means the conditional statement matched no row.
-// Synthetic ids only.
-
 type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({
   rows: [] as Row[],
   writes: [] as Array<{ op: string; payload?: Row; filters: Array<[string, unknown]> }>,
-  // Runs once, between the action's read and its write: another session's save.
   interleave: null as null | (() => void),
 }));
 
@@ -44,7 +35,6 @@ vi.mock("@/lib/supabase/server", () => ({
       q.maybeSingle = async () => {
         const hit = matching()[0] ?? null;
         const snapshot = hit ? { ...hit } : null;
-        // The action has now READ the row: let a competing save land before its write.
         if (db.interleave) { const f = db.interleave; db.interleave = null; f(); }
         return { data: snapshot, error: null };
       };
@@ -107,7 +97,7 @@ describe("edit", () => {
   });
 
   it("refuses a stale version: nothing is written and the person is told to look at the latest", async () => {
-    db.rows[0].updated_at = V2; // someone saved after this form loaded
+    db.rows[0].updated_at = V2;
     const res = await updateTimedBlockAction(form({ ...EDIT, expected_updated_at: V1 }));
     expect(res).toEqual({ ok: false, error: STALE_BLOCK_MESSAGE, stale: true });
     expect(db.rows[0].category).toBe("lunch");
@@ -118,7 +108,7 @@ describe("edit", () => {
     db.interleave = () => { db.rows[0].category = "personal"; db.rows[0].updated_at = V2; };
     const res = await updateTimedBlockAction(form({ ...EDIT, expected_updated_at: V1 }));
     expect(res).toEqual({ ok: false, error: STALE_BLOCK_MESSAGE, stale: true });
-    expect(db.rows[0].category).toBe("personal"); // the other person's change survives
+    expect(db.rows[0].category).toBe("personal");
     const write = db.writes.find((w) => w.op === "update");
     expect(write?.filters).toContainEqual(["updated_at", V1]);
   });

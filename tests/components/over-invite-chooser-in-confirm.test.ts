@@ -6,9 +6,6 @@ import { OverInviteConfirm } from "@/components/waitlist/over-invite-confirm";
 import { RecipientChooser } from "@/components/waitlist/recipient-chooser";
 import { buildOverInvitePreview } from "@/lib/waitlist/over-invite-preview";
 
-// The chooser MOUNTED INSIDE the confirmation, submitted for real: the form carries every selected id exactly once (including ids chosen on pages that are not
-// on screen, and ids the current search hides), and nothing the owner only browsed is posted. The confirmation renders no entryId inputs of its own, so the
-// chooser is the single source.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const PEOPLE = Array.from({ length: 8 }, (_, i) => ({ entryId: `e${i + 1}`, name: `Person ${i + 1}`, email: `person${i + 1}@example.test` }));
@@ -55,10 +52,10 @@ const ids = (fd: FormData) => fd.getAll("entryId").map(String);
 describe("the chooser inside the over-invite confirmation", () => {
   it("posts every selected id exactly once, including ids from pages that are not on screen", () => {
     const h = mount();
-    click(button(h, "Select this page")); // e1, e2, e3
+    click(button(h, "Select this page"));
     click(button(h, "Next"));
-    click(button(h, "Select this page")); // e4, e5, e6
-    click(button(h, "Next")); // now on page 3 (e7, e8): nothing there selected
+    click(button(h, "Select this page"));
+    click(button(h, "Next"));
     click(confirmBox(h));
     submit(h);
     expect(posted).toHaveLength(1);
@@ -70,9 +67,9 @@ describe("the chooser inside the over-invite confirmation", () => {
 
   it("a search that hides selected people does not drop them from the post", () => {
     const h = mount();
-    click(button(h, "Select this page")); // e1, e2, e3
+    click(button(h, "Select this page"));
     type(h.querySelector('input[type="search"]') as HTMLInputElement, "Person 7");
-    click(button(h, "Select this page")); // e7, the only match
+    click(button(h, "Select this page"));
     click(confirmBox(h));
     submit(h);
     expect(ids(posted[0]).sort()).toEqual(["e1", "e2", "e3", "e7"]);
@@ -81,7 +78,7 @@ describe("the chooser inside the over-invite confirmation", () => {
   it("clearing a page removes exactly that page's ids and no others", () => {
     const h = mount();
     click(button(h, "Select all 8 listed"));
-    click(button(h, "Clear this page")); // page 1: e1, e2, e3
+    click(button(h, "Clear this page"));
     click(confirmBox(h));
     submit(h);
     expect(ids(posted[0]).sort()).toEqual(["e4", "e5", "e6", "e7", "e8"]);

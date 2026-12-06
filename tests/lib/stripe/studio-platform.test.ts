@@ -6,7 +6,6 @@ import { fakeSettingsAdmin, newFakeSettings, type SettingsRow } from "./helpers/
 const read = vi.hoisted(() => ({ value: null as unknown }));
 const fake = vi.hoisted(() => ({ s: null as unknown as ReturnType<typeof newFakeSettings> }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => read.value }));
-// The studio's connected-account rows (one row per account MODE): the shape of studio_payment_settings, with the query's filters evaluated.
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => fakeSettingsAdmin(fake.s) }));
 const clients = vi.hoisted(() => ({ ca: { who: "CA" }, us: { who: "US" }, forCalls: [] as string[] }));
 vi.mock("@/lib/stripe/server", () => ({
@@ -60,7 +59,6 @@ describe("the platform comes from the studio's verified jurisdiction row, read b
 
 describe("a studio whose connected account PREDATES jurisdiction rows (no row, an existing account)", () => {
   const ENV_LIVE = { STRIPE_SECRET_KEY: `sk_live_${body("ca")}`, STRIPE_SECRET_KEY_US: `sk_live_${body("us")}` };
-  // The two shapes found in production: an account in test AND live mode (two rows of one studio), and a live account only.
   const SHAPES: Record<string, SettingsRow[]> = {
     "test and live accounts": [acct("acct_test_1", false), acct("acct_live_1", true)],
     "a live account only": [acct("acct_live_2", true)],

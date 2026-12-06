@@ -5,10 +5,6 @@ import { afterAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs utility without type declarations
 import { evaluateOutOfOrder, getMigrationState, pendingMigrationVersions, PERMANENTLY_SKIPPED } from "../../scripts/migration-state.mjs";
 
-// The out-of-order stage rule (0248 hosted ahead of 0247) must admit EXACTLY
-// the declared shape. Every case drives the pure evaluator so the controls do
-// not depend on the live repository state.
-
 const range = (a: number, b: number) =>
   Array.from({ length: b - a + 1 }, (_, i) => a + i).filter((n) => !PERMANENTLY_SKIPPED.includes(n));
 const run = (numbers: number[], hostedMaxNumber: number, declared: unknown[] = []) =>
@@ -70,8 +66,6 @@ describe("out-of-order stage declaration", () => {
   });
 });
 
-// F-OOO-1: a declared-unhosted version WITH a repo file is pending, even though it
-// sits below the hosted max.
 describe("pending migrations include declared-unhosted versions with a repo file", () => {
   const entries = (nums: number[]) => nums.map((n) => ({ number: n, version: String(n).padStart(4, "0") }));
   const declared = [{ version: "0248", unhosted_below: ["0247"] }];
@@ -93,13 +87,9 @@ describe("pending migrations include declared-unhosted versions with a repo file
   });
 });
 
-// PEER-1264 C3: drive getMigrationState itself (scan + record + wiring), not only
-// the pure helper, using the 0248-stage declaration as a literal.
 describe("getMigrationState wiring: a 0247 file with the 0248-stage declaration", () => {
   const tmp = mkdtempSync(join(tmpdir(), "mstate-"));
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
-  // A literal, so the test does not move when the live record does: the shape the
-  // 0248 stage declared (0248 hosted, 0247 deliberately not).
   const declaration = [{ version: "0248", unhosted_below: ["0247"] }];
 
   const fixture = (name: string, files: string[], record: Record<string, unknown>) => {

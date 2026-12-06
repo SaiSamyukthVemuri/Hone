@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isMemberSensitiveAlert, routeOperatorOnly } from "@/lib/ops/operator-only";
 
-// HON-125. ops_alerts_member_read lets any member of a studio read every column of a studio-scoped row. An alert that carries
-// money, a Stripe/attempt id or a client id must be written operator-only (studio_id NULL), keeping the ids for the operator.
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "33333333-3333-4333-8333-333333333333";
 
@@ -25,7 +22,6 @@ describe("routeOperatorOnly", () => {
     "amount", "amount_cents", "amount_refunded", "currency", "stripe_charge_id", "stripeChargeId", "stripe_refund_id",
     "refund_idempotency_key", "attempt_id", "attemptId", "payment_intent_id", "setupIntentId", "stripe_customer_id",
     "receipt_email_to", "dispute_id", "charge_reason", "pending_fee",
-    // HON-125 Privacy conditions: contact details, balances and free text
     "phone", "recipient_phone", "phoneNumber", "email", "client_email", "name", "client_name", "display_name", "balance", "balance_due",
     "total", "total_cents", "owed", "amount_owed", "paid", "paid_at", "deposit", "deposit_cents", "tip", "tip_amount", "tips",
   ])("routes an alert whose details carry %s", (key) => {

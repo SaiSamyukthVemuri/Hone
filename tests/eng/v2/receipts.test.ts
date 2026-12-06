@@ -10,14 +10,6 @@ import path from "node:path";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { parseReceipt, readReceipts, receiptFrom, writeReceipt } from "../../../scripts/eng/v2/receipts.mjs";
 
-// ===========================================================================
-// ENG-LOOP V1 05C: diagnostic receipts (directive §7). Proven here:
-//   valid append; no torn or malformed record ever accepted; an interrupted
-//   write is reported, never accepted; concurrent writers from separate
-//   processes; unreadable or invalid data is never read as clean; no
-//   credential or personal information can be recorded.
-// ===========================================================================
-
 const MODULE = path.resolve(__dirname, "..", "..", "..", "scripts/eng/v2/receipts.mjs");
 const report = (over: any = {}) => ({
   pr: 810,
@@ -136,7 +128,6 @@ describe("receipts: damage is reported, never read as clean", () => {
       ["no newline", good.trimEnd()],
       ["two records", good + good],
       ["checksum tampered", `${JSON.stringify({ ...parsed, decision: "CANDIDATE_READY_FOR_HUMAN_REVIEW" })}\n`],
-      // Consistent in every field but the checksum: only the checksum can catch this one.
       [
         "consistent but re-decided",
         `${JSON.stringify({ ...parsed, decision: "CANDIDATE_READY_FOR_HUMAN_REVIEW", reasons: ["CANDIDATE_READY_FOR_HUMAN_REVIEW"] })}\n`,

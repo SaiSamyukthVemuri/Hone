@@ -5,21 +5,6 @@ import {
 } from "@/lib/consent/sign-consent-form";
 import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 
-// Direct tests of the shared signing core.
-//
-// The portal wrapper is covered behaviourally by
-// tests/app/portal/consent-stale-form-integrity.test.ts. This file exercises
-// the core on its own, because it has one capability NO shipped caller uses
-// yet: `allowedFormTypes`.
-//
-// That knob exists for the future intake surface, which must never be able to
-// sign a card_authorization template through a forged template id. The
-// four-clause lookup is deliberately form_type-AGNOSTIC (the portal signs
-// every live type through one ceremony), so the narrowing has to live in the
-// core. Testing it here means the control is proven BEFORE the caller that
-// depends on it exists — a UI-level filter would not be a control at all,
-// since template_id comes from the browser.
-
 type Row = Record<string, unknown>;
 
 const STUDIO_ID = "11111111-1111-4111-8111-111111111111";
@@ -79,10 +64,6 @@ function makeBuilder(table: keyof typeof db) {
   return builder;
 }
 
-// The core takes the real SupabaseClient type so a drift in the query shape
-// is a compile error in production code. The fake implements only the narrow
-// chain the ceremony actually uses, so it is cast at the boundary -- the cast
-// lives here, in the test, and never in shipped code.
 const admin = {
   from: (t: string) => makeBuilder(t as keyof typeof db),
 } as unknown as Parameters<typeof recordConsentSignature>[0]["admin"];
@@ -105,9 +86,6 @@ const goodHash = () =>
     .templateHash;
 
 function call(over: Record<string, unknown> = {}) {
-  // `interaction` is merged field-by-field and deliberately pulled OUT of the
-  // top-level spread: spreading it twice would silently replace the whole
-  // object with the partial override and quietly change what each case tests.
   const { interaction: interactionOver, ...rest } = over;
   return recordConsentSignature({
     admin,
@@ -183,8 +161,6 @@ describe("allowedFormTypes: a restricted caller cannot reach other types", () =>
   });
 
   it("gives the restricted caller the same opaque refusal as a missing template", async () => {
-    // A distinguishable error would tell a prober which form types a studio
-    // has live. Both paths return the same generic string.
     seed("card_authorization");
     const restricted = await call({ allowedFormTypes: INTAKE_SCOPE });
     db.consent_form_templates = [];
@@ -197,7 +173,6 @@ describe("allowedFormTypes: a restricted caller cannot reach other types", () =>
   });
 
   it("narrows AFTER the studio-scoped lookup, never instead of it", async () => {
-    // An in-scope form type in ANOTHER studio must still be refused.
     seed("treatment_consent");
     db.consent_form_templates[0].studio_id = "99999999-9999-4999-8999-999999999999";
     const res = await call({ allowedFormTypes: INTAKE_SCOPE });

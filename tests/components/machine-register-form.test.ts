@@ -70,7 +70,6 @@ describe("the owner route stays reviewed-only and owner-only", () => {
   });
 
   it("CONTROL: with the shipped catalogue the list is whatever is active, never inactive", () => {
-    // Keyed by id AND version: a retired v1/v2 shares its id with the active v3.
     const active = new Set(activeProfiles(MACHINE_CATALOGUE).map((p) => `${p.profileId}@${p.version}`));
     for (const p of MACHINE_CATALOGUE) {
       if (p.availability !== "active") expect(active.has(`${p.profileId}@${p.version}`)).toBe(false);
@@ -111,7 +110,6 @@ describe("R5: one shared owner-input wording", () => {
     const panel = read("components/machines/machine-first-setup-panel.tsx");
     expect(panel).toMatch(/from "@\/lib\/machines\/owner-input-copy"/);
     expect(panel).toMatch(/\{OWNER_INPUT_REQUEST\}/);
-    // No second copy of the wording may creep back in beside the constant.
     expect(squash(panel)).not.toContain("Sending this starts a review");
     expect(squash(panel)).not.toContain("with no client on screen");
   });

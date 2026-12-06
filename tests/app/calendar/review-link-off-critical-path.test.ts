@@ -1,11 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 
-// Insurance V-1b option A. The review-link check is slow in exactly the state it hides the link (a large, clean solo studio), so the Calendar
-// must START it with its other loads and wait for it only where the toolbar is drawn. This runs the REAL page with the check held open:
-// the week/month loaders must already have run while the check is still pending, and the finished page must carry the check's answer.
-// Synthetic ids only; the queries are faked.
-
 const state = vi.hoisted(() => ({
   role: "owner" as "owner" | "practitioner",
   order: [] as string[],
@@ -67,9 +62,9 @@ describe("V-1b A: the review-link check is off the Calendar's critical path", ()
     let done = false;
     const page = CalendarPage({ searchParams: Promise.resolve(search) }).then((t) => ((done = true), t));
     await tick();
-    expect(state.order[0]).toBe("check:start"); // started first, before any load
-    expect(state.order).toContain("load:appointments"); // the loads did not wait for it
-    expect(done).toBe(false); // the toolbar still needs its answer
+    expect(state.order[0]).toBe("check:start");
+    expect(state.order).toContain("load:appointments");
+    expect(done).toBe(false);
     state.release!(true);
     expect(hrefOf(await page)).toBe("/calendar/check-practitioner");
   });

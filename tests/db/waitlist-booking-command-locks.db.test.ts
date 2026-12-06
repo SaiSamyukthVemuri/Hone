@@ -7,12 +7,6 @@ import { waitUntilBlocked } from "./helpers/waitlist-concurrency";
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// 0313 — LOCK ORDER. The command takes studios -> round -> entry before it
-// redeems. Each case parks one participant on a real lock (pg_stat_activity),
-// then lets the other finish, and requires an answer and NO deadlock (40P01).
-// ===========================================================================
-
 const BOOK = `select * from public.redeem_and_book_waitlist_invitation(
   $1,$2,$3,null,'Prospect',$4,'+15555550123',null,$5,$6::timestamptz,$7,false,null,null)`;
 
@@ -20,8 +14,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// Per-run salt: the cancellation hash is unique across the whole database, so a
-// fixed seed collides with another suite or a re-run.
 const tokenHash = (seed: string): string => {
   const salted = `${seed}-${randomUUID()}`;
   return Array.from({ length: 64 }, (_, i) => "0123456789abcdef"[(salted.charCodeAt(i % salted.length) + i) % 16]).join("");
@@ -60,7 +52,6 @@ async function slots(f: Fixture, n: number): Promise<string[]> {
   throw new Error("no legal slots");
 }
 
-/** Admit and prove, but do NOT redeem: the app now redeems inside the command. */
 async function provenEntry(f: Fixture, label: string) {
   const email = `b3-${label}-${f.studioId.slice(0, 8)}@example.com`;
   const e = await q<any>(
@@ -141,7 +132,6 @@ describe("0313 lock order", () => {
     const A = await connect(); const B = await connect();
     try {
       const pidA = await pidOf(A);
-      // The release command's own first lock after the owner check is the entry.
       await B.query("begin");
       await B.query(`select 1 from public.new_client_waitlist_entries where id=$1 for update`, [p.entryId]);
       const ra = inTx(A, (c) => c.query(BOOK, [p.token, p.cap, f.studioId, p.email, f.serviceId, slot, tokenHash("r1")]).then((x) => x.rows[0]));
@@ -174,7 +164,6 @@ describe("0313 lock order", () => {
     const A = await connect(); const B = await connect();
     try {
       const pidA = await pidOf(A);
-      // The standalone redeem's own first lock is the round.
       await B.query("begin");
       await B.query(`select 1 from public.studio_waitlist_admission_rounds where id=$1 for update`, [round[0].admission_round_id]);
       const ra = inTx(A, (c) => c.query(BOOK, [p.token, p.cap, f.studioId, p.email, f.serviceId, slot, tokenHash("x1")]).then((x) => x.rows[0]));

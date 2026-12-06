@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #178. Pin the gate-script allowlist for refunds.create. The
-// gate is the structural guarantee that NO new refunds.create
-// call site can slip in without an accompanying review event.
-
 const GATE_PATH = path.resolve(
   __dirname,
   "../../scripts/check-stripe-gates.mjs",

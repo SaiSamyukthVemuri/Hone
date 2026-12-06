@@ -1,24 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Behavioural test of addElectrolysisEntryAction covering the corrected contracts:
-//   * Gate 3 — malformed / non-array chip payload FAILS before any insert (never
-//     silently coerced to [] then "verified" as success).
-//   * Gate 4 — STRICT read-back: a raw stored duplicate / non-canonical / non-array
-//     value fails verification (not masked by dedup).
-//   * Gate 5 — the read-back is a SEPARATE query by the written row id (scoped to
-//     the session); a post-write failure returns a distinct persisted-but-
-//     unverified result carrying the entryId and does NOT auto-retry.
-//
-// L18 Phase 2: the write is no longer a direct INSERT — it is the
-// `add_electrolysis_pass` command (migration 0166), which resolves the block and
-// writes the entry in one transaction. Every gate above is unchanged in
-// meaning; what the mock counts is now the RPC rather than the insert chain.
-//
-// The mock supabase distinguishes the WRITE (rpc) from the SEPARATE read chain
-// (select("observation_chips") → eq(id) → eq(session_id) → maybeSingle) and from
-// assertSessionVisible's sessions read, and counts each so "zero writes" / "one
-// separate read" are directly asserted.
-
 const A = "Coarse hair";
 const B = "Slight swelling (edema)";
 
@@ -45,8 +26,6 @@ function makeMockSupabase() {
           eqs[col] = val;
           return builder;
         },
-        // No runtime writer inserts into these tables any more; if one ever
-        // reappears the mock records it so a test can catch it.
         insert: (payload: Record<string, unknown>) => {
           state.writeCalls++;
           state.writeName = `direct-insert:${table}`;
@@ -57,7 +36,6 @@ function makeMockSupabase() {
         maybeSingle: async () => {
           if (table === "sessions") return { data: state.sessionRow, error: null };
           if (table === "electrolysis_entries") {
-            // The SEPARATE read-back by id.
             state.readCalls++;
             state.readEqs = eqs;
             return state.readReturn;
@@ -67,8 +45,6 @@ function makeMockSupabase() {
       });
       return builder;
     },
-    // The 0166 command. Returns setof (block_id, entry_id), so the action must
-    // read the first row rather than a scalar.
     rpc: async (name: string, payload: Record<string, unknown>) => {
       state.writeCalls++;
       state.writeName = name;
@@ -207,7 +183,6 @@ describe("Gate 4 — duplicate-verification contract (raw stored duplicate FAILS
   });
 
   it("stored RAW DUPLICATE → unverified (does NOT report verified success)", async () => {
-    // The crux: DB holds ["Coarse hair","Coarse hair"] but we submitted one.
     state.readReturn = { data: { observation_chips: [A, A] }, error: null };
     const res = await addElectrolysisEntryAction(fd({ chips: JSON.stringify([A]) }));
     expect(res.ok).toBe(false);
@@ -234,7 +209,6 @@ describe("Gate 5 — atomicity / retry safety", () => {
     expect(res).toEqual({ ok: true, entryId: "e1", observationChips: [A] });
     expect(state.writeCalls).toBe(1);
     expect(state.readCalls).toBe(1);
-    // The verification query targets the exact inserted row id + the session.
     expect(state.readEqs).toMatchObject({ id: "e1", session_id: "s1" });
   });
 
@@ -259,10 +233,10 @@ describe("Gate 5 — atomicity / retry safety", () => {
   });
 
   it("read-back MISMATCH → unverified and does NOT auto-issue a second insert", async () => {
-    state.readReturn = { data: { observation_chips: [] }, error: null }; // stored dropped the chip
+    state.readReturn = { data: { observation_chips: [] }, error: null };
     const res = await addElectrolysisEntryAction(fd({ chips: JSON.stringify([A]) }));
     expect(res).toMatchObject({ ok: false, code: "unverified" });
-    expect(state.writeCalls).toBe(1); // exactly one — never a blind retry inside the action
+    expect(state.writeCalls).toBe(1);
   });
 
   it("comments stay SEPARATE from the chip array in the command payload", async () => {
@@ -291,7 +265,6 @@ describe("Gate 5 — atomicity / retry safety", () => {
     state.readReturn = { data: { observation_chips: [] }, error: null };
     await addElectrolysisEntryAction(fd({ omitBlockId: true }));
     expect(state.writePayload?.p_block_id).toBeNull();
-    // The application no longer reads or inserts a block itself.
     expect(state.writePayload?.p_block_defaults).toMatchObject({ block_name: "Main" });
     expect(state.writeCalls).toBe(1);
   });

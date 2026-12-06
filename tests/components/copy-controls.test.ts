@@ -3,8 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// HON-124 item 11. The shared copy control: confirm only after the clipboard write succeeds; on failure (rejected write, permission
-// refusal, or no clipboard API at all) say so and select the visible text. Reference control: the booking-link card.
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CopyButton } = await import("@/components/copy-button");
@@ -50,7 +48,7 @@ describe("booking-link copy control (reference)", () => {
     const btn = h.querySelector("button")!;
     expect(btn.getAttribute("aria-label")).toBe("Copy booking link");
     await act(async () => { btn.click(); });
-    expect(btn.textContent).toBe("Copy"); // pending: not confirmed yet
+    expect(btn.textContent).toBe("Copy");
     await act(async () => { resolve(); await Promise.resolve(); });
     expect(btn.textContent).toBe("Copied");
     expect(h.querySelector('[role="status"]')?.textContent).toBe("Copied");
@@ -117,25 +115,22 @@ describe("a value shown nowhere else is revealed on failure", () => {
       await act(async () => { h.querySelector("button")!.click(); });
       await act(async () => { await vi.advanceTimersByTimeAsync(50); });
       expect(h.querySelector('[data-testid="copy-fallback"]')).not.toBeNull();
-      await act(async () => { await vi.advanceTimersByTimeAsync(7000); }); // past the 6s announcement timer
-      expect(h.textContent).not.toMatch(/Couldn’t copy/); // the announcement cleared...
-      const f = h.querySelector("input[readonly]") as HTMLInputElement; // ...but the field did not
+      await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
+      expect(h.textContent).not.toMatch(/Couldn’t copy/);
+      const f = h.querySelector("input[readonly]") as HTMLInputElement;
       expect(f).not.toBeNull();
       expect(document.activeElement).toBe(f);
       expect(f.selectionEnd).toBe(f.value.length);
-      // a successful retry removes it
       setClipboard({ writeText: () => Promise.resolve() });
       await act(async () => { h.querySelector("button")!.click(); await vi.advanceTimersByTimeAsync(50); });
       expect(h.querySelector('[data-testid="copy-fallback"]')).toBeNull();
-      expect(document.activeElement).toBe(h.querySelector("button")); // a successful retry leaves focus on the copy button too
-      // and Dismiss removes it
+      expect(document.activeElement).toBe(h.querySelector("button"));
       setClipboard(undefined);
       await act(async () => { h.querySelector("button")!.click(); });
       const dismiss = [...h.querySelectorAll("button")].find((b) => b.textContent === "Dismiss")!;
       dismiss.focus();
       await act(async () => { dismiss.click(); await vi.advanceTimersByTimeAsync(50); });
       expect(h.querySelector('[data-testid="copy-fallback"]')).toBeNull();
-      // focus returns to the copy button, not <body>
       expect(document.activeElement).toBe(h.querySelector("button"));
       expect(document.activeElement).not.toBe(document.body);
     } finally {

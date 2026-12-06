@@ -2,20 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { captureConsole, expectMinimumNecessary } from "../sms/helpers/log-capture";
 
-// ===========================================================================
-// MSG-LOG-RAW-ERROR: an email send failure is a closed category.
-//
-// sendEmailSafely used to return free text as `error`: "Invalid recipient:
-// <to>" for an address without "@" (so a phone number typed into the email
-// field), the provider's own message, or a thrown transport message. Callers
-// log that string (portal message and reply, portal login, intake reissue) and
-// store it (portal notification_email_error, the receipt failure row, ops-alert
-// details), and safeLog strips record ids only. Every case below plants a
-// synthetic phone and email in the provider's answer and proves neither
-// reaches the returned error nor any log line, including the line a caller
-// writes from it.
-// ===========================================================================
-
 const PHONE = "+1 555 010 0199";
 const EMAIL = "leak.probe@example.test";
 const HOSTILE = `Invalid \`to\` field: ${EMAIL} / ${PHONE} https://provider.example.test/r/${EMAIL}`;
@@ -37,7 +23,6 @@ function reply(r: SendReply) {
   transport.send = async () => r;
 }
 
-// What the returned failure must never carry, however it is serialised.
 function expectClean(value: unknown) {
   const text = JSON.stringify(value);
   expect(text).not.toContain(EMAIL);
@@ -97,8 +82,6 @@ describe("MSG-LOG-RAW-ERROR: no log line carries them, including the caller's", 
     arrange();
     const result = await sendEmailSafely({ ...BASE, to });
     if (result.ok) throw new Error("expected a failure");
-    // The lib/email diagnostic, and the shape the portal, portal-login and
-    // intake-reissue call sites write from the result.
     logEmailFailure({ appointmentId: "appointment-ref", emailType: "confirmation", error: result.error, retryable: result.retryable, attemptNumber: 1 });
     console.error(JSON.stringify({ event: "caller_email_send_failed", retryable: result.retryable, error: result.error }));
     const text = log.text();

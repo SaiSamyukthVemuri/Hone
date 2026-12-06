@@ -10,18 +10,6 @@ import { parsePrKey } from "../../../scripts/eng/v2/contract/pr-key.mjs";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { collectCoherent, confirmPass } from "../../../scripts/eng/v2/adapter/internal/coherence.mjs";
 
-// ===========================================================================
-// ENG-LOOP V1 05A, gap row 1: one coherent key per pass.
-//
-// Contract (PR-SNAPSHOT-01 §3, §4, §7; ARCH-01 §15):
-//   K0 = readKey()  ->  every other read keyed by K0  ->  K1 = readKey()
-//   coherent iff K1 == K0, structurally over nine fields (isDraft included)
-//   incoherent first collection -> exactly one retry; a second move -> pr_key_moved
-//   a confirming pass gets no retry; another key -> pr_key_moved, never unstable_snapshot
-//   a read or parse failure is that failure, never a retry
-//   a terminal pass reads nothing but the key
-// ===========================================================================
-
 const FIXTURES = path.join(__dirname, "fixtures", "pr-key");
 const load = (f: string) => JSON.parse(readFileSync(path.join(FIXTURES, f), "utf8"));
 const keyOf = (f: string, n: number, edit?: (p: any) => void) => {
@@ -40,7 +28,6 @@ const MERGED = () => keyOf("pr-809-merged.json", 809);
 
 type KeyResult = { ok: true; key: any } | { ok: false; reason: string };
 
-/** A key reader that replays a script, and counts calls. */
 function scriptedKeys(script: Array<KeyResult | (() => never)>) {
   let i = 0;
   const reader = () => {
@@ -52,7 +39,6 @@ function scriptedKeys(script: Array<KeyResult | (() => never)>) {
   return Object.assign(reader, { calls: () => i });
 }
 
-/** A body reader that records the key it was given and returns a scripted value. */
 function scriptedBody(script: Array<{ ok: true; value: unknown } | { ok: false; reason: string } | (() => never)>) {
   const seen: any[] = [];
   let i = 0;
@@ -154,7 +140,6 @@ describe("collectCoherent: one coherent pass", () => {
   });
 
   it("a reader result outside the contract never becomes a pass", () => {
-    // A key result without a key, or with a non-key, is malformed: even repeated, it is never coherent.
     for (const notAKey of [undefined, null, { prNumber: 800 }, { ...OPEN(), isDraft: "true" }]) {
       const result = notAKey === undefined ? { ok: true } : { ok: true, key: notAKey };
       expect(
@@ -162,20 +147,17 @@ describe("collectCoherent: one coherent pass", () => {
         JSON.stringify(notAKey),
       ).toEqual({ ok: false, reason: "malformed", attempts: 1 });
     }
-    // A body result without a value is read_failed, never a pass carrying nothing.
     for (const noValue of [{ ok: true }, { ok: true, value: undefined }]) {
       expect(
         collectCoherent({ readKey: scriptedKeys([ok(OPEN()), ok(OPEN())]), readBody: scriptedBody([noValue as any]) }),
       ).toEqual({ ok: false, reason: "read_failed", attempts: 1 });
     }
-    // A failure naming an open-set reason, or a result that is not a result, is read_failed.
     for (const odd of [{ ok: false, reason: "rate_limited" }, { ok: "true", key: OPEN() }, "ok", 1]) {
       expect(
         collectCoherent({ readKey: scriptedKeys([odd as any]), readBody: scriptedBody([]) }),
         JSON.stringify(odd),
       ).toEqual({ ok: false, reason: "read_failed", attempts: 1 });
     }
-    // A hostile result object fails closed rather than throwing.
     const hostile = new Proxy({ ok: true }, {
       get() {
         throw new Error("hostile result");

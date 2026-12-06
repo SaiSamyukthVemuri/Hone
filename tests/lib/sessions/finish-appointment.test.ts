@@ -10,14 +10,7 @@ import {
   type FinishAppointmentInput,
 } from "@/lib/sessions/finish-appointment";
 
-// Chloe finishes charting and the two visit-closing actions live on a different
-// page, so they get forgotten. These prove the presenter that brings them into
-// one workflow — and prove it decides only what to SHOW, never what is allowed.
-
 const NOW = Date.parse("2026-07-31T15:00:00Z");
-// B6: explicit completion is keyed on the appointment having STARTED. These
-// fixtures are named for that, and every appointment carries BOTH clocks so a
-// test can never accidentally prove the completion rule using ends_at.
 const STARTED = "2026-07-31T14:30:00Z";
 const NOT_STARTED = "2026-07-31T15:30:00Z";
 const ENDED = "2026-07-31T14:45:00Z";
@@ -52,14 +45,10 @@ describe("1-2. treatment chart state", () => {
     const s = resolveFinishAppointmentState(input({ chartedBlockCount: 0 }));
     expect(s.charting).toBe("empty");
     expect(chartingLabel("empty")).toBe("No treatment charted yet");
-    // Informational only: completion is still offered. Introducing a clinical
-    // lock here would be a NEW restriction that does not exist today.
     expect(s.completion.kind).toBe("ready");
   });
 
   it("deleted/voided passes do not count (the caller passes LIVE blocks only)", () => {
-    // The count is the live-block count by contract; zero live blocks reads as
-    // empty even when the session once had passes.
     expect(resolveFinishAppointmentState(input({ chartedBlockCount: 0 })).charting).toBe(
       "empty",
     );
@@ -87,7 +76,6 @@ describe("3. risks & aftercare explained", () => {
         postcareSentAt: "2026-07-31T14:45:00Z",
       }),
     );
-    // Completed AND postcare sent, and the stamp is still honestly unmarked.
     expect(s.aftercare).toBe("not_marked");
   });
 });
@@ -133,7 +121,6 @@ describe("4-8. completion state, keyed to the appointment", () => {
     expect(s.isUnlinked).toBe(true);
     expect(s.completion.kind).toBe("unlinked");
     expect(s.postcare.kind).toBe("unlinked");
-    // Charting and aftercare remain meaningful without an appointment.
     expect(s.charting).toBe("charted");
     expect(s.aftercare).toBe("not_marked");
     expect(completionLabel(s.completion)).toBe("No booked appointment linked");
@@ -235,7 +222,6 @@ describe("15-17. postcare unavailability and consultation", () => {
   });
 
   it("an ALREADY SENT postcare is still 'sent' even with no client email now", () => {
-    // The email left; deleting the address later cannot un-send it.
     const s = resolveFinishAppointmentState(
       input({ clientEmail: null, postcareSentAt: "2026-07-31T14:45:00Z" }),
     );
@@ -258,10 +244,6 @@ describe("18-19. purity and the injected clock", () => {
     );
   });
 
-  // B6: the boundary moved from ends_at to starts_at, and stayed INCLUSIVE.
-  // Exactly starts_at is ready; one millisecond earlier is not. This mirrors
-  // mark_appointment_complete's `starts_at > now()` refusal, so the presenter
-  // cannot offer a button the database would reject.
   it("the boundary AT starts_at counts as started (inclusive)", () => {
     const startsAt = "2026-07-31T15:00:00Z";
     const endsAt = "2026-07-31T16:00:00Z";
@@ -281,8 +263,6 @@ describe("18-19. purity and the injected clock", () => {
     expect(oneMsBefore.completion.kind).toBe("before_start");
   });
 
-  // The rule that makes B6 safe: a visit that has begun but NOT ended is
-  // explicitly completable. Under the old ends_at rule this was "before_end".
   it("MID-VISIT — started but not ended is READY (the whole point of B6)", () => {
     const s = resolveFinishAppointmentState(
       input({

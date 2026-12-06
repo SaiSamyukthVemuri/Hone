@@ -1,31 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 
-// Consent signing integrity: the stale-form race.
-//
-// THE BUG THIS FILE EXISTS FOR.
-// The portal renders a live consent template at version N. The client reads
-// that exact title/body, types their name, and submits. Between render and
-// submit the studio edits the template: updateConsentTemplateAction
-// (app/(app)/settings/consent/actions.ts) rewrites title/body and bumps
-// version to N+1 while touching NEITHER `status` NOR `is_live` — so the row
-// stays active + live and the signing action's four-clause lookup still
-// resolves it. The action then snapshots the CURRENT row.
-//
-// Result before the fix: a client_consent_signatures row whose
-// template_body_snapshot / template_version is text the client never saw,
-// attached to the name they typed against different text. The row is
-// internally self-consistent, so nothing downstream can detect it.
-//
-// These tests assert the CORRECTED behaviour: the browser carries back the
-// hash of what it actually rendered, purely as a COMPARAND, and the server
-// re-derives the canonical hash of the row it just resolved. Any difference
-// writes NOTHING and returns the approved stale-form message.
-//
-// The oracle here is behavioural, never a source grep: every case drives the
-// real action against an in-memory PostgREST fake and asserts on the rows
-// that did (or did not) land in client_consent_signatures.
-
 type Row = Record<string, unknown>;
 
 const STUDIO_ID = "11111111-1111-4111-8111-111111111111";
@@ -42,9 +17,6 @@ const db: {
   client_consent_signatures: Row[];
 } = { clients: [], consent_form_templates: [], client_consent_signatures: [] };
 
-// Minimal chainable PostgREST fake. Executes on await (`then`), on
-// `maybeSingle()` and on `single()`. Mirrors the shape used by
-// tests/app/intake/electrolysis-acknowledgement-wiring.test.ts.
 function makeBuilder(table: keyof typeof db) {
   const filters: Array<(r: Row) => boolean> = [];
   let op: "select" | "insert" = "select";
@@ -110,8 +82,6 @@ vi.mock("@/lib/payment-methods/refresh-card-authorization-pointer", () => ({
 
 const { signConsentFormAction } = await import("@/app/portal/consent-actions");
 
-// The exact product-approved refusal copy. Pinned as a literal so an edit to
-// the shipped string has to be a deliberate act.
 const STALE_MESSAGE =
   "This form changed while you were reviewing it. Please refresh and review the current version before signing.";
 
@@ -129,7 +99,6 @@ function seedTemplate(over: Row = {}) {
   });
 }
 
-// The hash the RENDER surface would have produced for the seeded v1 row.
 function renderedHashV1(over: Partial<{ title: string; body: string; version: number }> = {}) {
   return buildConsentTemplateSnapshot({
     title: over.title ?? TITLE_V1,
@@ -155,9 +124,6 @@ function signPayload(over: Record<string, string> = {}) {
   });
 }
 
-/** Simulates updateConsentTemplateAction: rewrites content, bumps version,
- *  and deliberately leaves status/is_live alone — which is what makes the
- *  race reachable at all. */
 function studioEditsTemplate(patch: Row) {
   const row = db.consent_form_templates.find((r) => r.id === TEMPLATE_ID)!;
   Object.assign(row, patch);
@@ -266,12 +232,6 @@ describe("2. the stale-render race fails closed", () => {
 
 describe("2b. a form_type flip is stale even when the hash still matches", () => {
   it("REJECTS a photo->other flip that would silently convert a DENY into an ACCEPT", () => {
-    // form_type is deliberately NOT in the canonical hash (template_hash is a
-    // persisted column whose format is a stored contract). A same-studio
-    // member can PATCH form_type via the Data API without touching
-    // title/body/version, leaving the hash intact -- and the else-branch of
-    // the photo block writes response='accepted' unconditionally. This is the
-    // exact harm the PR claims to close, so it gets its own comparand.
     db.consent_form_templates = [];
     db.consent_form_templates.push({
       id: TEMPLATE_ID,
@@ -309,10 +269,6 @@ describe("2b. a form_type flip is stale even when the hash still matches", () =>
   });
 
   it("staleness OUTRANKS the photo-response shape refusal", async () => {
-    // A client who rendered a 'general' form posts no response. If the owner
-    // then flips the type to photo_consent, resolving the photo branch first
-    // would tell the client to "choose your photo consent response" -- an
-    // instruction their screen cannot satisfy, forever. Staleness must win.
     seedTemplate({ form_type: "photo_consent" });
     const fd = signPayload({ rendered_form_type: "general" });
     fd.delete("response");
@@ -323,9 +279,6 @@ describe("2b. a form_type flip is stale even when the hash still matches", () =>
 
 describe("3. whitespace is canonical, not cosmetic", () => {
   it("treats a trailing-whitespace body edit as a real change", async () => {
-    // buildConsentTemplateSnapshot deliberately does NOT trim: the snapshot
-    // must capture exactly what the client saw. So a whitespace-only edit
-    // genuinely changes the hash and must fail closed like any other edit.
     seedTemplate();
     studioEditsTemplate({ body: `${BODY_V1} ` });
     const res = await signConsentFormAction(signPayload());
@@ -353,13 +306,6 @@ describe("4. the pre-existing four-clause lookup still governs", () => {
   });
 
   it("REJECTS on status alone, independently of is_live", async () => {
-    // Defence in depth. Migration 0072's CHECK (NOT is_live OR
-    // status='active') means this row shape cannot exist in production, so
-    // the case is deliberately unreachable-by-schema -- but the application
-    // clause must not silently depend on the CHECK. Without this case the
-    // is_live clause alone satisfies every draft/archived test and the
-    // status clause has no behavioural oracle at all: dropping
-    // .eq("status","active") from the core left the whole suite green.
     seedTemplate();
     studioEditsTemplate({ status: "archived", is_live: true });
     const res = await signConsentFormAction(signPayload());
@@ -368,8 +314,6 @@ describe("4. the pre-existing four-clause lookup still governs", () => {
   });
 
   it("REJECTS on is_live alone, independently of status", async () => {
-    // The mirror of the case above, so neither clause can be dropped
-    // without a red test.
     seedTemplate();
     studioEditsTemplate({ status: "active", is_live: false });
     const res = await signConsentFormAction(signPayload());

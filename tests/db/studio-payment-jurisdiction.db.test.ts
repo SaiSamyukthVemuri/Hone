@@ -11,22 +11,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// 0214 — PAY-CCY-02 (#824): per-studio payment country and currency
-// ===========================================================================
-//
-// Real database, real roles. Proves:
-//   J1  unknown stays missing; only explicitly verified onboarding creates a pair;
-//   J2  no browser role can read, write or call any of it;
-//   J3  the protected change command: allowed pairs only, audited, and refused
-//       once an account, money history or (unacknowledged) prices exist;
-//   J4  a charge attempt is prepared in its studio's currency, on an account in
-//       its studio's COUNTRY — country and currency are checked separately;
-//   J5  a prepared attempt's amount and currency never change;
-//   J6  a settlement is recorded in its studio's currency;
-//   J7  what Stripe says about an account is recorded write-once for country;
-//   J8  stale configuration fails closed under a real concurrent change.
-
 const created: SeededStudio[] = [];
 
 async function studio(label: string, verifiedPaymentJurisdiction = true): Promise<SeededStudio> {
@@ -45,8 +29,6 @@ afterAll(async () => {
       `delete from public.appointments where studio_id=$1`,
       `delete from public.studios where id=$1`,
     ]) {
-      // Settlements are undeletable by design (0187), so a studio that holds
-      // one stays behind, exactly as in appointment-settlement.db.test.ts.
       await adminQuery(sql, [s.studioId]).catch(() => undefined);
     }
   }
@@ -99,8 +81,6 @@ async function bindAccount(
   return accountId;
 }
 
-// Each appointment gets its own past hour, so several on one practitioner never
-// collide with the appointment overlap exclusion.
 let slot = 0;
 async function appointment(s: SeededStudio) {
   slot += 1;
@@ -116,7 +96,6 @@ async function appointment(s: SeededStudio) {
   return r.rows[0].id as string;
 }
 
-/** A no-show fee attempt: the smallest legal payment_charge_attempts row. */
 async function insertAttempt(
   s: SeededStudio,
   currency: string,
@@ -143,7 +122,6 @@ async function rejection(p: Promise<unknown>): Promise<string> {
   throw new Error("expected the statement to be refused");
 }
 
-// ---------------------------------------------------------------------------
 describe("J1 verified jurisdiction only", () => {
   it("a new studio remains UNKNOWN: no automatic country/currency row", async () => {
     const s = await studio("j1-unknown", false);
@@ -195,7 +173,6 @@ describe("J1 verified jurisdiction only", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J2 no browser role reaches the jurisdiction", () => {
   for (const role of ["anon", "authenticated"] as const) {
     it(`${role}: cannot read either table or call either command`, async () => {
@@ -250,7 +227,6 @@ describe("J2 no browser role reaches the jurisdiction", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J3 the protected change command", () => {
   it.each([
     ["CA", "usd"],
@@ -377,7 +353,6 @@ describe("J3 the protected change command", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J4 attempts follow the studio's currency AND its account's country", () => {
   it("Canadian regression: a cad attempt with no account (legacy) is accepted", async () => {
     const s = await studio("j4-ca");
@@ -439,7 +414,6 @@ describe("J4 attempts follow the studio's currency AND its account's country", (
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J5 a prepared attempt's money is immutable", () => {
   it("refuses a changed amount or currency; status writes are untouched", async () => {
     const s = await studio("j5");
@@ -459,7 +433,6 @@ describe("J5 a prepared attempt's money is immutable", () => {
               cancelled_reason='test' where id=$1`,
       [id],
     ).catch(async () => {
-      // Whatever the cancel shape requires, an ordinary non-money update works.
       await adminQuery(`update public.payment_charge_attempts set internal_note='n' where id=$1`, [id]);
     });
     const row = await adminQuery(
@@ -470,7 +443,6 @@ describe("J5 a prepared attempt's money is immutable", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J6 settlements are recorded in the studio's currency", () => {
   it.each([
     ["CA", "cad"],
@@ -495,7 +467,6 @@ describe("J6 settlements are recorded in the studio's currency", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J7 recording what Stripe says about an account", () => {
   async function record(studioId: string, acct: string, country: string, currency: string | null) {
     const r = await adminQuery(
@@ -539,14 +510,11 @@ describe("J7 recording what Stripe says about an account", () => {
     });
   });
 
-  // Codex P1 4244834151: the conflict used to be returned and then forgotten,
-  // so the recorded country (which matched) kept every charge path open.
   it("A PERSISTED CONFLICT STOPS CHARGING, even though the recorded country matches", async () => {
     const s = await studio("j7-conflict-blocks");
     await setJurisdiction(s.studioId, "US", "usd");
     const acct = await bindAccount(s.studioId);
     expect((await record(s.studioId, acct, "US", "usd")).out_matches).toBe(true);
-    // Negative control: before the conflict, the same insert is accepted.
     await expect(insertAttempt(s, "usd", acct)).resolves.toBeTruthy();
 
     expect((await record(s.studioId, acct, "CA", "cad")).out_result).toBe("country_conflict");
@@ -554,7 +522,6 @@ describe("J7 recording what Stripe says about an account", () => {
       /payment_account_country_conflict/,
     );
 
-    // A later report that agrees again does not clear it.
     expect(await record(s.studioId, acct, "US", "usd")).toMatchObject({
       out_result: "country_conflict",
       out_account_country: "US",
@@ -615,7 +582,6 @@ describe("J7 recording what Stripe says about an account", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J8 stale configuration fails closed under a concurrent change", () => {
   it.each([false, true])("payment SHARE then parent FK cannot deadlock the setter (prior price=%s)", async (priorPrice) => {
     const s = await studio("j8-parent-keyshare");
@@ -632,8 +598,6 @@ describe("J8 stale configuration fails closed under a concurrent change", () => 
       const payerPid = (await payer.query("select pg_backend_pid() pid")).rows[0].pid as number;
       const setterPid = (await setter.query("select pg_backend_pid() pid")).rows[0].pid as number;
       if (priorPrice) {
-        // The price trigger itself must retain jurisdiction SHARE before its
-        // parent FK lock, so a later payment in this same transaction is safe.
         await payer.query(`insert into public.services (studio_id,name,default_duration_minutes,price_cents,active,modality)
           values ($1,'Price before payment',30,9000,true,'electrolysis')`, [s.studioId]);
       } else {
@@ -644,8 +608,6 @@ describe("J8 stale configuration fails closed under a concurrent change", () => 
         [s.studioId],
       ).then((r) => ({ result: r.rows[0].out_result as string, error: null }), (error: unknown) => ({ result: null, error }));
 
-      // Observe the setter actually waiting on this payer, not a timing guess.
-      // It has passed its parent lock and is blocked at jurisdiction FOR UPDATE.
       const deadline = Date.now() + 2_000;
       let blocked = false;
       while (Date.now() < deadline) {
@@ -654,8 +616,6 @@ describe("J8 stale configuration fails closed under a concurrent change", () => 
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
       expect(blocked, "setter must reach the payer-held jurisdiction lock").toBe(true);
-      // The FK now needs studio KEY SHARE. Old parent FOR UPDATE creates a
-      // cycle here; NO KEY UPDATE lets this matching old-currency insert commit.
       await payer.query(
         `insert into public.payment_charge_attempts
            (studio_id,charge_reason,client_id,appointment_id,created_by_practitioner_id,
@@ -727,8 +687,6 @@ describe("J8 stale configuration fails closed under a concurrent change", () => 
            values ($1,$2,'Concurrent price',9000)`, [s.studioId, s.clientId],
         );
       }
-      // The uncommitted price holds the parent FK KEY SHARE; the setter must
-      // wait for it, then read its committed row in a fresh READ COMMITTED query.
       pending = setter.query(
         "select * from public.set_studio_payment_jurisdiction($1,'US','usd','operator:test','price race',false,'fixture:price-race')",
         [s.studioId],
@@ -749,7 +707,6 @@ describe("J8 stale configuration fails closed under a concurrent change", () => 
         "select count(*)::int n from public.studio_payment_jurisdiction_changes where studio_id=$1 and reason='price race'", [s.studioId],
       );
       expect(audit.rows[0].n).toBe(0);
-      // A legitimate explicit acknowledgement still works after serialization.
       expect((await setJurisdiction(s.studioId, "US", "usd", true)).out_result).toBe(known ? "changed" : "initialized");
     } finally {
       await writer.query("rollback").catch(() => undefined);
@@ -762,7 +719,6 @@ describe("J8 stale configuration fails closed under a concurrent change", () => 
   it("an attempt prepared against the old currency waits for the change and is refused", async () => {
     const s = await studio("j8");
     const appt = await appointment(s);
-    // Two real connections of their own, so the race is between transactions.
     const pool = new Pool({ connectionString: resolveLocalDbUrl(), max: 2 });
     const changer = await pool.connect();
     const preparer = await pool.connect();
@@ -774,8 +730,6 @@ describe("J8 stale configuration fails closed under a concurrent change", () => 
       );
       expect(changed.rows[0].out_result).toBe("changed");
 
-      // The preparer read "cad" before the change committed. Its insert blocks
-      // on the jurisdiction row lock the change command holds.
       const pending = preparer
         .query(
           `insert into public.payment_charge_attempts
@@ -814,9 +768,6 @@ describe("J8 stale configuration fails closed under a concurrent change", () => 
   });
 });
 
-// ---------------------------------------------------------------------------
-// Codex P1 4244982189. The Stripe account is created in the country stamped on
-// the provisioning claim, and that stamp serializes with the change command.
 describe("J9 account provisioning is stamped with the country it is created in", () => {
   type Q = (t: string, p?: unknown[]) => Promise<{ rows: Array<Record<string, unknown>> }>;
   async function claim(q: Q, studioId: string) {
@@ -854,13 +805,12 @@ describe("J9 account provisioning is stamped with the country it is created in",
         [s.studioId],
       );
       expect(changed.rows[0].out_result).toBe("changed");
-      // The owner's onboarding claim starts while the change is uncommitted.
       let settled = false;
       const pending = claim((t, p) => claimer.query(t, p), s.studioId).finally(() => {
         settled = true;
       });
       await new Promise((r) => setTimeout(r, 300));
-      expect(settled).toBe(false); // waiting on the jurisdiction row lock
+      expect(settled).toBe(false);
       await changer.query("commit");
       const c = await pending;
       expect(c.should_execute_stripe_call).toBe(true);
@@ -891,7 +841,7 @@ describe("J9 account provisioning is stamped with the country it is created in",
           settled = true;
         });
       await new Promise((r) => setTimeout(r, 300));
-      expect(settled).toBe(false); // waiting behind the claim's share lock
+      expect(settled).toBe(false);
       await claimer.query("commit");
       expect((await pending).rows[0].out_result).toBe("refused_payment_account");
       expect(await stamped(c.attempt_id)).toBe("CA");
@@ -907,7 +857,6 @@ describe("J9 account provisioning is stamped with the country it is created in",
   it("a pre-0214 stale claim is stamped when it is taken over, and not by a status-only update", async () => {
     const s = await studio("j9-legacy");
     const first = await claim(adminQuery, s.studioId);
-    // Simulate a row written before 0214: unstamped, its claim abandoned.
     await adminQuery(
       `alter table public.stripe_account_provisioning_attempts
          disable trigger stripe_account_provisioning_payment_country`,
@@ -926,7 +875,6 @@ describe("J9 account provisioning is stamped with the country it is created in",
            enable trigger stripe_account_provisioning_payment_country`,
       );
     }
-    // Negative control: an update that issues no new claim does not stamp.
     await adminQuery(
       `update public.stripe_account_provisioning_attempts set error_message = 'x' where id = $1`,
       [first.attempt_id],

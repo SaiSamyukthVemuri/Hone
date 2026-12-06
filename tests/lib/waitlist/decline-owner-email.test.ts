@@ -12,8 +12,6 @@ import { declineOwnerEmailRowEligible } from "@/lib/waitlist/decline-owner-email
 import { DECLINE_OWNER_EMAIL_FAILED_NOTICE_CAP, DECLINE_OWNER_EMAIL_FAILED_NOTICE_DAYS, DECLINE_OWNER_EMAIL_FAILED_NOTICE_MAX_PAGES, DECLINE_OWNER_EMAIL_FAILED_NOTICE_PAGE_ROWS, DECLINE_OWNER_EMAIL_MAX_ATTEMPTS, DECLINE_OWNER_EMAIL_RETRY_WINDOW_HOURS } from "@/lib/waitlist/decline-owner-email-gate";
 import { buildWaitlistDeclineOwnerEmail, WAITLIST_DECLINE_OWNER_BODY, WAITLIST_DECLINE_OWNER_SUBJECT } from "@/lib/email/templates/waitlist-decline-owner";
 
-// HON-7 item 4. Synthetic ids and addresses only. The fake below models the outbox table, the practitioners table and the auth user read.
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const INV = "22222222-2222-4222-8222-222222222222";
 const NOW = new Date("2026-11-09T12:00:00.000Z");
@@ -44,7 +42,6 @@ function world() {
         writes.push(patch);
         for (const r of hit) Object.assign(r, patch);
       }
-      // Copies, like a database: a reader must not see a row change under it.
       return hit.slice(0, limit).map((r) => ({ ...r }));
     };
     q.select = () => q;
@@ -52,13 +49,12 @@ function world() {
     q.eq = (c: string, v: unknown) => { f.push((r) => r[c] === v); return q; };
     q.is = (c: string, v: unknown) => { f.push((r) => r[c] === v); return q; };
     const cmp = (a: unknown, b: unknown): number | null => {
-      if (a === null || a === undefined) return null; // SQL: a comparison with NULL is never true
+      if (a === null || a === undefined) return null;
       if (typeof a === "number" && typeof b === "number") return a - b;
       return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
     };
     q.gte = (c: string, v: unknown) => { f.push((r) => { const d = cmp(r[c], v); return d !== null && d >= 0; }); return q; };
     q.lt = (c: string, v: unknown) => { f.push((r) => { const d = cmp(r[c], v); return d !== null && d < 0; }); return q; };
-    // the real filter string is `status.in.(held,failed),and(status.eq.sending,claimed_at.lt.<iso>)`
     q.or = (expr: string) => {
       const stale = /claimed_at\.lt\.([^)]+)\)/.exec(expr)?.[1] ?? "";
       f.push((r) => r.status === "held" || r.status === "failed" || (r.status === "sending" && !!r.claimed_at && String(r.claimed_at) < stale));
@@ -160,7 +156,7 @@ describe("one email to each current verified owner", () => {
     await w.run();
     const firstKey = w.sends[0].key;
     expect(firstKey).toMatch(/\/no-payload-digest$/);
-    w.users.get(o.uid)!.email = "changed-address@example.test"; // the owner changed their confirmed address
+    w.users.get(o.uid)!.email = "changed-address@example.test";
     w.setMode("accept");
     await dispatchDeclineOwnerEmail({ admin: w.admin, transport: w.transport, now: () => NOW, appOrigin: () => "https://other-origin.example.test" });
     const last = w.sends[w.sends.length - 1];
@@ -197,7 +193,6 @@ describe("one email to each current verified owner", () => {
     for (let i = 0; i < 120; i++) w.owner();
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     let t = 0;
-    // each clock read costs 1 ms against a 70 ms budget
     const deps = { admin: w.admin, transport: w.transport, now: () => NOW, appOrigin: () => "https://hone.example.test", clock: () => t++, budgetMs: 70 };
     const first = await dispatchDeclineOwnerEmail(deps);
     expect(first.sent).toBeGreaterThan(0);

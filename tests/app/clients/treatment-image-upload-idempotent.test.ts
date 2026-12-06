@@ -1,14 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// HON-43 upload retry, Codex P2 on #1951: a retry must be idempotent when the
-// upload's RESPONSE is lost. The connection can drop after the server stored
-// the photo; the screen then keeps the file and Retry sends it again. The
-// browser gives each selected file ONE id at selection and resends it on every
-// retry; the action uses it as the image id and storage path, so a repeat
-// stores nothing new and reports success. One row, one object.
-//
-// In-memory storage and metadata planes stand in for Supabase.
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
 const OTHER_CLIENT = "33333333-3333-3333-3333-333333333333";
@@ -21,12 +12,10 @@ const rows = new Map<string, Row>();
 const objects = new Map<string, Buffer>();
 const removed: string[] = [];
 let insertRaceOnce = false;
-// Interleaving hooks (Codex P2 round 2): run another attempt at a chosen point.
 let beforeRemove: (() => Promise<void>) | null = null;
 let beforeInsert: (() => Promise<void>) | null = null;
 let insertFailsOnce = false;
 let labelFails = false;
-// Codex P2 on #1951: storage refuses the RESTORING upload (a transient 503).
 let restoreFails = false;
 const labelCalls: Array<{ id: string; stage: string }> = [];
 
@@ -72,7 +61,7 @@ vi.mock("@/lib/supabase/server", () => ({
         labelCalls.push({ id: String(p.p_image_id), stage: String(p.p_stage) });
         if (labelFails) return { data: null, error: { code: "XX000", message: "label failed" } };
         const row = rows.get(String(p.p_image_id));
-        if (row) row.capture_stage = String(p.p_stage); // the command overwrites the current label
+        if (row) row.capture_stage = String(p.p_stage);
         return { data: true, error: null };
       }
       if (name !== "create_treatment_image_metadata") return { data: true, error: null };
@@ -83,12 +72,10 @@ vi.mock("@/lib/supabase/server", () => ({
         await hook();
       }
       if (insertFailsOnce) {
-        // A transient metadata failure (not a duplicate key).
         insertFailsOnce = false;
         return { data: null, error: { code: "08006", message: "connection failure" } };
       }
       if (insertRaceOnce) {
-        // A concurrent request with the same id recorded the row first.
         insertRaceOnce = false;
         rows.set(id, { id, studio_id: STUDIO, client_id: String(p.p_client_id), session_id: null, session_block_id: null, deleted_at: null, storage_path: String(p.p_storage_path) });
         return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
@@ -233,7 +220,6 @@ describe("upload retry with the same upload id", () => {
     for (const bad of ["../../etc", "not-a-uuid", `${UPLOAD_ID}/x`, ""]) {
       const res = await uploadTreatmentImageAction(formData(bad));
       if (bad === "") {
-        // An empty id is treated as absent: the server mints one (older pages).
         expect(res).toEqual({ ok: true });
       } else {
         expect(res.ok).toBe(false);
@@ -249,15 +235,11 @@ describe("upload retry with the same upload id", () => {
   });
 });
 
-// Codex P2 round 2 on #1951 (actions.ts:320): a disconnected attempt A is still
-// running when its retry B starts. A's metadata insert fails and its cleanup
-// removes the shared object. The photo B recorded must still have its object.
 describe("same-id attempts never leave a recorded photo without its object", () => {
   it("B records the photo while A is about to remove the object: the object survives", async () => {
-    insertFailsOnce = true; // A's insert fails transiently
+    insertFailsOnce = true;
     let b: Awaited<ReturnType<typeof uploadTreatmentImageAction>> | null = null;
     beforeRemove = async () => {
-      // B runs to completion between A's failed insert and A's removal.
       b = await uploadTreatmentImageAction(formData());
     };
     await uploadTreatmentImageAction(formData());
@@ -267,9 +249,8 @@ describe("same-id attempts never leave a recorded photo without its object", () 
   });
 
   it("A removes the object just before B records the photo: B puts the object back", async () => {
-    objects.set(EXPECTED_PATH, Buffer.from("sanitized-bytes")); // A's stored, unrecorded object
+    objects.set(EXPECTED_PATH, Buffer.from("sanitized-bytes"));
     beforeInsert = async () => {
-      // A's cleanup lands after B's upload, right before B's insert.
       objects.delete(EXPECTED_PATH);
     };
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
@@ -278,10 +259,6 @@ describe("same-id attempts never leave a recorded photo without its object", () 
   });
 });
 
-// Codex P2 on #1951 (actions.ts:284): the restoring upload's result was ignored,
-// so a storage refusal still reported success, the browser dropped its retained
-// file, and the gallery row pointed at a missing photo. A failed restore is a
-// retryable failure, and it never touches the recorded row.
 describe("a restore that storage refuses is a retryable failure", () => {
   it("retry of a recorded photo whose object is missing: the 503 is reported, the row stays", async () => {
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
@@ -291,7 +268,6 @@ describe("a restore that storage refuses is a retryable failure", () => {
     expect(r).toEqual({ ok: false, error: "Could not store the image. Please retry." });
     expect(rows.size).toBe(1);
     expect(objects.has(EXPECTED_PATH)).toBe(false);
-    // The next retry, with storage back, restores it and reports success.
     restoreFails = false;
     expect(await uploadTreatmentImageAction(formData())).toEqual({ ok: true });
     expect(objects.has(EXPECTED_PATH)).toBe(true);
@@ -309,9 +285,6 @@ describe("a restore that storage refuses is a retryable failure", () => {
   });
 });
 
-// Codex P2 round 2 on #1951 (actions.ts:255): the first attempt recorded the
-// photo but its label failed (labelNotSaved), and that response was lost. The
-// retry must not hide the warning.
 describe("a same-id retry keeps the capture-stage outcome", () => {
   it("re-attempts the label on retry and reports success when it now saves", async () => {
     labelFails = true;
@@ -325,13 +298,10 @@ describe("a same-id retry keeps the capture-stage outcome", () => {
     expect(rows.size).toBe(1);
   });
 
-  // Codex P2 on #1951 (actions.ts:269): the already-recorded retry replayed the original label unconditionally, so a Before saved,
-  // response lost, then corrected to After by a practitioner, flipped back to Before on retry. The replay is only for a photo whose
-  // original label operation is still unapplied (still unlabelled).
   it("keeps a later correction: Before saved, response lost, corrected to After, retry leaves After", async () => {
     expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"))).toEqual({ ok: true });
     expect(rows.get(UPLOAD_ID)?.capture_stage).toBe("before");
-    rows.get(UPLOAD_ID)!.capture_stage = "after"; // CaptureStageControl, by this or another practitioner
+    rows.get(UPLOAD_ID)!.capture_stage = "after";
     labelCalls.length = 0;
     expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"))).toEqual({ ok: true });
     expect(rows.get(UPLOAD_ID)?.capture_stage).toBe("after");
@@ -353,4 +323,3 @@ describe("a same-id retry keeps the capture-stage outcome", () => {
     expect(rows.size).toBe(1);
   });
 });
-

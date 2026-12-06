@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR: booking-drawer behavior (Chloe calendar friction). The outside-
-// availability override must reset OFF for each new booking attempt, the
-// practitioner's clicked time must be preserved (never snapped to a different
-// suggested slot), and booking outside availability must require an explicit
-// confirmation. vitest env is "node" (no DOM) → verified by source pins.
 const DRAWER = readFileSync(
   path.resolve(__dirname, "../../../app/(app)/calendar/QuickBookDrawer.tsx"),
   "utf8",
@@ -19,7 +14,6 @@ describe("override resets OFF for each booking attempt (not sticky)", () => {
     expect(closeBlock).toMatch(/setOverrideConfirmed\(false\)/);
   });
   it("resets on a NEW bare-click slot (the else branch no longer leaks the prior override)", () => {
-    // the draft-change effect's else branch (bare click) resets the prior override and never inherits confirmation
     expect(DRAWER).toMatch(/A bare click starts a fresh draft[\s\S]*setOverrideEnabled\(rebookDuration !== null\)[\s\S]*setOverrideConfirmed\(false\)/);
   });
   it("resets after a FAILED submit so it is not stuck on for the next attempt", () => {
@@ -31,7 +25,6 @@ describe("override resets OFF for each booking attempt (not sticky)", () => {
     expect(DRAWER).toMatch(/router\.refresh\(\);\s*\n\s*onClose\(\);/);
   });
   it("a drag still SOFT-enables override (that hint is per-attempt, resets on new draft)", () => {
-    // the only literal true-enable is the drag branch; the checkbox uses e.target.checked
     expect(DRAWER.match(/setOverrideEnabled\(true\)/g)?.length).toBe(1);
     expect(DRAWER).toMatch(/if \(dragMinutes && dragMinutes > 0\) \{[\s\S]*?setOverrideEnabled\(true\)/);
   });
@@ -43,7 +36,6 @@ describe("practitioner clicked time is preserved (never snapped to a different s
     expect(DRAWER).toMatch(/utcInstantFromLocal\(\s*draft!\.localDate,\s*overrideLocalTime,\s*studioTimezone,?\s*\)/);
   });
   it("smart scheduling only preselects an EXACT-match slot, never a different suggestion", () => {
-    // exact match on the clicked time, else null — no nearest-slot substitution
     expect(DRAWER).toMatch(/futureSlots\.find\(\(s\) => s\.startLabel === targetHint\)/);
     expect(DRAWER).toMatch(/setPickedSlot\(exact \?\? null\)/);
   });

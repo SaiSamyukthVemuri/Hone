@@ -12,9 +12,6 @@ import {
   parseManualFeeLiveStudios,
 } from "@/lib/billing/live-charge-reason-allowlist";
 
-// Per-studio, per-reason live enablement for the two manual fees (route (a): env
-// allowlists, no migration). Synthetic ids only. The default is EMPTY, so a held fee stays held.
-
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 const FEES = ["no_show_fee", "late_cancellation_fee"] as const;

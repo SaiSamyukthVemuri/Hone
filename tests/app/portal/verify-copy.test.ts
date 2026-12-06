@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// The email and fresh sign-in page explain the TTL. Someone using an old
-// message gets an actionable recovery prompt without diagnosing their session.
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -29,11 +27,9 @@ describe("portal verify-page expiry copy matches the 60-minute TTL", () => {
     expect(HELPER).toMatch(/PORTAL_MAGIC_LINK_TTL_MS = 60 \* 60 \* 1000;/);
   });
   it("the verify page still uses the one-time token and keeps its checks", () => {
-    // the token hash-lookup + expiry + single-use checks are still present.
     expect(VERIFY).toMatch(/hashToken/);
     expect(VERIFY).toMatch(/expires_at/);
     expect(VERIFY).toMatch(/consumed_at/);
-    // the copy change introduced no TTL redefinition on the verify page.
     expect(VERIFY).not.toMatch(/MAGIC_LINK_TTL_MS\s*=/);
   });
 });

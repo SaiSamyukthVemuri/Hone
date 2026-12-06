@@ -2,25 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #173. Source-grep tests pin the load-bearing shape of
-// runSessionPaymentCharge. The execution helper is the only NEW
-// paymentIntents.create call site in the repo (allowlisted in
-// scripts/check-stripe-gates.mjs). These tests guard the
-// surrounding safety chain so a refactor cannot quietly drop one
-// of the structural invariants:
-//
-//   * server-only boundary
-//   * live-mode early return
-//   * row-level live-mode + reason guards
-//   * PR #170 current-card-authorization re-check at execution
-//   * card lineage re-verification
-//   * atomic claim via RPC BEFORE Stripe call
-//   * deterministic idempotency key
-//   * off_session + confirm true
-//   * metadata fully populated for future webhook reconciliation
-//   * success / failure outcomes write the same fields manual_fee
-//     writes, on the same column names
-
 const HELPER_PATH = path.resolve(
   __dirname,
   "../../../lib/billing/session-payment-charge.ts",
@@ -40,8 +21,6 @@ describe("runSessionPaymentCharge: server boundary + admin client", () => {
 describe("runSessionPaymentCharge: live-mode guards (PR #323: env-gated)", () => {
   it("derives the deployment mode from inferStripeLivemode() (no hard early return)", () => {
     expect(HELPER).toMatch(/const livemode = inferStripeLivemode\(\)/);
-    // The old hard `inferStripeLivemode() === true` dormancy early-return is gone
-    // (check code only; comments may reference the removed guard).
     const code = HELPER.split("\n")
       .filter((l) => !/^\s*\/\//.test(l))
       .join("\n");
@@ -78,12 +57,6 @@ describe("runSessionPaymentCharge: status-machine guards", () => {
 });
 
 describe("runSessionPaymentCharge: PR #170 + PR #177 card-authorization re-check", () => {
-  // PR #170 introduced the current-version recheck via
-  // getCardAuthorizationStatus. PR #177 tightened the recheck to
-  // also catch a stale card_authorization_signature_id pointer on
-  // the active card row -- the same gap docs/16 §5.11 found in
-  // production. The execute path now calls the charge-ready helper
-  // and surfaces the explicit "Client must re-sign" remedy.
   it("calls getChargeReadyCardAuthorizationStatus and refuses if kind !== 'signed_current'", () => {
     expect(HELPER).toMatch(/getChargeReadyCardAuthorizationStatus/);
     expect(HELPER).toMatch(
@@ -123,9 +96,6 @@ describe("runSessionPaymentCharge: atomic claim RPC", () => {
   });
 
   it("the claim happens BEFORE the paymentIntents.create call", () => {
-    // The claim must precede the Stripe call so a network failure
-    // mid-Stripe cannot result in a still-'ready' row being
-    // re-charged on the next click.
     const claimIdx = HELPER.search(/claim_session_payment_charge_attempt/);
     const createIdx = HELPER.search(/paymentIntents\.create/);
     expect(claimIdx).toBeGreaterThan(-1);
@@ -190,10 +160,6 @@ describe("runSessionPaymentCharge: paymentIntents.create parameters", () => {
   });
 
   it("does NOT set application_fee_amount (Hone 0% platform fee in v1)", () => {
-    // The header comment legitimately documents the 0% Hone
-    // platform fee decision and names the omitted parameter; we
-    // check the actual call site (the paymentIntents.create
-    // argument object) does not include the field.
     const callArgs =
       HELPER.match(/paymentIntents\.create\(\s*\{([\s\S]*?)\},/)?.[1] ?? "";
     expect(callArgs).not.toMatch(/application_fee_amount/);
@@ -252,7 +218,6 @@ describe("PR #320: accurate charge description (no 'session null')", () => {
 
 describe("PR #320: requires_action is canceled, never silently terminal", () => {
   it("both charge paths route requires_action to finalizeRequiresActionPaymentIntent BEFORE writing failed", () => {
-    // create path (runSessionPaymentCharge) + reconcile path both branch first.
     const occurrences = HELPER.match(
       /if \(pi\.status === "requires_action"\) \{\s*return finalizeRequiresActionPaymentIntent\(/g,
     );
@@ -260,13 +225,11 @@ describe("PR #320: requires_action is canceled, never silently terminal", () => 
   });
 
   it("finalizeRequiresActionPaymentIntent cancels the PaymentIntent (the one cancel call site)", () => {
-    // Count the actual CALL (with paren), not comment mentions of the method.
     const cancels = HELPER.match(/paymentIntents\.cancel\(/g);
     expect(cancels?.length).toBe(1);
     const fn = HELPER.slice(
       HELPER.indexOf("async function finalizeRequiresActionPaymentIntent"),
     );
-    // E1: the single call site is now the shared helper; the finalizer routes through it.
     expect(fn).toMatch(/await cancelPaymentIntentConfirmed\(args\.stripe, args\.pi, args\.stripeAccountId\)/);
     expect(HELPER).toMatch(/export async function cancelPaymentIntentConfirmed[\s\S]{0,700}paymentIntents\.cancel\(/);
   });
@@ -290,7 +253,6 @@ describe("PR #320: requires_action is canceled, never silently terminal", () => 
     expect(catchBlock).toMatch(/severity:\s*"critical"/);
     expect(catchBlock).toMatch(/event:\s*"session_payment_requires_action_cancel_failed"/);
     expect(catchBlock).toMatch(/outcome:\s*"needs_manual_review"/);
-    // The unresolved-Stripe-outcome path must NOT claim terminal failure.
     expect(catchBlock).not.toMatch(/writeFailedOutcome\(/);
     expect(catchBlock).not.toMatch(/outcome:\s*"failed"/);
   });
@@ -341,9 +303,6 @@ describe("runSessionPaymentCharge: no forbidden behavior added", () => {
   });
 
   it("does NOT touch manual_fee_charge_attempts", () => {
-    // The header comment names the legacy table to document the
-    // boundary. What we forbid is an actual .from() call against
-    // that table from inside the helper.
     expect(HELPER).not.toMatch(/\.from\("manual_fee_charge_attempts"\)/);
     expect(HELPER).not.toMatch(/\.rpc\("claim_manual_fee_charge_attempt"/);
   });
@@ -356,10 +315,6 @@ describe("runSessionPaymentCharge: no forbidden behavior added", () => {
   });
 
   it("the file is the ONLY new paymentIntents.create call site in the repo", () => {
-    // Counts the literal call expression `stripe.paymentIntents.create`.
-    // We expect exactly 1 (the call) plus 0 substring references in
-    // comments (those were rephrased so the gate script can count
-    // cleanly).
     const callMatches = HELPER.match(/paymentIntents\.create/g) ?? [];
     expect(callMatches.length).toBe(1);
   });

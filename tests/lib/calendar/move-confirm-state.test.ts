@@ -8,23 +8,6 @@ import {
   type MoveConfirmInput,
 } from "@/app/(app)/calendar/move-confirm-state";
 
-// EMERG-02 — the Move appointment confirm gate.
-//
-// The customer report was "custom date + time entered, override acknowledged,
-// MOVE APPOINTMENT still greyed out, no explanation". The disabled state turned
-// out to be CORRECT (see the authority note below); the missing half was the
-// explanation. These pin BOTH halves from the one function that produces them,
-// which is the only reason they cannot drift apart.
-//
-// AUTHORITY: `move_or_reassign_appointment` coalesces a NULL target to the
-// appointment's current practitioner and validates it independently — on a
-// capacity-ON studio an inactive/ineligible holder returns
-// `practitioner_reassignment_required` (0144 -> 0174). tests/db/
-// move-target-integrity.db.test.ts proves that against the real database.
-// So the reassignment gate below MIRRORS the server; it is not a UI rule, and
-// "fixing" it by enabling the button would submit a move the DB refuses.
-
-// Owner, capacity ON, healthy current practitioner, valid future custom time.
 const base: MoveConfirmInput = {
   mode: "custom_time",
   submitting: false,
@@ -37,13 +20,9 @@ const base: MoveConfirmInput = {
   date: "2031-09-15",
   customTime: "05:00",
   ackOverride: true,
-  // The two spellings are deliberate: PostgREST renders `timestamptz` with an
-  // offset (and microseconds), a generated slot is Date#toISOString. The
-  // same-instant cases below differ ONLY in spelling — that is the defect.
   currentStartsAt: "2031-09-15T10:00:00+00:00",
   proposedStartsAt: "2031-09-15T11:00:00.000Z",
 };
-// The appointment's current start, spelled the way a generated slot would be.
 const SAME_INSTANT_OTHER_SPELLING = "2031-09-15T10:00:00.000Z";
 const state = (over: Partial<MoveConfirmInput> = {}) => moveConfirmState({ ...base, ...over });
 
@@ -53,8 +32,6 @@ describe("A — time-only custom move with a healthy practitioner", () => {
     expect(s.canConfirm).toBe(true);
     expect(s.disabledReason).toBeNull();
     expect(s.isReassign).toBe(false);
-    // The brief is explicit: never show the practitioner message for a
-    // legitimate time-only custom move.
     expect(s.reassignmentRequired).toBe(false);
     expect(s.reassignmentNotice).toBeNull();
   });
@@ -88,7 +65,6 @@ describe("custom time entry", () => {
 });
 
 describe("the reported case — the current practitioner can no longer hold it", () => {
-  // The DB refuses to PRESERVE this practitioner, so blocking is correct.
   const ineligible = { eligibleIds: ["p-b"], target: "", currentPractitionerId: "p-a" };
 
   it("blocks the custom-time move and names the missing prerequisite", () => {
@@ -99,8 +75,6 @@ describe("the reported case — the current practitioner can no longer hold it",
   });
 
   it("says WHY even when the appointment holds NO practitioner (the silent case)", () => {
-    // practitioner_id is ON DELETE SET NULL. The old gate required a non-empty
-    // current id before showing any notice, so this state explained nothing.
     const s = state({ eligibleIds: ["p-b"], target: "", currentPractitionerId: "" });
     expect(s.canConfirm).toBe(false);
     expect(s.disabledReason).toBe(MOVE_REASON.reassignmentRequired);
@@ -108,8 +82,6 @@ describe("the reported case — the current practitioner can no longer hold it",
   });
 
   it("reports the practitioner blocker AHEAD of any time prerequisite", () => {
-    // No date/time entry can satisfy it, so telling the owner to pick a time
-    // would send them down a dead end.
     const s = state({ ...ineligible, date: "", customTime: "", ackOverride: false });
     expect(s.disabledReason).toBe(MOVE_REASON.reassignmentRequired);
   });
@@ -200,7 +172,6 @@ describe("submission", () => {
   it("blocks while a mutation is in flight and adds no second sentence", () => {
     const s = state({ submitting: true });
     expect(s.canConfirm).toBe(false);
-    // The button itself already reads "Moving appointment…".
     expect(s.disabledReason).toBeNull();
   });
 });
@@ -248,19 +219,7 @@ describe("the invariant that keeps copy and button state together", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// EMERG-02 P2 — ONE timestamp law for BOTH modes.
-//
-// A generated slot's `start` is Date#toISOString ("...T15:00:00.000Z"); the
-// appointment's own start arrives from PostgREST, which renders `timestamptz`
-// with an offset and microsecond precision ("...T15:00:00.074892+00:00").
-// The available-slot branch used to compare those as RAW STRINGS while the
-// custom-time branch parsed them — two different laws — so re-selecting the
-// appointment's current slot read as a move, enabled the button, and reached
-// the RPC only to be told `no_change`.
-// ---------------------------------------------------------------------------
-
-const CURRENT = "2031-09-15T10:00:00+00:00"; // as the server spells it
+const CURRENT = "2031-09-15T10:00:00+00:00";
 
 describe("isDifferentInstant — parse, never normalise text", () => {
   it("A — Z and +00:00 are the SAME instant", () => {
@@ -274,9 +233,7 @@ describe("isDifferentInstant — parse, never normalise text", () => {
   });
 
   it("tolerates the microsecond precision PostgREST actually emits", () => {
-    // Real wire value observed from the local stack.
     expect(isDifferentInstant("2031-09-15T10:00:00.074000+00:00", "2031-09-15T10:00:00.074Z")).toBe(false);
-    // Sub-second differences are REAL differences; nothing is rounded away.
     expect(isDifferentInstant("2031-09-15T10:00:00.074+00:00", "2031-09-15T10:00:00.000Z")).toBe(true);
   });
 
@@ -354,7 +311,6 @@ describe("the gate applies that one law in BOTH modes", () => {
 });
 
 describe("capacity OFF — an inactive or missing holder never blocks a time-only move (Codex P2)", () => {
-  // Capacity OFF is studio-wide: `move_appointment_core` (0220) lets an owner move the time and keep the holder.
   const off = { holderMustBeValid: false, target: "", currentPractitionerId: "p-gone" } as const;
   it("inactive holder, nothing chosen, valid custom time: enabled, no notice, not a reassignment", () => {
     const s = state({ ...off });

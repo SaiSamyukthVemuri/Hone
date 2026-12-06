@@ -15,13 +15,6 @@ import { isPrKeyViolations, keyCorpusViolations, keyPurityViolations, keysEqualV
 import { REAL } from "./support/world";
 import { budgetGuard, SLOW_ROW_MS } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — ENG-LOOP V1 05A row 1, PrSnapshotKey.
-// Oracle: PR-SNAPSHOT-01 §2 and §15 (nine fields, strict) and SPEC-05A §0 (exact
-// GraphQL fields, closed reasons, frozen records, nothing throws). Expected
-// outcomes come from support/key-oracle.ts, never from the implementation.
-// ===========================================================================
-
 const OPEN_800 = {
   number: 800,
   state: "OPEN" as const,
@@ -131,7 +124,6 @@ describe("row 1 verify: parsePrKey against an independent oracle", { timeout: SL
   });
 
   it("nothing throws on hostile objects (§0 'Nothing throws'): a throwing getter, a throwing Proxy", () => {
-    // Not reachable from JSON.parse output; recorded as a literal §0 check.
     const throwingGetter = Object.defineProperty({}, "data", {
       enumerable: true,
       get() {
@@ -192,8 +184,6 @@ describe("row 1 verify: parsePrKey against an independent oracle", { timeout: SL
       expect(isUnknownReason(res?.reason), `${label}: ${res?.reason}`).toBe(true);
       expect(res?.reason, `${label} (§0: exotic input is malformed)`).toBe("malformed");
     }
-    // A null-prototype copy of a valid answer carries the same values: it may parse or
-    // fail closed, but it must not throw and must never yield a different key.
     const np = noThrow(() => parsePrKey(nullProto(rawKey(OPEN_800)), { expectedNumber: 800 }));
     expect(np.threw).toBe(false);
     const npv = (np as any).value;
@@ -232,7 +222,6 @@ describe("row 1 verify: the closed reason set", () => {
       "malformed",
       "pr_key_moved",
       "unstable_snapshot",
-      // SPEC §5
       "fork_head",
       "diff_too_large",
       "ci_definition_changed",
@@ -240,7 +229,6 @@ describe("row 1 verify: the closed reason set", () => {
       "base_ref_changed",
       "shared_head",
       "base_history_unverified",
-      // SPEC §3, CAP-01 §4 / CI-ATTEST-01 §5
       "ci_candidate_listing_too_large",
       "unrecognized_ci_status",
       "unrecognized_ci_conclusion",

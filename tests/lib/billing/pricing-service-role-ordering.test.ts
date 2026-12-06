@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// client_pricing is owner-only through the Data API (0303), so the billing loaders read it on the
-// service role. That is safe ONLY because each service-role read sits AFTER an RLS-scoped user-client
-// read that proves membership and scope. This pins the ordering: when the scoped read finds nothing
-// (another studio, a missing appointment or session), the service-role client is never asked for a price.
-
 type Rows = { data: unknown; error: unknown };
 const h = vi.hoisted(() => ({
   user: {} as Record<string, { data: unknown; error: unknown }>,

@@ -77,7 +77,6 @@ describe("setup reminders are dismissable and only the reminder hides", () => {
     const r = applyDismissals(m, [{ itemKey: "payment_setup:studio", instanceToken: "no_account" }]);
     expect(r.shown.studioItems).toHaveLength(0);
     expect(r.dismissed[0]).toEqual(expect.objectContaining({ kind: "studio", who: "Payments", href: "/settings/payments" }));
-    // The input model and the todo item (the real setup status carrier) are unchanged.
     expect(m.studioItems).toHaveLength(1);
     expect(item.reason).toBe("Stripe not connected yet");
   });

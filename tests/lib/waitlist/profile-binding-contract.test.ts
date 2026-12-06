@@ -12,7 +12,6 @@ const SOURCE = readFileSync(
   "utf8",
 );
 
-/** Comments stripped, so a rule NAMED in prose cannot satisfy a scan for it. */
 function code(src: string): string {
   return src
     .replace(/\/\*[\s\S]*?\*\//g, " ")
@@ -23,8 +22,6 @@ describe("the binding contract describes a binding — it is not one", () => {
   const body = code(SOURCE);
 
   it("NON-VACUITY — stripping comments leaves real code", () => {
-    // This file is comment-heavy; a stripper that ate everything would make
-    // every assertion below pass trivially.
     expect(body).toContain("export interface WaitlistProfileAdapter");
     expect(body).toContain("joinWithProfile");
     expect(body.length).toBeGreaterThan(600);
@@ -48,8 +45,6 @@ describe("the binding contract describes a binding — it is not one", () => {
   });
 
   it("declares no executable command — every member is a TYPE", () => {
-    // An interface method is a signature; a function body would be an
-    // implementation. There is no `async function` and no `await` here.
     expect(body).not.toMatch(/\basync\s+function\b/);
     expect(body).not.toMatch(/\bawait\b/);
   });
@@ -61,9 +56,6 @@ describe("the binding contract describes a binding — it is not one", () => {
 
 describe("the refusal vocabulary cannot become an oracle", () => {
   it("has ONE code for every unusable token", () => {
-    // Invalid, revoked, expired and already-completed must be
-    // indistinguishable: "this token was valid but already used" is itself a
-    // disclosure about a named person.
     expect(COMPLETION_REFUSALS).toContain("not_authorized");
     for (const leaky of [
       "token_expired",
@@ -93,7 +85,6 @@ describe("the WAIT-04B checklist is complete", () => {
     expect(WAIT_04B_PREREQUISITES).toContain("profile_columns");
     expect(WAIT_04B_PREREQUISITES).toContain("availability_authority_0193");
     expect(WAIT_04B_PREREQUISITES).toContain("completion_capability_0193");
-    // The one that gates sending at all.
     expect(WAIT_04B_PREREQUISITES).toContain("inbound_stop_reaches_entries");
   });
 });

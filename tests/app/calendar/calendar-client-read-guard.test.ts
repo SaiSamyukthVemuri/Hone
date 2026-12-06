@@ -2,20 +2,6 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 
-// HON-58: the guard BINDS to what the calendar reads, it does not spell-check.
-//
-// It scans, as text, (a) every file under app/(app)/calendar and (b) every helper those files import BY NAME from lib/**
-// (the exported function or constant's own body, with the string constants it references substituted in). In that text it
-// checks every read of the clients table, however it is spelled:
-//   * `.from("clients")` followed by `.select(ARG)`: ARG must be a string literal after substitution, never a variable or a
-//     call whose value this test cannot see, never empty, never containing `*`;
-//   * every `clients(...)` / `clients!fk(...)` embed: the only `${...}` allowed inside is `preferredNameColumn(<name>)`; any
-//     other placeholder (a shared string or helper spliced into the select) fails, because its value cannot be bound here;
-//   * no `*`, no legal identity table or `legal_*` column inside any of them.
-// And in every scanned file: no `client_legal_identities`, no `legal_given/middle/family_name`, no import of the legal-identity reader.
-// Bound (stated, not hidden): a helper's own callees are not followed; the loader the calendar page uses is covered at run time by
-// tests/lib/booking/calendar-display-name.test.ts, which captures the real select string.
-
 const ROOT = process.cwd();
 const CAL_DIR = join(ROOT, "app/(app)/calendar");
 
@@ -41,7 +27,6 @@ function balanced(src: string, open: number, o = "(", c = ")"): string | null {
   }
   return null;
 }
-/** The text of `export [async] function NAME` or `export const NAME`, or null. */
 function symbolText(src: string, name: string): string | null {
   const m = new RegExp(`export\\s+(?:async\\s+)?(?:function\\s+${name}\\b|const\\s+${name}\\b)`).exec(src);
   if (!m) return null;
@@ -50,7 +35,6 @@ function symbolText(src: string, name: string): string | null {
   if (m[0].includes("const") && (semi !== -1 && (brace === -1 || semi < brace))) return src.slice(m.index, semi + 1);
   return brace === -1 ? null : src.slice(m.index, brace) + (balanced(src, brace, "{", "}") ?? "");
 }
-/** Replace identifiers that name a string constant in `module` with that constant's literal text. */
 function substituteConstants(text: string, module: string): string {
   return text.replace(/\.select\(\s*([A-Z][A-Z0-9_]+)\s*\)/g, (whole, id: string) => {
     const m = new RegExp(`const\\s+${id}\\s*=\\s*(["\`])([\\s\\S]*?)\\1`).exec(module);
@@ -61,13 +45,11 @@ function substituteConstants(text: string, module: string): string {
 type Finding = string;
 export function checkClientReads(text: string, label: string): Finding[] {
   const out: Finding[] = [];
-  // Reads through .from("clients").
   for (const m of text.matchAll(/\.from\(\s*["'`]clients["'`]\s*\)/g)) {
     const tail = text.slice(m.index! + m[0].length);
     const sel = /\.select\(/.exec(tail);
-    // The chain ends at the first `;`: a select after that belongs to another statement.
     const stop = tail.indexOf(";");
-    if (!sel || (stop !== -1 && sel.index > stop)) continue; // a write with no returning select, or no read at all
+    if (!sel || (stop !== -1 && sel.index > stop)) continue;
     const arg = balanced(tail, sel.index + ".select".length)?.trim() ?? "";
     if (arg === "") out.push(`${label}: .from("clients").select() with no column list`);
     else if (!/^(["'`])[\s\S]*\1$/.test(arg)) out.push(`${label}: .from("clients").select(${arg.slice(0, 40)}) is not a literal this guard can read`);
@@ -77,11 +59,9 @@ export function checkClientReads(text: string, label: string): Finding[] {
       if (/\$\{/.test(rest)) out.push(`${label}: .from("clients").select splices a value this guard cannot read`);
     }
   }
-  // Embeds: clients(...) and clients!fk(...).
   for (const m of text.matchAll(/\bclients(?:![A-Za-z0-9_]+)?\(/g)) {
     const open = m.index! + m[0].length - 1;
     const inner = balanced(text, open) ?? "";
-    // A `clients(` that is prose in a comment is not an embed: embeds list columns, so require a column-ish first token.
     if (!/^\s*[*$A-Za-z_]/.test(inner)) continue;
     const line = text.slice(text.lastIndexOf("\n", m.index!) + 1, m.index!);
     if (/^\s*(\/\/|\*)/.test(line)) continue;

@@ -13,20 +13,9 @@ import {
   treatmentAreaLabel,
 } from "@/lib/waitlist/treatment-area-catalog";
 
-// WAIT-04A — THE CATALOG IS THE ONLY DOOR.
-//
-// The product rule is that a waitlist prospect's treatment areas come from
-// Hone's structured catalog and from nowhere else: no "Other", no free text, no
-// fallback limb. That rule is only worth stating if an arbitrary string
-// genuinely cannot reach the submission model, so most of this file is negative
-// controls — and each one is paired with a positive assertion, because a guard
-// that rejects EVERYTHING would pass every negative test in isolation.
-
 describe("the catalog mirrors lib/constants and drops exactly one member", () => {
   it("holds AREAS minus 'Other' and minus the practitioner-only areas, as a set", () => {
     const labels = TREATMENT_AREA_IDS.map((id) => TREATMENT_AREA_LABEL[id]);
-    // Re-derived FROM the canonical source, not re-typed: adding an area to
-    // lib/constants.ts without adding it here reds this test.
     expect([...labels].sort()).toEqual([...canonicalProspectAreaLabels()].sort());
   });
 
@@ -44,9 +33,6 @@ describe("the catalog mirrors lib/constants and drops exactly one member", () =>
   });
 
   it("keeps 'Full face', which AREA_REGIONS omits", () => {
-    // NON-VACUITY for the grouping choice: the catalog is AREAS-derived, not
-    // AREA_REGIONS-derived, so the composite a prospect may legitimately want
-    // survives.
     const groupedInConstants = AREA_REGIONS.flatMap((g) => g.areas);
     expect(groupedInConstants).not.toContain("Full face");
     expect(TREATMENT_AREA_LABEL.full_face).toBe("Full face");
@@ -74,8 +60,6 @@ describe("the region grouping partitions the catalog exactly", () => {
 });
 
 describe("NEGATIVE CONTROL — an arbitrary string is not a treatment area", () => {
-  // Every one of these is a plausible way a wrong value arrives: a forged post,
-  // a stale client, a copy-paste of a LABEL, a case slip, a prototype probe.
   const rejected = [
     "",
     " ",
@@ -121,11 +105,7 @@ describe("NEGATIVE CONTROL — an arbitrary string is not a treatment area", () 
   });
 
   it("a prototype key cannot borrow a label from Object.prototype", () => {
-    // TREATMENT_AREA_LABEL is an object literal, so a raw lookup of
-    // "__proto__"/"toString" would return something truthy. The guard is what
-    // stops that value ever reaching the lookup.
     expect(isTreatmentAreaId("toString")).toBe(false);
-    // And the typed accessor only ever sees ids that passed the guard.
     expect(treatmentAreaLabel("chin")).toBe("Chin");
   });
 });
@@ -133,9 +113,6 @@ describe("NEGATIVE CONTROL — an arbitrary string is not a treatment area", () 
 describe("NEGATIVE CONTROL — one bad entry refuses the WHOLE selection", () => {
   it("does not silently filter the unknown entry away", () => {
     const mixed = parseTreatmentAreaIds(["chin", "elbow", "neck"]);
-    // The dangerous alternative is `{ ok: true, value: ["chin","neck"] }` — a
-    // confirmed join for a DIFFERENT set of areas than the one submitted, with
-    // nothing on either side saying so.
     expect(mixed.ok).toBe(false);
     expect(mixed).toEqual({ ok: false, code: "unknown_area" });
   });
@@ -169,7 +146,6 @@ describe("selection shape", () => {
   });
 
   it("collapses duplicates rather than refusing them", () => {
-    // A double-click is unambiguous; refusing it would be hostile.
     expect(parseTreatmentAreaIds(["chin", "chin", "neck"])).toEqual({
       ok: true,
       value: ["chin", "neck"],
@@ -179,7 +155,6 @@ describe("selection shape", () => {
   it("orders by the CATALOG, not by click order", () => {
     const clicked = parseTreatmentAreaIds(["feet", "chin", "back"]);
     expect(clicked).toEqual({ ok: true, value: ["chin", "back", "feet"] });
-    // Two equivalent selections are therefore equal arrays.
     expect(parseTreatmentAreaIds(["back", "feet", "chin"])).toEqual(clicked);
   });
 });

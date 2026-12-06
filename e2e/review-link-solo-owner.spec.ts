@@ -12,9 +12,6 @@ import {
   sql,
 } from "./helpers/seed";
 
-// Sam 2 Nov: the "Review practitioner assignments" link is hidden when the owner is the studio's only ACTIVE practitioner and nothing is
-// left to review; shown once another practitioner is active; shown in a solo studio that still has rows to review. Pending invitations
-// and receptionists do not count. The page URL itself stays reachable to owners. Synthetic data, 1280 and 390.
 test.describe.configure({ mode: "serial" });
 
 const LINKS = ["calendar-review-assignments", "team-review-assignments"] as const;
@@ -32,11 +29,9 @@ async function expectLinks(page: Page, shown: boolean) {
     await page.goto(PAGES[id]);
     if (shown) await expect(page.getByTestId(id)).toBeVisible({ timeout: 30_000 });
     else {
-      // wait for the page itself so "absent" cannot mean "not rendered yet"
       await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId(id)).toHaveCount(0);
     }
-    // DQ-7: the quiet Settings entry is PERMANENT, so it is on the Team page whether the reminder is shown or hidden.
     if (id === "team-review-assignments") await expect(page.getByTestId("team-review-assignments-quiet")).toBeVisible({ timeout: 30_000 });
   }
 }
@@ -62,7 +57,6 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       const { ctx, page } = await openWithOwner(browser, s.ownerEmail, vp.width, vp.height);
       try {
         await expectLinks(page, false);
-        // DQ-7: the reminder is hidden, and the quiet permanent entry (asserted in expectLinks) opens the same page.
         await page.goto("/settings/team");
         await expect(page.getByTestId("team-review-assignments-quiet")).toBeVisible({ timeout: 30_000 });
         await page.getByTestId("team-review-assignments-quiet").click();

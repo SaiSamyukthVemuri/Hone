@@ -4,11 +4,6 @@ import { Client } from "pg";
 import { adminQuery, asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
-// 0394 — the visit payment commands (HON-123 / HON-122), proved on the real migrated database. Synthetic values only.
-// The acceptance example: a $225.00 visit paid $100 by card, $50 cash and a $75 transfer. A PENDING TRANSFER RESERVES ITS
-// AMOUNT from the moment it is recorded, so no click order lets a card charge take that money, and the total collected can
-// never pass the bill. Existing single-payment visits (no bill) keep exactly their old behaviour.
-
 const created: string[] = [];
 async function visit(opts: { completed?: boolean; on?: boolean } = {}): Promise<PaymentScenario> {
   const s = await seedQuickCheckoutScenario({
@@ -47,7 +42,6 @@ const position = (s: PaymentScenario) =>
 
 let tokenSeq = 0;
 const token = () => `${Date.now().toString(36)}${(tokenSeq++).toString(36)}${randomUUID().slice(0, 6)}`;
-// What the application's admin client inserts when it prepares a card payment (the amount is the operator-confirmed amount).
 const card = (s: PaymentScenario, cents: number, status: "ready" | "succeeded" = "succeeded", submission: string | null = null) =>
   adminQuery(
     `insert into public.payment_charge_attempts
@@ -153,7 +147,7 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
     const before = (await attempts(s)).length;
     await expect(card(s, 7500, "ready")).rejects.toMatchObject({ code: "PY001", message: expect.stringContaining("This amount is reserved for a pending transfer") });
     expect((await confirm(s, transferId)).result).toBe("confirmed");
-    expect((await attempts(s)).length).toBe(before);   // no attempt row, so there was nothing to send to Stripe
+    expect((await attempts(s)).length).toBe(before);
     expect(await collected(s)).toBe(22500);
   });
 
@@ -196,10 +190,10 @@ describe("0394 a pending transfer RESERVES its amount (both click orders and a r
       let settled = false;
       const attempt = card(s, 7500, "ready").then(() => "made", (e) => e.code as string).finally(() => { settled = true; });
       await new Promise((r) => setTimeout(r, 700));
-      expect(settled).toBe(false);                 // the card is queued behind the lock: nothing decided yet
+      expect(settled).toBe(false);
       await holder.query("update public.visit_external_payments set state = 'confirmed', confirmed_by_practitioner_id = recorded_by_practitioner_id where id = $1", [transferId]);
       await holder.query("commit");
-      expect(await attempt).toBe("PY002");         // it then sees the settled position and is refused
+      expect(await attempt).toBe("PY002");
       expect(await collected(s)).toBe(22500);
       expect((await attempts(s)).length).toBe(1);
     } finally {
@@ -239,14 +233,13 @@ describe("0394 refunds against a selected payment", () => {
     const cash = (await pay(s, "paid_cash", 10000)).payment_id as string;
     const r = await refund(s, { external: cash }, 4000);
     expect(r).toMatchObject({ result: "requested", status: "succeeded" });
-    expect((await position(s)).outstanding_cents).toBe(22500 - 10000); // unchanged by the reversal
-    expect((await position(s)).refunded_cents).toBe(4000); // the money returned is still reported
+    expect((await position(s)).outstanding_cents).toBe(22500 - 10000);
+    expect((await position(s)).refunded_cents).toBe(4000);
     expect((await refund(s, { external: cash }, 6001)).result).toBe("exceeds_refundable");
     expect((await refund(s, { external: cash }, 6000)).result).toBe("requested");
     expect((await refund(s, { external: cash }, 1)).result).toBe("exceeds_refundable");
   });
 
-  // Sam's product rule (27 Nov 2026): refunding a fully paid visit does not, by itself, reopen a balance for collection. One definition in the database.
   it("$225 fully paid, then a $40 reversal: nothing is outstanding and a $40 charge is refused as exceeds_balance", async () => {
     const s = await visit();
     await ensure(s);
@@ -323,7 +316,6 @@ describe("0394 refunds against a selected payment", () => {
     const r = await refund(s, { attempt: a }, 4000);
     expect(r).toMatchObject({ result: "requested", status: "pending_stripe" });
     const fin = (outcome: string, extra: Partial<{ id: string; fee: number | null }> = {}) =>
-      // The function is SECURITY DEFINER and only service_role may execute it (proved in the privileges test); asRole rolls back, so run it as the owner here.
       adminQuery(`select * from public.finish_payment_refund($1,$2,$3,'succeeded',null,null,$4)`, [r.refund_id, outcome, extra.id ?? `re_test_${token()}`, extra.fee ?? null]).then((x) => x.rows[0]);
     const done = await fin("succeeded", { id: `re_${token()}`, fee: 20 });
     expect(done.result).toBe("succeeded");

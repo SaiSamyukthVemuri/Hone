@@ -3,16 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { SERVICE_ROLE_ALLOWLIST } from "../../security/service-role-allowlist";
 
-// ===========================================================================
-// APPOINTMENT BOUNDARY B4 — application wiring contract.
-//
-// The DB suites prove the commands behave. This file proves the APPLICATION
-// actually goes through them: that the actions call the right RPCs, that the
-// actor and studio are resolved server-side, that the repair UI is owner-gated,
-// and — the one that matters most — that no direct appointment UPDATE has been
-// reintroduced alongside the governed path.
-// ===========================================================================
-
 const root = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 
@@ -24,7 +14,6 @@ const NOTES_UI = read("app/(app)/calendar/AppointmentNotesEditor.tsx");
 const CONTRACT = read("app/(app)/calendar/appointment-repair-contract.ts");
 const MIGRATION = read("supabase/migrations/0173_appointment_repair_commands.sql");
 
-/** Source with `//` line comments stripped, so prose cannot satisfy a guard. */
 const strip = (s: string) =>
   s
     .split("\n")
@@ -33,8 +22,6 @@ const strip = (s: string) =>
 
 const ACTIONS_CODE = strip(ACTIONS);
 
-// ---------------------------------------------------------------------------
-
 describe("B4 actions — the governed RPCs are the only write path", () => {
   it("calls revert_appointment_outcome and set_appointment_notes", () => {
     expect(ACTIONS_CODE).toContain('admin.rpc("revert_appointment_outcome"');
@@ -42,10 +29,6 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
   });
 
   it("performs NO direct appointments DML of its own", () => {
-    // The whole boundary rests on this. A `.from("appointments").update(...)`
-    // here would route around every gate 0173 enforces. Reads are permitted —
-    // the repair-state loader needs one — so this forbids the WRITE verbs
-    // outright rather than forbidding the table.
     expect(ACTIONS_CODE).not.toMatch(/\.update\(/);
     expect(ACTIONS_CODE).not.toMatch(/\.insert\(/);
     expect(ACTIONS_CODE).not.toMatch(/\.upsert\(/);
@@ -66,8 +49,6 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
     expect(guard, "the guard must run in the revert action").toBeGreaterThan(-1);
     expect(guard, "and BEFORE the command").toBeLessThan(body.indexOf('rpc("revert_appointment_outcome"'));
     expect(body.slice(guard, body.indexOf('rpc("revert_appointment_outcome"'))).toContain("blocked_payment_state");
-    // the helper reads the OWNER-ONLY ledger tables with the SESSION client (0393 grants them to no other role, service_role included), the card attempts
-    // with the service role, takes ownership from the loaded practitioner row, and decides through the pure splitMoneyFound (which fails closed); a throw is a refusal
     const lib = readFileSync("lib/billing/visit-payments.ts", "utf8");
     const h = lib.slice(lib.indexOf("export async function visitHasSplitMoney"));
     const hb = h.slice(0, h.indexOf("\n}\n"));
@@ -75,7 +56,6 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
     expect(hb).toMatch(/supabase\.from\("visit_external_payments"\)/);
     expect(hb).not.toMatch(/admin\.from\("visit_(bills|external_payments)"\)/);
     expect(hb).toMatch(/admin\.from\("payment_charge_attempts"\)/);
-    // ownership is read from the practitioner row the action already loaded, NOT from the anon-executable is_studio_owner function (no app call to it)
     expect(hb).not.toContain("is_studio_owner");
     expect(hb).toContain('practitioner.role === "owner"');
     expect(hb).toMatch(/\.is\("superseded_at",\s*null\)/);
@@ -87,11 +67,6 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
   });
 
   it("the repair-state loader is STUDIO-SCOPED before it reads the audit baseline", () => {
-    // `appointment_audit` has no studio_id, so its lookup cannot scope itself.
-    // Every export of a "use server" module is browser-callable, so without a
-    // scoped appointment read first this loader would answer for ANOTHER
-    // studio's appointment — a cross-studio state oracle, and a surface that
-    // claims `repairable: true` for a row the command would refuse.
     const fn = ACTIONS_CODE.slice(
       ACTIONS_CODE.indexOf("export async function loadAppointmentRepairStateAction"),
     );
@@ -105,15 +80,12 @@ describe("B4 actions — the governed RPCs are the only write path", () => {
       auditRead,
     );
 
-    // Scoped by BOTH keys, exactly like the SQL command's lookup.
     const scoped = body.slice(apptRead, auditRead);
     expect(scoped).toMatch(/\.eq\("id",\s*appointmentId\)/);
     expect(scoped).toMatch(/\.eq\("studio_id",\s*studioId\)/);
   });
 
   it("the loader derives the status from the DATABASE, never from its caller", () => {
-    // A status argument would let a caller steer the baseline lookup at the
-    // wrong audit action for a row that does not have that status.
     const sig = ACTIONS_CODE.slice(
       ACTIONS_CODE.indexOf("export async function loadAppointmentRepairStateAction"),
     );
@@ -131,7 +103,6 @@ describe("B4 actions — actor and studio are resolved server-side", () => {
     expect(ACTIONS_CODE).toContain("getCurrentPractitionerWithStudio");
     const calls =
       ACTIONS_CODE.match(/await getCurrentPractitionerWithStudio\(\)/g) ?? [];
-    // Both commands plus the read-only loader.
     expect(calls.length).toBe(3);
   });
 
@@ -154,8 +125,6 @@ describe("B4 actions — actor and studio are resolved server-side", () => {
   });
 
   it("sends the reason and notes RAW — SQL owns the trim", () => {
-    // Trimming in JS would let the browser satisfy the SQL floor with
-    // whitespace only if the two ever disagreed. There is one authority.
     expect(ACTIONS_CODE).toMatch(/p_reason:\s*reason\b/);
     expect(ACTIONS_CODE).toMatch(/p_notes:\s*notes\b/);
     expect(ACTIONS_CODE).not.toMatch(/p_reason:\s*[\w.]*\.trim\(\)/);
@@ -168,15 +137,11 @@ describe("B4 actions — sentinels are propagated truthfully", () => {
     const fn = ACTIONS_CODE.slice(ACTIONS_CODE.indexOf("function mapSentinel"));
     const body = fn.slice(0, fn.indexOf("\n}"));
     expect(body).toMatch(/code === "ok"/);
-    // The fallthrough must return ok:false.
     expect(body.trimEnd().endsWith("return { ok: false, error: GENERIC_FAILURE };"))
       .toBe(true);
   });
 
   it("every sentinel the migration can return has practitioner-facing copy", () => {
-    // Extract the result codes 0173 actually returns, and require a message for
-    // each. This is what stops a new SQL sentinel from surfacing as the generic
-    // failure without anyone noticing.
     const fnStart = MIGRATION.indexOf("function public.revert_appointment_outcome");
     const fnEnd = MIGRATION.indexOf(
       "comment on function public.revert_appointment_outcome",
@@ -185,7 +150,6 @@ describe("B4 actions — sentinels are propagated truthfully", () => {
     const codes = new Set(
       [...body.matchAll(/return\s+'([a-z_]+)'\s*;/g)].map((m) => m[1]),
     );
-    // The blocking classes are returned as `'blocked_' || v_blocking`.
     const helperStart = MIGRATION.indexOf(
       "function public.appointment_has_blocking_dependents",
     );
@@ -248,8 +212,6 @@ describe("B4 actions — constants agree with the migration", () => {
   });
 
   it("the baseline action map matches the SQL CASE", () => {
-    // A drift here would make the UI compute the repair window from the wrong
-    // audit event, so the surface would offer a repair the command refuses.
     for (const [status, action] of [
       ["completed", "marked_complete"],
       ["no_show", "marked_no_show"],
@@ -285,14 +247,11 @@ describe("B4 UI — mounting and gating", () => {
 
   it("the repair state is resolved on the SERVER, not in the client component", () => {
     expect(PAGE).toContain("await loadAppointmentRepairStateAction(");
-    // Comments stripped: the component's header legitimately EXPLAINS that the
-    // page does this, and prose must not satisfy or defeat a guard.
     expect(strip(REPAIR_UI)).not.toContain("loadAppointmentRepairStateAction");
   });
 
   it("a blocked repair explains itself instead of offering a doomed button", () => {
     const ui = strip(REPAIR_UI);
-    // The not-repairable branch renders the reason and no submit control.
     expect(ui).toMatch(/!repairState\.repairable\s*\?/);
     expect(ui).toContain("{repairState.reason}");
   });
@@ -305,10 +264,6 @@ describe("B4 UI — mounting and gating", () => {
     expect(ui).toContain("Restore appointment");
     expect(ui).toContain("This repair is recorded in the appointment audit history.");
 
-    // Only what the practitioner actually SEES. Scanning the whole file would
-    // trip on identifiers like `revertAppointmentOutcomeAction`, which is code,
-    // not copy — so this extracts JSX text nodes and the ternary string
-    // literals rendered inside them.
     const jsxText = [...strip(ui).matchAll(/>\s*([^<>{}]+?)\s*</g)].map((m) => m[1]);
     const rendered = [...strip(ui).matchAll(/\?\s*"([^"]+)"\s*:\s*"([^"]+)"/g)].flatMap(
       (m) => [m[1], m[2]],
@@ -324,7 +279,6 @@ describe("B4 UI — mounting and gating", () => {
   });
 
   it("the notes editor is not owner-gated (any active member may correct)", () => {
-    // The page mounts it unconditionally; authority is the command's.
     const at = PAGE.indexOf("<AppointmentNotesEditor");
     const preceding = PAGE.slice(Math.max(0, at - 400), at);
     expect(preceding).not.toMatch(/isOwner\s*&&\s*$/);
@@ -348,8 +302,6 @@ describe("B4 — service-role allowlist", () => {
     expect(entry, "the file must be on the allowlist").toBeDefined();
     expect(entry!.purpose.length).toBeGreaterThan(0);
     expect(entry!.why.length).toBeGreaterThan(0);
-    // The guard names the RPC rather than the generic resolver, so the entry
-    // cannot keep vouching for a file that stopped using the governed command.
     expect(entry!.scopeGuard).toBe("revert_appointment_outcome");
     expect(ACTIONS).toContain(entry!.scopeGuard);
   });

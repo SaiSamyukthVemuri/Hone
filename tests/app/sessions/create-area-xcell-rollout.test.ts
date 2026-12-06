@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// THE ROLLOUT, ASKED AGAIN WHEN A NEW AREA IS CREATED. A rollout read once when choices load is not enough, because a form opened while
-// the unit was offered can submit after it is switched Off. Both create routes that carry a unit (the identity-only save and the save
-// with settings) re-read the rollout before anything is sent, EXCEPT that a create whose key already has a receipt is a lost-answer retry of
-// an attempt that committed: it is replayed (creating nothing new) and never refused with a claim that nothing was saved. Synthetic ids only.
-
 const rpc = vi.fn();
 const ROLLOUT = vi.hoisted(() => ({ value: "on" as "on" | "off" | "error", reads: 0 }));
 const UNIT = vi.hoisted(() => ({ profileId: "dectro-apilus:xcell-pur" }));
@@ -29,7 +24,6 @@ vi.mock("@/lib/supabase/server", () => ({
               CLAIM.reads += 1;
               if (CLAIM.throws) throw new Error("lookup threw");
               if (CLAIM.error) return { data: [], error: CLAIM.error };
-              // Filtered by the columns the code names, so a lookup that leaves out the session cannot find another session's receipt.
               CLAIM.filters = { [c1]: v1, [c2]: v2 };
               return { data: CLAIM.rows.filter((r) => Object.entries(CLAIM.filters).every(([k, v]) => (r as Record<string, unknown>)[k] === v)), error: null };
             },
@@ -61,7 +55,6 @@ const { XCELL_ROLLOUT_OFF_MESSAGE, ROLLOUT_UNAVAILABLE_MESSAGE_SAVE, XCELL_RECEI
 const { NON_CANONICAL_KEY_MESSAGE } = await import("@/lib/machines/retry-key");
 const WHITESPACE = ["\t", "\n", "\r", "\u00a0", "\u2003", "\u3000", "\u200b", " "];
 const variantsOf = (k: string) => WHITESPACE.flatMap((w) => [w + k, k + w]);
-
 
 const BASE = { clientId: "c1", sessionId: "s1", mode: "thermo", createKey: "create-key-0001" };
 const IDENTITY_ONLY = { ...BASE, machineIdentity: { machineId: "unit-1", modeKey: "multiplex", profileId: null } };
@@ -139,8 +132,8 @@ describe("a NEW area with the xCell unit re-reads the rollout before anything is
           rpc.mockClear(); ROLLOUT.value = v; ROLLOUT.reads = 0;
           CLAIM.rows = RECEIPTS("s1");
           const out = await createTreatmentAreaWithEntryAction(input as never);
-          expect(rpc, v).toHaveBeenCalledTimes(1); // the command answers the retry from its own receipt
-          expect(ROLLOUT.reads, v).toBe(0); // the receipt is looked up BEFORE the rollout is read
+          expect(rpc, v).toHaveBeenCalledTimes(1);
+          expect(ROLLOUT.reads, v).toBe(0);
           if (!out.ok) expect(out.error, v).not.toContain("Nothing was saved");
         }
       });
@@ -201,8 +194,6 @@ describe("a NEW area with the xCell unit re-reads the rollout before anything is
   });
 });
 
-// A KEY THAT IS NOT ALREADY CANONICAL (a tab, newline or Unicode space, leading or trailing) applied to an EXISTING key must never reach the lookup or the command:
-// JavaScript trim() and SQL btrim() disagree about whitespace, so a normalised key used to find no receipt, skip the rollout gate and create a fresh submission.
 describe("a non-canonical retry key is refused before any lookup, rollout read or command, whatever the rollout says", () => {
   for (const v of ["off", "on"] as const) {
     it(`identity-only save, createKey (${v}): every whitespace variant of an EXISTING key is refused, nothing sent`, async () => {

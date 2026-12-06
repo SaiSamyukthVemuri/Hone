@@ -5,12 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WaitlistNavLink } from "@/components/waitlist/waitlist-nav-link";
 
-// HON-109 (Codex P2 on #1843): the press acknowledgement belongs to a navigation that REPLACES the document. A link that only changes the fragment
-// ("/waitlist#entry-…" while on "/waitlist#follow-up") completes at once and fires no pageshow, so it must never show the spinner or aria-busy.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
-const stop = (e: Event) => e.preventDefault(); // no real navigation in jsdom; runs AFTER React's own handler (the root container is below document)
+const stop = (e: Event) => e.preventDefault();
 beforeEach(() => {
   window.history.replaceState(null, "", "/waitlist#follow-up");
   document.addEventListener("click", stop);

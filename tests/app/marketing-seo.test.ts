@@ -27,7 +27,7 @@ describe("sitemap", () => {
     const indexable = MARKETING_PAGES.filter((p) => p.indexable);
     expect(entries.length).toBe(indexable.length);
     for (const u of urls) expect(u.startsWith(CANONICAL_HOST)).toBe(true);
-    expect(urls).toContain(CANONICAL_HOST); // home
+    expect(urls).toContain(CANONICAL_HOST);
     expect(urls).toContain(`${CANONICAL_HOST}/pricing`);
     expect(urls).toContain(`${CANONICAL_HOST}/features/treatment-memory`);
   });
@@ -103,11 +103,9 @@ describe("JSON-LD", () => {
       expect(offer.priceCurrency).toBe("USD");
       expect(offer.price).toBe(priceValue(plan.priceLabel as string));
     }
-    // sanity on the actual numbers
     const byName = Object.fromEntries(offers.map((o) => [o.name, o.price]));
     expect(byName["Solo"]).toBe(49);
     expect(byName["Studio"]).toBe(99);
-    // The contact-us tier and the removed Founding Solo offer emit no Offer.
     expect(Object.keys(byName).sort()).toEqual(["Solo", "Studio"]);
   });
 

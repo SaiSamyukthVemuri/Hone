@@ -2,11 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Google Calendar — Phase A. Behavioral tests of the connect/disconnect/select/
-// designate server actions (flag gate, state minting, nonce cookie, calendar
-// validation), plus source pins for the callback route + UI dormant messaging.
-
-// --- Mocks (controllable per test) ---
 const jar = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
 vi.mock("next/headers", () => ({ cookies: vi.fn(async () => jar) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -228,10 +223,6 @@ describe("designateSelfAsCalendarOwnerAction — owner-only", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Source pins — the callback route + UI invariants the Vitest node env can't
-// exercise directly.
-// ---------------------------------------------------------------------------
 const ROOT = process.cwd();
 const CALLBACK = readFileSync(
   join(ROOT, "app/api/google-calendar/oauth/callback/route.ts"),
@@ -249,7 +240,6 @@ describe("callback route — validation order + safety (source)", () => {
   it("requires an authenticated user, consumes the single-use state, and re-checks the practitioner", () => {
     expect(CALLBACK).toMatch(/auth\.getUser\(\)/);
     expect(CALLBACK).toMatch(/consumeOAuthState\(\{ state, nonce, userId: user\.id \}\)/);
-    // Re-assert the practitioner is active AND belongs to the bound studio + user.
     expect(CALLBACK).toMatch(/\.eq\("studio_id", consumed\.studioId\)/);
     expect(CALLBACK).toMatch(/\.eq\("user_id", user\.id\)/);
     expect(CALLBACK).toMatch(/prac\.active !== true/);
@@ -281,19 +271,8 @@ describe("GoogleCalendarCard — dormant messaging + iCal distinction (source)",
   });
 });
 
-// Review 3785134030. NULL-STATE VOCABULARY. This definition list renders inside
-// the isConnected branch, so each fallback must be true of a CONNECTED account.
-// The em-dash cleanup replaced bare "—" placeholders with words, and the first
-// attempt inferred each null's meaning from its field name rather than from
-// what the data can actually be. That produced "Google account: Not connected"
-// underneath "Google Calendar is connected."
-//
-// No component rendering exists in this repo's vitest setup (node environment,
-// no jsdom), so these are source pins in the file's existing convention.
 describe("GoogleCalendarCard — null-state vocabulary is truthful (source)", () => {
   it("a connected account with no email says the EMAIL is unavailable", () => {
-    // fetchUserInfo accepts a valid `sub` with no email and returns
-    // email: null, so this is a reachable state for a connected account.
     expect(CARD).toMatch(
       /googleAccountEmail \?\? "Not available"/,
     );
@@ -301,21 +280,15 @@ describe("GoogleCalendarCard — null-state vocabulary is truthful (source)", ()
   });
 
   it("a null last-authorized timestamp claims no history, only absence", () => {
-    // last_successful_auth_at is nullable and nothing guarantees
-    // connected => non-null, so "Never" would assert more than the data shows.
     expect(CARD).toMatch(/:\s*"Not available"\}/);
     expect(CARD).not.toMatch(/:\s*"Never"\}/);
   });
 
   it("a null selected calendar still reads Not selected", () => {
-    // setDestinationMode clears selected_calendar_display_name until a
-    // destination is configured, so null genuinely means none is selected.
     expect(CARD).toMatch(/selectedCalendarDisplayName \?\? "Not selected"/);
   });
 
   it("Not connected remains the label for the genuinely disconnected status", () => {
-    // The distinction is the point: this fix must not globally retire the
-    // phrase, only stop it describing a connected account.
     expect(CARD).toMatch(/disconnected: "Not connected"/);
   });
 

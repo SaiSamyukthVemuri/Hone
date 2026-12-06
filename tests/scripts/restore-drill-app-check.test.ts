@@ -9,11 +9,6 @@ import { isLegacyProfileTab, resolveProfileTab } from "@/lib/clients/profile-tab
 // @ts-expect-error - .mjs utility ships without type declarations
 import { RECORD_TAB, SEED, answered, appEnv, assertDrillOnly, clientListShowsClient, controlVerdict, localDemoKeys, originalSha256, photoBytesMatch, providerFenceViolations, recordRendersFields, signIn, uncontainedSentryRecords } from "../../scripts/ops/restore-drill-app-check.mjs";
 
-// DR-01A. The application-readability check runs only in its own CI job
-// (.github/workflows/restore-drill.yml), against a real restored stack. These
-// cases pin what can be proved without one: the closed server environment, the
-// three read verdicts, the sign-in cookie, and the drill's exit-code contract.
-
 const API = "http://127.0.0.1:56521";
 const env = () =>
   appEnv({ api: API, anonKey: "anon", serviceKey: "service", egressLog: "/tmp/x.jsonl", runId: "drill-abcdef123456" });
@@ -59,7 +54,6 @@ describe("the three reads", () => {
     expect(clientListShowsClient(200, listHtml)).toBeNull();
     expect(clientListShowsClient(307, "")).toMatch(/answered 307/);
     expect(clientListShowsClient(200, "<p>No clients yet.</p>")).toMatch(/no link/);
-    // The name only inside a serialized payload is not a rendered row.
     expect(clientListShowsClient(200, `href="/clients/${SEED.clientId}" {"name":"${SEED.clientName}"}`)).toMatch(/not rendered/);
   });
 
@@ -140,17 +134,12 @@ describe("sign-in", () => {
     });
     const session = await signIn(API, "anon", "service");
     expect(session.error).toBeUndefined();
-    // @supabase/ssr names the cookie after the API host's first label.
     expect(session.cookie).toMatch(/^sb-127-auth-token(\.0)?=base64-/);
     expect(calls).toEqual(["/auth/v1/admin/generate_link", "/auth/v1/verify"]);
   });
 
   it("constructs the client on a runtime WITHOUT a WebSocket (Node 20, as in ci.yml)", async () => {
-    // Node 24 has a native WebSocket, so the runner's crash cannot reproduce
-    // here unless it is removed first: supabase-js builds a realtime client on
-    // construction and refuses to without one.
     vi.stubGlobal("WebSocket", undefined);
-    // generate_link must succeed so signIn reaches the client construction.
     vi.stubGlobal("fetch", async (input: string | URL | Request) =>
       String(input instanceof Request ? input.url : input).endsWith("/admin/generate_link")
         ? Response.json({ hashed_token: "h", verification_type: "magiclink" })
@@ -173,7 +162,6 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
   const postCase = script.match(/^ {2}case "\$\(app_check post-restore\)" in .*esac$/m)?.[0];
   const gate = script.match(/^ {2}if \[ "\$APP_NEGATIVE" = failed \] && ! control_reasons_ok .*; then APP_NEGATIVE=error; fi$/m)?.[0];
 
-  /** Run the drill's own hook lines against a fake check that prints `text` and exits `exitCode`. */
   function outcome(lines: Array<string | undefined>, exitCode: number, text = ""): string {
     const dir = mkdtempSync(path.join(tmpdir(), "drill-hook-"));
     try {
@@ -192,7 +180,6 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  // The gate reads the pre-restore log, which the check's stdout lands in.
   const pre = (code: number, text?: string) => outcome([preCase, gate], code, text);
 
   it("the hook lines exist", () => {
@@ -220,7 +207,6 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
 
   it("negative control: exit 1 with 'signed in, data absent' and the three named reads is the only accepted outcome", () => {
     expect(pre(1, GOOD)).toBe("failed");
-    // 404 is also a data-absent result, for any of the three reads
     expect(pre(1, ["[pre-restore] reads ok: 0/3; sign-in: ok", "app check CONTROL: signed in, data absent (3/3 reads)", miss("404", ABSENT, "404")].join("\n"))).toBe("failed");
   });
 
@@ -253,7 +239,6 @@ describe("restore-drill.sh hook: PASS needs post-restore 0 and pre-restore exact
     expect(script).toMatch(/objects_projection >"\$EVIDENCE\/objects-meta-before\.txt"/);
     expect(script).toMatch(/objects_projection >"\$EVIDENCE\/objects-meta-after\.txt"/);
     expect(script).toMatch(/compare_objects_projection "\$EVIDENCE\/objects-meta-before\.txt" "\$EVIDENCE\/objects-meta-after\.txt" "\$OBJECTS_N"/);
-    // before the destroy, after the restore
     expect(script.indexOf("objects-meta-before.txt")).toBeLessThan(script.indexOf("destroying the drill project"));
     expect(script.indexOf("objects-meta-after.txt")).toBeGreaterThan(script.indexOf("starting a fresh project from migrations"));
   });
@@ -338,12 +323,10 @@ describe("the negative control's reasons (F3)", () => {
     const code = readFileSync(SCRIPT_PATH, "utf8");
     expect(code).toMatch(/if \(session\.error\) return fail\(HARNESS, `sign-in failed: \$\{session\.error\}`\);/);
     expect(code).not.toMatch(/misses\.push\(`sign-in/);
-    // the control prints its own line only through the verdict
     expect(code).toMatch(/if \(!verdict\.ok\) return fail\(HARNESS, `the negative control is not valid: \$\{verdict\.why\}`\);/);
   });
 });
 
-// A closed environment, so a stray variable from the shell cannot change an exit code.
 const SCRIPT_PATH = "scripts/ops/restore-drill-app-check.mjs";
 const CLEAN_ENV = Object.assign(Object.create(null), { PATH: process.env.PATH ?? "" }) as NodeJS.ProcessEnv;
 
@@ -351,8 +334,6 @@ describe("the check never exits 1 for anything but a read MISS", () => {
   const SCRIPT = "scripts/ops/restore-drill-app-check.mjs";
   const API = "http://127.0.0.1:56521";
 
-  /** The real script, copied into a scratch tree so its repo root is the scratch dir. */
-  // realpath on each copied root: the script runs only when argv[1] equals its own resolved path, and macOS tmpdir() is a symlink.
   function run(args: string[], stamp?: string): { code: number | null; stderr: string } {
     const root = realpathSync(mkdtempSync(path.join(tmpdir(), "drill-entry-")));
     try {
@@ -395,7 +376,6 @@ describe("the check never exits 1 for anything but a read MISS", () => {
     try {
       mkdirSync(path.join(root, "scripts", "ops"), { recursive: true });
       const copy = path.join(root, "scripts", "ops", "restore-drill-app-check.mjs");
-      // A throw on a microtask runs before main() returns, outside its try/catch.
       const source = readFileSync(SCRIPT, "utf8");
       const entry = "  process.exit(await main(process.argv.slice(2)));";
       expect(source).toContain(entry);
@@ -408,12 +388,6 @@ describe("the check never exits 1 for anything but a read MISS", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// TOKEN ISOLATION (Sam, decision 11). The restore-check sign-in token is minted
-// by the disposable stack's GoTrue with the CLI's PUBLIC demo JWT secret and is
-// confined to loopback. These cases prove that from configuration and code
-// alone: nothing here, and nothing in the job, ever sends it anywhere else.
-// ---------------------------------------------------------------------------
 describe("token isolation: the API must be exactly the drill's loopback stack", () => {
   it("accepts only the drill's own origin", () => {
     expect(() => assertDrillOnly("http://127.0.0.1:56521")).not.toThrow();
@@ -513,14 +487,12 @@ describe("token isolation: the code can only send the token to loopback", () => 
     expect(targets.sort()).toEqual(
       ["`${APP_ORIGIN}${p}`", "`${APP_ORIGIN}/login`", "`${api}/auth/v1/admin/generate_link`", "signed.url"].sort(),
     );
-    // signed.url is fetched only inside the branch that checked its prefix.
     expect(code).toMatch(/signed\.url\.startsWith\(`\$\{DRILL_API\}\/`\)\) \{\s+const bytes = await fetch\(signed\.url\);/);
   });
 
   it("the session cookie is attached to exactly one request helper, which targets APP_ORIGIN", () => {
     expect([...code.matchAll(/cookie/g)].length).toBeGreaterThan(0);
     expect(code).toMatch(/const get = \(p\) => fetch\(`\$\{APP_ORIGIN\}\$\{p\}`, \{ headers, redirect: "manual" \}\);/);
-    // The cookie header object is built once, and `headers` is passed to fetch in that helper only.
     expect(code.match(/\{ cookie: session\.cookie \}/g)?.length).toBe(1);
     expect(code.match(/\bheaders\b(?!\s*=)(?=[^\n]*(fetch|redirect|\}))/g)?.filter((m) => m).length).toBeGreaterThan(0);
     expect([...code.matchAll(/\{ headers[,\s}]/g)].length).toBe(1);
@@ -566,7 +538,6 @@ describe("the egress fence probes IPv6 through the same fenced process, or says 
     expect(fence).toMatch(/v6_state="UNPROBED"\s+echo "::warning::IPv6 fence UNPROBED:/);
     expect(fence).toMatch(/ipv6 fence: \$\{v6_state\}/);
     expect(fence).toMatch(/GITHUB_STEP_SUMMARY/);
-    // a probe that gets through is a hard failure
     expect(fence).toMatch(/the fence let an IPv6 probe connection through"; exit 1/);
   });
 
@@ -584,9 +555,6 @@ describe("the egress fence probes IPv6 through the same fenced process, or says 
 });
 
 describe("the record read asks for a tab the app serves, not a redirected alias", () => {
-  // 2026-11-03: a5c8c87bb made ?tab=consultation a legacy alias (307 to ?tab=treatment); the check does
-  // not follow redirects, so the drill went red on a restore that was fine. The drill must request a
-  // CURRENT tab, for a non-owner too (the seeded user is a practitioner).
   it("RECORD_TAB is not a legacy alias and resolves to itself for a practitioner", () => {
     expect(isLegacyProfileTab(RECORD_TAB)).toBe(false);
     expect(resolveProfileTab(RECORD_TAB, { isOwner: false })).toEqual({ tab: RECORD_TAB, denied: false });

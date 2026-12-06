@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// PR #280 (Chloe record-keeping feedback). The forms are not DOM-rendered here
-// (node env), so these are source/wiring pins proving each fix is in place +
-// persisted same-studio. Behavioral DB proof: tests/db/record-keeping-discard-due.db.test.ts.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -58,7 +54,6 @@ describe("exposure incident person selector + same-studio autofill", () => {
   it("renders a Client/Staff/Other selector that autofills the free-text fields", () => {
     expect(FORMS).toMatch(/function ExposedPersonPicker/);
     expect(FORMS).toMatch(/Staff \/ myself/);
-    // the three stored fields remain the actual free-text inputs
     expect(FORMS).toMatch(/name="exposed_person_full_name"/);
     expect(FORMS).toMatch(/name="exposed_person_phone"/);
     expect(FORMS).toMatch(/name="exposed_person_address"/);
@@ -66,7 +61,6 @@ describe("exposure incident person selector + same-studio autofill", () => {
   it("the client + staff lists are same-studio (server-fed), no FK stored", () => {
     expect(PAGE).toMatch(/getClientsForStudio\(studioId\)/);
     expect(PAGE).toMatch(/getPractitionersForStudio\(studioId\)/);
-    // exposure actions still write only the existing free-text columns (no client_id FK)
     expect(ACTIONS).not.toMatch(/exposed_person_client_id|exposed_person_practitioner_id/);
   });
   it("exposure save actions are unchanged (still free-text columns only)", () => {

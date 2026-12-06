@@ -1,21 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-13 (NOTIF-PREFS-01), matrix cells: 24h / 2h reminder email x
-// send_24h_reminders / send_2h_reminders / send_intake_reminders, at SEND time.
-//
-// The SMS reminder pass refreshes the studio's switches immediately before
-// dispatch ("STOP/consent/phone/switch changes made while the row was queued
-// reach the real sender's gate"). The EMAIL pass decides from the snapshot the
-// scan took at the start of the run and re-reads only the appointment's status
-// and start. A studio that switches reminders off while a run is mid-batch
-// still has the row's reminder emailed.
-//
-// Fake providers only: the email senders are spies; the database is a fixture.
-
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
   const state = {
-    /** What the studio's switches are NOW, as opposed to at scan time. */
     live: { send_24h_reminders: true, send_2h_reminders: true, send_intake_reminders: false } as Record<string, boolean>,
     sent24: 0,
     sent2: 0,
@@ -24,7 +11,6 @@ const h = vi.hoisted(() => {
     heartbeat: [] as Array<Record<string, unknown>>,
     intake: null as { id: string; status: string } | null,
   };
-  // The scan snapshot: everything on.
   const APPT = {
     id: "00000000-0000-4000-8000-000000000001",
     studio_id: "studio-1",
@@ -88,8 +74,6 @@ vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
   }) };
 });
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => h.admin }));
-// 0247 compatibility: this suite drives the PRE-0247 (legacy claim) email path; the mode choice
-// is proved in reminder-authority-dispatch.test.ts.
 vi.mock("@/lib/email/reminder-authority-mode", () => ({ detectReminderAuthorityMode: async () => "legacy" }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/cron/reminder-heartbeat", () => ({
@@ -164,12 +148,9 @@ describe("HON-13: the 24h reminder email honours the switch as it is when the ro
   it("the refused row clears its claim without recording a send", async () => {
     h.state.live.send_24h_reminders = false;
     await run();
-    // No success is ever recorded for an email that was not sent.
     expect(h.state.results).not.toContain(true);
   });
 
-  // Codex P2 (1181): turning only the reminder off must not discard an intake
-  // reminder that is still enabled and still needed.
   it("reminder OFF after the scan, intake reminders ON and incomplete: the standalone intake reminder goes out", async () => {
     h.state.live = { send_24h_reminders: false, send_2h_reminders: true, send_intake_reminders: true };
     h.state.intake = { id: "intake-1", status: "in_progress" };

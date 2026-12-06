@@ -4,32 +4,12 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-// Real-time bound, intrinsic: every case runs the real script (sudo, setsid, flock,
-// timeout) as subprocesses. Under a loaded host (64 CPU burners) the healthy cases
-// took 8-12 s against vitest's 5 s default and the lock-held case 42 s against its
-// 30 s (FLAKE-SYSDEPS). Only ceilings move: the per-test and spawnSync limits. The
-// `r.ms` bounds that assert the script itself is bounded are unchanged.
 vi.setConfig({ testTimeout: 120_000 });
-
-// scripts/ci/playwright-system-deps.sh, EXECUTED against fakes that model the
-// PRIVILEGE BOUNDARY (Codex P1 r4362059036, #1059):
-//   - fake `sudo` runs its command in a NEW SESSION (setsid -w), so a signal
-//     from an unprivileged `timeout` outside it cannot reach what it started,
-//     exactly as a user cannot signal root's apt-get;
-//   - fake `npx` behaves like Playwright's install-deps: as "root" (inside
-//     sudo) it runs apt-get itself, otherwise it calls `sudo apt-get`;
-//   - fake `apt-get` holds an apt lock file open (flock) like dpkg does, and
-//     refuses with "Could not get lock" (exit 100) when it is already held.
-// Every apt path lives in a throwaway directory: the host's /etc/apt,
-// /var/lib/dpkg and /var/cache/apt are never touched.
 
 const SCRIPT = path.resolve(__dirname, "../../scripts/ci/playwright-system-deps.sh");
 const scratch: string[] = [];
 afterEach(() => {
   for (const dir of scratch.splice(0)) {
-    // Every fake apt process, including one that escaped its group (and the
-    // stalled ones the OLD script could not kill), holds this test's lock file
-    // open, so killing its holders reaps them all; then anything named by path.
     spawnSync("fuser", ["-k", "-KILL", path.join(dir, "lock-frontend")], { stdio: "ignore" });
     spawnSync("pkill", ["-KILL", "-f", dir]);
     rmSync(dir, { recursive: true, force: true });
@@ -81,11 +61,6 @@ esac
 touch "${archives}/libnss3_$n.deb"`,
   );
   exe("dpkg", `echo "dpkg $*" >> "${trace}"`);
-  // The script's busy check is host-wide (`pgrep -x apt-get`, `-x dpkg`), which is
-  // right on a single-tenant runner. On a shared host another lane's REAL apt-get
-  // made it refuse to retry (FLAKE-SYSDEPS), so scope the real pgrep to this
-  // test's own directory, as afterEach already does when it reaps.
-  // (`pgrep -f` also matches this wrapper, whose command line holds the directory.)
   exe("pgrep", `{ /usr/bin/pgrep "$@" || true; } | grep -F -- "${dir}" | grep -vF -- "${bin}/pgrep" || true`);
   const env: NodeJS.ProcessEnv = {
     PATH: `${bin}:/usr/bin:/bin`,
@@ -106,7 +81,6 @@ touch "${archives}/libnss3_$n.deb"`,
     const r = spawnSync("bash", [SCRIPT, ...args], { encoding: "utf8", timeout: 90_000, env });
     const calls = existsSync(trace) ? readFileSync(trace, "utf8").trim().split("\n") : [];
     const ls = (d: string) => (existsSync(d) ? readdirSync(d).sort() : []);
-    // What is still alive from this test, and whether anything holds the lock.
     const alive = spawnSync("pgrep", ["-a", "-f", dir], { encoding: "utf8" }).stdout.trim();
     const lockHeld = spawnSync("fuser", [lock]).status === 0;
     return { ...r, ms: Date.now() - started, calls, archives: ls(archives), cache: ls(cache), mirror: readFileSync(mirrors, "utf8"), alive, lockHeld };
@@ -114,7 +88,6 @@ touch "${archives}/libnss3_$n.deb"`,
   return { dir, lock, run };
 }
 
-// The script and these fakes need setsid, flock and fuser: Linux only, like the runners the script is for.
 describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached, bounded INSIDE sudo, retried once on a clean apt", () => {
   it("a healthy install runs once, inside sudo, keeps the mirror, and saves the .debs for the cache", () => {
     const r = setup("ok").run();
@@ -178,9 +151,6 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
   }, 120_000);
 
   it("a lock still held after the kill window FAILS LOUDLY and never retries into it", () => {
-    // The stalled apt leaves a child that escaped its process group (setsid)
-    // still holding the inherited lock descriptor: something the timeout's
-    // group kill cannot reach.
     const t = setup("stall-leak");
     const r = t.run();
     expect(r.status).toBe(1);
@@ -190,7 +160,6 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
     expect(r.calls, "no dpkg repair while apt is busy").not.toContain("dpkg --configure -a");
   }, 120_000);
 
-  // Decoy: a long-lived process whose command name is `apt-get`.
   const decoy = (where: string) => {
     mkdirSync(where, { recursive: true });
     const exe = path.join(where, "apt-get");
@@ -202,8 +171,6 @@ describe.skipIf(process.platform !== "linux")("playwright-system-deps.sh: cached
   };
 
   it("an apt-get belonging to ANOTHER tenant of the host does not make the stall test refuse to retry", () => {
-    // Reproduces the shared-host failure deterministically: before the pgrep
-    // scope, this decoy made the script exit 1 with "apt is still busy".
     const foreign = mkdtempSync(path.join(tmpdir(), "hone-pw-deps-foreign-"));
     const child = decoy(foreign);
     try {

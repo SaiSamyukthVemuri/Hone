@@ -14,27 +14,11 @@ import {
 } from "@/lib/record-keeping/probe-lot-suggestion";
 import { PROBE_OPTIONS } from "@/lib/probes";
 
-// Probe-lot auto-fill precedence (Chloe: "when I pick a probe the lot should
-// already be there").
-//
-// THE DEFECT THIS PINS. Auto-fill considered ACTIVE INVENTORY ONLY. A studio
-// with no probe inventory got `choose` on every probe pick, the lot field was
-// CLEARED, and the picker rendered "No active inventory lot for this probe.
-// Type the lot/batch manually…" — even for a probe whose lot had been charted
-// many times. `resolveProbeLotSuggestion` resolved exactly that history, was
-// exported and unit-tested, and was never called by any application code.
-//
-// Production shape that made it bite every appointment: zero probe inventory
-// rows, four distinct probes with recorded lots across 21 rows, none linked.
-
 const probe = PROBE_OPTIONS[0];
 const other = PROBE_OPTIONS.find((p) => p.key !== probe.key)!;
 
 const NO_SUGGESTIONS: ProbeLotSuggestions = { byKey: {}, byLabel: {} };
 
-// `lot` is the DISPLAY winner (confirmed-first); `lastCharted` is recency-only.
-// They default to the same value so a test that cares about neither reads
-// naturally, and a test that cares about the difference sets them apart.
 function suggestion(
   over: Partial<ProbeLotSuggestion> = {},
 ): ProbeLotSuggestion {
@@ -45,9 +29,6 @@ function suggestion(
     inventoryItemId: null,
     lastConfirmedInventoryItemId: null,
     lastCharted: lot,
-    // 0182: defaults to "the charted row was manual", so every pre-existing
-    // case in this file keeps testing exactly what it tested before — a manual
-    // row has no inventory item and therefore no lifecycle to check.
     lastChartedInventoryItemId: null,
     lastChartedLifecycle: null,
     ...over,
@@ -58,8 +39,6 @@ function byKey(key: string, over: Partial<ProbeLotSuggestion> = {}): ProbeLotSug
   return { byKey: { [key]: suggestion(over) }, byLabel: {} };
 }
 
-// A fixed "today" keeps expiry classification deterministic — the suite must
-// not start failing on a calendar boundary.
 const TODAY = "2026-07-31";
 const FUTURE = "2099-01-01";
 const PAST = "2000-01-01";
@@ -70,8 +49,6 @@ function inv(
     lot: string;
     probeKey: string;
     expiry?: string | null;
-    // 0182: omitted = not discarded, so every pre-existing case in this file
-    // keeps testing exactly what it tested before.
     discarded?: string | null;
   }>,
 ) {
@@ -168,7 +145,6 @@ describe("precedence 4 — THE FIX: recent charting fills when inventory has not
     expect(r).toEqual({ kind: "from-history", lotNumber: "460941" });
     expect(probeLotDraftPatch(r)).toEqual({
       probeLotNumber: "460941",
-      // A history lot must NEVER fabricate an inventory link.
       probeInventoryItemId: null,
       probeLotConfirmed: false,
     });
@@ -183,10 +159,6 @@ describe("precedence 4 — THE FIX: recent charting fills when inventory has not
     expect(r).toEqual({ kind: "from-history", lotNumber: "460941" });
   });
 
-  // Review finding (P2): the server enforces the expired-lot rule ONLY on the
-  // inventory-LINKED path, so auto-filling an expired lot as free text would
-  // route around it and hide the expiry. Send her to the picker instead, where
-  // the lot appears flagged Expired and can only be recorded by confirming it.
   it("refuses to auto-fill a history lot that IS a known-expired inventory lot", () => {
     const r = resolveProbeLotAutofill({
       probeKey: probe.key,
@@ -288,10 +260,6 @@ describe("matching never widens", () => {
   });
 });
 
-// Review finding (P1): `lot` is the confirmed-first DISPLAY winner. Auto-fill
-// never confirms, so using it would let ONE old confirmed row pin the field
-// forever while every newer charted lot stayed unconfirmed — she would keep
-// retyping, which is the complaint this PR exists to fix.
 describe("history uses RECENCY (lastCharted), not the confirmed-first display winner", () => {
   it("fills the most recently charted lot even when an older lot was the confirmed one", () => {
     const r = resolveProbeLotAutofill({
@@ -318,14 +286,12 @@ describe("history uses RECENCY (lastCharted), not the confirmed-first display wi
 
 describe("provenance copy is truthful", () => {
   it("names inventory vs recent charting, and never claims a link for history", () => {
-    // The three inventory strings are the SHIPPED copy, unchanged.
     expect(probeLotSourceMessage("only-active")).toBe(
       "Only active inventory lot for this probe. Confirm the package.",
     );
     expect(probeLotSourceMessage("last-confirmed")).toBe(
       "Auto-filled from your last confirmed inventory lot. Confirm the package.",
     );
-    // Only the history string is new — and it must never imply inventory.
     expect(probeLotSourceMessage("from-history")).toMatch(/last charted lot for this probe/);
     expect(probeLotSourceMessage("from-history")).toMatch(/not linked to inventory/);
     expect(probeLotSourceMessage("from-history")).not.toMatch(/^Auto-filled from your last confirmed inventory/);
@@ -343,14 +309,10 @@ describe("form wiring — provenance is PER PROBE, not a global latch", () => {
   });
 
   it("a probe CHANGE always re-resolves — there is no manual latch that can survive it", () => {
-    // The old global `lotEditedManually` boolean latched true on the first
-    // keystroke and never cleared, so one probe's lot stayed attached to the
-    // next probe she selected. It is gone entirely.
     expect(FORM).not.toMatch(/lotEditedManually/);
     const guard = "if (draft.probeKey === lotOwnerProbeKey) return;";
     const start = FORM.indexOf(guard) + guard.length;
     const body = FORM.slice(start, FORM.indexOf("}, [draft.probeKey", start));
-    // Nothing between the same-probe guard and the resolve can skip the resolve.
     expect(body).not.toMatch(/\breturn;/);
     expect(body).toMatch(/resolveProbeLotAutofill\(\{/);
     expect(body).toMatch(/setLotOwnerProbeKey\(draft\.probeKey\);/);
@@ -358,10 +320,8 @@ describe("form wiring — provenance is PER PROBE, not a global latch", () => {
   });
 
   it("every value-setting path binds the value to the probe selected at that moment", () => {
-    // Typed, and explicitly picked from inventory.
     const binds = FORM.match(/setLotOwnerProbeKey\(draft\.probeKey\);/g) ?? [];
     expect(binds.length).toBeGreaterThanOrEqual(2);
-    // Copied — bound to the COPIED probe, not the one previously selected.
     expect(FORM).toMatch(/setLotOwnerProbeKey\(patch\.probeKey\);/);
   });
 
@@ -376,9 +336,6 @@ describe("copy workflows carry the EXACT lot with the probe", () => {
   const SNAP = read("lib/sessions/treatment-setup-snapshot.ts");
 
   it("the reusable setup snapshot now carries the lot + link, never a confirmation", () => {
-    // Copying the probe WITHOUT its lot left the destination with a probe whose
-    // lot then auto-resolved from unrelated history — silently swapping a
-    // traceability value the practitioner believed she had copied.
     expect(SNAP).toMatch(/"probe_lot_number",/);
     expect(SNAP).toMatch(/"probe_inventory_item_id",/);
     expect(SNAP).toMatch(/probeLotNumber: \(block\.probe_lot_number \?\? ""\)\.trim\(\),/);
@@ -389,7 +346,6 @@ describe("copy workflows carry the EXACT lot with the probe", () => {
   it("a copied inventory LINK is kept only when the item is still linkable for the copied probe", () => {
     expect(SNAP).toMatch(/function resolveCopiedInventoryLink\(/);
     expect(SNAP).toMatch(/return linkable\.has\(sourceItemId\) \? sourceItemId : null;/);
-    // No linkable set supplied → lot NUMBER only, link dropped (safe default).
     expect(SNAP).toMatch(/if \(!linkable\) return null;/);
   });
 
@@ -404,12 +360,9 @@ describe("copy workflows carry the EXACT lot with the probe", () => {
   });
 
   it("'Add another pass' never touches the block's lot or inventory link", () => {
-    // A pass is an electrolysis_entries row under the SAME block; the lot lives
-    // on the block. The add-pass action must never update those columns.
     const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/actions.ts");
     const start = ACTIONS.indexOf("export async function addElectrolysisEntryAction");
     expect(start).toBeGreaterThan(-1);
-    // Strip comments: the action documents the legacy free-text lot in prose.
     const body = ACTIONS.slice(start, ACTIONS.indexOf("\nexport ", start + 10))
       .split("\n")
       .map((l) => l.replace(/\/\/.*$/, ""))
@@ -417,7 +370,6 @@ describe("copy workflows carry the EXACT lot with the probe", () => {
     expect(body).not.toMatch(/probe_lot_number/);
     expect(body).not.toMatch(/probe_inventory_item_id/);
     expect(body).not.toMatch(/probe_lot_confirmed/);
-    // And it never issues an update against session_blocks at all.
     expect(body).not.toMatch(/from\("session_blocks"\)[\s\S]{0,200}\.update\(/);
   });
 });

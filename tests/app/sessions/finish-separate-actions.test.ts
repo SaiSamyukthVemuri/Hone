@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// HON-45 (Sam): Finish, Send postcare and Charge are three SEPARATE, clearly labelled actions. Finish never charges.
 const root = path.resolve(__dirname, "../../..");
 const read = (p: string) => readFileSync(path.join(root, p), "utf8");
 
@@ -30,7 +29,6 @@ describe("three distinct actions, three distinct labels", () => {
     const finish = PAGE.slice(PAGE.indexOf("Finish appointment"));
     expect(finish).toMatch(/Appointment completed/);
     expect(finish).toMatch(/Postcare email/);
-    // The panel hands payment to the existing payment card component; it does not render a charge button itself.
     expect(PAGE).not.toMatch(/>\s*Run charge\s*</);
   });
 });

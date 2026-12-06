@@ -2,13 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #157. ClientAppointmentTimeline renders the per-client appointment
-// history with Chart session / View session / Open appointment
-// affordances. The grouping rules, the link shapes, and the cancelled-
-// vs-charted precedence are the externally-visible product contract;
-// pin them textually so a future refactor that swaps the buckets or
-// drops the ?appointment_id forward is caught by `npm test`.
-
 const COMPONENT_PATH = path.resolve(
   __dirname,
   "../../components/client-appointment-timeline.tsx",
@@ -29,31 +22,19 @@ describe("ClientAppointmentTimeline classification rules", () => {
   });
 
   it("upcoming = confirmed AND starts_at > now", () => {
-    // Both predicates must guard the upcoming bucket. Dropping
-    // status === 'confirmed' would silently surface completed or
-    // no_show rows on the Upcoming row; dropping startMs > nowMs
-    // would surface past confirmed rows there.
     expect(SOURCE).toMatch(
       /startMs > nowMs && row\.status === "confirmed"[\s\S]*?return "upcoming";/,
     );
   });
 
   it("needsCharting = past + (confirmed/completed) + no linked session", () => {
-    // The default branch (after cancelled / no_show / upcoming /
-    // charted) handles past + uncharted. linked_session presence
-    // therefore decides between charted vs needsCharting.
     expect(SOURCE).toMatch(/if \(row\.linked_session\) return "charted";/);
-    // The trailing return must be needsCharting (the comment names it).
     expect(SOURCE).toMatch(/return "needsCharting";/);
   });
 });
 
 describe("link shapes", () => {
   it("Chart session links to /clients/<clientId>/sessions/new?appointment_id=<row.id>", () => {
-    // The exact href shape carries the PR #156 query parameter that
-    // startSessionAction validates and stamps. Dropping the
-    // ?appointment_id silently degrades the timeline back to client-
-    // scoped charting; the test pins the shape.
     expect(SOURCE).toMatch(
       /\/clients\/\$\{clientId\}\/sessions\/new\?appointment_id=\$\{encodeURIComponent\(row\.id\)\}/,
     );
@@ -72,8 +53,6 @@ describe("link shapes", () => {
 
 describe("affordance rules per bucket", () => {
   it("cancelled and noShow do NOT render a Chart session link", () => {
-    // The cancelled/noShow branch lives inside one `if` and renders
-    // only View session (when linked) + Open appointment.
     const cancelBranch =
       SOURCE.match(
         /if \(bucket === "cancelled" \|\| bucket === "noShow"\)[\s\S]*?\n  \}/,
@@ -83,11 +62,6 @@ describe("affordance rules per bucket", () => {
   });
 
   it("upcoming does NOT render a Chart session link (calendar detail is the right place)", () => {
-    // The trailing return statement handles upcoming. We pin the
-    // JSX block specifically (between `return (` and `);`) so the
-    // rationale comment above it, which legitimately mentions
-    // "Chart session" while explaining why it is NOT rendered, does
-    // not trip the assertion.
     const trail =
       SOURCE.match(
         /\/\/ Upcoming: Open appointment only[\s\S]*?return \(([\s\S]*?)\);\n\}/,
@@ -100,8 +74,6 @@ describe("affordance rules per bucket", () => {
     const needsBranch =
       SOURCE.match(/if \(bucket === "needsCharting"\)[\s\S]*?\n  \}/)?.[0] ?? "";
     expect(needsBranch).toMatch(/Chart session/);
-    // UI-01G: emphasis moved from a hand-spelled dark fill into the primitive's
-    // `primary` variant, which is the only place that fill is now defined.
     expect(needsBranch).toMatch(/variant: "primary"/);
   });
 
@@ -128,8 +100,6 @@ describe("cancelled metadata rendering", () => {
 
 describe("date/time formatting goes through <FormattedDateTime>", () => {
   it("uses the shared component for the starts_at row label", () => {
-    // The shared component picks up AM/PM via Intl.DateTimeFormat
-    // with hour: "numeric" + minute: "2-digit" in the user's locale.
     expect(SOURCE).toMatch(/<FormattedDateTime iso=\{row\.starts_at\}/);
   });
 
@@ -145,10 +115,6 @@ describe("no service-role / admin client in the component", () => {
     expect(SOURCE).not.toMatch(/admin-server|createAdminClient/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Client profile page wires the component into the Sessions tab.
-// ---------------------------------------------------------------------------
 
 const PAGE_PATH = path.resolve(
   __dirname,
@@ -180,9 +146,6 @@ describe("client profile Sessions tab embeds the appointment timeline", () => {
   });
 
   it("top-level + Log session button carries the secondary-path helper text", () => {
-    // PR #233 shortened the helper for phones; same meaning: the
-    // button is the walk-in path, booked appointments chart from the
-    // Sessions tab row.
     expect(PAGE_SOURCE).toMatch(/Log session is for walk-ins without a booked appointment/);
     expect(PAGE_SOURCE).toMatch(/chart from the appointment row in Sessions/);
   });

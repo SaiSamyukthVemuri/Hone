@@ -9,20 +9,6 @@ import {
 } from "@/lib/sessions/clinical-summary";
 import { FromLastVisitForToday } from "@/components/last-session-summary";
 
-// HON-10 ("previous-note correctness"), the two cleared rows.
-//
-// ROW 7 (appointment page). The candidate read is `LIMIT 25` in SQL, and the
-//   content half (void, this visit's own sessions, charted-ness) runs after it.
-//   A full window with nothing charted in it proves nothing about the history
-//   the LIMIT cut off, but the single-client path reported it as "none", which
-//   the page renders as "No previous treatment charted for this client." The
-//   batched path already reports the same shape as unavailable.
-//
-// ROW 3 (client overview, Sessions tab). The From-last-visit band rendered only
-//   inside the charted "Last treatment" card, so a plan written on a visit that
-//   was never charted vanished exactly when nothing was charted. The appointment
-//   page already shows it in that case.
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
 const APPOINTMENT = "33333333-3333-3333-3333-333333333333";
@@ -31,7 +17,6 @@ const DOXYCYCLINE = "Client started doxycycline, do not treat";
 
 type Row = Record<string, unknown>;
 
-// `n` sessions, newest first, one day apart, all before the appointment.
 function sessionRows(n: number, over: (i: number) => Partial<Row> = () => ({})): Row[] {
   return Array.from({ length: n }, (_, i) => ({
     id: `s-${String(i).padStart(3, "0")}`,
@@ -52,8 +37,6 @@ type Outcome = { data: unknown; error: unknown };
 let sessionsOutcome: Outcome;
 let blocksOutcome: Outcome;
 
-// Same stub shape as appointment-prep-loader-truthfulness: `limit` ends the
-// candidate read, `order` ends the block read.
 function makeClient() {
   const chain = (outcome: Outcome) => {
     const self: Record<string, unknown> = {};
@@ -150,8 +133,6 @@ describe("HON-10 row 7: a full candidate window with nothing charted is not proo
 });
 
 describe("HON-10 row 3: the client overview shows an uncharted visit's plan", () => {
-  // The source half: the band's source does not require charting, so for a
-  // client whose only visit is uncharted it is that visit.
   it("the watch/plan source is found when no session is charted", () => {
     const only = { id: "s-only", record_status: "draft", started_at: "2026-08-01T10:00:00.000Z", next_session_note: DOXYCYCLINE };
     const source = pickPreClientWatchPlanSource([only], new Map());
@@ -161,10 +142,6 @@ describe("HON-10 row 3: the client overview shows an uncharted visit's plan", ()
     expect(html).toContain(DOXYCYCLINE);
   });
 
-  // The render half: the page cannot be rendered in the node lane, so the
-  // branch is pinned in source. The card (whose footer is the ONE band render
-  // on the Sessions tab) now opens when there is a plan to show even if
-  // nothing is charted, and says "No charted treatments yet." inside it.
   const page = readFileSync(path.resolve(__dirname, "../../../app/(app)/clients/[id]/page.tsx"), "utf8");
   const tab = page.slice(page.indexOf('{activeTab === "sessions"'), page.indexOf('{activeTab === "treatment"'));
   const unavailable = tab.indexOf('testId="sessions-last-treatment-unavailable"');

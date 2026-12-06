@@ -1,16 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Practitioner-assisted intake entry — behavioural proof.
-//
-// These are NOT source greps. The real server actions run against an in-memory
-// fake implementing PostgREST filter semantics (.eq / .is / .maybeSingle /
-// update+.select) over real rows. A test that says "denied" is asserting the
-// stored row genuinely did not change and that zero rows came back.
-//
-// The boundary under test: a practitioner may record the questionnaire; the
-// client's own acknowledgements and the submission are not reachable from
-// here at all.
-
 type Row = Record<string, unknown>;
 
 type DbState = {
@@ -80,8 +69,6 @@ function makeFakeSupabase(state: DbState) {
         const matched = rowsFor(table).filter((r) => matches(r, predicates));
         for (const r of matched) {
           Object.assign(r, patch);
-          // The 0015 trigger bumps updated_at on EVERY update. Modelling it is
-          // what makes the optimistic-concurrency assertions real.
           r.updated_at = new Date(
             Date.parse(String(r.updated_at)) + 1000,
           ).toISOString();
@@ -100,8 +87,6 @@ function makeFakeSupabase(state: DbState) {
   }
 
   return {
-    // Existing unit facade: only the governed CAS command, not a generic admin
-    // write. Actual PostgreSQL locks/ACLs/profile atomicity remain DB proof.
     async rpc(fn: string, args: Record<string, unknown>) {
       if (fn !== "write_intake_revision") throw new Error("unexpected writer");
       if (state.failIntakeUpdateWith) {
@@ -127,10 +112,6 @@ function makeFakeSupabase(state: DbState) {
     },
   };
 }
-
-// ---------------------------------------------------------------------------
-// Module mocks
-// ---------------------------------------------------------------------------
 
 const STUDIO = "studio-1";
 const CLIENT = "client-1";
@@ -230,9 +211,6 @@ function provenance(id = INTAKE): Record<string, unknown> | undefined {
 }
 
 async function save(over: Partial<Parameters<typeof saveAssistedIntakeStepAction>[0]> = {}) {
-  // The default concurrency token is read lazily: some cases deliberately
-  // leave no row at all, and computing it eagerly would throw in the harness
-  // instead of exercising the action.
   const fallbackToken = state.intakes.find((r) => r.id === INTAKE)?.revision;
   return saveAssistedIntakeStepAction({
     intakeId: INTAKE,
@@ -278,7 +256,6 @@ beforeEach(() => {
   asPractitioner(PRAC_A, "Chloe Baca");
 });
 
-// ---------------------------------------------------------------------------
 describe("1. recording the questionnaire", () => {
   it("an active practitioner records answers and provenance in one write", async () => {
     const res = await save({ responses: { legal_name: "Dana Reyes" } });
@@ -290,13 +267,10 @@ describe("1. recording the questionnaire", () => {
       started_by: { practitioner_id: PRAC_A, display_name: "Chloe Baca" },
       last_updated_by: { practitioner_id: PRAC_A, display_name: "Chloe Baca" },
     });
-    // Exactly one statement touched the row.
     expect(state.updates).toHaveLength(1);
   });
 
   it("the actor is taken from the SESSION, never from the request", async () => {
-    // A crafted payload naming another practitioner, a studio and a
-    // ready-made provenance object.
     const res = await save({
       responses: {
         legal_name: "Dana Reyes",
@@ -315,11 +289,9 @@ describe("1. recording the questionnaire", () => {
     });
     expect(res.ok).toBe(true);
     const stored = storedResponses();
-    // None of the injected identity keys were persisted.
     expect(stored).not.toHaveProperty("practitioner_id");
     expect(stored).not.toHaveProperty("studio_id");
     expect(stored).not.toHaveProperty("entered_by");
-    // And the provenance names the SESSION practitioner, not the payload's.
     expect(provenance()).toMatchObject({
       started_by: { practitioner_id: PRAC_A, display_name: "Chloe Baca" },
       last_updated_by: { practitioner_id: PRAC_A, display_name: "Chloe Baca" },
@@ -360,7 +332,6 @@ describe("1. recording the questionnaire", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("2. the client-owned boundary", () => {
   const CLIENT_OWNED = [
     "ack_not_a_substitute",
@@ -376,7 +347,6 @@ describe("2. the client-owned boundary", () => {
         responses: { legal_name: "Dana", [key]: true },
       });
       expect(res.ok).toBe(false);
-      // Nothing was written at all — not even the legitimate answer.
       expect(state.updates).toHaveLength(0);
       expect(storedResponses()).toEqual({});
     });
@@ -394,9 +364,6 @@ describe("2. the client-owned boundary", () => {
         },
       } as Record<string, unknown>,
     });
-    // The record key is not a question key, so the whitelist would drop it
-    // regardless — but it is also named client-owned, so an attempt to author
-    // it is REFUSED rather than silently stripped. Nothing is written.
     expect(res.ok).toBe(false);
     expect(state.updates).toHaveLength(0);
     expect(storedResponses()).not.toHaveProperty(
@@ -405,12 +372,6 @@ describe("2. the client-owned boundary", () => {
   });
 
   it("does NOT refuse a payload that merely echoes the client's stored answers", async () => {
-    // THE REGRESSION adversarial review found. The editor seeds its state from
-    // the stored responses and posts the whole map, so an intake where the
-    // client had already touched a step-5 checkbox through their own link made
-    // EVERY assisted save fail — with copy blaming the practitioner and naming
-    // a button that could never mount. Refusing on key presence rather than on
-    // change was the bug.
     const clientRecord = {
       id: ELECTROLYSIS_ACKNOWLEDGEMENT.id,
       version: "v1",
@@ -424,7 +385,6 @@ describe("2. the client-owned boundary", () => {
     };
     const res = await save({
       responses: {
-        // exactly what the editor would post back: stored map + a new answer
         ack_accurate: true,
         ack_will_update: false,
         [ELECTROLYSIS_ACKNOWLEDGEMENT.id]: { ...clientRecord },
@@ -434,7 +394,6 @@ describe("2. the client-owned boundary", () => {
     });
     expect(res.ok).toBe(true);
     expect(storedResponses().legal_name).toBe("Dana Reyes");
-    // The client's own answers are untouched, not re-written by the practitioner.
     expect(storedResponses().ack_accurate).toBe(true);
     expect(storedResponses().ack_will_update).toBe(false);
     expect(storedResponses()[ELECTROLYSIS_ACKNOWLEDGEMENT.id]).toEqual(clientRecord);
@@ -488,7 +447,6 @@ describe("2. the client-owned boundary", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("3. authorization", () => {
   it("an inactive practitioner is denied", async () => {
     asPractitioner(PRAC_A, "Chloe Baca", false);
@@ -548,16 +506,8 @@ describe("3. authorization", () => {
   }
 
   it("every refusal reads the same — no existence oracle", async () => {
-    // Six distinguishable underlying causes must produce ONE message, so a
-    // caller cannot use the response to learn whether an intake exists, who
-    // it belongs to, or what state it is in.
-    // Sequential, and the row is rebuilt before each case: these mutate one
-    // shared in-memory database, so running them concurrently would have each
-    // case observing another's mutation.
     async function refusalFor(mutate: (row: Row) => void): Promise<string> {
       state.intakes = [intakeRow()];
-      // Capture the token BEFORE mutating, so the concurrency predicate is
-      // satisfied and the refusal we observe is the one under test.
       const token = String(currentIntake().revision);
       mutate(currentIntake());
       const res = await save({ expectedRevision: token });
@@ -570,24 +520,17 @@ describe("3. authorization", () => {
     });
 
     const causes: string[] = [];
-    // soft-deleted
     causes.push(await refusalFor((r) => { r.deleted_at = "2026-08-01T00:00:00.000Z"; }));
-    // already submitted
     causes.push(await refusalFor((r) => { r.status = "submitted"; }));
-    // already reviewed
     causes.push(await refusalFor((r) => { r.status = "reviewed"; }));
-    // belongs to a different client in the same studio
     causes.push(await refusalFor((r) => { r.client_id = OTHER_CLIENT; }));
-    // belongs to a different studio
     causes.push(await refusalFor((r) => { r.studio_id = "studio-other"; }));
-    // absent entirely
     state.intakes = [];
     const absent = await save({ expectedRevision: "0" });
     expect(absent.ok).toBe(false);
     causes.push(absent.ok ? "" : absent.error);
 
     expect(new Set(causes).size).toBe(1);
-    // ...and that one message names nothing about the row.
     expect(causes[0]).not.toMatch(/deleted|submitted|reviewed|studio|client_id/i);
   });
 
@@ -604,7 +547,6 @@ describe("3. authorization", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("4. more than one practitioner", () => {
   it("A starts, B continues: started_by stays A, last_updated_by becomes B", async () => {
     await save({ responses: { legal_name: "Dana" } });
@@ -633,7 +575,6 @@ describe("4. more than one practitioner", () => {
   it("B cannot erase or overwrite who started", async () => {
     await save();
     asPractitioner(PRAC_B, "Jane Doe");
-    // B sends a payload claiming they started it.
     await save({
       responses: {
         pronouns: "she/her",
@@ -654,12 +595,10 @@ describe("4. more than one practitioner", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("5. optimistic concurrency", () => {
   it("a stale token is refused and the row is left alone", async () => {
     await save();
     const afterFirst = JSON.parse(JSON.stringify(storedResponses()));
-    // Reuse the ORIGINAL token, now superseded by the write above.
     const res = await save({
       responses: { pronouns: "she/her" },
       expectedRevision: "0",
@@ -681,7 +620,6 @@ describe("5. optimistic concurrency", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("6. handoff", () => {
   it("stamps handoff and advances to the client's step", async () => {
     await save();
@@ -750,7 +688,6 @@ describe("6. handoff", () => {
     expect(generateIntakeLinkUrl).toHaveBeenCalledTimes(1);
   });
 });
-
 
 describe("4332229852 whole-map draft navigation", () => {
   it.each(["historic-unknown", false, { legacy: "unknown" }])("preserves unchanged legacy %j posted with the whole assisted map", async (legacy) => {

@@ -12,12 +12,6 @@ import {
   smsStatusCallbackUrl,
 } from "@/lib/sms/delivery-ledger";
 
-// SMS-00 — the ledger's application half. The commands themselves are proved
-// against a real database in tests/db/sms-delivery-foundation.db.test.ts; this
-// file pins the mapping each wrapper performs and the fail-soft/fail-closed
-// split: bookkeeping never breaks a send, and the invitation claim never lets
-// one through when it cannot be taken.
-
 const ROW = "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10";
 const SID = `SM${"ab".repeat(16)}`;
 

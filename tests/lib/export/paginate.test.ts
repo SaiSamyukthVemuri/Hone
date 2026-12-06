@@ -6,28 +6,15 @@ import {
   type PageResult,
 } from "@/lib/export/paginate";
 
-// Complete studio exports (security review finding #4).
-//
-// PostgREST caps responses at max_rows (supabase/config.toml: 1000). The export
-// issued unbounded selects, so a studio past 1000 rows in any table got a ZIP
-// that was truncated, plausible, and labelled "export everything".
-//
-// These are BEHAVIOURAL tests against a fake page source that reproduces the
-// server's cap: it never returns more than `pageSize` rows and it honours the
-// requested range. If the helper stops paginating, these fail — that is proved
-// by the negative control recorded in the PR, not assumed.
-
 type Row = { id: string; name: string };
 
 function makeRows(n: number, name: (i: number) => string = (i) => `row-${i}`): Row[] {
   return Array.from({ length: n }, (_, i) => ({
-    // Zero-padded so lexical id order matches insertion order.
     id: `id-${String(i).padStart(6, "0")}`,
     name: name(i),
   }));
 }
 
-/** A page source with PostgREST's clamp: a range wider than pageSize is cut. */
 function pageSource(rows: Row[], pageSize = EXPORT_PAGE_SIZE) {
   let calls = 0;
   const factory = (from: number, to: number): PromiseLike<PageResult<Row>> => {
@@ -56,9 +43,6 @@ describe("E1 — a source larger than one page exports every row", () => {
   });
 
   it("an exact multiple asks once more and stops on the empty page", async () => {
-    // 2000 rows: page 0 and page 1 are both full, so "full page" cannot mean
-    // "end of table". Off-by-one here silently drops the tail in the 1000/2000
-    // case, which is exactly the size a real studio hits first.
     const { factory, callCount } = pageSource(makeRows(2000));
     const { data } = await fetchAllRows(factory);
     expect(data).toHaveLength(2000);
@@ -82,9 +66,6 @@ describe("E2 — pages do not overlap", () => {
 
 describe("E3 — a non-unique sort still paginates deterministically", () => {
   it("every row survives when the primary sort value repeats across the boundary", async () => {
-    // Every row shares one `name`, so `order("name")` alone has no defined
-    // order within the tie and a row can land on two pages or none. The `id`
-    // tiebreak is what makes the read stable.
     const rows = makeRows(1500, () => "same-name");
     const { data } = await fetchAllRows(pageSource(rows).factory);
     expect(data).toHaveLength(1500);
@@ -103,10 +84,6 @@ describe("E3 — a non-unique sort still paginates deterministically", () => {
 });
 
 describe("E4 — a parent page boundary must not delete child rows", () => {
-  // THE AMPLIFICATION. electrolysis_entries / laser_entries carry no studio_id;
-  // the export filters them against the set of session ids it fetched. Truncate
-  // sessions at 1000 and every child of session 1001+ vanishes from the ZIP as
-  // well — clinical rows lost because a DIFFERENT table hit a page cap.
   const sessions = makeRows(1001);
   const lateSessionId = sessions[1000].id;
   const entries = [
@@ -124,8 +101,6 @@ describe("E4 — a parent page boundary must not delete child rows", () => {
   });
 
   it("NEGATIVE CONTROL: a truncated parent read silently drops that child", () => {
-    // Reproduces the pre-fix behaviour. If this ever stops dropping the row,
-    // the fixture no longer models the bug and E4 above proves nothing.
     const truncated = sessions.slice(0, EXPORT_PAGE_SIZE);
     expect(keepEntries(truncated).map((e) => e.id)).toEqual(["e-early"]);
   });
@@ -152,8 +127,6 @@ describe("E5 — a failed page fails the whole read", () => {
   });
 
   it("a runaway read refuses rather than returning a capped set", async () => {
-    // Always-full pages: a source that never terminates. Better to fail loudly
-    // than to hand back a silently bounded slice — the whole point of #4.
     const always = (): PromiseLike<PageResult<Row>> =>
       Promise.resolve({ data: makeRows(10), error: null });
     const { data, error } = await fetchAllRows(always, {
@@ -171,26 +144,10 @@ describe("page size matches the server cap", () => {
     const cfg = readFileSync("supabase/config.toml", "utf8");
     const m = cfg.match(/^max_rows\s*=\s*(\d+)/m);
     expect(m, "max_rows must be declared in supabase/config.toml").not.toBeNull();
-    // A page larger than the server's cap is silently clamped, which would
-    // make "a short page means the end" false and drop the tail.
     expect(EXPORT_PAGE_SIZE).toBeLessThanOrEqual(Number(m![1]));
   });
 });
 
-// OPS-DAT-EXPORT-01. Offset pages over a table that changes between requests.
-//
-// Soft-delete (or insert) a row BEFORE the next offset between two page
-// requests and every later row shifts by one: on delete one SURVIVING row is
-// never returned, on insert one is returned twice, and the short final page
-// still reads as "complete". With a `rowKey`, each page after the first
-// re-reads the previous page's last row; a different key at that position
-// means the table moved, so the read restarts (bounded) or refuses.
-
-/**
- * A server-clamped page source whose table can change between calls. `mutate`
- * runs before a page is served and receives the call index, so the fixture
- * chooses exactly when the table moves. `ranges` records every request.
- */
 function shiftingSource(
   initial: Row[],
   mutate: (rows: Row[], call: number, from: number) => void,
@@ -213,9 +170,9 @@ describe("E6 — a table that shifts between pages is never returned as complete
   it("a row deleted before the next offset: every surviving row is returned once", async () => {
     const initial = makeRows(2500);
     const deleted = initial[10].id;
-    const survivor = initial[1000].id; // the row the shift used to skip
+    const survivor = initial[1000].id;
     const src = shiftingSource(initial, (rows, call) => {
-      if (call === 1) rows.splice(10, 1); // once, between page 0 and page 1
+      if (call === 1) rows.splice(10, 1);
     });
     const { data, error } = await fetchAllRows(src.factory, byId);
     expect(error).toBeNull();
@@ -248,7 +205,6 @@ describe("E6 — a table that shifts between pages is never returned as complete
     expect(data).toBeNull();
     expect(error?.message).toMatch(/changed while it was being read/);
     expect(error?.message).toMatch(/refusing to return a partial table/);
-    // Bounded: three attempts, each stopped at its first shifted boundary.
     expect(src.ranges.filter(([from]) => from === 0)).toHaveLength(3);
   });
 
@@ -275,10 +231,6 @@ describe("E6 — a table that shifts between pages is never returned as complete
   });
 
   it("CONTROL — without a rowKey the read is unchanged: disjoint ranges, no boundary check", async () => {
-    // public-slot-range and client pinned notes pass no rowKey. Their requests
-    // and results must be exactly what they were before OPS-DAT-EXPORT-01,
-    // including (documented, not endorsed) the silent skip this fix closes
-    // for opted-in export reads.
     const initial = makeRows(2500);
     const skipped = initial[1000].id;
     const src = shiftingSource(initial, (rows, call) => {
@@ -297,7 +249,6 @@ describe("E6 — a table that shifts between pages is never returned as complete
 });
 
 describe("E7 — every exported read is boundary-checked by default", () => {
-  /** postgrest-shaped: thenable with the request URL fetchExportRows audits. */
   function exportSource(initial: Row[], mutate: (rows: Row[], call: number) => void) {
     const rows = [...initial];
     let call = 0;
@@ -350,10 +301,6 @@ describe("E7 — every exported read is boundary-checked by default", () => {
 });
 
 describe("E8 — a keyed read keeps the documented row capacity (Codex P2 4351023375)", () => {
-  // Capacity is maxPages x pageSize ROWS. The overlap makes every keyed page
-  // after the first add pageSize - 1 new rows, so counting PAGES refused tables
-  // the unkeyed read accepts (499,501..499,999 rows at the real sizes). Small
-  // sizes make the same boundary cheap: capacity 3 x 10 = 30.
   const small = { pageSize: 10, maxPages: 3 };
 
   it("29 rows (capacity - 1) are returned, as the unkeyed read returns them", async () => {

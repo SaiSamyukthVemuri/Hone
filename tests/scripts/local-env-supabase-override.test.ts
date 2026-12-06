@@ -1,16 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// An ISOLATED local stack is selected as a PAIR: E2E_SUPABASE_URL (API + GoTrue)
-// and HONE_LOCAL_DB_URL (Postgres). Before this, tests/db's 66 PostgREST/GoTrue
-// reads went to the shared 54321 stack while its pg pool followed
-// HONE_LOCAL_DB_URL, and a split-target run wrote auth users into the wrong stack.
-// The mirror image (app isolated, e2e fixtures seeding the shared 54322 through
-// E2E_DB_URL) would be a green run against the wrong database. So the controls
-// are: an off-machine value still throws, and a HALF-moved pair is refused.
-//
-// local-env refuses at IMPORT, and the unit lane sets NEXT_PUBLIC_SUPABASE_URL to
-// a hosted-looking placeholder for the build, so every guarded name is cleared
-// before each fresh import and restored afterwards.
 const GUARDED = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_DB_URL", "HONE_LOCAL_DB_URL", "E2E_SUPABASE_URL"];
 const ISO_API = "http://127.0.0.1:63321";
 const ISO_DB = "postgresql://postgres:postgres@127.0.0.1:63322/postgres";
@@ -42,8 +31,6 @@ describe("isolated-stack override", () => {
     );
   });
 
-  // Codex P2 4265873832: the BROWSER's app server and GoTrue's mail must follow the
-  // fixtures, or setup writes one stack while the app under test reads another.
   it("neither set: the app server and Mailpit stay on the default stack", async () => {
     const env = await importWith("");
     expect(env.E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_URL).toBe("http://127.0.0.1:54321");
@@ -65,7 +52,6 @@ describe("isolated-stack override", () => {
     expect(env.E2E_SUPABASE_URL).toBe("http://127.0.0.1:54321");
   });
 
-  // Half-moved pairs: a green run against the wrong database, in either direction.
   it("only the API moved: refused (fixtures would seed the shared 54322)", async () => {
     await expect(importWith(ISO_API)).rejects.toThrow(/E2E_SUPABASE_URL selects another local stack but HONE_LOCAL_DB_URL does not/);
   });
@@ -78,9 +64,6 @@ describe("isolated-stack override", () => {
     await expect(importWith("http://127.0.0.1:65421", ISO_DB)).rejects.toThrow(/are not one stack/);
   });
 
-  // Honouring the values must not open a hole. Each MENTIONS loopback (or is
-  // hosted) without its host BEING loopback; the old substring check admitted
-  // all but the hosted one.
   it.each([
     "http://127.0.0.1.attacker.example:54321",
     "http://127.0.0.1@evil.example:54321",
@@ -92,8 +75,6 @@ describe("isolated-stack override", () => {
     await expect(importWith(value, ISO_DB)).rejects.toThrow(/e2e refuses to run: E2E_SUPABASE_URL points away/);
   });
 
-  // Codex P1: a query parameter the PostgreSQL client honours OVER the authority
-  // redirects the connection while the authority still reads as loopback.
   it.each([
     "postgresql://postgres:postgres@127.0.0.1:63322/postgres?host=prod-db.internal",
     "postgresql://postgres:postgres@127.0.0.1:63322/postgres?port=54322",

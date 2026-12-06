@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { APPOINTMENT_REMINDER_CRON_SCHEDULE, CRON_INTERVAL_MINUTES } from "@/lib/cron/reminder-schedule";
 
-// LEAD-ALERT-01 (Codex P2 4253278108): the COMPLETE retry schedule is reachable
-// inside the 20-hour replay cutoff for a lead arriving at ANY minute of the day,
-// with the recovery on the reminders trigger -- and NOT with the daily cron
-// alone. Fake time; the schedule's numbers are read from 0213 itself, so the
-// proof cannot drift from the database.
-
 const SQL = readFileSync("supabase/migrations/0213_platform_lead_alerts.sql", "utf8");
 const minutes = (lit: string) => {
   const [n, unit] = lit.split(" ");
@@ -17,14 +11,8 @@ const BACKOFF = [...SQL.matchAll(/when \d then interval '([^']+)'|else interval 
 const CUTOFF = minutes(SQL.match(/first_attempted_at > v_now - interval '([^']+)'/)![1]);
 const MAX_ATTEMPTS = Number(SQL.match(/a\.attempt_count < (\d+)/)![1]);
 const DAY = 24 * 60;
-const DAILY_LEAD_CRON = 13 * 60; // vercel.json "0 13 * * *"
+const DAILY_LEAD_CRON = 13 * 60;
 
-/**
- * Simulate one alert whose provider always fails: the first attempt is the
- * immediate post-save send; each retry is due `backoff` after the previous
- * attempt and happens at the first trigger tick at or after it, while still
- * inside the cutoff. Returns the attempt times (minutes after arrival).
- */
 function simulate(arrival: number, ticks: (from: number) => number): number[] {
   const attempts = [0];
   while (attempts.length < MAX_ATTEMPTS) {
@@ -40,7 +28,6 @@ const dailyAt = (minuteOfDay: number) => (t: number) => {
   const base = Math.floor(t / DAY) * DAY + minuteOfDay;
   return base >= t ? base : base + DAY;
 };
-/** The reminders trigger plus the daily backstop: whichever comes first. */
 const withBackstop = (p: number) => (t: number) => Math.min(everyMinutes(p)(t), dailyAt(DAILY_LEAD_CRON)(t));
 
 describe("the schedule read from 0213", () => {

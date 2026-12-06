@@ -1,13 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
-// Server-authoritative onboarding completion. completeOnboarding /
-// markCelebrationShown must NOT trust the client's claim that setup is finished:
-// they rebuild the live model from real signals + the persisted row and refuse
-// unless the REQUIRED data steps are genuinely green. Exactly ONE wizard_completed
-// analytics DISPATCH is scheduled for the first successful transition (analytics
-// are best-effort / no outbox, so this is a one-dispatch-scheduled guarantee, not
-// a once-delivered one). All deps mocked; NO db, NO network.
-
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: vi.fn(),
@@ -52,7 +44,6 @@ function setCaller(role: "owner" | "practitioner", flagOn: boolean): void {
   });
 }
 
-// requiredComplete = hasService && hasAvailability && isPubliclyBookable && the canonical booking readiness is `ready`.
 function setSignals(requiredComplete: boolean): void {
   const s: OnboardingSignals = {
     studioName: "Rivera",
@@ -76,8 +67,6 @@ function setRow(completedAt: string | null): void {
 }
 
 beforeEach(() => {
-  // The atomic RPC reports whether THIS call performed the transition; the
-  // action emits the analytics event iff transitioned === true.
   complete.mockResolvedValue({ ok: true, transitioned: true });
   celebrate.mockResolvedValue({ ok: true });
 });
@@ -104,7 +93,7 @@ describe("completeOnboardingAction — server-authoritative gate", () => {
 
   it("REJECTS completion when required setup is not actually green", async () => {
     setCaller("owner", true);
-    setSignals(false); // studio not bookable
+    setSignals(false);
     setRow(null);
     const res = await completeOnboardingAction();
     expect(res).toEqual({ ok: false, error: "not_ready" });
@@ -119,7 +108,6 @@ describe("completeOnboardingAction — server-authoritative gate", () => {
     complete.mockResolvedValueOnce({ ok: true, transitioned: true });
     const res = await completeOnboardingAction();
     expect(res).toEqual({ ok: true });
-    // The session user id (never a browser value) is passed to the trusted command.
     expect(complete).toHaveBeenCalledWith("user-1", "studio-1");
     expect(event).toHaveBeenCalledTimes(1);
     expect(event).toHaveBeenCalledWith({

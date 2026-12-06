@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { localDateString, localTimeString } from "@/lib/booking/tz";
 
-// The date and time formatters are kept per zone (building one dominated the Analytics build). The output must be exactly what a freshly built formatter gives.
 const fresh = {
   date: (d: Date, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(d),
   time: (d: Date, tz: string) => {
@@ -29,7 +28,6 @@ describe("per-zone formatters give the same text as a new formatter each time", 
     expect(localDateString(new Date("2026-06-15T12:00:00Z"), "UTC")).toBe("2026-06-15");
   });
   it("the store is bounded: many zone-name variants still format correctly, and the module's own source caps what it keeps", async () => {
-    // "utc", "UTC", "Etc/UTC", "america/toronto" ... all valid spellings; far more distinct strings than the cap are used
     const names = Intl.supportedValuesOf("timeZone");
     expect(names.length).toBeGreaterThan(64);
     const d = new Date("2026-06-15T12:00:00Z");

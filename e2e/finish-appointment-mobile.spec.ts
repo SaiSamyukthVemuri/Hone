@@ -13,9 +13,6 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// CLN-006 "focus outside re-enters": put focus on a real, visible control
-// OUTSIDE the dialog (the state a stray click or script leaves behind), and
-// prove it left the dialog before the next key is pressed.
 async function focusOutsideDialog(dialog: Locator) {
   const moved = await dialog.evaluate((dlg) => {
     const outside = Array.from(
@@ -28,14 +25,6 @@ async function focusOutsideDialog(dialog: Locator) {
   });
   expect(moved, "focus moved to a control outside the dialog").toBe(true);
 }
-
-// Chloe finishes charting and the two visit-closing actions — mark completed
-// and send postcare — live on the calendar appointment page, a different
-// surface. They get forgotten, and payment (gated on completion) stays locked.
-//
-// This spec drives the real stack. It never reaches a provider: the E2E lane's
-// Resend key is a dummy, so a "send" exercises the claim/attempt/failure
-// bookkeeping without an email leaving.
 
 const T = 20_000;
 
@@ -104,7 +93,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
             timeout: T,
           })
           .toBe("completed");
-        // Exactly one audit row — no double submit.
         const audits = await getAppointmentAuditActions(s.appointmentId);
         expect(audits.filter((a) => a === "marked_complete")).toHaveLength(1);
       });
@@ -138,17 +126,12 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       page,
     }) => {
       const seed = await seedE2eStudio();
-      // B6 / 0175 moved the completion gate from ends_at to starts_at, so the
-      // timer to observe is the one crossing the START. Starts in ~6 seconds.
       const s = await seedE2eEndedAppointmentSession(seed, {
         startsInSeconds: 6,
       });
       await loginAsOwner(page, seed);
       await openSession(page, s.clientId, s.sessionId);
 
-      // MOUNTED (so its self-enabling timer is running) but disabled. Mounting
-      // it only once "ready" meant the timer never ran and the button could not
-      // appear without a manual refresh, while the copy promised otherwise.
       const button = page.getByTestId("mark-appointment-complete");
       await expect(button).toBeVisible();
       await expect(button).toBeDisabled();
@@ -156,7 +139,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
         /updates on its own/,
       );
 
-      // No navigation, no reload — the SAME mounted button becomes enabled.
       const url = page.url();
       await expect(button).toBeEnabled({ timeout: 20_000 });
       expect(page.url()).toBe(url);
@@ -165,8 +147,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
 
     test("pre-start appointment: exit still available", async ({ page }) => {
       const seed = await seedE2eStudio();
-      // endedHoursAgo: -2 ends two hours from now, so it has not STARTED
-      // either — still the disabled case under B6's starts_at gate.
       const s = await seedE2eEndedAppointmentSession(seed, { endedHoursAgo: -2 });
       await loginAsOwner(page, seed);
       await openSession(page, s.clientId, s.sessionId);
@@ -175,7 +155,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
         "Available once the appointment has started",
       );
       await expect(page.getByTestId("mark-appointment-complete")).toBeDisabled();
-      // The safe exit is still there.
       await expect(
         finish(page).getByRole("button", { name: /Done, back to client/ }),
       ).toBeVisible();
@@ -190,8 +169,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
         ["no_show", "No-show", 10],
       ] as const;
       for (const [status, label, hoursAgo] of cases) {
-        // Staggered: one practitioner cannot hold three overlapping
-        // appointments (the double-booking exclusion constraint is real).
         const s = await seedE2eEndedAppointmentSession(seed, {
           status,
           endedHoursAgo: hoursAgo,
@@ -219,7 +196,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       );
       await expect(page.getByTestId("mark-appointment-complete")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Send postcare" })).toHaveCount(0);
-      // Charting status and the safe exit still work.
       await expect(page.getByTestId("finish-charting-status")).toBeVisible();
       await expect(
         finish(page).getByRole("button", { name: /Done, back to client/ }),
@@ -239,7 +215,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
         "Postcare unavailable: no client email",
       );
       await expect(page.getByRole("button", { name: /Send postcare/ })).toHaveCount(0);
-      // The whole Finish section is still there.
       await expect(page.getByTestId("finish-completion-status")).toBeVisible();
     });
 
@@ -297,9 +272,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await loginAsOwner(page, seed);
       await openSession(page, s.clientId, s.sessionId);
 
-      // Completion is untouched by a postcare failure.
       await expect(page.getByTestId("finish-completion-status")).toHaveText("Completed");
-      // ...and an explicit retry is still offered (never auto-retried).
       await expect(
         finish(page).getByRole("button", { name: /Send postcare|Resend postcare/ }),
       ).toBeVisible({ timeout: T });
@@ -337,10 +310,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
 
       await finish(page).getByRole("button", { name: /Done, back to client/ }).click();
       await expect(page.getByText(/Aftercare not marked/i)).toBeVisible({ timeout: T });
-      // Cancel stays on charting and writes nothing.
-      // The dismiss affordance is the full-screen backdrop; the centered panel
-      // sits on top of its middle, so click near a corner the way a
-      // practitioner tapping "outside" actually would.
       await page
         .getByRole("button", { name: "Close", exact: true })
         .click({ position: { x: 6, y: 6 } });
@@ -353,8 +322,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       const s = await seedE2eEndedAppointmentSession(seed, { charted: true });
       await loginAsOwner(page, seed);
       await openSession(page, s.clientId, s.sessionId);
-      // Snapshot the rows this fixture/these controls can affect. No clinical,
-      // completion, send or charge action is activated in this focus-only case.
       const snapshot = async () => (await sql<{ state: Record<string, unknown> }>(
         `select jsonb_build_object(
           'session', (select to_jsonb(r) from public.sessions r where id = $1),
@@ -374,8 +341,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       ))[0].state;
       const before = await snapshot();
       expect(before.payments).toEqual([]);
-      // Auth/setup may already have delivery records. The equality below
-      // requires zero new effects from opening and dismissing this dialog.
       expect(await getSessionAftercareStamp(s.sessionId)).toBeNull();
       const postcareBefore = await getAppointmentPostcareState(s.appointmentId);
       expect(postcareBefore.attempts).toBe(0);
@@ -400,7 +365,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await expect(panel).toBeFocused();
       await expect(first).toBeEnabled();
       await expect(last).toBeEnabled();
-      // Only Tab/Shift+Tab/Escape: never Enter/Space/click either clinical choice.
       await page.keyboard.press("Shift+Tab");
       await expect(last).toBeFocused();
       await page.keyboard.press("Tab");
@@ -408,7 +372,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await page.keyboard.press("Shift+Tab");
       await expect(last).toBeFocused();
       expect(await panel.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-      // Focus outside re-enters in both directions; still no choice activated.
       await focusOutsideDialog(dialog);
       await page.keyboard.press("Tab");
       await expect(first).toBeFocused();
@@ -439,7 +402,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await expect(page.getByTestId("finish-appointment")).toHaveCount(1);
       await expect(page.getByTestId("mark-appointment-complete")).toHaveCount(1);
       await expect(finish(page).getByText("Postcare email")).toHaveCount(1);
-      // Charting NEVER offers no-show.
       await expect(page.getByRole("button", { name: /no-show/i })).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     });
@@ -474,8 +436,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
       await loginAsOwner(page, seed);
       await openSession(page, s.clientId, s.sessionId);
 
-      // The lineage check (studio AND client) finds no row, so the workflow
-      // offers nothing to complete or send.
       await expect(page.getByTestId("mark-appointment-complete")).toHaveCount(0);
       await expect(
         page.getByRole("button", { name: "Send postcare", exact: true }),
@@ -498,7 +458,6 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
         expect(box).not.toBeNull();
         expect(box!.height).toBeGreaterThanOrEqual(44);
       }
-      // The confirmation dialog is fully on screen, controls reachable.
       await page.getByTestId("mark-appointment-complete").click();
       const dialog = page.getByTestId("confirm-dialog");
       await expect(dialog).toBeVisible({ timeout: T });

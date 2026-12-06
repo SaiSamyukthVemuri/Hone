@@ -11,16 +11,11 @@ import {
   leadAlertReason,
 } from "@/lib/platform-leads/alert-status";
 
-// LEAD-ALERT-01 (#826): the console's words for each alert state, and the
-// vocabulary they are built on, pinned to migration 0213 so the two cannot
-// drift apart.
-
 const SQL = readFileSync(
   path.join(process.cwd(), "supabase/migrations/0213_platform_lead_alerts.sql"),
   "utf8",
 );
 
-/** The quoted values inside one named table constraint of 0213. */
 function constraintValues(name: string): string[] {
   const start = SQL.indexOf(`constraint ${name}`);
   expect(start, name).toBeGreaterThan(-1);
@@ -95,4 +90,3 @@ describe("describeLeadAlert", () => {
     });
   });
 });
-

@@ -7,10 +7,6 @@ import {
   FILTERED_PROCEDURE_RECORD_LIMIT,
 } from "@/lib/record-keeping/queries";
 
-// PR #223: per-client procedure record filter + print. Pure helpers
-// are tested directly; the page/print wiring is source-pinned (no
-// browser E2E harness exists yet; documented limitation).
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -74,7 +70,6 @@ describe("normalizeProcedureRecordFilter (pure)", () => {
       const f = normalizeProcedureRecordFilter({ to: bad });
       expect(() => utcInstantsForLocalDayRange(f.from, f.to, "America/Toronto"), bad).not.toThrow();
     }
-    // The edges of the window stay valid and convert cleanly.
     const edge = normalizeProcedureRecordFilter({ from: "1900-01-01", to: "2100-12-31" });
     expect(edge).toEqual({ clientId: null, from: "1900-01-01", to: "2100-12-31" });
     expect(() => utcInstantsForLocalDayRange(edge.from, edge.to, "America/Toronto")).not.toThrow();
@@ -107,8 +102,6 @@ describe("utcInstantsForLocalDayRange (pure)", () => {
       "2026-06-12",
       "America/Toronto",
     );
-    // Toronto midnight in June is 04:00 UTC; the upper bound is the
-    // start of the NEXT local day (exclusive).
     expect(fromUtc).toBe("2026-06-01T04:00:00.000Z");
     expect(toUtcExclusive).toBe("2026-06-13T04:00:00.000Z");
   });
@@ -138,8 +131,6 @@ describe("query layer: filter shape and scoping", () => {
   });
 
   it("studio scoping is unconditional, before any filter", () => {
-    // PR #318: studio scoping + the soft-delete filter are both unconditional
-    // (applied before the conditional client/date filters).
     expect(QUERIES).toMatch(
       /\.from\("sessions"\)[\s\S]*?\.eq\("studio_id", studioId\)[\s\S]*?\.is\("deleted_at", null\);\s*\n\s*if \(filter\.clientId\)/,
     );
@@ -147,8 +138,6 @@ describe("query layer: filter shape and scoping", () => {
 
   it("filtered pulls are capped, unfiltered default stays 30", () => {
     expect(QUERIES).toMatch(/FILTERED_PROCEDURE_RECORD_LIMIT = 200/);
-    // PR #318: the unfiltered cap is now a named constant (still 30) so the
-    // print view can reference it for an honest truncation notice.
     expect(QUERIES).toMatch(/UNFILTERED_PROCEDURE_RECORD_LIMIT = 30/);
     expect(QUERIES).toMatch(
       /filter\.clientId\s*\?\s*FILTERED_PROCEDURE_RECORD_LIMIT\s*:\s*UNFILTERED_PROCEDURE_RECORD_LIMIT/,
@@ -157,8 +146,6 @@ describe("query layer: filter shape and scoping", () => {
   });
 
   it("PR #318: getClientProcedureRecords excludes soft-deleted sessions", () => {
-    // The sessions query must filter deleted_at so a session deleted as a
-    // correction never appears in Procedure Records / the inspection print.
     const fn = QUERIES.slice(
       QUERIES.indexOf("export async function getClientProcedureRecords"),
       QUERIES.indexOf("export async function getClientProcedureRecords") + 900,
@@ -260,7 +247,6 @@ describe("scope guards", () => {
   });
 
   it("PR #222 exposure owner tier is untouched by this PR", () => {
-    // RECORDS-SECTION-RECOVERY: the section is called directly (not as JSX).
     expect(PAGE).toMatch(/ExposureIncidentsSection\(\{ studioId: studio\.id, isOwner, adding \}\)/);
     expect(PAGE).toMatch(/practitioner\.role === "owner"/);
     expect(PAGE).toMatch(/isOwner && !adding \? await getExposureIncidentRecords\(studioId\) : \[\]/);

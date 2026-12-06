@@ -6,9 +6,6 @@ import {
 } from "@/lib/google-calendar/sync/reconcile-store";
 import type { StudioReconcileResult } from "@/lib/google-calendar/sync/reconcile";
 
-// Phase B2.3-b — the PostgREST-specific glue the raw-pg DB suite doesn't exercise:
-// the eligible-studio intersection, bounded metric prune, and PHI-free observability.
-
 type SelectResponses = Record<string, { data?: unknown[]; error?: unknown }>;
 
 function makeAdmin(select: SelectResponses = {}) {

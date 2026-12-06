@@ -7,7 +7,6 @@ import {
 import { buildNeedsAttention } from "@/lib/dashboard/needs-attention-model";
 import { buildMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 
-// Privacy C1 / Insurance N1. Synthetic names only.
 type Row = { id: string; name: string; preferred_name?: string | null };
 
 function fake(rows: Row[], opts: { fail?: boolean; noPreferredColumn?: boolean } = {}) {

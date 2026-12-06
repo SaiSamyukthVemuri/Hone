@@ -11,17 +11,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Migration 0155 — inventory-backed probe-lot linkage, proven on the REAL
-// migrated local database. Covers test points #3, #8, #16, #17, #18, #22:
-//   #22 same-studio inventory link accepted (composite FK)
-//   #8  cross-studio / forged link rejected at the DB (backstop below the app)
-//   #16/#18 historical snapshot never changes when inventory is edited/deleted
-//   #17 legacy text-only (manual, no link) still valid
-//   #3  a non-probe sterile item (probe_key NULL) is legal
-// The link column ON DELETE SET NULL only nulls the pointer; the immutable
-// lot-number snapshot and the block itself survive. Studio deletion still
-// cascades history-free rows; 0244 RESTRICT protects attributable history.
-
 let a: SeededStudio;
 let b: SeededStudio;
 
@@ -42,8 +31,6 @@ async function seedProbeItem(
   return id;
 }
 
-// Create a session_block through the REAL atomic RPC (the production write path)
-// as an authenticated member, carrying the inventory link + snapshot in p_block.
 async function rpcCreateLinkedBlock(
   studio: SeededStudio,
   sessionId: string,
@@ -165,7 +152,6 @@ describe("#16/#18 historical charting is immutable when inventory later changes"
       probe_inventory_item_id: item,
       probe_lot_number: "ORIG-LOT",
     });
-    // Someone later corrects the inventory record.
     await adminQuery(
       "update public.record_keeping_sterile_items set lot_number='CORRECTED' where id=$1",
       [item],
@@ -174,7 +160,6 @@ describe("#16/#18 historical charting is immutable when inventory later changes"
       "select probe_inventory_item_id, probe_lot_number from public.session_blocks where id=$1",
       [blockId],
     );
-    // Link still points at the row, but the SNAPSHOT is frozen.
     expect(r.rows[0].probe_inventory_item_id).toBe(item);
     expect(r.rows[0].probe_lot_number).toBe("ORIG-LOT");
   });
@@ -187,8 +172,6 @@ describe("#16/#18 historical charting is immutable when inventory later changes"
       probe_inventory_item_id: item,
       probe_lot_number: "DEL-LOT",
     });
-    // Attributed privileged fixture maintenance: FK SET NULL is itself a
-    // clinical pointer correction. No history deletion or trigger bypass.
     await adminTx(async q => {
       await q("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: a.userId, role: "authenticated" })]);
       await q("delete from public.record_keeping_sterile_items where id=$1", [item]);
@@ -199,10 +182,10 @@ describe("#16/#18 historical charting is immutable when inventory later changes"
       "select probe_inventory_item_id, probe_lot_number, studio_id from public.session_blocks where id=$1",
       [blockId],
     );
-    expect(r.rowCount).toBe(1); // the charting record is NOT deleted
-    expect(r.rows[0].probe_inventory_item_id).toBeNull(); // link cleared (SET NULL)
-    expect(r.rows[0].probe_lot_number).toBe("DEL-LOT"); // snapshot preserved
-    expect(r.rows[0].studio_id).toBe(a.studioId); // studio_id NOT nulled
+    expect(r.rowCount).toBe(1);
+    expect(r.rows[0].probe_inventory_item_id).toBeNull();
+    expect(r.rows[0].probe_lot_number).toBe("DEL-LOT");
+    expect(r.rows[0].studio_id).toBe(a.studioId);
   });
 });
 
@@ -252,8 +235,6 @@ describe("0244 clinical history restricts parent cleanup without a bypass", () =
       "select public.update_session_block_with_areas($1,$2,$3,$4::jsonb,$5::jsonb,null)",
       [c.studioId, sessionId, blockId, JSON.stringify({ ...current, energy_level: 1 }), "[]"],
     ));
-    // Existing cascade guards can refuse first; the session-specific case in
-    // the entry suite separately requires exact FK23503. No denial is bypassed.
     await expect(adminQuery("delete from public.studios where id=$1", [c.studioId])).rejects.toMatchObject({ code: expect.stringMatching(/^(23503|23514|55000)$/) });
     expect((await adminQuery("select confdeltype from pg_constraint where conrelid='public.treatment_reading_change_events'::regclass and confrelid='public.studios'::regclass")).rows).toEqual([{ confdeltype: "r" }]);
     const blk = await adminQuery(
@@ -270,18 +251,9 @@ describe("0244 clinical history restricts parent cleanup without a bypass", () =
   });
 });
 
-// -----------------------------------------------------------------------------
-// MIXED-VERSION COMPATIBILITY (proves DB-FIRST rollout is safe): the NEW 0155
-// RPCs must accept OLD application payloads whose p_block OMITS the new
-// probe_inventory_item_id key. jsonb_populate_record leaves an absent key NULL,
-// so the write succeeds, no inventory link is fabricated, and the existing
-// manual probe_lot_number + confirmation semantics are unchanged. This is the
-// window between applying 0155 and deploying the new app code.
-// -----------------------------------------------------------------------------
 describe("mixed-version: new 0155 RPCs accept OLD app payloads (no probe_inventory_item_id key)", () => {
   it("create_session_block_with_areas succeeds when p_block lacks the new key — link NULL, manual lot preserved", async () => {
     const { sessionId } = await seedSession(a);
-    // OLD app payload: NO probe_inventory_item_id key at all.
     const oldPayload = {
       primary_area: "Chin",
       probe_lot_number: "MANUAL-OLD",
@@ -299,9 +271,9 @@ describe("mixed-version: new 0155 RPCs accept OLD app payloads (no probe_invento
       "select probe_inventory_item_id, probe_lot_number, probe_lot_confirmed from public.session_blocks where id=$1",
       [blockId],
     );
-    expect(row.rows[0].probe_inventory_item_id).toBeNull(); // no fabricated link
-    expect(row.rows[0].probe_lot_number).toBe("MANUAL-OLD"); // manual snapshot kept
-    expect(row.rows[0].probe_lot_confirmed).toBe(true); // confirmation unchanged
+    expect(row.rows[0].probe_inventory_item_id).toBeNull();
+    expect(row.rows[0].probe_lot_number).toBe("MANUAL-OLD");
+    expect(row.rows[0].probe_lot_confirmed).toBe(true);
   });
 
   it("update_session_block_with_areas succeeds when p_block lacks the new key — no link fabricated, manual semantics intact", async () => {
@@ -322,21 +294,18 @@ describe("mixed-version: new 0155 RPCs accept OLD app payloads (no probe_invento
       "select probe_inventory_item_id, probe_lot_number, probe_lot_confirmed from public.session_blocks where id=$1",
       [blockId],
     );
-    expect(row.rows[0].probe_inventory_item_id).toBeNull(); // never fabricated
+    expect(row.rows[0].probe_inventory_item_id).toBeNull();
     expect(row.rows[0].probe_lot_number).toBe("MANUAL-UPD");
     expect(row.rows[0].probe_lot_confirmed).toBe(true);
   });
 });
 
-// Positive cleanup control: RESTRICT protects history, not every empty studio.
 it("0244 history-free synthetic studio cleanup remains possible", async () => {
   const empty = await seedStudio("probeinv-nohistory");
   await adminQuery("delete from public.studios where id=$1", [empty.studioId]);
   expect((await adminQuery("select id from public.studios where id=$1", [empty.studioId])).rowCount).toBe(0);
 });
 
-
-// Retain the incoming history-free cascade positive control alongside owner RESTRICT coverage.
 describe("studio-scoped cascade still removes both the block and its inventory", () => {
   it("deleting the studio cascades away the linked block and the sterile item", async () => {
     const c = await seedStudio("probeinv-c");

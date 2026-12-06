@@ -25,13 +25,6 @@ import { rng } from "./support/prng";
 import { H810, ROLLUP_ROWS, checkRollup, evaluateRollup, externalSummary, rollupAnswer, type Impl456 } from "./support/rows456";
 import { budgetGuard } from "./support/budgets";
 
-// ===========================================================================
-// INDEPENDENT VERIFIER — ENG-LOOP V1 05A row 6: external contexts.
-// Oracle: SPEC-05A §0, §4.3, §4.4 (203ed1f4); EXT-CONTEXT-01 §3-§9 (closed tables,
-// the GitHub Actions discriminator, malformed over unrecognized, order-free multiset);
-// CAP-01 §17 C8-C11.
-// ===========================================================================
-
 const IMPL: Impl456 = { parsePrKey, parseReviewEvidence, bindReviews, parseRollup, bindExternal, policy: REVIEW_POLICY };
 const failsWith = (r: any, reasons: string[], label = "") => {
   expect(r?.ok, `${label} should fail closed`).toBe(false);

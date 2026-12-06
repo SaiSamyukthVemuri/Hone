@@ -2,10 +2,6 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// PR B Part 4 Item 8 — regression guard for the three defects the adversarial
-// review confirmed in the booking action: a post-commit dispatch that could
-// falsely fail a committed booking, and two raw-DB-message leaks to the browser.
-
 const ACTIONS = readFileSync(
   join(process.cwd(), "app/(app)/calendar/actions.ts"),
   "utf8",
@@ -121,14 +117,11 @@ describe("SCH-001 assigned notification context preserves booking actor", () => 
 
 describe("booking action — post-commit + safe-error hardening (Item 8)", () => {
   it("the post-commit notification dispatch is fail-open (a throw never fails a committed booking)", () => {
-    // dispatchBookingEmails must be wrapped so a throwing helper cannot reject
-    // the already-committed booking.
     expect(ACTIONS).toMatch(/try \{\s*\n\s*await dispatchBookingEmails\(/);
     expect(ACTIONS).toMatch(/booking_action_post_commit_error:dispatch:/);
   });
 
   it("no server action returns a raw Postgres/PostgREST message to the browser", () => {
-    // No `error: <x>.message`, no `err.message` returned, no `${...message}` copy.
     expect(ACTIONS.match(/error:\s*[\w?.]*\.message/g) ?? []).toEqual([]);
     expect(ACTIONS.match(/err instanceof Error \? err\.message/g) ?? []).toEqual([]);
     expect(ACTIONS.match(/\$\{[^}]*\.message\}/g) ?? []).toEqual([]);
@@ -141,7 +134,6 @@ describe("booking action — post-commit + safe-error hardening (Item 8)", () =>
     expect(ACTIONS).toMatch(/Could not load the last service\. Please try again\./);
   });
 });
-
 
 describe("SCH-002 internal submit advisory availability failures", () => {
   it.each(["blockouts", "reservations", "window", "defaults"])("refuses a failed %s preflight even when the ON pre-read command would accept", async (stage) => {
@@ -175,7 +167,6 @@ describe("SCH-002 internal submit advisory availability failures", () => {
   });
 });
 
-
 describe("SCH-002 legacy internal submission retains the app availability boundary", () => {
   it.each([false, null, undefined])("does not defer a failed preflight when capacity is %s, even if the command would accept", async (capacity) => {
     booking.capacityEnabled = capacity;
@@ -206,7 +197,6 @@ describe("SCH-002 legacy internal submission retains the app availability bounda
   });
 });
 
-
 describe("SCH-002 internal client discovery uses its typed retryable refusal", () => {
   const discover = () => fetchSlotsForClientBookingAction({ serviceId: "service", date: "2099-01-01" });
   it.each(["blockouts", "window", "reservations"])("returns only sanitized failure for unread %s, never available/empty slots", async (stage) => {
@@ -236,7 +226,6 @@ describe("SCH-002 internal client discovery uses its typed retryable refusal", (
   });
 });
 
-
 describe("staff booking remains available while studio-managed mode is on",()=>{
   it("the authenticated owner still books through the internal command and sends confirmation",async()=>{
     booking.managed=true;
@@ -246,9 +235,6 @@ describe("staff booking remains available while studio-managed mode is on",()=>{
   });
 });
 
-// HON-48. A blank (or email-shaped) display name never sends the practitioner's
-// email address to the client; the client sees "your practitioner" instead. The
-// practitioner's OWN notification still reaches their address.
 describe("HON-48 internal booking: the client confirmation never names the practitioner by email", () => {
   it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
     booking.assigned = { ...booking.assigned, display_name: displayName as string, email: PRACTITIONER_EMAIL };

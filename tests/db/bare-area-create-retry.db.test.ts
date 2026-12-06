@@ -3,14 +3,6 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { adminQuery, asUser, closePool, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// ===========================================================================
-// A LOST-ANSWER RETRY OF A BARE (SETTINGS-FREE) AREA SAVE MAKES ONE AREA.
-//
-// Pressing Save again after a lost answer created a SECOND area when nothing machine-related was
-// typed: a bare create was unkeyed, so nothing recognised the retry. The same was true before this change. 0223's create
-// claim already takes a key with NO groups; these cases prove that is enough, and that deliberate second areas still work.
-// ===========================================================================
-
 afterAll(async () => {
   await closePool();
 });
@@ -48,7 +40,7 @@ describe("a bare area save carries a retry key", () => {
   it("the same key and payload twice (a lost answer, then Save again) is ONE area, the second answer says reused", async () => {
     const studio = await seedStudio("bare-retry");
     const { sessionId } = await seedSession(studio);
-    const base = await count(sessionId); // seedSession already creates a block: measure deltas
+    const base = await count(sessionId);
     const key = randomUUID();
     const first = await bare(studio, sessionId, { key });
     const second = await bare(studio, sessionId, { key });
@@ -60,7 +52,7 @@ describe("a bare area save carries a retry key", () => {
   it("the xCell Pur choice (identity only, no settings) is absorbed the same way, and keeps its identity", async () => {
     const studio = await seedStudio("bare-retry-xcell");
     const { sessionId } = await seedSession(studio);
-    const base = await count(sessionId); // seedSession already creates a block: measure deltas
+    const base = await count(sessionId);
     const key = randomUUID();
     const first = await bare(studio, sessionId, { key, profile: XCELL });
     const second = await bare(studio, sessionId, { key, profile: XCELL });
@@ -73,7 +65,7 @@ describe("a bare area save carries a retry key", () => {
   it("a DIFFERENT key is a deliberate second area (two areas)", async () => {
     const studio = await seedStudio("bare-retry-two");
     const { sessionId } = await seedSession(studio);
-    const base = await count(sessionId); // seedSession already creates a block: measure deltas
+    const base = await count(sessionId);
     await bare(studio, sessionId, { key: randomUUID() });
     await bare(studio, sessionId, { key: randomUUID() });
     expect((await count(sessionId)) - base).toBe(2);
@@ -82,7 +74,7 @@ describe("a bare area save carries a retry key", () => {
   it("the same key with a DIFFERENT payload is refused by name, not turned into a second area", async () => {
     const studio = await seedStudio("bare-retry-mismatch");
     const { sessionId } = await seedSession(studio);
-    const base = await count(sessionId); // seedSession already creates a block: measure deltas
+    const base = await count(sessionId);
     const key = randomUUID();
     await bare(studio, sessionId, { key, area: "jaw" });
     await expect(bare(studio, sessionId, { key, area: "chin" })).rejects.toThrow(/different treatment area/i);
@@ -92,21 +84,13 @@ describe("a bare area save carries a retry key", () => {
   it("NEGATIVE CONTROL (the defect): with NO key the same call twice makes TWO areas", async () => {
     const studio = await seedStudio("bare-retry-unkeyed");
     const { sessionId } = await seedSession(studio);
-    const base = await count(sessionId); // seedSession already creates a block: measure deltas
+    const base = await count(sessionId);
     await bare(studio, sessionId);
     await bare(studio, sessionId);
     expect((await count(sessionId)) - base).toBe(2);
   });
 });
 
-// ===========================================================================
-// THE 0223 FALLBACK (0301 NOT APPLIED, or rolled back).
-//
-// The action falls back to 0223's create_block_with_initial_setup, the SAME command the 0301 wrapper delegates to, when the
-// wrapper does not exist. That 0223 takes a key with an EMPTY settings half was only asserted in a comment. These cases call the
-// 0223 command directly with exactly the fallback's arguments (the wrapper's, minus p_machine_profile_id), so they prove it for the
-// no-0301 path: this local chain has 0301, but nothing here touches a 0301 object, column or the wrapper.
-// ===========================================================================
 const SQL_0223 = `select public.create_block_with_initial_setup(
   $1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6,$7,$8::text[],$9,$10,$11,$12,$13,$14,
   $15::jsonb,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,

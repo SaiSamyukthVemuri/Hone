@@ -36,7 +36,7 @@ describe("the actor is taken from the authenticated session AFTER isAdmin, never
   it("source: the actions read only mode, confirm and studioId from the form, and the actor only from getUser", () => {
     const src = readFileSync("app/admin/rollouts/actions.ts", "utf8").replace(/\/\/.*$/gm, "");
     expect([...src.matchAll(/formData\.get\("(\w+)"\)/g)].map((m) => m[1]).sort()).toEqual(["confirm", "mode", "studioId", "studioId"]);
-    expect(src.match(/auth\.getUser\(\)/g)?.length).toBe(1); // one helper every action goes through
+    expect(src.match(/auth\.getUser\(\)/g)?.length).toBe(1);
     expect(src).not.toMatch(/formData\.(getAll|entries|keys)|Object\.fromEntries/);
   });
   it("every action goes through the authorize helper before any command", () => {
@@ -54,7 +54,7 @@ describe("blocked callers", () => {
     S.user = { id: "22222222-2222-4222-8222-222222222222", email: "someone@example.invalid" };
     for (const r of [await setRolloutModeAction(form({ mode: "all", confirm: "ALL STUDIOS" })), await addPilotStudioAction(form({ studioId: STUDIO })), await removePilotStudioAction(form({ studioId: STUDIO }))]) expect(r).toEqual({ ok: false, message: "Not authorized." });
     expect(S.calls.map((c) => c[0])).toEqual(["blocked", "blocked", "blocked"]);
-    for (const c of S.calls) expect(JSON.stringify(c)).not.toContain("someone@example.invalid"); // the email is never passed
+    for (const c of S.calls) expect(JSON.stringify(c)).not.toContain("someone@example.invalid");
   });
   it("no session: refused and NOTHING is written or logged", async () => {
     S.user = null;

@@ -15,11 +15,10 @@ import {
 } from "@/lib/calendar/time-insights";
 
 const TORONTO = "America/Toronto";
-const KIRITIMATI = "Pacific/Kiritimati"; // UTC+14: the studio's day is well ahead of a browser in the Americas
+const KIRITIMATI = "Pacific/Kiritimati";
 const P = ["p1", "p2", "p3"];
 const ALL = parseSelection(undefined, P);
 
-// A studio-local day as the page builds it: local midnight to the next local midnight.
 const day = (date: string, tz = TORONTO) =>
   insightPeriod(utcInstantFromLocal(date, "00:00", tz), utcInstantFromLocal(addDays(date, 1), "00:00", tz));
 const range = (from: string, toExclusive: string, tz = TORONTO) =>
@@ -143,7 +142,6 @@ describe("Month is the calendar month only (no spill-over days)", () => {
 });
 
 describe("timezone edges: the studio's day, never the browser's", () => {
-  // 2026-11-02T23:30Z is Nov 2 18:30 in Toronto but Nov 3 13:30 in Kiritimati.
   const row = appt({ starts_at: "2026-11-02T23:30:00.000Z", ends_at: "2026-11-03T00:30:00.000Z" });
   it("the same instants land on different studio days", () => {
     expect(total([row], day("2026-11-02", TORONTO))).toEqual({ minutes: 60, count: 1 });

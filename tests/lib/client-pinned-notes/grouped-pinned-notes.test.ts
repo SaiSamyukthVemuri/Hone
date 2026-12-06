@@ -1,28 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// ALL PINNED NOTES REACH THE DASHBOARD ROSTER — INCLUDING PAST ROW 1000
-// ===========================================================================
-//
-// Chloe: "Not all the pinned notes show up on dashboard. If I pin multiple
-// notes I need to see all of them."
-//
-// The first repair grouped the rows instead of keeping only the newest. That
-// was still incomplete: PostgREST caps a response at max_rows (1000), so an
-// unbounded select trades "only the newest note" for "only the first thousand
-// notes" — the same silent loss, moved somewhere harder to see.
-//
-// It is also BIASED. The order is newest-first across ALL selected clients, so
-// the rows past the cap belong to whichever clients' notes are oldest: a client
-// can disappear from the roster entirely rather than merely lose a note. The
-// cases below fix that shape, not just the count.
-// ===========================================================================
-
 const PAGE = 1000;
 
-/** The fake table, pre-sorted the way the query orders it. */
 let dataset: Array<Record<string, unknown>> = [];
-/** Page index (0-based) that should fail, or null. */
 let failOnPage: number | null = null;
 let rangeCalls: Array<[number, number]> = [];
 
@@ -55,7 +35,6 @@ const note = (id: string, client: string, text: string, created: string) => ({
   id, client_id: client, studio_id: STUDIO, text, created_at: created,
 });
 
-/** Sort the way the real query does: created_at desc, then id desc. */
 const sorted = (rows: Array<Record<string, unknown>>) =>
   [...rows].sort((x, y) => {
     const c = String(y.created_at).localeCompare(String(x.created_at));
@@ -106,7 +85,6 @@ describe("small datasets keep the behaviour they already had", () => {
 
   it("orders by created_at THEN id — the tiebreak pagination depends on", () => {
     expect(orderCreated).toBeDefined();
-    // Asserted behaviourally below; this pins the call shape.
     return getPinnedNotesByClient(STUDIO, [A]).then(() => {
       expect(orderCreated).toHaveBeenCalledWith("created_at", { ascending: false });
       expect(orderId).toHaveBeenCalledWith("id", { ascending: false });
@@ -116,7 +94,6 @@ describe("small datasets keep the behaviour they already had", () => {
 
 describe("beyond PostgREST's 1000-row cap", () => {
   it("reads MORE than 1000 notes across several clients", async () => {
-    // 1,500 notes spread over three clients.
     const rows: Array<Record<string, unknown>> = [];
     for (let i = 0; i < 1500; i += 1) {
       const client = [A, B, C][i % 3]!;
@@ -128,15 +105,13 @@ describe("beyond PostgREST's 1000-row cap", () => {
     const out = await getPinnedNotesByClient(STUDIO, [A, B, C]);
     const total = [...out.values()].reduce((n, v) => n + v.length, 0);
 
-    expect(total).toBe(1500);              // not 1000
+    expect(total).toBe(1500);
     expect(rangeCalls.length).toBeGreaterThan(1);
     expect(rangeCalls[0]).toEqual([0, 999]);
     expect(rangeCalls[1]).toEqual([1000, 1999]);
   });
 
   it("a client whose notes ALL fall beyond the first page is still present", async () => {
-    // A and B own the 1000 newest notes; C's are the oldest, so an unpaginated
-    // read would drop C from the roster completely.
     const rows: Array<Record<string, unknown>> = [];
     for (let i = 0; i < 1000; i += 1) {
       rows.push(note(`new${String(i).padStart(5, "0")}`, i % 2 ? A : B, `recent ${i}`,
@@ -154,8 +129,6 @@ describe("beyond PostgREST's 1000-row cap", () => {
   });
 
   it("EQUAL created_at values cannot duplicate or skip a row across a page edge", async () => {
-    // Every note shares one timestamp, so only the id tiebreak gives a total
-    // order. Without it a row can appear on two pages and another on none.
     const rows = Array.from({ length: 1200 }, (_, i) =>
       note(`tie${String(i).padStart(5, "0")}`, A, `tied ${i}`, "2026-05-05T05:05:05Z"),
     );
@@ -166,7 +139,6 @@ describe("beyond PostgREST's 1000-row cap", () => {
 
     expect(ids).toHaveLength(1200);
     expect(new Set(ids).size, "a row was returned twice").toBe(1200);
-    // Strictly descending by id — the total order actually held.
     const descending = [...ids].sort((x, y) => y.localeCompare(x));
     expect(ids).toEqual(descending);
   });
@@ -177,7 +149,6 @@ describe("beyond PostgREST's 1000-row cap", () => {
     ));
     const out = await getPinnedNotesByClient(STUDIO, [A]);
     expect(out.get(A)).toHaveLength(PAGE);
-    // One extra cheap request proves the end rather than assuming it.
     expect(rangeCalls.length).toBe(2);
   });
 });
@@ -188,7 +159,7 @@ describe("failure is never partial success", () => {
       note(`f${String(i).padStart(5, "0")}`, A, `n${i}`,
         `2026-02-02T00:00:${String(i % 60).padStart(2, "0")}Z`),
     ));
-    failOnPage = 1;   // the SECOND page fails; the first already succeeded
+    failOnPage = 1;
 
     await expect(getPinnedNotesByClient(STUDIO, [A])).rejects.toThrow(
       /Failed to load pinned notes: unknown/,
@@ -213,7 +184,6 @@ describe("no N+1", () => {
     await getPinnedNotesByClient(STUDIO, [A, B, C]);
     expect(from).toHaveBeenCalledTimes(1);
     expect(inFn).toHaveBeenCalledTimes(1);
-    // Requests follow the number of NOTES, never the number of clients.
     expect(rangeCalls.length).toBe(1);
   });
 });

@@ -5,19 +5,6 @@ import {
   type GettingStarted,
 } from "@/lib/onboarding/getting-started";
 
-// ---------------------------------------------------------------------------
-// NEXT SETUP STEP.
-//
-// Pilot feedback: "finishing one task should lead directly to the next setup
-// task". The checklist carried an href INTO each task and nothing onward, so
-// completing one returned the operator to the page they had just used.
-//
-// This function invents no order — it walks the order buildGettingStarted
-// already emits. These tests therefore pin the WALK and the two exclusions,
-// not a hard-coded sequence of keys, because a sequence pinned here would
-// become a second ordering authority competing with the builder.
-// ---------------------------------------------------------------------------
-
 const item = (
   key: string,
   status: ChecklistItem["status"],
@@ -40,7 +27,6 @@ describe("nextSetupStep", () => {
   });
 
   it("crosses a section boundary rather than stopping at the first section", () => {
-    // The whole point of a chain: a finished section must not end the walk.
     const c = checklist(
       ["basics", [item("a", "done"), item("b", "done")]],
       ["booking", [item("c", "todo")]],
@@ -49,17 +35,11 @@ describe("nextSetupStep", () => {
   });
 
   it("never points at a `review` item", () => {
-    // Guidance is read once and completion can never clear it, so pointing
-    // "next" at one would stall the chain permanently. Review items are
-    // already excluded from autoDone/autoTotal for the same reason.
     const c = checklist(["basics", [item("guide", "review"), item("real", "todo")]]);
     expect(nextSetupStep(c)?.key).toBe("real");
   });
 
   it("skips a todo with no href and CONTINUES, rather than blocking", () => {
-    // An item can be genuinely incomplete and have nowhere to send you (a
-    // failed consent read, for instance). Offering a dead CTA is worse than
-    // offering none — but it must not stop the operator being sent onward.
     const c = checklist(["basics", [item("unnavigable", "todo", null), item("next", "todo")]]);
     expect(nextSetupStep(c)?.key).toBe("next");
   });
@@ -94,23 +74,7 @@ describe("nextSetupStep", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// TWO ONBOARDING ORDERS, ONE GOVERNING STUDIO.
-//
-// Review caught that `/getting-started` stays reachable (AccountMenu, search)
-// for a studio whose dashboard has handed onboarding to the v2 wizard. Without
-// a gate the page would answer "what is next?" from the LEGACY order while the
-// studio actually ran ONBOARDING_STEP_ORDER — two authorities, two answers, and
-// no way for the operator to tell which was lying. That is the competing-map
-// failure this repository keeps re-learning, and the first revision of this
-// slice walked straight into it while claiming to avoid it.
-// ---------------------------------------------------------------------------
 describe("legacyChecklistMayOfferNextStep", () => {
-  // THREE gates, all of which must clear. The CTA is an AUTHORITATIVE
-  // directive, so each gate answers a different "may it speak?":
-  //   owner?            the sequence contains owner-only tasks
-  //   legacy flow?      v2 owns the sequence where it is enabled
-  //   signals read?     a collapsed read must never become a directive
   let gate: (o: {
     isOwner: boolean;
     onboardingV2Enabled?: boolean | null;
@@ -141,8 +105,6 @@ describe("legacyChecklistMayOfferNextStep", () => {
   });
 
   it("4. non-owner + v2 -> hidden", () => {
-    // Previously TRUE: the v2 gate narrowed the audience without asking
-    // whether the remaining audience could act.
     expect(
       gate({ isOwner: false, onboardingV2Enabled: true, signalsAvailable: true }),
     ).toBe(false);
@@ -156,8 +118,6 @@ describe("legacyChecklistMayOfferNextStep", () => {
   });
 
   it("FAILS CLOSED: an unreadable signal hides the CTA even for an eligible owner", () => {
-    // The whole point. An owner on the legacy flow is otherwise entitled to the
-    // directive; an unreadable signal withdraws it rather than guessing.
     expect(
       gate({ isOwner: true, onboardingV2Enabled: false, signalsAvailable: false }),
     ).toBe(false);
@@ -176,22 +136,6 @@ describe("legacyChecklistMayOfferNextStep", () => {
 });
 
 describe("nextStepSignalsAvailable covers every collapsing read", () => {
-  // A failed read that is NOT in the availability expression silently becomes
-  // a legitimate zero and can be selected as the next task. Enumerating the
-  // reads here means adding a new collapsing read without adding it to the
-  // guard fails this test rather than shipping a confident wrong directive.
-  //
-  // Source-level on purpose: proving it per-read at runtime would mean mocking
-  // Supabase failure for eight reads, which is an ONB-02-sized harness. This
-  // pins the contract that matters — every collapsing read is consulted.
-  // COMMENTS ARE STRIPPED BEFORE ANY IDENTIFIER IS LOOKED FOR, line before
-  // block. Review proved the first draft's hole with a one-line change:
-  // commenting out `!clients.error &&` left the guard inert and this test
-  // still passed 18/18, because the identifier survived inside the comment.
-  // A guard proof that a comment can satisfy is not a proof.
-  //
-  // Line-before-block is this repository's existing rule: stripping blocks
-  // first lets a `/*` sitting inside a line comment swallow real code.
   const guardExpression = async () => {
     const { readFileSync } = await import("node:fs");
     const code = readFileSync("lib/onboarding/getting-started.ts", "utf8")
@@ -199,9 +143,6 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
       .replace(/\/\*[\s\S]*?\*\//g, "");
     return code.slice(
       code.indexOf("const nextStepSignalsAvailable ="),
-      // End anchor is `const notes`: the typed `blocks` declaration was
-      // LIFTED above the guard so the embedded-clip check can read it, so
-      // slicing to it would now end BEFORE the guard begins.
       code.indexOf("const notes = (noteRows"),
     );
   };
@@ -226,8 +167,6 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
   });
 
   it("a COMMENTED-OUT guard term fails the proof — line and block form alike", async () => {
-    // The negative control for the hole above, run against synthetic source so
-    // it cannot pass by accident on a repo that happens to be correct today.
     const strip = (src: string) =>
       src.replace(/\/\/[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "");
     expect(strip("  // !clients.error &&\n  !payments.error")).not.toContain(
@@ -236,7 +175,6 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
     expect(strip("  /* !clients.error && */\n  !payments.error")).not.toContain(
       "clients.error",
     );
-    // and a live term still survives stripping
     expect(strip("  // note\n  !clients.error &&")).toContain("clients.error");
   });
 
@@ -245,8 +183,6 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
     const code = readFileSync("lib/onboarding/getting-started.ts", "utf8")
       .replace(/\/\/[^\n]*/g, "")
       .replace(/\/\*[\s\S]*?\*\//g, "");
-    // A bare .limit(N) cannot distinguish "exactly N" from "more than N", which
-    // is how a capped read became a confident false negative.
     expect(code).toContain("BLOCK_SIGNAL_CAP + 1");
     expect(code).toContain("NOTE_SIGNAL_CAP + 1");
     expect(code).toMatch(/blocksTruncated\s*=\s*\(blockRows\?\.length \?\? 0\) > BLOCK_SIGNAL_CAP/);
@@ -258,11 +194,6 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
     const code = readFileSync("lib/onboarding/getting-started.ts", "utf8")
       .replace(/\/\/[^\n]*/g, "")
       .replace(/\/\*[\s\S]*?\*\//g, "");
-    // The parent rowsets are probed at cap + 1, so `>` is exact there. An
-    // EMBEDDED rowset admits no such probe: the Data API will never return
-    // ceiling + 1 embedded rows, so `> CEILING` can never once be true and the
-    // check would be dead code. `>=` is the only reachable form, and it is
-    // deliberately conservative — exactly-ceiling real rows read as unknown.
     expect(code).toMatch(
       /reactionRowsClipped\s*=\s*blocks\.some\(\s*\(b\)\s*=>\s*\(b\.electrolysis_entries\?\.length \?\? 0\) >= EMBEDDED_ROW_CEILING/,
     );
@@ -270,8 +201,6 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
   });
 
   it("the embedded ceiling matches the Data API's configured max_rows", async () => {
-    // A constant that drifts from supabase/config.toml stops describing the
-    // clip it exists to detect.
     const { readFileSync } = await import("node:fs");
     const cfg = readFileSync("supabase/config.toml", "utf8");
     const configured = Number(/^max_rows\s*=\s*(\d+)/m.exec(cfg)?.[1]);
@@ -284,10 +213,6 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
   });
 
   it("a clipped embed makes the reaction predicate unknown, never 'not done'", () => {
-    // The defect in its own terms, as data: a block holding a full embedded
-    // page with no reaction in the rows we can see is INDISTINGUISHABLE from a
-    // block that genuinely has none. Selecting a next step from it would tell
-    // an owner to go chart a reaction they already charted.
     const CEILING = 1_000;
     const clipped = [{ electrolysis_entries: new Array(CEILING).fill({}) }];
     const complete = [{ electrolysis_entries: new Array(CEILING - 1).fill({}) }];
@@ -295,27 +220,16 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
       rows.some((b) => (b.electrolysis_entries?.length ?? 0) >= CEILING);
     expect(isClipped(clipped)).toBe(true);
     expect(isClipped(complete)).toBe(false);
-    // and a block with no embed at all is complete, not unknown
     expect(isClipped([{}])).toBe(false);
   });
 
   it("the block and note responses keep their error — destructuring must not discard it", async () => {
-    // `{ data: blockRows }` at the await site threw the error away; that is
-    // precisely how a failed read became an empty studio.
-    //
-    // COMMENTS ARE STRIPPED FIRST, AND LINE BEFORE BLOCK. The source now
-    // QUOTES the old destructuring in a comment explaining why it is gone, so
-    // a naive scan matches the explanation and reports the defect it documents
-    // — which is exactly what the first draft of this test did. Line-then-block
-    // is the repository's existing rule: doing it the other way lets a `/*`
-    // inside a line comment swallow real code.
     const { readFileSync } = await import("node:fs");
     const code = readFileSync("lib/onboarding/getting-started.ts", "utf8")
       .replace(/\/\/[^\n]*/g, "")
       .replace(/\/\*[\s\S]*?\*\//g, "");
     expect(code).not.toMatch(/\{\s*data:\s*blockRows\s*\}/);
     expect(code).not.toMatch(/\{\s*data:\s*noteRows\s*\}/);
-    // and the responses themselves are what the guard reads
     expect(code).toContain("blocksRes.error");
     expect(code).toContain("notesRes.error");
   });
@@ -323,7 +237,6 @@ describe("nextStepSignalsAvailable covers every collapsing read", () => {
   it("getActiveServices is deliberately absent — it throws rather than collapsing", async () => {
     const { readFileSync } = await import("node:fs");
     const q = readFileSync("lib/booking/queries.ts", "utf8");
-    // If this ever starts returning [] on error it MUST join the guard above.
     expect(q).toMatch(/getActiveServices[\s\S]{0,400}if \(error\) throw/);
   });
 });

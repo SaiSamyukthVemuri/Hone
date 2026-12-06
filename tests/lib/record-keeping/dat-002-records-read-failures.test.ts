@@ -1,12 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// DAT-002 follow-up (Privacy PEER-1087 N1): the /records and /records/print
-// loaders discarded the `error` of their reads, so a failed read rendered as
-// "no records" — on a printed compliance log, an empty log. Each now refuses
-// with a fixed message (the #981 pattern), which the route error boundary
-// renders as "could not load". Every read of every loader is failed in turn,
-// against a fixture where all of them run. Synthetic ids only.
-
 const state = vi.hoisted(() => ({ fail: null as string | null, calls: new Map<string, number>() }));
 
 const ROWS: Record<string, unknown[]> = {

@@ -4,7 +4,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { OVER_INVITE_LINK_HELP, OVER_INVITE_LINK_LABEL, OVER_INVITE_LINK_PATH, OverInviteLink } from "@/components/waitlist/over-invite-link";
 import { readFileSync } from "node:fs";
 
-// The owner's way into the invite-beyond-the-estimate page: shown to an owner with plain wording, rendered as NOTHING (not hidden) for anyone else.
 describe("the over-invite link on the Waitlist page", () => {
   it("an owner sees one link to the page, with the plain label and sentence", () => {
     const html = renderToStaticMarkup(createElement(OverInviteLink, { isOwner: true }));

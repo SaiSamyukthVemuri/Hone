@@ -1,14 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactNode } from "react";
 
-// SCH-004 regression at the PAGE level. The resolver is unit-tested in
-// tests/lib/booking/practitioner-availability-model.test.ts; the "Hours vary"
-// banner predicates for the week and month views live inline in
-// app/(app)/calendar/page.tsx and were pinned only by a source regex. These
-// cases invoke the real page with fake reads and inspect the returned tree
-// (child components are not rendered), including the date and timezone
-// boundaries the predicates depend on. Synthetic ids only.
-
 const state = vi.hoisted(() => ({
   studio: {
     id: "studio-1",
@@ -77,8 +69,6 @@ function ov(effective_date: string, open: string | null, close: string | null, p
   };
 }
 
-// Text placed directly in the page's own JSX. Child components are not
-// invoked, so this sees only what the page itself decided to render.
 function pageText(node: ReactNode): string {
   if (node === null || node === undefined || typeof node === "boolean") return "";
   if (typeof node === "string" || typeof node === "number") return String(node);
@@ -94,7 +84,6 @@ async function render(search: Record<string, string>) {
   return pageText(tree as ReactNode);
 }
 
-// Every weekday open 09:00-17:00 at studio level.
 const STUDIO_WEEK = [0, 1, 2, 3, 4, 5, 6].map((d) => day(d, "09:00", "17:00"));
 
 beforeEach(() => {
@@ -134,19 +123,14 @@ describe("SCH-004 week view banner", () => {
   });
 
   it("maps a Saturday-only difference onto the week's Saturday column (Sunday-start index)", async () => {
-    // Index i in the week loop is used as day_of_week. A Wednesday ?week=
-    // must anchor back to Sunday so index 6 is the real Saturday.
     state.defaults.push(day(6, "10:00", "14:00", "P"));
     expect(await render({ week: "2026-07-08" })).toContain(BANNER);
-    // A ?day= link loads the week that contains it.
     expect(await render({ day: "2026-07-11" })).toContain(BANNER);
   });
 
   it("loads the week by studio-local midnights across the November DST change", async () => {
-    // America/Toronto falls back on Sunday 2026-11-01: EDT (-4) to EST (-5).
     await render({ week: "2026-11-01" });
     expect(state.ranges).toContainEqual(["2026-11-01T04:00:00.000Z", "2026-11-08T05:00:00.000Z"]);
-    // The time-insights lookback reads the 24 h BEFORE the period and ends exactly where it starts.
     expect(state.ranges).toContainEqual(["2026-10-31T04:00:00.000Z", "2026-11-01T04:00:00.000Z"]);
   });
 });
@@ -177,8 +161,6 @@ describe("SCH-004 month view banner", () => {
   });
 
   it("derives the weekday from the date, not the viewer clock, in a far-east studio", async () => {
-    // Pacific/Kiritimati is UTC+14. A Sunday-only difference must still be
-    // found on the month's Sundays.
     state.studio.timezone = "Pacific/Kiritimati";
     state.defaults.push(day(0, null, null, "P"));
     expect(await render({ view: "month", month: "2026-07-01" })).toContain(BANNER);

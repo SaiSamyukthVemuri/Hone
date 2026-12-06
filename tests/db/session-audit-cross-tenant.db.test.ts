@@ -10,19 +10,11 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Migration 0117: the session_audit INSERT policy must reject a cross-tenant
-// write. Proven on the REAL migrated local DB: a Studio A member cannot insert
-// an audit row for a Studio B session, while same-studio audit recording still
-// works, actor/session are bound to the caller, and read/immutability posture
-// is unchanged. Uses only non-clinical placeholder values.
-
 let A: SeededStudio;
 let B: SeededStudio;
 let sessionA: string;
 let sessionB: string;
 
-// Insert a session_audit row as `userId`, attributing to `editedBy`, for
-// `sessionId`. Placeholder field/values only (no clinical data).
 function insertAudit(userId: string, sessionId: string, editedBy: string) {
   return userQuery(
     userId,
@@ -48,8 +40,7 @@ describe("0117: session_audit INSERT is studio-bound (no cross-tenant write)", (
   it("1. Studio A member CANNOT insert an audit row for a Studio B session", async () => {
     await expect(
       insertAudit(A.userId, sessionB, A.practitionerId),
-    ).rejects.toThrow(); // WITH CHECK: session not in caller's studio
-    // No row landed on Studio B's session.
+    ).rejects.toThrow();
     const check = await adminQuery(
       `select count(*)::int as n from public.session_audit where session_id = $1`,
       [sessionB],
@@ -62,7 +53,7 @@ describe("0117: session_audit INSERT is studio-bound (no cross-tenant write)", (
       `select count(*)::int as n from public.session_audit where session_id = $1`,
       [sessionA],
     );
-    await insertAudit(A.userId, sessionA, A.practitionerId); // must succeed
+    await insertAudit(A.userId, sessionA, A.practitionerId);
     const after = await adminQuery(
       `select count(*)::int as n from public.session_audit where session_id = $1`,
       [sessionA],
@@ -99,7 +90,6 @@ describe("0117: session_audit INSERT is studio-bound (no cross-tenant write)", (
   });
 
   it("5. actor identity cannot be forged (edited_by = a foreign practitioner)", async () => {
-    // Studio A member tries to attribute the event to Studio B's practitioner.
     await expect(
       insertAudit(A.userId, sessionA, B.practitionerId),
     ).rejects.toThrow();
@@ -164,7 +154,6 @@ describe("0117: read + immutability posture unchanged", () => {
       [id],
     );
     expect(del.rowCount).toBe(0);
-    // Row survives, unchanged.
     const survive = await adminQuery(
       `select old_value from public.session_audit where id = $1`,
       [id],

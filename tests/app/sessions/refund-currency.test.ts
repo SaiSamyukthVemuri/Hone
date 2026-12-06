@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// #1035 Codex P1 #4369182087. The refund confirmation prints the PERSISTED
-// attempt currency; the action refuses (refundPaymentChargeAttempt is never
-// called) when that stored currency is unreadable or differs from what the
-// card printed. The oracle is the refund helper.
-
 const practitioner = { id: "prac-1", role: "owner", active: true };
 const studio = { id: "studio-1", timezone: "America/Toronto" };
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner, studio }) }));

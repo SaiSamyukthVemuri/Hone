@@ -64,7 +64,7 @@ describe('"Add another pass" reports to This visit', () => {
   it("a failed submission shows as needing attention and stays unsaved", async () => {
     await mount();
     await type(textarea(), "a note");
-    await submit(); // no area picked: refused client-side
+    await submit();
     expect(add.fn).not.toHaveBeenCalled();
     expect(out().dataset.a).toBe("true");
     expect(out().dataset.u).toBe("true");
@@ -192,7 +192,7 @@ describe("the add-pass form reports the machine it inherits from the saved block
         ),
       ),
     );
-    await act(async () => void (await new Promise((r) => setTimeout(r, 30)))); // let any second read land before counting
+    await act(async () => void (await new Promise((r) => setTimeout(r, 30))));
     expect(add.load).toHaveBeenCalledTimes(1);
     expect(out().dataset.m).toBe("Fixture Mounted");
   });

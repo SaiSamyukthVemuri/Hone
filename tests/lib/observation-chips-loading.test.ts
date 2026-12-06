@@ -9,12 +9,6 @@ import {
   OBSERVATION_CHIPS,
 } from "@/lib/observation-chips";
 
-// Emergency chip-loading fix. Willow's observations were stored in the legacy
-// `comments` field (structured observation_chips empty), so the entry-row showed
-// no chip pills ("not loading"). resolveDisplayChips is the single display/preload
-// contract that renders structured chips OR hydrates legacy chips from comments,
-// non-destructively.
-
 const A = "Coarse hair";
 const B = "Slight swelling (edema)";
 const C = "Lots of anagen";
@@ -25,8 +19,8 @@ describe("regression: the reported chips are canonical + round-trip", () => {
   });
   it("normalizeChips keeps them and drops unknowns/dupes/casing", () => {
     expect(normalizeChips([A, B, C])).toEqual([A, B, C]);
-    expect(normalizeChips(["coarse HAIR", "coarse hair"])).toEqual([A]); // dedup + canonical casing
-    expect(normalizeChips([A, "not a chip", 42, null])).toEqual([A]); // unknown/garbage dropped
+    expect(normalizeChips(["coarse HAIR", "coarse hair"])).toEqual([A]);
+    expect(normalizeChips([A, "not a chip", 42, null])).toEqual([A]);
     expect(normalizeChips(null)).toEqual([]);
     expect(normalizeChips("x")).toEqual([]);
   });
@@ -64,7 +58,6 @@ describe("resolveDisplayChips — LEGACY rows (chips stored in comments)", () =>
   });
   it("a pure free-text note yields no chips and the note verbatim", () => {
     const r = resolveDisplayChips([], "client anxious, rebooked");
-    // 'client anxious' and 'rebooked' are not chips → stay in the note.
     expect(r.chips).toEqual([]);
     expect(r.note).toBe("client anxious, rebooked");
   });
@@ -81,7 +74,6 @@ describe("resolveDisplayChips — LEGACY rows (chips stored in comments)", () =>
   });
 });
 
-// Gate 5 — mixed legacy + structured data behaviour (the six required row shapes).
 describe("mixed legacy/structured rows", () => {
   it("(1) legacy chip tokens ONLY → chips render, empty note", () => {
     expect(resolveDisplayChips([], `${A}, ${B}`)).toEqual({ chips: [A, B], note: "" });
@@ -96,13 +88,11 @@ describe("mixed legacy/structured rows", () => {
     });
   });
   it("(4) structured chips PLUS historical comments → structured takes precedence; comment stays the note; NO double-display", () => {
-    // The comment even mentions a chip word; it is NOT re-extracted (structured wins).
     const r = resolveDisplayChips([A], `${B} noted earlier, follow up`);
-    expect(r.chips).toEqual([A]); // only the structured chip — B is not double-added
-    expect(r.note).toBe(`${B} noted earlier, follow up`); // comment shown as-is
+    expect(r.chips).toEqual([A]);
+    expect(r.note).toBe(`${B} noted earlier, follow up`);
   });
   it("(5) RENAMED/variant legacy value uses an explicit alias (not dropped)", () => {
-    // 'hyper-pigmentation' / 'hyper pigmentation' alias -> 'Hyperpigmentation'.
     expect(resolveDisplayChips([], "hyper-pigmentation, mild").chips).toEqual(["Hyperpigmentation"]);
     expect(resolveDisplayChips([], "hyper pigmentation").chips).toEqual(["Hyperpigmentation"]);
     expect(normalizeChips(["hyper-pigmentation"])).toEqual(["Hyperpigmentation"]);
@@ -110,10 +100,9 @@ describe("mixed legacy/structured rows", () => {
   it("(6) UNKNOWN historical value is never discarded — it stays visible as a note", () => {
     const r = resolveDisplayChips([], `${A}, some bespoke observation the studio typed`);
     expect(r.chips).toEqual([A]);
-    expect(r.note).toBe("some bespoke observation the studio typed"); // preserved, not dropped
+    expect(r.note).toBe("some bespoke observation the studio typed");
   });
   it("precedence: any structured value suppresses legacy hydration entirely", () => {
-    // Even a comment that is ALL chip tokens is not re-hydrated when structured exists.
     const r = resolveDisplayChips([A], `${B}, ${C}`);
     expect(r.chips).toEqual([A]);
     expect(r.note).toBe(`${B}, ${C}`);
@@ -126,7 +115,6 @@ describe("mixed legacy/structured rows", () => {
   });
   it("(9) HYPHENATION/punctuation variant resolves via the explicit alias only", () => {
     expect(resolveDisplayChips([], "hyper-pigmentation").chips).toEqual(["Hyperpigmentation"]);
-    // A punctuation variant with NO alias is NOT guessed — it stays as a note.
     expect(resolveDisplayChips([], "coarse-hair").chips).toEqual([]);
     expect(resolveDisplayChips([], "coarse-hair").note).toBe("coarse-hair");
   });
@@ -155,9 +143,6 @@ describe("mixed legacy/structured rows", () => {
   });
 });
 
-// Gate 4 — STRICT persisted-row verification. Unlike a normalize-both-sides
-// equality, this inspects the RAW stored array and must NOT let a database
-// duplicate / non-canonical / non-array value pass as a verified success.
 describe("verifyStoredChips (strict read-back contract)", () => {
   it("exact canonical match → ok", () => {
     expect(verifyStoredChips([A, B], [A, B])).toEqual({ ok: true });
@@ -175,7 +160,6 @@ describe("verifyStoredChips (strict read-back contract)", () => {
     expect(verifyStoredChips([A, B], [A])).toEqual({ ok: false, reason: "unexpected" });
   });
   it("stored RAW DUPLICATE → fails (never masked by dedup)", () => {
-    // The crux of Gate 4: ["Coarse hair","Coarse hair"] must NOT verify against ["Coarse hair"].
     expect(verifyStoredChips([A, A], [A])).toEqual({ ok: false, reason: "duplicate" });
   });
   it("stored NON-CANONICAL casing/spacing → fails (documented: raw must be exactly canonical)", () => {

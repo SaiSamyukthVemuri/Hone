@@ -3,9 +3,6 @@ import path from "node:path";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { classifyPath, loadOpenWikiIgnore, normalizePath, parseOpenWikiIgnore } from "../../scripts/openwiki/paths.mjs";
 
-// WIKI-AUTO-01. One classifier decides ownership for every runner decision, and
-// its .openwikiignore matcher must agree with openwiki@0.6.1's.
-
 const ROOT = path.resolve(__dirname, "../..");
 
 describe("classifyPath — who owns a path", () => {

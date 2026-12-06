@@ -2,9 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// C7 (Insurance, 0325 pre-review): the two answers the recipient types never appear in an application log, an error, the bell, the outbox
-// or analytics. Marker strings stand in for the answers; the database commands are proved in the DB suite.
-
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: h.rpc }) }));
@@ -53,7 +50,6 @@ describe("the answers never reach a log or a returned error", () => {
 });
 
 describe("the answer fields are named in exactly the places that need them", () => {
-  // Every application file that touches the answer fields, and what each may do with them.
   const FILES = [
     "app/invitation/[token]/actions.ts",
     "lib/booking/waitlist-invitation.ts",
@@ -69,7 +65,6 @@ describe("the answer fields are named in exactly the places that need them", () 
       const lines = read(f).split("\n");
       lines.forEach((line, i) => {
         if (/console\.|logger\.|analytics|track\(|captureException|Sentry|posthog/i.test(line)) {
-          // look at the call and the two lines after it for a multi-line argument list
           const window = lines.slice(i, i + 3).join("\n");
           expect(`${f}:${i + 1} ${ANSWER.test(window)}`).toBe(`${f}:${i + 1} false`);
         }

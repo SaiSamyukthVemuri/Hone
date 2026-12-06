@@ -2,13 +2,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// HON-47 — the staff "appointment moved" email and the SMS manage line.
-// ===========================================================================
-//
-// Both carry links into /manage and /reschedule. Each must carry only what the
-// studio offers online, and must still deliver when it offers nothing.
-
 vi.mock("server-only", () => ({}));
 
 const sent = vi.hoisted(() => [] as Array<{ html: string; text: string }>);

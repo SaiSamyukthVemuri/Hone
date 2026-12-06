@@ -3,14 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { ReactNode } from "react";
 
-// REL-001 / REL-014. What the boundaries actually RENDER.
-//
-// These assertions run the real components through react-dom/server rather than
-// grepping their source, so a future refactor that reintroduces `{error.message}`
-// fails here even if it phrases it differently. The three mocks below stand in
-// for browser-only Next/Sentry plumbing that has no server render; none of them
-// touches the copy, the reference logic or the leak surface under test.
-
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
@@ -38,9 +30,6 @@ const { renderToStaticMarkup } = await import("react-dom/server");
 const AuthenticatedAreaError = (await import("@/app/(app)/error")).default;
 const GlobalError = (await import("@/app/global-error")).default;
 
-// Text shaped exactly like what a real Hone loader throws. lib/** builds 78
-// messages as `Failed to load <thing>: ${error.message}`, so the raw PostgREST
-// text, and anything it quotes, is genuinely inside error.message.
 const SECRET_MESSAGE =
   'Failed to load clients: relation "clients" does not exist for chloe@example.com (LEAK-CANARY-A1)';
 const SECRET_STACK = [
@@ -81,8 +70,6 @@ const RENDERERS: Array<[string, (digest?: unknown) => string]> = [
 describe("no boundary renders raw error detail", () => {
   for (const [name, render] of RENDERERS) {
     it(`${name} renders neither the message nor the stack`, () => {
-      // Rendered WITH a digest, so this is not passing merely because the
-      // component bailed out early.
       const html = render("3142859661");
 
       expect(html).not.toContain("LEAK-CANARY-A1");
@@ -94,13 +81,10 @@ describe("no boundary renders raw error detail", () => {
       expect(html).not.toContain("/var/task");
       expect(html).not.toContain("    at ");
       expect(html).not.toContain("Error:");
-      // And the reference it DID render proves the render was not a no-op.
       expect(html).toContain("3142859661");
     });
 
     it(`${name} is not vacuous: the error really did carry the secret`, () => {
-      // Guards against a future edit that makes `failure()` harmless and turns
-      // every assertion above into a tautology.
       const e = failure("1");
       expect(e.message).toContain("LEAK-CANARY-A1");
       expect(e.stack).toContain("queries.ts");
@@ -123,12 +107,9 @@ describe("the support reference is shown only when it is safe", () => {
     it(`${name} shows NO reference when the digest is absent`, () => {
       const html = render(undefined);
       expect(html).not.toContain("Reference");
-      // The specific regression this guards: a template that always renders,
-      // producing "Reference: undefined".
       expect(html).not.toContain("undefined");
       expect(html).not.toContain("null");
       expect(html).not.toContain("NaN");
-      // The rest of the screen still works without one.
       expect(html).toContain("Something went wrong");
     });
 
@@ -152,8 +133,6 @@ describe("the support reference is shown only when it is safe", () => {
         "Failed to load clients: permission denied",
         "d9b4f0e2-1c3a-4f5b-8e7d-2a1b3c4d5e6f",
         "<script>alert(1)</script>",
-        // Codex review, PR #580: numeric, but far outside the uint32 range Next
-        // can emit, so it is data rather than a digest.
         "4111111111111111",
         "90071992547409910",
       ]) {
@@ -171,11 +150,6 @@ describe("the support reference is shown only when it is safe", () => {
   }
 });
 
-// Codex review, PR #580. Both boundaries used to do a bare `error.digest`.
-// React passes the boundary whatever was thrown, so `throw null` in a client
-// component made the boundary itself raise a TypeError mid-render. That escaped
-// to global-error.tsx, which dereferenced identically and also failed, leaving a
-// blank document. These render the RAW thrown value, not an Error.
 function revokedProxy(): unknown {
   const { proxy, revoke } = Proxy.revocable({ digest: "42" }, {});
   revoke();
@@ -190,7 +164,6 @@ describe("a non-Error throw does not break the boundary", () => {
     ["a number", 42],
     ["a plain object", { message: "boom" }],
     ["an object with a hostile digest", { digest: { toString: () => "x" } }],
-    // Codex review round 2: the property READ itself can throw.
     [
       "a digest accessor that throws",
       {
@@ -260,8 +233,6 @@ describe("the copy is honest about what it can promise", () => {
     });
 
     it(`${name} makes no absolute claim that nothing was saved or changed`, () => {
-      // A Server Action that throws also lands on a boundary, so neither
-      // screen can promise the backend was untouched.
       for (const overpromise of [
         "Nothing was saved",
         "No data was changed",
@@ -291,8 +262,6 @@ describe("recovery affordances", () => {
   });
 
   it("global-error offers a reload, the only recovery available to it", () => {
-    // It replaces the whole document, so there is no inner segment left to
-    // re-render and no app shell to navigate within.
     const html = renderGlobal("3142859661");
     expect(html).toContain("Reload the page");
     expect(html).toContain("<html");
@@ -300,8 +269,6 @@ describe("recovery affordances", () => {
   });
 
   it("global-error stays environment-neutral, since it also covers public routes", () => {
-    // Marketing pages and token-bearing client links inherit the root layout,
-    // so this screen must not assume a signed-in practitioner.
     const html = renderGlobal("3142859661");
     expect(html).not.toContain("/dashboard");
     expect(html).not.toContain("Dashboard");
@@ -310,8 +277,6 @@ describe("recovery affordances", () => {
 
 describe("the boundary cannot become a data surface", () => {
   it("app/(app)/error.tsx loads nothing and reads no request state", () => {
-    // A boundary that fetched would both defeat containment (it can fail the
-    // same way) and risk rendering protected data on an error screen.
     const source = readSource("app/(app)/error.tsx");
     expect(source).not.toContain("createClient");
     expect(source).not.toContain("@/lib/supabase");
@@ -335,7 +300,6 @@ describe("the boundary cannot become a data surface", () => {
       expect(code, file).not.toMatch(/error\s*\.\s*name/);
       expect(code, file).not.toMatch(/JSON\s*\.\s*stringify\s*\(\s*error/);
       expect(code, file).not.toMatch(/String\s*\(\s*error\s*\)/);
-      // The digest is only ever read through the validator.
       expect(code, file).not.toMatch(/\{\s*error\s*\.\s*digest\s*\}/);
     }
   });
@@ -345,9 +309,6 @@ function readSource(relative: string): string {
   return readFileSync(path.resolve(__dirname, "../../..", relative), "utf8");
 }
 
-// Comments in these files legitimately discuss error.message (explaining why it
-// is never rendered). Stripping them keeps the pins above from being satisfied,
-// or defeated, by prose.
 function stripComments(source: string): string {
   return source
     .replace(/\/\*[\s\S]*?\*\//g, "")

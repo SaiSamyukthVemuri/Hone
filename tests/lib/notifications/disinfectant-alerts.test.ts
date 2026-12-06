@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
 
-// Unit proof for the pure overdue-disinfactant alert computation. It is the ONLY
-// place that turns records + studio-local "today" into Notification Centre alerts,
-// and it delegates the overdue decision to disinfectantDueStatus (single source of
-// truth). Deterministic: no clock, no DB.
-
 const rec = (over: Partial<{ id: string; disinfectant_name: string | null; discard_due_date: string | null; date_discarded: string | null }> = {}) => ({
   id: over.id ?? "rec-1",
   disinfectant_name: over.disinfectant_name ?? "Barbicide jar",
@@ -62,9 +57,7 @@ describe("computeOverdueDisinfectantAlerts — eligibility", () => {
 describe("computeOverdueDisinfectantAlerts — timezone boundary", () => {
   it("a due date equal to a LATER local today is overdue; equal to today is not", () => {
     const record = rec({ discard_due_date: "2026-07-13" });
-    // Studio still on 2026-07-13 → due today → not overdue.
     expect(computeOverdueDisinfectantAlerts([record], "2026-07-13")).toHaveLength(0);
-    // Studio has rolled to 2026-07-14 → now overdue by 1 day.
     const rolled = computeOverdueDisinfectantAlerts([record], "2026-07-14");
     expect(rolled).toHaveLength(1);
     expect(rolled[0].daysOverdue).toBe(1);
@@ -76,12 +69,11 @@ describe("computeOverdueDisinfectantAlerts — identity / severity / action / pr
     const a = computeOverdueDisinfectantAlerts([rec({ id: "abc", discard_due_date: "2026-07-01" })], TODAY);
     const b = computeOverdueDisinfectantAlerts([rec({ id: "abc", discard_due_date: "2026-07-01" })], TODAY);
     expect(a[0].id).toBe("disinfectant-overdue:abc");
-    expect(a[0].id).toBe(b[0].id); // stable across recomputes → no duplicate
+    expect(a[0].id).toBe(b[0].id);
   });
   it("is a warning-severity operational alert linking to the disinfectants records section", () => {
     const [alert] = computeOverdueDisinfectantAlerts([rec({ discard_due_date: "2026-07-01" })], TODAY);
     expect(alert.severity).toBe("warning");
-    // HON-12: the notice opens THE overdue record's own edit action, not just the section.
     expect(alert.href).toBe("/records?section=disinfectants&record=rec-1#disinfectant-rec-1");
     expect(alert.actionLabel).toBe("Review disinfectant records");
     expect(alert.title).toBe("Replace disinfectant now");
@@ -105,7 +97,6 @@ describe("computeOverdueDisinfectantAlerts — identity / severity / action / pr
       [rec({ id: "rec-secret-uuid", disinfectant_name: "Cavicide", discard_due_date: "2026-07-01" })],
       TODAY,
     );
-    // The record id is the dedup key only; it must never appear in displayed copy.
     for (const text of [alert.title, alert.body, alert.contextLabel, alert.daysOverdueText]) {
       expect(text).not.toContain("rec-secret-uuid");
     }

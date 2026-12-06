@@ -3,12 +3,6 @@ import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
 
-// PR B Part 4 Item 7 — data-integrity of a practitioner reassignment via
-// move_or_reassign_appointment. The command's outcomes are proven broadly in
-// move-reassign-appointment.db + move-target-integrity.db; this pins the explicit
-// Item 7 checklist: same row, PHI/relationships preserved, shadow re-keyed, one
-// correct audit row with the previous + new practitioner, atomic rollback.
-
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;
@@ -76,13 +70,13 @@ describe("Item 7 — reassignment data integrity", () => {
     const before = await fullRow(a.id);
     expect(await move(a.id, P(2), a.exp, a.expEnd, a.exp)).toBe("reassigned");
     const after = await fullRow(a.id);
-    expect(after.id).toBe(before.id); // same appointment row
+    expect(after.id).toBe(before.id);
     expect(after.client_id).toBe(before.client_id);
     expect(after.service_id).toBe(before.service_id);
     expect(after.duration_minutes).toBe(before.duration_minutes);
-    expect(after.s).toContain("10:00:00"); // time unchanged
-    expect(after.practitioner_id).toBe(P(2)); // only the practitioner changed
-    expect(await resKeys(a.id)).toEqual([P(2)]); // shadow re-keyed to B, no orphan on A
+    expect(after.s).toContain("10:00:00");
+    expect(after.practitioner_id).toBe(P(2));
+    expect(await resKeys(a.id)).toEqual([P(2)]);
     const aud = await audits(a.id);
     const reassign = aud.filter((x) => x.action === "reassigned");
     expect(reassign).toHaveLength(1);
@@ -100,12 +94,11 @@ describe("Item 7 — reassignment data integrity", () => {
 
   it("a colliding reassignment rolls back appointment, shadow AND audit together", async () => {
     const a = await seedAppt(P(1), T("10:00"));
-    await seedAppt(P(2), T("10:00")); // B already busy at 10:00
+    await seedAppt(P(2), T("10:00"));
     expect(await move(a.id, P(2), a.exp, a.expEnd, a.exp)).toBe("throw:23P01");
     const after = await fullRow(a.id);
-    expect(after.practitioner_id).toBe(P(1)); // unchanged
-    expect(await resKeys(a.id)).toEqual([P(1)]); // shadow unchanged
-    // No reassignment audit row survives the rollback.
+    expect(after.practitioner_id).toBe(P(1));
+    expect(await resKeys(a.id)).toEqual([P(1)]);
     const aud = await audits(a.id);
     expect(aud.filter((x) => x.action === "reassigned" || x.action === "moved_and_reassigned")).toHaveLength(0);
   });

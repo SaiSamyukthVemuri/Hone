@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-130 r4 (Codex P2): a FAILED draft read is not "no drafts". The page must be able to tell them apart.
 const S = "11111111-1111-4111-8111-111111111111";
 const C = "33333333-3333-4333-8333-333333333333";
 const G = "55555555-5555-4555-8555-555555555555";

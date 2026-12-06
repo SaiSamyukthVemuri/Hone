@@ -4,9 +4,6 @@ import {
   type FingerprintRows,
 } from "@/lib/calendar/change-fingerprint";
 
-// The fingerprint a calendar screen compares to learn "what I show has changed". It must move for EVERY change the
-// calendar draws from these tables, including the ones max(updated_at) plus a count would miss.
-
 const A1 = "00000000-0000-4000-8000-0000000000a1";
 const A2 = "00000000-0000-4000-8000-0000000000a2";
 const B1 = "00000000-0000-4000-8000-0000000000b1";
@@ -69,11 +66,10 @@ describe("every change the calendar draws moves it", () => {
     expect(fp(rows({ appointments: a }))).not.toBe(base);
   });
   it("an update whose updated_at is OLDER than one already seen (a late commit: max() would not move)", () => {
-    // A2 carries the maximum. A1 is updated by a transaction that started earlier, so it commits with an older now().
     const a = rows().appointments.map((r) => (r.id === A1 ? { ...r, updated_at: "2026-11-18T09:59:00+00:00" } : r));
     const max = (xs: ReadonlyArray<{ updated_at: string | null }>) => xs.map((x) => x.updated_at).sort().at(-1);
-    expect(max(a)).toBe(max(rows().appointments)); // the thing a max()+count signal would have compared: unchanged
-    expect(fp(rows({ appointments: a }))).not.toBe(base); // the hash still moves
+    expect(max(a)).toBe(max(rows().appointments));
+    expect(fp(rows({ appointments: a }))).not.toBe(base);
   });
   it("a block edited without a newer updated_at (the application clock can lag): category, time, scope", () => {
     const b = rows().timedBlocks[0];
@@ -119,8 +115,6 @@ describe("what it deliberately does NOT cover (these stay on the slower 60 s cyc
 });
 
 describe("what the page draws from and what the probe reads agree", () => {
-  // The page hashes the FULL rows its loaders return; the probe reads NARROW columns. Same data, same fingerprint,
-  // in all three views, or a screen would see a change that is not there.
   const full = rows({
     appointments: rows().appointments.map((r) => ({ ...r, studio_id: "s", client: { id: "c", name: "N" }, service: { id: "v", name: "S" }, status: "confirmed" })) as FingerprintRows["appointments"],
     timedBlocks: rows().timedBlocks.map((r) => ({ ...r, studio_id: "s", private_note: "x", created_by: null, created_at: "t" })) as FingerprintRows["timedBlocks"],

@@ -1,21 +1,3 @@
-// CLIENT IDENTIFICATION PORTRAIT — 0231, RETIRED by 0375.
-//
-// 0231 let a practitioner mark one of a client's treatment photos as the
-// client's identification portrait. The product now uses a separate ID-photo store
-// (0375) and does not reuse treatment photos, so the setter is
-// retired: 0375 revokes EXECUTE on set_client_portrait from every API role and
-// freezes the pointer column against any non-null write.
-//
-// The setter's old behavioural cases (wrong client, wrong studio, archived
-// photo, lock ordering) went with the setter. What is proved here is what
-// remains true of the 0231 column and what 0375 changed:
-//   * no API role can call the setter;
-//   * no role can set the pointer by a direct write, even to a perfectly valid
-//     client-scoped photo;
-//   * clearing it to null still works;
-//   * archiving a treatment photo is unaffected and leaves no pointer behind.
-// The new store is proved in tests/db/client-id-photo.db.test.ts.
-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, closePool, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
@@ -60,7 +42,6 @@ describe("0231 portrait setter: retired by 0375", () => {
       const r = await refusal(asRole(role, (q) => q(`select public.set_client_portrait($1,$2)`, [A.clientId, img])));
       expect(r.code).toBe(INSUFFICIENT_PRIVILEGE);
     }
-    // the owner's signed-in session is `authenticated` and is refused the same way
     const owner = await refusal(userQuery(A.userId, `select public.set_client_portrait($1,$2)`, [A.clientId, img]));
     expect(owner.code).toBe(INSUFFICIENT_PRIVILEGE);
     expect(await pointer()).toBeNull();

@@ -12,17 +12,6 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// Inventory-backed probe-lot linkage (Chloe item #9, migration 0155) — real
-// browser, real stack, 390px iPhone width. Proves the practitioner journey:
-//   * charting offers ACTIVE inventory lots for the EXACT selected probe;
-//   * a sole active lot auto-fills but is never auto-confirmed;
-//   * confirming + saving stores BOTH the durable inventory link and the
-//     immutable lot-number snapshot;
-//   * edit + reload preserves the linkage (test point #16);
-//   * switching the probe re-resolves to that probe's lot (probe-specific, #7);
-//   * manual entry stays available and is NEVER inventory-linked (#6/#11).
-// DB rows are ground truth.
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
 const T = 20_000;
@@ -76,7 +65,6 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
   await expect(page.getByTestId("probe-lot-input")).toHaveValue(lot);
   await expect(page.getByText("Velona · Insulated · One-piece · F4", { exact: true }).first()).toBeVisible();
 
-  // Two eligible lots on the next visit distinguish history recall from a single-stock default.
   const alternative = await seedE2eProbeInventoryItem(studio, { probeKey: key, lotNumber: "DIFFERENT-F4" });
   const [nextVisit] = await sql<{ id: string }>(
     `insert into public.sessions (studio_id, client_id, practitioner_id, modality)
@@ -84,15 +72,12 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
     [sessionId],
   );
   await pickForVisit(nextVisit.id);
-  // WHICH lot is recalled: the one confirmed last visit, not the other eligible lot (and not blank).
   const recalled = page.getByTestId("probe-lot-input");
   await expect(recalled).toHaveValue(lot);
   await expect(recalled).not.toHaveValue("DIFFERENT-F4");
-  // Recalled is not confirmed: the practitioner still confirms it on this visit.
   await expect(page.getByRole("button", { name: "Confirm lot/batch" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirmed ✓" })).toHaveCount(0);
 
-  // Reopen the unsaved visit and take the one-tap path with no probe re-entry.
   await page.reload();
   await page.getByTestId("add-settings-block-cta").click();
   await page.getByRole("button", { name: "Chin", exact: true }).click();
@@ -111,7 +96,6 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
   await expect(page.getByText("Velona · Insulated · One-piece · F4", { exact: true }).first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirmed ✓" })).toBeVisible();
 
-  // A different package must get its own confirmation and inventory link.
   await page.getByTestId("probe-lot-input").click();
   await page.getByTestId(`probe-lot-option-${alternative.itemId}`).click();
   await expect(page.getByRole("button", { name: "Confirmed ✓" })).toHaveCount(0);
@@ -127,8 +111,6 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
 }) => {
   const seed = await seedE2eStudio();
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
-  // One ACTIVE lot for the F3 probe, and a DIFFERENT probe's active lot that
-  // must never appear under F3.
   const { itemId: f3Id } = await seedE2eProbeInventoryItem(seed, {
     lotNumber: "F3-ACTIVE",
     description: "Sterex Gold F3 probe",
@@ -143,16 +125,12 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
   });
   await loginAsOwner(page, seed);
 
-  // Plain navigation. The Add form only auto-opens on the FIRST load (no blocks
-  // yet); after a block is saved, a reload shows the saved block and the edit
-  // control instead — so callers assert the right surface for their step.
   const openCharting = async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
   };
 
   await test.step("add an area + select the F3 probe → its sole ACTIVE lot auto-fills, linked, UNconfirmed", async () => {
     await openCharting();
-    // Charting polish: explicit open (form no longer auto-renders).
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await expect(
       page.getByText(/Areas treated with these settings/i),
@@ -171,7 +149,6 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
     const positions = await Promise.all(controls.map(control => control.evaluate(el => el.getBoundingClientRect().top)));
     for (let i = 1; i < positions.length; i++) expect(positions[i]).toBeGreaterThan(positions[i - 1]);
     await selectF3Probe(page);
-    // Auto-filled from the one active lot for THIS probe, linked but not confirmed.
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("F3-ACTIVE", {
       timeout: T,
     });
@@ -179,7 +156,6 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
     await expect(page.getByTestId("probe-lot-source")).toHaveText(
       /Only active inventory lot for this probe/i,
     );
-    // The other probe's lot is NOT auto-filled and NOT the linked value.
     await expect(page.getByTestId("probe-lot-input")).not.toHaveValue("F2-OTHER");
   });
 
@@ -204,7 +180,6 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
 
   await test.step("#16 reload + edit → the saved inventory link is preserved (not re-resolved away)", async () => {
     await openCharting();
-    // The saved block (not the auto-open add form) renders after a reload.
     await expect(page.getByText("F3-ACTIVE", { exact: false }).first()).toBeVisible({
       timeout: T,
     });
@@ -268,9 +243,7 @@ test("#7/#18 a later inventory lot correction never rewrites a charted block's f
   });
 
   await test.step("inventory lot is later corrected, then an UNRELATED edit is saved → snapshot stays ORIG-LOT", async () => {
-    // Someone corrects/reuses the inventory lot number in Records.
     await updateProbeInventoryLotNumber(itemId, "CORRECTED-LOT");
-    // Reopen the charted block and change an unrelated field (minutes).
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click();
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("ORIG-LOT", {
@@ -280,8 +253,6 @@ test("#7/#18 a later inventory lot correction never rewrites a charted block's f
       .getByRole("spinbutton", { name: /minutes performed/i })
       .fill("12");
     await page.getByTestId("save-treatment-area").click();
-    // The frozen snapshot is preserved (NOT re-derived to CORRECTED-LOT); the
-    // link still points at the same item.
     await expect
       .poll(async () => JSON.stringify(await getSessionBlockInventoryLinks(sessionId)), {
         timeout: T,
@@ -307,8 +278,6 @@ test("#3 inventory probe RECLASSIFICATION never blocks an unrelated historical e
   await expect(page.getByText(/Areas treated with these settings/i)).toBeVisible({
     timeout: T,
   });
-  // Cheeks + an explicit laterality gives a reliable, independently-observable
-  // signal (session_block_areas) that a later edit actually persisted.
   await page.getByRole("button", { name: "Cheeks", exact: true }).click();
   await page.getByTestId("laterality-Cheeks-left").click();
   await selectF3Probe(page);
@@ -330,10 +299,7 @@ test("#3 inventory probe RECLASSIFICATION never blocks an unrelated historical e
   });
 
   await test.step("inventory item is later reclassified to a DIFFERENT probe, then an unrelated edit saves without a 'different probe' error", async () => {
-    // Records reclassifies the sterile item F3 → F2 after the fact.
     await updateProbeInventoryProbeKey(itemId, F2_KEY);
-    // Reopen the historical block; keep the (stored) F3 probe + link untouched,
-    // change only the laterality (an unrelated edit).
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click();
     await expect(page.getByTestId("probe-lot-input")).toHaveValue("RC-LOT", {
@@ -341,15 +307,10 @@ test("#3 inventory probe RECLASSIFICATION never blocks an unrelated historical e
     });
     await page.getByTestId("laterality-Cheeks-right").click();
     await page.getByTestId("save-treatment-area").click();
-    // The unrelated edit PERSISTED (laterality flipped) → the save was NOT
-    // blocked by the reclassification...
     await expect
       .poll(async () => (await getSessionBlockAreas(sessionId)).join(","), { timeout: T })
       .toBe("Cheeks|right");
-    // ...and no "different probe" error surfaced...
     await expect(page.getByText(/different probe/i)).toHaveCount(0);
-    // ...and the frozen link + snapshot are preserved, with the stored probe
-    // unchanged (F3) despite the inventory now being classified F2.
     expect(JSON.stringify(await getSessionBlockInventoryLinks(sessionId))).toBe(
       JSON.stringify([{ lot: "RC-LOT", itemId }]),
     );
@@ -377,7 +338,6 @@ test("manual probe-lot entry stays available and is never inventory-linked (#6/#
   });
   await page.getByRole("button", { name: "Chin", exact: true }).click();
   await selectF3Probe(page);
-  // The active lot auto-fills first...
   await expect(page.getByTestId("probe-lot-input")).toHaveValue("F3-ACTIVE", {
     timeout: T,
   });

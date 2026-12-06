@@ -1,7 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// A receptionist who signs in AGAIN (acceptance already done) gets reconcile_my_pending_invitation = no_invitation. The callback used to keep the default
-// /dashboard, which sends a user with no practitioner membership to /no-access and its paid-signup form. An active receptionist must land on the desk.
 const h = vi.hoisted(() => ({ exchange: vi.fn(), reconcile: vi.fn(), rows: vi.fn(), practitioners: vi.fn(), from: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { exchangeCodeForSession: h.exchange }, rpc: h.reconcile, from: h.from }),
@@ -26,7 +24,6 @@ beforeEach(() => {
   h.reconcile.mockResolvedValue({ data: { status: "no_invitation" }, error: null });
   h.rows.mockResolvedValue({ data: [{ id: "r1" }], error: null });
   h.practitioners.mockResolvedValue({ data: [], error: null });
-  // select().eq().eq().limit() chains, as lib/desk/entry.ts reads studio_receptionists and practitioners
   h.from.mockImplementation((table: string) => {
     const q: Record<string, unknown> = {};
     q.eq = () => q;

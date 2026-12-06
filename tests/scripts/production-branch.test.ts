@@ -6,7 +6,6 @@ import { join } from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { NEW_PRODUCTION_BRANCH, OLD_PRODUCTION_BRANCH, resolveProductionBranch, remoteBranchExistsViaLsRemote } from "../../scripts/lib/production-branch.mjs";
 
-// The production branch rename (claude/build-hone-saas-hOex7 -> main) must be survivable in BOTH orders: this tooling merges first, so it has to behave before and after.
 const exists = (names: string[]) => (n: string) => names.includes(n);
 const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
@@ -60,7 +59,6 @@ describe("the hosted publisher's dry run (and no-argument usage) makes NO networ
 });
 
 describe("remoteBranchExistsViaLsRemote: only exit code 2 means the branch is absent", () => {
-  // A real child process, through a `git` shim on PATH that answers `ls-remote` with the given exit code and prints nothing else.
   const withShim = (code: number, fn: (run: (a: string[]) => unknown) => void) => {
     const dir = mkdtempSync(join(tmpdir(), "lsremote-"));
     try {

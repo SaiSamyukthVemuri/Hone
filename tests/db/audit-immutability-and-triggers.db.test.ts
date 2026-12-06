@@ -9,20 +9,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// PR #220 suites B + C: the record-keeping audit trail, exercised on
-// the REAL migrated local database.
-//
-// B (immutability): the audit table has a SELECT-only policy for
-// studio members. INSERT must throw an RLS violation; UPDATE and
-// DELETE must affect zero rows (table grants exist, so RLS is the
-// thing doing the blocking; that is exactly what these tests prove).
-//
-// C (triggers): inserting/updating a sterile item as an
-// AUTHENTICATED member must produce trigger-written audit events
-// with correct action, changed_fields, and actor resolution
-// (auth.uid() -> practitioner row), and a no-op update must NOT
-// produce a noisy event.
-
 let s: SeededStudio;
 let itemId: string;
 
@@ -49,8 +35,6 @@ describe("B: audit events are append-only for authenticated members", () => {
   });
 
   it("UPDATE affects zero rows", async () => {
-    // Ground truth: the studio has at least one audit event by the
-    // end of suite C; for this test seed one via a trigger first.
     await adminQuery(
       `insert into public.record_keeping_exposure_incidents
          (id, studio_id, incident_date, exposed_person_full_name)
@@ -169,8 +153,6 @@ describe("C: sterile item audit triggers fire for authenticated writes", () => {
         where record_type = 'sterile_item' and record_id = $1`,
       [itemId],
     );
-    // Still exactly the two events from the tests above; the
-    // set_updated_at touch is in the trigger's skip list.
     expect(events.rows[0].n).toBe(2);
   });
 });

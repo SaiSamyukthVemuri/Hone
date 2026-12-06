@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 
 import { LazyDetails } from "@/components/waitlist/lazy-details";
 
-// createElement's overloads cannot see `children` passed as the third argument, so the props are typed once here.
 const props = (p: Record<string, unknown>) => p as unknown as Parameters<typeof LazyDetails>[0];
 
 const page = readFileSync("app/(app)/settings/waitlist/page.tsx", "utf8");
@@ -23,7 +22,7 @@ describe("HON-109 LazyDetails (Waitlist rows hydrate when reached)", () => {
     expect(html).toContain("<summary>View details</summary>");
     expect(html).toContain("<form");
     expect(html).toContain("Record");
-    expect(html).not.toContain("<!--$!-->"); // no suspended/fallback boundary in the server output
+    expect(html).not.toContain("<!--$!-->");
   });
 
   it("is not open by default and passes no `open` attribute", () => {

@@ -10,11 +10,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Willow P1-B: the soft_delete_session_area RPC (migration 0123) removes a whole
-// treatment AREA from a DRAFT chart in ONE atomic soft-delete transaction — the
-// block + its block-scoped passes + its block-scoped images — never a hard
-// delete, finalized-safe, same-studio only, fully audited.
-
 afterAll(async () => {
   await closePool();
 });
@@ -40,7 +35,6 @@ async function addImage(studio: SeededStudio, sessionId: string, blockId: string
       studio.clientId,
       sessionId,
       blockId,
-      // Must match treatment_images_path_shape_chk: <studio_id>/<client_id>/<file>.
       `${studio.studioId}/${studio.clientId}/${id}.jpg`,
     ],
   );
@@ -69,7 +63,7 @@ describe("soft_delete_session_area — aggregate soft-delete", () => {
       "select deleted_at, deleted_by, delete_reason from public.session_blocks where id = $1",
       [blockId],
     );
-    expect(block.rowCount).toBe(1); // preserved, not hard-deleted
+    expect(block.rowCount).toBe(1);
     expect(block.rows[0].deleted_at).not.toBeNull();
     expect(block.rows[0].delete_reason).toMatch(/wrong client/);
   });
@@ -85,7 +79,6 @@ describe("soft_delete_session_area — aggregate soft-delete", () => {
     expect(Number(res.entries_removed)).toBe(2);
     expect(Number(res.images_removed)).toBe(1);
 
-    // Every child is soft-deleted (deleted_at set), none left active/orphaned.
     const entries = await adminQuery(
       "select count(*) filter (where deleted_at is null) as active from public.electrolysis_entries where id in ($1,$2)",
       [e1, e2],
@@ -96,7 +89,6 @@ describe("soft_delete_session_area — aggregate soft-delete", () => {
       [img],
     );
     expect(image.rows[0].deleted_at).not.toBeNull();
-    // History preserved.
     const stillThere = await adminQuery(
       "select count(*)::int as n from public.electrolysis_entries where id in ($1,$2)",
       [e1, e2],
@@ -141,12 +133,10 @@ describe("soft_delete_session_area — aggregate soft-delete", () => {
   it("rejects removal of a FINALIZED record", async () => {
     const studio = await seedStudio("areaFinal");
     const { sessionId, blockId } = await seedSession(studio);
-    // 0159 retired the finalized lifecycle; build the legacy state owner-only.
     await seedLegacyRecordStatus(sessionId, "finalized");
     await expect(
       removeArea(studio.userId, sessionId, blockId, "trying to remove a finalized area"),
     ).rejects.toThrow();
-    // The block is untouched.
     const block = await adminQuery("select deleted_at from public.session_blocks where id = $1", [blockId]);
     expect(block.rows[0].deleted_at).toBeNull();
   });

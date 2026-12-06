@@ -47,7 +47,6 @@ describe("receptionist booking", () => {
       { id: id(5), displayName: "Avery Walker", contactHint: "•••@ex…est" },
     ] });
     expect(rpc).toHaveBeenCalledWith("receptionist_booking_clients_v3", { p_studio_id: studioId, p_limit: 11, p_query: "avery" });
-    // A full phone or email in a row is never carried into the browser, only the database's masked hint.
     expect(JSON.stringify(result)).not.toMatch(/555-222-1111|avery@example\.test/);
   });
 

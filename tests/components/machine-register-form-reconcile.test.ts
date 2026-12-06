@@ -1,9 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Codex P2 (#1637): after a registration removes the xCell option, the form kept the removed profile id in state while the menu showed
-// another model, so submitting would act on a model the person did not choose. The form now derives the model from the CURRENT list.
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { MachineRegisterForm, reconcileProfileId } = await import("@/components/machines/machine-register-form");
@@ -39,7 +36,6 @@ describe("the form acts on the model the menu shows", () => {
     const select = () => host!.querySelector<HTMLSelectElement>("#machine-model")!;
     setValue(select(), "model-x");
     expect(select().value).toBe("model-x");
-    // the xCell is registered elsewhere and leaves the list
     act(() => root!.render(createElement(MachineRegisterForm, { models: [A], register } as never)));
     expect(select().value).toBe("model-a");
     setValue(host!.querySelector<HTMLInputElement>("#machine-name")!, "Room 2");

@@ -2,20 +2,6 @@ import { test, expect } from "@playwright/test";
 import { seedE2eStudio, seedE2eClient, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// ===========================================================================
-// CLIENT BUDGET CONTEXT (migration 0183) — Chloe pilot feedback.
-//
-// Budget moved OFF treatment plans and ONTO the client, as a peer section on
-// the existing Consultation & Skin/Hair tab. Real browser, real stack,
-// iPhone-class viewport (the practitioner works on an iPad/phone), driving the
-// genuine UI -> server action -> RLS-scoped write path with DB ground-truth
-// assertions after each save.
-//
-// The unit lane proves the action's branches against a fake; this proves the
-// rendered card, the chip interaction, and that what the practitioner sees
-// after a reload is what the database actually holds.
-// ===========================================================================
-
 test.use({
   viewport: { width: 390, height: 844 },
   hasTouch: true,
@@ -45,13 +31,11 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
   });
 
   await test.step("A. an untouched client shows an empty Budget card on the Consultation tab", async () => {
-    // The tab query value is unchanged, so existing deep links keep working.
     await page.goto(`/clients/${clientId}?tab=consultation`);
 
     const budget = page.getByRole("heading", { name: /^budget$/i });
     await expect(budget).toBeVisible({ timeout: 20_000 });
 
-    // A peer of the two clinical sections, on the SAME tab.
     await expect(
       page.getByRole("heading", { name: /consultation notes/i }),
     ).toBeVisible();
@@ -63,7 +47,6 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
       page.getByText(/record financial preferences or limits/i),
     ).toBeVisible();
 
-    // Exactly the three approved labels, and no "Unlimited".
     for (const label of [
       "No stated limit",
       "Somewhat limited",
@@ -75,7 +58,6 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
       page.getByRole("button", { name: /^unlimited$/i }),
     ).toHaveCount(0);
 
-    // Nothing selected yet, and no row in the database.
     for (const label of [
       "No stated limit",
       "Somewhat limited",
@@ -112,7 +94,6 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
       page.getByRole("button", { name: "Somewhat limited" }),
     ).toHaveAttribute("aria-pressed", "true");
 
-    // Selecting a chip must NOT write boilerplate into the textarea.
     const box = page.getByLabel("Budget notes");
     await expect(box).toHaveValue("");
 
@@ -203,7 +184,6 @@ test("treatment plan: budget is no longer editable there, and legacy notes survi
   const { clientId } = await seedE2eClient(seed);
   const legacy = `Legacy: about $50 a week ${seed.runId}`;
 
-  // A plan written under the OLD contract, with a budget note on it.
   const [{ id: planId }] = await sql<{ id: string }>(
     `insert into public.treatment_plans
        (studio_id, client_id, name, budget_notes, practitioner_notes, status)
@@ -220,7 +200,6 @@ test("treatment plan: budget is no longer editable there, and legacy notes survi
   await loginAsOwner(page, seed);
 
   await test.step("J. the legacy note renders, clearly labelled as legacy", async () => {
-    // The treatment-plans tab value is `treatment`, not `plans`.
     await page.goto(`/clients/${clientId}?tab=treatment`);
     await expect(page.getByText(/legacy plan budget note/i)).toBeVisible({
       timeout: 20_000,
@@ -233,25 +212,17 @@ test("treatment plan: budget is no longer editable there, and legacy notes survi
 
   await test.step("I. the plan editor offers no Budget notes control", async () => {
     await page.getByRole("button", { name: "Edit plan" }).first().click();
-    // Practitioner notes are still editable — the plan keeps what is its own.
     const practitionerBox = page.getByPlaceholder(/dense terminal hair/i);
     await expect(practitionerBox).toBeVisible();
-    // Budget editing is gone from this surface: no label, and no textarea
-    // carrying the old placeholder.
     await expect(page.getByText(/client budget notes/i)).toHaveCount(0);
     await expect(page.getByPlaceholder(/unlimited budget/i)).toHaveCount(0);
   });
 
   await test.step("K. an unrelated plan edit does NOT erase the legacy value", async () => {
-    // The data-loss tripwire: budget_notes is absent from the plan writer, so
-    // saving an UNRELATED field must leave the legacy column exactly as it
-    // was. If the writer still listed the key, the missing form field would
-    // resolve to null here and wipe the note.
     await page
       .getByPlaceholder(/dense terminal hair/i)
       .fill(`Edited reasoning ${seed.runId}`);
     await page.getByRole("button", { name: "Save plan" }).click();
-    // The editor closes on success, which is the signal the write landed.
     await expect(
       page.getByRole("button", { name: "Edit plan" }).first(),
     ).toBeVisible({ timeout: 20_000 });
@@ -264,10 +235,7 @@ test("treatment plan: budget is no longer editable there, and legacy notes survi
          from public.treatment_plans where id = $1`,
       [planId],
     );
-    // The unrelated field DID change — proving the save actually happened and
-    // this assertion is not vacuous.
     expect(row.practitioner_notes).toBe(`Edited reasoning ${seed.runId}`);
-    // And the legacy budget note survived it untouched.
     expect(row.budget_notes).toBe(legacy);
   });
 

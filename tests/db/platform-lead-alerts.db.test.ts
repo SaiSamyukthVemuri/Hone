@@ -14,24 +14,6 @@ import type {
   ProviderPayload,
 } from "@/lib/email/new-client-waitlist-send";
 
-// ===========================================================================
-// LEAD-ALERT-01 (#826), migration 0213, against the real migrated database.
-//
-//   * the lead and its alert intent are written together, or not at all;
-//   * a duplicate early-access signup is no new lead and no alert;
-//   * claim / settle: one worker per alert, fencing, bounded retries with
-//     backoff, crash recovery under the SAME idempotency key, expiry;
-//   * configuration blockers spend no attempt and are never success;
-//   * the table and every command are service_role only;
-//   * and the real delivery worker (lib/platform-leads/alert-delivery.ts),
-//     driven through the existing fake Resend transport: acceptance,
-//     rejection, an ambiguous attempt, crash-after-acceptance, concurrent
-//     workers, missing configuration, malicious text and recipient injection.
-//
-// Nothing here can reach a real provider: every send goes through the fake
-// transport, and the database is the local stack the harness pins.
-// ===========================================================================
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -56,7 +38,6 @@ let makeFake: () => IdempotentEmailTransport;
 
 type Sent = { payload: ProviderPayload; key: string | undefined };
 
-/** The existing fake Resend transport, with every request it receives recorded. */
 function spy(sent: Sent[]): IdempotentEmailTransport {
   const inner = makeFake();
   return {
@@ -69,7 +50,6 @@ function spy(sent: Sent[]): IdempotentEmailTransport {
   };
 }
 
-/** The fake transport, except that its FIRST request throws (an ambiguous attempt). */
 function throwingOnce(sent: Sent[]): IdempotentEmailTransport {
   const inner = spy(sent);
   let thrown = false;
@@ -112,7 +92,6 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  // Only this suite writes alerts; its leads carry its own domain.
   await adminQuery("delete from public.platform_lead_alerts");
   await adminQuery("delete from public.demo_requests where email like $1", [`%@${DOMAIN}`]);
   await adminQuery("delete from public.waitlist where email like $1", [`%@${DOMAIN}`]);
@@ -190,7 +169,6 @@ const expireLease = (id: string) =>
 const count = async (sql: string, params: unknown[] = []) =>
   Number((await adminQuery(sql, params)).rows[0].n);
 
-// ---------------------------------------------------------------------------
 describe("the lead and its alert intent are saved together", () => {
   it("a demo request: one lead, one pending alert dated by the lead, a derived key, nothing sent", async () => {
     const r = await recordDemo({ notes: "Please call after 5." });
@@ -225,8 +203,6 @@ describe("the lead and its alert intent are saved together", () => {
   });
 
   it("a refused ALERT write leaves no lead behind either", async () => {
-    // Make every demo alert insert fail, then call the command on its own
-    // (autocommit): the lead must not survive its alert's failure.
     await adminQuery(
       "alter table public.platform_lead_alerts add constraint lead_alert_suite_refuse check (lead_kind <> 'demo_request') not valid",
     );
@@ -283,7 +259,6 @@ describe("the lead and its alert intent are saved together", () => {
     try {
       await a.query("begin");
       const first = await a.query("select result from public.record_platform_early_access_signup($1)", [email]);
-      // b blocks on a's uncommitted row, then sees it and does nothing.
       const second = b.query("select result from public.record_platform_early_access_signup($1)", [email]);
       await new Promise((r) => setTimeout(r, 150));
       await a.query("commit");
@@ -317,7 +292,6 @@ describe("the lead and its alert intent are saved together", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("privileges: service_role only", () => {
   const COMMANDS = [
     "select * from public.record_platform_demo_request('n', 'e@x.test', null, null, null, null, null, null)",
@@ -349,7 +323,6 @@ describe("privileges: service_role only", () => {
 
     it(`${role} still cannot read any lead`, async () => {
       await recordDemo();
-      // 0391 revoked every table privilege on the two lead tables from anon and authenticated, so the read is refused outright (it used to return zero rows under RLS).
       await expect(asRole(role, (q) => q("select count(*) n from public.demo_requests")), "demo_requests").rejects.toMatchObject({ code: "42501" });
       await expect(asRole(role, (q) => q("select count(*) n from public.waitlist")), "waitlist").rejects.toMatchObject({ code: "42501" });
     });
@@ -384,7 +357,6 @@ describe("privileges: service_role only", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("claim and settle", () => {
   it("one claim per alert: leased, counted, keyed; a second claim gets nothing", async () => {
     const r = await recordDemo({ notes: "secret" });
@@ -405,7 +377,6 @@ describe("claim and settle", () => {
       current_tool: "Paper charts",
       has_notes: true,
     });
-    // Notes are reported only as present: the claim returns no notes column.
     expect(Object.keys(c)).not.toContain("notes");
     const a = await alertRow(r.alert_id!);
     expect(a.status).toBe("sending");
@@ -456,7 +427,6 @@ describe("claim and settle", () => {
       expect(a.last_error_code).toBe("provider_timeout");
       const wait = (a.next_attempt_at.getTime() - a.last_error_at.getTime()) / 1000;
       expect(wait).toBe(expected[attempt - 1]);
-      // Not due yet: nobody can claim it early.
       expect((await claim(r.alert_id)).result).toBe("none");
       await makeDue(r.alert_id!);
     }
@@ -487,7 +457,6 @@ describe("claim and settle", () => {
     expect(second.claim_token).not.toBe(first.claim_token);
     expect((await alertRow(r.alert_id!)).last_error_code).toBe("lease_expired");
 
-    // The first worker comes back late: it changes nothing.
     expect(await settle(r.alert_id!, first.claim_token, "accepted", null, null, "late")).toBe("stale_claim");
     expect(await settle(r.alert_id!, first.claim_token, "fail", "provider_rejected")).toBe("stale_claim");
     expect((await alertRow(r.alert_id!)).status).toBe("sending");
@@ -547,7 +516,6 @@ describe("claim and settle", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("expiry, configuration blockers and the operator's retry", () => {
   async function insertAged(hours: number) {
     const email = `aged-${uid()}@${DOMAIN}`;
@@ -599,12 +567,9 @@ describe("expiry, configuration blockers and the operator's retry", () => {
     ).rejects.toMatchObject({ code: "22023" });
   });
 
-  // Codex P2 4261478391: an abandoned send (expired lease) under blocked
-  // configuration returns to pending, atomically and fenced.
   describe("an abandoned send under blocked configuration", () => {
     const MESSAGE = { from: "Hone <alerts@hone.test>", subject: "New demo request", html: "<p>frozen</p>", text: "frozen" };
 
-    /** Claimed, frozen for OPS, then abandoned: the worker died mid-attempt. */
     async function abandoned() {
       const r = await recordDemo();
       const c = await claim(r.alert_id);
@@ -640,11 +605,9 @@ describe("expiry, configuration blockers and the operator's retry", () => {
         expect(after).toMatchObject({
           status: "pending", claim_token: null, claimed_at: null, lease_expires_at: null, last_error_code: code,
         });
-        // Nothing that makes the next claim a safe replay has moved.
         for (const col of ["attempt_count", "first_attempted_at", "next_attempt_at", "send_generation", "frozen_message", "frozen_recipient_sha256"]) {
           expect(after[col], col).toEqual(gone.before[col]);
         }
-        // The live lease: byte for byte as it was.
         expect(await alertRow(live)).toEqual({ ...liveBefore });
         expect((await alertRow(live)).claim_token).toBe(liveClaim.claim_token);
       });
@@ -701,12 +664,9 @@ describe("expiry, configuration blockers and the operator's retry", () => {
       const b = new Client({ connectionString: resolveLocalDbUrl() });
       await Promise.all([a.connect(), b.connect()]);
       try {
-        // A configured worker re-leases the abandoned alert, uncommitted.
         await a.query("begin");
         const re = await a.query("select result, claim_token from public.claim_platform_lead_alert($1, 120)", [gone.id]);
         expect(re.rows[0].result).toBe("claimed");
-        // The blocker (another instance, blocked config) runs meanwhile: it
-        // waits on the row, then re-checks the lease on the committed row.
         const blocked = b.query("select public.record_platform_lead_alerts_unconfigured('recipient_not_configured', $1) n", [gone.id]);
         await new Promise((r) => setTimeout(r, 300));
         await a.query("commit");
@@ -724,14 +684,11 @@ describe("expiry, configuration blockers and the operator's retry", () => {
     const a1 = await alertRow(r.alert_id!);
     expect(a1.first_attempted_at.toISOString()).toBe(a1.claimed_at.toISOString());
     expect(await settle(r.alert_id!, first.claim_token, "retry", "provider_timeout")).toBe("retry_scheduled");
-    // A later attempt inside the window keeps the window's start.
     await makeDue(r.alert_id!);
     const second = await claim(r.alert_id);
     expect((await alertRow(r.alert_id!)).first_attempted_at.toISOString()).toBe(a1.first_attempted_at.toISOString());
     await settle(r.alert_id!, second.claim_token, "retry", "provider_timeout");
 
-    // The first attempt is now 21 hours old: the provider may no longer
-    // recognise the key, so nothing claims it, even though it is due.
     await adminQuery(
       "update public.platform_lead_alerts set first_attempted_at = clock_timestamp() - interval '21 hours', next_attempt_at = clock_timestamp() - interval '1 second' where id = $1",
       [r.alert_id],
@@ -741,9 +698,6 @@ describe("expiry, configuration blockers and the operator's retry", () => {
     await adminQuery("select public.expire_platform_lead_alerts()");
     expect(await alertRow(r.alert_id!)).toMatchObject({ status: "failed", last_error_code: "expired", attempt_count: 2 });
 
-    // Only the operator's retry sends again, and under a NEW key generation.
-    // Attempts were made, so the alert MAY have been sent: the operator must
-    // confirm first (Codex P2 4276616247), and until then nothing changes.
     expect((await adminQuery("select public.requeue_platform_lead_alert($1) r", [r.alert_id])).rows[0].r).toBe("possible_duplicate");
     expect(await alertRow(r.alert_id!)).toMatchObject({ status: "failed", attempt_count: 2, idempotency_key: `lead-alert/${r.alert_id}/1` });
     expect((await adminQuery("select public.requeue_platform_lead_alert($1, true) r", [r.alert_id])).rows[0].r).toBe("requeued");
@@ -786,7 +740,6 @@ describe("expiry, configuration blockers and the operator's retry", () => {
     expect(await requeue(old)).toBe("requeued");
     const a = await alertRow(old);
     expect(a).toMatchObject({ status: "pending", attempt_count: 0, send_generation: 2, failed_at: null, idempotency_key: `lead-alert/${old}/2` });
-    // The window restarts from the request, so an old lead can be re-sent ON REQUEST.
     const c = await claim(old);
     expect(c).toMatchObject({ result: "claimed", idempotency_key: `lead-alert/${old}/2` });
     expect(await requeue(old)).toBe("not_failed");
@@ -794,7 +747,6 @@ describe("expiry, configuration blockers and the operator's retry", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("the delivery worker, through the existing fake Resend transport", () => {
   it("a new demo request: one email, to the configured operator, under the alert's key; accepted, not 'delivered'", async () => {
     const r = await recordDemo();
@@ -806,7 +758,6 @@ describe("the delivery worker, through the existing fake Resend transport", () =
     expect(sent[0].payload.to).toBe(OPS);
     expect(sent[0].payload.from).toBe("Hone <hello@hone.care>");
     expect(sent[0].payload).not.toHaveProperty("replyTo");
-    // BRIEF notice: no prospect detail at all, only that a lead exists and where to sign in.
     expect(sent[0].payload.text).not.toContain(r.email);
     expect(sent[0].payload.text).not.toContain("Avery");
     expect(sent[0].payload.subject).toBe("New Hone demo request");
@@ -828,7 +779,6 @@ describe("the delivery worker, through the existing fake Resend transport", () =
     const a = await alertRow(r.alert_id!);
     expect(a).toMatchObject({ status: "accepted", attempt_count: 1 });
     expect(String(a.provider_message_id).length).toBeGreaterThan(0);
-    // replay: the settled alert is never claimed again
     await delivery.deliverPlatformLeadAlert(r.alert_id!, d);
     await delivery.sweepPlatformLeadAlerts(d);
     expect(sent).toHaveLength(3);
@@ -862,10 +812,8 @@ describe("the delivery worker, through the existing fake Resend transport", () =
   it("an ambiguous attempt (the request threw) is retried later under the SAME key, then accepted", async () => {
     const r = await recordDemo();
     const sent: Sent[] = [];
-    // The SAME recipient throughout: a retry repeats the first request exactly.
     expect(await delivery.deliverPlatformLeadAlert(r.alert_id!, { ...deps(OPS, sent), transport: throwingOnce(sent) })).toEqual({ result: "retry_scheduled" });
     expect(await alertRow(r.alert_id!)).toMatchObject({ status: "pending", last_error_code: "provider_timeout", attempt_count: 1 });
-    // Not due yet: the sweep leaves it alone.
     expect((await delivery.sweepPlatformLeadAlerts(deps(OPS, sent))).attempted).toBe(0);
     await makeDue(r.alert_id!);
     const summary = await delivery.sweepPlatformLeadAlerts(deps(OPS, sent));
@@ -877,7 +825,6 @@ describe("the delivery worker, through the existing fake Resend transport", () =
   it("crash after the provider ACCEPTED: the sweep re-sends under the same key, so the provider replays rather than repeats", async () => {
     const r = await recordDemo();
     const sent: Sent[] = [];
-    // A worker claims, its send is accepted, and it dies before settling.
     const c = await claim(r.alert_id);
     await spy(sent).emails.send(
       { from: "Hone <hello@hone.care>", to: OPS, subject: "s", html: "h", text: "t" },
@@ -894,7 +841,6 @@ describe("the delivery worker, through the existing fake Resend transport", () =
   it("a worker mid-send keeps its alert: a concurrent sweep sends nothing", async () => {
     const r = await recordDemo();
     const sent: Sent[] = [];
-    // HOLD keeps the first request genuinely in flight for a few seconds.
     const inFlight = delivery.deliverPlatformLeadAlert(r.alert_id!, deps(HOLD, sent));
     await new Promise((resolve) => setTimeout(resolve, 500));
     const sweep = await delivery.sweepPlatformLeadAlerts(deps(OPS, sent));
@@ -982,7 +928,6 @@ describe("the delivery worker, through the existing fake Resend transport", () =
     expect(Object.keys(sent[0].payload).sort()).toEqual(["from", "html", "subject", "text", "to"]);
     expect(sent[0].payload.to).toBe(OPS);
 
-    // And a configured list with an entry that is not one plain address is refused whole.
     expect(sent.map((x) => x.payload.to)).toEqual([OPS]);
     for (const configured of [
       `${OPS},not an address`,
@@ -996,10 +941,6 @@ describe("the delivery worker, through the existing fake Resend transport", () =
   });
 });
 
-// ---------------------------------------------------------------------------
-// Codex P2 4244387544: ONE KEY, ONE REQUEST. The first attempt of a generation
-// freezes what it sends; every automatic retry sends exactly that.
-// ---------------------------------------------------------------------------
 describe("the payload is frozen per generation", () => {
   const MESSAGE = { from: "Hone <hello@hone.care>", subject: "s", html: "<p>h</p>", text: "t" };
   const DIGEST = "a".repeat(64);
@@ -1024,13 +965,11 @@ describe("the payload is frozen per generation", () => {
     expect((await freeze(r.alert_id!, c.claim_token, MESSAGE, "not-a-digest")).result).toBe("invalid_input");
     expect((await freeze(r.alert_id!, randomUUID())).result).toBe("stale_claim");
     expect(await freeze(r.alert_id!, c.claim_token)).toEqual({ result: "frozen", message: MESSAGE, recipient_sha256: DIGEST });
-    // A second render (another deploy, another origin) is discarded.
     expect(await freeze(r.alert_id!, c.claim_token, { ...MESSAGE, html: "<p>other</p>" }, "b".repeat(64))).toEqual({
       result: "existing",
       message: MESSAGE,
       recipient_sha256: DIGEST,
     });
-    // The next claim of the same generation carries it.
     await settle(r.alert_id!, c.claim_token, "retry", "provider_timeout");
     await makeDue(r.alert_id!);
     const c2 = await claim(r.alert_id);
@@ -1057,7 +996,6 @@ describe("the payload is frozen per generation", () => {
     const sent: Sent[] = [];
     await delivery.deliverPlatformLeadAlert(r.alert_id!, { ...deps(OPS, sent), transport: throwingOnce(sent) });
     await makeDue(r.alert_id!);
-    // HOLD is on the admin allowlist too: a legitimate configuration change.
     const summary = await delivery.sweepPlatformLeadAlerts(deps(HOLD, sent));
     expect(summary).toMatchObject({ attempted: 1, failed: 1 });
     expect(sent).toHaveLength(1);
@@ -1067,7 +1005,6 @@ describe("the payload is frozen per generation", () => {
       frozen_message: null,
       frozen_recipient_sha256: null,
     });
-    // The earlier attempt may have mailed someone, so a plain requeue is REFUSED; only the operator's explicit confirmation re-sends.
     expect((await adminQuery("select public.requeue_platform_lead_alert($1) r", [r.alert_id])).rows[0].r).toBe("possible_duplicate");
     expect((await adminQuery("select public.requeue_platform_lead_alert($1, true) r", [r.alert_id])).rows[0].r).toBe("requeued");
     const c = await claim(r.alert_id);
@@ -1106,8 +1043,6 @@ describe("the payload is frozen per generation", () => {
   });
 });
 
-// Codex P2 4253669922: FAIR scheduling. The claim serves the earliest-DUE
-// alert first, not the oldest-created, so a backlog cannot starve later alerts.
 describe("fair claim order", () => {
   it("an older alert due LATER waits behind a newer alert due EARLIER", async () => {
     const older = await recordDemo();
@@ -1119,10 +1054,6 @@ describe("fair claim order", () => {
   });
 });
 
-// Codex P2 4276616247: a manual retry mints a NEW idempotency key, which the
-// provider cannot match to an earlier request. Only failures KNOWN not to have
-// been sent are retried unasked; an ambiguous one needs the operator's
-// confirmation (after checking the inbox), and nothing changes until then.
 describe("the operator's retry never silently risks a duplicate", () => {
   const failWith = async (code: string) => {
     const r = await recordDemo();

@@ -21,13 +21,8 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useRouter: () => ({ push: () => {}, replace: () => {}, refresh: () => {}, back: () => {}, forward: () => {}, prefetch: () => {} }),
 }));
 
-// BLOCK-SCOPE F3: under practitioner capacity every calendar block says whom it
-// closes time for. Studio-wide (practitioner_id NULL) reads "All practitioners";
-// a scoped one reads "Only <name>". Capacity off (one studio timeline) shows no
-// scope label. Display only. Synthetic data.
-
 const TZ = "America/Los_Angeles";
-const DATE = "2031-05-12"; // PDT (UTC-7)
+const DATE = "2031-05-12";
 const NAMES = { "p-ana": "Synthetic Ana", "p-bo": "Synthetic Bo" };
 
 function block(id: string, practitionerId: string | null, startUtc: string, endUtc: string, category = "lunch"): StudioTimedBlock {
@@ -42,7 +37,6 @@ function brk(id: string, practitionerId: string | null, startUtc: string, endUtc
     created_at: startUtc, practitioner_id: practitionerId, rule: { label },
   };
 }
-// 12:00-13:00 and 15:00-15:30 local.
 const WIDE = block("b-wide", null, "2031-05-12T19:00:00Z", "2031-05-12T20:00:00Z");
 const BO_ONLY = block("b-bo", "p-bo", "2031-05-12T17:00:00Z", "2031-05-12T18:00:00Z", "admin");
 const FORMER = block("b-former", "p-gone", "2031-05-12T23:00:00Z", "2031-05-13T00:00:00Z", "meeting");
@@ -143,7 +137,6 @@ describe("team day view columns", () => {
       date: DATE, dayOfWeek: 1, tz: TZ,
       practitioners: [{ id: "p-ana", display_name: "Synthetic Ana", color: "teal" }, { id: "p-bo", display_name: "Synthetic Bo", color: "amber" }],
       appointments: [], timedBlocks: [WIDE, BO_ONLY], recurringBreaks: [STERILIZATION], overrides: [], capacityEnabled: true,
-      // Studio open Monday, so neither column is a closed day (a closed day hides its breaks).
       defaults: [{ id: "d", studio_id: "s", day_of_week: 1, is_open: true, open_time: "06:00:00", close_time: "22:00:00", practitioner_id: null }] as unknown as Parameters<typeof buildTeamDay>[0]["defaults"],
     });
     const render = (id: string) => {

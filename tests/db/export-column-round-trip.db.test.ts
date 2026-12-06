@@ -11,35 +11,6 @@ import {
 import { exportSpec } from "@/lib/export/resource-registry";
 import { adminQuery, closePool, seedStudio } from "@/tests/db/helpers/harness";
 
-// ===========================================================================
-// THE VALUE END OF THE CHAIN — proved with real rows, real RLS
-// ===========================================================================
-//
-// Codex P1 on head 25c066ab. Declaration arithmetic cannot prove a value moved.
-// The registry can say a column is included, the header can be present, the
-// SELECT can ask for it, and the cell can still arrive empty or holding the
-// wrong thing — a rename that points at the wrong field, a jsonb flatten that
-// reads the wrong key, a joined label that resolves to null.
-//
-// So this suite writes real rows into the migrated local database, signs in as
-// a real studio owner through local GoTrue, runs the REAL export action through
-// its ordinary RLS-scoped path, and reads the values back out of the archive.
-// Nothing is mocked except Next's cookie store, which this process has no
-// request to supply.
-//
-// It covers the three shapes a value can take on the way out:
-//
-//   PLAIN      the column is emitted under its own name (clients, sessions)
-//   RENAMED    laser_entries.session_number -> treatment_number
-//   FLATTENED  laser_entries.equipment_params -> fluence / pulse_width / spot_size
-//   DERIVED    session_blocks fields lifted onto electrolysis_entries rows
-//
-// It deliberately does NOT re-seed all fifteen tables: the middle link (is the
-// column actually asked for?) is proved for every resource in
-// tests/app/settings/data/export-emission-parity.test.ts from the recorded
-// SELECT, and the shapes above are where a value can be lost between the row
-// and the cell.
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
@@ -57,13 +28,6 @@ vi.mock("next/headers", () => ({
 
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 
-// ---------------------------------------------------------------------------
-// RFC-4180 reader. lib/csv.ts PRESERVES embedded CR/LF inside quoted fields, so
-// splitting on newlines would tear a multiline note in half; the seed below
-// includes a comma and a quote on purpose so this is exercised rather than
-// assumed.
-// ---------------------------------------------------------------------------
-// TRUTH-01B-1 seed ids.
 let deletedElectEntryId = "";
 let deletedLaserEntryId = "";
 let inactivePractitionerId = "";
@@ -155,9 +119,6 @@ beforeAll(async () => {
   const seeded = await seedStudio(`rt-${randomUUID().slice(0, 6)}`);
   studioId = seeded.studioId;
 
-  // A REAL local GoTrue user, so the export runs under a genuine session and
-  // real RLS rather than a stubbed client. Same pattern as
-  // tests/db/client-profile-tab-queries.db.test.ts.
   const email = `rt-${randomUUID().slice(0, 8)}@harness.local`;
   const password = `Pw-${randomUUID()}`;
   const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
@@ -222,8 +183,6 @@ beforeAll(async () => {
     [electEntryId, sessionId, SEED.comments, blockId],
   );
 
-  // A NATIVE (MultiPlex) area: its block carries a machine identity, and its legacy entry holds a pulse_count (the database default is 1; 3 here so a
-  // blanked cell cannot be mistaken for an absent value).
   const nativeBlockId = randomUUID();
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, machine_profile_id, machine_mode_key)
@@ -237,7 +196,6 @@ beforeAll(async () => {
     [nativeEntryId, sessionId, nativeBlockId],
   );
 
-  // THE EXISTING xCell WORKFLOW: its model is saved on the block, but its readings are in the legacy columns, so its pulse_count is a real reading.
   const xcellBlockId = randomUUID();
   await adminQuery(
     `insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, mode, machine_profile_id)
@@ -262,20 +220,12 @@ beforeAll(async () => {
         fluence: SEED.fluence,
         pulse_width: SEED.pulseWidth,
         spot_size: SEED.spotSize,
-        // A fourth key the export does NOT flatten. Its absence from the CSV is
-        // recorded in the registry's emittedAs note and asserted below.
         cooling: "cryogen",
       }),
       SEED.laserObservations,
     ],
   );
 
-  // ---------------------------------------------------------------------
-  // TRUTH-01B-1 seeds.
-  // ---------------------------------------------------------------------
-  // A SOFT-DELETED entry beside the live one. Before this slice both reached
-  // the archive looking identical, because the entry reads are not filtered on
-  // deleted_at (only the parent session is) and the column was not emitted.
   deletedElectEntryId = randomUUID();
   await adminQuery(
     `insert into public.electrolysis_entries
@@ -284,9 +234,6 @@ beforeAll(async () => {
     [deletedElectEntryId, sessionId],
   );
 
-  // The same soft-delete pair for LASER. Seeded because the laser control used
-  // to assert only that the HEADER existed, which stayed green even if the
-  // serializer stopped writing the value.
   deletedLaserEntryId = randomUUID();
   await adminQuery(
     `insert into public.laser_entries
@@ -331,9 +278,6 @@ beforeAll(async () => {
     [probeLotId, studioId],
   );
 
-  // services_default_eligibility_trg already created the join row when the
-  // service was inserted, so the archive is checked against the row the PRODUCT
-  // makes rather than one invented by the harness.
   servicePractitionerId = (
     await adminQuery(
       `select id from public.service_practitioners
@@ -342,11 +286,6 @@ beforeAll(async () => {
     )
   ).rows[0].id as string;
 
-  // THE 0134 PATH, reproduced exactly: a practitioner is made eligible for a
-  // service WHILE ACTIVE, and is deactivated afterwards. 0134's own comment
-  // says the join row survives ("removal is a separate, explicit action"), and
-  // guard_service_practitioner_active fires on INSERT only, so the ordering
-  // here is the ordering the product enforces - eligible first, inactive second.
   inactivePractitionerId = randomUUID();
   await adminQuery(
     `insert into public.practitioners (id, studio_id, display_name, email, role, active)
@@ -378,8 +317,6 @@ beforeAll(async () => {
     [treatmentGoalId, studioId, clientId, ownerId],
   );
 
-  // A SECOND studio with its own service, practitioner and join row. None of it
-  // may appear in this studio's archive.
   const other = await seedStudio(`rt-other-${randomUUID().slice(0, 6)}`);
   const otherPractitionerId = randomUUID();
   otherStudioPractitionerId = otherPractitionerId;
@@ -458,11 +395,6 @@ describe("PLAIN columns carry their real value into the cell", () => {
     expect(row.allergies).toBe(SEED.allergies);
     expect(row.skin_notes).toBe(SEED.skinNotes);
     expect(row.emergency_contact_name).toBe(SEED.emergencyName);
-    // Both phone numbers start with "+", which lib/csv.ts neutralises with a
-    // leading apostrophe so a spreadsheet cannot read the cell as a formula.
-    // The value still round-trips; it is guarded, not altered. Asserted rather
-    // than worked around, because the guard is the reason this is safe to open
-    // in Excel.
     expect(row.emergency_contact_phone).toBe(`'${SEED.emergencyPhone}`);
     expect(row.phone).toBe(`'${SEED.phone}`);
     expect(row.created_at.length).toBeGreaterThan(0);
@@ -504,7 +436,6 @@ describe("RENAMED and FLATTENED columns land where the registry says they land",
   it("session_number is emitted as treatment_number, carrying the real value", async () => {
     const row = await rowById("laser_entries", laserEntryId);
     expect(row.treatment_number).toBe(String(SEED.laserSessionNumber));
-    // And the column's own name is NOT a header: the rename is the whole path.
     expect(exportSpec("laser_entries").csvHeaders).not.toContain("session_number");
   });
 
@@ -560,7 +491,6 @@ describe("DERIVED headers are filled from the table the registry names", () => {
     expect(row.energy_level).toBe("7");
     expect(row.hairs_treated).toBe("130");
     expect(row.comments).toBe(SEED.comments);
-    // reaction_type is folded into the chip list rather than emitted alone.
     expect(row.observation_chips.length).toBeGreaterThan(0);
   });
 });
@@ -577,10 +507,6 @@ describe("the export still refuses to describe what it did not write", () => {
   });
 });
 
-// ===========================================================================
-// TRUTH-01B-1 — the archive becomes joinable and honest
-// ===========================================================================
-
 describe("SOFT-DELETE HONESTY: a removed entry never looks live", () => {
   it("both the live and the deleted entry are in the archive", async () => {
     const t = await table("electrolysis_entries");
@@ -590,8 +516,6 @@ describe("SOFT-DELETE HONESTY: a removed entry never looks live", () => {
   });
 
   it("CONTROL — the deleted entry carries its deletion state, the live one does not", async () => {
-    // The whole point. Before this slice deleted_at reached no cell, so these
-    // two rows were indistinguishable in the CSV.
     const live = await rowById("electrolysis_entries", electEntryId);
     const gone = await rowById("electrolysis_entries", deletedElectEntryId);
     expect(live.deleted_at).toBe("");
@@ -607,10 +531,6 @@ describe("SOFT-DELETE HONESTY: a removed entry never looks live", () => {
   });
 
   it("CONTROL — the deleted LASER entry carries its deletion state, the live one does not", async () => {
-    // This assertion used to check only that the HEADER existed, which would
-    // have stayed green if `deleted_at: e.deleted_at` were dropped from the
-    // laser serializer: both rows would emit a blank cell and the header would
-    // still be there. It now reads the two CELLS, so that mutation goes RED.
     expect(exportSpec("laser_entries").csvHeaders).toContain("deleted_at");
     const live = await rowById("laser_entries", laserEntryId);
     const gone = await rowById("laser_entries", deletedLaserEntryId);
@@ -637,7 +557,6 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
     const row = await rowById("services", serviceId);
     expect(row.name).toBe("Round Trip Service");
     expect(row.default_duration_minutes).toBe("45");
-    // A real recorded zero must survive as "0", never as an empty cell.
     expect(row.price_cents).toBe("0");
     expect(row.pre_care_instructions).toBe("Arrive with clean skin");
   });
@@ -664,10 +583,6 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
   });
 
   it("template_hash IS exported, and carries the value stored at signing", async () => {
-    // The integrity fingerprint 0057 persists so template drift can be checked
-    // cheaply. Exporting the snapshots without it would leave a studio able to
-    // recompute a digest from the export but never to compare against the one
-    // actually stored — which is the only comparison that proves anything.
     expect(exportSpec("client_consent_signatures").csvHeaders).toContain("template_hash");
     const row = await rowById("client_consent_signatures", consentSignatureId);
     const stored = (
@@ -680,10 +595,6 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
   });
 
   it("CONTROL — the DEVICE-TELEMETRY hashes still reach no column and no cell", async () => {
-    // Narrowed deliberately when template_hash was promoted: ip_hash and
-    // user_agent_hash are anti-repudiation material ABOUT THE SIGNER, not
-    // consent content, and remain withheld. The control keeps its teeth by
-    // scanning cells as well as headers.
     const headers = exportSpec("client_consent_signatures").csvHeaders;
     for (const forbidden of ["ip_hash", "user_agent_hash"]) {
       expect(headers, `${forbidden} must not be a header`).not.toContain(forbidden);
@@ -695,10 +606,6 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
   });
 
   it("an INACTIVE practitioner referenced by a join row is still in practitioners.csv", async () => {
-    // The joinability contract, at its weakest point. service_practitioners
-    // rows outlive deactivation by design (0134), so an active-only export read
-    // produced a join file pointing at a practitioner_id that appeared nowhere
-    // in practitioners.csv.
     const joins = await table("service_practitioners");
     const assignment = joins.rows.find((r) => r.id === inactiveJoinId);
     expect(assignment, "the surviving assignment must be exported").toBeDefined();
@@ -706,14 +613,10 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
 
     const practitioner = await rowById("practitioners", inactivePractitionerId);
     expect(practitioner.display_name).toBe("Retired Practitioner");
-    // Exported, and honestly labelled rather than quietly presented as current.
     expect(practitioner.active).toBe("false");
   });
 
   it("dropping the active filter did NOT widen tenancy — the other studio's practitioner is absent", async () => {
-    // The studio_id predicate is what confines this read; `active` never did
-    // any tenancy work. Removing it must therefore change WHICH OF THIS
-    // STUDIO'S rows are exported and nothing else.
     const practitioners = await table("practitioners");
     const ids = practitioners.rows.map((r) => r.id);
     expect(ids).toContain(inactivePractitionerId);
@@ -734,23 +637,12 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
     const t = await table("service_practitioners");
     const ids = t.rows.map((r) => r.id);
     expect(ids).toContain(servicePractitionerId);
-    // The other studio's join row exists in the database and is absent here.
     expect(ids).not.toContain(otherStudioJoinId);
     const services = await table("services");
     expect(services.rows.map((r) => r.name)).not.toContain("Other Studio Service");
   });
 
   it("CONTROL — the join is structurally incapable of crossing studios", async () => {
-    // WHAT ACTUALLY ENFORCES THE ABOVE, stated honestly. Removing the export's
-    // `.eq("studio_id", ...)` does NOT change the archive: the read runs under
-    // a real authenticated session, so RLS already confines it. The outcome
-    // assertion above therefore cannot tell a working filter from a working
-    // policy, and on its own it would pass for a reason it does not name.
-    //
-    // The durable guarantee is in the schema: BOTH foreign keys are COMPOSITE
-    // on studio_id, so a row whose service and practitioner belong to different
-    // studios cannot be written at all. That is what this checks, from the live
-    // catalogue.
     const fks = await adminQuery(
       `select pg_get_constraintdef(con.oid) as def
          from pg_constraint con
@@ -765,9 +657,6 @@ describe("TRUTH-01B-1 new files carry their seeded rows", () => {
     expect(composite("FOREIGN KEY (service_id, studio_id)"), defs.join(" | ")).toBe(true);
     expect(composite("FOREIGN KEY (practitioner_id, studio_id)"), defs.join(" | ")).toBe(true);
 
-    // ANTI-VACUITY: the same predicate must REJECT a plain single-column FK,
-    // or it would pass for any table at all. client_consent_signatures.client_id
-    // is exactly that shape.
     const plain = await adminQuery(
       `select pg_get_constraintdef(con.oid) as def
          from pg_constraint con

@@ -7,10 +7,6 @@ import {
   CHARTED_WITHIN_MS,
 } from "@/lib/dashboard/practice-metrics";
 
-// PR #225: charted-within-24h treatment-memory loop metric. The pure
-// summarizer is tested directly; loader scoping and UI wording are
-// source-pinned (no browser E2E yet).
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -109,8 +105,6 @@ describe("loader: scoping and definition pins", () => {
   });
 
   it("only status completed enters the denominator (no confirmed/cancelled/no_show)", () => {
-    // The charted-24h read pins status='completed'; cancelled and
-    // no-show rows can never appear in either count.
     expect(METRICS).toMatch(/\.eq\("status", "completed"\)/);
   });
 
@@ -148,8 +142,6 @@ describe("dashboard card: safe wording", () => {
   });
 
   it("no practitioner-level grouping on the card", () => {
-    // The snapshot may mention practitioners only outside the charted
-    // card; the charted card block itself names no practitioner.
     const card = SNAPSHOT.slice(
       SNAPSHOT.indexOf('title="Charted within 24h"'),
       SNAPSHOT.indexOf("</Card>", SNAPSHOT.indexOf('title="Charted within 24h"')),

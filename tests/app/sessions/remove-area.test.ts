@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Willow P1-B source pins: the remove-area action calls the atomic RPC with the
-// right payload and a required reason, and the control is draft-only (the page
-// gates the whole editor on !isFinalized; the RPC rejects finalized as the backstop).
-
 const ROOT = process.cwd();
 const ACTIONS = readFileSync(
   join(ROOT, "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts"),
@@ -54,7 +50,6 @@ describe("RemoveAreaButton — warning + required reason + soft-delete framing",
     expect(BUTTON).toMatch(/recorded pass/i);
     expect(BUTTON).toMatch(/photos attached to this area/i);
     expect(BUTTON).toMatch(/Reason \(required/i);
-    // Confirm button disabled until the reason is long enough.
     expect(BUTTON).toMatch(/disabled=\{pending \|\| reason\.trim\(\)\.length < 10\}/);
   });
 
@@ -69,7 +64,6 @@ describe("draft-only gating", () => {
     const guardIdx = PAGE.indexOf("!isFinalized &&");
     const viewIdx = PAGE.indexOf("<SessionBlocksView");
     expect(guardIdx).toBeGreaterThan(-1);
-    // The editor is inside the !isFinalized guard (draft-only).
     expect(viewIdx).toBeGreaterThan(guardIdx);
   });
 });

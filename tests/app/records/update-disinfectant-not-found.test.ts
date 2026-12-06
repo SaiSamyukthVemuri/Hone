@@ -1,11 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// #1172 two-studio addendum: updateDisinfectantRecordAction filters on the record
-// id AND the caller's studio. When another studio's id is supplied, RLS plus that
-// filter match ZERO rows; the action used to report { ok: true } ("Record saved.")
-// for that no-op. A save that changed nothing must say so, without naming
-// anything about the other studio's row. Synthetic ids only.
-
 const state = vi.hoisted(() => ({
   matched: [] as Array<{ id: string }>,
   error: null as unknown,

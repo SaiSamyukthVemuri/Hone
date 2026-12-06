@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #177. Pin the prepare-gate + execute-gate behavior so a future
-// refactor that drops the stale-pointer branch is caught here.
-
 const ELIG_PATH = path.resolve(
   __dirname,
   "../../../lib/billing/session-payment-eligibility.ts",
@@ -31,9 +28,6 @@ describe("PR #177 prepare gate: stale pointer blocks prepare", () => {
   });
 
   it("the stale-pointer branch does NOT set cardAuthSummary (gate fails)", () => {
-    // cardAuthSummary is set ONLY in the signed_current branch.
-    // The structural shape: cardAuthSummary = { signatureId: ... }
-    // appears exactly once in the switch, in the signed_current case.
     const setCalls = ELIG.match(/cardAuthSummary\s*=\s*\{/g) ?? [];
     expect(setCalls.length).toBe(1);
     expect(ELIG).toMatch(
@@ -42,8 +36,6 @@ describe("PR #177 prepare gate: stale pointer blocks prepare", () => {
   });
 
   it("the eligibility helper still requires cardAuthorization in the truthy gate", () => {
-    // The final eligible:true return requires cardAuthSummary not null,
-    // so the stale-pointer branch (which doesn't set it) cannot pass.
     expect(ELIG).toMatch(
       /reasons\.length === 0 &&[\s\S]{0,500}cardAuthSummary &&/,
     );
@@ -126,9 +118,6 @@ describe("PR #177 safety gates (PR-scoped negative checks)", () => {
   });
 
   it("charge helper does NOT add any NEW paymentIntents.create call site", () => {
-    // The existing PR #173 call site lives in the runSessionPaymentCharge
-    // body. We confirm there is still EXACTLY ONE call site by counting
-    // the substring; the check-stripe-gates.mjs script also enforces a
     // global allowlist count of 2 across the whole runtime tree.
     const matches = CHARGE.match(/paymentIntents\.create\(/g) ?? [];
     expect(matches.length).toBe(1);

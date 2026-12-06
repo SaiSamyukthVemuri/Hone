@@ -5,10 +5,6 @@ import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { planContractPublication } from "../lib/machines/contract-publication";
 
-// HON-8: changing the MODE on a saved area writes the machine identity at once and bumps the block's version.
-// The form kept the old version, so the NEXT block save (a shared field, or a mode-only change) was refused as "changed elsewhere" and the typed
-// value was lost. The identity write now hands the form the new version. The real conflict is NOT weakened: two negative controls below.
-// Synthetic studio, client and values; local stack only.
 const T = 20_000;
 
 async function noOverflow(page: Page) {
@@ -51,13 +47,11 @@ async function seedStudio() {
   };
   const senior = await unit("dectro-apilus:senior-3g", "Senior (synthetic studio)");
   const junior = await unit("dectro-apilus:junior-3g", "Junior (synthetic studio)");
-  // The studio's history with the existing workflow: one earlier area charted the legacy way (a legacy mode, no machine identity).
   const oldSession = randomUUID();
   await sql(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at) values ($1,$2,$3,(select id from public.practitioners where studio_id=$2 limit 1),'electrolysis', now() - interval '30 days')`, [oldSession, seed.studioId, clientId]);
   await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, mode, energy_level, primary_area) values ($1,$2,$3,1,'thermo',7,'Upper lip')`, [randomUUID(), seed.studioId, oldSession]);
   return { seed, member, clientId, senior, junior };
 }
-
 
 const entryHairs = async (blockId: string) =>
   (await sql<{ hairs_treated: number | null }>(`select hairs_treated from public.electrolysis_entries where block_id=$1 order by created_at limit 1`, [blockId]))[0]?.hairs_treated ?? null;
@@ -65,12 +59,6 @@ const keyOf = async (blockId: string) =>
   (await sql<{ k: string | null }>(`select machine_mode_key as k from public.session_blocks where id=$1`, [blockId]))[0]!.k;
 const CONFLICT = /changed elsewhere/i;
 
-/**
- * Run `action`, then wait until every server-action POST it caused has FINISHED (and at least one was seen).
- * Waiting on one response can match the wrong request (a prefetch, the remembered-selection write) and let an
- * assertion read the database BEFORE the write under test has landed, which passes whether or not the write was
- * refused. Settled = at least one action POST seen, none in flight, quiet for 400ms.
- */
 async function settleServerActions(page: import("@playwright/test").Page, action: () => Promise<unknown>): Promise<number> {
   let seen = 0;
   let inflight = 0;
@@ -96,7 +84,6 @@ async function settleServerActions(page: import("@playwright/test").Page, action
   }
 }
 
-
 for (const which of ["senior", "junior"] as const) {
   const [first, second] = which === "senior" ? ["flash", "microflash"] : ["flash", "blend"];
   test.describe(`mode change then block save, ${which} 3G, 1280`, () => {
@@ -111,7 +98,6 @@ for (const which of ["senior", "junior"] as const) {
       await page.getByTestId("machine-select").selectOption(unitId);
       await expect(page.getByTestId("machine-chosen")).toBeVisible({ timeout: T });
       await page.getByTestId(`machine-mode-${first}`).click({ timeout: T });
-      // The repro chooses an area; without one, treatment details (Hairs treated) are refused.
       await page.getByRole("button", { name: "Chin", exact: true }).first().click({ timeout: T });
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       let blocks: Awaited<ReturnType<typeof blocksOf>> = [];
@@ -132,7 +118,6 @@ for (const which of ["senior", "junior"] as const) {
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       await expect.poll(() => entryHairs(blockId), { timeout: T }).toBe(321);
       await expect(page.getByText(CONFLICT)).toHaveCount(0);
-      // And a second mode change followed by a mode-only Save also goes through.
       await page.reload();
       await page.getByTestId(`edit-area-${blockId}`).click({ timeout: T });
       await page.getByTestId(`machine-mode-${first}`).click({ timeout: T });
@@ -147,7 +132,6 @@ for (const which of ["senior", "junior"] as const) {
       const { blockId } = await savedArea(page, s);
       const controls = page.locator('[data-testid^="reading-"]');
       await expect(controls.first()).toBeVisible({ timeout: T });
-      // Every required reading must be entered before the entry's own Save is enabled.
       for (let i = 0; i < (await controls.count()); i++) {
         const c = controls.nth(i);
         if ((await c.evaluate((el) => el.tagName)) === "SELECT") {
@@ -163,13 +147,9 @@ for (const which of ["senior", "junior"] as const) {
       await expect(page.getByText(CONFLICT)).toHaveCount(0);
     });
 
-    // Every own write in ONE open editor hands back its token, so a pick, a reading submission and the block Save
-    // chain without a conflict; and a genuine edit between the reading and the Save is still refused.
     async function pickThenRecordReading(page: Page, blockId: string) {
       await page.getByTestId(`machine-mode-${second}`).click({ timeout: T });
       await expect.poll(() => keyOf(blockId), { timeout: T }).toBe(second);
-      // A saved area writes its record FIRST and applies the pick after, so the database changes before the panel
-      // does: wait for the PANEL to show the new mode before typing, or the readings go into the entry that is about to be replaced.
       await expect(page.getByTestId(`machine-mode-${second}`)).toHaveAttribute("aria-pressed", "true", { timeout: T });
       const controls = page.locator('[data-testid^="reading-"]');
       await expect(controls.first()).toBeVisible({ timeout: T });
@@ -195,7 +175,6 @@ for (const which of ["senior", "junior"] as const) {
       expect(await keyOf(blockId)).toBe(second);
     });
 
-    // "Save these settings", Cancel, reopen: the reopened editor must hold the CURRENT version, so its Save is not "changed elsewhere".
     test("a settings submission, then Cancel and reopen, then the block Save, shows no conflict", async ({ page }) => {
       const s = await seedStudio();
       const { blockId } = await savedArea(page, s);
@@ -238,39 +217,28 @@ for (const which of ["senior", "junior"] as const) {
     test("NEGATIVE CONTROL: a genuine edit from a second tab still conflicts, with or without a mode click in between", async ({ page, context }) => {
       const s = await seedStudio();
       const { blockId, sessionId } = await savedArea(page, s);
-      // A real second tab: same login, same area, saves a different value first.
       const other = await context.newPage();
       await other.goto(`/clients/${s.clientId}/sessions/${sessionId}`);
       await other.getByTestId(`edit-area-${blockId}`).click({ timeout: T });
       await other.getByLabel("Hairs treated", { exact: true }).fill("111");
       await other.getByTestId("save-treatment-area").click({ timeout: T });
       await expect.poll(() => entryHairs(blockId), { timeout: T }).toBe(111);
-      // Tab one never reloaded: its save is refused, and nothing it typed is written.
       await page.getByLabel("Hairs treated", { exact: true }).fill("222");
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       await expect(page.getByText(CONFLICT).first()).toBeVisible({ timeout: T });
       expect(await entryHairs(blockId)).toBe(111);
-      // The mode click on the STALE tab must not launder the conflict. The held version is checked INSIDE the identity write's transaction,
-      // so the click is itself refused as changed-elsewhere: the stored mode is NOT overwritten from a tab that has not seen the other edit, and no new version is adopted.
-      //
-      // WAIT FOR THE CLICK'S OWN OUTCOME before asserting anything. The conflict text is ALREADY on screen from the Save above, so waiting for it
-      // proves nothing about the click; the identity write is a server action POST, so wait until the server actions the click caused have all finished, and only then read the stored mode. Asserting before
-      // that response would pass whether or not the write was refused.
       await settleServerActions(page, () => page.getByTestId(`machine-mode-${second}`).click({ timeout: T }));
       await expect(page.getByText(CONFLICT).first()).toBeVisible({ timeout: T });
       expect(await keyOf(blockId), "the stale tab's mode click was refused, not written").toBe(first);
       await page.getByLabel("Hairs treated", { exact: true }).fill("333");
       await settleServerActions(page, () => page.getByTestId("save-treatment-area").click({ timeout: T }));
       await expect(page.getByText(CONFLICT).first()).toBeVisible({ timeout: T });
-      // RE-READ AFTER THE FINAL CONFLICT: neither the mode nor the other tab's value moved.
       expect(await keyOf(blockId), "the stored mode after the final conflict").toBe(first);
       expect(await entryHairs(blockId)).toBe(111);
     });
   });
 }
 
-// A NEW session suggests THIS CLIENT's last machine, not the practitioner's last pick anywhere. Repro: chart client B on
-// Junior, then client X on the existing workflow (xCell), open a new session for X: xCell is pre-chosen, not Junior.
 test.describe("a new session starts on the client's own last machine, 1280", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
   test("client B on Junior, client X on xCell: X's next session is xCell, B's is Junior", async ({ page }) => {
@@ -291,12 +259,10 @@ test.describe("a new session starts on the client's own last machine, 1280", () 
     };
     await chart(clientB, s.junior);
     await chart(clientX, "legacy:xcell");
-    // X's new session: the existing workflow, never Junior.
     await startSession(page, clientX);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openPanel(page);
     await expect(page.getByTestId("machine-select")).toHaveValue("legacy:xcell", { timeout: T });
-    // B's new session: Junior (control: the rule is per client, not "always xCell").
     await startSession(page, clientB);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openPanel(page);

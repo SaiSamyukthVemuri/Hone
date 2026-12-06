@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// 0313 flag guards. ADDED beside the existing redeem-first guards; none of those
-// is reworded. They pin that the new path is reachable only behind the flag, that
-// the old path is still what runs without it, and that the flag fails closed.
-
 const ROOT = join(__dirname, "..", "..", "..");
 const SRC = readFileSync(join(ROOT, "app/book/[slug]/actions.ts"), "utf8");
 const FLAG = readFileSync(join(ROOT, "lib/booking/waitlist-booking-command.ts"), "utf8");

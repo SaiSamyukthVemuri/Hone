@@ -1,14 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// MSG-REMINDER-REGRESSION: behavioural cases for MSG-001/004/005/006 criteria
-// that previously had only a source-text pin, exercised through the real cron
-// route. Synthetic rows, fake provider seams, no database and no network.
-//
-// The fake candidate query HONOURS the route's filters (status, not-sent,
-// attempt cap, window, keyset), and the fake claim/record seams mutate the
-// row the way claim_email_send / record_email_result do, so the attempt cap
-// is proved by behaviour across fires rather than by reading the source.
-
 type Row = {
   id: string;
   studio_id: string;
@@ -30,8 +21,6 @@ const h = vi.hoisted(() => ({
   rows: [] as Row[],
   emailOn: true,
   smsOn: false,
-  // Statuses returned by successive single-row appointment reads, per id.
-  // Empty means "the row's own status".
   statusReads: new Map<string, string[]>(),
   candidateQueries: [] as Filters[],
   store: new Map<string, { value: string; expiry: number }>(),
@@ -69,8 +58,6 @@ vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
     },
   }) };
 });
-// 0247 compatibility: these suites drive the PRE-0247 (legacy claim) email path. The
-// operation-authority path and the mode choice are proved in reminder-authority-dispatch.test.ts.
 vi.mock("@/lib/email/reminder-authority-mode", () => ({ detectReminderAuthorityMode: async () => "legacy" }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://example.invalid" }));
@@ -125,7 +112,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           return b;
         },
         maybeSingle: async () => {
-          // HON-13: the email pass re-reads the studio's switches at send time.
           if (table === "studios") {
             return { data: { send_24h_reminders: h.emailOn, send_2h_reminders: h.emailOn, send_intake_reminders: false }, error: null };
           }
@@ -198,14 +184,12 @@ beforeEach(() => {
   h.store.set("reminder_scan:v1:rotation", { value: JSON.stringify({ version: 1, next: "email24h", known: [] }), expiry: Date.now() + 10_800_000 });
   h.send.mockReset().mockResolvedValue({ ok: true });
   h.smsSend.mockReset().mockResolvedValue({ ok: true, intakeLinkIncluded: false });
-  // claim_email_send (0080): atomic attempt increment, refused once sent.
   h.claim.mockReset().mockImplementation(async (_admin: unknown, id: string, type: keyof typeof ATTEMPT_COLUMN) => {
     const r = h.rows.find((x) => x.id === id);
     if (!r || r[SENT_COLUMN[type]] !== null) return "not_claimed";
     r[ATTEMPT_COLUMN[type]] += 1;
     return "claimed";
   });
-  // record_email_result: success stamps sent_at; failure only clears the claim.
   h.record.mockReset().mockImplementation(async (_admin: unknown, id: string, type: keyof typeof SENT_COLUMN, ok: boolean) => {
     const r = h.rows.find((x) => x.id === id);
     if (r && ok) r[SENT_COLUMN[type]] = new Date().toISOString();
@@ -265,8 +249,6 @@ describe("retries are bounded by the three-attempt cap", () => {
       expect(q.lt).toHaveLength(1);
       expect(q.lt[0][1]).toBe(3);
       expect(q.eq).toContainEqual(["status", "confirmed"]);
-      // Two `is null` filters: the window's unsent column, and (MSG-ARCH-01) the
-      // joined client's archived_at, so archived visits never enter the scan.
       expect(q.is).toHaveLength(2);
       expect(q.is).toContainEqual([q.lt[0][0].replace("_send_attempts", "_sent_at"), null]);
       expect(q.is).toContainEqual(["client.archived_at", null]);
@@ -298,8 +280,6 @@ describe("retries are bounded by the three-attempt cap", () => {
 
 describe("an ambiguous provider outcome is never reported as a successful send", () => {
   it("email: a timeout-shaped retryable failure records unsent and counts failed, never succeeded", async () => {
-    // lib/email/send-appointment maps a Resend timeout or thrown transport
-    // error to { ok: false, retryable: true } (appointment-send-transport.test).
     seedRow();
     h.send.mockResolvedValue({ ok: false, error: "Resend timeout after 15000ms", retryable: true });
     const { body } = await fire();

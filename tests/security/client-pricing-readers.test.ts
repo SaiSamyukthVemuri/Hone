@@ -2,15 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// Finance DB closure M2 (precedes 0303). client_pricing is readable through the Data API only by the studio
-// OWNER. A user-token reader reachable by a non-owner would silently read zero rows, and the price
-// resolvers read zero rows as "no custom price" (a positive custom price vanishes). So every
-// application reader must be either on the service role (receiver admin*, or an inline
-// createAdminClient()) or in a file on the OWNER-GATED list below. A new reader outside both fails here.
-
 const ROOT = join(__dirname, "..", "..");
 const DIRS = ["app", "lib", "components"];
-// User-client readers that are owner-gated by their callers (viewerIsOwner / role === "owner" checks).
 export const OWNER_GATED = new Set([
   "app/(app)/settings/data/actions.ts",
   "lib/dashboard/unpaid-attention.ts",

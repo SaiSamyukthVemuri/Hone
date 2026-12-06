@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// Privacy (HON-122 v1): a refund observed in the Stripe dashboard is recorded by exactly ONE statement, and the only thing ever written to its `reason` is a
-// fixed Hone sentence (not Stripe text, not staff text). Readers show it as a fixed label, never as user text, and it never reaches exports or logs.
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 const FIXED = "Refunded in the Stripe dashboard";
@@ -20,13 +18,10 @@ describe("the reason of a Stripe-dashboard refund row", () => {
   it("only resolve_payment_refund_review writes source 'stripe_dashboard', and its reason is the fixed literal", () => {
     const sqlFiles = walk("supabase/migrations").filter((f) => f.endsWith(".sql"));
     const observedInserts = sqlFiles.flatMap((f) => [...read(f).matchAll(/insert into public\.payment_refunds[\s\S]*?;\n/g)].map((m) => ({ f, t: m[0] })).filter((x) => /'stripe_dashboard'/.test(x.t)));
-    // exactly ONE statement in the whole migration chain, and it is resolve_payment_refund_review's
     expect(observedInserts.map((x) => x.f)).toEqual(["supabase/migrations/0394_visit_payment_commands.sql"]);
-    // and no application code writes the table at all with that source
     for (const f of [...walk("app"), ...walk("lib")]) expect(/from\("payment_refunds"\)\s*\.(insert|upsert|update)/.test(read(f)), f).toBe(false);
     const inserts = observedInserts.map((x) => x.t);
     expect(inserts[0]).toContain(`'${FIXED}'`);
-    // No parameter, column or expression other than the literal fills the reason slot: the values list has no `v.` or `p_` reference in the reason position.
     const values = inserts[0].slice(inserts[0].indexOf("values"));
     expect(values.split(",")[6].trim()).toBe(`'${FIXED}'`);
   });

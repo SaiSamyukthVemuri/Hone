@@ -1,25 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseOrFilter } from "./helpers/postgrest-or";
 
-// Global Search — behavioural proof that a treatment is findable by ANY of its
-// structured treatment areas, not only by the legacy `primary_area`.
-//
-// These are NOT source greps. The real server action runs against an in-memory
-// fake that implements the PostgREST filter semantics it actually uses
-// (.eq / .is / .or / .ilike / .in / .order / .limit, terminated by .then), over
-// real rows. So a test that says "Studio B is absent" is asserting that the
-// query genuinely filtered it, and a test that says "one result" is asserting
-// the merge genuinely deduplicated — not that some string appears in a file.
-//
-// The defect being pinned: a block charted as "Left Cheek · Right Sideburn"
-// stores primary_area = "Cheek". Searching "Sideburn" matched nothing, even
-// though the sideburn was displayed correctly once the block was found by some
-// other means. Recall gap, not a display gap.
-
-// ---------------------------------------------------------------------------
-// Fake PostgREST read builder
-// ---------------------------------------------------------------------------
-
 type Row = Record<string, unknown>;
 
 type QueryRecord = {
@@ -37,8 +18,6 @@ type QueryRecord = {
 
 const tables: Record<string, Row[]> = {};
 const queries: QueryRecord[] = [];
-// When set, a read whose record it accepts answers with an error instead of
-// rows; `failed` counts the reads it actually failed.
 const fault: { when: ((q: QueryRecord) => boolean) | null; failed: number } = {
   when: null,
   failed: 0,
@@ -46,20 +25,11 @@ const fault: { when: ((q: QueryRecord) => boolean) | null; failed: number } = {
 
 const RE_METACHARS = /[.*+?^${}()|[\]\\]/g;
 
-// PostgREST ILIKE semantics: `%` matches any run, `_` matches one character, and
-// a backslash escapes either into a literal. The action runs the practitioner's
-// query through `escapeIlike` BEFORE interpolating it, so both wildcard and
-// escaped forms genuinely reach this fake and both must be honoured.
-//
-// Translated with a single left-to-right scan rather than chained .replace()
-// calls with placeholder sentinels: a sentinel must be a string that cannot occur
-// in real input, and choosing one wrong silently corrupts the pattern.
 function likeToRegExp(pattern: string): RegExp {
   let out = "";
   for (let i = 0; i < pattern.length; i++) {
     const ch = pattern[i];
     if (ch === "\\" && i + 1 < pattern.length) {
-      // Escaped: the next character is a literal, whatever it is.
       out += pattern[++i].replace(RE_METACHARS, "\\$&");
       continue;
     }
@@ -74,15 +44,6 @@ function matchesIlike(value: unknown, pattern: string): boolean {
   return typeof value === "string" && likeToRegExp(pattern).test(value);
 }
 
-// PostgREST filters an EMBEDDED resource with a dotted key — `session.deleted_at`
-// — where `session` is the embed ALIAS. Resolving that path is not optional
-// nicety: a fake that looked up the literal key `"session.deleted_at"` would find
-// `undefined`, treat it as NULL, and pass EVERY row. The inactive-session tests
-// would then be green against code that filters nothing at all.
-//
-// `{ found: false }` is distinct from `{ value: undefined }` so the caller can
-// apply `!inner` semantics: a row whose embed is missing is DROPPED, exactly as
-// an inner join drops it — never silently kept.
 function resolvePath(row: Row, path: string): { found: boolean; value: unknown } {
   const segments = path.split(".");
   let current: unknown = row;
@@ -122,9 +83,6 @@ function builder(table: string, select: string) {
     },
     is(col: string, val: unknown) {
       record.is.push([col, val]);
-      // PostgREST .is(col, null) => col IS NULL. A dotted key targets the
-      // embedded resource; with `!inner`, a row whose embed is absent is
-      // dropped rather than treated as NULL-and-therefore-matching.
       predicates.push((r) => {
         const { found, value } = resolvePath(r, col);
         if (!found) return false;
@@ -148,8 +106,6 @@ function builder(table: string, select: string) {
     },
     or(expr: string) {
       record.or.push(expr);
-      // "col.ilike.\"%x%\",…" — the only .or shape the action builds, parsed
-      // the way PostgREST parses it (quoted values, backslash escapes).
       const clauses = parseOrFilter(expr).map((c) => {
         if (c.op !== "ilike") {
           throw new Error(`fake supabase: unsupported .or operator ${c.op}`);
@@ -172,7 +128,6 @@ function builder(table: string, select: string) {
       record.limit = n;
       return chain;
     },
-    // HON-58: the client-name candidate reads (non-ASCII names; paged).
     filter(col: string, op: string, value: string) {
       if (op !== "match") throw new Error(`fake supabase: unsupported filter ${op}`);
       const re = new RegExp(value, "u");
@@ -213,10 +168,6 @@ const fakeSupabase = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// Module mocks
-// ---------------------------------------------------------------------------
-
 const STUDIO_A = "studio-a";
 const STUDIO_B = "studio-b";
 
@@ -243,12 +194,6 @@ vi.mock("@/lib/supabase/queries", () => ({
 
 import { globalSearchAction } from "@/app/(app)/global-search-actions";
 
-// ---------------------------------------------------------------------------
-// Fixtures
-// ---------------------------------------------------------------------------
-
-// The multi-area block at the heart of the defect. primary_area is the LEGACY
-// projection ("Cheek", the first area); the sideburn exists only as a child row.
 const MULTI_AREA_BLOCK = {
   id: "block-multi",
   session_id: "session-1",
@@ -343,8 +288,6 @@ function queriesFor(table: string) {
   return queries.filter((q) => q.table === table);
 }
 
-// ---------------------------------------------------------------------------
-
 describe("a secondary structured area makes the treatment findable", () => {
   it("finds the block when ONLY a child area matches", async () => {
     const results = await search("Sideburn");
@@ -376,18 +319,15 @@ describe("a secondary structured area makes the treatment findable", () => {
   });
 
   it("still returns nothing for an area this studio never treated", async () => {
-    // The negative half: recall widened, it did not become unconditional.
     expect(memories(await search("Nostril"))).toHaveLength(0);
   });
 });
 
 describe("a block matched by BOTH paths is one result", () => {
   it("dedupes the parent/child duplicate", async () => {
-    // "Cheek" matches the legacy primary_area AND the structured child row.
     const mem = memories(await search("Cheek"));
     expect(mem).toHaveLength(1);
     expect(mem[0].id).toBe("memory:block:block-multi");
-    // ...and the label is still the complete set.
     expect(mem[0].subtitle).toBe("Session · Left Cheek · Right Sideburn");
   });
 
@@ -395,7 +335,6 @@ describe("a block matched by BOTH paths is one result", () => {
     await search("Cheek");
     expect(getSessionBlockAreasByBlockIds).toHaveBeenCalledTimes(1);
     expect(getSessionBlockAreasByBlockIds.mock.calls[0][0]).toEqual(["block-multi"]);
-    // Studio-scoped as defence in depth, exactly as the direct path was.
     expect(getSessionBlockAreasByBlockIds.mock.calls[0][1]).toBe(STUDIO_A);
   });
 });
@@ -425,9 +364,6 @@ describe("tenant isolation and parent integrity", () => {
       id: "block-foreign",
       studio_id: STUDIO_B,
       primary_area: "Sideburn",
-      // A COMPLETE, ACTIVE session — otherwise the parent-liveness filter would
-      // drop this row and the tenant-isolation assertion would pass for the
-      // wrong reason, hiding a studio-scoping regression.
       session: {
         client_id: "client-b",
         started_at: "2026-05-02T00:00:00Z",
@@ -452,9 +388,6 @@ describe("tenant isolation and parent integrity", () => {
   });
 
   it("a soft-deleted parent is excluded even when its child area matches", async () => {
-    // session_block_areas has no soft-delete column of its own — the child row
-    // survives, so the parent filter is the ONLY thing standing between a
-    // deleted treatment and a search result.
     tables.session_blocks!.push({
       ...MULTI_AREA_BLOCK,
       id: "block-deleted",
@@ -488,14 +421,6 @@ describe("tenant isolation and parent integrity", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Session 1C integration: a treatment record is searchable only while its PARENT
-// SESSION is active. A live block can hang off a session that was soft-deleted
-// or voided; surfacing it exposes history the studio logically removed and hands
-// back a link that 404s. The filters live in the DATABASE (via `!inner`), so an
-// inactive record is gone before ordering and before the cap.
-// ---------------------------------------------------------------------------
-
 function activeSession(over: Record<string, unknown> = {}) {
   return {
     client_id: "client-1",
@@ -507,10 +432,6 @@ function activeSession(over: Record<string, unknown> = {}) {
   };
 }
 
-// A block that matches "Sideburn" DIRECTLY (legacy primary_area), with a parent
-// session shaped by the caller. `created_at` is NEWER than the baseline block so
-// an unfiltered implementation would rank it FIRST — making its absence
-// meaningful rather than incidental.
 function blockWithSession(
   id: string,
   session: Record<string, unknown>,
@@ -596,8 +517,6 @@ describe("only ACTIVE parent sessions are searchable", () => {
   });
 
   it("a 'finalized' session is still LIVE — only 'void' is withdrawn", async () => {
-    // record_status is draft | finalized | void. Excluding anything other than
-    // void would hide ordinary treatment history.
     tables.session_blocks!.push(
       blockWithSession("blk-finalized", activeSession({ record_status: "finalized" })),
     );
@@ -643,9 +562,6 @@ describe("only ACTIVE parent sessions are searchable", () => {
 
 describe("inactive records never consume a treatment-memory slot", () => {
   it("four NEWER inactive matches do not displace older ACTIVE ones", async () => {
-    // Every inactive row is newer than every active row, so an implementation
-    // that filtered in JavaScript AFTER the cap would return zero active
-    // results here. Filtering in the database is what keeps the slots.
     for (let i = 0; i < 4; i++) {
       tables.session_blocks!.push(
         blockWithSession(`blk-dead-${i}`, activeSession({ deleted_at: "2026-12-31T00:00:00Z" }), {
@@ -667,7 +583,6 @@ describe("inactive records never consume a treatment-memory slot", () => {
     const ids = mem.map((m) => m.id);
     expect(ids.some((id) => id.includes("dead"))).toBe(false);
     expect(ids.some((id) => id.includes("void"))).toBe(false);
-    // The live rows kept their slots.
     expect(ids).toContain("memory:block:blk-live-2");
     expect(ids).toContain("memory:block:blk-live-1");
     expect(ids).toContain("memory:block:blk-live-0");
@@ -726,7 +641,6 @@ describe("caps stay enforced", () => {
     const mem = memories(await search("Sideburn"));
     expect(mem.length).toBeLessThanOrEqual(4);
     expect(new Set(mem.map((m) => m.id)).size).toBe(mem.length);
-    // Newest first: the original block (2026-05-01) outranks every 2026-04 one.
     expect(mem[0].id).toBe("memory:block:block-multi");
   });
 
@@ -736,8 +650,6 @@ describe("caps stay enforced", () => {
   });
 
   it("clients and appointments are still reachable alongside memory results", async () => {
-    // Memory is appended AFTER clients and appointments, so widening memory
-    // recall must not push them out of the global cap.
     tables.clients = [
       {
         id: "client-1",
@@ -774,8 +686,6 @@ describe("query shape", () => {
     }
     await search("Sideburn");
     expect(queriesFor("session_block_areas")).toHaveLength(1);
-    // Two session_blocks queries total: the direct text match and the single
-    // bounded parent fetch. Never one per area row, never one per block.
     expect(queriesFor("session_blocks")).toHaveLength(2);
   });
 
@@ -795,7 +705,6 @@ describe("query shape", () => {
   it("uses the user-scoped client only — no admin client anywhere", async () => {
     await search("Sideburn");
     expect(createClientSpy).toHaveBeenCalled();
-    // createAdminClient is mocked to throw; reaching it would have failed above.
     const { createAdminClient } = await import("@/lib/supabase/admin-server");
     expect(createAdminClient).not.toHaveBeenCalled();
   });
@@ -819,7 +728,6 @@ describe("sanitized result shape", () => {
       "title",
       "type",
     ]);
-    // The caution is FLAGGED, never quoted.
     expect(mem[0].subtitle).toBe("Recorded caution · Left Cheek · Right Sideburn");
     const serialized = JSON.stringify(mem);
     expect(serialized).not.toContain("do not repeat");
@@ -828,12 +736,6 @@ describe("sanitized result shape", () => {
   });
 });
 
-// SEARCH-OTHER-CATEGORIES (DAT-002 class): every non-client read mapped a
-// failed read to [] via `r.data ?? []`, so a failure showed as no treatment,
-// note, record, service or appointment results. A failed read of any of them
-// now fails the search ({ ok: false }), which the panel (#1096) shows as
-// unavailable. Each case seeds a row that read WOULD return, fails exactly
-// that read, and checks the read really ran and failed.
 describe("a failed non-client read fails the search, never shows as nothing", () => {
   const has = (q: QueryRecord, kind: "eq" | "in", col: string) =>
     q[kind].some(([c]) => c === col);

@@ -14,14 +14,6 @@ import {
   WALKTHROUGH,
 } from "@/lib/marketing/content";
 
-// The shared marketing-data module (lib/marketing/content.ts) is the single
-// source of truth every marketing page/component reads. These pins lock the
-// load-bearing, easy-to-erode truths of the flagship rebuild so a later stage
-// cannot silently reintroduce a "Book" CTA on a lead-capture form, a non-USD
-// price, fake scarcity, or a Google Calendar claim.
-
-// Collect every string value reachable from the module's exports so the
-// prohibited-language scans below cover the whole surface, not a hand-picked few.
 const ALL_STRINGS: string[] = [
   ...Object.values(POSITIONING),
   ...Object.values(WALKTHROUGH),
@@ -82,7 +74,6 @@ describe("marketing content — USD pricing (owner decision, 1 Nov 2026)", () =>
     expect(byId["larger"].priceLabel).toBeNull();
     expect(byId["larger"].cadence).toBeNull();
     expect(byId["studio"].seats).toBe("up to 3 practitioners");
-    // Deck v2.2 states a seat line on every tier, not only Studio.
     expect(byId["solo"].seats).toBe("1 practitioner");
     expect(byId["larger"].seats).toBe("more than 3 practitioners");
     expect(Object.keys(byId)).not.toContain("founding-solo");
@@ -220,7 +211,6 @@ describe("marketing content — analytics events are non-PII (prompt §24)", () 
     for (const name of Object.values(ANALYTICS_EVENTS)) {
       expect(name).toMatch(/^marketing:[a-z_]+$/);
     }
-    // No event name hints at capturing identity/free text.
     const joined = Object.values(ANALYTICS_EVENTS).join(" ");
     for (const leak of ["email", "name", "studio", "token"]) {
       expect(joined).not.toContain(leak);

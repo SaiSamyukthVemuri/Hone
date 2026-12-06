@@ -9,29 +9,10 @@ import {
 import { loginAsOwner } from "./helpers/flows";
 import { loadCalLayoutConstants } from "./helpers/cal-layout-constants";
 
-// Opt-in: ~11 min of serial browser time (35 cases, own studios). OPS decides whether a CI lane runs it; locally set CAL_LAYOUT_E2E=1.
 test.skip(process.env.CAL_LAYOUT_E2E !== "1", "opt-in HON-48 day-layout matrix; set CAL_LAYOUT_E2E=1");
 
-// HON-48 team day view: layout and booking-reachability matrix. SYNTHETIC data only.
-//
-//   working practitioners: 0 | 1 | 2 | 6 ("5+")      viewports: desktop 1280x800 | mobile 390x844 (touch)
-//   schedules: empty, then booked
-//   flow (1, 2, 6): open the day -> scroll to a later time (wheel, trackpad-style wheel, touch on mobile) -> select a slot
-//                   at its VISIBLE position -> create the booking -> it appears in the right column at the right time
-//   asserts: header/column alignment, consistent column width, no excessive width, label/grid alignment, horizontal scroll
-//   inside the box (never the page) when columns exceed the viewport, date change and practitioner selection recalculate,
-//   0 working = an explicit empty state.
-//
-// Only RELATIVE properties are asserted (no invented absolute limits): equal column widths; never below the code's minimum
-// (imported constant, see helpers/cal-layout-constants.ts); one practitioner is compact (below the code's single-column constant,
-// or, until that exists, below 60% of the scroll box); horizontal scroll exactly when the columns' minimum widths exceed the box;
-// time labels sit on grid lines (1px); the box really scrolls (scrollTop moves) by wheel and by touch and a later slot becomes
-// clickable; a booking lands in the right column at the right time. One contract is mine: 0 working shows
-// [data-testid="team-day-empty"] and no column header.
-// Screenshots: CAL_SHOTS_DIR (default test-results/cal-shots), files <phase>-<viewport>-<n>w-<state>.png, CAL_PHASE=red|green.
-
 const TZ = "America/Los_Angeles";
-const GRID_START_HOUR = 6; // calendar-constants HOUR_START; 1px = 1 minute
+const GRID_START_HOUR = 6;
 const SHOTS = process.env.CAL_SHOTS_DIR ?? "test-results/cal-shots";
 const PHASE = process.env.CAL_PHASE ?? "run";
 const SLOT = /^\d{1,2}:\d{2}\s?(AM|PM)$/i;
@@ -60,7 +41,6 @@ async function clientNameOf(s: Studio, clientId: string): Promise<string> {
   return (await sql<{ name: string }>("select name from public.clients where studio_id=$1 and id=$2", [s.seed.studioId, clientId]))[0].name;
 }
 
-// A team of `people` practitioners of whom `n` work on the test day (the first n); the rest are off that day.
 function getStudio(n: number): Promise<Studio> {
   if (!studios.has(n)) {
     studios.set(n, (async () => {
@@ -80,7 +60,6 @@ function getStudio(n: number): Promise<Studio> {
       const names: Record<string, string> = {};
       const colors = ["teal", "amber", "violet", "sky", "rose", "emerald", "orange"];
       const working = ids.slice(0, n);
-      // the next day: a different working set, so a date change must recompute (1 -> 2 people, otherwise 1)
       const nextWorking = ids.slice(0, n === 1 ? 2 : n === 0 ? 1 : 1);
       for (const [i, id] of ids.entries()) {
         names[id] = `Synthetic Col ${seed.runId}-${i + 1}`;
@@ -113,14 +92,10 @@ async function openDay(page: Page, s: Studio, day = s.day): Promise<void> {
   await page.goto(`/calendar?view=day&day=${day}`);
 }
 
-// Visible rectangle of the scroll box (viewport-intersected), in page coordinates.
 async function visibleBox(loc: Locator): Promise<{ x: number; y: number; w: number; h: number }> {
   return loc.evaluate((el) => { const r = el.getBoundingClientRect(); const x = Math.max(0, r.left), y = Math.max(0, r.top); return { x, y, w: Math.min(innerWidth, r.right) - x, h: Math.min(innerHeight, r.bottom) - y }; });
 }
 
-
-// A real finger: touchStart, many touchMoves, touchEnd through the browser's own input pipeline (what Input.synthesizeScrollGesture did
-// not move on this Chromium). Dragging UP scrolls the page DOWN.
 async function touchDragUp(page: Page, x: number, y: number, px: number): Promise<void> {
   const cdp: CDPSession = await page.context().newCDPSession(page);
   const pt = (yy: number) => [{ x: Math.round(x), y: Math.round(yy), id: 1 }];
@@ -136,10 +111,8 @@ async function touchDragUp(page: Page, x: number, y: number, px: number): Promis
 
 const innerHeightOf = (page: Page): number => page.viewportSize()!.height;
 
-// Scroll the grid down by `px` using one input method, never scrollTo.
 async function scrollDown(page: Page, method: "wheel" | "trackpad" | "touch", px: number): Promise<number> {
   const v = view(page);
-  // on a desktop the grid is its own scroll box; on a phone the PAGE scrolls: whichever moves, the person scrolled
   const pos = () => v.evaluate((el) => el.scrollTop + window.scrollY);
   const before = await pos();
   const b = await visibleBox(v);
@@ -148,14 +121,12 @@ async function scrollDown(page: Page, method: "wheel" | "trackpad" | "touch", px
     await page.mouse.move(cx, cy);
     for (let d = 0; d < px; d += 100) await page.mouse.wheel(0, Math.min(100, px - d));
   } else if (method === "trackpad") {
-    // many small deltas with sideways jitter, as a trackpad produces
     await page.mouse.move(cx, cy);
     for (let d = 0; d < px; d += 6) { await page.mouse.wheel((d / 6) % 2 === 0 ? 1 : -1, 6); }
   } else {
     let left = px;
     while (left > 0) { const d = Math.min(left, Math.floor(innerHeightOf(page) * 0.5)); await touchDragUp(page, cx, Math.min(cy + d / 2, innerHeightOf(page) - 30), d); left -= d; await page.waitForTimeout(150); }
   }
-  // wait until the scroll has SETTLED (a trackpad's many small deltas are still moving 250 ms later): same value on 3 reads
   let last = -1, stable = 0;
   for (let i = 0; i < 40 && stable < 3; i++) {
     await page.waitForTimeout(100);
@@ -166,7 +137,6 @@ async function scrollDown(page: Page, method: "wheel" | "trackpad" | "touch", px
   return last - before;
 }
 
-// The slot the person would press: the point of the target time inside a column, only if it is actually on screen.
 async function visibleSlotPoint(page: Page, id: string, hhmm: string): Promise<{ x: number; y: number } | null> {
   const col = column(page, id);
   const cb = await col.boundingBox();
@@ -175,7 +145,7 @@ async function visibleSlotPoint(page: Page, id: string, hhmm: string): Promise<{
   if (!cb) return null;
   const x = cb.x + Math.min(cb.width / 2, 120);
   const y = cb.y + hourOffset(hhmm) + 6;
-  const top = vb.y + (hdr?.height ?? 0) + 2; // under the sticky header row
+  const top = vb.y + (hdr?.height ?? 0) + 2;
   const inside = x >= vb.x && x <= vb.x + vb.w && y >= top && y <= vb.y + vb.h - 2;
   return inside ? { x, y } : null;
 }
@@ -229,35 +199,30 @@ for (const vpName of ["desktop", "mobile"] as const) {
         const needsH = K.railPx + n * K.minColumnPx > clientW;
         const overflows = await view(page).evaluate((el) => el.scrollWidth > el.clientWidth + 1);
         expect(overflows, needsH ? "the columns' minimum widths exceed the box, so it scrolls sideways inside itself" : "the columns fit, so there is no sideways scroll").toBe(needsH);
-        // slot lines exist in every column, and the hour labels sit on them (1px)
         const labels = view(page).getByText(/^(12\s?PM|12:00)$/i).first();
         await labels.scrollIntoViewIfNeeded();
         const lb = (await labels.boundingBox())!;
         for (let i = 0; i < n; i++) {
           const lines = columns(page).nth(i).locator("div.absolute.inset-x-0.border-b");
           expect(await lines.count(), `column ${i} draws its half-hour slot lines`).toBe((23 - GRID_START_HOUR) * 2);
-          const twelve = (await lines.nth((12 - GRID_START_HOUR) * 2).boundingBox())!; // the row that starts at 12:00
+          const twelve = (await lines.nth((12 - GRID_START_HOUR) * 2).boundingBox())!;
           expect(Math.abs(twelve.y - lb.y), `the 12:00 label is on column ${i}'s 12:00 grid line`).toBeLessThanOrEqual(1);
         }
-        if (n === 1 || n === 2) await expect(page.getByTestId("team-day-not-working")).toBeVisible(); // the people who are off are named
+        if (n === 1 || n === 2) await expect(page.getByTestId("team-day-not-working")).toBeVisible();
       });
 
       for (const method of (vpName === "mobile" ? ["touch"] : ["wheel", "trackpad"]) as ("wheel" | "trackpad" | "touch")[]) {
-        // each method books its OWN slot: the cases share a studio, and a second click on a taken slot opens the appointment, not a new booking
         const tv = method === "trackpad" ? { target: "15:00", label: "3:00 PM" } : { target: vp.target, label: vp.label };
         test(`BOOKING (empty -> booked): ${method} scroll to ${tv.label}, select the slot where it is shown, book it, it lands in the right column at the right time`, async ({ page }) => {
           const s = await getStudio(n);
-          const target = s.working[n - 1]; // book the LAST working column: the furthest one on a phone
-          // the drawer's client list is loaded WITH the page, so the client must exist BEFORE the day is opened
+          const target = s.working[n - 1];
           const { clientId } = await seedE2eClient(s.seed);
           const clientName = await clientNameOf(s, clientId);
           await openDay(page, s);
           await expect(view(page)).toBeVisible({ timeout: 60_000 });
           await expect(headers(page)).toHaveCount(n);
 
-          // 1. bring the target column into view sideways when it is off screen (mobile), by touch/wheel on the box
           const col = column(page, target);
-          // (columns are a fixed width: more of them than the box holds scroll SIDEWAYS, on a desktop as well as a phone)
           if (!(await visibleSlotPoint(page, target, "08:00"))) {
             const vbox = await visibleBox(view(page));
             if (!vp.hasTouch) {
@@ -268,18 +233,14 @@ for (const vpName of ["desktop", "mobile"] as const) {
             if (!(await visibleSlotPoint(page, target, "08:00")))
             await col.scrollIntoViewIfNeeded();
           }
-          // 2. a later time is not on screen until the person scrolls
           expect(await visibleSlotPoint(page, target, tv.target), `${tv.label} should need a scroll`).toBeNull();
           const moved = await scrollDown(page, method, hourOffset(tv.target) - 120);
           await shot(page, vpName, n, `scrolled-${method}`);
           expect(moved, `${method} scroll moved the grid`).toBeGreaterThan(100);
-          // a desktop selects the slot where it is drawn. A phone cannot: touch taps on the empty grid are ignored BY DESIGN (PR #228, DayColumn.tsx);
-          // the touch create control is the column's "Book <name> on <date>" button, and the time is then chosen in the drawer.
           const pt = vp.hasTouch ? null : await visibleSlotPoint(page, target, tv.target);
           if (!vp.hasTouch) expect(pt, `${tv.label} is reachable on screen after scrolling`).not.toBeNull();
           else await expect(column(page, target), "the target time is on screen after the touch scroll").toBeInViewport();
 
-          // 3. select the slot exactly where it is drawn
           if (vp.hasTouch) {
             const plus = column(page, target).getByRole("button", { name: /^Book .* on \d{4}-\d{2}-\d{2}$/ });
             await plus.scrollIntoViewIfNeeded();
@@ -297,7 +258,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
           await drawer.getByRole("button", { name: /^Book appointment$/ }).click();
           await expect(drawer).toBeHidden({ timeout: 20_000 });
 
-          // 4. it is in the DB for that practitioner at that local time, and on the page in that column at that line
           await expect.poll(async () => (await sql<{ c: number }>(
             "select count(*)::int c from public.appointments where studio_id=$1 and client_id=$2 and practitioner_id=$3 and (starts_at at time zone $4)::time = $5::time",
             [s.seed.studioId, clientId, target, TZ, tv.target]))[0].c, { timeout: 20_000 }).toBe(1);
@@ -354,7 +314,6 @@ for (const vpName of ["desktop", "mobile"] as const) {
           await btn.scrollIntoViewIfNeeded();
           const cb = (await btn.boundingBox())!;
           if (vp.hasTouch) {
-            // touch create control (taps on the empty grid are ignored by design)
             const plus = column(page, a).getByRole("button", { name: /^Book .* on \d{4}-\d{2}-\d{2}$/ });
             await plus.scrollIntoViewIfNeeded();
             await plus.tap();

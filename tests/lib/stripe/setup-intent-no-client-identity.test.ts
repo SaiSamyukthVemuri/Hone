@@ -2,17 +2,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HIPAA-READY-01 G-09 (issue #828). The Stripe Customer created on a studio's
-// connected account must identify the client by opaque Hone ids only: no
-// name, email or phone. This drives the real provisioning function with a
-// fake admin client and a captured Stripe call. All values are synthetic.
-
 vi.mock("server-only", () => ({}));
 
 const createCustomer = vi.fn();
-// HON-90: the studio's platform is resolved from its verified jurisdiction row; this test is about a Canadian studio (the existing CA client).
 vi.mock("@/lib/stripe/studio-platform", async () => {
-  // This test is about a Canadian studio: its platform resolves to the existing CA client (0402 records CA for every pre-existing account).
   const server = await import("@/lib/stripe/server");
   return {
     requireStripeForStudio: async () => server.getStripe(),
@@ -88,10 +81,6 @@ describe("Stripe customer provisioning sends no client identity", () => {
     });
   });
 
-  // Codex P2 on #857: the stale-claim path replays an attempt's ORIGINAL
-  // idempotency key. An attempt that reached Stripe before this change sent
-  // hone_client_name under that key; Stripe rejects the same key with
-  // different parameters. The fake below behaves that way.
   it("a pre-change attempt replayed after deploy is not blocked by Stripe idempotency", async () => {
     const seen = new Map<string, string>();
     createCustomer.mockImplementation(
@@ -107,7 +96,6 @@ describe("Stripe customer provisioning sends no client identity", () => {
         return { id: "cus_synthetic" };
       },
     );
-    // The request a pre-change worker sent under the attempt's bare key.
     seen.set(
       "idem_synthetic",
       JSON.stringify({
@@ -134,7 +122,6 @@ describe("Stripe customer provisioning sends no client identity", () => {
     });
 
     expect(result).toEqual({ ok: true, stripeCustomerId: "cus_synthetic" });
-    // A retry inside the new version still collapses onto one request.
     const again = await getOrCreateStripeCustomerForCardOnFile({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       admin: fakeAdmin() as any,

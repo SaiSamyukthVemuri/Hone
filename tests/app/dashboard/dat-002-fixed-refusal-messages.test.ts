@@ -1,13 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
 
-// DAT-002 follow-up (Privacy PEER-1087 N2): four older dashboard refusals
-// embedded the raw PostgREST error text in their thrown message. error.tsx
-// never renders it, but server-side error capture receives it, and that text
-// can echo the failing statement. Each now throws a fixed message, as #1087's
-// refusals do. Each read is failed in turn by table and call order, through
-// the real page with a fake client. Synthetic ids only.
-
 const SYNTHETIC = "synthetic read failure: relation clients column date_of_birth";
 
 const state = vi.hoisted(() => ({
@@ -84,8 +77,6 @@ function findProp(node: unknown, name: string, seen = new Set<unknown>()): unkno
   return undefined;
 }
 
-// Renders the page and settles the attention sources, returning the first
-// refusal from either, or null when both succeed.
 async function refusal(): Promise<Error | null> {
   try {
     const page = await DashboardPage({ searchParams: Promise.resolve({}) });
@@ -114,8 +105,6 @@ beforeEach(() => {
 });
 
 const CASES = [
-  // WS-DB: appointments#1 is the upcoming-visit read for the preparation tier
-  // (started before the roster); the roster is #2. See the degrade test below.
   { read: "appointments#2", message: "Failed to load today's appointments" },
   { read: "client_intake_forms#2", message: "Failed to load intake status" },
   { read: "clients#1", message: "Failed to load birthdays" },
@@ -139,7 +128,6 @@ describe("DAT-002 follow-up: dashboard refusals carry a fixed message", () => {
   }
 
   it("a failed intake-awaiting-review read (client_intake_forms#1) degrades THAT count and does not refuse the page or the bundle", async () => {
-    // Insurance B2: it used to reject the whole attentionSources bundle.
     state.fail = "client_intake_forms#1";
     expect(await refusal()).toBeNull();
   });

@@ -42,7 +42,6 @@ describe("registry completeness", () => {
 describe("defaults are the columns' existing defaults", () => {
   it.each(Object.entries(STUDIO_SETTINGS))("%s", (key, def) => {
     const fromMigration = migrationDefault(key);
-    // show_treatment_time_to_clients is declared across a line break; it normalises the same way.
     expect(fromMigration, `${key} default found in a migration`).not.toBeNull();
     expect(def.default).toBe(fromMigration);
   });

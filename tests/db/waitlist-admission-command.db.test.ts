@@ -2,18 +2,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool, seedMember, seedStudio } from "./helpers/harness";
 import { isConsultationService } from "@/lib/booking/consultation";
 
-// 0193 COMMAND 9 — "Invite to book", the practitioner-facing admission seam.
-//
-// THE PRODUCT LAW UNDER TEST: one practitioner action takes a WAITING person to
-// INVITED. Claim is an internal lifecycle state, never a second thing a human
-// must do, and — the part these tests exist for — never a residue left behind
-// when something downstream refuses.
-//
-// A plpgsql `return` does not undo work already done, so every refusal path
-// here is a real risk of a stray `claimed` row: a prospect frozen out of the
-// queue by a half-finished action nobody can see. Each negative control below
-// asserts BOTH the refusal code AND that the entry is still exactly `waiting`.
-
 afterAll(async () => {
   await closePool();
 });
@@ -27,20 +15,6 @@ type Seeded = { studioId: string; userId: string };
 let n = 0;
 const email = (l: string) => `${l}-${Date.now()}-${n++}@harness.local`;
 
-/**
- * AN ELIGIBLE SERVICE, because admission now requires one.
- *
- * This fixture used to insert a service with no modality and a name like
- * `svc-3`, which is NOT bookable by a new client: the shared rule in
- * lib/booking/consultation.ts is "this studio's, active, and a consultation",
- * and the admission command enforces it. Every admission test in this file was
- * therefore minting invitations for services the recipient booking path would
- * have refused -- the defect, visible as thirteen red tests the moment the guard
- * landed.
- *
- * `modality = 'consultation'` is the explicit, canonical form. Tests that need an
- * INELIGIBLE service build one inline and say so.
- */
 async function seedService(studioId: string, label = "svc"): Promise<string> {
   const res = await adminQuery(
     `insert into public.services (studio_id, name, default_duration_minutes, active, modality)
@@ -50,22 +24,6 @@ async function seedService(studioId: string, label = "svc"): Promise<string> {
   return res.rows[0].id;
 }
 
-/**
- * ROUNDS ARE OPENED BY THEIR COMMAND, NEVER BY A RAW INSERT.
- *
- * This helper used to write the row directly, which worked only while
- * `studio_id` was this table's primary key. 0192 made rounds a durable ledger:
- * the key is `id`, `opened_by_practitioner_id` is NOT NULL with no default, and
- * the only uniqueness left on `studio_id` is a PARTIAL index over open rows --
- * so the old insert now fails twice over, on the missing opener and on an ON
- * CONFLICT target that no longer exists.
- *
- * Going through the command is not merely a repair. A fixture that writes its
- * own rows proves the product against a shape no operator can produce; this one
- * exercises the same authority the application does, so owner resolution, the
- * one-open-round rule and the server-owned opening stamp are all on the path
- * under test rather than assumed.
- */
 async function openRound(
   studio: { studioId: string; userId: string },
   allowance: number,
@@ -74,14 +32,11 @@ async function openRound(
     `select * from public.open_new_client_waitlist_admission_round($1,$2,$3)`,
     [studio.studioId, studio.userId, allowance],
   );
-  // ANTI-VACUITY. A fixture that silently failed to open a round would make
-  // every `no_round_open` assertion below pass for the wrong reason.
   expect(res.rows[0].result, "the fixture must actually open a round").toBe("opened");
   expect(res.rows[0].round_id).not.toBeNull();
   return res.rows[0].round_id as string;
 }
 
-/** Closes the studio's open round through its own command. */
 async function closeRound(
   studio: { studioId: string; userId: string },
   expected = "closed",
@@ -93,7 +48,6 @@ async function closeRound(
   expect(res.rows[0].result).toBe(expected);
 }
 
-/** The round an invitation was issued against, read back for the round tests. */
 async function roundOf(invitationId: string): Promise<string | null> {
   const res = await adminQuery(
     `select admission_round_id from public.new_client_waitlist_invitations where id = $1`,
@@ -120,7 +74,6 @@ async function statusOf(entryId: string) {
   return res.rows[0];
 }
 
-/** The invariant every negative control shares: untouched, still waiting. */
 async function expectStillWaiting(entryId: string) {
   expect(await statusOf(entryId)).toEqual({
     status: "waiting",
@@ -138,13 +91,6 @@ async function invitationCount(entryId: string): Promise<number> {
   return res.rows[0].n;
 }
 
-
-/**
- * Decline through the REAL recipient-proof handshake 0192 requires, rather than
- * writing declined_at directly. The point of control H is that the lifecycle
- * stays legal end to end, and a faked terminal state would prove nothing about
- * whether these commands actually compose.
- */
 async function declineAsRecipient(rawToken: string): Promise<void> {
   const begun = await adminQuery(
     `select * from public.begin_waitlist_invitation_proof($1, 30)`,
@@ -165,11 +111,6 @@ async function declineAsRecipient(rawToken: string): Promise<void> {
   expect(declined.rows[0].result).toBe("declined");
 }
 
-/**
- * Redeem through the REAL recipient-proof handshake, for the same reason
- * declineAsRecipient exists: a redemption written directly would prove nothing
- * about whether a spent seat is really spent.
- */
 async function redeemAsRecipient(rawToken: string): Promise<void> {
   const begun = await adminQuery(
     `select * from public.begin_waitlist_invitation_proof($1, 30)`,
@@ -188,53 +129,6 @@ async function redeemAsRecipient(rawToken: string): Promise<void> {
   expect(redeemed.rows[0].result).toBe("redeemed");
 }
 
-/**
- * ADMISSION COMPOSED WITH THE REAL ROUND AUTHORITY.
- *
- * 0192 turned the allowance from a lifetime cap into a PER-ROUND quota, with
- * rounds as durable rows opened and closed by their own commands. None of that
- * is re-implemented in 0193 -- the admission command locks the open round and
- * lets the issuer decide -- so the thing worth proving is that the two commands
- * COMPOSE, not that either works alone.
- *
- * Every round below is opened and closed through 0192's commands. A mocked
- * success would prove only that this file can construct one.
- */
-/**
- * THE DELIVERY FACTS THE COMMAND HANDS BACK.
- *
- * #689 delivers a newly admitted invitation through #680, whose
- * sendWaitlistInvitationEmail needs BOTH issuedAt and expiresAt and treats
- * issuedAt as "stored mint time, owned by the database" -- it decides the
- * send/idempotency window from it.
- *
- * A caller that reconstructed issued_at as `expires_at - ttl`, or read its own
- * clock, would become a SECOND timestamp authority over a row the database
- * already owns, and clock skew alone could change a delivery decision. The
- * command therefore returns the STORED instants, and these tests check them
- * against the invitation row at PostgreSQL precision -- Date.getTime() cannot
- * separate two values inside the same millisecond, which is the whole window a
- * reconstruction would land in.
- */
-/**
- * NEW-CLIENT SERVICE ELIGIBILITY — ONE RULE, TWO ENGINES.
- *
- * lib/booking/consultation.ts owns the rule in TypeScript. publicBookAppointment-
- * Action states it in two parts that sit far apart: the service read filters
- * `studio_id` and `active`, and the guard below it calls `isConsultationService`.
- * As BEHAVIOUR it is "this studio's, active, and a consultation".
- *
- * Admission mints an invitation whose scope_service_id everything downstream
- * trusts, so the DATABASE has to enforce it: a forged post, a stale selector, or
- * a service deactivated between selection and submission would otherwise produce
- * an invitation the booking path must later refuse -- discovered by the
- * recipient, not the operator.
- *
- * THE FIXTURE TABLE BELOW DRIVES BOTH ENGINES. Each row is run through the real
- * TypeScript predicate AND through the database, and the two must agree. That is
- * what makes "the DB rule matches production" a tested claim rather than a
- * reading of two files.
- */
 const ELIGIBILITY_FIXTURES: readonly {
   label: string;
   active: boolean;
@@ -245,10 +139,6 @@ const ELIGIBILITY_FIXTURES: readonly {
   { label: "active consultation modality", active: true, modality: "consultation", name: "Laser", eligible: true },
   { label: "inactive consultation modality", active: false, modality: "consultation", name: "Laser", eligible: false },
   { label: "active treatment modality", active: true, modality: "treatment", name: "Laser", eligible: false },
-  // THE SUBTLE ONE. The name fallback applies ONLY when modality is empty, so a
-  // service explicitly marked 'treatment' is not rescued by its name. Reading
-  // the predicate as "modality says consultation OR the name mentions one" would
-  // be WEAKER than production and would admit this row.
   { label: "treatment modality, named consultation", active: true, modality: "treatment", name: "Consultation follow-up", eligible: false },
   { label: "null modality, named consultation", active: true, modality: null, name: "New Client Consultation", eligible: true },
   { label: "empty modality, named consultation", active: true, modality: "", name: "new client CONSULTATION", eligible: true },
@@ -261,12 +151,7 @@ const ELIGIBILITY_FIXTURES: readonly {
 
 describe("new-client service eligibility is enforced by the database", () => {
   it("the TypeScript predicate and the database agree on every fixture", async () => {
-    // ONE RULE, TWO ENGINES. If these ever disagree, the admission command is
-    // offering services the booking path would refuse, or refusing ones it
-    // would accept. Either direction is the defect.
     for (const f of ELIGIBILITY_FIXTURES) {
-      // Production's rule as BEHAVIOUR: the `active` filter on the read, then
-      // the shared consultation predicate.
       const ts = f.active === true && isConsultationService({ modality: f.modality, name: f.name });
       const db = await adminQuery(
         `select public.service_is_bookable_by_new_client($1,$2,$3) as ok`,
@@ -277,47 +162,26 @@ describe("new-client service eligibility is enforced by the database", () => {
     }
   });
 
-  /**
-   * ECMAScript's trim class, enumerated.
-   *
-   * String.prototype.trim removes WhiteSpace + LineTerminator. These are every
-   * character in that set; the three below them are characters JavaScript does
-   * NOT trim, and they are here so the SQL class cannot quietly become BROADER
-   * than the predicate it mirrors -- a broader class would make the database
-   * MORE permissive than production, which is the same failure as a narrower one
-   * pointing the other way.
-   */
   const JS_TRIMMED = [
     0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0xa0, 0x1680,
     0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
     0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff,
   ] as const;
-  // U+200B zero-width space (Cf), U+0085 NEL (Cc), U+180E Mongolian vowel
-  // separator (Cf since Unicode 6.3). A regex shorthand would have swept some of
-  // these in.
   const JS_NOT_TRIMMED = [0x200b, 0x0085, 0x180e] as const;
 
   it("the SQL trim class is EXACTLY what JavaScript trims, character by character", async () => {
-    // THE EXPECTATION IS COMPUTED BY JAVASCRIPT, not written down. A hard-coded
-    // table would be a second opinion about ECMAScript's whitespace set; calling
-    // .trim() makes the runtime itself the authority, which is the whole point
-    // of the parity claim.
     for (const cp of [...JS_TRIMMED, ...JS_NOT_TRIMMED]) {
       const ch = String.fromCodePoint(cp);
       const modality = `${ch}consultation${ch}`;
       const hex = `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
 
-      // What JavaScript's own predicate concludes.
       const ts = isConsultationService({ modality, name: "Laser" });
-      // What the database concludes about the same string.
       const db = await adminQuery(
         `select public.service_is_bookable_by_new_client(true, $1, 'Laser') as ok`,
         [modality],
       );
       expect(db.rows[0].ok, `${hex}: the database must agree with JavaScript trim()`).toBe(ts);
 
-      // And the direction, so the loop cannot pass by both engines being wrong
-      // the same way.
       const trimmedByJs = modality.trim() === "consultation";
       expect(trimmedByJs, `${hex}: JS_TRIMMED membership must match .trim()`).toBe(
         (JS_TRIMMED as readonly number[]).includes(cp),
@@ -327,10 +191,6 @@ describe("new-client service eligibility is enforced by the database", () => {
   });
 
   it("a trimmed-to-empty modality falls back to the NAME, in both engines", async () => {
-    // The fallback is what the trim actually gates. A non-breaking-space-only
-    // modality is empty to JavaScript, so the name decides -- and under
-    // one-argument btrim it was NOT empty to PostgreSQL, so the name never got
-    // its turn and the two engines disagreed.
     for (const cp of JS_TRIMMED) {
       const ch = String.fromCodePoint(cp);
       const hex = `U+${cp.toString(16).toUpperCase().padStart(4, "0")}`;
@@ -342,32 +202,17 @@ describe("new-client service eligibility is enforced by the database", () => {
       expect(ts, `${hex}: a whitespace-only modality is empty to JavaScript`).toBe(true);
       expect(db.rows[0].ok, `${hex}: and must be empty to PostgreSQL too`).toBe(true);
     }
-    // The same name with an EXPLICIT non-consultation modality must stay
-    // ineligible, so the fallback has not been loosened into a name-only rule.
     const guard = await adminQuery(
       `select public.service_is_bookable_by_new_client(true, 'treatment', 'New Client Consultation') as ok`,
     );
     expect(guard.rows[0].ok, "modality precedence must survive the trim repair").toBe(false);
   });
 
-  /**
-   * UNICODE CLASSIFICATION VECTORS.
-   *
-   * Each is judged by the REAL reviewed predicate in lib/booking/consultation.ts
-   * and by the database, and the two must agree. The expectations are not
-   * written down anywhere: JavaScript is the oracle, which is the only way a
-   * parity claim means anything.
-   */
   const UNICODE_VECTORS: readonly { label: string; modality: string | null; name: string }[] = [
     { label: "lowercase ascii modality", modality: "consultation", name: "Laser" },
     { label: "uppercase ascii modality", modality: "CONSULTATION", name: "Laser" },
     { label: "mixed-case ascii modality", modality: "CoNsUlTaTiOn", name: "Laser" },
-    // THE REPORTED CASE. U+0130 lowercases (JS) to i + COMBINING DOT ABOVE, so
-    // the token is broken; a Turkish collation's lower() collapses it to a bare
-    // 'i' and would call this a consultation.
     { label: "U+0130 dotted capital I", modality: "CONSULTATİON", name: "Laser" },
-    // And the reverse direction, which is the alarming one: a plain all-caps
-    // English name that a Turkish lower() turns into a dotless i.
     { label: "U+0130 in the NAME", modality: null, name: "CONSULTATİON" },
     { label: "dotless i U+0131", modality: "consultatıon", name: "Laser" },
     { label: "dotless i in the NAME", modality: null, name: "Consultatıon" },
@@ -378,16 +223,12 @@ describe("new-client service eligibility is enforced by the database", () => {
     { label: "full-width I", modality: "CONSULTATＩON", name: "Laser" },
     { label: "full-width whole token", modality: "ｃｏｎｓｕｌｔａｔｉｏｎ", name: "Laser" },
     { label: "kelvin sign prefix", modality: "KCONSULTATION", name: "Laser" },
-    // AN INTACT ASCII TOKEN SURROUNDED BY UNICODE -- must still be found.
     { label: "unicode around an intact token", modality: null, name: "日本 CONSULTATION テ" },
     { label: "emoji around an intact token", modality: null, name: "✨ New Client Consultation ✨" },
-    // UNICODE INSIDE the would-be token -- must not be found.
     { label: "unicode inside the token", modality: null, name: "Consułtation" },
     { label: "cyrillic lookalike o", modality: null, name: "Cоnsultation" },
-    // Modality precedence, unchanged by any of this.
     { label: "explicit treatment, consultation name", modality: "treatment", name: "New Client Consultation" },
     { label: "explicit TREATMENT upper, consultation name", modality: "TREATMENT", name: "Consultation" },
-    // Whitespace fixtures, carried forward.
     { label: "NBSP-only modality, consultation name", modality: " ", name: "New Client Consultation" },
     { label: "ZWSP-only modality (JS does NOT trim)", modality: "​", name: "New Client Consultation" },
   ];
@@ -406,7 +247,6 @@ describe("new-client service eligibility is enforced by the database", () => {
         ).toBe(ts);
       }
     }
-    // A null/unknown active must fail closed in both engines.
     const nullActive = await adminQuery(
       `select public.service_is_bookable_by_new_client(null,'consultation','Laser') as ok`,
     );
@@ -414,8 +254,6 @@ describe("new-client service eligibility is enforced by the database", () => {
   });
 
   it("the vector set actually exercises both verdicts", async () => {
-    // Anti-vacuity: a set that JavaScript judged uniformly would make the
-    // agreement above true for a predicate that ignored its input.
     const yes = UNICODE_VECTORS.filter((v) =>
       isConsultationService({ modality: v.modality, name: v.name }),
     ).length;
@@ -424,10 +262,6 @@ describe("new-client service eligibility is enforced by the database", () => {
   });
 
   it("classification does not move under a hostile collation", async () => {
-    // THE DEFECT, STATED DIRECTLY. lower() reads the collation in force; the
-    // ASCII fold does not. Both directions are shown, because the second --
-    // a plain English all-caps name judged NOT a consultation -- is the one
-    // that would quietly refuse ordinary services.
     const hostile = await adminQuery(
       `select lower(E'CONSULTATİON' collate "tr-TR-x-icu") = 'consultation' as lower_says_yes,
               lower(E'CONSULTATION'  collate "tr-TR-x-icu") = 'consultation' as lower_says_no,
@@ -435,18 +269,15 @@ describe("new-client service eligibility is enforced by the database", () => {
               public.service_is_bookable_by_new_client(true, E'CONSULTATION' collate "tr-TR-x-icu", 'Laser')  as fold_plain`,
     );
     const r = hostile.rows[0];
-    // What lower() would have concluded, and what JavaScript concludes.
     expect(r.lower_says_yes, "lower() under tr-TR calls U+0130 a consultation").toBe(true);
     expect(isConsultationService({ modality: "CONSULTATİON", name: "Laser" })).toBe(false);
     expect(r.lower_says_no, "lower() under tr-TR refuses a plain ASCII CONSULTATION").toBe(false);
     expect(isConsultationService({ modality: "CONSULTATION", name: "Laser" })).toBe(true);
-    // What the shipped predicate concludes: JavaScript's answer, both times.
     expect(r.fold_dotted, "the fold must not be swayed by the collation").toBe(false);
     expect(r.fold_plain).toBe(true);
   });
 
   it("the trim repair did not touch active or tenancy strictness", async () => {
-    // Both halves of the rule that sit outside the trim.
     const inactive = await adminQuery(
       `select public.service_is_bookable_by_new_client(false, 'consultation', 'Laser') as ok`,
     );
@@ -458,15 +289,12 @@ describe("new-client service eligibility is enforced by the database", () => {
   });
 
   it("the fixture table is not trivially one-sided", async () => {
-    // Anti-vacuity: a table that was all-false would make "the database agrees"
-    // true for a predicate that always refused, and vice versa.
     const yes = ELIGIBILITY_FIXTURES.filter((f) => f.eligible).length;
     const no = ELIGIBILITY_FIXTURES.length - yes;
     expect(yes).toBeGreaterThanOrEqual(3);
     expect(no).toBeGreaterThanOrEqual(3);
   });
 
-  /** Admission against a service built to one fixture's shape. */
   async function admitWithService(
     label: string,
     svc: { active: boolean; modality: string | null; name: string },
@@ -490,7 +318,6 @@ describe("new-client service eligibility is enforced by the database", () => {
     return { studio, entry, row: res.rows[0] };
   }
 
-  /** Nothing durable was left behind: no claim, no invitation, no seat spent. */
   async function expectNoAdmissionResidue(studio: { studioId: string }, entryId: string) {
     const state = await adminQuery(
       `select e.status, e.claimed_at, e.claimed_by_practitioner_id, e.invited_at,
@@ -536,8 +363,6 @@ describe("new-client service eligibility is enforced by the database", () => {
   });
 
   it("an eligible service belonging to ANOTHER studio is refused", async () => {
-    // Tenancy is the query filter, which is why the predicate does not take a
-    // studio id. The service here would pass the predicate on its own.
     const { studio, entry, row } = await admitWithService(
       "cross",
       { active: true, modality: "consultation", name: "Consultation" },
@@ -560,8 +385,6 @@ describe("new-client service eligibility is enforced by the database", () => {
   });
 
   it("a service deactivated AFTER selection is refused at mint time", async () => {
-    // The race the application layer cannot close: the selector offered a valid
-    // service, and it was deactivated before the operator submitted.
     const studio = await seedStudio("elig-deactivated");
     await openRound(studio, 5);
     const svc = await adminQuery(
@@ -581,8 +404,6 @@ describe("new-client service eligibility is enforced by the database", () => {
   });
 
   it("refuses AFTER the studio, entry and round decisions, so no precedence moved", async () => {
-    // The new check must not displace an existing refusal. An ineligible service
-    // paired with each earlier failure must still report the earlier one.
     const studio = await seedStudio("elig-precedence");
     const other = await seedStudio("elig-precedence-b");
     const bad = await adminQuery(
@@ -592,20 +413,17 @@ describe("new-client service eligibility is enforced by the database", () => {
     );
     const badService = bad.rows[0].id as string;
 
-    // not_a_member wins over invalid_service
     const notMember = await adminQuery(ADMIT, [
       studio.studioId, other.userId, await seedWaiting(studio, "prec-a"), badService, START, END, null, 72,
     ]);
     expect(notMember.rows[0].result).toBe("not_a_member");
 
-    // not_found wins over invalid_service
     await openRound(studio, 5);
     const notFound = await adminQuery(ADMIT, [
       studio.studioId, studio.userId, studio.clientId, badService, START, END, null, 72,
     ]);
     expect(notFound.rows[0].result).toBe("not_found");
 
-    // no_round_open wins over invalid_service -- a studio with no round at all
     const noRound = await seedStudio("elig-precedence-c");
     const noRoundSvc = await adminQuery(
       `insert into public.services (studio_id, name, default_duration_minutes, active, modality)
@@ -616,20 +434,11 @@ describe("new-client service eligibility is enforced by the database", () => {
     const refused = await adminQuery(ADMIT, [
       noRound.studioId, noRound.userId, noRoundEntry, noRoundSvc.rows[0].id, START, END, null, 72,
     ]);
-    // The round decision is 0192's and is reached only after this guard passes,
-    // so an ineligible service is reported first here. Recorded as the OBSERVED
-    // order rather than asserted as a product law: both are refusals that mutate
-    // nothing, and the caller's next move is identical.
     expect(["invalid_service", "no_round_open"]).toContain(refused.rows[0].result);
     await expectNoAdmissionResidue(noRound, noRoundEntry);
   });
 
   it("a U+0130 service cannot mint an invitation or spend allowance", async () => {
-    // THE REPORTED MISMATCH, AS AN ADMISSION OUTCOME rather than a predicate
-    // result. Under a collation whose lower() collapses U+0130 to a bare 'i',
-    // this service would classify as a consultation in SQL while the recipient
-    // booking path -- which asks JavaScript -- refuses it. The invitation would
-    // be sent, the seat spent, and the recipient would discover the dead offer.
     const studio = await seedStudio("elig-u0130");
     await openRound(studio, 1);
     const svc = await adminQuery(
@@ -639,7 +448,6 @@ describe("new-client service eligibility is enforced by the database", () => {
     );
     const entry = await seedWaiting(studio, "u0130");
 
-    // JavaScript's verdict on this exact row, for the record.
     expect(isConsultationService({ modality: "CONSULTATİON", name: "Laser" })).toBe(false);
 
     const res = await adminQuery(ADMIT, [
@@ -650,7 +458,6 @@ describe("new-client service eligibility is enforced by the database", () => {
     expect(res.rows[0].raw_token, "no token may reach a caller").toBeNull();
     await expectNoAdmissionResidue(studio, entry);
 
-    // And the seat it did not spend is still there for a real consultation.
     const good = await adminQuery(
       `insert into public.services (studio_id, name, default_duration_minutes, active, modality)
        values ($1,'Consultation',30,true,'consultation') returning id`,
@@ -666,8 +473,6 @@ describe("new-client service eligibility is enforced by the database", () => {
   });
 
   it("a plain all-caps CONSULTATION service is still admitted", async () => {
-    // The other direction of the same defect, as an outcome. A collation that
-    // lowercases ASCII 'I' to a dotless one would refuse this ordinary service.
     const studio = await seedStudio("elig-allcaps");
     await openRound(studio, 5);
     const svc = await adminQuery(
@@ -685,8 +490,6 @@ describe("new-client service eligibility is enforced by the database", () => {
   });
 
   it("the final seat is not spent by an ineligible attempt", async () => {
-    // One seat, an ineligible attempt, then an eligible one. The seat must
-    // survive the refusal.
     const studio = await seedStudio("elig-seat");
     await openRound(studio, 1);
     const good = await adminQuery(
@@ -715,22 +518,6 @@ describe("new-client service eligibility is enforced by the database", () => {
 });
 
 describe("admission returns the database-owned invitation instants", () => {
-  /**
-   * ADMIT, WITH BOTH INSTANTS RENDERED TO MICROSECOND TEXT BY THE STATEMENT
-   * THAT PRODUCES THEM.
-   *
-   * node-postgres decodes a timestamptz into a JS `Date` before any assertion
-   * or parameter binding can see it, and `Date` keeps MILLISECONDS while
-   * PostgreSQL keeps microseconds. Handing a returned Date back as a
-   * `$n::timestamptz` parameter therefore compares a truncated value against
-   * its own untruncated source and fails by a few hundred microseconds -- which
-   * is exactly what happened when these tests were first written, and exactly
-   * the scar tests/db/waitlist-recipient-proof.db.test.ts already carries.
-   *
-   * Rendered to text inside the database the values never become Dates, so they
-   * round-trip losslessly and the comparison is decided at the precision the
-   * row was actually stored with.
-   */
   const ADMIT_PRECISE = `
     select a.result, a.invitation_id, a.raw_token,
            to_char(a.issued_at,  'YYYY-MM-DD"T"HH24:MI:SS.USOF') as issued_at_us,
@@ -755,7 +542,6 @@ describe("admission returns the database-owned invitation instants", () => {
     expect(row.issued_at_us, "delivery cannot proceed without the stored mint").not.toBeNull();
     expect(row.expires_at_us).not.toBeNull();
     expect(row.raw_token).not.toBeNull();
-    // Full-precision instants, not something already rounded on the way out.
     expect(row.issued_at_us).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}[+-]\d{2}$/);
     expect(row.expires_at_us).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}[+-]\d{2}$/);
   });
@@ -764,9 +550,6 @@ describe("admission returns the database-owned invitation instants", () => {
     const { row } = await admitOne("issued-at-matches");
     expect(row.result).toBe("admitted");
 
-    // THE EQUALITY IS DECIDED IN POSTGRESQL. The returned values are handed
-    // back as microsecond text so they never become JS Dates, and the row is
-    // compared against them by the database itself.
     const verdict = await adminQuery(
       `select i.issued_at  = $2::timestamptz as issued_matches,
               i.expires_at = $3::timestamptz as expires_matches,
@@ -790,16 +573,6 @@ describe("admission returns the database-owned invitation instants", () => {
   });
 
   it("the returned issued_at is the STORED mint, not expires_at minus the TTL", async () => {
-    // NON-VACUITY. The two tests above would both pass against a perfect
-    // reconstruction, because `expires_at - 72h` happens to equal the mint when
-    // 0192 derives the deadline that way. What distinguishes them is a TTL the
-    // caller did NOT pass: the command is asked for 72h and the arithmetic is
-    // checked against a DIFFERENT number, so a reconstruction from p_ttl_hours
-    // could not produce this row's value.
-    //
-    // Stated positively: the stored deadline is exactly the stored mint plus
-    // the requested TTL, judged in the database, and the returned pair carries
-    // that same relationship -- which is only true if both came from the row.
     const { row } = await admitOne("issued-at-not-derived");
     expect(row.result).toBe("admitted");
 
@@ -819,9 +592,6 @@ describe("admission returns the database-owned invitation instants", () => {
   });
 
   it("honours a non-default TTL in both the row and the returned pair", async () => {
-    // The sharper form of the same point: ask for 5 hours and the returned
-    // pair must span 5 hours, so neither value can be a constant or a
-    // 72-hour assumption.
     const res = { rows: [(await admitOne("issued-at-ttl-5", 5)).row] };
     expect(res.rows[0].result).toBe("admitted");
 
@@ -839,26 +609,20 @@ describe("admission returns the database-owned invitation instants", () => {
   });
 
   it("fabricates no instants on any refusal path", async () => {
-    // A refusal must not hand delivery a mint time for an invitation that does
-    // not exist. Each of these fails at a different point in the command.
     const studio = await seedStudio("issued-at-refusals");
     const service = await seedService(studio.studioId);
 
-    // no round open -- refused inside the subtransaction, after the locks
     const noRound = await adminQuery(ADMIT, [
       studio.studioId, studio.userId, await seedWaiting(studio, "ref-a"), service, START, END, null, 72,
     ]);
-    // not a member -- refused before any lock
     const otherStudio = await seedStudio("issued-at-refusals-b");
     const notMember = await adminQuery(ADMIT, [
       studio.studioId, otherStudio.userId, await seedWaiting(studio, "ref-b"), service, START, END, null, 72,
     ]);
-    // not found -- refused under the entry lock
     await openRound(studio, 5);
     const notFound = await adminQuery(ADMIT, [
       studio.studioId, studio.userId, studio.clientId, service, START, END, null, 72,
     ]);
-    // (A full round is no longer a refusal: 0324's admit rotates it. See the rotation tests.)
 
     for (const [label, res] of [
       ["no_round_open", noRound],
@@ -874,8 +638,6 @@ describe("admission returns the database-owned invitation instants", () => {
   });
 
   it("returns the raw token once and stores only its hash", async () => {
-    // The mint instant is now returned alongside the token, so the one-time
-    // rule is re-pinned here rather than assumed to still hold.
     const { row } = await admitOne("issued-at-token-once");
     expect(row.result).toBe("admitted");
     const raw = row.raw_token as string;
@@ -888,7 +650,6 @@ describe("admission returns the database-owned invitation instants", () => {
     expect(stored.rows[0].token_hash).not.toBeNull();
     expect(stored.rows[0].stores_raw, "the raw token must never be persisted").toBe(false);
 
-    // Nothing in the row equals the raw token, under any column.
     const leak = await adminQuery(
       `select count(*)::int as n
          from public.new_client_waitlist_invitations i,
@@ -915,10 +676,6 @@ describe("admission composes with the durable round contract", () => {
   });
 
   it("refuses a studio whose rounds have ALL been closed", async () => {
-    // The case the old lock could not distinguish. When `studio_id` was the
-    // primary key, "no row for this studio" and "no OPEN row for this studio"
-    // were the same query. They are not any more: closed rounds persist, so a
-    // studio with history still has rows -- and must still be refused.
     const studio = await seedStudio("comp-closed-only");
     await openRound(studio, 5);
     await closeRound(studio);
@@ -951,10 +708,6 @@ describe("admission composes with the durable round contract", () => {
   });
 
   it("does not let a CLOSED round's redeemed history consume the open one", async () => {
-    // The defect the per-round model exists to close. Under the lifetime cap a
-    // redeemed invitation counted for ever, so a studio that admitted its
-    // allowance once could never admit again. R1 here is fully spent and
-    // closed; R2 must start empty.
     const studio = await seedStudio("comp-history");
     const service = await seedService(studio.studioId);
 
@@ -966,8 +719,6 @@ describe("admission composes with the durable round contract", () => {
     expect(first.rows[0].result).toBe("admitted");
     expect(await roundOf(first.rows[0].invitation_id)).toBe(r1);
 
-    // Redeemed, so the seat is spent in R1 for ever -- and R1 may close,
-    // because a redeemed offer is settled rather than outstanding.
     await redeemAsRecipient(first.rows[0].raw_token);
     await closeRound(studio);
 
@@ -981,9 +732,6 @@ describe("admission composes with the durable round contract", () => {
   });
 
   it("rotates once the OPEN round is full: the next send is admitted in a fresh round (0324)", async () => {
-    // 0324 moved the full-round decision out of the refusal path: the studio-wide fit guard is the
-    // limit, and a full round is closed and replaced inside the same transaction. See
-    // tests/db/waitlist-round-rotation.db.test.ts for the full contract.
     const studio = await seedStudio("comp-r2-full");
     const service = await seedService(studio.studioId);
 
@@ -1006,10 +754,6 @@ describe("admission composes with the durable round contract", () => {
   });
 
   it("will not close a round while an offer it authorised is still answerable", async () => {
-    // Closing moves the quota on. If a live offer could be left behind, its
-    // seat would leave the accounting while the recipient could still redeem
-    // and book -- someone admitted that no round is counting. Admission and
-    // closing therefore have to agree about what is outstanding.
     const studio = await seedStudio("comp-close-live");
     const service = await seedService(studio.studioId);
     await openRound(studio, 5);
@@ -1021,14 +765,11 @@ describe("admission composes with the durable round contract", () => {
 
     await closeRound(studio, "live_offers_outstanding");
 
-    // Settle it the way the product does, and the round closes.
     await declineAsRecipient(res.rows[0].raw_token);
     await closeRound(studio);
   });
 
   it("admits into a round opened AFTER an earlier refusal, with no residue from it", async () => {
-    // The refusal path and the success path over one entry, so a stray `claimed`
-    // left by the first would block the second and be visible here.
     const studio = await seedStudio("comp-reopen");
     const service = await seedService(studio.studioId);
     const entry = await seedWaiting(studio, "reopen");
@@ -1062,13 +803,11 @@ describe("the happy path is ONE action", () => {
 
     expect(row.result).toBe("admitted");
     expect(row.invitation_id).not.toBeNull();
-    // The bearer token is returned EXACTLY ONCE and stored only as a hash.
     expect(row.raw_token).toMatch(/^[a-f0-9]{64}$/);
     expect(new Date(row.expires_at).getTime()).toBeGreaterThan(Date.now());
     expect(row.delivery_email).toContain("@harness.local");
     expect(row.delivery_name).toBe("Prospect");
 
-    // Claim happened internally: the practitioner never asked for it.
     const after = await statusOf(entry);
     expect(after.status).toBe("invited");
     expect(after.claimed_at).not.toBeNull();
@@ -1101,8 +840,6 @@ describe("the happy path is ONE action", () => {
     expect(stored.rows[0].scope_allowed_weekdays).toBeNull();
   });
 
-  // ALREADY_CLAIMED_SUPPORTED. Rows left claimed by the previous two-step
-  // workflow must not require an operator to perform a release/requeue first.
   it("admits an entry already left CLAIMED by the old workflow", async () => {
     const studio = await seedStudio("admit-preclaimed");
     await openRound(studio, 5);
@@ -1124,9 +861,6 @@ describe("the happy path is ONE action", () => {
 });
 
 describe("negative control A — a downstream refusal leaves NO claimed residue", () => {
-  // The whole reason the mutating half runs in a subtransaction. Each of these
-  // fails AFTER the point where a naive implementation would already have
-  // claimed the entry.
   it.each([
     ["no round open", async (s: Seeded) => { /* no round */ void s; }, "no_round_open"],
   ])("%s -> %s, and the entry is untouched", async (_label, prepare, expected) => {
@@ -1170,7 +904,6 @@ describe("negative control C — a cross-studio entry is refused", () => {
     const serviceA = await seedService(a.studioId);
     const entryB = await seedWaiting(b, "negC");
 
-    // A's owner naming B's entry.
     const res = await adminQuery(ADMIT, [
       a.studioId, a.userId, entryB, serviceA, START, END, null, 72,
     ]);
@@ -1270,7 +1003,6 @@ describe("negative control G — concurrent Invite-to-book yields at most one in
     const [a, b] = await Promise.all([attempt(), attempt()]);
     const results = [a.rows[0].result, b.rows[0].result].sort();
 
-    // Exactly one wins. The loser sees the entry is no longer waiting/claimed.
     expect(results.filter((r) => r === "admitted")).toHaveLength(1);
     expect(await invitationCount(entry)).toBe(1);
     expect((await statusOf(entry)).status).toBe("invited");
@@ -1321,7 +1053,6 @@ describe("negative control H — the later lifecycle stays legal", () => {
     );
     expect(String(requeued.rows[0].r)).toMatch(/requeued|waiting/);
 
-    // A DIFFERENT offer is legal again through the same one-button command.
     const second = await adminQuery(ADMIT, [
       studio.studioId, studio.userId, entry, serviceB, START, END, null, 72,
     ]);
@@ -1347,8 +1078,6 @@ describe("negative control H — the later lifecycle stays legal", () => {
       studio.studioId, studio.userId, entry, service, START, END, null, 72,
     ]);
     expect(repeat.rows[0].result).toBe("already_declined_offer");
-    // The refusal came from 0192, AFTER this command had claimed the entry —
-    // so this is the sharpest test of the subtransaction unwind.
     await expectStillWaiting(entry);
   });
 });

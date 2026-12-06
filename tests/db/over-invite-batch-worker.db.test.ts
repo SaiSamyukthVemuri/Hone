@@ -13,24 +13,18 @@ const LIM = { perStudio: 5, total: 5, leaseSeconds: 120 };
 const scopedClaim = (batchId: string, actorUserId: string) => claimItems(db, { ...LIM, claim: { mode: "scoped", batchId, actorUserId } });
 const bgClaim = () => claimItems(db, { ...LIM, claim: { mode: "background" } });
 
-// The over-invite port and worker against a REAL database with the batch migration applied (owned local stack, synthetic data only). The mail provider is a fake;
-// the commands are the real ones. Requires the batch migration: with it absent every test fails loudly rather than skipping.
-
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> => (await adminQuery(text, params)).rows as T[];
 afterAll(async () => {
   await closePool();
 });
 
-/** An Rpc over the real database: positional args in the order the port passes them (the signature's order). */
 const db = {
   async rpc(name: string, args: Record<string, unknown>) {
     const vals = Object.values(args);
     try {
       const r = await adminQuery(`select * from public.${name}(${vals.map((_, i) => `$${i + 1}`).join(",")})`, vals as unknown[]);
-      // PostgREST returns a scalar function's value bare, not as a one-column row.
       const first = r.rows[0] as Record<string, unknown> | undefined;
       const scalar = r.rows.length === 1 && first && Object.keys(first).length === 1 && Object.keys(first)[0] === name;
-      // pg returns a `date` as a Date at UTC midnight; PostgREST returns it as 'YYYY-MM-DD'.
       const rows = r.rows.map((row: Record<string, unknown>) =>
         Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof Date ? ((k === "start_date" || k === "end_date") ? v.toISOString().slice(0, 10) : v.toISOString()) : v])),
       );
@@ -170,7 +164,6 @@ describe("over-invite worker against the real batch commands", () => {
       [{ entryId: refused!.entryId, itemId: refused!.itemId, studioId: f.studioId }],
     );
     expect(retried[0].status).toBe("sent");
-    // The retry's final settle is RECORDED by the real command (not answered state_changed): the item is sent, under the new invitation.
     expect(await q(`select state, reason_class from public.waitlist_invitation_batch_items where id=$1`, [refused!.itemId])).toEqual([{ state: "sent", reason_class: null }]);
     const live = await q(
       `select count(*)::int c from public.new_client_waitlist_invitations where studio_id=$1 and released_at is null and redeemed_at is null`,
@@ -183,7 +176,6 @@ describe("over-invite worker against the real batch commands", () => {
     const f = await seed("rr");
     const ids = await entries(f, 4);
     await batch(f, ids, { fit: 0 });
-    // ids[0], ids[1] end refused; ids[2], ids[3] end unknown.
     const out = await drain(deps((e) => (e === ids[0] || e === ids[1] ? "refused" : "unknown")));
     const item = (entryId: string) => out.find((o) => o.entryId === entryId)!.itemId;
     const retry = (kind: "refused" | "unknown", entryId: string, deliver: DeliveryState) =>
@@ -223,22 +215,19 @@ describe("over-invite worker against the real batch commands", () => {
 
   it("a scoped confirm-time claim leases only its own batch for its owner; a foreign item stays claimable by an unscoped, cron-style call", async () => {
     const a = await seed("n1a");
-    const b = await seed("n1b"); // both seeded BEFORE either batch exists: seeding clears the queue
+    const b = await seed("n1b");
     const mine = await batch(a, await entries(a, 3), { fit: 0 });
     const theirs = await batch(b, await entries(b, 3), { fit: 0 });
     const aBatch = (mine as { batchId: string }).batchId;
     const bBatch = (theirs as { batchId: string }).batchId;
-    // A non-owner (the other studio's owner) naming A's batch gets nothing, and an unknown batch gets nothing.
     const notOwner = await scopedClaim(aBatch, b.userId);
     expect(notOwner.ok && notOwner.items).toEqual([]);
     const unknown = await scopedClaim("00000000-0000-4000-8000-0000000000ff", a.userId);
     expect(unknown.ok && unknown.items).toEqual([]);
-    // The owner's scoped claim returns only A's own batch, and leaves B's items untouched (never leased).
     const scoped = await scopedClaim(aBatch, a.userId);
     expect(scoped.ok && scoped.items.length).toBe(3);
     expect(scoped.ok && scoped.items.every((i) => i.batchId === aBatch && i.studioId === a.studioId)).toBe(true);
     expect(await q(`select state, count(*)::int c from public.waitlist_invitation_batch_items where batch_id=$1 group by 1`, [bBatch])).toEqual([{ state: "pending", c: 3 }]);
-    // An unscoped, cron-style claim still reaches the foreign batch.
     const cron = await bgClaim();
     expect(cron.ok && cron.items.map((i) => i.batchId)).toEqual([bBatch, bBatch, bBatch]);
   });
@@ -247,7 +236,7 @@ describe("over-invite worker against the real batch commands", () => {
     const snapshot = (studioId: string) => q(`select * from public.waitlist_invitation_batch_items where studio_id=$1 order by id`, [studioId]);
     async function twoStudios() {
       const a = await seed("lease-a");
-      const b = await seed("lease-b"); // both seeded BEFORE any batch exists: seeding clears the queue
+      const b = await seed("lease-b");
       const a1 = (await batch(a, await entries(a, 6), { fit: 0 })) as { batchId: string };
       const a2 = (await batch(a, await entries(a, 6), { fit: 0 })) as { batchId: string };
       const bb = (await batch(b, await entries(b, 4), { fit: 0 })) as { batchId: string };
@@ -263,7 +252,6 @@ describe("over-invite worker against the real batch commands", () => {
       }
       expect(await snapshot(b.studioId)).toEqual(before);
       expect(before.every((r: any) => r.state === "pending" && r.claimed_at == null)).toBe(true);
-      // An unscoped cron claim (room for every studio) takes ALL of B's items at once: no lease had to expire first.
       const cron = await claimItems(db, { perStudio: 5, total: 20, leaseSeconds: 120, claim: { mode: "background" } });
       expect(cron.ok && cron.items.filter((i) => i.batchId === bb)).toHaveLength(4);
     });
@@ -277,7 +265,7 @@ describe("over-invite worker against the real batch commands", () => {
       expect(results[3].ok && results[3].items).toEqual([]);
       expect(results[4].ok && results[4].items).toEqual([]);
       const ids = results.flatMap((r) => (r.ok ? r.items.map((i) => i.itemId) : []));
-      expect(new Set(ids).size).toBe(ids.length); // no item leased twice
+      expect(new Set(ids).size).toBe(ids.length);
       expect(results.flatMap((r) => (r.ok ? r.items : [])).every((i) => i.studioId === a.studioId)).toBe(true);
       expect(await snapshot(b.studioId)).toEqual(before);
       const cron = await claimItems(db, { perStudio: 5, total: 20, leaseSeconds: 120, claim: { mode: "background" } });
@@ -311,15 +299,12 @@ describe("over-invite worker against the real batch commands", () => {
     expect(admitted.ok && admitted.result).toBe("admitted");
     const oldId = (admitted as { issued: { invitationId: string } }).issued.invitationId;
     const target = { itemId: item.itemId, studioId: item.studioId, entryId: item.entryId };
-    // The owner (or a retry) replaces the invitation while the first delivery's answer is still in flight.
     const rep = await replaceInvitation(db, { studioId: f.studioId, actorUserId: f.userId, entryId: item.entryId, expectedInvitationId: oldId });
     expect(rep.ok && rep.result).toBe("replaced");
     const newId = (rep as { issued: { invitationId: string } }).issued.invitationId;
     expect(newId).not.toBe(oldId);
-    // The late answer for the OLD invitation changes nothing.
     expect(await settleItem(db, target, "sent", null, null, oldId)).toEqual({ ok: true, result: "state_changed" });
     expect(await q(`select state from public.waitlist_invitation_batch_items where id=$1`, [item.itemId])).toEqual([{ state: "issued" }]);
-    // A settle that names no invitation can not be confused with the new one either; the NEW id settles.
     expect(await settleItem(db, target, "sent", null, null, newId)).toEqual({ ok: true, result: "settled" });
     expect(await q(`select state from public.waitlist_invitation_batch_items where id=$1`, [item.itemId])).toEqual([{ state: "sent" }]);
   });
@@ -336,11 +321,9 @@ describe("over-invite worker against the real batch commands", () => {
     const [a, b] = mine;
     const stateOf = async (id: string) => (await q(`select state from public.waitlist_invitation_batch_items where id=$1`, [id]))[0].state;
     const before = await stateOf(a.itemId);
-    // Another studio's id, then another entry's id (the same studio's other recipient).
     expect(await settleItem(db, { itemId: a.itemId, studioId: other.studioId, entryId: a.entryId }, "skipped", "test_reason")).toEqual({ ok: true, result: "not_found" });
     expect(await settleItem(db, { itemId: a.itemId, studioId: a.studioId, entryId: b.entryId }, "skipped", "test_reason")).toEqual({ ok: true, result: "not_found" });
     expect(await stateOf(a.itemId)).toBe(before);
-    // The item's own studio and entry settle it.
     expect(await settleItem(db, a, "skipped", "test_reason")).toEqual({ ok: true, result: "settled" });
     expect(await stateOf(a.itemId)).toBe("skipped");
   });
@@ -384,23 +367,12 @@ describe("over-invite worker against the real batch commands", () => {
     });
     await batch(f, ids, { fit: 0 });
     await drain(deps(() => "accepted"));
-    // An invitation's window is immutable in the database, so expiry cannot be forced here; the app-side expiry refusal is covered by the delivery
-    // unit tests. What the database must still refuse: replacing an invitation for an entry that has none.
     const fresh = (await entries(f, 1))[0];
     const r = await replaceInvitation(db, { studioId: f.studioId, actorUserId: f.userId, entryId: fresh, expectedInvitationId: null });
     expect(r.ok && r.result).toBe("no_live_invitation");
   });
 });
 
-// ---- replace takes the round before the invitation, refuses an ended or elapsed invitation, and starts a NEW attempt ----------------------
-// Requires the current replace command in the stack. Against the older one the first and the refusal tests fail by design (the item stays `failed`; an ended invitation is replaced).
-//
-// NO FIXTURE HERE DISABLES OR BYPASSES THE APPEND-ONLY TRIGGER (the append-only rule). The guard is BEFORE UPDATE only, so each state is reached by INSERT:
-//  - an ELAPSED invitation: the insert trigger sets issued_at = now() whatever is supplied, and the ttl check needs expires_at > issued_at, so the window is
-//    inserted ALREADY SHORT (two seconds) and the test waits it out. The real clock elapses; nothing is moved.
-//  - an ENDED invitation with the person still `invited`: inserted carrying the stamp (expired_at / released_at / declined_at).
-// The invitation is swapped in with the real commands (release, requeue, claim) exactly as replace itself moves an entry, then the batch item is pointed at it
-// (the items table is not guarded).
 async function swapInInvitation(f: F, entryId: string, itemId: string, o: { expiresInSeconds?: number; stamp?: "expired_at" | "released_at" | "declined_at" } = {}): Promise<string> {
   expect((await q(`select public.release_new_client_waitlist_entry($1,$2,$3) r`, [f.studioId, entryId, f.userId]))[0].r).toBe("released");
   expect((await q(`select public.requeue_new_client_waitlist_entry($1,$2,$3) r`, [f.studioId, entryId, f.userId]))[0].r).toBe("requeued");
@@ -442,7 +414,6 @@ describe("replace refuses an ended invitation and starts a new attempt", () => {
     expect(after).toMatchObject({ state: "issued", reason_class: null, settled_at: null, attempts: before.attempts + 1 });
     expect(after.invitation_id).not.toBe(before.invitation_id);
     expect(new Date(after.issued_at).getTime()).toBeGreaterThan(new Date(before.issued_at).getTime());
-    // The replacement's answer can now be settled, including `unknown` (which settle allows only from issued).
     const settled = await settleItem(db, { itemId: item.itemId, studioId: f.studioId, entryId: item.entryId }, "unknown", "delivery_unknown", null, after.invitation_id);
     expect(settled.ok && settled.result).toBe("settled");
     expect(await row(item.itemId)).toMatchObject({ state: "unknown", reason_class: "delivery_unknown" });
@@ -453,7 +424,7 @@ describe("replace refuses an ended invitation and starts a new attempt", () => {
     const inv = await swapInInvitation(f, item.entryId, item.itemId, { expiresInSeconds: 2 });
     const before = await row(item.itemId);
     const count = await invitations(item.entryId);
-    await new Promise((r) => setTimeout(r, 3_000)); // the real clock runs the window out
+    await new Promise((r) => setTimeout(r, 3_000));
     const rep = await replaceInvitation(db, { studioId: f.studioId, actorUserId: f.userId, entryId: item.entryId, expectedInvitationId: inv });
     expect(rep.ok && rep.result).toBe("invitation_expired");
     expect(await row(item.itemId)).toMatchObject({ state: "failed", reason_class: "delivery_refused", invitation_id: inv, attempts: before.attempts });
@@ -508,7 +479,6 @@ describe("replace refuses an ended invitation and starts a new attempt", () => {
     expect(after).toMatchObject({ state: "failed", reason_class: "invitation_ended" });
     const { tallyItems } = await import("@/lib/waitlist/over-invite-progress");
     expect(tallyItems([{ state: after.state, reason_class: after.reason_class, issued_at: null }]).ended).toBe(1);
-    // A second click finds the item no longer retryable: no second replace, nothing delivered, and the batch claim never takes a failed item.
     expect((await retry())[0]).toMatchObject({ status: "skipped", reason: "no_longer_retryable" });
     expect(replaces).toBe(1);
     expect(delivered).toBe(0);
@@ -517,10 +487,6 @@ describe("replace refuses an ended invitation and starts a new attempt", () => {
   });
 });
 
-// ---- a studio with NO open admission round -------------------------------------------------------------------------------------------------
-// Every other case seeds an open round, which hid this: a studio's FIRST batch has none. The round is plumbing the owner never chooses, so the batch
-// opens it through the same command the single invitation uses. Concurrency rests on the studio row lock taken by that command and on the partial
-// unique index allowing one open round per studio. No guard is bypassed anywhere here.
 describe("a studio with no open admission round", () => {
   const rounds = async (studioId: string) =>
     (await q(`select count(*)::int total, count(*) filter (where closed_at is null)::int open from public.studio_waitlist_admission_rounds where studio_id=$1`, [studioId]))[0] as { total: number; open: number };
@@ -568,7 +534,6 @@ describe("a studio with no open admission round", () => {
     expect(await rounds(f.studioId)).toEqual({ total: 1, open: 1 });
   });
 
-  // The fault is injected in the port's CALL of the open command (a wrapper over the real database), not in the database and not in any guard.
   const withOpenFault = (answer: () => unknown) =>
     ({
       rpc: (name: string, args: Record<string, unknown>) => (name === "open_new_client_waitlist_admission_round" ? Promise.resolve(answer()) : (db as { rpc: (n: string, a: Record<string, unknown>) => Promise<unknown> }).rpc(name, args)),
@@ -612,7 +577,6 @@ describe("a studio with no open admission round", () => {
     const mid = await q(`select state, reason_class, invitation_id from public.waitlist_invitation_batch_items bi join public.waitlist_invitation_batches b on b.id = bi.batch_id where b.studio_id=$1`, [f.studioId]);
     expect(mid.every((i) => i.state === "claimed" && i.reason_class === null && i.invitation_id === null)).toBe(true);
     expect(await rounds(f.studioId)).toEqual({ total: 0, open: 0 });
-    // Before the lease has passed nothing is claimable again; after it, the recovery round (fault gone) takes them.
     expect((await runBatchChunk(deps(() => "accepted", log), FIVE, { mode: "background" })).ok && log.length).toBe(0);
     await new Promise((res) => setTimeout(res, 5_500));
     const out = await drainWith(deps(() => "accepted", log), FIVE);
@@ -627,9 +591,6 @@ describe("a studio with no open admission round", () => {
   }, 40_000);
 });
 
-// ---- fairness across studios in the BACKGROUND round -------------------------------------------------------------------------------------------
-// The claim command walks studios oldest batch first and does not rotate between calls, so a background round that asked for `total` from one studio
-// would give that studio every slot until its batch is done. A background round claims one item per studio per pass instead.
 describe("the background round shares its slots across studios", () => {
   it("TWO studios pending: both get items in the FIRST background round, the older one first, and everything is later sent exactly once", async () => {
     const a = await seed("fa", {});

@@ -4,11 +4,6 @@ import path from "node:path";
 
 import { isCurrentSection } from "@/app/(app)/PrimaryNavLink";
 
-// HON-124 PR 1 (mobile navigation + booking feedback). Source contracts for the
-// parts a node-environment suite can see; the behaviour itself (focus after
-// Escape, one booking row after a double press) is proved in the browser by
-// e2e/hon124-nav-booking-mobile.spec.ts.
-
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const codeOnly = (source: string) =>
@@ -27,9 +22,7 @@ describe("item 10: the app phone menu", () => {
   it("marks the current destination with the desktop row's own rule", () => {
     expect(APP_MENU).toContain('from "./PrimaryNavLink"');
     expect(APP_MENU).toContain("isCurrentSection(pathname, href, match)");
-    // Both link renderers (working surfaces and account actions) carry it.
     expect(APP_MENU.match(/aria-current=\{currentFor\(/g) ?? []).toHaveLength(2);
-    // Dashboard is EXACT, or every /dashboard/... page (Capacity) would mark it.
     expect(APP_MENU).toMatch(/href: "\/dashboard", label: "Dashboard", match: "exact"/);
   });
 
@@ -44,7 +37,6 @@ describe("item 10: the app phone menu", () => {
     expect(APP_MENU).toMatch(
       /e\.key === "Escape" && rootRef\.current\?\.contains\(document\.activeElement\)\)\s*\{\s*triggerRef\.current\?\.focus\(\);/,
     );
-    // Focus first, THEN the one dismissal rule.
     const focusAt = APP_MENU.indexOf("triggerRef.current?.focus();\n      }\n      if (e.key === \"Escape\") close();");
     expect(focusAt).toBeGreaterThan(-1);
   });
@@ -63,7 +55,6 @@ describe("item 10: the marketing phone menu", () => {
   });
 
   it("its fade stops under reduced motion", () => {
-    // Opens on the first frame: the fade exists only in the CLOSED branch.
     expect(SITE_MENU).toContain('${open ? "" : "transition-opacity duration-200 motion-reduce:transition-none"}');
   });
 });
@@ -77,7 +68,6 @@ describe("items 4 + 19: the public booking submit", () => {
     expect(guard).toBeGreaterThan(-1);
     expect(take).toBeGreaterThan(guard);
     expect(post).toBeGreaterThan(take);
-    // Released in finally, so a refused booking can be corrected and resent.
     expect(BOOK_FORM).toMatch(/finally \{\s*submitLockRef\.current = false;\s*\}/);
   });
 
@@ -85,7 +75,6 @@ describe("items 4 + 19: the public booking submit", () => {
     expect(BOOK_FORM).toMatch(
       /if \(r\.code === "slot_taken"\) \{\s*setPicked\(null\);\s*keepErrorOnRefetchRef\.current = true;\s*setSlotsRetry\(\(n\) => n \+ 1\);\s*\}/,
     );
-    // ...and that refetch does not wipe the refusal it was asked for.
     expect(BOOK_FORM).toMatch(
       /if \(keepErrorOnRefetchRef\.current\) keepErrorOnRefetchRef\.current = false;\s*else setError\(null\);/,
     );

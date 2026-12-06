@@ -1,14 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// THE xCell CHOICE SURVIVES A FAILING HISTORY QUERY.
-//
-// studioHasLegacyMachineHistory asks the 0301 columns first. Without 0301 that
-// query fails as a whole; it then asks the older schema's question, and if even
-// that fails the existing workflow is still offered, because hiding the
-// studio's own default is the worse error.
-// ===========================================================================
-
 type Answer = { count: number | null; error: { code?: string } | null };
 const answers: Answer[] = [];
 const filters: string[] = [];
@@ -27,7 +18,6 @@ vi.mock("@/lib/supabase/server", () => ({
       filters.push(`or:${a.join(",")}`);
       return next();
     };
-    // the fallback query ends at .not(...), awaited directly
     chain.then = (res: (v: unknown) => unknown) => next().then(res);
     return { from: () => chain };
   },

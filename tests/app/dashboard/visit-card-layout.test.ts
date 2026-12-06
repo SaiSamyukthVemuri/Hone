@@ -1,9 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 
-// Practitioner feedback on the dashboard visit card (26 Nov 2026), proved on the REAL components through react-dom/server
-// (the repo has no @testing-library), one block per point. The browser runs prove layout; this proves the markup.
-
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: () => undefined, push: () => undefined, prefetch: () => undefined }),
   usePathname: () => "/dashboard",
@@ -53,7 +50,6 @@ describe("1. ONE action row, one size", () => {
       expect(html, id).toContain(`data-testid="${id}"`);
     }
     expect(html).toContain("Checkout");
-    // The group wraps inside itself on a phone instead of scattering.
     expect(attr(html.slice(0, html.indexOf(">") + 1), "class")).toMatch(/\bflex\b.*\bflex-wrap\b/);
   });
 
@@ -75,9 +71,7 @@ describe("1. ONE action row, one size", () => {
     const html = actionRow(checkoutControl);
     const buttons = tags(html, /<(a|button)\b[^>]*>/g).filter(t => /today-|mark-appointment-complete/.test(t));
     expect(buttons).toHaveLength(6);
-    // PendingLink only prepends `relative` (the pending overlay's positioning context); the look itself is identical.
     for (const tag of buttons) expect(attr(tag, "class").replace(/^relative /, ""), tag).toBe(VISIT_ACTION_CLASS);
-    // The shared compact size: 12px type and a 44px box on EVERY pointer (touch floor kept). No dark primary fill, no 14px type.
     expect(VISIT_ACTION_CLASS).toMatch(/text-xs/);
     expect(VISIT_ACTION_CLASS).toMatch(/min-h-\[44px\]/);
     expect(VISIT_ACTION_CLASS).toMatch(/pointer-fine:min-h-11!/);
@@ -159,7 +153,6 @@ describe("4. Last visit details are ON the card by default", () => {
   });
   it("keeps the open / close control as a secondary Hide button", () => {
     expect(html).toContain("Hide last visit details");
-    // The accessible name stays constant; aria-expanded carries the state.
     expect(html).toContain('aria-label="Last visit details for Ada Synthetic"');
   });
 });

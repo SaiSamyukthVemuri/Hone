@@ -9,7 +9,6 @@ vi.mock("@/components/pending-link", () => ({ PendingLink: ({ href, className, c
 vi.mock("@/components/pending-button", () => ({ PendingButton: ({ children, disabled }: { children: string; disabled?: boolean }) => createElement("button", { type: "submit", disabled }, children) }));
 import { WaitlistScreen } from "@/app/(app)/financials/analytics/waitlist-screen";
 
-// The whole rendered page, with the real builders: a figure that cannot be supported reads in words, never as 0.
 const NOW = new Date("2026-11-22T12:00:00Z");
 const full: OutcomeCounts = { total: 10, linkUsed: 5, declined: 1, expiredRecorded: 1, deadlinePassed: 1, released: 1, open: 1 };
 const command: CommandCounts = { invitationsTotal: 10, peopleInvited: 8, bookedLinkedLive: 3, bookedThenCancelled: 1, convertedUnlinked: 1 };

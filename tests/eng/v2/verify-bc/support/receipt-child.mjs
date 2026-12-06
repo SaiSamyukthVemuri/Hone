@@ -1,5 +1,3 @@
-// Child process for receipt crash and concurrency scenarios.
-// argv: <receipts.mjs path> <mutant|real> <dir> <mode: loop|batch> <count> <id>
 import { receiptsApi } from "./receipt-mutants.mjs";
 
 const [modulePath, mutant, dir, mode, countArg, id] = process.argv.slice(2);

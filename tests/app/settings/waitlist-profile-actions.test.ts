@@ -2,21 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// ===========================================================================
-// WAIT-04A — manual entry, legacy import, and stated availability
-// ===========================================================================
-//
-// THESE PROVE THE SEAM, NOT THE RULE. Owner re-derivation, the provenance
-// CHECK, the one-active-per-email index and the refusal vocabulary all belong
-// to migration 0193 and are proved in the DB suites. What can go wrong HERE is
-// the wiring: calling the wrong command, trusting a browser-supplied tenant,
-// reading a refusal as a success, writing a table directly, inventing a default
-// the person never gave, or putting an internal code in front of a practitioner.
-//
-// All three commands shipped in 0193 with ZERO application callers. That is the
-// defect this slice closes, and it is the reason these tests assert the ARGUMENT
-// SHAPE as hard as the outcome: nothing has ever exercised these call sites.
-
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: vi.fn(),
@@ -46,10 +31,6 @@ let errors: string[] = [];
 
 function arrangeRpc(reply: { data?: unknown; error?: { code?: string } | null }) {
   vi.mocked(createAdminClient).mockReturnValue({
-    // A DIRECT TABLE WRITE IS A FAILURE, NOT A FALLBACK. 0185 grants
-    // `authenticated` SELECT and nothing else, and 0193 grants column-SELECT
-    // only, so anything reaching here is a design error rather than something
-    // to answer.
     from: (table: string) => {
       tableTouches.push(table);
       throw new Error(`the waitlist profile action must not touch tables directly: ${table}`);
@@ -72,7 +53,6 @@ function arrangeActor(
   } as unknown as Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>);
 }
 
-/** `returns table (result, entry_id)` arrives as an array of rows. */
 function rows(result: string) {
   return [{ result, entry_id: ENTRY }];
 }
@@ -93,8 +73,6 @@ beforeEach(() => {
   });
   arrangeActor();
 });
-
-// ---------------------------------------------------------------------------
 
 describe("stated availability", () => {
   it("calls 0193's command with a SERVER-DERIVED tenant and actor", async () => {
@@ -120,7 +98,6 @@ describe("stated availability", () => {
   });
 
   it("IGNORES a browser-supplied studio or actor", async () => {
-    // The form can name anything; only the session decides the tenant.
     arrangeRpc({ data: "stated" });
     await setWaitlistAvailabilityAction(
       form({
@@ -137,9 +114,6 @@ describe("stated availability", () => {
   });
 
   it("treats all THREE success codes as recorded", async () => {
-    // `stated`, `changed` and `confirmed` are different facts in the two
-    // timestamp columns, and all three mean the write happened. Reading only
-    // one as success would report a re-confirmation as a failure.
     for (const code of ["stated", "changed", "confirmed"]) {
       arrangeRpc({ data: code });
       const res = await setWaitlistAvailabilityAction(
@@ -159,8 +133,6 @@ describe("stated availability", () => {
   });
 
   it("refuses an EMPTY preference rather than defaulting one", async () => {
-    // The select's placeholder submits "". Writing a default here would record
-    // an answer the person never gave.
     arrangeRpc({ data: "stated" });
     const res = await setWaitlistAvailabilityAction(form({ entry_id: ENTRY, preference: "" }));
     expect(res.ok).toBe(false);
@@ -202,12 +174,8 @@ describe("stated availability", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
 describe("manual entry", () => {
   it("calls 0193's command and CANNOT supply a joined_at", async () => {
-    // The command owns the date. Someone the studio adds now joined now, and
-    // there is no parameter through which this form could say otherwise.
     arrangeRpc({ data: rows("created") });
     const res = await addWaitlistEntryAction(
       form({ name: "Jo Smith", email: "jo@example.com", phone: "555 0100", preference: "weekdays" }),
@@ -248,10 +216,6 @@ describe("manual entry", () => {
   });
 
   it("reads a TABLE-shaped refusal as a refusal, not a success", async () => {
-    // The scalar commands return a string; these return rows. Reading `data`
-    // as a string here would make every outcome — including `created` — look
-    // like a refusal, and reading truthiness would make every refusal look
-    // like a success.
     arrangeRpc({ data: rows("already_waiting") });
     const res = await addWaitlistEntryAction(form({ name: "Jo", email: "jo@example.com" }));
     expect(res.ok).toBe(false);
@@ -279,8 +243,6 @@ describe("manual entry", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
 describe("legacy import", () => {
   it("sends the supplied date under operator_supplied provenance", async () => {
     arrangeRpc({ data: rows("imported") });
@@ -296,8 +258,6 @@ describe("legacy import", () => {
     expect(res).toEqual({ ok: true });
     expect(calls[0].name).toBe("import_legacy_waitlist_entry");
     expect(calls[0].args.p_provenance).toBe("operator_supplied");
-    // NOT the bare string. Local midnight in the studio's own zone, as an
-    // explicit instant, so the database session's timezone decides nothing.
     expect(calls[0].args.p_joined_at).toBe("2025-03-04T05:00:00.000Z");
     expect(localDateString(new Date(String(calls[0].args.p_joined_at)), "America/Toronto")).toBe(
       "2025-03-04",
@@ -305,10 +265,6 @@ describe("legacy import", () => {
   });
 
   it("under UNKNOWN provenance it sends NO date, even when the field is filled", async () => {
-    // A date left in the form by a change of mind must not leak into a row the
-    // studio just said it has no date for. The command would stamp its own
-    // import instant and record `unknown`; sending a date would instead assert
-    // a join date nobody stands behind.
     arrangeRpc({ data: rows("imported") });
     await importLegacyWaitlistEntryAction(
       form({
@@ -323,8 +279,6 @@ describe("legacy import", () => {
   });
 
   it("refuses to offer 'form' provenance at all", async () => {
-    // 0193's CHECK binds `form` to source = 'public_booking'. Only the public
-    // form may claim the form stamped it, and this path must not even ask.
     arrangeRpc({ data: rows("imported") });
     const res = await importLegacyWaitlistEntryAction(
       form({ name: "Ada", email: "ada@example.com", provenance: "form", joined_at: "2025-03-04" }),
@@ -343,8 +297,6 @@ describe("legacy import", () => {
   });
 
   it("requires a provenance — a blank answer is not 'unknown'", async () => {
-    // Defaulting to `unknown` would silently discard a date the studio has,
-    // and defaulting to `operator_supplied` would assert one it does not.
     arrangeRpc({ data: rows("imported") });
     const res = await importLegacyWaitlistEntryAction(
       form({ name: "Ada", email: "ada@example.com" }),
@@ -381,8 +333,6 @@ describe("legacy import", () => {
   });
 
   it("a practitioner with no user_id is refused rather than sending null", async () => {
-    // Nullable in the schema for an invited practitioner who has never signed
-    // in; the command would answer `invalid_input`, which says nothing useful.
     arrangeActor("owner", null);
     arrangeRpc({ data: rows("imported") });
     const res = await importLegacyWaitlistEntryAction(
@@ -393,8 +343,6 @@ describe("legacy import", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
 describe("source contract", () => {
   const src = readFileSync(
     join(process.cwd(), "app/(app)/settings/waitlist/profile-actions.ts"),
@@ -402,8 +350,6 @@ describe("source contract", () => {
   );
 
   it("performs NO DML of its own — every write is a 0193 command", () => {
-    // The behavioural tests above throw if `.from()` is reached, but only on
-    // the paths they exercise. This asserts it for the whole file.
     expect(src).not.toMatch(/\.from\(/);
     expect(src).not.toMatch(/\.(insert|update|upsert|delete)\(/);
   });
@@ -418,53 +364,13 @@ describe("source contract", () => {
   });
 
   it("never reads a tenant or an actor from the form", () => {
-    // The only `formData.get` calls are through the two named readers, and
-    // neither a studio nor a user id is ever among the fields they read.
     for (const forbidden of ['"studio_id"', '"p_studio_id"', '"actor_user_id"', '"user_id"']) {
       expect(src, `${forbidden} read from the form`).not.toContain(`formData, ${forbidden}`);
     }
   });
 });
 
-// ===========================================================================
-// P2 4028093980 — AN IMPORTED DATE IS A DATE IN THE STUDIO'S DAY
-// ===========================================================================
-//
-// `p_joined_at` is `timestamptz`. A bare 'YYYY-MM-DD' lets the DATABASE
-// SESSION's timezone decide which instant it names, and that session is UTC.
-// Measured, before the repair:
-//
-//     America/Toronto  "2025-03-04" as UTC -> rendered back as 2025-03-03
-//
-// One day earlier than the practitioner typed — and `joined_at` is half of the
-// (joined_at, id) total order, so the error is not cosmetic: it moves the
-// person's position in the queue.
-
-// ===========================================================================
-// P2 4028386762 — THE EARLIEST REAL INSTANT OF A LOCAL CALENDAR DATE
-// ===========================================================================
-//
-// THE PROPERTY, and the only one that matters:
-//
-//     the returned instant renders as the requested YYYY-MM-DD in the studio's
-//     timezone, and NO EARLIER INSTANT DOES.
-//
-// The first repair sampled candidate wall-clock times and took the first that
-// landed on the right date. That is a sampling answer to a boundary question,
-// and it silently returned a LATER instant wherever a local day began off the
-// sample grid — measured against real IANA data. `joined_at` is half of the
-// (joined_at, id) queue order, so "30 minutes late" is a queue-position error,
-// not a rounding detail.
-//
-// Refining the grid would have moved the failures, not removed them:
-// Kiritimati's day begins on a 20-minute boundary. So every assertion below
-// checks the PROPERTY rather than a grid, via `isFirstInstantOf`.
 describe("the earliest real instant of a local date", () => {
-  /**
-   * The property itself, checked in one millisecond. This is the assertion the
-   * whole suite is built on — a test that only checked "renders as ymd" would
-   * pass on every instant of the day and would have passed on the defect.
-   */
   function isFirstInstantOf(iso: string | null, ymd: string, tz: string): boolean {
     if (iso === null) return false;
     const t = Date.parse(iso);
@@ -480,25 +386,15 @@ describe("the earliest real instant of a local date", () => {
   }
 
   it("PARAMARIBO 1984-10-01 — the permanent regression case", () => {
-    // The zone moved from -03:30 to -03:00 at midnight, so local 00:00 never
-    // happened and the day began at local 00:30. No wall-clock string names
-    // that instant; only the transition does.
-    //
-    // The hourly probe returned 1984-10-01T04:00:00.000Z — thirty minutes
-    // after the day had already started, placing this person behind anyone
-    // imported in that half hour.
     const tz = "America/Paramaribo";
     const iso = firstInstant("1984-10-01", tz);
     expect(iso).toBe("1984-10-01T03:30:00.000Z");
     expect(localDateString(new Date(Date.parse(iso!)), tz)).toBe("1984-10-01");
     expect(isFirstInstantOf(iso, "1984-10-01", tz)).toBe(true);
-    // Stated as its own assertion so the defect cannot return quietly.
     expect(iso).not.toBe("1984-10-01T04:00:00.000Z");
   });
 
   it("FRACTIONAL and non-hour boundaries are exact, not rounded up", () => {
-    // Every one of these was wrong under the hourly probe. The expected values
-    // are the real transition instants, not a grid.
     for (const [tz, ymd, expected] of [
       ["America/Paramaribo", "1984-10-01", "1984-10-01T03:30:00.000Z"],
       ["Pacific/Rarotonga", "1984-10-28", "1984-10-28T10:00:00.000Z"],
@@ -511,19 +407,10 @@ describe("the earliest real instant of a local date", () => {
   });
 
   it("REPEATED MIDNIGHT resolves to the EARLIER occurrence", () => {
-    // Europe/Sofia fell back exactly at midnight on 1979-10-01, so local 00:00
-    // happened TWICE — at 21:00Z and again at 22:00Z. The day began at the
-    // first one.
-    //
-    // This is the case that killed the offset-correction approach: correcting
-    // the offset twice converged on 22:00Z, an hour into a day that had already
-    // started. The first-instant property caught it and turned a wrong instant
-    // into a refusal, which is how a real date came to be rejected outright.
     const tz = "Europe/Sofia";
     const iso = firstInstant("1979-10-01", tz);
     expect(iso).toBe("1979-09-30T21:00:00.000Z");
     expect(isFirstInstantOf(iso, "1979-10-01", tz)).toBe(true);
-    // Both are local midnight of the same date; only the first begins the day.
     expect(localTimeString(new Date("1979-09-30T22:00:00.000Z"), tz)).toBe("00:00");
     expect(localDateString(new Date("1979-09-30T22:00:00.000Z"), tz)).toBe("1979-10-01");
     expect(iso).not.toBe("1979-09-30T22:00:00.000Z");
@@ -534,15 +421,12 @@ describe("the earliest real instant of a local date", () => {
     expect(iso).toBe("2025-03-04T05:00:00.000Z");
     expect(localTimeString(new Date(Date.parse(iso!)), "America/Toronto")).toBe("00:00");
     expect(isFirstInstantOf(iso, "2025-03-04", "America/Toronto")).toBe(true);
-    // The defect this whole conversion exists to remove: the naive UTC reading
-    // renders the PREVIOUS day.
     expect(localDateString(new Date("2025-03-04T00:00:00.000Z"), "America/Toronto")).toBe(
       "2025-03-03",
     );
   });
 
   it("SKIPPED MIDNIGHT resolves to the first representable instant", () => {
-    // These zones shift forward AT midnight, so the day starts at 01:00 local.
     for (const [tz, ymd, expected] of [
       ["America/Santiago", "2025-09-07", "2025-09-07T04:00:00.000Z"],
       ["America/Havana", "2025-03-09", "2025-03-09T05:00:00.000Z"],
@@ -566,7 +450,6 @@ describe("the earliest real instant of a local date", () => {
     ] as const) {
       expect(isFirstInstantOf(firstInstant(ymd, tz), ymd, tz), `${tz} ${ymd}`).toBe(true);
     }
-    // Non-hour offsets land off the hour, which is the point of asserting them.
     expect(firstInstant("2025-03-04", "Asia/Kolkata")).toBe("2025-03-03T18:30:00.000Z");
     expect(firstInstant("2025-03-04", "Asia/Kathmandu")).toBe("2025-03-03T18:15:00.000Z");
   });
@@ -602,8 +485,6 @@ describe("the earliest real instant of a local date", () => {
   });
 
   it("TODAY in a positive-offset zone is never pushed into the future", () => {
-    // The command refuses a future `joined_at`, so a legitimate import must not
-    // be manufactured into one.
     for (const tz of ["Australia/Sydney", "Pacific/Auckland", "Asia/Kathmandu"]) {
       const today = localDateString(new Date(), tz);
       const iso = firstInstant(today, tz);
@@ -613,8 +494,6 @@ describe("the earliest real instant of a local date", () => {
   });
 
   it("A SKIPPED LOCAL DATE is refused — there is no first instant to return", () => {
-    // Both zones crossed the date line and the calendar date never occurred
-    // locally. Returning any instant would name a day that did not happen.
     expect(firstInstant("2011-12-30", "Pacific/Apia")).toBeNull();
     expect(firstInstant("1994-12-31", "Pacific/Kiritimati")).toBeNull();
   });
@@ -639,9 +518,6 @@ describe("the earliest real instant of a local date", () => {
   });
 
   it("SWEEP — the property holds across every zone the platform knows", () => {
-    // Not a spot check: the defect was invisible precisely because the obvious
-    // zones were fine. Sampled across zones and decades, every answer must
-    // either be the first instant or an honest refusal.
     const zones: string[] =
       typeof (Intl as unknown as { supportedValuesOf?: (k: string) => string[] })
         .supportedValuesOf === "function"
@@ -651,12 +527,6 @@ describe("the earliest real instant of a local date", () => {
         : ["America/Toronto", "Australia/Sydney", "America/Paramaribo"];
     expect(zones.length).toBeGreaterThan(50);
 
-    // SAMPLED, AND SAID SO. The full set costs ~11s of Intl work, and a
-    // CPU-bound test that long starves its neighbours: it pushed an unrelated
-    // 15s booking test into a timeout when the suite ran them concurrently.
-    // Every fourth zone keeps the breadth that makes this sweep worth having,
-    // and every zone known to be hard is added back explicitly so the sampling
-    // can never drop the cases this repair exists for.
     const HARD_ZONES = [
       "America/Paramaribo",
       "Pacific/Kiritimati",
@@ -677,17 +547,9 @@ describe("the earliest real instant of a local date", () => {
 
     const failures: string[] = [];
     for (const tz of sampled) {
-      // The four dates that carry every hard case between them: Kiritimati's
-      // 20-minute boundary and Sofia's repeated midnight (1979-10-01),
-      // Paramaribo's skipped fractional midnight (1984-10-01), Rarotonga's
-      // half-hour boundary (1984-10-28), and an ordinary modern transition.
-      // Dates that do not exist anywhere are covered by their own test; they
-      // are excluded here only because the sweep's cost is per zone-date and
-      // this lane's budget is real.
       for (const ymd of ["1979-10-01", "1984-10-01", "1984-10-28", "2025-03-09"]) {
         const iso = firstInstant(ymd, tz);
         if (iso === null) {
-          // A refusal is only honest when no instant renders as that date.
           const base = Date.parse(`${ymd}T00:00:00.000Z`);
           let exists = false;
           for (let h = -14; h <= 14 && !exists; h += 1) {
@@ -746,16 +608,11 @@ describe("the earliest real instant of a local date", () => {
 
   it("SOURCE CONTRACT — a boundary search, not a wall-clock grid", () => {
     const src = readFileSync(join(process.cwd(), "lib/waitlist/studio-local-date.ts"), "utf8");
-    // The existing timezone machinery, not a new dependency and not a second
-    // date implementation.
     expect(src).toContain("@/lib/booking/tz");
     expect(src).toContain("tzOffsetMinutes");
     expect(src).toContain("localDateString");
-    // `new Date("YYYY-MM-DD")` parses as UTC, which IS the defect.
     expect(src).not.toMatch(/new Date\(\s*(typed|ymd|joinedAt|localDate)\s*\)/);
-    // No date library was added.
     expect(src).not.toMatch(/from "(date-fns|luxon|dayjs|moment|@js-joda)/);
-    // And the action file must not have grown its own second implementation.
     const action = readFileSync(
       join(process.cwd(), "app/(app)/settings/waitlist/profile-actions.ts"),
       "utf8",

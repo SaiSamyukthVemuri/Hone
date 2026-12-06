@@ -2,12 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// SEC-004. Drives the REAL publicBookAppointmentAction with tripwires (same
-// scaffold as new-client-waitlist-gate.test.ts). Expiry and single use of the
-// confirmation that replaces attachment - the portal's emailed link - are
-// owned by tests/app/portal/login/magic-link-ttl.test.ts; this surface mints no
-// confirmation of its own, so there is no token here to expire or replay.
-
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
@@ -37,8 +31,6 @@ function resetTripwires() {
 
 const scenario = {
   existingClientOnFile: false,
-  // The studio the matching clients row belongs to. The fake HONOURS the
-  // lookup's studio_id filter, so a row in another studio can never match.
   clientStudioId: STUDIO_ID,
   clientSmsConsentAt: null as string | null,
   rpcResult: "created" as string,
@@ -122,13 +114,6 @@ const admin = {
   },
 };
 
-// NEW-CLIENT-MODE-01: the admission authority now performs the read these
-// suites used to make via the env predicate. Delegating to the REAL
-// `resolveAdmission` with no stored value routes it through the transition
-// bridge, so every `stubEnv` below keeps meaning exactly what it meant.
-// A test-set admission state, for the cases that must drive the FOUR modes
-// directly rather than through the env bridge. `null` keeps the historical
-// behaviour, so every pre-existing `setEnv` case below is untouched.
 let admissionOverride:
   | import("@/lib/booking/new-client-admission").NewClientAdmission
   | null = null;
@@ -151,10 +136,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   };
 });
 
-// The invitation authority is mocked so the ORDER can be observed: under
-// `closed` or an unreadable mode the admission refusal must come back WITHOUT
-// this ever being called, which is what makes "refuses before authorisation"
-// a behavioural fact rather than a reading of the source.
 const authorizeCalls: unknown[] = [];
 let authorizeResult: "authorized" | "scope_refused" = "authorized";
 
@@ -194,8 +175,6 @@ vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://studio
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => ({
     id: STUDIO_ID,
-    // THE SERVER-RESOLVED SLUG. The gate must consult this, never the posted
-    // one, so a forged test below posts a different value.
     slug: SLUG,
     name: "Waitlisted Studio",
     owner_email: "owner@studio.test",
@@ -251,7 +230,6 @@ vi.mock("@/lib/analytics/server", () => ({
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: (p: unknown) => { practitionerNotifications.push(p); },
 }));
-
 
 const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
 
@@ -318,7 +296,6 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     const matched = await publicBookAppointmentAction(form({ client_type: "existing" }));
     scenario.existingClientOnFile = false;
     const unmatched = await publicBookAppointmentAction(form({ client_type: "existing", email: "nobody@example.test" }));
-    // An ARCHIVED client reads as unmatched (the lookup is active-only).
     const archived = await publicBookAppointmentAction(form({ client_type: "existing", email: "archived@example.test" }));
     expect(unmatched).toEqual(matched);
     expect(archived).toEqual(matched);
@@ -378,8 +355,6 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     const r = await publicBookAppointmentAction(form());
     expect(eqCalls).toContainEqual(["studio_id", STUDIO_ID]);
     expect(eqCalls.some(([c, v]) => c === "studio_id" && v === OTHER_STUDIO_ID)).toBe(false);
-    // Not matched, so it is an ordinary new-client booking in THIS studio, and
-    // it passes no client id to the command.
     expect(r.ok).toBe(true);
     expect(rpcCalls).toEqual(["create_public_appointment_for_new_client"]);
   });
@@ -401,19 +376,9 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     expect(rpcCalls.length).toBeGreaterThan(0);
   });
 
-  // KNOWN RESIDUAL - PINNED, NOT HIDDEN (Insurance PEER-1132 F1).
-  //
-  // The action's lookup and the database commit are not one step. An ACTIVE
-  // client with the submitted email that appears in between (staff "Add
-  // Client" takes no studio lock; a concurrent public booking can create one)
-  // is ADOPTED by create_public_appointment_for_new_client, and the booking
-  // lands on that client. Only an ARCHIVED winner is refused. The DB-side fix
-  // is the 0256 request; WHEN IT LANDS, FLIP THESE TWO TESTS to expect the
-  // refusal. They exist so the window is documented, not rediscovered.
   it("KNOWN RESIDUAL: an ACTIVE client created between the lookup and the commit is adopted by the command (booked, not refused)", async () => {
-    scenario.existingClientOnFile = false; // the lookup saw nobody...
+    scenario.existingClientOnFile = false;
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
-    // ...but the command, under its lock, resolves an active client and books on it.
     const r = await publicBookAppointmentAction(form({ email: "raced@example.test" }));
     expect(r.ok, "documents the residual: this is an attach, closed only by 0256").toBe(true);
     expect(rpcCalls).toEqual(["create_public_appointment_for_new_client"]);
@@ -423,9 +388,7 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
     const sql = readFileSync(join(process.cwd(), "supabase/migrations/0204_new_client_admission_mode.sql"), "utf8");
     const start = sql.indexOf("function public.create_public_appointment_for_new_client");
     const body = sql.slice(start, sql.indexOf("\n$$;", start));
-    // The lookup under the lock keeps an ACTIVE row's id and carries on...
     expect(body).toMatch(/select c\.id, c\.archived_at is not null\s+into v_client_id, v_archived/);
-    // ...and the only identity refusal is the archived one.
     const refusals = [...body.matchAll(/select '([a-z_]+)'::text/g)].map((m) => m[1]);
     expect(refusals).toContain("archived_client_collision");
     expect(refusals).not.toContain("existing_client_requires_confirmation");

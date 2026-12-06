@@ -3,11 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { adminTx, closePool } from "./helpers/harness";
 
-// 0391 guard: refuse only when leads EXIST but no lead alert proves the RPC path was used. A database with no leads at
-// all has nothing to protect (a fresh chain starts empty: 0213 creates platform_lead_alerts with no rows).
-//
-// Each case runs inside one transaction that is always rolled back: the pre-0391 state is rebuilt from the rollback file,
-// the lead tables are emptied for the case, and the migration body (minus its own begin/commit) runs under a savepoint.
 const ROOT = join(__dirname, "..", "..", "supabase");
 const UP = readFileSync(join(ROOT, "migrations", "0391_retire_direct_public_lead_inserts.sql"), "utf8")
   .replace(/^begin;\s*$/m, "")
@@ -32,7 +27,7 @@ async function run(setup: (q: (t: string, p?: unknown[]) => Promise<any>) => Pro
       await q("delete from public.demo_requests");
       await q("delete from public.waitlist");
       await q("set local session_replication_role = origin");
-      await q(DOWN); // pre-0391 state: both anonymous insert policies and the table privileges are back
+      await q(DOWN);
       await setup(q);
       await q("savepoint before_up");
       let ok = true;
@@ -76,8 +71,8 @@ describe("0391 guard: leads without any alert refuse; an empty or alerted databa
     expect(o.ok).toBe(false);
     expect(o.code).toBe("23514");
     expect(o.message).toContain("no platform lead alert exists");
-    expect(o.policies).toBe(2); // both insert policies still present
-    expect(o.anonPrivs).toBeGreaterThan(0); // anon still holds its privileges
+    expect(o.policies).toBe(2);
+    expect(o.anonPrivs).toBeGreaterThan(0);
   });
 
   it("(b2) a waitlist lead alone also refuses", async () => {
@@ -92,7 +87,7 @@ describe("0391 guard: leads without any alert refuse; an empty or alerted databa
     const o = await run(async (q) => {
       await q("select public.record_platform_early_access_signup($1)", [`guard-a-${Date.now()}@example.com`]);
       await lead(q);
-      await q("update public.demo_requests set created_at = now() - interval '1 day'"); // an older lead, before the first alert
+      await q("update public.demo_requests set created_at = now() - interval '1 day'");
     });
     expect(o.ok).toBe(true);
     expect(o.policies).toBe(0);
@@ -109,7 +104,6 @@ describe("0391 guard: leads without any alert refuse; an empty or alerted databa
   it("(e) the later check is unchanged: a lead after the first alert with no alert still refuses", async () => {
     const o = await run(async (q) => {
       await q("select public.record_platform_early_access_signup($1)", [`guard-e-${Date.now()}@example.com`]);
-      // now() is frozen inside one transaction, so give the unalerted lead an explicit later created_at
       await q("insert into public.demo_requests (name, email, created_at) values ('Late Lead', $1, now() + interval '1 minute')", [`guard-l-${Date.now()}@example.com`]);
     });
     expect(o.ok).toBe(false);

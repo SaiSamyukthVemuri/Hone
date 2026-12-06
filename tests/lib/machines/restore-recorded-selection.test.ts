@@ -6,11 +6,6 @@ import { SYNTHETIC_DEMO_PROFILE } from "@/lib/machines/synthetic-profile";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import type { StudioDevice } from "@/lib/machines/selection";
 
-// HON-8 reload continuity: a reopened visit comes back on the machine and mode
-// its LAST SAVED capture used, not on whatever the practitioner happens to have
-// remembered since. Current schema: every recorded reading already carries its
-// unit (studio_machine_id), mode and capture.
-
 const scope = { studioId: "studio-1", practitionerId: "pract-1" };
 const profile = SYNTHETIC_DEMO_PROFILE;
 const catalogue = [profile];

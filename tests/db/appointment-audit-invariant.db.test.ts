@@ -2,56 +2,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, asUser, closePool } from "./helpers/harness";
 
-// ===========================================================================
-// Appointment boundary B2 — T5.1..T5.6
-// The audit invariant, measured across ALL eight appointment commands
-// ===========================================================================
-//
-// Per-command audit assertions already exist in isolation
-// (public-appointment-command.db.test.ts:143, public-reschedule-command.db.test.ts:292/739,
-// practitioner-move-appointment.db.test.ts:97). Nothing measured the INVARIANT
-// across commands, which is what this file adds.
-//
-// One precision on the audit's wording. It groups eight commands under
-// "every status change writes an audit row", but `move_or_reassign_appointment`
-// is an audited lifecycle mutation that does NOT normally change `status` —
-// a move keeps the appointment 'confirmed'. Requiring a status change from it
-// would be wrong. So the invariant is split in two:
-//
-//   T5.1a  every successful lifecycle mutation writes its expected audit row;
-//   T5.1b  every successful STATUS TRANSITION strictly increases the
-//          appointment's audit-row count.
-//
-// `actor_id` is a bare uuid with no foreign key and no correlation to
-// `actor_type` (0010:220-221) — only `actor_type` is CHECKed. T5.3 is the only
-// place in the repository where that correlation is asserted at all.
-//
-// This file adds no migration and changes no application code.
-
-// ---------------------------------------------------------------------------
-// Local fixtures. Deliberately NOT added to tests/db/helpers/harness.ts:
-// touching tests/db/helpers/** sets full_matrix_required in
-// scripts/classify-changes.mjs, which would widen CI for a test-only PR.
-// ---------------------------------------------------------------------------
-
-// 64 lowercase hex — appointments_cancellation_token_hash_check demands
-// `^[a-f0-9]{64}$`, and the column carries a GLOBAL partial unique index, so
-// this is called fresh per appointment and never hoisted into a const.
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 
-// Millisecond-clean whole UTC hours, relative to today.
-//
-// Both public commands refuse anything else:
-//   * `create_public_appointment` rejects sub-millisecond input outright
-//     (`p_starts_at is distinct from date_trunc('milliseconds', p_starts_at)`)
-//     rather than truncating it, and only accepts exact members of
-//     public_booking_slot_candidates() — hourly anchors from the 00:00 open;
-//   * both enforce a booking horizon of public_booking_horizon_months * 31
-//     days, which is why nothing here uses the repo's usual fixed far-future
-//     date (2031-…) — that would return 'outside_horizon'.
-//
-// The Node clock only SELECTS a slot here; no assertion is made against it.
-// Every temporal assertion in this file reads the database clock (T5.4).
 function at(days: number, hh: number, mm = 0): string {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + days);
@@ -69,10 +21,6 @@ type Fixture = {
   serviceId: string;
 };
 
-// One self-contained studio per behavioural test. Sharing a studio across
-// tests would put every fixture under the same studio-wide GiST exclusion
-// (`no_overlapping_appointments_studio_wide`, active while capacity is off),
-// so an unrelated earlier booking could become the reason a later one fails.
 async function seedFixture(label: string): Promise<Fixture> {
   const studioId = randomUUID();
   const ownerUserId = randomUUID();
@@ -85,7 +33,6 @@ async function seedFixture(label: string): Promise<Fixture> {
   const ownerEmail = `${tag}-owner@harness.local`;
   const memberEmail = `${tag}-member@harness.local`;
 
-  // auth.users FIRST — practitioners.user_id is an FK.
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [
     ownerUserId,
     ownerEmail,
@@ -95,9 +42,6 @@ async function seedFixture(label: string): Promise<Fixture> {
     memberEmail,
   ]);
 
-  // buffer_minutes = 0 so appointment_buffer_conflict / HB001 can never be the
-  // reason a command refuses; capacity stays at its default OFF, which is the
-  // shipped posture for every studio today.
   await adminQuery(
     `insert into public.studios
        (id, name, owner_email, timezone, buffer_minutes, slug,
@@ -106,9 +50,6 @@ async function seedFixture(label: string): Promise<Fixture> {
     [studioId, `Harness ${label}`, ownerEmail, tag],
   );
 
-  // Exactly ONE active owner: create_public_appointment derives the
-  // practitioner from that row, and with two active owners it would derive
-  // NULL instead (deliberately, never an arbitrary winner).
   await adminQuery(
     `insert into public.practitioners
        (id, studio_id, user_id, display_name, email, role, active)
@@ -134,12 +75,6 @@ async function seedFixture(label: string): Promise<Fixture> {
     [serviceId, studioId],
   );
 
-  // Studio-wide availability (practitioner_id NULL) every day. The public
-  // commands' readiness gate, window lookup and slot generator all filter
-  // `practitioner_id is null`, so a practitioner-scoped row would not satisfy
-  // them. No service_practitioners rows are seeded: the eligibility check only
-  // fires when a service HAS at least one, so leaving it empty keeps
-  // 'not_eligible' unreachable.
   await adminQuery(
     `insert into public.studio_availability_default
        (studio_id, day_of_week, is_open, open_time, close_time, practitioner_id)
@@ -158,8 +93,6 @@ async function seedFixture(label: string): Promise<Fixture> {
   };
 }
 
-// Direct admin insert, used only where the target of a lifecycle command has
-// to already exist in a specific state.
 async function mkAppt(
   f: Fixture,
   opts: {
@@ -227,10 +160,6 @@ async function statusOf(apptId: string): Promise<string> {
   return r.rows[0].status as string;
 }
 
-// Exact starts_at/ends_at as TEXT. move_or_reassign_appointment compares its
-// p_expected_* arguments with `is distinct from`, so a value round-tripped
-// through a JS Date (millisecond precision) could silently become
-// 'stale_appointment' on a row with microsecond precision.
 async function exactTimes(
   apptId: string,
 ): Promise<{ startsAt: string; endsAt: string }> {
@@ -246,27 +175,11 @@ afterAll(async () => {
   await closePool();
 });
 
-// ===========================================================================
-// The denominator — which installed functions can write appointment_audit
-// ===========================================================================
-
 describe("the set of installed appointment_audit writers is pinned", () => {
-  // Everything else in this file is closed over the EIGHT commands the
-  // boundary audit scopes. That is a scope, not a census — and an invariant
-  // asserted over a scope silently stops covering the domain the moment a new
-  // writer is installed. This test is the tripwire that makes that visible.
-  //
-  // 0220 (STUDIO-READY-02c): the three internal commands became wrappers over
-  // ONE shared core each, so the core is now the function that INSERTs. This is
-  // a MOVE of each writer, never an addition: the receptionist commands write
-  // through the same three cores and are not writers themselves. CORE_OF maps
-  // each core back to the command B2 drives.
   const CORE_OF: Record<string, string> = {
     create_appointment_core: "create_internal_appointment_v2",
     move_appointment_core: "move_or_reassign_appointment",
     cancel_appointment_core: "practitioner_cancel_appointment",
-    // HON-47 / 0234 moved the INSERT body to v3. The behavioural cases below
-    // still drive v2, its deploy-skew wrapper, which delegates to that body.
     reschedule_appointment_v3: "reschedule_appointment_v2",
   };
   const EXPECTED_WRITERS = [
@@ -277,18 +190,7 @@ describe("the set of installed appointment_audit writers is pinned", () => {
     "mark_appointment_no_show",
     "move_appointment_core",
     "public_cancel_appointment_with_token",
-    // B6 / 0175: `reschedule_appointment` (legacy v1) left this list when the
-    // three caller-less legacy RPCs were dropped. It is a REMOVAL from the
-    // writer census, never a relaxation — the surviving writers are unchanged
-    // and the set is still asserted exactly.
     "reschedule_appointment_v3",
-    // B4 / 0173. The repair commands write audit rows through the shared
-    // `write_appointment_audit` helper rather than inlining the INSERT, so the
-    // census grows by exactly ONE even though TWO commands landed:
-    // `revert_appointment_outcome` and `set_appointment_notes` both `perform`
-    // this helper, and neither one's prosrc contains the insert text. That is
-    // the centralisation working as intended — a future B5 audit change has one
-    // insertion point to migrate, and this list stays legible.
     "write_appointment_audit",
   ];
 
@@ -304,20 +206,6 @@ describe("the set of installed appointment_audit writers is pinned", () => {
   });
 
   it("no TRIGGER writes appointment_audit — every ROW is still written explicitly by a command", async () => {
-    // RESTATED AT B5/0174, because the old form ("appointment_audit has zero
-    // triggers") is now false while the property it was protecting is
-    // untouched.
-    //
-    // The property is: no trigger INVENTS AN AUDIT EVENT. 0174 added two
-    // triggers to appointment_audit, and neither inserts a row — one derives
-    // trusted FIELDS on a row a command is already inserting, the other refuses
-    // mutation. So the assertion moves from "no triggers exist" to the thing
-    // that actually matters: nothing on either table INSERTS into
-    // appointment_audit.
-    //
-    // This is also the guard against the architecture 0174's header explicitly
-    // rejected — a generic `appointments` UPDATE trigger that infers a business
-    // action from an arbitrary row change and writes an audit event from it.
     const t = await adminQuery(
       `select g.tgname, p.prosrc
          from pg_trigger g join pg_proc p on p.oid = g.tgfoid
@@ -335,8 +223,6 @@ describe("the set of installed appointment_audit writers is pinned", () => {
       ).toBe(false);
     }
 
-    // Unchanged and still load-bearing: appointments carries no trigger that
-    // touches appointment_audit at all.
     const onAppointments = await adminQuery(
       `select t.tgname
          from pg_trigger t join pg_proc p on p.oid = t.tgfoid
@@ -351,12 +237,6 @@ describe("the set of installed appointment_audit writers is pinned", () => {
     const DRIVEN = EXPECTED_WRITERS.map((n) => CORE_OF[n] ?? n).filter(
       (n) =>
         n !== "reschedule_appointment" &&
-        // B4 / 0173. `write_appointment_audit` is a shared INSERT helper, not a
-        // lifecycle command: it takes an already-decided action + details and
-        // has no gates of its own, so B2 does not — and should not — drive it.
-        // Its callers (revert_appointment_outcome, set_appointment_notes) are
-        // B4 commands with their own suite,
-        // tests/db/appointment-repair-commands.db.test.ts.
         n !== "write_appointment_audit",
     );
     expect(DRIVEN).toHaveLength(8);
@@ -366,15 +246,6 @@ describe("the set of installed appointment_audit writers is pinned", () => {
     }
   });
 });
-
-// ===========================================================================
-// T5.1a — every successful lifecycle mutation writes its expected audit row
-// ===========================================================================
-//
-// Each block: snapshot state + audit count, run the REAL command, assert the
-// intended mutation happened, then assert the exact audit delta. Multiplicity
-// is asserted with array lengths, never with a Set — a duplicate insert must
-// not be able to hide.
 
 describe("T5.1a create_internal_appointment_v2 — one appointment, one 'created' row", () => {
   it("creates the appointment and exactly one audit row naming the ACTOR practitioner", async () => {
@@ -412,7 +283,6 @@ describe("T5.1a create_internal_appointment_v2 — one appointment, one 'created
     expect(rows).toHaveLength(1);
     expect(rows[0].action).toBe("created");
     expect(rows[0].actor_type).toBe("practitioner");
-    // The ACTOR, never the target — the target lands only inside details.
     expect(rows[0].actor_id).toBe(f.ownerId);
     expect(rows[0].details).toMatchObject({
       source: "internal_booking_command_v2",
@@ -457,11 +327,9 @@ describe("T5.1a reschedule_appointment_v2 — cancel the original, create the su
     expect(successorId).toBeTruthy();
     expect(successorId).not.toBe(original.id);
 
-    // The intended mutation.
     expect(await statusOf(original.id)).toBe("cancelled");
     expect(await statusOf(successorId)).toBe("confirmed");
 
-    // The audit delta, per appointment id — exactly one row each.
     const originalRows = await auditRows(original.id);
     expect(originalRows).toHaveLength(1);
     expect(originalRows[0].action).toBe("cancelled");
@@ -495,8 +363,6 @@ describe("T5.1a move_or_reassign_appointment — audited, but NOT a status chang
     );
     expect(r.rows[0].result).toBe("moved");
 
-    // The precision this file exists for: an audited mutation with NO status
-    // transition. Requiring a status change here would be wrong.
     expect(await statusOf(appt.id)).toBe("confirmed");
     const moved = await exactTimes(appt.id);
     expect(new Date(moved.startsAt).toISOString()).toBe(newStart);
@@ -516,8 +382,6 @@ describe("T5.1a move_or_reassign_appointment — audited, but NOT a status chang
     const appt = await mkAppt(f, { startsAt: at(12, 15) });
     const t = await exactTimes(appt.id);
 
-    // p_new_starts_at is the CURRENT start, so v_time_move is false and the
-    // command classifies this as a pure reassignment.
     const r = await adminQuery(
       `select * from public.move_or_reassign_appointment(
          $1,$2,$3,$4,$5::timestamptz,$6::timestamptz,$7::timestamptz,false)`,
@@ -573,8 +437,6 @@ describe("T5.1a public_cancel_appointment_with_token — one 'cancelled' row", (
     const appt = await mkAppt(f, { startsAt: at(9, 13) });
     expect(await auditCount(appt.id)).toBe(0);
 
-    // p_token IS the stored hash — the lookup is
-    // `where a.cancellation_token_hash = p_token`, not a hash of a raw token.
     const r = await adminQuery(
       `select * from public.public_cancel_appointment_with_token($1,$2,$3,$4,$5)`,
       [appt.tokenHash, "schedule_conflict", "Schedule conflict", "sorry", true],
@@ -643,14 +505,9 @@ describe("T5.1a practitioner_cancel_appointment / mark_appointment_complete / ma
   });
 });
 
-// ===========================================================================
-// T5.1b — every successful STATUS TRANSITION strictly increases the audit count
-// ===========================================================================
-
 describe("T5.1b status transition implies a strictly greater audit count", () => {
   type Transition = {
     name: string;
-    // Returns the appointment whose status changed, plus its before/after.
     run: () => Promise<{
       id: string;
       statusBefore: string;
@@ -753,15 +610,6 @@ describe("T5.1b status transition implies a strictly greater audit count", () =>
   ];
 
   it("covers every status-changing command among the eight B2 drives", () => {
-    // Anti-vacuity: a table-driven block whose table is empty or short passes
-    // silently. Five status-changing paths among the eight in scope; creation
-    // is covered by T5.1a (no prior status to transition from) and
-    // move/reassign deliberately does not change status.
-    //
-    // "among the eight B2 drives" is load-bearing wording, not hedging: the
-    // legacy v1 reschedule_appointment ALSO changes status and ALSO writes
-    // audit rows, and is deliberately out of scope here. The installed-writer
-    // census at the top of this file is what keeps that exclusion visible.
     expect(TRANSITIONS).toHaveLength(5);
     expect(new Set(TRANSITIONS.map((t) => t.name)).size).toBe(TRANSITIONS.length);
   });
@@ -773,15 +621,7 @@ describe("T5.1b status transition implies a strictly greater audit count", () =>
   });
 });
 
-// ===========================================================================
-// T5.2 — exact action vocabulary
-// ===========================================================================
-
 describe("T5.2 the action vocabulary is pinned to exact literals", () => {
-  // Load-bearing: app/(app)/calendar/[id]/page.tsx filters the audit table on
-  // `.eq("action", "cancelled")` to render cancellation context. A rename that
-  // looked harmless — 'appointment_cancelled', 'cancel' — would silently blank
-  // that surface with no error anywhere.
   const EXPECTED = [
     "cancelled",
     "created",
@@ -799,7 +639,6 @@ describe("T5.2 the action vocabulary is pinned to exact literals", () => {
       for (const row of await auditRows(id)) observed.add(row.action);
     };
 
-    // created (internal)
     const internal = await adminQuery(
       `select * from public.create_internal_appointment_v2(
          $1,$2,$3,$4,$5,$6::timestamptz,$7,null,null,false)`,
@@ -808,7 +647,6 @@ describe("T5.2 the action vocabulary is pinned to exact literals", () => {
     expect(internal.rows[0].result).toBe("created");
     await record(internal.rows[0].appointment_id as string);
 
-    // created (public)
     const pub = await adminQuery(
       `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
       [f.studioId, f.clientId, f.serviceId, at(20, 10), hash64()],
@@ -816,7 +654,6 @@ describe("T5.2 the action vocabulary is pinned to exact literals", () => {
     expect(pub.rows[0].result).toBe("created");
     await record(pub.rows[0].appointment_id as string);
 
-    // moved / reassigned / moved_and_reassigned
     const mv = await mkAppt(f, { startsAt: at(21, 8) });
     let t = await exactTimes(mv.id);
     const moved = await adminQuery(
@@ -843,7 +680,6 @@ describe("T5.2 the action vocabulary is pinned to exact literals", () => {
     expect(both.rows[0].result).toBe("moved_and_reassigned");
     await record(mv.id);
 
-    // cancelled (practitioner)
     const pc = await mkAppt(f, { startsAt: at(23, 8) });
     await adminQuery(
       `select public.practitioner_cancel_appointment($1,$2,$3,$4)`,
@@ -851,7 +687,6 @@ describe("T5.2 the action vocabulary is pinned to exact literals", () => {
     );
     await record(pc.id);
 
-    // cancelled (public token)
     const tc = await mkAppt(f, { startsAt: at(23, 10) });
     await adminQuery(
       `select * from public.public_cancel_appointment_with_token($1,$2,$3,$4,$5)`,
@@ -859,7 +694,6 @@ describe("T5.2 the action vocabulary is pinned to exact literals", () => {
     );
     await record(tc.id);
 
-    // cancelled + created (reschedule)
     const rs = await mkAppt(f, { startsAt: at(24, 8) });
     const resched = await adminQuery(
       `select * from public.reschedule_appointment_v2($1,$2,$3::timestamptz,$4,$5,$6)`,
@@ -869,7 +703,6 @@ describe("T5.2 the action vocabulary is pinned to exact literals", () => {
     await record(rs.id);
     await record(resched.rows[0].new_appointment_id as string);
 
-    // marked_complete / marked_no_show
     const mc = await mkAppt(f, { startsAt: at(-7, 8) });
     await adminQuery(`select public.mark_appointment_complete($1,$2,$3)`, [
       mc.id,
@@ -886,8 +719,6 @@ describe("T5.2 the action vocabulary is pinned to exact literals", () => {
     ]);
     await record(ns.id);
 
-    // Exact equality in both directions: a NEW action string fails just as
-    // loudly as a renamed one.
     expect([...observed].sort()).toEqual(EXPECTED);
   });
 
@@ -899,8 +730,6 @@ describe("T5.2 the action vocabulary is pinned to exact literals", () => {
       [appt.id, f.studioId, f.ownerId, "x"],
     );
 
-    // Exact match, not a substring: 'cancelled_by_client' contains
-    // 'cancelled' and would pass a regex while failing the app's `.eq()`.
     const exact = await adminQuery(
       `select count(*)::int as n from public.appointment_audit
         where appointment_id = $1 and action = 'cancelled'`,
@@ -909,10 +738,6 @@ describe("T5.2 the action vocabulary is pinned to exact literals", () => {
     expect(exact.rows[0].n).toBe(1);
   });
 });
-
-// ===========================================================================
-// T5.3 — the actor model, NOT generalised across the public/internal split
-// ===========================================================================
 
 describe("T5.3 actor model — internal practitioner commands", () => {
   type InternalCase = {
@@ -1005,13 +830,8 @@ describe("T5.3 actor model — internal practitioner commands", () => {
 
       expect(row.actor_type, name).toBe("practitioner");
       expect(row.actor_id, name).not.toBeNull();
-      // It equals the actor the currently deployed command path supplied.
       expect(row.actor_id, name).toBe(expectedActor);
 
-      // ...and that uuid really does resolve to an ACTIVE practitioner of the
-      // appointment's OWN studio. Nothing in the schema enforces this:
-      // actor_id is a bare uuid with no FK (0010:221) and no correlation to
-      // actor_type. This is the only place the correlation is asserted.
       const resolved = await adminQuery(
         `select p.active, p.studio_id
            from public.practitioners p
@@ -1032,9 +852,6 @@ describe("T5.3 actor model — internal practitioner commands", () => {
 });
 
 describe("T5.3 actor model — public / token commands (current schema truth)", () => {
-  // Pinned as-is, deliberately. PR #520's D6 would change this; implementing
-  // that future model is NOT B2's job, and changing public audit rows to carry
-  // client_id belongs to later implementation work.
   it("create_public_appointment writes actor_type='client' with a NULL actor_id", async () => {
     const f = await seedFixture("t53-pubcreate");
     const r = await adminQuery(
@@ -1079,9 +896,6 @@ describe("T5.3 actor model — public / token commands (current schema truth)", 
   });
 
   it("the practitioner and client actor models are genuinely different", async () => {
-    // Guards against the conflation the audit warns about: a single
-    // "actor_type is always 'practitioner'" expectation applied everywhere
-    // would pass on internal commands and quietly mis-describe the public ones.
     const f = await seedFixture("t53-split");
     const internal = await adminQuery(
       `select * from public.create_internal_appointment_v2(
@@ -1095,23 +909,14 @@ describe("T5.3 actor model — public / token commands (current schema truth)", 
     const iRow = (await auditRows(internal.rows[0].appointment_id as string))[0];
     const pRow = (await auditRows(pub.rows[0].appointment_id as string))[0];
 
-    expect(iRow.action).toBe(pRow.action); // both 'created'
+    expect(iRow.action).toBe(pRow.action);
     expect(iRow.actor_type).not.toBe(pRow.actor_type);
     expect(iRow.actor_id).not.toBeNull();
     expect(pRow.actor_id).toBeNull();
   });
 });
 
-// ===========================================================================
-// T5.4 — created_at is server-generated at command execution time
-// ===========================================================================
-
 describe("T5.4 audit created_at is a server transaction timestamp", () => {
-  // `created_at` is a plain writable column with only a default (0010:224),
-  // so nothing in the schema stops a caller supplying a historical value.
-  // The bracket below is measured with the DATABASE clock on both sides —
-  // never the Node process clock — and it is deliberately TIGHT: a wide
-  // tolerance would let a back-dated timestamp pass.
   async function dbClock(): Promise<Date> {
     const r = await adminQuery(`select clock_timestamp() as t`);
     return r.rows[0].t as Date;
@@ -1119,7 +924,7 @@ describe("T5.4 audit created_at is a server transaction timestamp", () => {
 
   type Case = {
     name: string;
-    run: (f: Fixture) => Promise<string>; // returns the appointment id
+    run: (f: Fixture) => Promise<string>;
   };
 
   const CASES: Case[] = [
@@ -1174,9 +979,6 @@ describe("T5.4 audit created_at is a server transaction timestamp", () => {
       const rows = await auditRows(apptId);
       expect(rows.length, name).toBeGreaterThanOrEqual(1);
       for (const row of rows) {
-        // The command and its audit INSERT share one transaction, so created_at
-        // is that transaction's now() — necessarily at or after the bracket's
-        // opening read and at or before its closing read.
         expect(
           row.created_at.getTime(),
           `${name}: created_at ${row.created_at.toISOString()} must be >= ${before.toISOString()}`,
@@ -1190,25 +992,6 @@ describe("T5.4 audit created_at is a server transaction timestamp", () => {
   );
 
   it("B5/0174: a back-dated INSERT is SILENTLY OVERWRITTEN — both rows land inside the bracket", async () => {
-    // THE PREMISE OF THIS TEST INVERTED AT B5/0174, and the inversion is the
-    // assertion.
-    //
-    // Before 0174, `created_at` was a plain writable column with only a default
-    // (0010:224), so a forged INSERT kept its chosen timestamp — and PR #521
-    // §16.8 row 7 showed that a forged row therefore WINS the
-    // `order by created_at desc limit 1` that drives the cancellation-insight
-    // card, making this UI-reachable content control rather than mere
-    // record forgery.
-    //
-    // 0174's BEFORE INSERT derive trigger now overwrites the caller's value
-    // with the database clock unconditionally. Note it OVERWRITES rather than
-    // REJECTS: the caller gets no error and cannot even distinguish "my
-    // timestamp was honoured" from "mine was discarded", which is strictly
-    // safer than a refusal that leaks the rule.
-    //
-    // The bracket is still the measuring instrument, and the 60-second offset
-    // is still deliberate: a trigger that had silently stopped firing would put
-    // the forged row 60 seconds BEFORE `before`, and this test would go red.
     const f = await seedFixture("t54-backdate");
     const a = await mkAppt(f, { startsAt: at(47, 9) });
 
@@ -1231,11 +1014,8 @@ describe("T5.4 audit created_at is a server transaction timestamp", () => {
     const real = rows.find((r) => r.action === "cancelled")!;
     const forged = rows.find((r) => r.action === "marked_complete")!;
 
-    // The command-written row is inside the bracket...
     expect(real.created_at.getTime()).toBeGreaterThanOrEqual(before.getTime());
     expect(real.created_at.getTime()).toBeLessThanOrEqual(after.getTime());
-    // ...and so is the row that ASKED to be 60 seconds old. Back-dating is no
-    // longer expressible.
     expect(
       forged.created_at.getTime(),
       "a back-dated INSERT must be dragged forward to the database clock",
@@ -1244,36 +1024,7 @@ describe("T5.4 audit created_at is a server transaction timestamp", () => {
   });
 });
 
-// ===========================================================================
-// T5.5 — KNOWN OPEN INVARIANT: a direct service_role write is UNAUDITED
-// ===========================================================================
-
 describe("T5.5 raw service_role lifecycle DML is DENIED, and the governed command audits once", () => {
-  // ---------------------------------------------------------------------
-  // B5 / 0174 REPLACED THIS BLOCK'S PREMISE. It is not an `it.fails` that
-  // was flipped to `it` — the old body could not be reused at all, and
-  // leaving it would have been worse than deleting it.
-  //
-  // WHAT THE OLD CONTRACT SAID (B2, migration 0173 and earlier):
-  //   "a direct service_role status UPDATE succeeds but writes no audit
-  //    row"  — shipped as an it.fails() expected failure whose stated goal
-  //    was that such a write SHOULD write an audit row.
-  //
-  // WHY THAT GOAL WAS WRONG, and was never going to be met:
-  //   the only way to audit an arbitrary direct UPDATE is a generic
-  //   `appointments` trigger that INFERS a business action from a row diff.
-  //   0174's header rejects that architecture explicitly: it yields
-  //   duplicated, low-quality events with no reason, no source and a guessed
-  //   action, and it makes the semantic command layer non-authoritative.
-  //
-  // WHAT B5 DID INSTEAD — close the write rather than audit it:
-  //   0174 GROUP 10 revokes service_role's table-level INSERT/UPDATE/DELETE
-  //   on public.appointments. The premise of the old test ("the direct write
-  //   really does succeed") is therefore FALSE on this schema, which is why
-  //   the old PASSING CONTROL had to go too — it asserted the bypass exists.
-  //
-  // The eight assertions below are the replacement contract, in order.
-  // ---------------------------------------------------------------------
 
   it("1-4: the raw write is REFUSED by privilege, and neither the row nor the audit trail moves", async () => {
     const f = await seedFixture("t55-denied");
@@ -1298,14 +1049,11 @@ describe("T5.5 raw service_role lifecycle DML is DENIED, and the governed comman
       }
     });
 
-    // (1) refused, and (2) it is a genuine PRIVILEGE denial — not an RLS
-    // refusal wearing the same 42501, and not a trigger raising it.
     expect(failure, "the raw service_role status UPDATE must be refused").not.toBeNull();
     expect(failure!.code).toBe("42501");
     expect(failure!.message).toMatch(/permission denied for table appointments/i);
     expect(failure!.message).not.toMatch(/row-level security/i);
 
-    // (3) the appointment row is byte-identical...
     const rowAfter = await adminQuery(
       `select to_jsonb(x.*) j from public.appointments x where x.id = $1`,
       [a.id],
@@ -1313,20 +1061,14 @@ describe("T5.5 raw service_role lifecycle DML is DENIED, and the governed comman
     expect(JSON.stringify(rowAfter.rows[0].j)).toBe(
       JSON.stringify(rowBefore.rows[0].j),
     );
-    // (4) ...and no audit row appeared either.
     expect(await auditCount(a.id)).toBe(0);
   });
 
   it("5-6: the GOVERNED equivalent succeeds and emits EXACTLY ONE semantic audit row", async () => {
-    // Without this the block above would pass equally well on a database where
-    // appointments had simply stopped working. The command is the replacement
-    // for the capability that was just denied.
     const f = await seedFixture("t55-governed");
     const a = await mkAppt(f, { startsAt: at(-14, 9) });
     expect(await auditCount(a.id)).toBe(0);
 
-    // mark_appointment_complete RETURNS void — success is proven by the row
-    // and the audit delta below, never by a return code.
     await adminQuery(`select public.mark_appointment_complete($1,$2,$3)`, [
       a.id,
       f.studioId,
@@ -1339,8 +1081,6 @@ describe("T5.5 raw service_role lifecycle DML is DENIED, and the governed comman
     );
     expect(status.rows[0].status).toBe("completed");
 
-    // EXACTLY one, asserted as an array length so a duplicate cannot hide, and
-    // the action is the SEMANTIC one — not a generic "status changed".
     const rows = await auditRows(a.id);
     expect(rows).toHaveLength(1);
     expect(rows[0].action).toBe("marked_complete");
@@ -1349,20 +1089,9 @@ describe("T5.5 raw service_role lifecycle DML is DENIED, and the governed comman
   });
 
   it("7: the temporary B8 postcare exception is now CLOSED — no column is writable", async () => {
-    // 0174 GROUP 10.2 granted service_role column-level UPDATE on the six
-    // postcare columns so the seven direct writers could keep working while the
-    // boundary was built. This block used to assert that grant still WORKED.
-    //
-    // B8 / 0177 replaced those writers with claim_postcare_send /
-    // settle_postcare_send and revoked the grant, so the assertion inverts:
-    // the exception is gone, and service_role holds SELECT and nothing else on
-    // public.appointments.
     const f = await seedFixture("t55-postcare");
     const a = await mkAppt(f, { startsAt: at(-15, 9) });
 
-    // Each former column individually, using a type-correct value so the
-    // statement fails on PRIVILEGE rather than on a type error — otherwise the
-    // test would pass without proving anything about the grant.
     for (const [col, value] of [
       ["postcare_email_claimed_at", "now()"],
       ["postcare_email_last_attempt_at", "now()"],
@@ -1383,7 +1112,6 @@ describe("T5.5 raw service_role lifecycle DML is DENIED, and the governed comman
       expect(err!.code, `${col} must be denied on privilege`).toBe("42501");
     }
 
-    // And the catalog agrees: zero column-level UPDATE grants remain.
     const grants = await adminQuery(
       `select count(*)::int as n from information_schema.column_privileges
         where table_schema='public' and table_name='appointments'
@@ -1406,35 +1134,6 @@ describe("T5.5 raw service_role lifecycle DML is DENIED, and the governed comman
   });
 });
 
-// ===========================================================================
-// T5.6 — an existing audit row cannot be UPDATEd or DELETEd by a member
-// ===========================================================================
-//
-// SCOPE, stated precisely, because the shorthand "audit rows are
-// member-immutable" would be FALSE. This block proves that an existing row
-// cannot be modified or removed by an authenticated member. It does NOT prove
-// the table is append-only-and-trustworthy, because it is not:
-//
-//   `authenticated` held the INSERT table grant, and
-//   `appointment_audit_member_insert` (0010:291-299) had a WITH CHECK that
-//   constrained only `appointment_id`. Nothing constrained `actor_type`,
-//   `actor_id`, `action`, `details` or `created_at`, and `actor_id` has no FK.
-//   So a member could APPEND a forged row — that is P1-3 in the boundary audit.
-//
-// B2 SHIPPED BEFORE THAT WAS CLOSED. It is closed now: B3 / migration 0172
-// revoked INSERT, UPDATE and DELETE from `anon` and `authenticated` on this
-// table and dropped `appointment_audit_member_insert`. The forged-append case
-// is proven refused in tests/db/appointment-boundary-revocation.db.test.ts.
-//
-// WHAT CHANGED FOR THE BLOCK BELOW. The UPDATE/DELETE refusal used to be RLS
-// default-deny — `authenticated` held those verbs, 0010 created only SELECT and
-// INSERT policies, so the statements matched no rows and returned rowCount 0
-// without erroring. After 0172 they are refused at the PRIVILEGE layer and
-// RAISE. The assertions therefore move from "zero rows affected" to "42501",
-// and each write runs in its own transaction: a raised error aborts the
-// surrounding transaction, so issuing both writes in one `asUser` callback
-// would report 25P02 for the second and prove nothing about it.
-
 describe("T5.6 appointment_audit rows cannot be UPDATEd or DELETEd by a member", () => {
   it("a member can READ the row (positive control) but neither UPDATE nor DELETE it", async () => {
     const f = await seedFixture("t56-immutable");
@@ -1452,20 +1151,12 @@ describe("T5.6 appointment_audit rows cannot be UPDATEd or DELETEd by a member",
     );
     const rowId = auditId.rows[0].id as string;
 
-    // NOT service_role: that bypasses RLS entirely and retains every privilege,
-    // so it would make this test measure nothing. This is the authenticated
-    // member path.
-    //
-    // Positive control FIRST, in its own transaction — the row IS readable, so
-    // a refusal below is about the write verb and not about the query shape or
-    // a broken identity.
     const read = await asUser(f.ownerUserId, (q) =>
       q(`select id, action from public.appointment_audit where id = $1`, [rowId]),
     );
     expect(read.rowCount).toBe(1);
     expect(read.rows[0].action).toBe("cancelled");
 
-    /** Run one write as the member and report how it failed, or null. */
     const attempt = async (sql: string): Promise<{ code?: string; message?: string } | null> => {
       try {
         await asUser(f.ownerUserId, (q) => q(sql, [rowId]));
@@ -1480,11 +1171,8 @@ describe("T5.6 appointment_audit rows cannot be UPDATEd or DELETEd by a member",
       ["DELETE", `delete from public.appointment_audit where id = $1`],
     ] as const) {
       const failure = await attempt(sql);
-      // Before 0172 this returned rowCount 0 and `failure` would be null.
       expect(failure, `${label} must be refused, not silently affect zero rows`).not.toBeNull();
       expect(failure!.code, `${label} SQLSTATE`).toBe("42501");
-      // An RLS WITH CHECK violation raises 42501 too, so the message is the
-      // only thing that proves this is the privilege layer.
       expect(failure!.message, `${label} must be a PRIVILEGE denial`).toMatch(
         /permission denied/i,
       );
@@ -1493,8 +1181,6 @@ describe("T5.6 appointment_audit rows cannot be UPDATEd or DELETEd by a member",
       );
     }
 
-    // The authority: asUser COMMITS on success, so if either statement had
-    // taken effect it would be visible here.
     const surviving = await auditRows(a.id);
     expect(surviving).toHaveLength(1);
     expect(surviving[0].action).toBe("cancelled");
@@ -1513,7 +1199,7 @@ describe("T5.6 appointment_audit rows cannot be UPDATEd or DELETEd by a member",
     const own = await asUser(f.ownerUserId, (q) =>
       q(`select id from public.appointment_audit where appointment_id = $1`, [a.id]),
     );
-    expect(own.rowCount).toBe(1); // positive control
+    expect(own.rowCount).toBe(1);
 
     const foreign = await asUser(other.ownerUserId, (q) =>
       q(`select id from public.appointment_audit where appointment_id = $1`, [a.id]),

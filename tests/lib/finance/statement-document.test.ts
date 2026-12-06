@@ -35,7 +35,6 @@ import {
 import { statementMoneySummary } from "@/lib/billing/visit-money";
 import { AMOUNT_KINDS, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
 
-// Synthetic rows only. Amounts are chosen by each test; nothing here is a real price. The one pinned example is the agreed missing-payment wording.
 const ROOT = path.resolve(__dirname, "../../..");
 const fmt = (c: number) => `$${(c / 100).toFixed(0)}`;
 
@@ -192,13 +191,11 @@ describe("no balance while anything is unknown", () => {
   it("not established when an attested owed amount cannot be established", () => {
     const d = doc([visit({ feeCandidates: [charged(5000)], lines: [line("still_owes_note", null, "settlement")] })]);
     expect(d.balanceDue).toEqual({ kind: "not_established", because: "owed_amount_not_established" });
-    // with no recorded fee at all, the missing fee speaks first: no balance because the fee is not recorded
     expect(doc([visit({ lines: [line("still_owes_note", null, "settlement")] })]).balanceDue).toEqual({ kind: "not_established", because: "fee_not_recorded" });
   });
 });
 
 describe("the approved missing-payment example is representable exactly", () => {
-  // The agreed wording, with synthetic ids: five visits, 57000 in recorded fees, 51000 confirmed, one visit on 19 Nov with a recorded 6000 fee and no payment row.
   const four = [10000, 20000, 11000, 10000].map((c, i) =>
     visit({ localDate: `2026-11-0${i + 1}`, startsAt: `2026-11-0${i + 1}T15:00:00Z`, feeCandidates: [quote(c)], lines: [line("collected_card_session", c)] }),
   );
@@ -469,7 +466,6 @@ describe("money-rule hardening (Insurance F1 to F5)", () => {
     expect(v.reasons).toEqual(["partial_payment_unverified"]);
     expect(doc([visit({ feeCandidates: [quote(10000)], lines: [line("waived", 3000, "settlement")] })]).balanceDue.kind).toBe("not_established");
     expect(classifyVisit(visit({ feeCandidates: [quote(10000)], lines: [line("waived", 10000, "settlement")] })).state).toBe("adjusted");
-    // a refund is never a credit: a fully refunded payment against a recorded fee leaves the balance NOT established, never a settled visit
     const refundedOnly = classifyVisit(visit({ feeCandidates: [quote(10000)], lines: [line("refunded_card_session", 10000)] }));
     expect([refundedOnly.state, refundedOnly.reasons]).toEqual(["unknown", ["refund_credit_unverified"]]);
     const owes = classifyVisit(visit({ feeCandidates: [quote(10000)], lines: [line("waived", 3000, "settlement"), line("still_owes_note", null, "settlement")] }));
@@ -481,7 +477,7 @@ describe("money-rule hardening (Insurance F1 to F5)", () => {
     const d = doc([v], { feeItems: [i] });
     expect(d.visits[0].state).toBe("unknown");
     expect(d.feeItems[0].state).toBe("unconfirmed");
-    expect(d.totals.paidCents).toBe(1000 + 1000); // the unresolved 4000 and 2000 are in neither
+    expect(d.totals.paidCents).toBe(1000 + 1000);
     expect(d.balanceDue.kind).toBe("not_established");
     const onlyUnresolved = doc([], { feeItems: [item({ lines: [line("unresolved", 3000)] })] });
     expect(onlyUnresolved.totals.paidCents).toBe(0);
@@ -564,7 +560,7 @@ describe("a payment on an uncompleted booking (Sam's rule)", () => {
     expect(FEE_REASON_COPY[d.feeItems[0].reason]).toBe("Payment on an uncompleted booking");
     expect(d.notCompleted.map((r) => r.appointmentId)).toEqual(["unfinished-1"]);
     const snap = toIssueSnapshot(d);
-    expect(snap.visits).toEqual([]); // no invoice service line
+    expect(snap.visits).toEqual([]);
     expect(JSON.stringify(snap)).not.toMatch(/notCompleted|Not completed/);
   });
   it("the payment line is dated and listed in a month view too (the Not completed row is not), counted once", () => {
@@ -598,13 +594,12 @@ describe("a payment on an uncompleted booking (Sam's rule)", () => {
     expect(partialRefundedCents(d)).toBe(4000);
     expect(d.totals.paidCents).toBe(10000);
     expect(d.totals.refundedCents).toBe(4000);
-    expect(d.totals.originalPaidCents).toBe(10000);                 // was $140: the partial refund was added to a payment that stays in `paid` in full
+    expect(d.totals.originalPaidCents).toBe(10000);
     const m = statementMoneySummary(d.totals, partialRefundedCents(d), d.awaiting.length, refundPendingCents(d));
     expect([m.collectedCents, m.refundedCents, m.netCents]).toEqual([10000, 4000, 6000]);
   });
   it("the pairing is the ONLY allowed one: the payment line needs its Not completed row, and cannot share an id with a visit or another reason", () => {
     expect(build([], { feeItems: [pay] })).toEqual({ ok: false, error: "orphan_uncompleted_payment" });
-    // a repeat WITHIN the Not completed rows is refused too
     const again = visit({ appointmentId: "unfinished-1", eligibility: "not_completed" });
     expect(build([unfinished, again])).toEqual({ ok: false, error: "duplicate_appointment" });
     const completed = visit({ appointmentId: "unfinished-1" });

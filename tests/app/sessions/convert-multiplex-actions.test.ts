@@ -1,13 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-8: convertAreaToMultiplexAction composes EXISTING commands (the identity-carrying create, then a PHOTO-SAFE retire). The safety properties are about ORDER and
-// RETRY, so they are pinned here with the commands faked over a small in-memory chart:
-//   * the retire NEVER uses the 0123 area-remove (it voids block-scoped photos, and a photo added after a count of 0 would be lost): passes are voided one by one,
-//     the block alone is retired, then the area is re-checked for a pass added in between;
-//   * a failed create never retires; a create that commits and a retire that fails presses again with the SAME key;
-//   * a keyed replay that answers with a DELETED area retires nothing and offers a fresh key generation;
-//   * the FINISH action is retire-only: it never creates, and it proves the twin on the server;
-//   * only an area with no machine identity converts; what the practitioner entered is carried, the legacy readings are not, and a pass the practitioner voided is not.
 const h = vi.hoisted(() => ({
   create: vi.fn(),
   voidEntry: vi.fn(),
@@ -120,7 +112,6 @@ describe("convertAreaToMultiplexAction", () => {
   });
 
   it("a pass voided by the practitioner is not carried over, and a retry still reads the passes THIS switch voided", async () => {
-    // The fake returns every entry unless asked for live ones; the real query is "live OR voided by this switch". Pin the query's reason filter in the source.
     const src = await import("node:fs").then((fs) => fs.readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions.ts", "utf8"));
     expect(src).toMatch(/\.or\(`deleted_at\.is\.null,delete_reason\.eq\."\$\{MULTIPLEX_CONVERT_RETIRE_REASON\}"`\)/);
   });
@@ -346,7 +337,6 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     h.blocks[OLD.id]!.delete_reason = "Removed by the practitioner";
     h.entries = [{ id: "orphan", deleted_at: null, hairs_treated: null, comments: null, observation_chips: null }];
     expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
-    // A stale panel: refused BEFORE any create, so no MultiPlex area is made and nothing is retired.
     expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: false });
     expect(h.create, "no create for an area retired elsewhere").not.toHaveBeenCalled();
     expect(h.voidEntry, "the orphan is not re-stamped with the switch's reason").not.toHaveBeenCalled();

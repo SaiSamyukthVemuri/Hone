@@ -5,18 +5,9 @@ import {
   studioSenderAllowsSend,
 } from "@/lib/sms/studio-sender";
 
-// ===========================================================================
-// WAIT S3 — the studio's own sending identity, or nothing
-//
-// No provider, no network, no send. The RPC is stubbed, because what is under
-// test is the REFUSAL DISCIPLINE: every path that cannot produce the studio's
-// own identity must refuse, and none may fall back to a platform sender.
-// ===========================================================================
-
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const SID = "MG0123456789abcdef0123456789abcdef";
 
-/** Minimal stub: only `.rpc` is exercised. */
 function client(rpc: ReturnType<typeof vi.fn>): SupabaseClient {
   return { rpc } as unknown as SupabaseClient;
 }
@@ -33,8 +24,6 @@ describe("the happy path resolves the STUDIO's own identity", () => {
   });
 
   it("asks 0194's command, not the table", async () => {
-    // 0191 revoked ALL on studio_sms_senders from service_role, so a direct
-    // select could never work. The command is the only route.
     const rpc = returning([{ messaging_service_sid: SID }]);
     await resolveStudioSmsSender(client(rpc), STUDIO);
     expect(rpc).toHaveBeenCalledTimes(1);
@@ -59,8 +48,6 @@ describe("NO ACTIVE SENDER is a configuration fact, not an error", () => {
   });
 
   it("does not report it as a read failure", async () => {
-    // A studio mid-provisioning has not broken anything; conflating the two
-    // would send an operator chasing an outage that does not exist.
     const rpc = returning([]);
     const r = await resolveStudioSmsSender(client(rpc), STUDIO);
     expect(r.ok === false && r.reason).not.toBe("read_failed");
@@ -69,9 +56,6 @@ describe("NO ACTIVE SENDER is a configuration fact, not an error", () => {
 
 describe("AMBIGUITY is refused, never resolved by guessing", () => {
   it("refuses when two senders are active", async () => {
-    // 0194 returns a SET deliberately: one live row per studio is guaranteed by
-    // studio_sms_senders_one_live_per_studio, so two rows is a VIOLATED
-    // INVARIANT that must surface, not be silently narrowed.
     const rpc = returning([
       { messaging_service_sid: SID },
       { messaging_service_sid: "MGffffffffffffffffffffffffffffffff" },
@@ -99,8 +83,6 @@ describe("unreadable answers fail closed", () => {
   });
 
   it("refuses a non-array shape rather than reading it as 'no sender'", async () => {
-    // The dangerous misreading: an unrecognised shape treated as zero rows
-    // looks like an ordinary un-provisioned studio.
     for (const shape of [null, undefined, {}, "MG123", 0]) {
       const r = await resolveStudioSmsSender(client(returning(shape)), STUDIO);
       expect(r, JSON.stringify(shape)).toEqual({ ok: false, reason: "read_failed" });
@@ -118,8 +100,6 @@ describe("unreadable answers fail closed", () => {
   });
 
   it("does not ask the database about a missing studio id", async () => {
-    // Asking would turn a caller bug into a confident "no active sender",
-    // which reads as a configuration fact and would be acted on as one.
     for (const bad of ["", "   "]) {
       const rpc = returning([{ messaging_service_sid: SID }]);
       const r = await resolveStudioSmsSender(client(rpc), bad);
@@ -131,9 +111,6 @@ describe("unreadable answers fail closed", () => {
 
 describe("NO PLATFORM FALLBACK — the S3 law", () => {
   it("never yields a sender from the environment when the studio has none", async () => {
-    // The identity `lib/sms/twilio.ts` reads today is platform-wide. If a
-    // refusal could ever carry one, every studio would be back to sending from
-    // Hone's shared number.
     const prevService = process.env.TWILIO_MESSAGING_SERVICE_SID;
     const prevFrom = process.env.TWILIO_FROM_NUMBER;
     process.env.TWILIO_MESSAGING_SERVICE_SID = "MGplatformwideplatformwideplat00";
@@ -181,8 +158,8 @@ describe("the send gate cannot be passed by a truthy object", () => {
   it("refuses every refusal, though each is a truthy object", async () => {
     for (const data of [[], null, [{ messaging_service_sid: "" }]]) {
       const r = await resolveStudioSmsSender(client(returning(data)), STUDIO);
-      expect(Boolean(r)).toBe(true); // truthy…
-      expect(studioSenderAllowsSend(r)).toBe(false); // …and still not sendable
+      expect(Boolean(r)).toBe(true);
+      expect(studioSenderAllowsSend(r)).toBe(false);
     }
   });
 });

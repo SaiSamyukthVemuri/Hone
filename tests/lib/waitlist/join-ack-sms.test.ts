@@ -15,21 +15,6 @@ vi.mock("@/lib/ops/alerts", () => ({
   },
 }));
 
-// ===========================================================================
-// SMS-04 — the ONE text a genuinely new waitlist join gets.
-//
-// Real: prospectMayReceiveSms (the one eligibility authority), phone
-// normalisation, the template, the transport's answer classification, the
-// production fence and the ledger mapping. Substituted: the database (claim,
-// settle, the phone-wide STOP reads) and the network.
-//
-// The claim's own rules -- only a fresh public-form Yes, once per entry, once
-// per number per day, the studio switch -- are the DATABASE's, proved against
-// a real database in tests/db/sms-waitlist-join-ack.db.test.ts. Here: every
-// refusal sends nothing, and after a claim the same protections as the
-// invitation text apply in the same order.
-// ===========================================================================
-
 const ROW = "6d1f2a0e-3b7c-4e55-9a1d-1c2b3d4e5f60";
 const SID = `SM${"7a".repeat(16)}`;
 
@@ -149,7 +134,6 @@ describe("the text itself", () => {
   it("stays in one GSM-7 segment: plain ASCII, at most 160 characters for a long studio name", () => {
     const body = buildWaitlistJoinAckSms({ studioName: "A".repeat(50) });
     expect(body.length).toBeLessThanOrEqual(160);
-    // No typographic quote or other non-ASCII character in the fixed copy.
     expect(buildWaitlistJoinAckSms({ studioName: "Studio" })).toMatch(/^[\x20-\x7E]+$/);
   });
 
@@ -339,9 +323,6 @@ describe("no number reaches a log", () => {
   });
 });
 
-// ===========================================================================
-// MSG-007 — the SUCCESS path logs no record id (same rule as the invitation).
-// ===========================================================================
 describe("MSG-007 success-path log privacy", () => {
   it("an accepted join acknowledgement logs its outcome with no record id, phone or body", async () => {
     const { captureConsole, expectMinimumNecessary } = await import("@/tests/lib/sms/helpers/log-capture");

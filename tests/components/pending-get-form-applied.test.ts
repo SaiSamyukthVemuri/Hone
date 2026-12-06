@@ -3,7 +3,6 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-109, Codex P2 x2: the form must show what is APPLIED after every navigation, and a cancelled native navigation must not lock it.
 const nav = { path: "/financials/analytics/clients", search: "" };
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 
@@ -24,7 +23,6 @@ const button = () => host.querySelector("button") as HTMLButtonElement;
 const choose = (v: string) => { select().value = v; };
 
 describe("every navigation resets unsubmitted filter edits", () => {
-  // The kinds of navigation Clients offers: sort header, chip, page link, series/tab, back/forward (all change the applied address).
   const kinds: [string, string][] = [
     ["sort header", "sort=visits"],
     ["chip", "chip=no_next_booking"],

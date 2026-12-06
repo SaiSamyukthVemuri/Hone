@@ -10,22 +10,6 @@ import {
 import { CRON_INTERVAL_MINUTES } from "@/lib/cron/reminder-schedule";
 import { FAIR_ORDER, simulate, type SimConfig } from "./helpers/retry-sim";
 
-// LEAD-ALERT-01 (Codex P2 4253669922; Codex decision on #831): recovery
-// capacity under burst and outage, by FAKE TIME, with the real schedule (from
-// 0213) and the real sweep constants. What it proves:
-//   * cohorts far above 45 alerts, arriving throughout the day, through a
-//     provider outage, are all delivered when the provider is healthy-fast;
-//   * scheduling is FAIR (earliest-due first) and the old 2-per-trigger cap
-//     loses alerts the new capacity does not;
-//   * where capacity genuinely runs out (a slow provider and a huge backlog),
-//     nothing is silently lost: every alert ends accepted, failed or expired,
-//     and expired alerts are the visible "failed: expired" of 0213 (the lead
-//     itself is untouched). It does NOT claim five attempts for an unbounded
-//     backlog.
-// Overlapping sweeps (the reminders trigger and the daily backstop coincide at
-// 13:00 here) never attempt one alert twice; the database's SKIP LOCKED claim
-// is proved separately in tests/db/platform-lead-alerts.db.test.ts.
-
 const DAY = 1440;
 const DAILY = { everyMin: DAY, atMinuteOfDay: 13 * 60, budgetMs: LEAD_ALERT_SWEEP_BUDGET_MS, max: LEAD_ALERT_SWEEP_MAX };
 const NEW = { everyMin: CRON_INTERVAL_MINUTES, budgetMs: REMINDER_TRIGGER_LEAD_ALERT_BUDGET_MS, max: REMINDER_TRIGGER_LEAD_ALERT_MAX };
@@ -54,7 +38,6 @@ describe("outage cohorts far above 45 alerts, arriving throughout the day", () =
     it(`${n} alerts through a 6-hour provider outage are ALL delivered (healthy-fast provider afterwards)`, () => {
       const r = run(n, [0, 360], 300);
       expect(r).toMatchObject({ accepted: n, failed: 0, expired: 0, pending: 0 });
-      // Fair: no alert waits more than a few hours past its due time.
       expect(r.maxWaitMin).toBeLessThan(180);
     });
   }

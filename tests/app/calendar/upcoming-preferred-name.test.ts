@@ -1,11 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// HON-58 names slice on the CURRENT schema: the upcoming list shows the
-// preferred name where one exists, and on a database WITHOUT clients.preferred_name
-// (before 0258) it retries once without the column and shows the stored name.
-// Synthetic data only.
-
 vi.mock("server-only", () => ({}));
 
 const h = vi.hoisted(() => ({
@@ -69,7 +64,7 @@ describe("upcoming list names", () => {
     h.rows = [row({ id: "c1", name: "Legal Synthetic", email: null, phone: null })];
     const html = await render();
     expect(html).toContain("Legal Synthetic");
-    expect(h.selects).toHaveLength(2); // first attempt hit the missing column: not vacuous
+    expect(h.selects).toHaveLength(2);
     expect(h.selects[0]).toContain("preferred_name");
     expect(h.selects[1]).not.toContain("preferred_name");
   });

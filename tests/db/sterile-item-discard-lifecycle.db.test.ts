@@ -9,18 +9,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Migration 0182 — structured sterile-item discard lifecycle, proven against the
-// REAL migrated local database.
-//
-// THE LAW UNDER TEST:  CURRENT INVENTORY != HISTORICAL RECORD EXISTENCE.
-//
-// Discarding stock must remove it from CURRENT inventory behaviour while
-// leaving every HISTORICAL fact intact — the record itself, the treatment that
-// used it, lot traceability, and the audit trail. The two halves are tested as
-// matched pairs throughout: a "stops warning" assertion is worthless without
-// the "still exists" assertion beside it, because a global filter (or a DELETE)
-// would satisfy the first and destroy the second.
-
 const F3 = "sterex-gold-two-piece-f3-short";
 
 let a: SeededStudio;
@@ -45,9 +33,6 @@ async function seedItem(
       id,
       studio.studioId,
       opts.lot,
-      // `?? F3` would silently turn an EXPLICIT null into a classified probe,
-      // which would make the "unclassified" case below prove nothing. Only an
-      // OMITTED key defaults.
       "probeKey" in opts ? opts.probeKey : F3,
       opts.expiry ?? null,
       opts.discarded ?? null,
@@ -65,10 +50,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// ---------------------------------------------------------------------------
-// Schema shape + existing-row behaviour (contract #11, #12)
-// ---------------------------------------------------------------------------
-
 describe("0182 schema — additive, nullable, no default", () => {
   it("the column exists as a nullable date with no default", async () => {
     const r = await adminQuery(
@@ -85,7 +66,6 @@ describe("0182 schema — additive, nullable, no default", () => {
   });
 
   it("matches the record_keeping_disinfectants precedent exactly", async () => {
-    // Two logbooks, one concept. If these ever diverge, one of them is wrong.
     const r = await adminQuery(
       `select table_name, data_type, is_nullable, column_default
          from information_schema.columns
@@ -103,8 +83,6 @@ describe("0182 schema — additive, nullable, no default", () => {
   });
 
   it("an item inserted WITHOUT the column reads back NULL — existing rows are untouched", async () => {
-    // Contract #11. Every pre-0182 production row lands here: no backfill, no
-    // reinterpretation, and NULL means exactly "no discard was recorded".
     const id = randomUUID();
     await adminQuery(
       `insert into public.record_keeping_sterile_items
@@ -120,9 +98,6 @@ describe("0182 schema — additive, nullable, no default", () => {
   });
 
   it("no CHECK constraint blocks a back-dated or future-dated correction", async () => {
-    // A logbook must accept a correction. Deliberate: the sibling column has no
-    // constraint either, and a health-inspection record should never refuse a
-    // typo fix with a database error.
     const before = await seedItem(a, { lot: "LOT-BACKDATE", discarded: "2020-01-01" });
     const after = await seedItem(a, { lot: "LOT-FUTURE", discarded: "2099-01-01" });
     const r = await adminQuery(
@@ -132,10 +107,6 @@ describe("0182 schema — additive, nullable, no default", () => {
     expect(r.rowCount).toBe(2);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Historical integrity (contracts #5, #6, #7)
-// ---------------------------------------------------------------------------
 
 describe("historical truth survives a discard", () => {
   it("#5 a session that used the item stays valid, linked and resolvable AFTER discard", async () => {
@@ -159,7 +130,6 @@ describe("historical truth survives a discard", () => {
       return r.rows[0].id as string;
     });
 
-    // Discard the stock AFTER the treatment was recorded — the real sequence.
     await adminQuery(
       "update public.record_keeping_sterile_items set date_discarded='2026-07-10' where id=$1",
       [item],
@@ -175,8 +145,6 @@ describe("historical truth survives a discard", () => {
         [blockId],
       ),
     );
-    // The FK still resolves: the join returns a row. A delete-based "discard"
-    // would have nulled the pointer (ON DELETE SET NULL) and this would be 0.
     expect(block.rowCount).toBe(1);
     expect(block.rows[0].probe_inventory_item_id).toBe(item);
     expect(block.rows[0].probe_lot_number).toBe("LOT-HIST-1");
@@ -184,8 +152,6 @@ describe("historical truth survives a discard", () => {
   });
 
   it("#6 lot traceability still finds a discarded item", async () => {
-    // Mirrors getLotTraceability's sterile-item leg: ilike on lot_number,
-    // studio-scoped, NO lifecycle predicate.
     const item = await seedItem(a, { lot: "LOT-TRACE-9", discarded: "2026-07-10" });
     const r = await asUser(a.userId, (q) =>
       q(
@@ -199,8 +165,6 @@ describe("historical truth survives a discard", () => {
   });
 
   it("#7 the historical record-keeping list still includes a discarded item", async () => {
-    // Mirrors getSterileItemRecords: select * , studio-scoped, NO lifecycle
-    // predicate. This is the read the architecture law names explicitly.
     const kept = await seedItem(a, { lot: "LOT-LIST-KEPT", discarded: "2026-07-10" });
     const live = await seedItem(a, { lot: "LOT-LIST-LIVE" });
     const r = await asUser(a.userId, (q) =>
@@ -217,12 +181,6 @@ describe("historical truth survives a discard", () => {
   });
 
   it("#8 the export's exact column list still resolves for a discarded row", async () => {
-    // Scope note: this proves the RLS-scoped read the export performs returns
-    // the discarded row with every column it emits — i.e. nothing at the
-    // DATABASE layer drops it. That the APPLICATION names date_discarded in
-    // both its select and its CSV header is a source-level fact, pinned in
-    // tests/app/settings/data/export-owner-gate.test.ts; neither test alone is
-    // sufficient and they are deliberately not merged.
     const item = await seedItem(a, { lot: "LOT-EXPORT", discarded: "2026-07-10" });
     const r = await asUser(a.userId, (q) =>
       q(
@@ -239,8 +197,6 @@ describe("historical truth survives a discard", () => {
   });
 
   it("discard is NOT deletion — the table still ships no DELETE policy", async () => {
-    // 0085's deliberate omission. If a discard were ever implemented as a
-    // delete, this is the guard that would have to be weakened first.
     const r = await adminQuery(
       `select cmd from pg_policies
         where schemaname='public' and tablename='record_keeping_sterile_items'
@@ -253,10 +209,6 @@ describe("historical truth survives a discard", () => {
     expect(cmds).toContain("UPDATE");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Tenancy (contract #9)
-// ---------------------------------------------------------------------------
 
 describe("#9 tenancy — no studio may inspect or mark another studio's inventory", () => {
   it("studio B cannot READ studio A's discard state", async () => {
@@ -278,7 +230,6 @@ describe("#9 tenancy — no studio may inspect or mark another studio's inventor
         [item],
       ),
     );
-    // RLS makes the row invisible to B, so the UPDATE matches nothing.
     expect(upd.rowCount).toBe(0);
     const check = await adminQuery(
       "select date_discarded from public.record_keeping_sterile_items where id=$1",
@@ -288,9 +239,6 @@ describe("#9 tenancy — no studio may inspect or mark another studio's inventor
   });
 
   it("studio B cannot UNDISCARD studio A's item either", async () => {
-    // The reverse direction matters just as much: a competitor silently
-    // returning binned stock to another studio's current inventory would be a
-    // clinical-safety problem, not merely a data one.
     const item = await seedItem(a, { lot: "LOT-TENANT-U", discarded: "2026-07-10" });
     const upd = await asUser(b.userId, (q) =>
       q(
@@ -307,8 +255,6 @@ describe("#9 tenancy — no studio may inspect or mark another studio's inventor
   });
 
   it("POSITIVE CONTROL: studio A's OWN member can discard and undiscard it", async () => {
-    // Without this the three negatives above would pass just as well if the
-    // UPDATE policy were broken for everyone.
     const item = await seedItem(a, { lot: "LOT-TENANT-OK" });
     const set = await asUser(a.userId, (q) =>
       q(
@@ -332,20 +278,6 @@ describe("#9 tenancy — no studio may inspect or mark another studio's inventor
   });
 });
 
-// ---------------------------------------------------------------------------
-// The identity-complete lifecycle authority (getInventoryLifecycleByIds).
-//
-// Codex Finding C: the auto-fill guard used to resolve a historically linked
-// item by looking its id up in the CHARTING PICKER's list, which requires a
-// non-null probe_key, drops blank lot numbers, and is capped at 500 rows. A
-// discarded item absent from that projection read as "not inventory" and the
-// guard failed OPEN.
-//
-// These prove the authority read is independent of every one of those filters,
-// while still being studio-scoped. FILTER_SQL below mirrors the function's
-// exact chain: .select("id, expiry_date, date_discarded").eq("studio_id").in("id").
-// ---------------------------------------------------------------------------
-
 const LIFECYCLE_SQL = `
   select id, expiry_date, date_discarded
   from public.record_keeping_sterile_items
@@ -355,9 +287,6 @@ const LIFECYCLE_SQL = `
 
 describe("identity lifecycle authority — independent of the picker projection", () => {
   it("resolves an UNCLASSIFIED (probe_key NULL) discarded item — the Finding C case", async () => {
-    // getProbeLotInventory does .not("probe_key","is",null), so this row is
-    // INVISIBLE to the picker. The authority read must still see it, or the
-    // guard cannot tell "discarded" from "never existed".
     const item = await seedItem(a, {
       lot: "LOT-UNCLASSIFIED",
       probeKey: null,
@@ -371,7 +300,6 @@ describe("identity lifecycle authority — independent of the picker projection"
   });
 
   it("resolves an item whose LOT NUMBER is blank — also dropped by the picker", async () => {
-    // buildProbeLotOptions drops blank-lot rows during option construction.
     const item = await seedItem(a, { lot: "", discarded: "2026-07-10" });
     const r = await asUser(a.userId, (q) =>
       q(LIFECYCLE_SQL, [a.studioId, [item]]),
@@ -388,22 +316,16 @@ describe("identity lifecycle authority — independent of the picker projection"
     const r = await asUser(a.userId, (q) =>
       q(LIFECYCLE_SQL, [a.studioId, [foreign]]),
     );
-    // No row. The caller maps that to "unknown", never to "current", so a
-    // cross-studio id can neither leak data NOR unlock an auto-fill.
     expect(r.rowCount).toBe(0);
   });
 
   it("POSITIVE CONTROL: an own-studio CURRENT item resolves with a clean lifecycle", async () => {
-    // Without this, the negatives above would pass just as well if the read
-    // were simply broken and returned nothing for everything.
     const item = await seedItem(a, { lot: "LOT-LIVE-AUTH", expiry: "2099-01-01" });
     const r = await asUser(a.userId, (q) =>
       q(LIFECYCLE_SQL, [a.studioId, [item]]),
     );
     expect(r.rowCount).toBe(1);
     expect(r.rows[0].date_discarded).toBeNull();
-    // The pg driver hydrates a `date` column into a JS Date, so normalise
-    // rather than string-comparing the raw value.
     expect(new Date(r.rows[0].expiry_date).toISOString().slice(0, 10)).toBe(
       "2099-01-01",
     );
@@ -423,10 +345,6 @@ describe("identity lifecycle authority — independent of the picker projection"
     expect(ids).not.toContain(unasked);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Audit (contract #10) — the reason an accidental discard is safely reversible
-// ---------------------------------------------------------------------------
 
 describe("#10 the lifecycle transition is auditable within the EXISTING audit model", () => {
   it("discarding writes an audit event naming date_discarded with old/new values", async () => {
@@ -449,15 +367,10 @@ describe("#10 the lifecycle transition is auditable within the EXISTING audit mo
     expect(r.rows[0].changed_fields).toContain("date_discarded");
     expect(r.rows[0].changes.date_discarded.old).toBeNull();
     expect(r.rows[0].changes.date_discarded.new).toBe("2026-07-10");
-    // Attributable to the human who did it.
     expect(r.rows[0].actor_user_id).toBe(a.userId);
   });
 
   it("UNDISCARDING is audited too — the correction cannot be made silently", async () => {
-    // This is what makes reversibility safe. An accidental discard is undone
-    // through the ordinary edit form, and BOTH transitions remain on the
-    // append-only trail, so "discarded on the 10th, undone on the 11th" is
-    // fully reconstructable rather than vanishing.
     const item = await seedItem(a, { lot: "LOT-AUDIT-2", discarded: "2026-07-10" });
     await asUser(a.userId, (q) =>
       q(
@@ -480,8 +393,6 @@ describe("#10 the lifecycle transition is auditable within the EXISTING audit mo
   });
 
   it("an update that does NOT touch the lifecycle writes no date_discarded diff", async () => {
-    // Negative control on the audit: the trigger reports what actually changed,
-    // so a discard cannot be inferred from an unrelated edit.
     const item = await seedItem(a, { lot: "LOT-AUDIT-3" });
     await asUser(a.userId, (q) =>
       q(

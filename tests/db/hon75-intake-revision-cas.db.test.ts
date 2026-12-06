@@ -2,9 +2,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// HON-75 G1: the intake revision compare-and-swap (0243 write_intake_revision), proven THROUGH THE FUNCTION on the real chain with synthetic placeholder
-// answers. Two-tab stale saves, a late save after submit and after review, a repeat submit, wrong-scope ids, and that every refusal leaves the stored row
-// byte-identical. Each test is a reproduction attempt; a failure here is a REPRODUCED defect to report before any product change.
 afterAll(async () => {
   await closePool();
 });

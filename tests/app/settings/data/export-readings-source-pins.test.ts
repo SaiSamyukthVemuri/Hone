@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Source pins for the machine-native readings export (treatment_setup_readings.csv). They read the action's source because the rules they guard are about
-// HOW the rows are read: a numeric read through the JSON number path loses digits before any padding code can run.
 const source = readFileSync(path.join(process.cwd(), "app/(app)/settings/data/actions.ts"), "utf8");
 const readingsRead = source.slice(source.indexOf('fetchExportRows("treatment_setup_readings"'), source.indexOf('fetchExportRows("service_practitioners"'));
 
@@ -11,7 +9,6 @@ describe("treatment_setup_readings export source pins", () => {
   it("reads value_numeric as text, so a recorded value reaches the writer as the digits the database holds", () => {
     expect(readingsRead.length).toBeGreaterThan(100);
     expect(readingsRead).toContain("value_numeric::text");
-    // The bare column (a JSON number: 9007199254740993 becomes 9007199254740992) must not be selected next to it.
     expect(readingsRead.replace(/value_numeric::text/g, "")).not.toMatch(/\bvalue_numeric\b/);
   });
 

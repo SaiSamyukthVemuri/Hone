@@ -8,19 +8,9 @@ import {
   REDACTED,
 } from "@/lib/ops/redact";
 
-// PR #285. Central ops-alert message redaction. recordOpsAlert previously
-// stored/logged/emailed the RAW message; now it runs redactOpsAlertMessage
-// first, so a leaked provider error.message (PII / signed URLs / tokens /
-// Stripe secrets) is scrubbed before ANY sink. These tests pin the pure
-// redactor patterns + that the wiring is central (one call protects every
-// caller).
-
 const has = (s: string, sub: string) => s.includes(sub);
 const redacted = (s: string) => s.includes(REDACTED);
 
-// ---------------------------------------------------------------------------
-// Pure message redaction — each sensitive pattern is removed.
-// ---------------------------------------------------------------------------
 describe("redactOpsAlertMessage scrubs sensitive patterns", () => {
   it("email address", () => {
     const out = redactOpsAlertMessage("send failed to jane.doe+x@example.com today");
@@ -132,9 +122,6 @@ describe("redactOpsAlertMessage scrubs sensitive patterns", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Preservation — operator context survives.
-// ---------------------------------------------------------------------------
 describe("redactOpsAlertMessage preserves safe operator context", () => {
   it("preserves a non-secret Stripe PaymentIntent id (for reconciliation)", () => {
     const out = redactOpsAlertMessage("PaymentIntent pi_3NabcDEF123ghiJKL succeeded but write failed");
@@ -172,9 +159,6 @@ describe("redactOpsAlertMessage preserves safe operator context", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// safeDetails value redaction (redactOpsAlertValue / redactOpsAlertDetails).
-// ---------------------------------------------------------------------------
 describe("safeDetails value redaction", () => {
   it("redacts a signed-URL / whsec_ / client-secret VALUE", () => {
     const out = redactOpsAlertDetails({
@@ -205,9 +189,6 @@ describe("safeDetails value redaction", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Central wiring — recordOpsAlert redacts the message before every sink.
-// ---------------------------------------------------------------------------
 describe("recordOpsAlert wires central message redaction (PR #285)", () => {
   const ALERTS = readFileSync(
     path.resolve(__dirname, "../../../lib/ops/alerts.ts"),
@@ -220,8 +201,6 @@ describe("recordOpsAlert wires central message redaction (PR #285)", () => {
   });
 
   it("the redaction wraps the message BEFORE it reaches the log / DB / email", () => {
-    // The single `message` local feeds the structured log, the ops_alerts
-    // insert, and the critical email — so redacting it once covers all sinks.
     const redactIdx = ALERTS.indexOf("redactOpsAlertMessage(input.message)");
     const logIdx = ALERTS.indexOf("structuredConsoleLog({");
     const insertIdx = ALERTS.indexOf('from("ops_alerts").insert(');
@@ -230,7 +209,6 @@ describe("recordOpsAlert wires central message redaction (PR #285)", () => {
     expect(logIdx).toBeGreaterThan(redactIdx);
     expect(insertIdx).toBeGreaterThan(redactIdx);
     expect(emailIdx).toBeGreaterThan(redactIdx);
-    // The DB insert + log + email use the `message` local, not input.message.
     expect(ALERTS).not.toMatch(/message:\s*input\.message/);
   });
 
@@ -240,13 +218,7 @@ describe("recordOpsAlert wires central message redaction (PR #285)", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Targeted call-site cleanup — the riskiest storage-error alerts no longer
-// pass a raw provider error.message (the central redactor covers the rest).
-// ---------------------------------------------------------------------------
 describe("treatment-images alert call sites use generic messages (PR #285)", () => {
-  // The signer moved into sign-treatment-image.ts (shared with the re-mint
-  // route, Codex P1 4307807754); its alert call sites are checked too.
   const IMG_ACTIONS =
     readFileSync(path.resolve(__dirname, "../../../app/(app)/clients/[id]/images/actions.ts"), "utf8") +
     "\n" +

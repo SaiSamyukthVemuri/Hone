@@ -8,15 +8,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// PR #322 (migration 0101): live-payment DB readiness. The old
-// payment_charge_attempts_livemode_false_check (stripe_livemode = false) is
-// replaced by payment_charge_attempts_live_requires_account_check
-// (stripe_livemode = false OR stripe_account_id is not null), and
-// claim_session_payment_charge_attempt no longer refuses stripe_livemode=true
-// rows. This proves the DB can now REPRESENT + CLAIM live rows — while runtime +
-// env still block live charging (proven separately by the runtime safety-lock).
-// Exercised against the REAL migrated local database (db-integration lane).
-
 let s: SeededStudio;
 
 beforeAll(async () => {
@@ -27,9 +18,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// Insert a session_payment charge attempt with explicit livemode + account.
-// Returns the new attempt id. One active session_payment attempt is allowed per
-// session, so each attempt gets its own freshly seeded session.
 async function insertAttempt(opts: {
   status: string;
   livemode: boolean;

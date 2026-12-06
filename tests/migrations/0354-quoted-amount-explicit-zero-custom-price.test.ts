@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// 0354: rollback file contract. Behaviour (and agreement with the TypeScript resolver) is proved against a real database in
-// tests/db/appointment-quoted-amount-parity.db.test.ts.
-
 const root = join(__dirname, "..", "..");
 const NAME = "0354_quoted_amount_explicit_zero_custom_price";
 const exec = (sql: string) => sql.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");

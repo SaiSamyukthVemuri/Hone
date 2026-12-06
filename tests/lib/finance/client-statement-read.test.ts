@@ -10,7 +10,6 @@ type Result = { data: unknown; error: unknown };
 type Call = { table: string; method: string; args: unknown[] };
 const ROOT = path.resolve(__dirname, "../../..");
 
-/** A recording fake. A table maps to a queue of results: each await takes the next, the last repeats. */
 function recording(results: Record<string, Result | Result[]>) {
   const calls: Call[] = [];
   const queues = new Map<string, Result[]>();

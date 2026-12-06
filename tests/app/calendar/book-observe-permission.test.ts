@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The Roles engine is OBSERVED on booking, never obeyed: bookAppointmentForClientAction must return exactly what it
-// returned before the observe call existed, whatever the engine answers, and must ask the engine about the practitioner
-// the appointment is being booked FOR (the own-scope context appt.book needs).
-
 const state: { role: string; engine: { data: unknown; error: unknown } | "throws" } = {
   role: "practitioner",
   engine: { data: true, error: null },
@@ -20,7 +16,6 @@ vi.mock("@/lib/supabase/queries", () => ({
   }),
 }));
 
-// The services lookup returns no row, so the action ends at "Service not found." right after the observe call.
 vi.mock("@/lib/supabase/server", () => {
   const q: Record<string, unknown> = {};
   q.select = () => q;
@@ -64,7 +59,6 @@ describe("booking observes the engine and never obeys it", () => {
     const r = await bookAppointmentForClientAction(fd({ ...base, allow_outside_availability: "true" }));
     expect(r.ok).toBe(false);
     expect(!r.ok && r.error).toMatch(/only the studio owner/i);
-    // The legacy owner gate refused first, so the engine was never asked.
     expect(rpc).not.toHaveBeenCalled();
   });
 

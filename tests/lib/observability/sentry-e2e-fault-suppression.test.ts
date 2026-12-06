@@ -8,20 +8,11 @@ import {
 } from "@/lib/observability/sentry-e2e-fault";
 import { E2E_ROUTE_FAULT_CANARY } from "@/lib/reliability/e2e-route-fault";
 
-// SENTRY-NOISE-01. Suppression requires a CONJUNCTION: the exact deliberate
-// canary AND positive server-side harness context. Either half alone has
-// already been shown unsafe — route identity suppresses real errors raised on
-// the harness route, and the canary alone is forgeable through
-// request-controlled text (see the module header for the live /calendar path).
-
 const REDACTED = "[Redacted]";
 const HARNESS_MESSAGE = `Failed to load fault fixture: ${E2E_ROUTE_FAULT_CANARY}`;
 
-/** Harness provably active: the marker set, and no deployed-runtime signal. */
 const HARNESS_ON = { HONE_E2E_ROUTE_FAULT: "1" } as unknown as NodeJS.ProcessEnv;
-/** Production: the marker is set nowhere. */
 const HARNESS_OFF = {} as unknown as NodeJS.ProcessEnv;
-/** Misconfiguration: marker requested in a deployed runtime. */
 const DEPLOYED = {
   HONE_E2E_ROUTE_FAULT: "1",
   VERCEL: "1",
@@ -44,7 +35,6 @@ function errorEvent(parts: {
   return e as unknown as ErrorEvent;
 }
 
-/** Source with comments removed, so a guard matches CODE and not prose. */
 function codeOf(src: string): string {
   return src
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -87,8 +77,6 @@ describe("DROPPED: the deliberate harness fault, canary AND positive context", (
 });
 
 describe("KEPT: an attacker-controlled canary in a real production error", () => {
-  // The live path: app/(app)/calendar/page.tsx passes params.month through
-  // unvalidated, and lib/booking/month-grid.ts interpolates it into the throw.
   const forged = errorEvent({
     value: `Invalid YYYY-MM-DD date string: ${E2E_ROUTE_FAULT_CANARY}`,
     transaction: "/calendar",
@@ -236,9 +224,6 @@ describe("kept events still run the privacy scrub", () => {
   });
 
   it("scrubbing is not reimplemented here", () => {
-    // Matched against CODE, not comments: the module header legitimately
-    // discusses `redactString` when explaining why the decision is made on the
-    // raw event. A guard that read the prose would pass or fail on wording.
     const code = codeOf(
       readFileSync(
         path.join(process.cwd(), "lib/observability/sentry-e2e-fault.ts"),
@@ -259,9 +244,6 @@ describe("the canary never reaches the public client bundle", () => {
         "utf8",
       ),
     );
-    // ClientFault.tsx records why: the canary "is never compiled into the
-    // production client bundle". sentry-scrub is imported by
-    // instrumentation-client.ts, so a literal here ships to every visitor.
     expect(src).not.toContain("HONE-LEAK-CANARY");
     expect(src).not.toContain("e2e-fault");
     expect(src).not.toContain("E2E_ROUTE_FAULT");
@@ -313,10 +295,6 @@ describe("per-runtime beforeSend wiring", () => {
     it(`${file} wires scrubErrorEvent directly and fails open`, () => {
       const src = codeOf(read(file));
       expect(src).toContain("beforeSend: scrubErrorEvent");
-      // Neither runtime may reach the server-only suppression module: the
-      // client cannot without a NEXT_PUBLIC_* bypass, and edge is deliberately
-      // not wired because no synthetic event originates there and its
-      // process.env reachability for this variable is unverified.
       expect(src).not.toContain("sentry-e2e-fault");
       expect(src).not.toContain("beforeSendWithE2eFaultSuppression");
     });
@@ -325,9 +303,6 @@ describe("per-runtime beforeSend wiring", () => {
 
 describe("logentry.message is an EXPLICIT part of marker matching", () => {
   it("drops a synthetic fault whose canary arrives only in logentry.message", () => {
-    // Sentry populates the logentry interface instead of `message` for some
-    // captures. Excluding it would make the drop depend on which capture path
-    // fired, so it is matched deliberately.
     const event = {
       logentry: { message: HARNESS_MESSAGE },
     } as unknown as ErrorEvent;
@@ -350,9 +325,6 @@ describe("logentry.message is an EXPLICIT part of marker matching", () => {
 });
 
 describe("harness context comes from the SERVER ENV, never from the request", () => {
-  // The audit's first recommendation: prove the positive mechanism cannot be
-  // supplied by attacker/request-controlled input. Every field below is
-  // request- or payload-derived, and none of them may enable suppression.
   const adversarial: Array<[string, Record<string, unknown>]> = [
     ["tags", { tags: { HONE_E2E_ROUTE_FAULT: "1" } }],
     ["extra", { extra: { HONE_E2E_ROUTE_FAULT: "1" } }],
@@ -371,7 +343,6 @@ describe("harness context comes from the SERVER ENV, never from the request", ()
         exception: { values: [{ type: "Error", value: HARNESS_MESSAGE }] },
         ...extra,
       } as unknown as ErrorEvent;
-      // Canary present, harness genuinely OFF: the event must survive.
       expect(isDeliberateE2eFaultEvent(event, HARNESS_OFF), label).toBe(false);
     });
   }
@@ -395,8 +366,6 @@ describe("harness context comes from the SERVER ENV, never from the request", ()
       ),
     );
     expect(code).toContain("isE2eRouteFaultEnabled(env)");
-    // A second copy of the law would be free to drift from the one that
-    // actually gates the harness.
     expect(code).not.toContain("HONE_E2E_ROUTE_FAULT");
     expect(code).not.toContain("VERCEL");
     expect(code).not.toContain("KUBERNETES");
@@ -408,11 +377,6 @@ describe("the client bundle cannot reach server-only state through shared import
     readFileSync(path.join(process.cwd(), rel), "utf8");
 
   it("the module the client DOES import pulls in no harness module", () => {
-    // instrumentation-client.ts imports sentry-scrub. If sentry-scrub imported
-    // the guard or the suppression module, `server-only` state would be dragged
-    // into the client graph and the canary would ship publicly again.
-    // CODE, not prose: sentry-scrub's header legitimately says it has "no
-    // server-only imports", and a guard reading the comment would invert.
     const scrub = codeOf(read("lib/observability/sentry-scrub.ts"));
     expect(scrub).not.toContain("e2e-route-fault");
     expect(scrub).not.toContain("sentry-e2e-fault");

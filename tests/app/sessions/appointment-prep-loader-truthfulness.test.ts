@@ -1,25 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// APPOINTMENT-PREP LOADER TRUTHFULNESS — the two final-review P2 blockers.
-//
-// These drive the REAL `loadLastChartedTreatmentForClient` with a stubbed
-// Supabase client, so what is asserted is the shipped loader's behaviour rather
-// than a restatement of it. Both defects were invisible to every other lane
-// because both produce a perfectly well-formed, entirely wrong answer.
-//
-// BLOCKER 1 — a failed `session_blocks` read rendered as a clinical denial.
-//   selectFromCandidates returned `null` on error, the companion hardcoded
-//   `unavailable: false`, and the page printed "No previous treatment charted
-//   for this client." for a client who has one. Never infer failure from an
-//   absent value.
-//
-// BLOCKER 2 — a client whose whole prior history is UNCHARTED lost their
-//   next-visit plan and legacy session_notes. `newestPlanOf(candidates)` sat
-//   after the `if (!selected) return null` early exit, so a consultation-only
-//   visit carrying "Client started doxycycline, do not treat" was silenced.
-//   `set_next_session_note` (0167) has no charting gate, so that row is
-//   ordinary, not exotic.
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "22222222-2222-2222-2222-222222222222";
 const APPOINTMENT = "33333333-3333-3333-3333-333333333333";
@@ -30,7 +10,6 @@ const LEGACY_NOTES = "Consultation only.\nDiscussed spacing the next visits.";
 
 type Row = Record<string, unknown>;
 
-// A session row as the candidate read returns it.
 function sessionRow(over: Partial<Row> = {}): Row {
   return {
     id: "s-1",
@@ -60,8 +39,6 @@ function blockRow(over: Partial<Row> = {}): Row {
   };
 }
 
-// Stubs ONLY the two reads the loader performs, keyed by table, so a failure
-// can be injected into exactly one of them.
 type Outcome = { data: unknown; error: unknown };
 let sessionsOutcome: Outcome;
 let blocksOutcome: Outcome;
@@ -73,7 +50,6 @@ function makeClient() {
     for (const m of ["select", "eq", "is", "lt", "in", "order"]) {
       self[m] = () => self;
     }
-    // `limit` terminates the candidate read; `order` terminates the block read.
     self.limit = async () => outcome;
     self.order = (..._a: unknown[]) => {
       const t = { ...self } as Record<string, unknown>;
@@ -114,10 +90,6 @@ beforeEach(() => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// R1 — block read failure must never read as "no treatment"
-// ---------------------------------------------------------------------------
-
 describe("R1. a failed block read is reported as UNAVAILABLE, never as absence", () => {
   it("sets unavailable=true when the batched block read errors", async () => {
     sessionsOutcome = { data: [sessionRow()], error: null };
@@ -130,8 +102,6 @@ describe("R1. a failed block read is reported as UNAVAILABLE, never as absence",
   });
 
   it("POSITIVE CONTROL — successful reads with nothing charted are NOT unavailable", async () => {
-    // Same null treatment, opposite meaning. If this ever flips to true the
-    // page would cry wolf on every genuine first visit.
     sessionsOutcome = { data: [sessionRow()], error: null };
     blocksOutcome = { data: [], error: null };
 
@@ -166,10 +136,6 @@ describe("R1. a failed block read is reported as UNAVAILABLE, never as absence",
     expect(logged).not.toContain("s-1");
   });
 });
-
-// ---------------------------------------------------------------------------
-// R2 — plan-only prior history
-// ---------------------------------------------------------------------------
 
 describe("R2. an UNCHARTED prior visit still surfaces its next-visit plan", () => {
   const planOnly = () =>
@@ -211,14 +177,8 @@ describe("R2. an UNCHARTED prior visit still surfaces its next-visit plan", () =
   });
 });
 
-// ---------------------------------------------------------------------------
-// R3 — legacy session_notes regression
-// ---------------------------------------------------------------------------
-
 describe("R3. legacy session_notes on an uncharted newest row still has a channel", () => {
   it("surfaces the newest eligible row's session_notes", async () => {
-    // Pre-Session-1D the page rendered the NEWEST prior row's session_notes.
-    // sessions.session_notes has no surviving writer, so losing it is permanent.
     sessionsOutcome = {
       data: [sessionRow({ id: "s-newest", session_notes: LEGACY_NOTES })],
       error: null,
@@ -229,7 +189,6 @@ describe("R3. legacy session_notes on an uncharted newest row still has a channe
 
     expect(r.narrative.legacySessionNotes?.text).toBe(LEGACY_NOTES);
     expect(r.narrative.legacySessionNotes?.sessionId).toBe("s-newest");
-    // Whole text, line breaks intact.
     expect(r.narrative.legacySessionNotes?.text).toContain("\n");
   });
 
@@ -244,15 +203,9 @@ describe("R3. legacy session_notes on an uncharted newest row still has a channe
     blocksOutcome = { data: [], error: null };
 
     const r = await load();
-    // The newest row has no notes, so — exactly as before Session 1D — nothing
-    // is shown. Broadening this into a historical scan is out of scope.
     expect(r.narrative.legacySessionNotes).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// R4 — genuine first visit
-// ---------------------------------------------------------------------------
 
 describe("R4. a genuine first visit stays a calm, truthful empty state", () => {
   it("no treatment, no narrative, not unavailable", async () => {
@@ -268,15 +221,8 @@ describe("R4. a genuine first visit stays a calm, truthful empty state", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// R5 — partial failure
-// ---------------------------------------------------------------------------
-
 describe("R5. a partial failure keeps the narrative that WAS loaded", () => {
   it("block read fails, but the safety-relevant plan survives", async () => {
-    // The candidate rows loaded successfully, so their narrative is known. To
-    // throw it away because the treatment-detail read failed would compound the
-    // failure — this is the case where the plan matters most.
     sessionsOutcome = {
       data: [
         sessionRow({
@@ -303,14 +249,9 @@ describe("R5. a partial failure keeps the narrative that WAS loaded", () => {
     blocksOutcome = { data: null, error: { code: "57014", message: "timeout" } };
 
     const r = await load();
-    // treatment is null, so no block/area/setting can render at all.
     expect(r.treatment).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// R6 — no duplication
-// ---------------------------------------------------------------------------
 
 describe("R6. when a treatment IS selected the card owns the narrative", () => {
   it("returns a treatment AND the narrative, so the page can render one surface", async () => {
@@ -330,9 +271,6 @@ describe("R6. when a treatment IS selected the card owns the narrative", () => {
 
     expect(r.treatment).not.toBeNull();
     expect(r.unavailable).toBe(false);
-    // The plan is still resolved by the ONE authority and handed to the card as
-    // planSource; the page renders the fallback surface only when there is no
-    // card, which is what keeps the same text from printing twice.
     expect(r.narrative.plan?.text).toBe(DOXYCYCLINE);
   });
 });

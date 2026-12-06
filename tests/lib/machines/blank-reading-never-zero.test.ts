@@ -14,24 +14,6 @@ import {
   recordSetupGroup,
 } from "@/lib/machines/machine-queries";
 
-// A BLANK OPTIONAL READING IS NEVER A ZERO.
-//
-// A practitioner who leaves a numeric field blank has told us nothing about it.
-// A stored 0 would say "the machine showed 0", which is a different and
-// clinical claim, and a stored row is immutable. This pins the rule at every
-// step a blank passes through, for every model in the catalogue, so a model or
-// field added later is covered without a new test:
-//
-//   1. parse + assembleReadings (form text -> submitted readings): no reading;
-//   2. validateSubmittedReadings: only what it is given, a real 0 stays 0;
-//   3. the write payload: a value is sent as its own text, nothing is invented;
-//   4. recall (readingsForBlock, latestRecordedSetup, priorSetupView): a row
-//      with no number reads back as absent and is shown as "not recorded";
-//   5. the source: no coercion of draft text to a number outside `parse`, and
-//      the two `Number(data ?? 0)` calls in machine-queries.ts are counts.
-//
-// Synthetic values and ids only. Nothing here corresponds to a real machine.
-
 const runtimeCatalogue = vi.hoisted(() => ({ value: [] as MachineProfile[] }));
 vi.mock("@/lib/machines/synthetic-profile", async (orig) => ({
   ...(await orig<typeof import("@/lib/machines/synthetic-profile")>()),
@@ -39,7 +21,6 @@ vi.mock("@/lib/machines/synthetic-profile", async (orig) => ({
 }));
 const { validateSubmittedReadings } = await import("@/lib/machines/validate-submitted-readings");
 
-/** Every field of every mode of every profile, as the capture screen describes it. */
 function allGroups(): Array<{ profile: MachineProfile; modeKey: string; group: FieldGroup }> {
   const out: Array<{ profile: MachineProfile; modeKey: string; group: FieldGroup }> = [];
   for (const profile of MACHINE_CATALOGUE) {
@@ -118,7 +99,7 @@ describe("2. validateSubmittedReadings sees only what it is given", () => {
   });
   it("a real zero stays a zero, never dropped and never turned into an absence", () => {
     const out = run([{ stageKey: field.stageKey, fieldKey: field.key, value: { kind: "value", value: 0 }, observationSource: field.expectedSource }]);
-    if ("error" in out) return; // a contract whose range refuses 0 refuses it loudly; it must not store anything else
+    if ("error" in out) return;
     expect(out.rows).toHaveLength(1);
     expect(out.rows[0]!.value).toEqual({ kind: "value", value: 0 });
   });
@@ -227,11 +208,9 @@ describe("5. the source: no number coercion of a blank, and the two `?? 0` calls
   it("machine-queries.ts: every `Number(x ?? 0)` wraps an RPC's returned COUNT, never a reading value", () => {
     const src = read("lib/machines/machine-queries.ts");
     const hits = [...src.matchAll(/Number\(([^)]*\?\? 0)\)/g)].map((m) => m[1]);
-    // The save and publish commands return how many rows they wrote; the other two are summary counts.
     expect(hits).toEqual(["data ?? 0", "row?.groups ?? 0", "row?.readings ?? 0", "data ?? 0"]);
     const around = (needle: string) => src.slice(src.lastIndexOf("rpc(", src.indexOf(needle)), src.indexOf(needle));
     expect(around("return { ok: true, value: Number(data ?? 0) };")).toMatch(/record_treatment_setup_group|sync_machine_profile_contract/);
-    // a reading's own value comes from value_numeric and has no default
     expect(src).toMatch(/r\.value_numeric != null\s*\?\s*\{ kind: "value", value: Number\(r\.value_numeric\) \}/);
     expect(src).not.toMatch(/value_numeric \?\? 0|Number\(r\.value_numeric \?\? /);
   });

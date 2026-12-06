@@ -3,27 +3,6 @@ import { randomInt, randomUUID } from "node:crypto";
 import { Client } from "pg";
 import { adminQuery, adminTx, closePool, resolveLocalDbUrl, seedStudio } from "./helpers/harness";
 
-// 0210 — SMS-04, against a real database.
-//
-// THE SIGNUP (join_new_client_waitlist_with_phone_and_sms_answer):
-//   - a phone number the sender could text is REQUIRED, for a Yes and a No;
-//   - a Yes is recorded as the version-2 wording, only on an entry the call
-//     created; a resubmission changes nothing, an email-only entry included;
-//   - 0208's command is untouched and still records v1 (the rollout window).
-//
-// THE JOIN TEXT (claim_waitlist_join_ack_sms):
-//   - claimed ONCE, only for a fresh public-form entry with its own v2 Yes,
-//     only while the studio's waitlist texts are on;
-//   - never for people already waiting: not after a backfilled or
-//     owner-recorded consent, not after the switch is turned on, not for a
-//     v1 Yes, not for a No, not for an old entry;
-//   - at most one per number per 24 hours, across studios -- ATOMICALLY: claims
-//     for one number are serialised, proven below with real connections;
-//   - the ledger's new subject is tenant-bound, single, and write-once.
-//
-// Nothing here calls a provider: the claim writes a ledger row and the sender
-// (tests/lib/waitlist/join-ack-sms.test.ts) does the rest.
-
 afterAll(closePool);
 
 const V1 = "waitlist_sms_operational_v1";
@@ -49,17 +28,10 @@ const setTexts = (studioId: string, on: boolean) =>
   adminQuery(`update public.studios set send_waitlist_invitation_sms = $2 where id = $1`, [studioId, on]);
 
 const uniqueEmail = (tag: string) => `${tag}-${randomUUID().slice(0, 8)}@example.com`;
-/**
- * Ten random digits, so a number is new to the database on EVERY run: the
- * per-number limit looks back 24 hours, so a fixed number would meet the
- * previous run's claims on a stack that is not reset between runs.
- */
 const freshDigits = () => `6${String(randomInt(0, 1_000_000_000)).padStart(9, "0")}`;
 const dashed = (d: string) => `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`;
-/** A sendable number nobody else uses. */
 const freshPhone = () => dashed(freshDigits());
 
-/** The 0210 signup command. */
 async function signup(
   studioId: string,
   over: Partial<{ email: string; phone: string | null; consent: boolean | null }> = {},
@@ -76,7 +48,6 @@ async function signup(
   return r.rows[0] as { result: string; entry_id: string | null };
 }
 
-/** 0208's command, unchanged. */
 async function signupV1(
   studioId: string,
   over: Partial<{ email: string; phone: string | null; consent: boolean }> = {},
@@ -139,14 +110,6 @@ const joinAckRowsIn = async (studioId: string) =>
     ).rows[0].count,
   );
 
-/**
- * An entry written directly, for the shapes no live command produces any more:
- * an OLD join, a consent outside the join's minute, an entry no longer waiting.
- * The public-form insert trigger stamps joined_at := now(), which is exactly
- * why an old join cannot be made through the front door; the write runs with
- * session_replication_role = replica (as new-studio-admission-default does) so
- * the given instants stand. Test fixture only.
- */
 async function insertEntry(
   studioId: string,
   o: {
@@ -179,9 +142,6 @@ async function insertEntry(
   return id;
 }
 
-// ===========================================================================
-// THE SIGNUP
-// ===========================================================================
 describe("0210 signup: a phone number is required, and a Yes is version 2", () => {
   it("a Yes with a sendable number joins, records the v2 wording, and keeps the number as typed", async () => {
     const s = await waitlistStudio("ack-signup-yes", false);
@@ -225,7 +185,6 @@ describe("0210 signup: a phone number is required, and a Yes is version 2", () =
   it("a resubmission changes nothing -- an existing EMAIL-ONLY entry stays exactly as it is", async () => {
     const s = await waitlistStudio("ack-signup-dup", false);
     const email = uniqueEmail("emailonly");
-    // Joined before SMS-04 through 0208's command, which allowed no phone on a No.
     const first = await signupV1(s.studioId, { email, phone: null, consent: false });
     expect(first.result).toBe("created");
     const before = await entry(first.entry_id!);
@@ -270,9 +229,6 @@ describe("0210 signup: a phone number is required, and a Yes is version 2", () =
   });
 });
 
-// ===========================================================================
-// THE JOIN TEXT -- ONE CLAIM, ONLY FOR A NEW SIGNUP WITH ITS OWN v2 YES
-// ===========================================================================
 describe("0210 claim: a genuinely new join with its own Yes is claimed ONCE", () => {
   it("claims a fresh v2 Yes: one ledger row, the right subject, the consented number", async () => {
     const s = await waitlistStudio("ack-claim-ok", true);
@@ -342,7 +298,6 @@ describe("0210 claim: a genuinely new join with its own Yes is claimed ONCE", ()
 
   it("a public-form consent recorded OUTSIDE the join's own minute: not_eligible", async () => {
     const s = await waitlistStudio("ack-claim-late-consent", true);
-    // After the minute, and before the join: neither is the join's own Yes.
     for (const consentAfterJoin of ["61 seconds", "3 minutes", "-1 second"]) {
       const id = await insertEntry(s.studioId, { joinedAgo: "5 minutes", consentAfterJoin });
       expect((await claim(s.studioId, id)).result, consentAfterJoin).toBe("not_eligible");
@@ -366,13 +321,9 @@ describe("0210 claim: a genuinely new join with its own Yes is claimed ONCE", ()
   });
 });
 
-// ===========================================================================
-// PEOPLE ALREADY WAITING ARE NEVER TEXTED BY IT
-// ===========================================================================
 describe("0210: existing entries, backfilled consent and the switch send nothing", () => {
   it("turning the switch on writes no row; consent recorded for existing people writes no row; none of them can be claimed", async () => {
     const s = await waitlistStudio("ack-existing", false);
-    // Already waiting, in every shape that exists today.
     const emailOnly = (await signupV1(s.studioId, { phone: null, consent: false })).entry_id!;
     const v1Yes = (await signupV1(s.studioId, { consent: true })).entry_id!;
     const noAnswer = (await signupV1(s.studioId, { consent: false })).entry_id!;
@@ -382,7 +333,6 @@ describe("0210: existing entries, backfilled consent and the switch send nothing
         [s.studioId, s.userId, uniqueEmail("owner"), freshPhone()],
       )
     ).rows[0].entry_id as string;
-    // The backfill's path: the owner records consent given outside Hone.
     for (const id of [noAnswer, ownerAdded]) {
       const r = await adminQuery(
         `select public.record_waitlist_sms_consent_by_practitioner($1, $2, $3, 'waitlist_operational',
@@ -393,11 +343,9 @@ describe("0210: existing entries, backfilled consent and the switch send nothing
     }
     expect(await joinAckRowsIn(s.studioId)).toBe(0);
 
-    // Waitlist texts ON: still nothing written by the switch itself...
     await setTexts(s.studioId, true);
     expect(await joinAckRowsIn(s.studioId)).toBe(0);
 
-    // ...and no existing person can be claimed, whatever their consent.
     for (const id of [emailOnly, v1Yes, noAnswer, ownerAdded]) {
       expect((await claim(s.studioId, id)).result, id).toBe("not_eligible");
     }
@@ -405,9 +353,6 @@ describe("0210: existing entries, backfilled consent and the switch send nothing
   });
 });
 
-// ===========================================================================
-// ONE TEXT PER NUMBER PER DAY
-// ===========================================================================
 describe("0210: at most one join text per number per 24 hours, across studios", () => {
   it("a second join with the same number, another email and format, in another studio: recently_acknowledged", async () => {
     const a = await waitlistStudio("ack-number-a", true);
@@ -427,8 +372,6 @@ describe("0210: at most one join text per number per 24 hours, across studios", 
     const first = await signup(s.studioId, { phone: dashed(d) });
     const c = await claim(s.studioId, first.entry_id);
     expect(c.result).toBe("claimed");
-    // claimed_at is write-once (the identity guard), so the fixture backdates it
-    // with triggers off -- test fixture only.
     const backdate = (ago: string) =>
       adminTx(async (q) => {
         await q(`set local session_replication_role = replica`);
@@ -459,18 +402,6 @@ describe("0210: at most one join text per number per 24 hours, across studios", 
   });
 });
 
-// ===========================================================================
-// THE PER-NUMBER RULE IS ATOMIC -- two (and six) real connections
-// ===========================================================================
-// Codex P1 4239431828 (D3 checkpoint: SMS04_JOIN_ACK_PER_NUMBER_RACE_ASSESSMENT
-// _2026-10-10). Two entries that share a number lock different rows, and the
-// 24-hour check reads committed rows only, so without a lock on the NUMBER both
-// claims could pass it before either insert commits. The claim now takes a
-// transaction-level advisory lock keyed by the normalized number before that
-// check and holds it through the insert. Each case below holds one claim's
-// transaction open on its own connection and drives a second claim on another.
-
-/** A dedicated connection, so two claims really are two transactions. */
 async function connection() {
   const c = new Client({ connectionString: resolveLocalDbUrl() });
   await c.connect();
@@ -483,7 +414,6 @@ async function backendPid(c: Client): Promise<number> {
   return Number((await c.query("select pg_backend_pid() as pid")).rows[0].pid);
 }
 
-/** Poll pg_stat_activity (from the pool) until that backend waits on a lock. */
 async function untilWaiting(pid: number) {
   let w: { wait_event_type: string | null; wait_event: string | null } | undefined;
   for (let i = 0; i < 100; i++) {
@@ -496,7 +426,6 @@ async function untilWaiting(pid: number) {
   return w;
 }
 
-/** True when the query has finished (either way) within `ms`. */
 const settlesWithin = (q: Promise<unknown>, ms: number) =>
   Promise.race([
     q.then(
@@ -506,7 +435,6 @@ const settlesWithin = (q: Promise<unknown>, ms: number) =>
     new Promise<boolean>((r) => setTimeout(() => r(false), ms)),
   ]);
 
-/** The same ten digits, written the other way. */
 const spaced = (d: string) => `+1 (${d.slice(0, 3)}) ${d.slice(3, 6)} ${d.slice(6)}`;
 
 const joinAckRowsFor = async (entryIds: (string | null)[]) =>
@@ -524,15 +452,11 @@ describe("0210: the per-number rule is ATOMIC across entries and studios (real c
       `select p.provolatile, p.proconfig from pg_proc p
         where p.oid = 'public.claim_waitlist_join_ack_sms(uuid, uuid)'::regprocedure`,
     );
-    // VOLATILE: every statement in it takes a NEW snapshot, so the check after
-    // the wait sees what the first claim committed.
     expect(r.rows[0].provolatile).toBe("v");
     expect(r.rows[0].proconfig).toEqual(expect.arrayContaining(["lock_timeout=5s"]));
     const c = await connection();
     try {
-      // The isolation a claim actually runs at (PostgREST does not change it).
       expect((await c.query("show transaction_isolation")).rows[0].transaction_isolation).toBe("read committed");
-      // The session asks for no bound of its own: the 5 s is the function's.
       expect((await c.query("show lock_timeout")).rows[0].lock_timeout).toBe("0");
     } finally {
       await c.end();
@@ -552,15 +476,12 @@ describe("0210: the per-number rule is ATOMIC across entries and studios (real c
       expect((await ca.query(CLAIM_RESULT, [s1.studioId, a.entry_id])).rows[0].result).toBe("claimed");
       const pidB = await backendPid(cb);
       const second = cb.query(CLAIM_RESULT, [s2.studioId, b.entry_id]);
-      // It waits on the ADVISORY lock -- the number -- not on a row ...
       expect(await untilWaiting(pidB)).toMatchObject({ wait_event_type: "Lock", wait_event: "advisory" });
-      // ... while already holding ITS OWN entry row: entry first, number second.
       await expect(
         adminQuery(`select 1 from public.new_client_waitlist_entries where id = $1 for update nowait`, [b.entry_id]),
       ).rejects.toMatchObject({ code: "55P03" });
       expect(await settlesWithin(second, 300)).toBe(false);
       await ca.query("commit");
-      // Its check ran after the wait, as a new statement: it sees the first claim.
       expect((await second).rows[0].result).toBe("recently_acknowledged");
     } finally {
       await ca.end();
@@ -568,7 +489,6 @@ describe("0210: the per-number rule is ATOMIC across entries and studios (real c
     }
     const rows = await joinAckRowsFor([a.entry_id, b.entry_id]);
     expect(rows).toHaveLength(1);
-    // The first claim is still PENDING (never settled) -- and a pending claim counts.
     expect(rows[0]).toMatchObject({ waitlist_entry_id: a.entry_id, status: "claimed" });
   });
 
@@ -582,7 +502,6 @@ describe("0210: the per-number rule is ATOMIC across entries and studios (real c
       await ca.query("begin");
       expect((await ca.query(CLAIM_RESULT, [s.studioId, a.entry_id])).rows[0].result).toBe("claimed");
       const other = cc.query(CLAIM_RESULT, [s.studioId, c.entry_id]);
-      // It finishes while the first claim's transaction is still open.
       expect(await settlesWithin(other, 2_000)).toBe(true);
       expect((await other).rows[0].result).toBe("claimed");
       await ca.query("commit");
@@ -639,7 +558,6 @@ describe("0210: the per-number rule is ATOMIC across entries and studios (real c
       await ca.end();
       await cb.end();
     }
-    // The timed-out claim wrote nothing (and the rolled-back one nothing either).
     expect(await joinAckRowsFor([a.entry_id, b.entry_id])).toHaveLength(0);
   }, 20_000);
 
@@ -656,7 +574,6 @@ describe("0210: the per-number rule is ATOMIC across entries and studios (real c
     }
     const conns = await Promise.all(entries.map(() => connection()));
     try {
-      // Promise.all rejects on any error -- a deadlock (40P01) included.
       const results = await Promise.all(
         entries.map((e, i) => conns[i].query(CLAIM_RESULT, [e.studioId, e.entryId])),
       );
@@ -683,7 +600,6 @@ describe("0210: the per-number rule is ATOMIC across entries and studios (real c
     ).rows[0].d as string;
     const LOCK_BLOCK =
       /\n[ \t]*if v_number is not null then\n[ \t]*perform pg_catalog\.pg_advisory_xact_lock\(\n[ \t]*pg_catalog\.hashtextextended\('sms_join_ack_number:' \|\| v_number, 0\)\);\n[ \t]*end if;\n/;
-    // The lock is really there to remove, exactly once.
     expect(def.match(new RegExp(LOCK_BLOCK.source, "g")) ?? []).toHaveLength(1);
     const mutant = def
       .replace(LOCK_BLOCK, "\n")
@@ -708,9 +624,7 @@ describe("0210: the per-number rule is ATOMIC across entries and studios (real c
       await ca.query("begin");
       expect((await ca.query(MUTANT_RESULT, [s1.studioId, a.entry_id])).rows[0].result).toBe("claimed");
       const second = cb.query(MUTANT_RESULT, [s2.studioId, b.entry_id]);
-      // Nothing to wait on: it finishes while the first claim is uncommitted ...
       expect(await settlesWithin(second, 2_000)).toBe(true);
-      // ... and claims too: the race Codex described.
       expect((await second).rows[0].result).toBe("claimed");
       await ca.query("commit");
     } finally {
@@ -722,23 +636,12 @@ describe("0210: the per-number rule is ATOMIC across entries and studios (real c
   });
 });
 
-// ===========================================================================
-// THE COOLDOWN LOOKUP'S ACCESS PATH (Codex P2 4239987967)
-// ===========================================================================
-// Architecture review: SMS04_JOIN_ACK_COOLDOWN_ARCHITECTURE_REVIEW_2026-10-11.
-// sms_normalized_phone carries SET search_path, so PostgreSQL cannot inline it
-// (~70 us a call). Without an index on the normalized number the planner
-// normalized EVERY entry's phone under the per-number lock (2.2 s at 30,350
-// entries). 0210 indexes the expression; the lookup's SQL is unchanged.
-
-/** A tree walk over an EXPLAIN (FORMAT JSON) plan. */
 function planNodes(node: Record<string, unknown>, out: Record<string, unknown>[] = []) {
   out.push(node);
   for (const child of (node.Plans as Record<string, unknown>[] | undefined) ?? []) planNodes(child, out);
   return out;
 }
 
-/** 5,000 entries with distinct sendable numbers, each with an OLD join text, inside `c`'s transaction. */
 async function representativeHistory(c: Client, studioId: string) {
   const tag = randomUUID().slice(0, 8);
   await c.query(`set local session_replication_role = replica`);
@@ -766,7 +669,6 @@ async function representativeHistory(c: Client, studioId: string) {
 
 describe("0210: the cooldown lookup reaches the number through an index (P2 4239987967)", () => {
   it("planned exactly as the claim writes it, on representative data, in BOTH plan modes", async () => {
-    // The lookup is taken from the claim's own definition, so this plans the SQL production runs.
     const def = (
       await adminQuery(
         `select pg_get_functiondef('public.claim_waitlist_join_ack_sms(uuid, uuid)'::regprocedure) as d`,
@@ -815,8 +717,6 @@ describe("0210: the cooldown lookup reaches the number through an index (P2 4239
     try {
       await c.query("begin");
       await representativeHistory(c, s.studioId);
-      // auto_explain is preloaded on the Supabase image (LOAD itself is refused to
-      // the postgres role); its settings are open to this session.
       await c.query("set local auto_explain.log_min_duration = 0");
       await c.query("set local auto_explain.log_nested_statements = on");
       await c.query("set local auto_explain.log_level = 'notice'");
@@ -840,9 +740,6 @@ describe("0210: the cooldown lookup reaches the number through an index (P2 4239
   }, 60_000);
 });
 
-// ===========================================================================
-// THE LEDGER'S NEW SUBJECT
-// ===========================================================================
 describe("0210 ledger: the join text's subject is tenant-bound, single and write-once", () => {
   it("a join text must name an entry, and only a join text may", async () => {
     const s = await waitlistStudio("ack-ledger-shape", true);

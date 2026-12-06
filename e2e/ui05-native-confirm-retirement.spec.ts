@@ -3,25 +3,6 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, seedE2eClient, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// UI-05 — the retired native confirm, proved on a real surface.
-//
-// WHAT THIS ADDS OVER THE SOURCE PROOF, AND WHAT IT DELIBERATELY DOES NOT.
-//
-// The dialog primitive's own contract — role="alertdialog", focus trap, focus
-// restored to the opener, Escape only while idle, 44px targets — is already
-// proved by tests/components/confirm-dialog.test.ts and exercised in-browser by
-// two existing specs on other consumers. Re-proving it here would be ceremony.
-//
-// What is NEW in this slice is the ADOPTION: that this surface now opens the
-// shipped dialog instead of a native confirm, that cancelling mutates nothing,
-// and that confirming still performs the same archive. Those are the claims
-// asserted below.
-//
-// A native confirm() cannot be driven by Playwright without a dialog handler at
-// all, so the first assertion — that an in-page alertdialog appears — is itself
-// the regression fence: if someone reintroduces window.confirm here, no
-// alertdialog will ever appear and this fails.
-
 const T = 20_000;
 
 async function seedPortalMessage(page: Page): Promise<{ seed: E2eSeed; clientId: string; subject: string }> {
@@ -60,16 +41,12 @@ test.describe("UI-05 archiving a portal message uses the shipped dialog", () => 
     const { subject } = await seedPortalMessage(page);
     await expect(page.getByText(subject)).toBeVisible({ timeout: T });
 
-    // If a native confirm were still in use, Playwright would auto-dismiss it
-    // and NO alertdialog would ever exist. So this doubles as the fence against
-    // the old API returning.
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
     await page.getByRole("button", { name: "Archive" }).first().click();
 
     const dialog = page.getByRole("alertdialog");
     await expect(dialog).toBeVisible({ timeout: T });
     await expect(dialog).toContainText("Archive this message?");
-    // The consequence is stated, which is the point of a confirmation.
     await expect(dialog).toContainText("The client will no longer see it");
   });
 
@@ -85,7 +62,6 @@ test.describe("UI-05 archiving a portal message uses the shipped dialog", () => 
     await dialog.getByRole("button", { name: /^Cancel$/ }).click();
     await expect(page.getByRole("alertdialog")).toHaveCount(0);
 
-    // The database is the authority here, not the absence of a spinner.
     expect(await archivedAtFor(clientId)).toBeNull();
   });
 
@@ -103,16 +79,6 @@ test.describe("UI-05 archiving a portal message uses the shipped dialog", () => 
       .not.toBeNull();
   });
 
-  // P2-02 (Codex, exact head 3ef45f70). ConfirmDialog restores focus to the
-  // element that was active when it opened. On a SUCCESSFUL archive that
-  // element is the row's Archive button, and the row moves from the active list
-  // into the archived list — which renders `onArchive={null}`, so the button is
-  // unmounted. Restoring to it then calls focus() on a detached node, which
-  // does nothing, and a keyboard or screen-reader user is dropped on <body> at
-  // the top of the document.
-  //
-  // Cancel is deliberately the control case: nothing moves, the opener still
-  // exists, and the primitive's own restoration is correct and must stay.
   test("a successful archive leaves focus on a surviving element, not on <body>", async ({
     page,
   }) => {
@@ -155,8 +121,6 @@ test.describe("UI-05 archiving a portal message uses the shipped dialog", () => 
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0, { timeout: T });
 
-    // The row never moved, so the primitive's opener restoration is correct
-    // here and must not be traded away by the success-path repair.
     const focused = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
       return el ? { tag: el.tagName, text: el.textContent?.trim() ?? "" } : null;
@@ -180,14 +144,6 @@ test.describe("UI-05 archiving a portal message uses the shipped dialog", () => 
   });
 });
 
-// P2-01 (Codex, exact head c110d9b2). The treatment-schedule editor mounts its
-// ConfirmDialog INSIDE the stage row ("so the dialog unmounts with the stage it
-// removes"), so on a successful removal the dialog's own unmount cleanup runs
-// and restores focus to the Remove button — which went away with the row.
-//
-// Two LEGACY stages are seeded, not the fixed clinical set: `isFixedStageSet`
-// suppresses Remove entirely for the three fixed names, so a fixed-stage plan
-// cannot exercise this path at all.
 async function seedLegacyPlanWithStages(
   page: Page,
 ): Promise<{ seed: E2eSeed; clientId: string; planName: string }> {
@@ -255,8 +211,6 @@ test.describe("UI-05 removing a plan stage uses the shipped dialog", () => {
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect(dialog).toHaveCount(0, { timeout: T });
 
-    // The row survives a cancel, so the primitive's restoration is correct here
-    // and the success-path repair must not trade it away.
     const focused = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
       return el ? { tag: el.tagName, text: el.textContent?.trim() ?? "" } : null;
@@ -265,19 +219,3 @@ test.describe("UI-05 removing a plan stage uses the shipped dialog", () => {
     expect(focused?.text).toBe("Remove");
   });
 });
-
-// P3 (Codex, exact head c110d9b2) — the tags card carries the SAME
-// detached-opener class, and it is fixed with the same shared hook. There is
-// deliberately NO browser proof for it, because there is nothing to drive:
-// `ClientTagsCard` has ZERO JSX mount sites in the app. It was removed from the
-// client profile per pilot feedback (Chloe asked repeatedly for pinned notes as
-// the practitioner-memory surface), and the note at
-// app/(app)/clients/[id]/page.tsx records that the tag data and the
-// addClientTagAction / removeClientTagAction server actions are intentionally
-// preserved so the card can be re-surfaced later.
-//
-// A Playwright test for an unmountable component could only ever fail, so the
-// claim is pinned in tests/components/ui05-native-confirm-retirement.test.ts
-// instead: the card uses the shared hook, and the census asserts it is still
-// unmounted. If anyone re-surfaces it, that census assertion is the thing that
-// should send them here to add the browser proof.

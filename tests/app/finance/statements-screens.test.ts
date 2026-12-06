@@ -3,8 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// The statements screens: the Clients tab, Find a client (mounted, with real keyboard events) and a client's statement. Synthetic records only.
-// The pure model is proved in the lib tests; this file proves what the screens SHOW and DO with it, and that they are read-only.
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: nav.push, replace: vi.fn(), refresh: vi.fn() }), usePathname: () => "/financials/statements", useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", async () => {
@@ -102,7 +100,7 @@ describe("Find a client (mounted)", () => {
     expect(t).toHaveLength(2);
     expect(t.some((x) => x.includes("Last visit Nov 3, 2026"))).toBe(true);
     expect(t.some((x) => x.includes("No visits"))).toBe(true);
-    for (const x of t) expect(x.match(/No visits/g)?.length ?? 0).toBeLessThanOrEqual(1); // never "No visits … · No visits"
+    for (const x of t) expect(x.match(/No visits/g)?.length ?? 0).toBeLessThanOrEqual(1);
     expect(el.innerHTML).not.toMatch(/c-ada|@|\+\d/);
   });
   it("keyboard: arrows highlight, Enter opens THAT client by id (the month view when it has visits)", () => {
@@ -121,7 +119,7 @@ describe("Find a client (mounted)", () => {
     press(input, "Enter");
     expect(nav.push).not.toHaveBeenCalled();
     press(input, "ArrowDown");
-    press(input, "ArrowDown"); // the second Ada: the one with no visit in the month
+    press(input, "ArrowDown");
     press(input, "Enter");
     expect(nav.push).toHaveBeenCalledTimes(1);
     expect(nav.push.mock.calls[0][0]).toBe("/financials/statements/c-ada-2?month=2026-11&view=history");
@@ -146,7 +144,6 @@ describe("Find a client (mounted)", () => {
         expect(c.arg).toEqual({ block: "nearest" });
         expect(c.id).toMatch(/-opt-\d+$/);
       }
-      // the element scrolled is the one aria-activedescendant names
       expect(calls[calls.length - 1].id).toBe(input.getAttribute("aria-activedescendant"));
     } finally {
       Element.prototype.scrollIntoView = original;
@@ -166,12 +163,11 @@ describe("Find a client (mounted)", () => {
     const el = mountFinder({ clients: many, monthVisits: {}, lastVisits: null });
     type(el, "pat");
     const t = optionTexts(el);
-    expect(t.length).toBeGreaterThan(0); // the finder caps how many results it lists
+    expect(t.length).toBeGreaterThan(0);
     for (const x of t) {
       expect(x).toMatch(/Same name as another client/);
       expect(x).not.toMatch(/Last visit/);
     }
-    // and the shared finder loader (used by both tabs) withholds the lookup above the cap
     expect(read("app/(app)/financials/statements/finder-data.ts")).toMatch(/sameName\.length <= LAST_VISIT_MAX_CLIENTS \? await loadLastVisitDates\([^)]*\) : null/);
   });
   it("does not search email or phone: only the shown name is matched", () => {
@@ -208,14 +204,14 @@ describe("the Clients tab", () => {
     expect(out).toMatch(/\$50\.00/);
     expect(out).toMatch(/1 visit awaiting payment confirmation/);
     expect(out).toContain('href="/financials/statements/c-ada-1?month=2026-11"');
-    expect(out).toContain('href="/financials/statement?month=2026-11"'); // the Studio tab keeps the month
+    expect(out).toContain('href="/financials/statement?month=2026-11"');
     expect(out).toMatch(/Visits in this month, by appointment date/);
-    expect(out).not.toMatch(/Invoice/); // no control promises what this change does not deliver
+    expect(out).not.toMatch(/Invoice/);
   });
   it("a client with an unconfirmed cancellation or no-show fee and no awaiting visit is NOT \"All confirmed\"", () => {
     const out = html(createElement(ClientsView, viewProps({ directory: dirOk({ rows: [rows({ awaitingCount: 0, unconfirmedFeeCount: 1 }), rows({ clientId: "c2", name: "Bo Chen", awaitingCount: 0, unconfirmedFeeCount: 0 })] }) })));
     expect(out).toMatch(/1 fee awaiting payment confirmation/);
-    expect(out.match(/All confirmed/g)?.length).toBe(1); // only the client with nothing outstanding
+    expect(out.match(/All confirmed/g)?.length).toBe(1);
     const both = html(createElement(ClientsView, viewProps({ directory: dirOk({ rows: [rows({ awaitingCount: 2, unconfirmedFeeCount: 2 })] }) })));
     expect(both).toMatch(/2 visits awaiting payment confirmation · 2 fees awaiting payment confirmation/);
   });
@@ -307,7 +303,7 @@ describe("a client's statement", () => {
   it("keeps a visit's split payments together in one row", () => {
     const split = visit({ lines: [{ kind: "collected_card_session", cents: 4000 }, { kind: "collected_cash", cents: 2000 }] });
     const out = html(createElement(ClientStatementView, stmtProps(docFor([split]))));
-    expect(out.match(/<details class="group/g)?.length).toBe(1); // ONE visit row
+    expect(out.match(/<details class="group/g)?.length).toBe(1);
     expect(out).toMatch(/\$40\.00/);
     expect(out).toMatch(/\$20\.00/);
   });
@@ -325,7 +321,7 @@ describe("a client's statement", () => {
     const out = html(createElement(ClientStatementView, stmtProps(docFor([visit(), card]))));
     expect(out).toMatch(/<dt[^>]*>Fee<\/dt><dd>\$60\.00 · Agreed fee<\/dd>/);
     expect(out).toMatch(/<dt[^>]*>Fee<\/dt><dd>\$70\.00 · Charged<\/dd>/);
-    expect(out).toMatch(/<span class="text-right">Collected<\/span>/); // the column shows what was collected; the fee and its basis are inside the expander
+    expect(out).toMatch(/<span class="text-right">Collected<\/span>/);
     expect(out).not.toMatch(/\$70\.00[^<]{0,12}Agreed fee/);
   });
   it("a cancellation or no-show fee line says what its amount is too", () => {
@@ -369,7 +365,6 @@ describe("what reaches the browser, and where a last visit date may go", () => {
     const src = read("app/(app)/financials/statements/client-finder.tsx");
     const type = src.match(/export type FinderOption = \{([^}]*)\}/)?.[1] ?? "";
     expect(type.split(";").map((f) => f.trim().split(":")[0]).filter(Boolean)).toEqual(["id", "displayName", "archived"]);
-    // what the shared loader hands it is built from exactly those three, and BOTH tabs' pages call it only after the owner gate
     const loader = strip(read("app/(app)/financials/statements/finder-data.ts"));
     const build = loader.indexOf("const options = found.clients.map");
     expect(build).toBeGreaterThan(-1);
@@ -402,7 +397,6 @@ describe("what reaches the browser, and where a last visit date may go", () => {
       const code = strip(read(f));
       expect(code, f).not.toMatch(/console\.|logger|analytics|posthog|sentry|captureException|track\(|capture\(/i);
     }
-    // No URL builder takes a last visit, and the finder uses it only as option text.
     const screen = strip(read("lib/finance/statement-screen.ts"));
     for (const fn of ["tabHref", "clientsListHref", "clientStatementHref"]) {
       const body = screen.slice(screen.indexOf(`export function ${fn}`), screen.indexOf("}", screen.indexOf(`export function ${fn}`)));

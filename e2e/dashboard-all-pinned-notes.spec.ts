@@ -6,21 +6,6 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// ===========================================================================
-// CHLOE-DASH-01 — both production complaints, on the real dashboard
-// ===========================================================================
-//
-//   "Not all the pinned notes show up on dashboard. If I pin multiple notes I
-//    need to see all of them."
-//
-// The second half of that report — changing the row action — was reverted for a
-// concurrency reason recorded in the PR, so this spec covers the notes only.
-//
-// THREE notes on purpose: the old roster rendered exactly one, so a two-note
-// fixture would have passed against the defect roughly half the time depending
-// on ordering. Three makes "only the newest" unmistakable.
-// ===========================================================================
-
 const T = 15_000;
 
 const NOTE_OLDEST = "PINNEDONE prefers the 2pm slot";
@@ -29,16 +14,11 @@ const NOTE_NEWEST = "PINNEDTHREE bring the shorter cable";
 
 test("every pinned note renders on the dashboard roster", async ({ page }) => {
   const seed = await seedE2eStudio();
-  // This fixture ALREADY seeds a confirmed appointment today (now + 2h) and
-  // returns its id. Seeding a second one for the same client collides with the
-  // studio-wide no-overlap exclusion constraint, which is exactly how the first
-  // run of this spec failed in CI.
   const { clientId } = await seedE2eDashboardMemoryClient(seed, {
     cautionNote: "Avoid the jawline",
     nextVisitNote: "Lower the energy one step",
   });
 
-  // Seeded oldest-first so the roster has to sort, not merely echo insertion.
   await seedPinnedNote(seed.studioId, clientId, NOTE_OLDEST);
   await seedPinnedNote(seed.studioId, clientId, NOTE_MIDDLE);
   await seedPinnedNote(seed.studioId, clientId, NOTE_NEWEST);
@@ -74,11 +54,9 @@ test.describe("on a phone", () => {
   test("all pinned notes still render, and the roster does not scroll sideways", async ({ page }) => {
     const seed = await seedE2eStudio();
     const { clientId } = await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
-    // Same fixture, same reason: it already owns today's appointment.
 
     await seedPinnedNote(seed.studioId, clientId, NOTE_OLDEST);
     await seedPinnedNote(seed.studioId, clientId, NOTE_MIDDLE);
-    // A long unbroken note is the overflow case: it must wrap, not widen the page.
     await seedPinnedNote(
       seed.studioId,
       clientId,

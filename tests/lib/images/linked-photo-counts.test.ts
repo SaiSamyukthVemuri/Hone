@@ -1,16 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 
-// HON-46 (photos, first slice). A per-client procedure print shows, on screen
-// only, how many photos are linked to each visit. These tests pin the count,
-// the exact scope of the read, that a failed read is never shown as "none",
-// and that nothing photo-related reaches the printed document.
-
 type Call = [string, ...unknown[]];
 type Row = { id: string; session_id: string | null };
 const calls: Call[] = [];
-// The fake server: the rows that match, the API row cap it enforces, and an
-// optional error on the Nth range() call.
 let dataset: Row[] = [];
 let serverCap = 1000;
 let errorOnRangeCall: number | null = null;
@@ -108,13 +101,12 @@ describe("loadLinkedPhotoCounts", () => {
   });
 
   it("a server cap SMALLER than the page size shortens pages but cannot end the loop early", async () => {
-    serverCap = 300; // e.g. a hosted max_rows lower than the local 1000
+    serverCap = 300;
     dataset = rowsFor("s1", 1250);
     const out = await loadLinkedPhotoCounts("studio-1", "client-1", ["s1"]);
     expect(out.ok).toBe(true);
     if (out.ok) expect(out.bySession.get("s1")).toBe(1250);
     const ranges = calls.filter((c) => c[0] === "range").map((c) => c[1]);
-    // The cursor advances by rows actually returned; only an empty page stops it.
     expect(ranges).toEqual([0, 300, 600, 900, 1200, 1250]);
   });
 

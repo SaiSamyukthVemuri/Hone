@@ -3,12 +3,8 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
 
-// Review follow-ups to #1375 and #1384 (Insurance F-2, F-3, F-4/H-2, P-1). Test-only.
 vi.mock("server-only", () => ({}));
 
-// ---------------------------------------------------------------------------
-// F-3: the fail-closed branches of getLatestSignaturesForPractitionerView.
-// ---------------------------------------------------------------------------
 type Row = Record<string, unknown>;
 const fake = {
   templates: [] as Row[],
@@ -86,7 +82,7 @@ describe("F-3: the signature loader fails closed", () => {
       fake.failTable = table;
       const { getLatestSignaturesForPractitionerView } = await import("@/lib/consent/queries");
       expect(await getLatestSignaturesForPractitionerView("s1", "c1", NO_CARD)).toEqual([]);
-      expect(loggedEvents()).toEqual([FAILED]); // the empty-set early return logs nothing, so this is the error branch
+      expect(loggedEvents()).toEqual([FAILED]);
       expect(fake.reads).not.toContain("client_consent_signatures");
     },
   );
@@ -111,7 +107,6 @@ describe("F-3: the signature loader fails closed", () => {
       { id: "g1", studio_id: "s1", client_id: "c1", template_id: "t-photo", signed_at: "2026-10-01T00:00:00Z" },
       { id: "g7", studio_id: "s1", client_id: "c1", template_id: "t-photo", signed_at: "2026-10-03T00:00:00Z" },
     ];
-    // Two photo signatures on one template: the latest per template is g7, so point the card at g7.
     fake.cards = [{ studio_id: "s1", client_id: "c1", card_authorization_signature_id: "g7" }];
     const { getLatestSignaturesForPractitionerView } = await import("@/lib/consent/queries");
     expect((await getLatestSignaturesForPractitionerView("s1", "c1", NO_CARD)).map((s) => s.id)).toEqual(["g1"]);
@@ -120,9 +115,6 @@ describe("F-3: the signature loader fails closed", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// F-4/H-2: the templates list for a non-owner is pinned in full.
-// ---------------------------------------------------------------------------
 describe("H-2: the non-owner template list is exactly the non-card templates", () => {
   it("returns the full expected list, in every form type", async () => {
     fake.templates = [
@@ -140,9 +132,6 @@ describe("H-2: the non-owner template list is exactly the non-card templates", (
   });
 });
 
-// ---------------------------------------------------------------------------
-// F-4/H-2: the omission guard reads the syntax tree, not text.
-// ---------------------------------------------------------------------------
 function sourceFiles(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
@@ -174,14 +163,13 @@ describe("no caller reaches a card-authorization loader without naming the scope
       const sf = parse(f);
       visit(sf, (n) => {
         if (ts.isImportSpecifier(n)) {
-          // An aliased import would hide the name from this guard.
           if (LOADERS.includes((n.propertyName ?? n.name).text)) {
             expect(n.propertyName, `${f}: loader imported under an alias`).toBeUndefined();
           }
           return;
         }
         if (!ts.isIdentifier(n) || !LOADERS.includes(n.text)) return;
-        if (ts.isImportSpecifier(n.parent) || ts.isTypeQueryNode(n.parent)) return; // `typeof loader` is type-only
+        if (ts.isImportSpecifier(n.parent) || ts.isTypeQueryNode(n.parent)) return;
         seen.push(f);
         const call = n.parent;
         expect(ts.isCallExpression(call) && call.expression === n, `${f}: ${n.text} used other than as a direct call`).toBe(true);
@@ -196,9 +184,6 @@ describe("no caller reaches a card-authorization loader without naming the scope
   });
 });
 
-// ---------------------------------------------------------------------------
-// F-2: an inactive owner is refused by the real identity resolver.
-// ---------------------------------------------------------------------------
 describe("F-2: an inactive owner never becomes the viewer", () => {
   it("requirePractitionerWithStudio redirects an inactive owner and resolves an active one", async () => {
     vi.resetModules();
@@ -244,12 +229,8 @@ describe("F-2: an inactive owner never becomes the viewer", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// #1375 Insurance P-1 / #1384 A-1: the owner gate is resolved to its declaration, not matched by name.
-// ---------------------------------------------------------------------------
 const OWNER_DECL = /^(canViewClientBilling\(practitioner\.role\)|practitioner\.role === "owner")$/;
 
-// The value expression a name was declared with, in the same file (const only).
 function declaredValue(sf: ts.SourceFile, name: string): string | null {
   let found: string | null = null;
   visit(sf, (n) => {
@@ -260,8 +241,6 @@ function declaredValue(sf: ts.SourceFile, name: string): string | null {
   return found;
 }
 
-// An owner-derived expression: a direct owner comparison / canViewClientBilling, or `isOwner` whose
-// declaration in the SAME file is one of those.
 function ownerDerived(sf: ts.SourceFile, expr: string): boolean {
   if (OWNER_DECL.test(expr)) return true;
   if (expr === "isOwner") {
@@ -289,14 +268,11 @@ describe("P-1: includePrices is only ever derived from the owner role", () => {
         }
         if (ts.isPropertyAssignment(n) && propName(n) === "includePrices") {
           const text = n.initializer.getText(sf);
-          // Type positions (`includePrices?: boolean`) are not assignments; a literal false is the safe value.
           if (text === "false") return;
           found.push(`${f}: ${text}`);
           const ok = ownerDerived(sf, text);
           expect(ok, `${f}: includePrices: ${text}`).toBe(true);
         }
-        // `const priceReads = { includePrices: isOwner }` is checked above; a bare `priceReads` argument must
-        // resolve to such a declaration in the same file.
         if (ts.isCallExpression(n)) {
           for (const a of n.arguments) {
             if (ts.isIdentifier(a) && a.text === "priceReads") {
@@ -338,7 +314,6 @@ describe("A-1: the card scope value is owner-derived, or a literal true only on 
         const text = prop!.initializer.getText(sf);
         checked += 1;
         if (text === "true") {
-          // Allowed only where the page refuses a non-owner before this read.
           expect(sf.getText(), `${f}: literal true on a page with no owner refusal`).toMatch(/practitioner\.role !== "owner"/);
         } else if (text !== "false") {
           expect(ownerDerived(sf, text), `${f}: includeCardAuthorization: ${text}`).toBe(true);

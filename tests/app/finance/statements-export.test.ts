@@ -5,8 +5,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { NextRequest } from "next/server";
 
-// The statement CSV route, the shared owner loader and the print view. Synthetic records only; the read layer and identity are mocked, so this
-// proves the HANDLER's decisions (who, which client, which selection, what headers, what is never read) rather than the database.
 const h = vi.hoisted(() => ({
   who: vi.fn(),
   jurisdiction: vi.fn(),
@@ -110,7 +108,7 @@ describe("the CSV route", () => {
     expect(r.headers.get("cache-control")).toBe("no-store, private");
     expect(r.headers.get("x-content-type-options")).toBe("nosniff");
     const bytes = new Uint8Array(await r.clone().arrayBuffer());
-    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]); // the UTF-8 byte order mark (text() would strip it)
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const body = await r.text();
     expect(body.startsWith("Statement — not an invoice\n")).toBe(true);
     expect(body).toContain("Client,Ada Lovelace");
@@ -195,9 +193,8 @@ describe("the print view", () => {
   it("hides the app's chrome and its own controls when printed, and shows no internal id or contact detail", () => {
     const out = html(printDoc());
     expect(PRINT_CSS).toMatch(/@media print[\s\S]*header:not\(\[data-statement-header\]\), footer, nav, \[data-print-hide\] \{ display: none !important; \}/);
-    // the statement's own header (client name, attribution, selection, prepared date, label) is NOT matched by the hiding rule
     expect(out).toMatch(/<header data-statement-header[^>]*>[\s\S]*Statement — not an invoice[\s\S]*Ada Lovelace[\s\S]*Prepared by Hone for Studio One[\s\S]*<\/header>/);
-    expect(PRINT_CSS.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/(^|[\s,{])header\s*[,{]/m); // no bare `header` selector
+    expect(PRINT_CSS.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/(^|[\s,{])header\s*[,{]/m);
     expect(out).toContain("data-print-hide");
     expect(out).toContain("Print / Save as PDF");
     const visible = out.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]*>/g, " ");
@@ -242,7 +239,7 @@ describe("print: what a visit's amount is called leaves the app too", () => {
     expect(out).toMatch(/>Paid<\/th>/);
     expect(out).not.toMatch(/>Amount<\/th>|>Fee<\/th>/);
     expect(out).not.toMatch(/\$70\.00[^<]{0,12}Agreed fee/);
-    expect(out).not.toContain("· Charged"); // the basis wording stays on the screen's expander and in the CSV below
+    expect(out).not.toContain("· Charged");
   });
   it("the CSV an owner downloads says the same, row by row", async () => {
     h.read.mockResolvedValue(granted({ visits: [visit(), card] }));

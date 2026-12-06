@@ -21,16 +21,6 @@ import {
   parseTreatmentAreaIds,
 } from "@/lib/waitlist/treatment-area-catalog";
 
-// ===========================================================================
-// THE AGREED JOIN CONTRACT, ASSERTED IN ONE PLACE
-// ===========================================================================
-//
-// One test per clause of the product contract, so a reviewer can map the
-// agreement to evidence without reconstructing it from four files. The DEEP
-// coverage of each clause lives in the module's own suite; this file is the
-// index, and it fails if any clause stops holding.
-// ===========================================================================
-
 const COMPLETE = {
   firstName: "Sarah",
   lastName: "Jones",
@@ -72,8 +62,6 @@ describe("CLAUSE — mobile is required", () => {
   });
 
   it("a ticked SMS consent does NOT excuse a missing mobile", () => {
-    // The two are independent: consent is not a substitute for a number, and a
-    // number is not consent.
     expect(submitted({ mobile: "", smsOperationalConsent: true }).ok).toBe(false);
   });
 
@@ -117,7 +105,6 @@ describe("CLAUSE — treatment areas are a controlled multi-select, no free text
     );
     expect(html).toContain('type="checkbox"');
     expect(html).not.toContain("<textarea");
-    // Exactly four text-ish inputs: first, last, email, mobile. None for areas.
     expect((html.match(/type="(text|email|tel)"/g) ?? [])).toHaveLength(4);
   });
 });
@@ -154,8 +141,6 @@ describe("CLAUSE — availability is weekdays / weekends / both, with NO default
 describe("CLAUSE — SMS consent is collected, and declining costs nothing", () => {
   it("declining does NOT make a profile incomplete", () => {
     expect(REQUIRED_PROFILE_FIELDS).not.toContain("smsOperationalConsent");
-    // Structural: the stored shape completeness reads has no consent limb AT
-    // ALL, so consent cannot participate in the verdict even by mistake.
     expect(assessProfileCompleteness(COMPLETE).status).toBe(PROFILE_COMPLETE);
   });
 
@@ -177,7 +162,7 @@ describe("CLAUSE — legacy entries stay honestly incomplete", () => {
     const assessed = assessProfileCompleteness(legacy);
     expect(assessed.status).toBe(PROFILE_INCOMPLETE);
     if (assessed.status !== PROFILE_INCOMPLETE) return;
-    expect(assessed.missing).not.toContain("email"); // the one field they have
+    expect(assessed.missing).not.toContain("email");
     expect([...assessed.missing].sort()).toEqual(
       ["availabilityPreference", "firstName", "lastName", "mobile", "treatmentAreaIds"].sort(),
     );
@@ -220,7 +205,6 @@ describe("CLAUSE — the public completion payload names neither the row nor the
         onSubmit: async () => ({ ok: true }) as const,
       }),
     );
-    // Not a disabled input — no control, so a forged post has nothing to fill.
     expect(html).not.toContain('type="email"');
     expect(html).toContain('data-testid="waitlist-field-email-locked"');
   });

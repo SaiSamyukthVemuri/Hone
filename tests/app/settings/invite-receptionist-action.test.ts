@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// STUDIO-READY-02b (#824): the owner invites a receptionist through the
-// existing invite action. The studio and inviter come from the server; the
-// browser chooses only email, name and one of three roles.
-
 const ctx = vi.hoisted(() => ({
   role: "owner" as "owner" | "practitioner",
   rows: {} as Record<string, unknown[]>,
@@ -95,8 +91,6 @@ describe("inviting a receptionist", () => {
   });
 });
 
-// HON-44: the database refuses a receptionist invitation while Front Desk is off for the studio or every seat is used (the
-// pending_invitations front-desk guard raises P0001). The owner is told which, in plain words, instead of a generic failure.
 describe("a receptionist invitation the database refuses", () => {
   const GENERIC = /^Could not send the invite/;
 

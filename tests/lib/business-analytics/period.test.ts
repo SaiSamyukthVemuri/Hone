@@ -14,7 +14,6 @@ import {
   windowInstants,
 } from "@/lib/business-analytics/period";
 
-// Business → Analytics. Synthetic dates only. Pure: no clock, no database.
 const ok = (r: ReturnType<typeof resolvePeriod>) => {
   if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
   return r.period;
@@ -106,9 +105,9 @@ describe("custom", () => {
     expect(e({ from: "2026-11-05", to: "2026-11-04" })).toBe("from_after_to");
     expect(e({ to: "2026-11-20" })).toBe("future_date");
     expect(e({ customComparison: "weekly" })).toBe("invalid_comparison");
-    expect(e({ from: "2025-11-18", to: "2026-11-19" })).toBe("range_too_long"); // 367 days
+    expect(e({ from: "2025-11-18", to: "2026-11-19" })).toBe("range_too_long");
     expect(MAX_CUSTOM_DAYS).toBe(366);
-    expect(e({ from: "2025-11-19", to: "2026-11-19" })).toBe("ok"); // 366 days inclusive is the limit
+    expect(e({ from: "2025-11-19", to: "2026-11-19" })).toBe("ok");
   });
   it("accepts exactly 366 days", () => {
     expect(resolvePeriod({ kind: "custom", today: "2028-12-31", from: "2028-01-01", to: "2028-12-31" }).ok).toBe(true);
@@ -180,7 +179,6 @@ describe("what may be claimed about Statements (whole-month detection)", () => {
     expect(claim("month_to_date", "2026-11-19")).toEqual({ kind: "same_rules_same_dates", months: ["2026-11"] });
   });
   it("a month to date on the last day of the month covers every date of the month, so it may claim a whole month", () => {
-    // 30 Nov is today: the window ends at 30 Nov inclusive, which is every date of November.
     expect(claim("month_to_date", "2026-11-30")).toEqual({ kind: "one_whole_month", month: "2026-11" });
   });
   it("year to date is not whole months; two whole months are a sum of months", () => {

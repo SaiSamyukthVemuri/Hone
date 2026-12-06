@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => {} }));
 const { dispatchBookingConversion } = await import("@/lib/conversion/dispatch");
 
-// CHARACTERIZATION of what a booking's conversion dispatch leaves behind when the send or the status write goes wrong. Named for today's behaviour so a
-// later fix (a reaper, a retry) flips a test on purpose. The dispatch is fire-and-forget after the booking commits; none of these may reject.
 const row = { provider: "meta", enabled: true, browser_tag_id: "PX", encrypted_server_token: "x", conversion_action_id: null, test_event_code: null, consent_mode: "explicit" };
 const params = { studioId: "s", appointmentId: "appt_1", eventTimeUnixSeconds: 1_780_000_000, consentGranted: true, email: null, phone: null, serviceModality: "laser", eventSourceUrl: "https://example.test/book/x" };
 

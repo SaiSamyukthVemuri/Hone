@@ -13,22 +13,6 @@ import {
   type RegistryEntry,
 } from "@/lib/export/resource-registry";
 
-// ===========================================================================
-// REGISTRY INVARIANTS — the negative controls, driven by fixtures
-// ===========================================================================
-//
-// Every guard here is exercised against the REAL registry (green) and against a
-// deliberately broken fixture (red). A guard with only the green case is a
-// guard nobody has proved discriminates, and this file exists because two of
-// the three findings on head 25c066ab were exactly that shape: an invariant
-// that was stated in prose and checked over a narrower set than the prose
-// described.
-//
-// Fixtures rather than mutations of the shared registry: these run in the fast
-// unit lane beside other suites, and a temporarily corrupted module-level
-// object would leak into whatever imported it next.
-
-/** A minimal, VALID exported disposition. Each control breaks exactly one thing. */
 function sound(overrides: Partial<ExportedDisposition> = {}): RegistryEntry<ExportedDisposition> {
   return {
     resource: "fixture_table",
@@ -65,7 +49,7 @@ describe("the real registry satisfies every invariant", () => {
     const mapped = exportedResources().filter((e) => e.disposition.emittedAs);
     expect(mapped.map((e) => e.resource).sort()).toEqual(["laser_entries", "waitlist_decline_answers"]);
     const answers = mapped.find((e) => e.resource === "waitlist_decline_answers")!.disposition;
-    expect(answers.rpcSource).toBeDefined(); // a rename outside the laser files is only legitimate for an rpc-sourced read
+    expect(answers.rpcSource).toBeDefined();
     expect(answers.emittedAs!.followup_id.headers).toEqual(["answer_id", "followup_id"]);
     expect(answers.emittedAs!.erased_at.headers).toEqual(["answers_erased_at"]);
     for (const entry of Object.values(answers.emittedAs!)) expect(entry.note.trim().length).toBeGreaterThan(20);
@@ -89,10 +73,6 @@ describe("the real registry satisfies every invariant", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// FINDING 1 (P1) — the control the finding asked for, verbatim:
-// "declare a column included while leaving it out of the emitted CSV" -> RED
-// ---------------------------------------------------------------------------
 describe("negative control: a column declared included but never emitted", () => {
   it("RED when the included column is in no header and has no mapping", () => {
     const broken = sound({
@@ -182,9 +162,6 @@ describe("negative control: a column declared included but never emitted", () =>
   });
 });
 
-// ---------------------------------------------------------------------------
-// FINDING 1 (P1), middle link — declared included but never SELECTed
-// ---------------------------------------------------------------------------
 describe("negative control: a column declared included but never selected", () => {
   const fixture = sound();
 
@@ -207,9 +184,6 @@ describe("negative control: a column declared included but never selected", () =
   });
 });
 
-// ---------------------------------------------------------------------------
-// FINDING 2 (P2) — two resources, one filename
-// ---------------------------------------------------------------------------
 describe("negative control: two exported resources sharing a filename", () => {
   const a = sound();
   const b: RegistryEntry<ExportedDisposition> = {
@@ -242,32 +216,11 @@ describe("negative control: two exported resources sharing a filename", () => {
   });
 });
 
-
-// ===========================================================================
-// THE REGISTRY'S OWN PROSE - the species these guards kept missing
-// ===========================================================================
-//
-// Three stale claims have now been repaired inside this registry's COMMENTS:
-// a header asserting the payload was unchanged, a source-count comment naming
-// how many exported files went uncounted, and an emittedAs note counting the
-// files that rename. None of them could ever go red. Prose has no runtime
-// consumer, so nothing mechanical contradicted any of it while the payload
-// moved underneath - which is exactly the "stated in prose, checked over a
-// narrower set" shape this file was created to stop.
-//
-// The remedy is ELIMINATION, not validation. Teaching a test to re-derive every
-// number a comment might copy is a prose parser: it breaks on rewording and
-// invites more copied numbers by making them look safe. These guards instead
-// FORBID the two shapes that actually went stale - a claim that the payload is
-// frozen, and a hard-coded count of exported files. The registry below is the
-// count; nothing beside it may restate one.
-
 const REGISTRY_SRC = readFileSync(
   path.resolve(__dirname, "../../../lib/export/resource-registry.ts"),
   "utf8",
 );
 
-/** Comment lines only: `//`, plus `/*` and `*` continuation inside doc blocks. */
 const REGISTRY_PROSE = REGISTRY_SRC.split("\n")
   .filter((line) => /^\s*(\/\/|\/\*|\*)/.test(line))
   .join("\n");
@@ -276,7 +229,6 @@ const CARDINAL =
   "\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|" +
   "thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty";
 
-/** The shapes that went stale. Each is a claim the registry cannot keep true. */
 const FORBIDDEN: ReadonlyArray<{ readonly why: string; readonly pattern: RegExp }> = [
   { why: "claims the payload is frozen", pattern: /byte-for-byte/i },
   {
@@ -295,16 +247,6 @@ const FORBIDDEN: ReadonlyArray<{ readonly why: string; readonly pattern: RegExp 
     pattern: new RegExp(`\\b(?:${CARDINAL})\\s+files\\s+that\\s+rename`, "i"),
   },
   {
-    // The shape the first version of this guard missed: not a claim about
-    // SIZE, and not the word "byte-for-byte", but an absolute assertion that a
-    // whole region of the registry leaves the payload alone. The EXPORTED
-    // banner carried it while this very PR promoted five resources beneath it.
-    //
-    // Bounded on purpose. It requires the universal-negative SUBJECT
-    // ("nothing below/here/above/in this ...") in front of the verb, which is
-    // what makes the sentence absolute. A conditional statement about the same
-    // relationship - "changing this entry changes the payload" - is TRUE and
-    // must keep passing; the positive control below pins that.
     why: "asserts a region of the registry cannot change the payload",
     pattern:
       /\bnothing\s+(?:below|here|above|in\s+this\s+\w+)\s+(?:changes|alters|affects|modifies|touches)\s+the\s+(?:payload|export|archive|zip)\b/i,
@@ -312,9 +254,6 @@ const FORBIDDEN: ReadonlyArray<{ readonly why: string; readonly pattern: RegExp 
 ];
 
 describe("the registry's prose cannot go stale about the payload", () => {
-  // Vacuity check, first: every guard below is a NEGATIVE assertion over
-  // REGISTRY_PROSE, so a comment filter that silently extracted nothing would
-  // make all of them pass while checking nothing at all.
   it("the extracted prose is really the registry's comments", () => {
     expect(REGISTRY_PROSE.length).toBeGreaterThan(5_000);
     expect(REGISTRY_PROSE).toMatch(/THE EXPORT RESOURCE REGISTRY/);
@@ -327,9 +266,6 @@ describe("the registry's prose cannot go stale about the payload", () => {
     });
   }
 
-  // Per this file's own rule: a guard with only the green case is a guard
-  // nobody has proved discriminates. Each string below is prose this registry
-  // ACTUALLY carried, and each must trip at least one pattern above.
   it("NEGATIVE CONTROL - every shape trips on the prose it replaced", () => {
     const wasInTheRegistry = [
       "The payload is byte-for-byte what it was.",
@@ -345,13 +281,6 @@ describe("the registry's prose cannot go stale about the payload", () => {
     }
   });
 
-  // POSITIVE CONTROL, and the reason the frozen-payload pattern is bounded
-  // rather than a keyword search. Every line below is a statement the registry
-  // is ENTITLED to make - three of them are in it right now - and a guard that
-  // rejected any of these would be pushing the file back towards the untruth it
-  // just removed. "The payload does not change" is forbidden; "changing this
-  // changes the payload", and TRUTH-01A's historical record of a slice that
-  // deliberately changed none, are not.
   it("POSITIVE CONTROL - legitimate payload statements are not rejected", () => {
     const mustStayLegal = [
       "These entries DEFINE the payload: changing one may legitimately change what ships",
@@ -370,8 +299,6 @@ describe("the registry's prose cannot go stale about the payload", () => {
     }
   });
 
-  // The counts the prose is no longer allowed to restate must still be
-  // derivable, or "derive it from the registry" is an instruction to nowhere.
   it("the source-count split is derivable from the registry itself", () => {
     const exported = exportedResources();
     const kinds = exported.map(({ disposition }) => disposition.sourceCountCheck.kind);
@@ -383,7 +310,6 @@ describe("the registry's prose cannot go stale about the payload", () => {
   });
 });
 
-// 0244 records prospective clinical corrections; registration is not export authority.
 describe("routine clinical reading history export disposition", () => {
   it("keeps clinical diffs and actor snapshots pending field review and out of exports", () => {
     const disposition = EXPORT_RESOURCE_REGISTRY.treatment_reading_change_events;

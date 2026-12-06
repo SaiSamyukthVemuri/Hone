@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { connectedAccountCreateParams } from "@/lib/stripe/account-create-params";
 
-// The Canadian account-creation payload is pinned byte-for-byte: Willow and Canada must not move.
 const CA_PAYLOAD_AS_SENT_BEFORE_HON90 =
   '{"type":"express","country":"CA","capabilities":{"card_payments":{"requested":true},"transfers":{"requested":true}},"metadata":{"hone_studio_id":"11111111-1111-1111-1111-111111111111"}}';
 

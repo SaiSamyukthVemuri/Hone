@@ -4,19 +4,11 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { adminQuery, asRole, closePool, resolveLocalDbUrl, seedMember, seedStudio } from "./helpers/harness";
 
-// HON-44 D1-D4 (Sam, 2 Nov): a practitioner MAY cancel, mark no-show, edit notes and send aftercare for a COLLEAGUE's
-// appointment inside their own studio. No assignee gate. This file pins that decision (positive: same-studio colleague
-// allowed; negative: other studio, a non-member, a deactivated member, and anon/authenticated API roles refused; the owner is the
-// positive control. A real receptionist (studio_receptionists row) refusal is NOT tested here: add it when the desk fixtures exist) and, when
-// HONE_HELD_FIX_SQL is set, proves the held accountability SQL (note versions, no-show reason, audit of what changed).
-// No fee or payment row may ever be created by any of the four. Time is relative to now(), never a literal.
-
 const tokenHash = () => createHash("sha256").update(randomUUID()).digest("hex");
 
 type Seed = { status: "confirmed" | "completed"; whenHours: number; practitionerId: string | null; notes?: string | null };
 let slot = 0;
 async function seedAppointment(studioId: string, clientId: string, s: Seed): Promise<string> {
-  // distinct 30-minute windows per appointment: the studio-wide overlap exclusion rejects overlaps
   const off = s.whenHours + 3 * slot++ * Math.sign(s.whenHours || 1);
   const r = await adminQuery(
     `insert into public.appointments
@@ -34,9 +26,9 @@ async function seedAppointment(studioId: string, clientId: string, s: Seed): Pro
 
 async function fixture() {
   const own = await seedStudio("d14a");
-  const colleague = await seedMember(own, "d14b"); // an active practitioner of the same studio, NOT the assignee
+  const colleague = await seedMember(own, "d14b");
   const assignee = await seedMember(own, "d14c");
-  const other = await seedStudio("d14x"); // a different studio, with its own owner
+  const other = await seedStudio("d14x");
   return { own, colleague, assignee, other };
 }
 
@@ -147,8 +139,6 @@ describe("the owner (positive control) may do all four on a colleague's appointm
   });
 });
 
-// The command resolves the CURRENT active row. A colleague who was deactivated after the app session began is refused exactly like a
-// non-member, for every one of the four; nothing changes.
 describe("a DEACTIVATED member of the same studio is refused for all four", () => {
   it("cancel, no-show, notes and aftercare claim are refused after deactivation; state is unchanged", async () => {
     const f = await fixture();
@@ -156,7 +146,6 @@ describe("a DEACTIVATED member of the same studio is refused for all four", () =
     const past = await seedAppointment(f.own.studioId, f.own.clientId, { status: "confirmed", whenHours: -36, practitionerId: f.assignee.practitionerId });
     const done = await seedAppointment(f.own.studioId, f.own.clientId, { status: "completed", whenHours: -39, practitionerId: f.assignee.practitionerId });
     const noted = await seedAppointment(f.own.studioId, f.own.clientId, { status: "confirmed", whenHours: 180, practitionerId: f.assignee.practitionerId, notes: "keep" });
-    // control: while active, the same colleague IS accepted on one of them (so the later refusal is the deactivation)
     expect((await adminQuery(`select public.set_appointment_notes($1,$2,$3,'while active') as r`, [noted, f.own.studioId, f.colleague.userId])).rows[0].r).toBe("ok");
     await adminQuery(`update public.practitioners set active = false where id = $1`, [f.colleague.practitionerId]);
     expect((await adminQuery(`select public.practitioner_cancel_appointment($1,$2,$3,'x') as r`, [fut, f.own.studioId, f.colleague.practitionerId])).rows[0].r).toBe("not_authorized");
@@ -186,7 +175,6 @@ describe("D1-D4 are not callable from the API roles", () => {
   );
 });
 
-// ---- the held accountability SQL (unnumbered). Applied inside a rolled-back transaction on an isolated stack only. ----
 const HELD = process.env.HONE_HELD_D1D4_SQL;
 describe.skipIf(!HELD)("HON-44 D1-D4 held accountability SQL (rolled back)", () => {
   it("note versions, no-show reason, change recorded in audit, aftercare audit; no fee row; API roles still refused", async () => {
@@ -211,20 +199,18 @@ describe.skipIf(!HELD)("HON-44 D1-D4 held accountability SQL (rolled back)", () 
       try {
         await c.query(sql);
 
-        // D3: three edits keep two prior versions; blank-to-text and unchanged text keep none
         const n = await mk({ status: "confirmed", whenHours: 120, practitionerId: f.assignee.practitionerId, notes: "v-original" });
         const edit = (t: string) => c.query(`select public.set_appointment_notes($1,$2,$3,$4) as r`, [n, f.own.studioId, f.colleague.userId, t]);
         expect((await edit("v-second")).rows[0].r).toBe("ok");
-        expect((await edit("v-second")).rows[0].r).toBe("ok"); // unchanged: no new version
+        expect((await edit("v-second")).rows[0].r).toBe("ok");
         expect((await edit("v-third")).rows[0].r).toBe("ok");
         const vs = (await c.query(`select version, body, changed_by_practitioner_id from public.appointment_note_versions where appointment_id=$1 order by version`, [n])).rows;
         expect(vs.map((x) => [x.version, x.body])).toEqual([[1, "v-original"], [2, "v-second"]]);
         expect(vs.every((x) => x.changed_by_practitioner_id === f.colleague.practitionerId)).toBe(true);
         const na = (await c.query(`select details from public.appointment_audit where appointment_id=$1 and action='notes_corrected' order by created_at`, [n])).rows;
-        expect(JSON.stringify(na)).not.toContain("v-original"); // audit still never carries note text
+        expect(JSON.stringify(na)).not.toContain("v-original");
         expect(na.map((x) => x.details.previous_version)).toEqual([1, null, 2]);
 
-        // versions are append-only and not writable by API roles
         await c.query("savepoint u");
         await expect(c.query(`update public.appointment_note_versions set body='x' where appointment_id=$1`, [n])).rejects.toMatchObject({ code: "42501" });
         await c.query("rollback to savepoint u");
@@ -234,7 +220,6 @@ describe.skipIf(!HELD)("HON-44 D1-D4 held accountability SQL (rolled back)", () 
         await c.query("rollback to savepoint a");
         await c.query("reset role");
 
-        // D2: reason recorded; too long refused; old three-argument call still works; no fee row
         const ns1 = await mk({ status: "confirmed", whenHours: -15, practitionerId: f.assignee.practitionerId });
         const ns2 = await mk({ status: "confirmed", whenHours: -18, practitionerId: f.assignee.practitionerId });
         const ns3 = await mk({ status: "confirmed", whenHours: -21, practitionerId: f.assignee.practitionerId });
@@ -249,12 +234,10 @@ describe.skipIf(!HELD)("HON-44 D1-D4 held accountability SQL (rolled back)", () 
         const feeAfter = (await c.query(`select (select count(*) from public.payment_charge_attempts where studio_id=$1) + (select count(*) from public.manual_fee_charge_attempts where studio_id=$1) + (select count(*) from public.stripe_charge_attempts where studio_id=$1) + (select count(*) from public.appointment_settlements where studio_id=$1) as n`, [f.own.studioId])).rows[0].n;
         expect(feeAfter).toBe(feeBefore);
 
-        // D1: the audit now records what changed
         const cx = await mk({ status: "confirmed", whenHours: 140, practitionerId: f.assignee.practitionerId });
         expect((await c.query(`select public.practitioner_cancel_appointment($1,$2,$3,'r') as r`, [cx, f.own.studioId, f.colleague.practitionerId])).rows[0].r).toBe("cancelled");
         expect((await c.query(`select details from public.appointment_audit where appointment_id=$1 and action='cancelled'`, [cx])).rows[0].details).toMatchObject({ from_status: "confirmed", to_status: "cancelled", reason: "r" });
 
-        // D4: a claim and a settlement each leave an audit row; the claim names the practitioner
         const pc = await mk({ status: "completed", whenHours: -24, practitionerId: f.assignee.practitionerId });
         const claim = (await c.query(`select * from public.claim_postcare_send($1,$2,$3,false)`, [pc, f.own.studioId, f.colleague.practitionerId])).rows[0];
         expect(claim.result).toBe("claimed");
@@ -265,7 +248,6 @@ describe.skipIf(!HELD)("HON-44 D1-D4 held accountability SQL (rolled back)", () 
         expect(pa[0].actor_id).toBe(f.colleague.practitionerId);
         expect(pa[1].details.outcome).toBe("sent");
 
-        // API roles still cannot call the replaced no-show function
         await c.query("savepoint b");
         await c.query("set local role authenticated");
         await expect(c.query(`select public.mark_appointment_no_show($1,$2,$3,'x')`, [ns3, f.own.studioId, f.colleague.practitionerId])).rejects.toMatchObject({ code: "42501" });

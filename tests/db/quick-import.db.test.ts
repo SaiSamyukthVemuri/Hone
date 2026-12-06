@@ -9,13 +9,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// PR #257: Quick Import V1 — the live RLS write path on the real migrated DB.
-// PR #252 already proved table-level RLS/constraints/audit; this proves the
-// IMPORT-SHAPED write: an OWNER can create a batch + a client + multiple
-// grouped imported-memory rows through the authenticated (RLS) client, the
-// rows land studio-scoped and linked, and the import touches NO live charting
-// (sessions) or booking (appointments). A non-owner cannot import.
-
 let s: SeededStudio;
 let member: { userId: string; practitionerId: string };
 
@@ -39,13 +32,11 @@ describe("owner import write path (the action's RLS-backed inserts)", () => {
        values ($1, $2, 'paper_card', 'CSV/TSV import', 2, $3)`,
       [batchId, s.studioId, s.userId],
     );
-    // Owner is an active member, so the clients member-INSERT policy allows it.
     await userQuery(
       s.userId,
       `insert into public.clients (id, studio_id, name) values ($1, $2, 'Imported Maya')`,
       [clientId, s.studioId],
     );
-    // Two treatment areas for ONE client -> two imported_treatment_memories.
     await userQuery(
       s.userId,
       `insert into public.imported_treatment_memories
@@ -65,7 +56,6 @@ describe("owner import write path (the action's RLS-backed inserts)", () => {
       "Chin",
     ]);
 
-    // Import must NOT create live charting or booking rows for the client.
     const sessions = await adminQuery(
       `select count(*)::int as n from public.sessions where client_id = $1`,
       [clientId],
@@ -77,8 +67,6 @@ describe("owner import write path (the action's RLS-backed inserts)", () => {
     expect(sessions.rows[0].n).toBe(0);
     expect(appts.rows[0].n).toBe(0);
 
-    // The audit trigger recorded the batch + memory inserts (append-only,
-    // written only by the SECURITY DEFINER trigger — the app writes none).
     const batchAudit = await adminQuery(
       `select count(*)::int as n from public.imported_treatment_memory_audit_events
         where record_type = 'import_batch' and record_id = $1 and action = 'created'`,
@@ -110,7 +98,6 @@ describe("a non-owner cannot import (RLS owner-only writes)", () => {
   });
 
   it("cannot insert an imported_treatment_memory", async () => {
-    // Seed a batch + client via admin so only the memory INSERT is under test.
     const batchId = randomUUID();
     const clientId = randomUUID();
     await adminQuery(

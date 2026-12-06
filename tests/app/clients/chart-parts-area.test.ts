@@ -2,13 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// PR #268. "Chart parts" / treatment-area context made visible across charting,
-// saved entries, and treatment memory — reusing the existing session_blocks
-// area fields (primary_area / side / custom_area_detail, migration 0039) and
-// the imported treatment_area_text. Display/labeling only: NO migration, NO
-// image storage / body-map / sketch / upload / OCR / AI, and NO copied Jane
-// assets. Source-grep, no DB/network.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -32,7 +25,6 @@ describe("treatment-memory card names the area (chart parts)", () => {
 
   it("keeps imported area separate and explicitly labeled", () => {
     expect(BEFORE_TODAY_CARD).toMatch(/Imported area:/);
-    // imported area still reads off treatment_area_text (imported provenance)
     expect(BEFORE_TODAY_CARD).toMatch(/treatmentAreaText/);
   });
 });
@@ -51,10 +43,6 @@ describe("saved charted entries name the recorded area", () => {
 });
 
 describe("no copied Jane assets (inspiration only)", () => {
-  // Walk app/, components/, lib/, docs/ and assert no Jane CDN/thumbnail URL or
-  // image path is referenced. The product-category word "Jane" (import-source
-  // label, competitor copy, 'not copied' framing) is allowed; copied ASSETS are
-  // not.
   function walk(dir: string): string[] {
     const out: string[] = [];
     let entries: string[] = [];

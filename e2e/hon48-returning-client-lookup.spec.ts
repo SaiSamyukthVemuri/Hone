@@ -4,22 +4,6 @@ import { closeTeam, openDrawerForColumn, setupFiveUserTeam, DRAWER, SLOT, TZ, ty
 import { randomUUID } from "node:crypto";
 import { emailBookingReference } from "../lib/email/booking-reference";
 
-// HON-48 returning-client lookup and manual scheduling, in a browser, on synthetic data.
-//
-// Runs in the required calendar lane.
-//
-// A client who is already in the studio is found by typing their name into the booking drawer, is listed BEST MATCH FIRST,
-// is chosen, and is booked into a time the user picks, for the practitioner whose column was opened.
-//
-//   L1  the exact name ranks first, then the longer name that starts with it, then the name that merely contains it
-//   L2  a client of ANOTHER studio with the same exact name is never listed
-//   L3  choosing the exact match and booking a picked slot creates one appointment for THAT client (not a neighbour in the
-//       list), for the column's practitioner, at the picked time
-//
-//   R1  the six-character reference from a booking or cancellation email, pasted in any case with a label and spaces, finds
-//       that appointment (a confirmed and a cancelled one), opens it, and is found by a second practitioner too
-//   R2  another studio's appointment reference finds nothing, and an unknown reference finds nothing (no error)
-
 test.describe.configure({ mode: "serial" });
 
 let t: Team;
@@ -57,7 +41,6 @@ test("L1 and L2: the best match is first, and another studio's client with the s
   expect(idx(exact.name), "exact match is listed").toBeGreaterThanOrEqual(0);
   expect(idx(exact.name), "exact before prefix").toBeLessThan(idx(prefix.name));
   expect(idx(prefix.name), "prefix before the looser match").toBeLessThan(idx(looser.name));
-  // L2: the three names above are each listed once. Another studio's same-named client would make the exact name appear twice.
   expect(texts.filter((x) => x.startsWith(`Wren Marlow ${tok}`) && !x.includes("Junior")).length, "the exact name appears once").toBe(1);
 });
 

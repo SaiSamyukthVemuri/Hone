@@ -13,8 +13,6 @@ vi.mock("@/app/(app)/visit-payment-actions", () => ({
   requestSplitCardRefundAction: vi.fn(), resolveRefundReviewAction: vi.fn(), refundSplitCardAction: vi.fn(), pollSplitCardAction: vi.fn(),
 }));
 
-// Sam's acceptance: the $225 visit ($100 card, $50 cash, $75 transfer, then a $40 card refund) reads Collected $225.00, Refunded $40.00, Net $185.00 on checkout and on the
-// visit page, from the SAME helper, with the same three labels. The statement is pinned in statements-client-statement-restyle.test.ts.
 const base: VisitLedger = {
   bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" },
   cards: [{ kind: "card", id: "c1", amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null }],
@@ -100,7 +98,7 @@ describe("refund status and the confirmation copy (operator, 27 Nov 2026)", () =
     expect(refundStatusLabel(visitMoneySummary(base))).toBe("Partially refunded");
     expect(refundStatusLabel(visitMoneySummary({ ...base, refunds: [{ ...base.refunds[0], amountCents: 22500 }] }))).toBe("Fully refunded");
     expect(refundStatusLabel(visitMoneySummary({ ...base, refunds: [] }))).toBeNull();
-    expect(refundStatusLabel(visitMoneySummary({ ...base, refunds: [{ ...base.refunds[0], status: "pending_stripe" }] }))).toBeNull(); // pending money is not yet refunded
+    expect(refundStatusLabel(visitMoneySummary({ ...base, refunds: [{ ...base.refunds[0], status: "pending_stripe" }] }))).toBeNull();
   });
   it("shows it on checkout and on the visit page", () => {
     expect(cell(checkout(base), "money-refund-status")).toBe("Partially refunded");
@@ -122,8 +120,6 @@ describe("refund status and the confirmation copy (operator, 27 Nov 2026)", () =
   });
 });
 
-// Codex P2 on #1827: a $100 bill with a $100 transfer still AWAITING confirmation is still owed ($100.00), not "$0.00". collectableCents excludes the reserved transfer and
-// is for payment LIMITS only; the figure shown as Balance due is owedCents (collectable plus the pending transfers).
 describe("Balance due counts a pending transfer", () => {
   const pending: VisitLedger = {
     bill: { id: "b", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" },
@@ -171,8 +167,6 @@ describe("rollout off: an existing ledger and its recovery actions stay, new col
   });
 });
 
-// Codex P2 on #1827: owedCents counts only RECEIVED money (succeeded live card, confirmed cash or transfer, plus succeeded price reductions). A card attempt that is ready,
-// not sent, or pending with Stripe, and a transfer awaiting confirmation, RESERVE room (collectable) but are still owed.
 describe("owedCents is received-money only; reservations reduce collectable, never owed", () => {
   const bill = { id: "b", totalCents: 10000, currency: "cad" as const, referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" };
   const card = (status: string) => ({ kind: "card", id: "c1", amountCents: 10000, status, at: "t", platformFeeCents: null }) as never;

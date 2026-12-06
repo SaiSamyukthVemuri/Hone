@@ -82,7 +82,6 @@ it("mode changes stay local, keep independent drafts, and one Save rule never en
   expect(h.enabled).not.toHaveBeenCalled();
   expect(box().checked).toBe(false);
   expect(host.textContent).toContain("Rule saved. The fee is still off.");
-  // Revalidation with the new saved rule preserves an independent no-show draft.
   await act(async () => get("no-show-configure").click());
   await typeValue(get("no-show-fee-amount"), "25");
   await act(async () => root.render(createElement(FeeAmountsCard, { ...props, lateCancel: { ...props.lateCancel, mode: "percent", percentBp: 7500 } })));
@@ -163,7 +162,6 @@ it.each(["fixed", "percent"] as const)("saving the other calculation preserves a
   expect(h.save).toHaveBeenCalledTimes(1);
   expect(box().checked).toBe(false);
   expect(h.enabled).not.toHaveBeenCalled();
-  // The successful save refreshes only the submitted mode/value. The hidden draft was never submitted.
   const newProps = { ...startProps, initialLateCancelCents: saveMode === "fixed" ? 2500 : 5000,
     lateCancel: { ...startProps.lateCancel, mode: saveMode, percentBp: saveMode === "percent" ? 8000 : 7500 } };
   await act(async () => root.render(createElement(FeeAmountsCard, newProps)));

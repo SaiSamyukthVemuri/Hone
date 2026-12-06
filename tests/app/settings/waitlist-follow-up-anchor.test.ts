@@ -2,25 +2,18 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { returnToDestination } from "@/lib/auth/return-to";
 
-// HON-7. The sign-in return and the owner email both end on /waitlist#follow-up. The browser only scrolls if the RENDERED page has
-// an element with that id, so the target is checked as rendered (not only as a Location header), and only on the owner path.
-
 const h = vi.hoisted(() => ({ practitioner: vi.fn(), attention: vi.fn() }));
 
 vi.mock("server-only", () => ({}));
-// The page reads its lifecycle flash cookie; outside a request there is no store, so give it an empty one.
 vi.mock("next/headers", async (orig) => ({ ...(await orig<Record<string, unknown>>()), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/supabase/queries", async (orig) => ({ ...(await orig<Record<string, unknown>>()), requirePractitionerWithStudio: h.practitioner }));
-// The page reads the one-shot lifecycle notice cookie (#1401); there is no request scope here, so it is empty.
 vi.mock("next/headers", async (orig) => ({ ...(await orig<Record<string, unknown>>()), cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next/navigation", async (orig) => ({ ...(await orig<Record<string, unknown>>()), redirect: vi.fn(), notFound: vi.fn() }));
 vi.mock("@/lib/waitlist/needs-attention", async (orig) => ({ ...(await orig<Record<string, unknown>>()), loadNeedsAttention: h.attention }));
 vi.mock("@/lib/waitlist/declined-attention", () => ({ loadDeclinedAttention: async () => ({ kind: "ok", total: 0, shown: [], ids: new Set() }) }));
 
-// A client whose every query resolves to an empty, error-free result, however it is chained.
 function emptyClient(): unknown {
   const query = emptyQuery();
-  // Wrapped in an object: returning the thenable itself from an async factory would resolve it away.
   return { from: () => query, rpc: () => query, auth: { admin: {} } };
 }
 function emptyQuery(): unknown {

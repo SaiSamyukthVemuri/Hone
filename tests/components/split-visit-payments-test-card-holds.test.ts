@@ -5,8 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// Not-yet-live studio, $100 bill fully covered by a $100 TEST card, on a LIVE deployment. A real card is offered the full $100 (the card wall judges a live row as if the studio had
-// gone live); cash and transfers use the database's own position, so they are offered $0 and the screen says why, instead of letting the database refuse them.
 vi.mock("@/app/(app)/visit-payment-actions", () => ({
   prepareSplitCardPaymentAction: vi.fn(), recordExternalPaymentAction: vi.fn(), refundExternalPaymentAction: vi.fn(), runSplitCardPaymentAction: vi.fn(), confirmTransferAction: vi.fn(),
   sendSplitCardReceiptAction: vi.fn(), refundCardPaymentAction: vi.fn(), voidTransferAction: vi.fn(), cancelSplitCardAttemptAction: vi.fn(), recheckCardRefundAction: vi.fn(), resolveRefundReviewAction: vi.fn(),
@@ -73,7 +71,7 @@ describe("the refund selector in a live deployment (Codex P2: a test payment can
     const live = { kind: "card" as const, id: "l", amountCents: 5000, status: "succeeded", at: "2026-11-27T00:00:00Z", platformFeeCents: null };
     const test = { ...live, id: "t", test: true };
     mount(ledger({ cards: [test], cardAssumesLive: true }));
-    expect(toggle()).toBeUndefined();                                                // nothing refundable: no refund control at all
+    expect(toggle()).toBeUndefined();
     act(() => root?.unmount()); host?.remove();
     mount(ledger({ cards: [test, live], cardAssumesLive: true }));
     expect(refundOptions().filter((t) => /Card/.test(t))).toHaveLength(1);

@@ -4,33 +4,9 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { guardBrowserEvent } from "@/lib/analytics/client-boundary";
 
-// ===========================================================================
-// #828 G-07/G-26 + G-08: no record id in what PostHog receives from the
-// browser.
-//
-// L1. Marketing-page events are the only browser events allowed out, but their
-// URL-valued properties named APP pages: a practitioner on /clients/<uuid> who
-// follows a link to /pricing sends that URL as $referrer (same-origin
-// navigations get the full referrer), and $initial_current_url /
-// $session_entry_url carry the first app page a browser saw. guardBrowserEvent
-// redacted token routes only. Now every URL-valued property (named keys plus
-// any *_url / *_referrer / *_pathname), in `properties`, `$set` and
-// `$set_once`, loses its record ids, by the same rules as Vercel Analytics.
-//
-// L2. posthog-js 1.404.1 sends person properties, including the first page this
-// browser loaded, in every /flags request body, which before_send never sees.
-// Hone uses no feature flags, so /flags is turned off; pinned below against
-// both the config and the SDK's own gate.
-//
-// ZERO NETWORK: pure functions only, with fetch trapped and a positive control.
-// All ids are SYNTHETIC. The oracle decodes percent-escapes to a fixed point.
-// ===========================================================================
-
 const CLIENT = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
 const SESSION = "0a1b2c3d-4e5f-4061-8273-8495a6b7c8d9";
 const APPT = "ABCDEF12-3456-4789-8ABC-DEF012345678";
-// A PostHog-generated UUIDv7 ($session_id, distinct_id, uuid): NOT a Hone
-// record id, and must be kept or analytics sessions break.
 const PH_SESSION = "01928f3a-7b2c-7d4e-8f00-123456789abc";
 const UUID_ANYWHERE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const HOST = "https://hone.care";
@@ -54,7 +30,6 @@ beforeAll(() => {
 });
 afterAll(() => vi.unstubAllGlobals());
 
-/** A marketing $pageview whose URL properties name app pages, every way. */
 function marketingEventCarryingAppUrls() {
   const appPage = `${HOST}/clients/${CLIENT}/sessions/${SESSION}?tab=photos`;
   return {
@@ -108,8 +83,6 @@ describe("L1: marketing events carry no record id in any URL-valued property", (
     expect(p.$initial_pathname).toBe("/calendar/[id]");
     expect(p.$prev_pageview_pathname).toBe("/clients/[id]/sessions/[id]");
     expect(p.$appointment_url).toBe(`${HOST}/calendar/[id]`);
-    // PostHog's own UUIDv7s are not Hone record ids and are kept:
-    // the oracle above is not blind to UUIDs, it is scoped to URL fields.
     expect(p.$session_id).toBe(PH_SESSION);
     expect(p.distinct_id).toBe(PH_SESSION);
     expect(out.$set_once).toEqual({ $initial_current_url: `${HOST}/clients/[id]/sessions/[id]`, $initial_pathname: "/clients/[id]" });
@@ -146,9 +119,6 @@ describe("L2: no /flags request leaves (Hone uses no feature flags)", () => {
   it("the installed posthog-js gates its /flags request on that exact option name", () => {
     const pkg = JSON.parse(read("node_modules/posthog-js/package.json")) as { version: string };
     const dist = read("node_modules/posthog-js/dist/module.js");
-    // The flags loader returns early when the instance reports flags disabled,
-    // and that check reads `advanced_disable_flags`. If an upgrade renames the
-    // option, this fails instead of silently re-enabling /flags.
     expect(dist, `posthog-js ${pkg.version}`).toContain('"advanced_disable_flags"in o?!!o.advanced_disable_flags');
     expect(dist).toContain('endpointFor("flags","/flags/?v=2")');
   });
@@ -170,7 +140,6 @@ describe("zero network", () => {
 });
 
 describe("encoded separators (Codex P1 4305142681): every decoded part is judged", () => {
-  // Imported lazily so the describe above stays the file's primary story.
   const cases: Array<[string, string, string]> = [
     ["Codex example 1, %2F", "/calendar%2F42", "/calendar/[id]"],
     ["Codex example 2, %2F before an opaque token", "/x%2FAbCdEf0123456789_-AbCdEf", "/x/[token]"],
@@ -215,8 +184,6 @@ describe("encoded separators (Codex P1 4305142681): every decoded part is judged
 });
 
 describe("decoded URL syntax is never emitted (Codex P1 4305158024)", () => {
-  // A segment with an id PLUS encoded URL syntax must not come back decoded:
-  // that would rebuild a query or fragment and carry the text (an email) out.
   const cases: Array<[string, string, string]> = [
     ["Codex example: an id, then an encoded ?email=…@…", `/clients/${CLIENT}%3Femail%3Dpatient%40example.com`, "/clients/[token]"],
     ["an encoded # fragment after an id", "/calendar/42%23notes", "/calendar/[token]"],

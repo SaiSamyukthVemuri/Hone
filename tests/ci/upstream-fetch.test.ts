@@ -2,9 +2,6 @@ import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { fetchUpstreamOnce, isConnectionReset, totalRetries, type UpstreamTally } from "../../e2e/helpers/upstream-fetch";
 
-// The helper only touches `route.fetch`, so a scripted fake route simulates the driver-side
-// socket reset deterministically (the real one happens inside Playwright's driver process
-// and cannot be provoked from a spec).
 const reset = () => Object.assign(new Error("route.fetch: read ECONNRESET"), { code: "ECONNRESET" });
 const scripted = (outcomes: Array<"ok" | Error>) => {
   let calls = 0;

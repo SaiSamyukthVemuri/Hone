@@ -53,9 +53,7 @@ describe("portal presentation", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await getPublishedPortalPresentation(first)).toEqual(custom);
     expect(await getPublishedPortalPresentation(first)).toBeNull();
-    // read ok, nothing saved: the new default
     for (let i = 0; i < 2; i++) expect(await getPublishedPortalPresentation(first)).toEqual(defaultPortalPresentation());
-    // unusable copy, a read error, a thrown read: classic
     for (let i = 0; i < 3; i++) expect(await getPublishedPortalPresentation(first)).toBeNull();
     expect(result).toHaveBeenCalledTimes(7);
     expect(warn.mock.calls).toEqual([

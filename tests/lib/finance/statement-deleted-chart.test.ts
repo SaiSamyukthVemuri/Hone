@@ -3,8 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 import { readMoneyForAppointments } from "@/lib/finance/statement-money-read";
 
-// Codex follow-up on #1827: the statement reads card payments BY APPOINTMENT as well as by chart, so a soft-deleted chart never drops a live card or its refund (Collected, Refunded and Net stay right).
-// The fake HONOURS .eq() and .in() like PostgREST, so a read keyed on live sessions really does miss a payment whose chart is gone.
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
 const ATT = "33333333-3333-4333-8333-333333333333";

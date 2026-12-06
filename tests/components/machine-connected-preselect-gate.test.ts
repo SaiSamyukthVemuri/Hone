@@ -3,8 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
 
-// The CONNECTED layer's gate on the one-choice preselect: it hands the panel an `onlyChoice` only when nothing else would choose. The panel
-// is stubbed so the PROP is what is asserted (the panel's own precedence is pinned in machine-panel-preselect.test.ts).
 const seen = vi.hoisted(() => ({ props: null as Record<string, unknown> | null }));
 vi.mock("@/components/machines/machine-first-setup-panel", () => ({
   MachineFirstSetupPanel: (p: Record<string, unknown>) => {

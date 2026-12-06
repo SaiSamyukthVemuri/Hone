@@ -7,9 +7,6 @@ import {
   type RegistryEntry,
 } from "@/lib/export/resource-registry";
 
-// Synthetic fixtures only. The rpc source kind is how an export reads a table no browser role may SELECT (RLS on, no policy): through its
-// owner-gated function, paged by keyset, with the returned columns checked against the declared ones.
-
 const RETURNS = ["answer_id", "kind", "why_not_work", "answers_erased_at"] as const;
 const SPEC = { keyColumn: "answer_id", returns: RETURNS } as const;
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -21,7 +18,6 @@ const row = (n: number, o: Record<string, unknown> = {}) => ({
   ...o,
 });
 
-/** A fake function over a fixed table: honours the keyset and the limit, and records every call. */
 function fakeFn(table: Array<Record<string, unknown>>) {
   const calls: Array<{ after: string | null; limit: number }> = [];
   const call = async (after: string | null, limit: number) => {
@@ -101,7 +97,6 @@ describe("fetchExportRpcRows column check", () => {
 
 describe("what a non-owner and an erased row look like", () => {
   it("a non-owner gets zero rows: an empty successful read, no data and no error", async () => {
-    // the function re-derives the owner and returns no rows for anyone else
     const out = await fetchExportRpcRows("waitlist_decline_answers", SPEC, async () => ({ data: [], error: null }));
     expect(rowsForResource("waitlist_decline_answers", out)).toEqual([]);
   });

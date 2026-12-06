@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mergeMemoryBlockRows } from "@/lib/search/treatment-memory-merge";
 
-// Global Search finds a treatment-memory block down two paths — the block's own
-// text columns (DIRECT) and its structured treatment areas (CHILD). This module
-// is the pure half that turns two overlapping candidate lists into one ordered,
-// capped, deduplicated result set. Everything here is behavioural: real inputs
-// through the real function, no source greps.
-
 type Row = {
   id: string;
   created_at?: string | null;
@@ -26,8 +20,6 @@ describe("direct-only and child-only matches both produce results", () => {
   });
 
   it("returns the child matches when there is no direct match", () => {
-    // The whole point of the fix: a block whose ONLY match is a secondary
-    // structured area still becomes a result.
     const out = mergeMemoryBlockRows([], [row("sideburn-block")], 4);
     expect(out.map((r) => r.id)).toEqual(["sideburn-block"]);
   });
@@ -57,15 +49,12 @@ describe("direct-only and child-only matches both produce results", () => {
 
 describe("the same block found down both paths is ONE result", () => {
   it("dedupes by block id", () => {
-    // Searching "Cheek" matches the legacy primary_area AND the structured
-    // child row for the same treatment. One treatment, one result.
     const out = mergeMemoryBlockRows([row("same")], [row("same")], 4);
     expect(out).toHaveLength(1);
     expect(out[0].id).toBe("same");
   });
 
   it("collapses a block matched by SEVERAL of its own areas", () => {
-    // "Left Cheek" + "Right Cheek" are two child rows pointing at one block.
     const out = mergeMemoryBlockRows([], [row("b1"), row("b1"), row("b1")], 4);
     expect(out).toHaveLength(1);
   });
@@ -79,7 +68,6 @@ describe("the same block found down both paths is ONE result", () => {
       block_name: "Upper lip",
     };
     expect(mergeMemoryBlockRows([sparse], [rich], 4)[0]).toBe(rich);
-    // ...and symmetrically, so argument order does not decide richness.
     expect(mergeMemoryBlockRows([rich], [sparse], 4)[0]).toBe(rich);
   });
 
@@ -118,16 +106,11 @@ describe("deterministic newest-first ranking", () => {
   });
 
   it("two undated rows still fall back to the stable id order", () => {
-    // Regression guard: ranking undated rows by subtraction yields NaN, which
-    // makes the comparator inconsistent and silently drops the id tiebreak.
     const out = mergeMemoryBlockRows([row("z", null), row("a", null)], [], 4);
     expect(out.map((r) => r.id)).toEqual(["a", "z"]);
   });
 
   it("ranks a Date the same as its ISO string — driver shape must not matter", () => {
-    // node-postgres returns a real Date where PostgREST returns a string. The
-    // DB lane reuses this helper, and treating a Date as undated silently
-    // collapsed newest-first into the id tiebreak without failing anything.
     const out = mergeMemoryBlockRows(
       [
         { id: "old", created_at: new Date("2026-01-01T00:00:00Z") },
@@ -163,8 +146,6 @@ describe("deterministic newest-first ranking", () => {
 
 describe("the cap is applied AFTER deduplication", () => {
   it("a duplicate never consumes a slot that a distinct block could fill", () => {
-    // The failure this pins: cap first, and the two copies of "dup" eat two of
-    // the four slots, hiding a real fourth treatment.
     const direct = [
       row("dup", "2026-05-01T00:00:00Z"),
       row("b", "2026-04-01T00:00:00Z"),

@@ -3,8 +3,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// HON-124 item 14. A destructive press asks first through the house ConfirmDialog: it names the action and its consequence, Cancel and Escape
-// do nothing, focus returns to the trigger, Confirm runs the action ONCE with the fields, and a failure shows a fixed sentence.
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ConfirmActionForm } = await import("@/components/confirm-action-form");
@@ -125,7 +123,7 @@ describe("after a success the row unmounts: focus moves to a stable target and t
     await act(async () => { trigger.click(); });
     await act(async () => { (document.querySelector('[data-testid="confirm-dialog-confirm"]') as HTMLElement).click(); });
     await act(async () => { await new Promise((r) => setTimeout(r, 400)); });
-    expect(h.querySelector("button")).toBeNull(); // the row really is gone
+    expect(h.querySelector("button")).toBeNull();
     expect(document.activeElement).not.toBe(document.body);
     expect(document.activeElement?.id).toBe("pending-invitations");
     expect(h.querySelector("#team-live")!.textContent).toBe("Ada was removed from the team.");
@@ -154,9 +152,7 @@ describe("source pins: every destructive control in scope asks first", () => {
       expect(src).not.toContain(`<form action={${a}}>`);
       expect(src).toMatch(new RegExp(`<ConfirmActionForm[^>]*\\n\\s*action=\\{${a}\\}`));
     }
-    // Deactivate asks; Reactivate (not destructive) keeps its plain form
     expect(src).toMatch(/<ConfirmActionForm[^>]*\n\s*action=\{setReceptionistActiveAction\}/);
-    // Reactivate goes through ReceptionistActiveForm (HON-124 item 20: it shows the action's returned refusal), still without a dialog, and never as a bare form.
     expect(src).not.toContain("<form action={setReceptionistActiveAction}>");
     expect(src).toMatch(/<ReceptionistActiveForm[^>]*action=\{setReceptionistActiveAction\}[^>]*active=\{false\}/);
   });

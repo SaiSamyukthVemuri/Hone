@@ -4,20 +4,13 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, wri
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-// Every migration PR must regenerate supabase/schema-snapshot.json (Photos F5).
-// The command is `npm run schema:snapshot -- --write`; verify:prepush runs the
-// check mode so a stale snapshot is caught before the push, with an actionable
-// message, not first in CI.
-
 const ROOT = path.resolve(__dirname, "../..");
 const scratch: string[] = [];
 afterEach(() => {
   for (const dir of scratch.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** A throwaway root holding only the generator, the migrations and the committed snapshot. */
 function copyRoot(): string {
-  // realpath: the script runs only when argv[1] equals its own resolved path, and macOS tmpdir() is a symlink.
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "hone-schema-cli-")));
   scratch.push(dir);
   mkdirSync(path.join(dir, "scripts"));

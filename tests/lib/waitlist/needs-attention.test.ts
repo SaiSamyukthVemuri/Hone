@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ATTENTION_SHOW_LIMIT, loadNeedsAttention } from "@/lib/waitlist/needs-attention";
 
-// A chainable fake: every builder method returns the builder, awaiting it yields
-// the canned result for the table, and the select list is recorded.
 function fakeDb(
   tables: Record<string, { data: unknown; count?: number | null; error?: unknown }>,
   selects: string[] = [],
@@ -69,7 +67,6 @@ describe("loadNeedsAttention", () => {
   });
 
   it("is unknown when the server cut the response below the true count (max_rows)", async () => {
-    // The request asked for 1,001 rows but the server returned 1,000 of 1,500.
     const cut = Array.from({ length: 1000 }, (_, i) => entry(`e${i}`));
     const db = fakeDb({
       new_client_waitlist_entries: { data: cut, count: 1500 },

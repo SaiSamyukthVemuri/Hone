@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// #1637 (Codex P2): two owner tabs can both pass the app's inventory read and register two xCells. With the xCell's FIXED name, the existing
-// unique name index (studio_machines_studio_display_name_uniq, 0223) makes the second insert fail atomically. Proved here against the real
-// registration command, two connections at once. Synthetic studio only; the local contract row this test adds is removed afterwards.
-
 const PUR = "dectro-apilus:xcell-pur";
 const NAME = "Dectro xCell";
 let studio: SeededStudio;

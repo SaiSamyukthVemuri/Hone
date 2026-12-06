@@ -2,13 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #220. Static pins (unit lane) for the DB/RLS integration
-// harness guardrails. The harness itself runs in the separate
-// `npm run test:db` lane against a local database; these pins make
-// sure the SAFETY PROPERTIES of that lane cannot quietly erode:
-// the unit lane stays DB-free, the harness stays localhost-only,
-// and the CI job stays secret-free and production-blind.
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
@@ -32,8 +25,6 @@ describe("unit lane stays DB-free", () => {
   });
 
   it("npm run ci does not gain a hidden DB dependency", () => {
-    // The fast lane must keep working without Docker. test:db is a
-    // separate script and a separate CI job, never part of `ci`.
     const ciScript = JSON.parse(PKG).scripts.ci as string;
     expect(ciScript).not.toMatch(/test:db/);
   });
@@ -56,7 +47,6 @@ describe("harness is localhost-only by construction", () => {
     expect(HARNESS).not.toMatch(/NEXT_PUBLIC_SUPABASE_URL\s*[^,\s]/);
     expect(HARNESS).not.toMatch(/process\.env\.SUPABASE_SERVICE_ROLE_KEY/);
     expect(HARNESS).not.toMatch(/process\.env\.STRIPE/);
-    // The single env var it consults:
     const envReads = HARNESS.match(/process\.env\.[A-Z_]+/g) ?? [];
     expect([...new Set(envReads)]).toEqual(["process.env.HONE_LOCAL_DB_URL"]);
   });
@@ -77,14 +67,9 @@ describe("CI db-integration job is local-only and secret-free", () => {
   });
 
   it("never uses --linked, a project ref, or an access token", () => {
-    // Scan executable lines only; comments may mention --linked to
-    // document that it is NOT used.
     const runLines = CI.split("\n").filter(
       (l) => !l.trim().startsWith("#"),
     );
-    // D7b (Sam, 2026-10-22): the ONE sanctioned credential is the read-only
-    // ghcr.io login's own token, once per pinned docker/login-action step
-    // (pinned in full by tests/ci/ci-config.test.ts). Nothing else may name a secret.
     const SANCTIONED = "password: ${{ secrets.GITHUB_TOKEN }}";
     const sanctioned = runLines.filter((l) => l.trim() === SANCTIONED).length;
     expect(sanctioned).toBe((CI.match(/uses: docker\/login-action@dbcb813823bdd20940b903addbd779551569679f/g) ?? []).length);
@@ -96,8 +81,6 @@ describe("CI db-integration job is local-only and secret-free", () => {
   });
 
   it("does not point the harness anywhere", () => {
-    // No HONE_LOCAL_DB_URL override in CI: the harness uses its
-    // localhost default, and the in-harness guard is the backstop.
     expect(CI).not.toMatch(/HONE_LOCAL_DB_URL/);
   });
 });

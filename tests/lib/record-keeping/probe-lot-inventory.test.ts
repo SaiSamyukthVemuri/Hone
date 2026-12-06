@@ -10,10 +10,6 @@ import {
   type ProbeLotInventoryRow,
 } from "@/lib/record-keeping/probe-lot-inventory";
 
-// Inventory-backed probe-lot options (Chloe item #9, migration 0155). Identity
-// is the inventory row id; options are probe-specific via probe_key; expired
-// lots stay selectable but never auto-fill.
-
 const TODAY = "2026-07-13";
 const F3 = "sterex-gold-two-piece-f3-short";
 const F2 = "sterex-stainless-steel-two-piece-f2-short";
@@ -26,8 +22,6 @@ function row(over: Partial<ProbeLotInventoryRow> = {}): ProbeLotInventoryRow {
     itemDescription: "Sterex Gold F3 probe",
     manufacturerName: "Sterex",
     expiryDate: "2026-12-01",
-    // 0182: default "not discarded", so every pre-existing case in this file
-    // keeps testing exactly what it tested before.
     dateDiscarded: null,
     ...over,
   };
@@ -56,9 +50,8 @@ describe("buildProbeLotOptions: one option per inventory row (NO dedupe by lot)"
       TODAY,
     );
     expect(opts.find((o) => o.id === "old")?.isExpired).toBe(true);
-    // active (NONE null-expiry, NEW) before expired (OLD)
     expect(opts[opts.length - 1].id).toBe("old");
-    expect(opts.find((o) => o.id === "old")).toBeTruthy(); // expired NOT dropped
+    expect(opts.find((o) => o.id === "old")).toBeTruthy();
   });
 
   it("carries id + probeKey through and drops blank lot numbers", () => {
@@ -124,7 +117,6 @@ describe("resolveInventoryAutofill (#4/#5/#6/#15)", () => {
       ],
       TODAY,
     );
-    // Only ACTIVE lots are considered; the expired "gone" is never returned.
     expect(resolveInventoryAutofill(mixed, F3, "gone").kind).toBe("choose");
     expect(resolveInventoryAutofill(mixed, F3, null).kind).toBe("choose");
   });
@@ -156,13 +148,6 @@ describe("filterProbeLotOptions + label", () => {
     expect(probeLotOptionLabel(n)).toContain("no expiry");
   });
 
-  // The lot-number prefix delimiter is a CONTRACT between this producer and
-  // components/probe-lot-select.tsx, which strips the prefix so the row can
-  // show the description beside the lot number it already renders. When the
-  // em-dash cleanup changed the delimiter, changing only one side would have
-  // left the prefix visible with nothing failing. Both now import one exported
-  // constant, so they cannot disagree — and these pins prove the stripping
-  // behaviour rather than the punctuation.
   it("the lot label prefix is stripped by the delimiter the producer actually uses", () => {
     const [o] = buildProbeLotOptions(
       [row({ id: "x", lotNumber: "460941", itemDescription: "Sterex Gold F3", expiryDate: null })],
@@ -171,12 +156,11 @@ describe("filterProbeLotOptions + label", () => {
     const label = probeLotOptionLabel(o);
     expect(label.startsWith(`460941${PROBE_LOT_LABEL_DELIMITER}`)).toBe(true);
 
-    // Exactly what the component renders beside the lot number.
     const shown = label
       .replace(`${o.lotNumber}${PROBE_LOT_LABEL_DELIMITER}`, "")
       .replace(`${o.lotNumber} · `, "");
     expect(shown).toBe("Sterex Gold F3 · no expiry");
-    expect(shown.startsWith("460941")).toBe(false); // no leftover lot prefix
+    expect(shown.startsWith("460941")).toBe(false);
   });
 
   it("an option with no description still strips cleanly", () => {

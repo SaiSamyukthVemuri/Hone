@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Codex P2: a short page is not the last page when the server caps rows below the requested page size. The probe must
-// page like the calendar's own loader: keyset by id, continue until an EMPTY page, refuse a repeated row.
-
 type Row = { id: string; updated_at: string };
 const state = vi.hoisted(() => ({ rows: [] as Array<{ id: string; updated_at: string }>, cap: 2, repeat: false }));
 

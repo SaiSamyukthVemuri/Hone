@@ -1,5 +1,3 @@
-// HON-58: a client email carries the name the client goes by. Loader unit tests, the three senders rendered end to end with a
-// captured transport, and a census of every email template. Synthetic names; the transport is a capture, nothing is sent.
 const sent = vi.hoisted(() => [] as Array<Record<string, unknown>>);
 const reads = vi.hoisted(() => ({ mode: "preferred" as "preferred" | "none" | "missing-column" | "error" | "throw" | "hang", calls: [] as string[] }));
 vi.mock("@/lib/email/client", async (orig) => ({
@@ -69,7 +67,6 @@ describe("the loaders", () => {
 });
 
 describe("the senders, rendered (a captured transport; nothing is sent)", () => {
-  // the caller's existing admin client is handed to the sender (the sender creates none of its own); a throwing factory models a caller whose client failed
   const reader = () => { try { return createAdminClient(); } catch { return undefined; } };
   const confirm = () => sendBookingConfirmationToClient({ appointment: APPT, service: null, studio: STUDIO, practitionerDisplayName: null, clientName: "Quillon Sentinel", clientEmail: "client@harness.local", cancellationUrl: "https://x.test/c", rescheduleUrl: null, intakeUrl: null, treatmentTimeLine: null, appBaseUrl: "https://hone.example", nameReader: reader() } as never);
   const notify = () => sendBookingNotificationToPractitioner({ appointment: APPT, service: null, studio: STUDIO, practitionerName: "Pat", practitionerEmail: "pat@studio.test", clientName: "Quillon Sentinel", clientEmail: "client@harness.local", clientPhone: null, notes: null, appointmentUrl: "https://x.test/cal", referralSourceLabel: null, nameReader: reader() } as never);
@@ -116,7 +113,6 @@ describe("the senders, rendered (a captured transport; nothing is sent)", () => 
   }
 });
 
-// ---- the census: every email template, and what it does with a client name -------------------------------------------------------------
 const NAME_IDS = /\b(clientName|clientFirstName|recipientName|inviteeDisplayName|ownerDisplayName|firstName|greeting|customerName)\b/g;
 type Rule = { kind: "no-name" | "type-only" | "staff-or-prospect" | "rendered-via-sender" | "greeting-via-communication-name"; mentions: number; note: string };
 const RULES: Record<string, Rule> = {
@@ -169,7 +165,6 @@ describe("census of the email templates", () => {
   });
 });
 
-// ---- studio scope: a filter-aware fake database, so dropping a studio_id filter changes the answer --------------------------------------
 describe("the loaders are studio-scoped", () => {
   type Row = { id: string; studio_id: string; client: { name: string; preferred_name: string | null } };
   function scopedAdmin(rows: Row[]) {
@@ -193,7 +188,6 @@ describe("the loaders are studio-scoped", () => {
   it("another studio's appointment never yields that studio's client name (the appointment-id loader)", async () => {
     const admin = scopedAdmin([OTHER_STUDIOS_ROW]);
     expect(await loadCommunicationNameForAppointment(admin, "studio-1", "appt-9", "Quillon Sentinel")).toBe("Quillon Sentinel");
-    // control: the same row IS found from its own studio, so the filter is the only thing keeping it out
     expect(await loadCommunicationNameForAppointment(admin, "studio-2", "appt-9", "Other Studio Client")).toBe("Rowan");
   });
   it("another studio's client never yields that studio's preferred name (the client-id loader)", async () => {

@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 
-// The ONE rule for "this area was charted with a machine's own readings". The existing xCell workflow also saves a machine_profile_id on the block,
-// but keeps every reading in the legacy columns, so the id alone must never decide it.
 describe("isNativeMachineBlock", () => {
   it("is false with no machine, and for the existing xCell workflow", () => {
     expect(isNativeMachineBlock(null)).toBe(false);

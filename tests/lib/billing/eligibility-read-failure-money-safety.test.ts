@@ -1,22 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// PAY-READ-01 PR D - MONEY-SAFETY BOUNDARY.
-//
-// eligibility-read-fail-closed.test.ts proves the two HELPERS now answer a read
-// failure with a truthful, blocking reason. That is not the same as proving no
-// money moves. The prepare actions are the boundary that matters: they read
-// `eligibility.eligible` and, if it holds, INSERT a payment_charge_attempts row
-// and go on to claim and charge.
-//
-// So this drives the REAL prepare actions with an eligibility read failing, and
-// replaces every write, RPC and Stripe surface with a TRIPWIRE that throws.
-// Nothing may fire.
-//
-// A tripwire that is never armed proves nothing, so each case is paired with a
-// POSITIVE CONTROL on the SAME fixture shape that removes only the read failure
-// and shows the path reaching its first money operation. Without that, "zero
-// writes" could simply mean the fixture was unsatisfiable.
-
 class Tripwire extends Error {}
 
 const DB_ERROR = {
@@ -52,10 +35,6 @@ vi.mock("@/lib/supabase/queries", () => ({
   },
 }));
 
-// #585's helper. Held at signed_current so the ONLY variable in each case is
-// the eligibility read under test; without this the session helper hits the
-// real helper, finds no template in the outcome table and blocks for an
-// unrelated reason - which would make every "zero money" assertion vacuous.
 vi.mock("@/lib/consent/current-card-authorization", () => ({
   getChargeReadyCardAuthorizationStatus: async () => ({
     kind: "signed_current",
@@ -73,11 +52,6 @@ vi.mock("@/lib/consent/current-card-authorization", () => ({
   }),
 }));
 
-// PAY-SETTLE / 0187. Prepare's new pre-flight settlement read. It is NOT a
-// tripwire: it is a read, it moves nothing, and a failed one must never block a
-// legitimate charge — the SQL claim command remains the authority. Returning a
-// clean empty load keeps every assertion in this file about the failure it was
-// written to prove.
 vi.mock("@/lib/billing/appointment-settlement", () => ({
   getAppointmentSettlements: async () => ({
     ok: true,
@@ -88,7 +62,6 @@ vi.mock("@/lib/billing/appointment-settlement", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => {} }));
 
-// Reads resolve from the outcome table. Every WRITE and RPC is a tripwire.
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -132,8 +105,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 
-// Authoritative pricing is not what this test is about; keep it healthy so the
-// positive control can reach the INSERT.
 vi.mock("@/lib/billing/authoritative-session-payment", async (orig) => {
   const actual = (await orig()) as Record<string, unknown>;
   return {
@@ -246,10 +217,6 @@ function healthyFee() {
   empty("manual_fee_charge_attempts");
 }
 
-// A tripwire may ESCAPE the action or be swallowed by the action's own
-// try/catch, depending on where in the flow it fires. Assertions must not
-// depend on which, so every call goes through this and every assertion then
-// inspects the RECORDED arrays.
 async function run(fn: () => Promise<unknown>) {
   try {
     return await fn();
@@ -274,16 +241,9 @@ beforeEach(() => {
 
 function sessionForm() {
   const fd = new FormData();
-  // The action reads SNAKE_CASE keys. camelCase keys silently produce an empty
-  // sessionId and an early generic refusal - which would have made every
-  // "zero money" assertion in this file pass without ever reaching eligibility.
   fd.set("session_id", SESSION);
   fd.set("expected_amount_cents", "12000");
   fd.set("expected_currency", "cad");
-  // F-PAY-002. The operator-confirmed final charge, equal to the reference
-  // here so this fixture exercises the ordinary path. Omitting it would make
-  // the action refuse on a blank amount and, exactly as the note above warns,
-  // every "zero money" assertion in this file would pass for the wrong reason.
   fd.set("final_amount_dollars", "120.00");
   fd.set("internal_note", "note");
   return fd;
@@ -299,7 +259,6 @@ function feeForm() {
 }
 
 describe("SESSION PAYMENT prepare: an unverifiable eligibility reaches no money", () => {
-  // One case per authoritative read, so a regression names the read.
   for (const table of [
     "sessions",
     "client_payment_methods",
@@ -335,12 +294,6 @@ describe("SESSION PAYMENT prepare: an unverifiable eligibility reaches no money"
   });
 
   it("POSITIVE CONTROL: healthy reads reach the attempt INSERT", async () => {
-    // NOTE: both prepare actions wrap their body in a top-level try/catch and
-    // convert ANY throw into generic copy, so the tripwire never surfaces as a
-    // rejection. That is exactly why every assertion in this file - including
-    // the error cases above - inspects the RECORDED arrays rather than relying
-    // on a thrown error. A test built on `.rejects` here would be measuring the
-    // action's catch block, not its behaviour.
     healthySession();
     await run(() => prepareSessionPaymentChargeAction(sessionForm()));
     expect(h.writes).toContain("payment_charge_attempts.insert");
@@ -389,13 +342,9 @@ describe("MANUAL FEE prepare: an unverifiable eligibility reaches no money", () 
   }
 
   it("POSITIVE CONTROL: healthy reads reach the first money operation", async () => {
-    // Test mode, so the LIVE hard hold is absent and this path is genuinely
-    // reachable. If this ran in live mode the hold alone would block and every
-    // assertion above would pass for the wrong reason.
     healthyFee();
     await run(() => prepareManualFeeChargeAction(feeForm()));
     expect(moneyTouched()).toBeGreaterThan(0);
-    // Name the surface rather than counting, so a regression is legible.
     expect(h.writes.join(",")).toMatch(/payment_charge_attempts\.insert/);
   });
 });

@@ -7,9 +7,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NeedsAttentionPanel } from "@/app/(app)/dashboard/needs-attention-panel";
 import type { NeedsAttention } from "@/lib/dashboard/needs-attention-model";
 
-// "Errors are never shown as zero": an unreadable check must not render the
-// all-clear. Synthetic data only.
-
 const empty: NeedsAttention = {
   clients: [],
   studioItems: [],
@@ -73,7 +70,6 @@ describe("Needs attention honest states", () => {
   });
 
   it("the page marks a failed payment read as unavailable, not as no item", () => {
-    // Source pin on the loader contract.
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const src = require("node:fs").readFileSync("app/(app)/dashboard/page.tsx", "utf8") as string;
     const fn = src.slice(src.indexOf("async function loadPaymentStatus"));

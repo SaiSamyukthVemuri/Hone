@@ -14,22 +14,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// 0223 — machine inventory, the remembered selection, and setup readings.
-//
-// WHAT THIS FILE IS FOR. A source-contract test cannot see inside a plpgsql
-// body, and a clean apply proves only that the SQL parsed. Every command added
-// by 0223 is therefore CALLED here against a real database: that is the lesson
-// 0204 taught, where a command wrote to a column that did not exist, applied
-// clean, passed its source test, and had never once succeeded.
-//
-// SYNTHETIC PROFILE IDS THROUGHOUT. The curated catalogue offers zero profiles
-// because no exact model's evidence is complete, and 0223 deliberately does not
-// constrain `machine_profile_id` to a known set - activation is a reviewed
-// evidence decision, not applied SQL. So these fixtures use obviously
-// synthetic ids. Nothing here activates a real model or implies one is ready.
-// ===========================================================================
-
 const PROFILE = "fixture:db-multineedle";
 const VERSION = 2;
 
@@ -37,12 +21,6 @@ afterAll(async () => {
   await closePool();
 });
 
-/** Register one synthetic machine as the studio's owner. */
-/**
- * Publish a contract as DEPLOYMENT AUTHORITY (adminQuery = postgres), not as a
- * practitioner: EXECUTE is revoked from `authenticated` because the contract is
- * a global product fact. Idempotent for identical content.
- */
 async function publishContract(
   profile: string,
   version: number,
@@ -54,12 +32,8 @@ async function publishContract(
       profile,
       version,
       "galvanic",
-      // The fixture profile offers four channels; tests that record a
-      // per-probe group name one, and the contract has to permit it.
       opts.channelsMax === undefined ? 4 : opts.channelsMax,
       opts.requiresOption ?? null,
-      // Every field these tests legitimately record. "invented" is
-      // DELIBERATELY absent - the unknown-field refusal test needs it to be.
       JSON.stringify([
         { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current", optional: true },
         { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration", optional: true },
@@ -108,10 +82,6 @@ const READINGS = [
   },
 ];
 
-// ---------------------------------------------------------------------------
-// Part 1 — inventory ownership
-// ---------------------------------------------------------------------------
-
 describe("0223 · the studio's machine inventory is owner-written", () => {
   it("an owner registers a machine and every member can read it", async () => {
     const studio = await seedStudio("mpx-own");
@@ -119,7 +89,6 @@ describe("0223 · the studio's machine inventory is owner-written", () => {
     const id = await registerMachine(studio, "Room 1");
     expect(id).toBeTruthy();
 
-    // A plain practitioner reads it through RLS.
     const seen = await asUser(member.userId, (q) =>
       q(`select display_name, machine_profile_version from public.studio_machines where id = $1`, [
         id,
@@ -147,7 +116,6 @@ describe("0223 · the studio's machine inventory is owner-written", () => {
   });
 
   it("an owner of ANOTHER studio cannot register into this one", async () => {
-    // The studio id is a filter, never an authorization claim.
     const mine = await seedStudio("mpx-mine");
     const theirs = await seedStudio("mpx-theirs");
     await expect(
@@ -164,7 +132,6 @@ describe("0223 · the studio's machine inventory is owner-written", () => {
   });
 
   it("direct INSERT is refused for an authenticated member", async () => {
-    // The commands are the only write path; table DML is revoked.
     const studio = await seedStudio("mpx-direct");
     await expect(
       asUser(studio.userId, (q) =>
@@ -189,10 +156,6 @@ describe("0223 · the studio's machine inventory is owner-written", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Part 2 — the remembered selection
-// ---------------------------------------------------------------------------
-
 describe("0223 · the remembered machine is per practitioner per studio", () => {
   it("PERSISTS to the database and survives a fresh connection (reload)", async () => {
     const studio = await seedStudio("mpx-remember");
@@ -206,8 +169,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
       ]),
     );
 
-    // A SEPARATE connection and transaction - this is the reload proof. The
-    // value came out of Postgres, not out of a test double.
     const reloaded = await asUser(studio.userId, (q) =>
       q(
         `select default_machine_id, default_machine_mode
@@ -243,8 +204,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
   });
 
   it("ISOLATES one person across two studios", async () => {
-    // One auth user, two studios, two practitioner rows. The remembered
-    // machine belongs to the (studio, practitioner) pair.
     const first = await seedStudio("mpx-two-a");
     const secondStudioId = (
       await adminQuery(
@@ -332,7 +291,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
     await asUser(member.userId, (q) =>
       q(`select public.set_own_default_machine($1, $2, $3)`, [studio.studioId, id, "m"]),
     );
-    // The owner's own row is untouched: the command accepts no practitioner id.
     const owner = await adminQuery(
       `select default_machine_id from public.practitioners where id = $1`,
       [studio.practitionerId],
@@ -357,7 +315,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
     );
     expect(after.rows[0].default_machine_id).toBeNull();
 
-    // And it cannot be chosen again.
     await expect(
       asUser(studio.userId, (q) =>
         q(`select public.set_own_default_machine($1, $2, $3)`, [studio.studioId, id, "m"]),
@@ -384,10 +341,6 @@ describe("0223 · the remembered machine is per practitioner per studio", () => 
   });
 });
 
-// ---------------------------------------------------------------------------
-// Part 3 — readings
-// ---------------------------------------------------------------------------
-
 describe("0223 · native readings persist, and cannot be rewritten", () => {
   it("PERSISTS a group with native units and precision intact", async () => {
     const studio = await seedStudio("mpx-read");
@@ -411,7 +364,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
     );
     expect(wrote.rows[0].n).toBe(2);
 
-    // Reload through RLS on a fresh connection.
     const back = await asUser(studio.userId, (q) =>
       q(
         `select field_key, value_numeric::text as v, native_unit, decimals,
@@ -426,10 +378,8 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
     expect(back.rows.map((r) => r.field_key)).toEqual(["current", "duration"]);
     expect(back.rows[0].native_unit).toBe("µA");
     expect(back.rows[0].v).toBe("120");
-    // Native precision survives the round trip: 300.5 is not truncated to 300.
     expect(back.rows[1].v).toBe("300.5");
     expect(back.rows[1].decimals).toBe(1);
-    // The profile identity was copied from the unit at record time.
     expect(back.rows[0].machine_profile_id).toBe(PROFILE);
     expect(back.rows[0].machine_profile_version).toBe(VERSION);
     expect(back.rows[0].channels).toEqual([1, 2]);
@@ -474,10 +424,8 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       [blockId],
     );
     const byField = new Map(back.rows.map((r) => [r.field_key, r]));
-    // A zero is a VALUE, not an absence.
     expect(byField.get("repeat").v).toBe("0");
     expect(byField.get("repeat").absence_reason).toBeNull();
-    // An absence carries its reason and no number.
     expect(byField.get("duration").v).toBeNull();
     expect(byField.get("duration").absence_reason).toBe("not-recorded");
   });
@@ -554,7 +502,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
     expect(back.rows).toHaveLength(2);
     expect(back.rows[0].v).toBe("120");
     expect(back.rows[1].v).toBe("90");
-    // Sixteen rows were never required: two groups, one reading each.
     expect(back.rows[0].channels).toEqual([1, 2]);
     expect(back.rows[1].channels).toEqual([3]);
   });
@@ -575,8 +522,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
         studio.clientId,
       ]),
     );
-    // Not an RLS refusal: the trigger protects the observation from EVERY
-    // path, including a future application bug running as service_role.
     await expect(
       adminQuery(
         `update public.treatment_setup_readings set value_numeric = 999
@@ -594,15 +539,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
   });
 
   it("APPENDS a revision when a setting changes, preserving the earlier one", async () => {
-    // THIS ASSERTION IS INVERTED FROM ITS FIRST VERSION, deliberately.
-    //
-    // It used to assert that a second reading for the same field was REFUSED
-    // with a duplicate-key error, which was faithful to the schema as written
-    // but contradicted the table's own comment ("a material setup change is a
-    // new reading rather than an edit") and meant a setting changed
-    // mid-treatment could not be recorded at all. Codex raised it twice; the
-    // operator approved append-only revisions. So the law is now: appending is
-    // correct, and the earlier observation must survive.
     const studio = await seedStudio("mpx-rev");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
@@ -621,7 +557,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       );
 
     await record(READINGS);
-    // The practitioner turns the current up mid-treatment.
     await record([
       {
         field_key: "current",
@@ -637,13 +572,11 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
         order by revision`,
       [blockId],
     );
-    // BOTH observations, in order, neither overwritten.
     expect(rows.rows.map((r: { v: string; revision: number }) => [r.revision, r.v])).toEqual([
       [1, "120"],
       [2, "180"],
     ]);
 
-    // And the untouched field did not gain a revision it never had.
     const duration = await adminQuery(
       `select count(*)::int as n from public.treatment_setup_readings
         where session_block_id = $1 and field_key = 'duration'`,
@@ -653,15 +586,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
   });
 
   it("still refuses a DUPLICATE FIELD within one capture", async () => {
-    // Rewritten for the capture model. The unique key moved from the field
-    // coordinates plus a per-field revision to (capture_id, stage, field),
-    // because allocating a revision per FIELD was what let one block's fields
-    // sit at different revisions and a per-field "latest" assemble a composite
-    // that was never a real setting.
-    //
-    // The revision is now allocated per CAPTURE by the command, so a caller
-    // cannot aim a write at an existing one. This index is the backstop against
-    // a future caller trying, so it is worth proving it still bites.
     const studio = await seedStudio("mpx-dupfield");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
@@ -673,7 +597,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       ]),
     );
 
-    // Copy an existing reading back onto its OWN capture, same field.
     await expect(
       adminQuery(
         `insert into public.treatment_setup_readings
@@ -698,8 +621,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
   });
 
   it("gives every field of ONE capture the SAME capture and revision", async () => {
-    // The coherence property the capture model exists for: a call records one
-    // atomic capture, so its fields cannot drift apart.
     const studio = await seedStudio("mpx-coherent");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
@@ -721,7 +642,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
     ).toBe(1);
     expect(rows.rows[0].revision).toBe(1);
 
-    // A SECOND call is a second capture, with its own identity.
     await asUser(studio.userId, (q) =>
       q(RECORD_GROUP_SQL, [
         blockId, machineId, "galvanic", "g1", [],
@@ -755,21 +675,9 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
   });
 
   it("FAILS CLOSED when no field contract is published for the version", async () => {
-    // The whole point of putting the contract in the database: an
-    // authenticated member calling the command directly cannot record against
-    // a profile version nobody has published a contract for.
     const studio = await seedStudio("mpx-nocontract");
     const { blockId, sessionId } = await seedSession(studio);
 
-    // TWO LAYERS NOW, and this test is about the SECOND one.
-    //
-    // Registration itself refuses an unpublished version since the review
-    // finding about consume-only authority, so a machine can no longer BE
-    // registered against one directly - that refusal is proved in
-    // machine-contract-authority.db.test.ts. To still exercise the RECORDING
-    // guard, register legitimately and then repoint the unit at a version
-    // nobody published, which is the state a stale row or a later contract
-    // change could produce.
     const machineId = await registerMachine(studio, "Repointed");
     await adminQuery(
       `update public.studio_machines set machine_profile_version = 97 where id = $1`,
@@ -788,8 +696,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
   });
 
   it("DERIVES the unit and precision, ignoring what the caller claims", async () => {
-    // The P1 this closes: the caller's metadata was cast straight into an
-    // immutable clinical row. Now the contract decides.
     const studio = await seedStudio("mpx-derive");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
@@ -800,7 +706,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
           {
             field_key: "current",
             value: "80",
-            // Both of these are LIES and both must be discarded.
             native_unit: "MILLIAMPS",
             decimals: 6,
             observation_source: "practitioner-entered",
@@ -838,16 +743,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
   });
 
   it("NEITHER a practitioner NOR an owner may publish a contract", async () => {
-    // THIS TEST'S LAW CHANGED. It used to assert that a practitioner was
-    // refused and an owner allowed. That WAS the defect: the contract is a
-    // GLOBAL product fact, so letting any studio owner publish it meant one
-    // tenant's owner could change the units and precision every other tenant
-    // records against, and rewrite the meaning of a version under which
-    // readings had already been captured.
-    //
-    // Publication is now deployment authority: EXECUTE is granted to
-    // service_role and revoked from `authenticated`. So BOTH roles are
-    // refused, and the owner case is the one that matters.
     const studio = await seedStudio("mpx-contract-acl");
     const member = await seedMember(studio, "practitioner");
     const publish = (userId: string) =>
@@ -865,7 +760,6 @@ describe("0223 · native readings persist, and cannot be rewritten", () => {
       "a studio OWNER must not be able to author a global contract",
     ).rejects.toThrow(/permission denied/i);
 
-    // And nothing was published by either attempt.
     const rows = await adminQuery(
       `select count(*)::int as n from public.machine_profile_mode_contract
         where machine_profile_version = 4242`,
@@ -978,16 +872,11 @@ describe("0223 · cross-studio refusal on the reading path", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Next visit
-// ---------------------------------------------------------------------------
-
 describe("0223 · next-visit retrieval returns the prior setup accurately", () => {
   it("gives back the most recent block's readings for the client, with provenance", async () => {
     const studio = await seedStudio("mpx-next");
     const machineId = await registerMachine(studio, "Room 1");
 
-    // Two visits. The earlier one is backdated so ordering is unambiguous.
     const first = await seedSession(studio);
     await asUser(studio.userId, (q) =>
       q(RECORD_GROUP_SQL, [
@@ -1009,10 +898,6 @@ describe("0223 · next-visit retrieval returns the prior setup accurately", () =
         studio.clientId,
       ]),
     );
-    // Backdating is IMPOSSIBLE by design, and trying to is a second proof of
-    // immutability: a recorded_at cannot be moved any more than a value can.
-    // Ordering therefore rests on the real insert instants, which differ
-    // because each command runs in its own transaction.
     await expect(
       adminQuery(
         `update public.treatment_setup_readings
@@ -1044,7 +929,6 @@ describe("0223 · next-visit retrieval returns the prior setup accurately", () =
       ]),
     );
 
-    // The clinical question: what was she set to most recently?
     const latest = await asUser(studio.userId, (q) =>
       q(
         `select r.value_numeric::text as v, r.native_unit, r.mode_key,
@@ -1060,14 +944,11 @@ describe("0223 · next-visit retrieval returns the prior setup accurately", () =
     expect(latest.rows[0].v).toBe("135");
     expect(latest.rows[0].native_unit).toBe("µA");
     expect(latest.rows[0].session_block_id).toBe(second.blockId);
-    // Model identity and the version it was captured under come back with it,
-    // so a historical renderer can use the RECORDED contract.
     expect(latest.rows[0].machine_profile_id).toBe(PROFILE);
     expect(latest.rows[0].machine_profile_version).toBe(VERSION);
   });
 
   it("the earlier visit's value is still there, unchanged", async () => {
-    // Recording a new visit adds; it never edits what the last one said.
     const studio = await seedStudio("mpx-hist");
     const machineId = await registerMachine(studio, "Room 1");
     const first = await seedSession(studio);
@@ -1121,7 +1002,6 @@ describe("0223 · next-visit retrieval returns the prior setup accurately", () =
   });
 
   it("a reading outlives the unit being retired", async () => {
-    // Retiring a machine must not erase what it recorded.
     const studio = await seedStudio("mpx-outlive");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
@@ -1152,16 +1032,11 @@ describe("0223 · next-visit retrieval returns the prior setup accurately", () =
   });
 });
 
-// ---------------------------------------------------------------------------
-// Existing values are not disturbed
-// ---------------------------------------------------------------------------
-
 describe("0223 · existing historical values are untouched", () => {
   it("adds its columns as NULL and alters no existing block value", async () => {
     const studio = await seedStudio("mpx-legacy");
     const { blockId, sessionId } = await seedSession(studio);
     await adminTx(async q => {
-      // Privileged legacy fixture edit, explicitly attributed; no DML grant change.
       await q("select set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: studio.userId, role: "authenticated" })]);
       return q(
         `update public.session_blocks
@@ -1189,8 +1064,6 @@ describe("0223 · existing historical values are untouched", () => {
          from public.session_blocks where id = $1`,
       [blockId],
     );
-    // The legacy columns are exactly as they were. 0223 reads none of them and
-    // reinterprets none of them.
     expect(block.rows[0].apilus_modality).toBe("Multiplex");
     expect(block.rows[0].e).toBe("7.25");
     expect(block.rows[0].machine_frequency).toBe("13.56 MHz");
@@ -1208,27 +1081,12 @@ describe("0223 · existing historical values are untouched", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 0223 · THE SETUP WRITE IS BOUND TO THE ROUTE
-//
-// Studio membership is not authorization to write to any chart in the studio.
-// `assert_setup_scope` derived the block's studio and checked membership, and
-// stopped there - so a practitioner sending ANOTHER CLIENT'S block id, with a
-// machine of their own studio, appended IMMUTABLE readings to the wrong
-// client's treatment (Codex, #860 4297032712).
-//
-// The readings cannot be amended or deleted by design, so this is not a
-// recoverable mistake: the wrong client's permanent record gains a setup that
-// was never used on them, and the right client's loses it.
-// ---------------------------------------------------------------------------
 describe("0223 · setup writes are bound to the authorized route", () => {
   it("REFUSES another client's block in the same studio", async () => {
     const studio = await seedStudio("route-bind");
     const ana = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
 
-    // A SECOND client of the SAME studio. Membership is satisfied for both,
-    // which is exactly why membership could not catch this.
     const beaClientId = randomUUID();
     const beaSessionId = randomUUID();
     const beaBlockId = randomUUID();
@@ -1246,7 +1104,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
       [beaBlockId, studio.studioId, beaSessionId],
     );
 
-    // The practitioner is charting ANA, and sends BEA's block id.
     await expect(
       asUser(studio.userId, (q) =>
         q(
@@ -1265,7 +1122,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
       ),
     ).rejects.toThrow(/unknown treatment block/i);
 
-    // AND NOTHING WAS WRITTEN to either chart.
     const wrote = await adminQuery(
       `select count(*)::text as n from public.treatment_setup_readings
         where session_block_id in ($1, $2)`,
@@ -1275,9 +1131,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
   });
 
   it("REFUSES the right block under another client's id", async () => {
-    // The mirror image: the block is the one open on screen, but the client
-    // named does not own it. Both halves of the lineage are checked, so
-    // neither id alone is enough.
     const studio = await seedStudio("route-bind-mirror");
     const ana = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
@@ -1307,8 +1160,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
   });
 
   it("REFUSES a block from another SESSION of the same client", async () => {
-    // Same person, wrong visit. Clinically this is still a misfiled capture:
-    // the settings land on a treatment that did not happen that day.
     const studio = await seedStudio("route-bind-visit");
     const first = await seedSession(studio);
     const second = await seedSession(studio);
@@ -1334,8 +1185,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
   });
 
   it("REFUSES a null route rather than treating it as unscoped", async () => {
-    // The parameters are required, so a caller that omits them is refused
-    // rather than silently getting the old behaviour back.
     const studio = await seedStudio("route-bind-null");
     const { blockId } = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
@@ -1351,8 +1200,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
   });
 
   it("CONTROL: the correct route still records normally", async () => {
-    // Without this the four refusals above are satisfied by a command that
-    // refuses everything.
     const studio = await seedStudio("route-bind-ok");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await registerMachine(studio, "Room 1");
@@ -1376,9 +1223,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
   });
 
   it("the SUBMISSION command is bound the same way", async () => {
-    // Both write paths, because a binding on one of them is a binding on
-    // neither: the form uses the submission command, and the per-group
-    // command remains exported.
     const studio = await seedStudio("route-bind-sub");
     const ana = await seedSession(studio);
     const other = await seedSession(studio);
@@ -1394,8 +1238,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
             "galvanic",
             "route-key-0001",
             JSON.stringify([
-              // NEW BY REF: identities are issued, not chosen
-              // (Codex, #860 4305780322).
               { new_group_ref: "g1", channels: [], readings: READINGS },
             ]),
             other.sessionId,
@@ -1407,21 +1249,6 @@ describe("0223 · setup writes are bound to the authorized route", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 0223 · A CAPTURE CARRIES EVERY REQUIRED FIELD OF ITS MODE
-//
-// The recording command validated the readings it was GIVEN, which is a
-// different claim from "this capture is complete". A forged action or RPC
-// call naming one of several required fields committed a capture that
-// next-visit guidance then presented as a complete setup
-// (Codex, #860 4299434251). Captures are immutable, so the incomplete one
-// stays and reads as what she actually used.
-//
-// The UI's `groupReadiness` already refuses a partial group — but a check in
-// the browser is a courtesy to the practitioner, not a property of the
-// record. The contract is the only place that knows which fields a mode
-// requires, which is why requiredness had to be published there first.
-// ---------------------------------------------------------------------------
 describe("0223 · a capture must carry every required field", () => {
   const REQ = "fixture:required-fields";
 
@@ -1434,9 +1261,6 @@ describe("0223 · a capture must carry every required field", () => {
         "galvanic",
         4,
         null,
-        // `current` and `duration` REQUIRED, `note` optional. The mix is the
-        // point: a rule that refused every partial capture would also refuse
-        // a legitimate one that omits an optional field.
         JSON.stringify([
           { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
           { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
@@ -1494,8 +1318,6 @@ describe("0223 · a capture must carry every required field", () => {
       ),
     ).rejects.toThrow(/missing a required field/i);
 
-    // AND NOTHING WAS WRITTEN. The check runs after the inserts, inside the
-    // same transaction, so the raise has to roll the capture back with it.
     const left = await adminQuery(
       `select
          (select count(*)::int from public.treatment_setup_captures
@@ -1508,7 +1330,6 @@ describe("0223 · a capture must carry every required field", () => {
   });
 
   it("ACCEPTS a capture that omits only an OPTIONAL field", async () => {
-    // Without this the rule above is satisfied by refusing everything.
     const studio = await seedStudio("req-optional");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await machineFor(studio, 62);
@@ -1535,9 +1356,6 @@ describe("0223 · a capture must carry every required field", () => {
   });
 
   it("an ABSENCE satisfies the requirement — it IS an observation", async () => {
-    // "not legible" is a recorded fact about that field, which is the whole
-    // reason `absence_reason` exists. What the rule refuses is a field
-    // nobody addressed at all.
     const studio = await seedStudio("req-absent");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await machineFor(studio, 63);
@@ -1570,8 +1388,6 @@ describe("0223 · a capture must carry every required field", () => {
   });
 
   it("the SUBMISSION command enforces it too, and rolls back every group", async () => {
-    // Atomicity and completeness together: one incomplete group must not
-    // leave the other groups of the same save behind.
     const studio = await seedStudio("req-submission");
     const { blockId, sessionId } = await seedSession(studio);
     const machineId = await machineFor(studio, 64);
@@ -1594,8 +1410,6 @@ describe("0223 · a capture must carry every required field", () => {
                   reading("duration", "300.5", "s", 1),
                 ],
               },
-              // INCOMPLETE, and second: the first group has already been
-              // written when this one is refused.
               { new_group_ref: "g2", channels: [], readings: [reading("current", "80", "µA", 0)] },
             ]),
             sessionId,
@@ -1617,21 +1431,6 @@ describe("0223 · a capture must carry every required field", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 0223 · THE REVISION SEQUENCE BELONGS TO A SETUP IDENTITY
-//
-// Keyed on block + group alone, a machine or mode switch continued the
-// previous unit's sequence: the newly mounted collector starts again at `g1`,
-// so Room 2's FIRST capture became revision 2 and the history rendered it as
-// "capture 2" — asserting an earlier capture in a setting history that has
-// none, and implying a mid-treatment change that was never made
-// (Codex, #860 4299434260).
-//
-// `groupsFromRecorded` restores identities within (device, profile, version,
-// mode) and `changesWithin` pairs readings within it. Revision allocation is
-// the third place that scope has to hold, and was the one still counting
-// across units.
-// ---------------------------------------------------------------------------
 describe("0223 · revisions are scoped to the setup identity", () => {
   const SCOPED = "fixture:revision-scope";
 

@@ -14,14 +14,6 @@ vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
   getStudioPaymentJurisdiction: async () => ({ ok: true, jurisdiction: { currency: "cad" } }),
 }));
 
-// Quick checkout — contract + security + reuse guards. The behaviour of the
-// underlying payment path is already covered by the session-payment action/UI
-// tests; these lock that quick checkout is a THIN caller that (a) reuses the
-// existing eligibility + actions unchanged, (b) trusts no client-supplied
-// payment state, and (c) never touches clinical/charting state. The full
-// eligibility-seed browser E2E is deferred (see PR notes) pending the shared
-// payment seed harness.
-
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 const RESOLVER = read("lib/billing/quick-checkout.ts");
 const ACTION = read("app/(app)/quick-checkout-actions.ts");
@@ -52,8 +44,6 @@ it.each([true, false])("keeps settlement closed only when the chart lookup fails
 describe("resolver reuses the existing eligibility + amount path (no duplicated payment logic)", () => {
   it("delegates to getSessionPaymentEligibility + the SHARED authoritative loader", () => {
     expect(RESOLVER).toMatch(/getSessionPaymentEligibility\(\{/);
-    // Parity by construction: quick checkout calls the SAME trusted loader the
-    // session-detail page and the prepare action use — no second algorithm.
     expect(RESOLVER).toMatch(/getAuthoritativeSessionPaymentAmount\(/);
     expect(RESOLVER).not.toMatch(/resolveSessionPaymentDefault/);
     expect(RESOLVER).not.toMatch(/resolveAuthoritativeSessionPaymentAmount\(/);
@@ -81,7 +71,6 @@ describe("action derives auth server-side (no client trust)", () => {
   });
   it("passes only the appointment id from the client; studio is server-derived", () => {
     expect(ACTION).toMatch(/appointmentId: typeof appointmentId === "string"/);
-    // studioId comes from the resolved studio, never from the client argument.
     expect(ACTION).not.toMatch(/studioId:\s*appointmentId/);
     expect(ACTION).toMatch(/studioId: studio\.id/);
   });
@@ -117,7 +106,6 @@ describe("entry point is completed-appointment only", () => {
     expect(BUTTON).toMatch(/min-h-\[44px\]/);
   });
   it("there is a single checkout flow (calendar reuses the shared component)", () => {
-    // No second bespoke checkout modal/flow in calendar code.
     expect(CAL).not.toMatch(/prepareSessionPaymentChargeAction|executeSessionPaymentChargeAction/);
   });
 });

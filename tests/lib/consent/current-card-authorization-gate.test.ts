@@ -2,19 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #170. The current-version signature gate is shared across
-// three surfaces: the helper itself, the SetupIntent action, the
-// manual fee eligibility helper, the portal UI, and the
-// practitioner UI. These source-grep tests pin the contract:
-// each surface MUST read the current template version and refuse
-// when the signature's stored template_version differs.
-//
-// Why source-grep: the gate is small per-site (a couple of lines)
-// but its absence is the load-bearing readiness risk. A future PR
-// that "cleans up" the version comparison would silently accept
-// historical "test" signatures again, which is the exact bug PR
-// #170 closes.
-
 function readSrc(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../..", rel), "utf8");
 }
@@ -81,9 +68,6 @@ describe("SetupIntent action uses the gate", () => {
   });
 
   it("no longer accepts ANY prior version (the pre-PR comment was removed)", () => {
-    // Pin the negative: a future refactor that re-introduces the
-    // "We accept ANY prior version" branch must update this test
-    // and have a deliberate conversation.
     expect(SETUP_INTENT_ACTION).not.toMatch(
       /accept ANY prior version/i,
     );
@@ -150,9 +134,6 @@ describe("portal page computes current vs out-of-date state", () => {
   });
 
   it("the unsigned-templates filter does NOT special-case other form_types", () => {
-    // Defense against accidentally forcing every consent re-sign
-    // on every edit. Only card_authorization gets the re-sign
-    // treatment in v1.
     const filterBlock =
       PORTAL_PAGE.match(/const unsignedConsentTemplates = consentTemplates\.filter[\s\S]{0,800}\}\)\;/)?.[0] ?? "";
     expect(filterBlock).not.toMatch(/treatment_consent/);
@@ -234,8 +215,6 @@ describe("no payment / live-mode / SMS behavior added by this PR", () => {
   });
 
   it("no live-mode block or guard was added or removed by this PR", () => {
-    // Pin that inferStripeLivemode usage in eligibility is
-    // unchanged from PR #168 baseline.
     expect(ELIGIBILITY).toMatch(/inferStripeLivemode\(\)/);
   });
 });

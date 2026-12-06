@@ -5,30 +5,9 @@ import {
 } from "@/lib/booking/slots";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 
-// WAIT-v4 PR0 — the midnight buffer spill, fixed at the loader's window.
-//
-// THE DEFECT. `studio_calendar_reservations` stores an appointment's ACTUAL end
-// (0152) and `protectedIntervals` re-applies the studio buffer to reach its
-// PROTECTED end. Both loaders filtered reservations on `ends_at > windowStart`,
-// the ACTUAL end — so a 23:50 appointment under a 30-minute buffer, protected to
-// 00:20, was never loaded for the following day. The generator offered 00:00 and
-// the database's `enforce_appointment_buffer` (0152) then refused the write with
-// HB001. An offer the authority would not accept.
-//
-// WHY THE PURE CORE WAS NEVER WRONG. Given that reservation, the core already
-// excluded 00:00 — slot-pure-core.test.ts characterised the defect by passing
-// `reservations: []`, "exactly as the loader's query leaves it". The repair
-// therefore belongs to the query boundary, which is what this file proves.
-//
-// THE FAKE HONOURS `gt`, DELIBERATELY. Every other slots fake in this repo
-// returns its reservation rows whatever the filters say, so the window could be
-// widened or narrowed and those tests would not move. A fake that cannot fail on
-// the thing under test proves nothing about it.
-
 const TZ = "America/Toronto";
-const DATE = "2026-06-12"; // the day being searched
+const DATE = "2026-06-12";
 const at = (hhmm: string) => utcInstantFromLocal(DATE, hhmm, TZ).toISOString();
-// 23:50 the PREVIOUS day, protected to 00:20 under a 30-minute buffer.
 const prevEnd = utcInstantFromLocal("2026-06-11", "23:50", TZ);
 const prevStart = utcInstantFromLocal("2026-06-11", "23:00", TZ);
 
@@ -54,10 +33,6 @@ const studio = (bufferMinutes: number) => ({
   public_booking_horizon_months: 6,
 });
 
-/**
- * A Supabase double that applies the reservation filters it is given, so the
- * loader's window decides what it sees — exactly as Postgres would.
- */
 function filteringSupabase(reservations: Res[]) {
   const seen: { endsAtGt?: string; startsAtLt?: string } = {};
   const windows: Record<string, { data: unknown }> = {
@@ -89,7 +64,6 @@ function filteringSupabase(reservations: Res[]) {
       if (table !== "studio_calendar_reservations") {
         return windows[table] ?? { data: null };
       }
-      // THE REAL PREDICATE: starts_at < lt AND ends_at > gt.
       const rows = reservations.filter(
         (r) =>
           (seen.startsAtLt === undefined || r.starts_at < seen.startsAtLt) &&
@@ -111,18 +85,12 @@ const starts = (slots: { start: string }[]) => slots.map((s) => s.start);
 
 describe("WAIT-v4 PR0 · a buffer crossing local midnight is loaded", () => {
   it("does NOT offer 00:00 when the previous day's protected end reaches into it", async () => {
-    // The studio opens at 00:00 with a 30-minute buffer, which is the only shape
-    // that reaches this: an open time within `buffer` minutes of local midnight.
     const { client } = filteringSupabase([PREV_DAY_APPT]);
     const slots = await getAvailableSlots(client, studio(30), DATE, 60);
     expect(
       starts(slots),
       "00:00 is protected until 00:20 — offering it is an offer the DB refuses with HB001",
     ).not.toContain(at("00:00"));
-    // AND IT WITHHOLDS NOTHING MORE. The earliest offered start is 00:20 — the
-    // reservation's protected end, which IS the earliest start the DB buffer
-    // validator accepts. The repair removes the illegal offer and replaces it
-    // with the legal one immediately after, rather than blanking the morning.
     expect(starts(slots)[0]).toBe(at("00:20"));
   });
 
@@ -134,14 +102,10 @@ describe("WAIT-v4 PR0 · a buffer crossing local midnight is loaded", () => {
       seen.endsAtGt,
       "the reservation window must open one buffer before the day",
     ).toBe(new Date(windowStart.getTime() - 30 * 60_000).toISOString());
-    // And the row really was inside that bound.
     expect(PREV_DAY_APPT.ends_at > seen.endsAtGt!).toBe(true);
   });
 
   it("with NO buffer the window is unchanged, so nothing new is loaded", async () => {
-    // The previous day's appointment ends at 23:50 and protects nothing past it,
-    // so 00:00 is genuinely free. This is the control: the repair must not
-    // withhold a start that the authority would accept.
     const { client, seen } = filteringSupabase([PREV_DAY_APPT]);
     const slots = await getAvailableSlots(client, studio(0), DATE, 60);
     expect(seen.endsAtGt).toBe(

@@ -1,49 +1,3 @@
-// CLN-002 — START_SESSION APPOINTMENT IDENTITY, SCHEMA-AWARE.
-//
-// Audit finding CLN-002 (P1/High): "Starting a chart for appointment B can
-// return appointment A's session". 0181's coalesce lookup keys on studio,
-// client, practitioner, modality and the time window, never on the requested
-// appointment, so a B start inside the window of A's chart is handed A's chart.
-// The fix is 0241 (#1035), whose hosted apply is held.
-//
-// This file asks the DATABASE which start_session it runs (the function's own
-// source, cross-checked against the recorded migrations; see
-// helpers/start-session-shape.ts, pinned on both shapes without a database by
-// tests/migrations/cln002-start-session-shape.test.ts), and asserts the
-// contract that chain is meant to have. The same tests run on both chains;
-// nothing is skipped and nothing needs editing when 0241 lands.
-//
-//   BASELINE: behaviour that holds on both chains (create, same-A reuse,
-//   no-appointment reuse without relinking, a fresh chart outside the window).
-//
-//   SHAPE: the detector must resolve to exactly one shape. If the two signals
-//   disagree, or the source is neither shape, the file FAILS rather than guess.
-//
-//   CLN-002 CONTRACT, by shape:
-//     0181 (the production chain): the KNOWN DEFECT is asserted as it is, so the
-//       lane stays green while proving the defect is real: a B start inside A's
-//       window is handed A's chart, still linked to A, with no B chart; and the
-//       target contract, checked directly, does NOT hold. That second assertion
-//       is explicit (the check must throw), so a fixture error cannot pass for
-//       the defect.
-//     0241: the TARGET contract holds: B gets its own chart, A's stays linked to
-//       A; and the defect reply is absent.
-//   Both the five-argument and the legacy four-argument calls are covered
-//   (0241 keeps 0181's four-argument wrapper, which delegates).
-//
-// What is still safe on the 0181 chain: #978's fail-closed containment in
-// app/(app)/clients/[id]/sessions/new/actions.ts reads the chart back and
-// refuses one linked to another appointment before any completion, postcare,
-// analytics or redirect. Its unit tests feed the action exactly the reply this
-// file gets from the real database ({ session_id: A's chart, reused: true },
-// readback appointment_id = A):
-//   tests/app/clients/sessions/new-action-appointment-link.test.ts
-//     "refuses appointment A without completing B, postcare, analytics or redirect"
-//   tests/app/clients/sessions/cln002-action-regression.test.ts
-//     "an old command that coalesces B onto A's chart is still refused before any side effect"
-//
-// Synthetic fixtures on the disposable CI stack only.
-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
@@ -66,7 +20,6 @@ let S: SeededStudio;
 let user: Client;
 let shape: StartSessionShape;
 
-/** The start_session this database runs, from its own source and history. */
 async function detectShape(): Promise<StartSessionShape> {
   const src = await adminQuery(
     `select p.prosrc from pg_proc p
@@ -98,7 +51,6 @@ afterAll(async () => {
 });
 
 let slot = 0;
-/** A confirmed, already-ended appointment for the seeded client and practitioner. */
 async function appointment(): Promise<string> {
   const id = randomUUID();
   slot += 2;
@@ -181,7 +133,6 @@ describe("CLN-002 start_session shape", () => {
 
 describe("CLN-002 contract for the start_session this database runs", () => {
   for (const [label, call] of [["five-argument", CALL5], ["legacy four-argument", CALL4]] as const) {
-    /** The target contract (0241): B inside A's window gets B's own chart. */
     async function targetContract(): Promise<void> {
       await purge();
       const a = await appointment();
@@ -201,19 +152,13 @@ describe("CLN-002 contract for the start_session this database runs", () => {
         await targetContract();
         return;
       }
-      // 0181: THE KNOWN DEFECT, asserted as it is today.
       await purge();
       const a = await appointment();
       const b = await appointment();
       const first = await start(a, call);
       const second = await start(b, call);
-      // B gets A's chart back as a reuse.
       expect(second).toEqual({ session_id: first.session_id, reused: true });
-      // A's link is not overwritten, and B has no chart of its own. This is the
-      // exact reply #978's readback refuses at the application layer.
       expect(await links()).toEqual([{ id: first.session_id, appointment_id: a }]);
-      // And the target contract, checked directly, does not hold here. It must
-      // throw; if it passes, the detector and the database disagree.
       await expect(targetContract()).rejects.toThrow();
     });
   }
@@ -224,8 +169,6 @@ describe("CLN-002 contract for the start_session this database runs", () => {
     const b = await appointment();
     const first = await start(a);
     const second = await start(b);
-    // On 0181 B is handed A's chart, which stays linked to A. On 0241 B has its
-    // own. Either way A's link is never overwritten to B.
     expect((await links()).find((l) => l.id === first.session_id)?.appointment_id).toBe(a);
     expect(second.session_id === first.session_id).toBe(shape === "0181");
   });

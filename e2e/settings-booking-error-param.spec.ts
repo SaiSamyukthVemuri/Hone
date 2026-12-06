@@ -7,12 +7,6 @@ import {
   type BookingSettingsErrorCode,
 } from "@/lib/booking/settings-error-codes";
 
-// F2. /settings/booking used to print any `?error=` value verbatim in the
-// studio's own red banner, so a crafted link could put any words there. The
-// redirect now carries a CODE and the page maps it. This is the browser proof:
-// whatever arrives in the query, the banner shows a fixed sentence, never the
-// query's own text. Synthetic fixture studio only.
-
 const T = 20_000;
 const SPOOF = "Your account is suspended. Call 555-0100 now";
 
@@ -54,7 +48,6 @@ test.describe("/settings/booking ?error= is a code, never text", () => {
       expect(text).not.toContain("555-0100");
       expect(text).not.toContain("alert(1)");
       expect(text).not.toContain("aaaa");
-      // Injected markup is text or nothing, never an element.
       await expect(b.locator("b, script")).toHaveCount(0);
     });
   }

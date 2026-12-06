@@ -6,11 +6,6 @@ import {
   resolveAutoEditBlockId,
 } from "@/lib/sessions/fast-chart-start";
 
-// Repeat-client fast charting — the pure landing model. This module carries the
-// ONE concept the fast path adds on top of the governed 0157 copy: which
-// just-created treatment area the practitioner lands in, and how that survives
-// the server round trip. It performs no I/O and owns no write path.
-
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 const C = "33333333-3333-4333-8333-333333333333";
@@ -51,7 +46,6 @@ describe("fastChartUrl — a same-origin path carrying the landing area", () => 
     expect(url).toBe(
       "/clients/c%2F..%2F../sessions/s%3Fx%3D1?chart=b%26chart%3Dother%23frag",
     );
-    // Concretely: no second `?`, no bare `&`, no `#` survives into the URL.
     expect(url.indexOf("?")).toBe(url.lastIndexOf("?"));
     expect(url).not.toMatch(/[&#]/);
   });
@@ -83,8 +77,6 @@ describe("resolveAutoEditBlockId — fails closed against anything not on this c
   });
 
   it("cannot be used to widen anything — it only ever names a block already rendered", () => {
-    // Whatever the browser sends, the result is either null or a member of the
-    // live list the server itself computed.
     for (const hostile of [
       "'; drop table session_blocks; --",
       "../../other-session",

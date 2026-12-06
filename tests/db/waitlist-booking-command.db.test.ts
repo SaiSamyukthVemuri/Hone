@@ -7,12 +7,6 @@ import { adminQuery, closePool, seedStudio } from "./helpers/harness";
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// 0313 — redeem_and_book_waitlist_invitation: a refused booking leaves the
-// invitation live. The failing-first characterization of the old behaviour is
-// tests/db/waitlist-conflict-recovery.db.test.ts.
-// ===========================================================================
-
 const BOOK = `select * from public.redeem_and_book_waitlist_invitation(
   $1,$2,$3,null,'Prospect',$4,'+15555550123',null,$5,$6::timestamptz,$7,false,null,null)`;
 
@@ -20,8 +14,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// Per-run salt: the cancellation hash is unique across the whole database, so a
-// fixed seed collides with another suite or a re-run.
 const tokenHash = (seed: string): string => {
   const salted = `${seed}-${randomUUID()}`;
   return Array.from({ length: 64 }, (_, i) => "0123456789abcdef"[(salted.charCodeAt(i % salted.length) + i) % 16]).join("");
@@ -60,7 +52,6 @@ async function slots(f: Fixture, n: number): Promise<string[]> {
   throw new Error("no legal slots");
 }
 
-/** Admit and prove, but do NOT redeem: the app now redeems inside the command. */
 async function provenEntry(f: Fixture, label: string) {
   const email = `b3-${label}-${f.studioId.slice(0, 8)}@example.com`;
   const e = await q<any>(
@@ -108,17 +99,12 @@ describe("0313 redeem_and_book_waitlist_invitation", () => {
     expect(new Date(when[0].starts_at as string).toISOString()).toBe(new Date(slot).toISOString());
     expect(await apptCount(f.studioId)).toBe(1);
 
-    // IDEMPOTENT: the same invitation cannot book a second time.
     const again = await q<any>(BOOK, [p.token, p.cap, f.studioId, p.email, f.serviceId, slot, tokenHash("ok2")]);
     expect(again[0].appointment_id).toBeNull();
     expect(await apptCount(f.studioId)).toBe(1);
   });
 
   it("COMMITTED, RESPONSE LOST: the database answers 'booked' with the time, no follow-up is written, and a retry cannot double-book", async () => {
-    // The caller sees a transport error AFTER the transaction committed. The
-    // test commits through the real command and DISCARDS its answer, then runs
-    // the three reads the app makes on an error (booking-state, the follow-up
-    // write it must not need, and the retry the recipient may attempt).
     const f = await fixture("lost");
     const p = await provenEntry(f, "lost");
     const [slot] = await slots(f, 1);
@@ -128,8 +114,6 @@ describe("0313 redeem_and_book_waitlist_invitation", () => {
     expect(st[0].state).toBe("booked");
     expect(new Date(st[0].starts_at).toISOString()).toBe(new Date(slot).toISOString());
 
-    // A late write of the uncertain-outcome item must leave nothing for the owner
-    // to chase: the booking exists.
     await q(`select public.record_waitlist_invitation_followup($1,'booking_outcome_unknown')`, [p.token]);
     const open = await q<{ n: number }>(
       `select count(*)::int as n from public.waitlist_invitation_followups where entry_id=$1 and resolved_at is null`,
@@ -161,12 +145,10 @@ describe("0313 redeem_and_book_waitlist_invitation", () => {
     expect(lose[0].appointment_id).toBeNull();
     expect(lose[0].result).not.toMatch(/^created/);
     expect(await apptCount(f.studioId)).toBe(1);
-    // THE REPAIR: the old chain left this redeemed.
     expect((await invitationOf(b.entryId)).redeemed_at).toBeNull();
     expect(await entryStatus(b.entryId)).toBe("invited");
     expect(await state(b.token)).toBe("live");
 
-    // No client row was left behind by the refused attempt.
     const stray = await q<{ n: number }>(
       `select count(*)::int as n from public.clients where studio_id=$1 and email=$2`, [f.studioId, b.email],
     );
@@ -199,13 +181,9 @@ describe("0313 redeem_and_book_waitlist_invitation", () => {
     );
     expect(link).toEqual([{ appointment_id: r[0].appointment_id }]);
 
-    // THE OLD GUESS FAILED HERE: the appointment's created_at is nowhere near the
-    // conversion (a reopen days later, a restored row, a clock correction). The
-    // link does not care.
     await q(`update public.appointments set created_at = created_at - interval '3 days' where id=$1`, [r[0].appointment_id]);
     expect(iso((await when()).starts_at)).toBe(new Date(t1).toISOString());
 
-    // A LATER appointment for the same client never changes the answer.
     const later = await q<any>(
       `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
       [f.studioId, r[0].client_id, f.serviceId, t2, tokenHash("bt2")],
@@ -213,7 +191,6 @@ describe("0313 redeem_and_book_waitlist_invitation", () => {
     expect(later[0].result).toBe("created");
     expect(iso((await when()).starts_at)).toBe(new Date(t1).toISOString());
 
-    // The original booking is CANCELLED: still booked, but no time is shown.
     await q(`update public.appointments set status = 'cancelled' where id=$1`, [r[0].appointment_id]);
     const cancelled = await when();
     expect(cancelled.state).toBe("booked_cancelled");
@@ -241,7 +218,6 @@ describe("0313 redeem_and_book_waitlist_invitation", () => {
     const b = await provenEntry(f, "b");
     const win = await q<any>(BOOK, [a.token, a.cap, f.studioId, a.email, f.serviceId, t1, tokenHash("lf1")]);
     expect(win[0].result).toBe("created_and_converted");
-    // Occupy b's link slot so the command's own insert collides (23505).
     const invB = await q<{ id: string }>(`select id from public.new_client_waitlist_invitations where entry_id=$1`, [b.entryId]);
     await q(
       `insert into public.waitlist_invitation_bookings (invitation_id, studio_id, appointment_id) values ($1,$2,$3)`,
@@ -259,9 +235,6 @@ describe("0313 redeem_and_book_waitlist_invitation", () => {
     const f = await fixture("zero");
     const [t1] = await slots(f, 1);
     const p = await provenEntry(f, "zero");
-    // A trigger scoped to THIS studio swallows the command's insert (0 rows, no
-    // error), the failure mode an INSERT ... SELECT has when its SELECT matches
-    // nothing. It is scoped by studio so concurrent suites are untouched.
     const fn = `public.test_skip_link_${f.studioId.replace(/-/g, "").slice(0, 12)}`;
     await q(`create or replace function ${fn}() returns trigger language plpgsql as $$ begin if new.studio_id = '${f.studioId}' then return null; end if; return new; end $$`);
     await q(`create trigger test_skip_link before insert on public.waitlist_invitation_bookings for each row execute function ${fn}()`);
@@ -279,12 +252,11 @@ describe("0313 redeem_and_book_waitlist_invitation", () => {
   });
 
   it("the migration's OWN self-check passes on the shipped state and raises on a grant to any API role", async () => {
-    // The real DO block, lifted from the migration file and executed here.
     const sql = readFileSync(join(__dirname, "../../supabase/migrations/0313_waitlist_booking_command.sql"), "utf8");
     const m = sql.match(/\ndo \$\$\ndeclare\n  v_role text;[\s\S]*?\n\$\$;/);
     expect(m, "self-check block not found").not.toBeNull();
     const block = (m as RegExpMatchArray)[0];
-    await q(block); // clean: no error
+    await q(block);
     for (const role of ["anon", "authenticated", "service_role"]) {
       await q(`grant select on public.waitlist_invitation_bookings to ${role}`);
       try {
@@ -295,7 +267,7 @@ describe("0313 redeem_and_book_waitlist_invitation", () => {
         await q(`revoke all on public.waitlist_invitation_bookings from ${role}`);
       }
     }
-    await q(block); // and clean again once revoked
+    await q(block);
   });
 
   it("any other exception (a forced unique violation) propagates, rolls the redeem back and leaves the invitation live", async () => {
@@ -306,7 +278,6 @@ describe("0313 redeem_and_book_waitlist_invitation", () => {
     const shared = tokenHash("uv-shared");
     const win = await q<any>(BOOK, [a.token, a.cap, f.studioId, a.email, f.serviceId, t1, shared]);
     expect(win[0].result).toBe("created_and_converted");
-    // The SAME cancellation hash for a different, free time: appointments_cancellation_token_hash_uniq.
     await expect(
       q(BOOK, [b.token, b.cap, f.studioId, b.email, f.serviceId, t2, shared]),
     ).rejects.toMatchObject({ code: "23505" });
@@ -364,9 +335,7 @@ describe("0313 durable follow-up item", () => {
   it("records once for a redeemed, unbooked invitation, and clears when resolved by the owner", async () => {
     const f = await fixture("fu");
     const p = await provenEntry(f, "fu");
-    // Live invitation: nothing to record.
     expect((await q<any>(`select public.record_waitlist_invitation_followup($1,'booking_outcome_unknown') as r`, [p.token]))[0].r).toBe("not_redeemed");
-    // Redeem without booking (the lost-response state).
     await q(`select * from public.redeem_new_client_waitlist_invitation_verified($1,$2)`, [p.token, p.cap]);
     expect(await state(p.token)).toBe("redeemed_unbooked");
     const rec = () => q<any>(`select public.record_waitlist_invitation_followup($1,'booking_outcome_unknown') as r`, [p.token]);

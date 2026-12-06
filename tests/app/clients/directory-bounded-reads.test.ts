@@ -1,9 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 
-// Insurance K1: an ordinary search, name sort or page click must not scan every
-// appointment and intake form of the studio. The whole-studio aggregates are read
-// only when they decide the set or its order.
-
 type Call = { table: string; scoped: boolean };
 const calls: Call[] = [];
 

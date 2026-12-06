@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { draftSavedElsewhere } from "@/lib/note-drafts/saved-elsewhere";
 
-// HON-130 (Insurance P3a): a restored draft is flagged when a note of its kind was saved after its last edit; it is never hidden by this helper.
 const draft = (fields: { body?: string; areas?: string[] }) => ({ fields, savedAt: "2026-11-02T10:00:00Z" });
 const note = (body: string, created_at: string, areas: string[] = []) => ({ body, areas, created_at });
 

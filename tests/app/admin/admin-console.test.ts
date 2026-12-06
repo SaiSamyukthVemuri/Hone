@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #255: Admin Console V1. Source-pins that NO client-level clinical data is
-// read into the console. Access control (middleware, layout and page gates) is
-// proven at request level by tests/security/sec-002-admin-route-requests.test.ts;
-// the rendered surface by e2e/new-studio-wizard.spec.ts.
-
 const ROOT = path.resolve(__dirname, "../../..");
 function read(rel: string): string {
   return readFileSync(path.join(ROOT, rel), "utf8");
@@ -42,9 +37,6 @@ describe("operator-only access (reuses the /admin layout isAdmin gate)", () => {
 describe("Admin Console V1 surface", () => {
   it("renders the console header and a STATE-DRIVEN payment banner (PR B)", () => {
     expect(PAGE).toMatch(/Internal operator tools for invite-only studio setup\./);
-    // The pre-live hardcoded payments-off note is gone; the banner reflects
-    // the deployment's actual Stripe runtime + current-mode capability
-    // counts, and a load error is never rendered as all-clear.
     expect(PAGE).not.toMatch(/Live payments are disabled\./);
     expect(PAGE).toMatch(/Stripe runtime:/);
     expect(PAGE).toMatch(/LIVE mode: real charges possible/);
@@ -65,7 +57,6 @@ describe("Admin Console V1 surface", () => {
     expect(PAGE).toMatch(/Pending owner invites/);
     expect(PAGE).toMatch(/Accepted owner invites/);
     expect(PAGE).toMatch(/Studios needing owner/);
-    // Derived from the embedded aggregate counts + the owner-invitation query.
     expect(PAGE_CODE).toMatch(/\.eq\("role", "owner"\)/);
     expect(PAGE_CODE).toMatch(/practitioners\(count\)/);
     expect(PAGE_CODE).toMatch(/services\(count\)/);
@@ -84,7 +75,6 @@ describe("Admin Console V1 surface", () => {
 
 describe("data privacy: NO client-level clinical data in the console", () => {
   it("reads only aggregate counts + operational metadata (no client/clinical row reads)", () => {
-    // Aggregate count embeds are allowed; selecting client/clinical ROWS is not.
     expect(PAGE_CODE).not.toMatch(/\.from\("clients"\)\s*\n?\s*\.select/);
     expect(PAGE_CODE).not.toMatch(
       /\.from\("(sessions|session_blocks|treatment_areas|intake_submissions)"\)/,
@@ -102,8 +92,6 @@ describe("data privacy: NO client-level clinical data in the console", () => {
       /treatment_area_text|tolerance_text|reaction_text|caution_note|exposed_person|probe_lot/i,
     );
     expect(PAGE_CODE).not.toMatch(/stripe_|payment_intent|client_secret|livemode/i);
-    // No audit/token CONTENT is selected here. A nav link to /admin/audit is fine —
-    // the audit log lives on its own isAdmin-gated page, not the console home.
     expect(PAGE_CODE).not.toMatch(/\btoken\b|audit_event|\.from\("[^"]*audit/i);
   });
 });

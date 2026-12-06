@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// A pass with a reading outside the form's own bounds is REFUSED with a clear message and nothing is written, instead of the value being nulled or
-// clamped and the pass reported as saved. Forged-form tests against the real action; the database command is a spy.
 const h = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
@@ -31,7 +29,6 @@ const args = () => h.rpc.mock.calls.at(-1)![1] as Record<string, unknown>;
 beforeEach(() => h.rpc.mockReset());
 
 const CASES: Array<[string, string, string, string]> = [
-  // field, bad value, mode that owns it, label fragment
   ["thermolysis_intensity_percent", "101", "thermo", "Thermolysis intensity"],
   ["thermolysis_intensity_percent", "-1", "thermo", "Thermolysis intensity"],
   ["thermolysis_intensity_percent", "55.5", "thermo", "Thermolysis intensity"],

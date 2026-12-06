@@ -5,10 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { computeKey, entryDir, lookup } from "../../scripts/db-baseline/key.mjs";
 
-// The baseline cache is valid for EXACTLY the inputs it was built from. These tests pin that a change to
-// ANY input (a migration byte, a new, renamed or removed migration, the seed, the SQL the scripts run)
-// yields a different key, so a stale entry is never found, and that nothing falls back to another entry.
-
 let root: string;
 let migrations: string;
 let seed: string;

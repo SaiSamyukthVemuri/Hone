@@ -7,7 +7,7 @@ vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: vi.fn(async () => undefined
 
 import { readChartingRollout, chartingRolloutFor, xcellRouteDecision, resetRolloutAlertWindowForTests, CHARTING_ROLLOUT_KEY } from "@/lib/rollouts/charting-rollout";
 
-const STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; // synthetic
+const STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 beforeEach(() => resetRolloutAlertWindowForTests());
 
 describe("the resolver fails closed", () => {

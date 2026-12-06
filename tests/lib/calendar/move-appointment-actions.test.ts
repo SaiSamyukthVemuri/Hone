@@ -1,16 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 
-// Behavioural tests for the two Move server actions — the CLOSED mode contract,
-// owner authorization for custom-time, and the server-side available-slot
-// membership check. Every dependency that would touch auth/DB/RPC is mocked so we
-// assert the action's DECISIONS (accept/reject, RPC called or short-circuited),
-// never a real database.
-
 const TZ = "America/Toronto";
-// Derive a FUTURE date from the real clock — NOT a hardcoded year. A fixed future date
-// silently becomes PAST once it passes, and moveAppointmentAction rejects past targets
-// before the mocked RPC, which would turn this suite into a time bomb.
 const DAY = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" })
   .format(new Date(Date.now() + 120 * 86_400_000));
 const localISO = (hhmm: string) => utcInstantFromLocal(DAY, hhmm, TZ).toISOString();
@@ -107,7 +98,6 @@ beforeEach(() => {
   h.notify.mockImplementation(async () => "sent");
 });
 
-// ---- §22 custom-time authorization + mode contract ----
 describe("custom_time — owner authorization", () => {
   it("owner can move to a future outside-hours custom time (RPC called, ID preserved)", async () => {
     const res = await moveAppointmentAction(baseMove());
@@ -115,9 +105,7 @@ describe("custom_time — owner authorization", () => {
     if (res.ok) expect(res.appointmentId).toBe(APPT_ID);
     expect(state.rpcCalls).toHaveLength(1);
     expect(state.rpcCalls[0].name).toBe("move_or_reassign_appointment");
-    // Studio timezone is used (never the browser tz): 3 AM DAY Toronto -> its UTC instant.
     expect(state.rpcCalls[0].args.p_new_starts_at).toBe(localISO("03:00"));
-    // custom_time does NOT gate on the generated slot list.
     expect(h.getAvailableSlots).not.toHaveBeenCalled();
   });
 
@@ -176,7 +164,6 @@ describe("custom_time — owner authorization", () => {
   });
 });
 
-// ---- §23 available-slot server verification ----
 describe("available_slot — server-side membership verification", () => {
   const avail = (over: Record<string, unknown> = {}) =>
     baseMove({ mode: "available_slot", outsideAvailabilityConfirmed: false, localTime: "10:00", ...over });
@@ -185,7 +172,7 @@ describe("available_slot — server-side membership verification", () => {
     await moveAppointmentAction(avail());
     expect(h.getAvailableSlots).toHaveBeenCalledTimes(1);
     const call = h.getAvailableSlots.mock.calls[0];
-    expect(call[4]).toEqual({ sourceKind: "appointment", sourceId: APPT_ID }); // exclusion arg
+    expect(call[4]).toEqual({ sourceKind: "appointment", sourceId: APPT_ID });
   });
 
   it("accepts a time that IS a currently-offered slot (RPC called)", async () => {
@@ -205,8 +192,6 @@ describe("available_slot — server-side membership verification", () => {
       state.studio.practitioner_capacity_enabled = capacity;
       state.practitioner = { id: "pr-1", role: "practitioner" };
       h.getAvailableSlots.mockRejectedValueOnce(new Error("availability_read_failed:defaults:42501"));
-      // The RPC mock would report success. OFF SQL does not enforce the studio
-      // hours, and even an ON pre-read is not locked authority for a fallback.
       const res = await moveAppointmentAction(avail({ localTime: "03:00" }));
       expect(res).toEqual({ ok: false, error: "We couldn't move the appointment. Please try again." });
       expect(state.rpcCalls).toHaveLength(0);
@@ -279,7 +264,6 @@ describe("available_slot — server-side membership verification", () => {
   });
 });
 
-// ---- §6 loadMoveSlotsAction ----
 describe("loadMoveSlotsAction — canUseCustomTime is server-derived", () => {
   it("owner → canUseCustomTime true; PHI-free slot list", async () => {
     state.practitioner = { id: "prac-1", role: "owner" };

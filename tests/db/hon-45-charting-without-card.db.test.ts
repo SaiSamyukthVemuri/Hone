@@ -10,11 +10,6 @@ import {
   E2E_WEB_SERVER_ENV,
 } from "../../e2e/helpers/local-env";
 
-// The app's server client reads auth from next/headers cookies. Serve it the
-// cookies @supabase/ssr itself writes for a real local GoTrue session, so the
-// PRODUCTION loader runs as that signed-in user (the owner-capacity DB test's
-// pattern). Codex P2 4301170887: the owner view must come from the app's own
-// read path, not a hand-written copy of it.
 const jar = vi.hoisted(() => new Map<string, string>());
 vi.mock("next/headers", () => ({
   cookies: async () => ({
@@ -27,8 +22,6 @@ if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-// The loader now reads client_pricing on the service role (createAdminClient), which reads this at call time. Point it at the
-// LOCAL stack's key (the same one the paired guard selected), never a real credential; restored in afterAll.
 const savedServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const TZ = "America/Toronto";
 import {
@@ -36,19 +29,6 @@ import {
   seedEligibleQuickCheckoutScenario,
   type PaymentScenario,
 } from "./helpers/payment-seed";
-
-// HON-45 — complete clinical charting WITHOUT a card charge, against the real
-// local Postgres.
-//
-// The studio here is a clinic that bills a third party (an insurer) and is
-// paid later: NO connected payment account, NO card on file, and no Stripe
-// fact anywhere. The question is whether today's schema already lets such a
-// visit be charted, left honestly OUTSTANDING, and resolved later, without a
-// card charge ever being required and without anything reading as money Hone
-// received. This file proves the existing 0187 path does exactly that; it adds
-// no schema. A distinct "billed to insurer" state is deliberately NOT here: it
-// waits on product decisions (full amount vs copay split; who records the
-// insurer's payment; what a denial does).
 
 const LIVE = true;
 const PRICE = 15000;
@@ -63,20 +43,7 @@ afterAll(async () => {
   await closePool();
 });
 
-/**
- * A completed, CHARTED visit at a studio with no payment account and no card,
- * charted THROUGH THE PRACTITIONER'S OWN PATH (Codex P2 4301054610): the seed
- * leaves a CONFIRMED appointment with NO session; the practitioner then starts
- * the session (start_session) and charts a treatment pass
- * (add_electrolysis_pass) as themselves, under the commands' own authority and
- * RLS, and the appointment is completed by mark_appointment_complete, the same
- * command the app's finish action calls. If any of those refused a studio with
- * no payment account or card, this fixture, and every test below, would fail.
- */
 async function cardlessChartedVisit(): Promise<PaymentScenario & { sessionId: string; entryId: string }> {
-  // The visit is BOOKED at PRICE, so 0187 snapshots that as the settlement's
-  // quoted amount: the proof is "the FULL visit price is outstanding", not
-  // "some amount can be marked outstanding" (Codex P2 4301066739).
   const s = await seedEligibleQuickCheckoutScenario({
     label: "hon45",
     connect: "missing_account",
@@ -116,8 +83,6 @@ async function cardlessChartedVisit(): Promise<PaymentScenario & { sessionId: st
   const entryId = pass.rows[0]?.entry_id as string | undefined;
   if (!entryId) throw new Error("hon45: add_electrolysis_pass charted nothing for a cardless studio");
 
-  // Completion: the command the app's finish action calls (with the server's
-  // client, after its own practitioner check).
   await adminQuery(`select public.mark_appointment_complete($1, $2, $3)`, [
     s.appointmentId,
     s.studioId,
@@ -165,12 +130,6 @@ async function settlements(studioId: string) {
 
 type SignedIn = { userId: string; cookies: Map<string, string> };
 
-/**
- * Sign a practitioner in for real: a local GoTrue user (password grant),
- * repointed at the practitioner row, and the auth cookies @supabase/ssr writes
- * for that session. Returns the new auth user id, which is now this
- * practitioner's identity for the database's owner checks too.
- */
 async function signIn(practitionerId: string, label: string): Promise<SignedIn> {
   const email = `${label}-${randomUUID().slice(0, 8)}@harness.local`;
   const password = `Pw-${randomUUID()}`;
@@ -210,17 +169,7 @@ async function signIn(practitionerId: string, label: string): Promise<SignedIn> 
   return { userId: authUser.id, cookies };
 }
 
-/**
- * What the OWNER sees for this visit, from the PRODUCTION loader the app uses
- * to badge appointments (getAppointmentPaymentStates, which composes the card
- * read, the live-settlement read and the precedence rules), run with the
- * signed-in user's own cookies. A newly minted JWT can briefly read as issued
- * in the future (PGRST303) while the containers' clocks settle, which the
- * loader reports as "unavailable"; that is retried, never accepted.
- */
 async function ownerView(who: SignedIn, studioId: string, appointmentId: string): Promise<string | undefined> {
-  // The app's server client reads these; point them at the SAME stack the
-  // paired guard selected (as tests/db/owner-capacity.db.test.ts does).
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
   process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
@@ -263,7 +212,6 @@ async function chartIntact(s: PaymentScenario & { sessionId: string; entryId: st
   };
 }
 
-/** The chart is intact AND carries no payment fact: an unpaid visit. */
 const INTACT_UNPAID = { sessions: 1, entries: 1, appointment_status: "completed", price_paid_cents: null };
 
 describe("HON-45 — a cardless clinic completes a charted visit with the amount left outstanding", () => {
@@ -279,15 +227,11 @@ describe("HON-45 — a cardless clinic completes a charted visit with the amount
       { studioId: s.studioId, userId: s.practitionerUserId, practitionerId: s.practitionerId, clientId: s.clientId },
       "hon45-member",
     );
-    // BEFORE anything is recorded, the signed-in owner's loader gives a real
-    // answer that is NOT "settled_owing": the state below comes from the record.
     const owner = await signIn(s.practitionerId, "hon45-owner");
     const beforeView = await ownerView(owner, s.studioId, s.appointmentId);
     expect(beforeView).toBeDefined();
     expect(["settled_owing", "unavailable"]).not.toContain(beforeView);
 
-    // HON-44 / 0254 (Sam decision 12): recording what is owed is a financial act.
-    // A practitioner of the studio is refused and nothing is written.
     const refused = await record(member.userId, s.studioId, s.appointmentId, "still_owes", PRICE);
     expect(refused.result).toBe("owner_only");
     expect(await settlements(s.studioId)).toHaveLength(0);
@@ -297,9 +241,6 @@ describe("HON-45 — a cardless clinic completes a charted visit with the amount
 
     const rows = await settlements(s.studioId);
     expect(rows).toHaveLength(1);
-    // 0187: for still_owes the one amount column is the amount OUTSTANDING,
-    // and the server snapshots the visit's price as quoted_amount_cents. The
-    // outstanding amount IS the full visit price, not a partial one.
     expect(rows[0]).toMatchObject({
       method: "still_owes",
       amount_cents: PRICE,
@@ -308,8 +249,6 @@ describe("HON-45 — a cardless clinic completes a charted visit with the amount
     });
     expect(rows[0].amount_cents).toBe(rows[0].quoted_amount_cents);
 
-    // No card money exists or was created, and the outstanding record does not
-    // block a later payment (0187: still_owes is deliberately non-blocking).
     expect(await cardFacts(s.studioId)).toEqual({ attempts: 0, accounts: 0, cards: 0 });
     const flags = await adminQuery(
       `select public.appointment_has_live_card_money($1,$2,$3) as card_money,
@@ -318,41 +257,26 @@ describe("HON-45 — a cardless clinic completes a charted visit with the amount
     );
     expect(flags.rows[0]).toEqual({ card_money: false, blocking: false });
 
-    // THE OWNER SEES IT AS OUTSTANDING, through the app's own loader, signed in.
     expect(await ownerView(owner, s.studioId, s.appointmentId)).toBe("settled_owing");
-    // CONTROL: the loader runs under RLS, so it CAN say something else. The
-    // owner of a different studio, through the same loader, does not see it.
     const other = await cardlessChartedVisit();
     const otherOwner = await signIn(other.practitionerId, "hon45-other");
     const otherView = await ownerView(otherOwner, s.studioId, s.appointmentId);
-    // A real answer (the loader ran and RLS hid the visit's records), not a
-    // failed read and not the owner's view.
     expect(otherView).toBeDefined();
     expect(["settled_owing", "unavailable"]).not.toContain(otherView);
 
-    // Recording the outstanding amount changed nothing in the chart.
     expect(await chartIntact(s)).toEqual(INTACT_UNPAID);
   });
 
-  // TODAY'S MECHANISM, NOT A DECISION. Whether a practitioner should be able to
-  // record the insurer's payment is an open product question (HON-45 D2). This
-  // pins what 0187 does now, owner-only correction, so a change to it is
-  // deliberate and visible; it does not settle D2.
   it("today, when the third party pays later, only the OWNER can record it, and the outstanding history is kept", async () => {
     const s = await cardlessChartedVisit();
     const member = await seedMember(
       { studioId: s.studioId, userId: s.practitionerUserId, practitionerId: s.practitionerId, clientId: s.clientId },
       "hon45-payer",
     );
-    // The owner records the outstanding amount (HON-44 / 0254: a practitioner can
-    // no longer record it). Signing in repoints the owner's practitioner row at the
-    // new auth user, so the owner signs in first.
     const owner = await signIn(s.practitionerId, "hon45-owner");
     const owed = await record(owner.userId, s.studioId, s.appointmentId, "still_owes", PRICE);
     expect(owed.result).toBe("recorded");
 
-    // A practitioner cannot turn "owed" into "paid": that is a correction, and
-    // corrections are owner-only (0187). The visit stays outstanding.
     const byMember = await supersede(member.userId, s.studioId, owed.settlement_id!, "paid_other_external", PRICE, "insurer paid");
     expect(byMember.result).toBe("not_owner");
     expect((await settlements(s.studioId)).filter((r) => r.superseded_at === null)).toEqual([
@@ -360,8 +284,6 @@ describe("HON-45 — a cardless clinic completes a charted visit with the amount
     ]);
     expect(await ownerView(owner, s.studioId, s.appointmentId)).toBe("settled_owing");
 
-    // The owner records the payment as received some other way. (Signing in
-    // repointed the owner's practitioner row at the new auth user.)
     const byOwner = await supersede(owner.userId, s.studioId, owed.settlement_id!, "paid_other_external", PRICE, "insurer paid");
     expect(byOwner.result).toBe("corrected");
 
@@ -380,18 +302,13 @@ describe("HON-45 — a cardless clinic completes a charted visit with the amount
       }),
     ]);
 
-    // The owner now sees the visit as paid some other way, no longer outstanding.
     expect(await ownerView(owner, s.studioId, s.appointmentId)).toBe("settled_other");
 
-    // Still no card fact anywhere, and the chart is untouched.
     expect(await cardFacts(s.studioId)).toEqual({ attempts: 0, accounts: 0, cards: 0 });
     expect(await chartIntact(s)).toEqual(INTACT_UNPAID);
   });
 });
 
-// HON-45: the facts stay distinct, and the unpaid visit is visible and honest, through the app's own loaders on the real database.
-// What is NOT proved here: a read that FAILS. A real failure cannot be induced on a live stack without breaking it, so that case lives in
-// tests/lib/dashboard/unpaid-attention.test.ts (every table, row caps, jurisdiction) and tests/lib/billing/appointment-payment-state.test.ts.
 async function ownerUnpaid(who: SignedIn, studioId: string, viewerIsOwner = true) {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
@@ -399,7 +316,6 @@ async function ownerUnpaid(who: SignedIn, studioId: string, viewerIsOwner = true
   jar.clear();
   for (const [name, value] of who.cookies) jar.set(name, value);
   let load = await loadUnpaidAttention({ studioId, studioTimezone: TZ, viewerIsOwner, now: new Date(Date.now() + 60_000), windowDays: null });
-  // A fresh JWT can briefly read as issued in the future (PGRST303); that is a failed read, retried here, never accepted as an answer.
   for (let attempt = 0; viewerIsOwner && !load.ok && attempt < 20; attempt += 1) {
     await new Promise((r) => setTimeout(r, 250));
     load = await loadUnpaidAttention({ studioId, studioTimezone: TZ, viewerIsOwner, now: new Date(Date.now() + 60_000), windowDays: null });
@@ -410,13 +326,11 @@ async function ownerUnpaid(who: SignedIn, studioId: string, viewerIsOwner = true
 describe("HON-45 — clinical completion, appointment completion, payment and charge are separate facts, and an unpaid visit says so", () => {
   it("completion alone writes no payment fact: the owner reads exactly 'chargeable', and a non-owner is told 'unavailable', never free or paid", async () => {
     const s = await cardlessChartedVisit();
-    // The chart is a clinical fact; the appointment is completed; nothing about money exists yet.
     expect(await chartIntact(s)).toEqual(INTACT_UNPAID);
     expect(await settlements(s.studioId)).toHaveLength(0);
     expect(await cardFacts(s.studioId)).toEqual({ attempts: 0, accounts: 0, cards: 0 });
     const owner = await signIn(s.practitionerId, "hon45-fact-owner");
     expect(await ownerView(owner, s.studioId, s.appointmentId)).toBe("chargeable");
-    // CONTROL: the same loader for a non-owner issues no query and says unavailable (0254: their money reads return zero rows with no error).
     const asNonOwner = await getAppointmentPaymentStates(s.studioId, [s.appointmentId], TZ, false);
     expect(asNonOwner.get(s.appointmentId)).toBe("unavailable");
   });
@@ -433,7 +347,6 @@ describe("HON-45 — clinical completion, appointment completion, payment and ch
     expect((await record(owner.userId, s.studioId, s.appointmentId, "still_owes", PRICE)).result).toBe("recorded");
     const owing = await ownerUnpaid(owner, s.studioId);
     expect(owing.ok).toBe(true);
-    // A still-owes note is not money received: the whole price stays owed.
     expect(itemFor(owing)?.balance).toMatchObject({ kind: "owed", outstandingCents: PRICE });
 
     const owed = (await settlements(s.studioId)).find((r) => r.method === "still_owes")!;
@@ -441,7 +354,6 @@ describe("HON-45 — clinical completion, appointment completion, payment and ch
     const paid = await ownerUnpaid(owner, s.studioId);
     expect(paid.ok).toBe(true);
     expect(itemFor(paid)).toBeUndefined();
-    // Still no card fact anywhere: paid some other way is not a charge.
     expect(await cardFacts(s.studioId)).toEqual({ attempts: 0, accounts: 0, cards: 0 });
   });
 
@@ -461,12 +373,10 @@ describe("HON-45 — clinical completion, appointment completion, payment and ch
     const audit = async () =>
       (await adminQuery(`select count(*)::int as n from public.appointment_audit where appointment_id = $1 and action = 'marked_complete'`, [s.appointmentId]))
         .rows[0].n as number;
-    // The fixture already completed it once.
     expect(await audit()).toBe(1);
 
     const again = await finish();
     const together = await Promise.all([finish(), finish()]);
-    // Whatever each repeat answers (a result or a refusal), the facts must not move.
     console.info("HON-45 D1 repeat results:", JSON.stringify([again, ...together]));
     expect(await audit()).toBe(1);
     expect(await chartIntact(s)).toEqual(INTACT_UNPAID);
@@ -477,7 +387,6 @@ describe("HON-45 — clinical completion, appointment completion, payment and ch
   });
 
   it("two sessions pressing Finish at the same moment on a started visit complete it exactly once", async () => {
-    // A CONFIRMED appointment that has started and not been completed: the real race the repeat case above cannot reach.
     const s = await seedEligibleQuickCheckoutScenario({
       label: "hon45-race",
       connect: "missing_account",

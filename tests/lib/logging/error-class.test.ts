@@ -10,9 +10,6 @@ import {
   thrownErrorClass,
 } from "@/lib/logging/error-class";
 
-// MSG-LOG-RAW-ERROR-2. The classes a log line may carry INSTEAD of an error's
-// text. Every hostile string below stands for what real errors quote: a value
-// from a constraint, a destination address, a URL, a token, a record id.
 const HOSTILE =
   "duplicate key value violates unique constraint: Key (email)=(synthetic.person@example.test) " +
   "phone +1 604 555 0184 https://example.test/portal?token=abc123 " +
@@ -63,7 +60,6 @@ describe("dbErrorCode: a database error becomes its SQLSTATE or PostgREST code, 
     expect(dbErrorCode({ code: "audit_write_unavailable" })).toBe("unknown");
     expect(dbErrorCode({ code: "something_else" }, ["audit_write_unavailable"])).toBe("unknown");
     expect(dbErrorCode({ code: HOSTILE }, [HOSTILE.slice(0, 5)])).toBe("unknown");
-    // a real database code still passes, with or without a list
     expect(dbErrorCode({ code: "23505" }, ["audit_write_unavailable"])).toBe("23505");
   });
 
@@ -197,9 +193,6 @@ describe("boundedErrorLabel: what may be STORED for a failed unit of work", () =
     expect(leaks(boundedErrorLabel(error))).toBe(false);
   });
 
-  // The setup_intent.succeeded webhook throws `<step>_failed:${dbErrorCode(e)}`.
-  // A SQLSTATE or PostgREST code with uppercase letters used to degrade the
-  // whole label to handler_failed:error, hiding which step failed.
   it.each([
     "save_client_card_on_file_failed:PGRST202",
     "customer_lineage_lookup_failed:42P01",

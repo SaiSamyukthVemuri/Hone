@@ -3,17 +3,11 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { redactAccountId } from "@/lib/payments/admin-payment-status";
 
-// PR B: admin smart payment status. Pins the redaction-first design, the
-// mode-separated reads, the shared row-mode badge (Unknown for null), and
-// the absence of the three stale hardcoded admin claims.
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 
 const HELPER = read("lib/payments/admin-payment-status.ts");
-// Comment-stripped view for identifier bans (the header comments NAME the
-// banned identifiers to document the redaction posture).
 const HELPER_CODE = HELPER.replace(/^\s*\/\/.*$/gm, "");
 const BADGE = read("app/admin/mode-badge.tsx");
 
@@ -32,14 +26,10 @@ describe("redaction-first helper", () => {
   });
 
   it("selects capability/status/count columns only — no sensitive identifiers", () => {
-    // The ONLY columns the helper ever selects:
     expect(HELPER).toMatch(/stripe_livemode, stripe_account_id, stripe_account_status, stripe_charges_enabled, stripe_payouts_enabled/);
-    expect(HELPER).toMatch(/select\("stripe_livemode"\)/); // cards: mode only
-    expect(HELPER).toMatch(/select\("stripe_livemode, status"\)/); // attempts: mode+status only
-    // Never PI/customer/card identifiers, fingerprints, tokens, emails,
-    // client columns, or intake/health content.
+    expect(HELPER).toMatch(/select\("stripe_livemode"\)/);
+    expect(HELPER).toMatch(/select\("stripe_livemode, status"\)/);
     expect(HELPER_CODE).not.toMatch(/payment_intent|stripe_customer|stripe_payment_method|fingerprint|last4|brand|email|client_id|intake|token/i);
-    // The raw account id never leaves: only the redacted suffix is exposed.
     expect(HELPER).toMatch(/accountIdRedacted: redactAccountId\(/);
     expect(HELPER).not.toMatch(/accountId: row/);
   });
@@ -51,12 +41,11 @@ describe("redaction-first helper", () => {
   });
 
   it("counts are mode-separated (per-row stripe_livemode), capability via the shared presenter", () => {
-    expect(HELPER).toMatch(/\.eq\("stripe_livemode", livemode\)/); // platform summary scope
-    expect(HELPER).toMatch(/r\.stripe_livemode === livemode/); // per-mode row pick
-    expect(HELPER).toMatch(/c\.stripe_livemode === livemode/); // cards split
-    expect(HELPER).toMatch(/a\.stripe_livemode === livemode/); // attempts split
+    expect(HELPER).toMatch(/\.eq\("stripe_livemode", livemode\)/);
+    expect(HELPER).toMatch(/r\.stripe_livemode === livemode/);
+    expect(HELPER).toMatch(/c\.stripe_livemode === livemode/);
+    expect(HELPER).toMatch(/a\.stripe_livemode === livemode/);
     expect(HELPER).toMatch(/deriveConnectCapability\(/);
-    // Load errors are said out loud (loadError flag), never an all-clear.
     expect(HELPER).toMatch(/loadError: true/);
   });
 });

@@ -8,8 +8,6 @@ import { asRole, closePool, RECORD_GROUP_SQL, seedSession, seedStudio } from "./
 
 afterAll(closePool);
 
-// Uses synthetic identities with the reviewed native field
-// definitions; never activates or publishes a real model's held contract.
 for (const original of APILUS_3G_PROFILES) {
   const eligible = original.modes.filter((m) => !m.captureHold && !modeFields(m).some(({ field }) => field.unverified?.length));
   describe(`${original.model} native numeric storage`, () => {
@@ -18,8 +16,6 @@ for (const original of APILUS_3G_PROFILES) {
       p.profileId = `synthetic:3g-${randomUUID()}`;
       p.availability = "active";
       p.modes = [{ ...structuredClone(mode), availability: "active" }];
-      // Questions for modes absent from this fixture must not pretend to hold
-      // unrelated fields. No question about this eligible mode is removed.
       p.openQuestions = [];
       const plan = planContractPublication([p]);
       expect(plan.publish).toHaveLength(1);
@@ -63,8 +59,6 @@ for (const original of APILUS_3G_PROFILES) {
   });
 }
 
-// 0237 proof PREPARED, UNRUN until OPS grants a target/candidate and heavy slot.
-// Uses the existing role/seed/record helpers, never self-applies a migration.
 for (const original of APILUS_3G_TEXT_FIXTURES) {
   describe(`${original.model} v3 faithful categorical/text storage`, () => {
     it.each(original.modes.filter((m) => m.fields.some((f) => f.valueKind === "choice")))("$key records both native starting-current choices and preserves program text", async (mode) => {

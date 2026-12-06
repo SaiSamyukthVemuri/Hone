@@ -1,17 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-58 slice 2: staff client create warns about a probable duplicate before
-// it inserts. Until now the only guard was the email unique index, so two
-// records for one person (no email, or a different one) were created silently.
-// The CSV import already treats "same phone" and "same name + date of birth"
-// as confident duplicates (lib/import/quick-import.ts matchExisting); staff
-// create now asks first, using the same existing fields and no schema.
-//
-// A warning is advisory: "Save as a new client anyway" resubmits with the
-// matched clients' ids. A confirmation covers only the clients it names, so a
-// changed form that matches someone else warns again, and (Team L1) EVERY
-// probable duplicate is shown and must be confirmed, not only the first.
-
 type Row = {
   id: string; studio_id: string; name: string; phone: string | null; sms_phone: string | null;
   date_of_birth: string | null; archived_at: string | null; normalized_email: string | null;
@@ -22,10 +10,8 @@ const db = vi.hoisted(() => ({
   inserts: [] as Record<string, unknown>[],
   failSelect: false,
   selects: [] as string[],
-  // PostgREST's server-side row cap (db-max-rows); a page never returns more.
   cap: 1000,
   reads: 0,
-  // Fail every read from this 1-based read number on (Infinity = never).
   failFrom: Infinity,
 }));
 
@@ -50,7 +36,6 @@ vi.mock("@/lib/supabase/server", () => ({
       const run = () => {
         db.reads++;
         if (db.failSelect || db.reads >= db.failFrom) return { data: null, error: { code: "57014", message: "synthetic" } };
-        // Unordered reads return rows in storage order, as PostgreSQL may.
         let rows = db.rows.filter((r) => filters.every(([k, v]) => (r as Record<string, unknown>)[k] === v));
         if (after !== null) rows = rows.filter((r) => r.id > (after as string));
         if (ordered) rows = [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -215,9 +200,6 @@ describe("HON-58 staff create warns about a probable duplicate before inserting"
     expect((result as { possibleDuplicates: unknown[] }).possibleDuplicates).toHaveLength(1);
   });
 
-  // Codex P2 4365730664 / Team L2: the reads used to take at most 50 unordered
-  // rows, so a duplicate stored after 50 same-DOB (or same-phone) clients was
-  // never seen. Every candidate is now read, page by page.
   const many = (n: number, over: Partial<Row>) =>
     Array.from({ length: n }, (_, i): Row => ({
       ...JANET, id: `client-${String(i).padStart(3, "0")}`, name: `Other Person ${i}`, ...over,
@@ -246,7 +228,7 @@ describe("HON-58 staff create warns about a probable duplicate before inserting"
   it("P2: a failed later page refuses the create rather than ruling a duplicate out", async () => {
     db.cap = 7;
     db.rows = [...many(20, { date_of_birth: "1990-01-02" }), { ...JANE, id: "client-zz-jane" }];
-    db.failFrom = 2; // the first page succeeds, the second fails
+    db.failFrom = 2;
     const { result } = await create({ name: "Jane Smith", date_of_birth: "1990-01-02" });
     expect(result).toEqual({ ok: false, error: "Couldn't save the client. Please try again." });
     expect(db.inserts).toHaveLength(0);

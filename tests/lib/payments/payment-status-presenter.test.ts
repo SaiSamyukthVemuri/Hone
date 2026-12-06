@@ -10,11 +10,6 @@ import {
   portalCardCopy,
 } from "@/lib/payments/payment-status-presenter";
 
-// Presenter unit tests (PR A): every major state of the canonical payment
-// status model, plus the copy invariants ("ready" requires charges AND
-// payouts; available never says "becomes available"; live-ready copy never
-// contains the banned stale strings).
-
 const BANNED = [
   /client payments are not enabled/i,
   /future update/i,
@@ -72,7 +67,6 @@ describe("connectBannerCopy", () => {
       expect(c.detail).toContain(
         "Charges may be enabled, but payouts are not ready. Finish payout setup before charging clients.",
       );
-      // Never a positive readiness claim.
       expect(c.headline + " " + c.detail).not.toMatch(/(payments|setup) (is|are) ready/i);
     }
   });
@@ -95,7 +89,6 @@ describe("PortalCardCapability", () => {
 
   it("available when connect ok + template + publishable key", () => {
     expect(derivePortalCardCapability({ connect: "ready", ...base })).toBe("available");
-    // Card SAVE needs onboarded charges, not payouts.
     expect(
       derivePortalCardCapability({ connect: "charges_enabled_payouts_pending", ...base }),
     ).toBe("available");

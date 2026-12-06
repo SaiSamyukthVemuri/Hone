@@ -1,10 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// Migration 0109: studios.time_format_preference text not null default '12h',
-// CHECK in ('12h','24h'). Exercises the REAL migrated DB: existing/new studios
-// default to 12h; 24h is accepted; an invalid value is rejected.
-
 let studio: SeededStudio;
 
 beforeAll(async () => {

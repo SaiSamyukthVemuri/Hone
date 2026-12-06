@@ -25,14 +25,6 @@ import {
   type Routes,
 } from "./support/fake-github";
 
-// ===========================================================================
-// ENG-LOOP V1 05A: the collector (SPEC-05A §5). Recorded answers for #800 and
-// #809 behind a STRICT fake transport, then fault injection at every request
-// position of both passes. A collection either yields complete, confirmed,
-// bound evidence or a closed UNKNOWN: never partial evidence.
-// ===========================================================================
-
-/** The shepherd's own CI definition, equal to production's at 6cdd830b (recorded blobs). */
 const LOCAL = Object.freeze({
   classify,
   blobs: Object.freeze({
@@ -54,7 +46,6 @@ function run(routes: Routes, opts: { fault?: (req: Req, position: number) => Res
   return { result, log: gh.log };
 }
 
-/** One pass for an open PR: K0, the twelve body reads, the jobs of the one successful run, K1. */
 const PASS_800 = [
   "pr-key",
   "compare",
@@ -86,7 +77,6 @@ describe("collect: #800 end to end (recorded answers)", () => {
     expect(reviews.ok).toBe(true);
     expect(external.ok).toBe(true);
     expect(result.evidenceHash).toMatch(/^[0-9a-f]{64}$/);
-    // The fixed read order, twice: the confirming pass is a full pass.
     expect(log.map((r) => r.label)).toEqual([...PASS_800, ...PASS_800]);
     expect(Object.isFrozen(result.evidence.rows.ci)).toBe(true);
   });
@@ -204,7 +194,6 @@ describe("collect: options outside the contract fail closed before any request",
       expect(collect(args), label).toMatchObject({ ok: false, reason: "malformed", stage: "collect" });
     }
     expect(gh.log).toHaveLength(0);
-    // A clock may read as milliseconds, a Date, or an ISO-8601 UTC string: all three are the same time.
     for (const now of [() => NOW, () => new Date(NOW), () => "2026-10-07T21:00:00Z"]) {
       expect(collect({ ...base, readers: createReaders({ request: fakeGitHub(routes800()).request }), now }).evidence.observedAt).toBe(
         "2026-10-07T21:00:00Z",
@@ -270,7 +259,6 @@ describe("collect: fault injection at every request of both passes", () => {
   });
 
   const keyRoute = `pr-key {"n":800,"name":"Hone","owner":"SaiSamyukthVemuri"}`;
-  /** #800's key with the draft flag chosen per key read (1-based). */
   const draftBy = (isDraft: (call: number) => boolean): Routes => {
     const routes = routes800();
     routes[keyRoute] = (call) => {
@@ -308,7 +296,6 @@ describe("collect: fault injection at every request of both passes", () => {
     const { result, log } = run(routes);
     expect(result).toMatchObject({ ok: false, reason: "unstable_snapshot", stage: "confirm" });
     expect(result.diagnostics.changedFields).toEqual(["jobsByRunId", "runs"]);
-    // The in-progress run's jobs were never read in the first pass.
     expect(log.slice(0, 14).some((r) => r.label === "run-jobs")).toBe(false);
   });
 

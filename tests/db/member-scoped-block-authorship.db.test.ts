@@ -3,12 +3,6 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, asUser, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioA, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 
-// HON-48 F1 (migration 0253), decision 14: a non-owner creates, edits and deletes
-// blocks ONLY on their own schedule; owners may block any practitioner or the
-// whole studio. A member may no longer write a studio-wide block (any capacity)
-// or a full-day blockout. Synthetic studios only. Studio B = owner + two members;
-// Studio A = another tenant (owner only).
-
 let A: SynthStudio;
 let B: SynthStudio;
 const owner = (s: SynthStudio) => s.practitioners.find((p) => p.role === "owner")!;
@@ -38,7 +32,6 @@ const nextSlot = () => {
 };
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e) => (e as { code?: string }).code ?? String(e));
 
-/** A block written by the admin path (the guard still runs); returns its id. */
 async function seedBlock(studio: SynthStudio, practitionerId: string | null) {
   const [s, e] = nextSlot();
   const id = randomUUID();

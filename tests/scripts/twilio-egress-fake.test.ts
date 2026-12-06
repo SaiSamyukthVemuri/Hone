@@ -5,25 +5,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-// TWILIO-EGRESS-FAKE (MSG-006). Unit-lane proof for
-// e2e/helpers/twilio-egress-fake.cjs, the preload that keeps every local
-// browser lane away from the real Twilio API. The browser half (the real
-// server, a real public booking reaching the SMS send) is
-// e2e/twilio-egress-fake.spec.ts. This file proves the fake on every request
-// stack, and against the REAL lib/sms/twilio.ts classifier, with no network.
-// Everything here runs on the CI Node (20) as well as 24: see the last block.
-//
-// SAFETY, TWICE OVER: every probe that addresses a Twilio host checks first
-// that the fake armed in its own process (exit 90, nothing sent, otherwise),
-// and runs with tests/fixtures/twilio-socket-backstop.cjs preloaded UNDERNEATH
-// it, which refuses DNS and socket connects to any Twilio host and prints a
-// TWILIO_BACKSTOP_HIT line. "Zero real egress" below means zero such lines: the
-// request never reached a resolver or a socket.
-
-// The e2e env module refuses, AT IMPORT, any Supabase URL that is not the local
-// stack, and the unit lane sets NEXT_PUBLIC_SUPABASE_URL to a hosted-looking
-// placeholder on purpose. So it is imported only after those are cleared (the
-// same dance as tests/scripts/sentry-egress-guard.test.ts).
 let E2E_WEB_SERVER_ENV: Record<string, string>;
 let PAYMENT_WEB_SERVER_ENV: Record<string, string>;
 let GOOGLE_WEB_SERVER_ENV: Record<string, string>;
@@ -125,11 +106,6 @@ function lastJson(stdout: string): Record<string, unknown> {
   return JSON.parse(lines[lines.length - 1]) as Record<string, unknown>;
 }
 
-// The REAL classifier, loaded IN THIS PROCESS through vitest's own TypeScript
-// transform: CI runs Node 20, which has neither native type stripping nor
-// module.registerHooks, so a child process cannot load lib/sms/twilio.ts
-// (Codex P1 on #1117). Vitest's forks pool gives this file its own process, so
-// the backstop and the fake installed here never reach another test file.
 describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", () => {
   let sendSmsSafely: typeof import("@/lib/sms/twilio").sendSmsSafely;
   let logFile: string;
@@ -153,9 +129,8 @@ describe("the REAL lib/sms/twilio.ts reads each scripted outcome as intended", (
     vi.stubEnv("TWILIO_AUTH_TOKEN", "dummy-twilio-token");
     vi.stubEnv("TWILIO_FROM_NUMBER", "+15555550100");
     const load = createRequire(__filename);
-    load(BACKSTOP); // underneath, exactly as in the child probes
+    load(BACKSTOP);
     load(FAKE);
-    // Interlock: never call the sender unless the fake armed in this process.
     expect((globalThis as Record<symbol, { active?: boolean } | undefined>)[Symbol.for("hone.e2e.twilioEgressFake")]?.active).toBe(true);
     ({ sendSmsSafely } = await import("@/lib/sms/twilio"));
   });
@@ -387,7 +362,6 @@ describe("runs on CI's Node, and survives Next's NODE_OPTIONS re-formatting (#11
     }
   }
 
-  // Next's own function, the one its build and render workers are spawned with.
   async function nextWorkerNodeOptions(value: string): Promise<string> {
     const utils = (await import("next/dist/server/lib/utils")) as unknown as {
       getFormattedNodeOptionsWithoutInspect: () => string;

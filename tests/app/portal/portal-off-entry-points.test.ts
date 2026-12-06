@@ -2,12 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// HON-47. Entry points that run BEFORE a portal session exists must honour the
-// studio's client portal flag: the practitioner "send link" path, the verify
-// action (which must not burn the single-use link), and the public login
-// action. Synthetic data only. client_portal_enabled is the held 0252 column,
-// so every case here is also a statement about today's schema: absent = allowed.
-
 type Studio = Record<string, unknown> | null;
 const state = {
   studio: { id: "s1", name: "Synthetic Studio" } as Studio,

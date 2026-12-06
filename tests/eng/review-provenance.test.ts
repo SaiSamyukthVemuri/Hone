@@ -12,27 +12,6 @@ import { collectFacts, flattenCheckRunPages, projectInlineComment, projectIssueC
 // @ts-expect-error - .mjs utility ships without type declarations
 import { ciAtHead, classifyInlineComment, collectVerdicts, reviewCompletionAtHead, shaMatches, summarize } from "../../scripts/eng/review-provenance.mjs";
 
-// ===========================================================================
-// CP-005a acceptance: GitHub fact/provenance ingestion, and FACT QUALITY.
-// ===========================================================================
-//
-// THE INVARIANT UNDER TEST:
-//   a positive fact - CI GREEN, REVIEW CLEAN - may be emitted ONLY from
-//   evidence that is both COMPLETE and AUTHORIZED.
-//
-// It exists because the first version stated that rule in prose and broke it
-// twice at its first review: GREEN from an unpaginated read (5 of 12 checks),
-// and COMPLETE_CLEAN from any actor's look-alike comment. The tests below aim
-// at the invariant, not at a parser.
-//
-// Captured fixtures are PROJECTIONS of real Hone PRs (#610/#612/#613/#615/#616);
-// raw responses are far larger than the fields provenance needs. Two synthetic
-// fixtures cover cases GitHub has not handed us: a multi-page check-run
-// collection whose failure is on page 2, and look-alike verdicts.
-//
-// This vehicle REPORTS. No findings state, no stop law, no release decision,
-// no merge - CP-005b/CP-005c.
-
 const FIXTURES = path.resolve(__dirname, "fixtures");
 const FIX = (pr: number) => JSON.parse(readFileSync(path.join(FIXTURES, `pr-${pr}.json`), "utf8"));
 const RAW = (name: string) => JSON.parse(readFileSync(path.join(FIXTURES, `${name}.json`), "utf8"));
@@ -41,13 +20,11 @@ const HEAD_A = "a".repeat(40);
 const findings = (f: { inlineComments: { value: never[] }; head: string }) =>
   f.inlineComments.value.map((c: never) => classifyInlineComment(c, f.head));
 
-/** Build facts around a check-run collection, for the CI cases. */
 const ciFacts = (items: unknown[], opts: object) => ({
   head: HEAD_A,
   checkRuns: collectionEvidence(items, opts),
 });
 
-/** Build facts around verdict surfaces, for the review cases. */
 type Raw = Record<string, unknown>;
 const reviewFacts = ({
   issues = [] as Raw[],
@@ -61,9 +38,6 @@ const reviewFacts = ({
   inlineComments: collectionEvidence(inline.map(projectInlineComment), {}),
 });
 
-// ---------------------------------------------------------------------------
-// THE GATE
-// ---------------------------------------------------------------------------
 describe("the invariant: a positive fact needs COMPLETE and AUTHORIZED evidence", () => {
   it("only complete AND authorized passes the gate", () => {
     const cases: [string, string, boolean][] = [
@@ -83,9 +57,6 @@ describe("the invariant: a positive fact needs COMPLETE and AUTHORIZED evidence"
   });
 });
 
-// ---------------------------------------------------------------------------
-// CHECK-RUN COLLECTION (required cases 1-4)
-// ---------------------------------------------------------------------------
 describe("check-run collection completeness", () => {
   it("1. a failure on a LATER page is seen, and the run is not green", () => {
     const pages = RAW("check-runs-paginated");
@@ -100,7 +71,6 @@ describe("check-run collection completeness", () => {
   it("1b. reading only the FIRST page cannot report green - the original defect", () => {
     const pages = RAW("check-runs-paginated");
     const first = flattenCheckRunPages([pages[0]]);
-    // Everything actually read is green, and it still must not be GREEN.
     expect(first.items.every((c: { conclusion: string }) => c.conclusion === "success")).toBe(true);
     const ci = ciAtHead(ciFacts(first.items, { totalCount: first.totalCount, pages: 1 }));
     expect(ci.status).toBe(UNKNOWN);
@@ -109,7 +79,6 @@ describe("check-run collection completeness", () => {
   });
 
   it("2. total_count greater than collected is INCOMPLETE, so never green", () => {
-    // Arbitrary pagination: no page size is special-cased anywhere.
     for (const [collected, total] of [[1, 2], [7, 8], [29, 30], [30, 31], [99, 250]]) {
       const items = Array.from({ length: collected }, (_, i) => ({
         name: `check-${i}`, status: "completed", conclusion: "success", headSha: HEAD_A,
@@ -150,7 +119,6 @@ describe("check-run collection completeness", () => {
   });
 
   it("a confirmed failure is RED even when the collection is incomplete", () => {
-    // A negative fact stands on its own; only positives need the gate.
     const items = [{ name: "x", status: "completed", conclusion: "failure", headSha: HEAD_A }];
     const ci = ciAtHead(ciFacts(items, { totalCount: 9 }));
     expect(ci.status).toBe("RED");
@@ -166,9 +134,6 @@ describe("check-run collection completeness", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// VERDICT AUTHORITY (required cases 5-9, 11)
-// ---------------------------------------------------------------------------
 describe("verdict authority", () => {
   const S = RAW("spoofed-verdict");
 
@@ -178,12 +143,10 @@ describe("verdict authority", () => {
     expect(r.status).not.toBe("COMPLETE_CLEAN");
     expect(r.unauthorizedEvidence.length).toBe(1);
     expect(r.unauthorizedEvidence[0].authority).toBe(UNAUTHORIZED);
-    // It is retained as visible evidence, not silently dropped.
     expect(r.unauthorizedEvidence[0].actor).toBe("ordinary-contributor");
   });
 
   it("5b. a look-alike BOT reusing the trusted login but a different id is not authorized", () => {
-    // The login is copyable; the numeric account id is not.
     const r = reviewCompletionAtHead(reviewFacts({ issues: [S.spoofed_by_lookalike_bot] }));
     expect(r.status).toBe(UNKNOWN);
     expect(r.unauthorizedEvidence[0].actor).toBe("chatgpt-codex-connector[bot]");
@@ -197,8 +160,6 @@ describe("verdict authority", () => {
   });
 
   it("7. a trusted SUBMITTED-REVIEW clean verdict at the head is CLEAN", () => {
-    // F3: the two surfaces share one rule, so a verdict is not invisible merely
-    // because it arrived in a review body rather than an issue comment.
     const r = reviewCompletionAtHead(reviewFacts({ reviews: [S.trusted_review_clean] }));
     expect(r.status).toBe("COMPLETE_CLEAN");
     expect(r.evidence[0].sourceType).toBe("review_object");
@@ -226,8 +187,6 @@ describe("verdict authority", () => {
   });
 
   it("authority never comes from author_association, which grades the wrong thing", () => {
-    // Measured on real objects: Codex reports NONE while a human owner reports
-    // OWNER, so a association-based rule would trust exactly the wrong actor.
     const owner = actorAuthority({ id: 26781116, type: "User", login: "SaiSamyukthVemuri" });
     expect(owner.authority).toBe(UNAUTHORIZED);
     const codex = actorAuthority({ id: 199175422, type: "Bot", login: "chatgpt-codex-connector[bot]" });
@@ -248,9 +207,6 @@ describe("verdict authority", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// RE-ANCHORING (required case 10) - must not regress under the redesign
-// ---------------------------------------------------------------------------
 describe("10. inline finding freshness keys to the RAISED-at sha", () => {
   it("#615's finding was raised at the previous head and is carried, not fresh", () => {
     const f = FIX(615);
@@ -297,9 +253,6 @@ describe("10. inline finding freshness keys to the RAISED-at sha", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// UNREADABLE SURFACES (required case 12)
-// ---------------------------------------------------------------------------
 describe("12. an unreadable surface stays UNKNOWN", () => {
   it("names what could not be read and reports no positive state", () => {
     const facts = collectFacts({ pr: 613, fetcher: () => ({ ok: false, reason: "gh: command not found" }) });
@@ -321,9 +274,6 @@ describe("12. an unreadable surface stays UNKNOWN", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// REAL HISTORIES + DETERMINISM
-// ---------------------------------------------------------------------------
 describe("the real fixture histories are still reported correctly", () => {
   it("#613: complete green CI at the exact head AND seven exact-head P1s", () => {
     const s = summarize(FIX(613));

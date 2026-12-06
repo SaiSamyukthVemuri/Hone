@@ -2,14 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { safeLog, withoutRecordIds } from "@/lib/logging/safe-log";
 
-// ===========================================================================
-// #828 G-26 (egress-audit row 25): server console output reaches Vercel
-// runtime logs, so no record id may be logged. Every value is SYNTHETIC.
-// ===========================================================================
-
 const CLIENT = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
 const SESSION = "0a1b2c3d-4e5f-4061-8273-8495a6b7c8d9";
-const APPT = "ABCDEF12-3456-4789-8ABC-DEF012345678"; // upper case
+const APPT = "ABCDEF12-3456-4789-8ABC-DEF012345678";
 const STUDIO = "11111111-2222-4333-8444-555555555555";
 const IDS = [CLIENT, SESSION, APPT, STUDIO];
 
@@ -65,7 +60,7 @@ describe("safeLog removes record ids from every argument shape", () => {
     expect(out.message).toBe("row [id] missing");
     expect(out.code).toBe("PGRST116");
     expect(out.details).toBe("id=[id]");
-    expect(err.message).toContain(CLIENT); // the caller's object is not mutated
+    expect(err.message).toContain(CLIENT);
   });
 
   it("leaves non-id content, numbers, null and undefined as they were", () => {
@@ -101,12 +96,6 @@ describe("safeLog.error / warn / info hand scrubbed arguments to console", () =>
   }
 });
 
-// ---------------------------------------------------------------------------
-// THE GUARANTEE for encodings: no string or key, after ASCII percent-decoding
-// to a fixed point, contains a UUID. The oracle below decodes the OUTPUT fully
-// and searches it; inputs are fuzzed per character (raw, %XX, %25XX, either
-// case), glued to letters, with a fixed seed so a failure reproduces.
-// ---------------------------------------------------------------------------
 function oracleDecode(text: string): string {
   let cur = text;
   for (let i = 0; i < 16; i += 1) {
@@ -199,7 +188,6 @@ describe("THE GUARANTEE for encodings (ASCII percent-decoding to a fixed point)"
     expect(withoutRecordIds(["100% done", "q=a%20b&r=%2Fx", "bad %zz escape"])).toEqual(["100% done", "q=a%20b&r=%2Fx", "bad %zz escape"]);
   });
 });
-
 
 it("shared decoder preserves the logging sink policy at the decode bound", () => {
   const id = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";

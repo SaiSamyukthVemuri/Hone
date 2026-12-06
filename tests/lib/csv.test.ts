@@ -1,20 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { csvCell, rowsToCsv } from "@/lib/csv";
 
-// C13: CSV formula-injection hardening. csvCell must neutralize spreadsheet
-// formulas (leading = + - @ TAB CR) so an exported free-text value like
-// =HYPERLINK(...) renders as text and never executes, while preserving normal
-// text, numbers, and RFC-4180 quoting.
-//
-// Neutralization = prefix a single quote ('). RFC-4180 quoting (wrapping in
-// double quotes) is applied AFTER, and ONLY when the value contains a comma,
-// double-quote, CR, or LF — so a formula without those chars gets the ' prefix
-// but no surrounding quotes.
-
 describe("csvCell — formula-injection neutralization", () => {
   it("neutralizes =HYPERLINK(...) and RFC-quotes it (has quotes + comma)", () => {
     const out = csvCell('=HYPERLINK("x","y")');
-    // '  prefix, wrapped in quotes, embedded quotes doubled.
     expect(out).toBe(`"'=HYPERLINK(""x"",""y"")"`);
   });
 
@@ -102,8 +91,6 @@ describe("rowsToCsv — end to end", () => {
     const lines = csv.trimEnd().split("\n");
     expect(lines[0]).toBe("name,note,minutes");
     expect(lines[1]).toBe("Ann,ok,30");
-    // Malicious note neutralized (' prefix + RFC-quoted for the comma);
-    // minutes stays a real negative number.
     expect(lines[2]).toBe(`Eve,"'=1,2",-5`);
     expect(csv.endsWith("\n")).toBe(true);
   });

@@ -5,17 +5,12 @@ import {
 } from "@/lib/dashboard/intakes-awaiting-review";
 import type { TodayIntakeRow } from "@/lib/dashboard/today-intake";
 
-// R3: the ONE sanctioned metric change of the dashboard redesign. A client counts
-// as "intake awaiting review" when their NEWEST non-deleted intake row is
-// `submitted`; the old rule counted every `submitted` row. All data synthetic.
-
 const row = (
   client_id: string,
   status: TodayIntakeRow["status"],
   created_at: string,
 ): TodayIntakeRow => ({ client_id, status, created_at });
 
-// What the dashboard counted BEFORE R3: every non-deleted submitted row.
 function legacyCount(rows: ReadonlyArray<TodayIntakeRow>): number {
   return rows.filter((r) => r.status === "submitted").length;
 }
@@ -62,28 +57,18 @@ describe("selectClientsAwaitingIntakeReview (R3 newest-intake rule)", () => {
 
   it("before/after on ONE fixture (numbers quoted to Insurance)", () => {
     const rows = [
-      // a: older submitted, newer reissue in progress -> was counted, now is not
       row("a", "submitted", "2026-10-01T10:00:00Z"),
       row("a", "in_progress", "2026-10-05T10:00:00Z"),
-      // b: two submitted rows, newest submitted -> counted twice before, once now
       row("b", "submitted", "2026-10-02T10:00:00Z"),
       row("b", "submitted", "2026-10-06T10:00:00Z"),
-      // c: reviewed then reissued and submitted -> counted both before and now
       row("c", "reviewed", "2026-10-03T10:00:00Z"),
       row("c", "submitted", "2026-10-07T10:00:00Z"),
-      // d: reviewed only -> never counted
       row("d", "reviewed", "2026-10-04T10:00:00Z"),
     ];
     expect(legacyCount(rows)).toBe(4);
     expect(selectClientsAwaitingIntakeReview(rows)).toHaveLength(2);
   });
 });
-
-// ---------------------------------------------------------------------------
-// The loader: bounded (Insurance B2). Step 1 reads only clients with a submitted
-// form; step 2 reads the rows of just those clients, chunked. A failure or a
-// ceiling REFUSES so the caller can show "unavailable" for this count only.
-// ---------------------------------------------------------------------------
 
 type DbRow = TodayIntakeRow & { id: string; deleted_at: string | null };
 
@@ -140,9 +125,7 @@ describe("getIntakesAwaitingReview (bounded)", () => {
     const { client, calls } = fakeSupabase(
       [
         dbRow("1", "a", "submitted", "2026-10-01T10:00:00Z"),
-        // a deleted newer in-progress reissue must NOT hide the live submitted one
         dbRow("2", "a", "in_progress", "2026-10-05T10:00:00Z", "2026-10-06T00:00:00Z"),
-        // b: older submitted, newer LIVE in-progress -> not counted
         dbRow("3", "b", "submitted", "2026-10-02T10:00:00Z"),
         dbRow("4", "b", "in_progress", "2026-10-06T10:00:00Z"),
       ],
@@ -158,7 +141,6 @@ describe("getIntakesAwaitingReview (bounded)", () => {
     const { client, calls } = fakeSupabase([...history, dbRow("s", "a", "submitted", "2026-10-01T10:00:00Z")], [{ id: "a", name: "Client A" }]);
     const out = await getIntakesAwaitingReview(client, "studio-1");
     expect(out.map((r) => r.clientId)).toEqual(["a"]);
-    // Step 1 asked for submitted only; step 2 asked for just the one candidate.
     expect(calls.intakeReads[0].status).toBe("submitted");
     expect(calls.intakeReads[1].inClientIds).toEqual(["a"]);
     expect(calls.intakeReads).toHaveLength(2);

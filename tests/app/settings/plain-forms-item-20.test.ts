@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// HON-124 item 20 follow-up: the remaining plain forms show a refusal and confirm only after ok.
 async function mount(el: (c: typeof import("react").createElement) => unknown, click: (h: HTMLElement) => HTMLElement) {
   const { createElement, act } = await import("react");
   const { createRoot } = await import("react-dom/client");

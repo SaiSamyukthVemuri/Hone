@@ -2,18 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Appointment, Studio } from "@/lib/types/database";
 import type { ClientSelfServiceStudioFlags } from "@/lib/booking/client-self-service-policy";
 
-// ===========================================================================
-// HON-47 — the REAL client email variants carry only the self-service links the
-// studio offers, and still deliver.
-// ===========================================================================
-//
-// Exercised at the SENDER, not the template: the senders are where the policy
-// is applied, so every caller (public booking, portal rebook, reschedule, staff
-// booking, the reminder cron) inherits it. The only thing replaced is the
-// provider transport, which records what would have been sent.
-//
-// Synthetic studio and client only. No tenant name, slug or id.
-
 const sent = vi.hoisted(
   () => [] as Array<{ to: string; subject: string; html: string; text: string; attachments?: Array<{ content: Buffer }> }>,
 );
@@ -194,7 +182,6 @@ describe("the selected initial policy (all three off): reminders still deliver, 
     expect(m.both).not.toMatch(SELF_SERVICE);
     expect(m.both).toContain("Synthetic Service");
     expect(m.both).toContain(CONTACT);
-    // The lead no longer promises links that are not there.
     expect(m.both).not.toContain("links to manage your booking");
     expect(ics(sent[0])).not.toMatch(SELF_SERVICE);
   });
@@ -271,7 +258,6 @@ describe("the selected initial policy (all three off): reminders still deliver, 
     expect(last().both).not.toContain("/book/");
   });
 });
-
 
 describe("studio-managed appointment messages",()=>{
   it("still sends confirmation without portal, cancel or reschedule links",async()=>{

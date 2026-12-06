@@ -1,11 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The portal home, RENDERED, for a client with nothing else pending. A failed consent read must show the notice and must NOT say
-// "You're all caught up."; a successful empty read must still say it.
 const state = vi.hoisted(() => ({ consent: { status: "ok", templates: [] } as unknown }));
 vi.mock("server-only", () => ({}));
-// The classic portal (an owner's explicit switch) renders the "all caught up" copy on its home page; studio-portal.test.ts covers both layouts.
 vi.mock("@/lib/portal/presentation-server", () => ({ getPublishedPortalPresentation: async () => null }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw new Error("redirect"); } }));
 vi.mock("next/link", () => ({ default: (p: { children?: unknown }) => p.children ?? null }));
@@ -36,7 +33,6 @@ vi.mock("@/lib/consent/queries", () => ({
   getLatestSignaturesByTemplateForPortal: async () => new Map(),
 }));
 vi.mock("@/lib/payment-methods/queries", () => ({ readActiveCardForStudioClient: async () => ({ id: "card" }) }));
-// HON-90: the portal resolves the key through the studio's platform; these renders are about consent, so the key is unavailable as before.
 vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: async () => ({ ok: false, reason: "missing" }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 

@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-// Privacy condition P2 (PEER-1299-EARLY): no studio aggregate may be serialized
-// into a page through a client component's props. Every 'use client' file in the
-// dashboard may receive prepared view data, never the metrics object or its
-// fields. P3: the procedure roll-up is a STUDIO count visible to every role and
-// must not be described as personal or private.
-
 const DIR = "app/(app)/dashboard";
 function walk(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>

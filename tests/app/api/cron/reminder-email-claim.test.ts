@@ -2,13 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #189. The email reminder pass previously did select -> send ->
-// record with no reservation between the select and the send, so two
-// overlapping cron runs could both email the same appointment. These
-// tests pin the claimed shape of the cron route: claim BEFORE send,
-// skip on a lost claim, record via record_email_result (which clears
-// the claim and does not double-increment attempts).
-
 const ROUTE = readFileSync(
   path.resolve(
     __dirname,
@@ -24,17 +17,10 @@ function codeOnly(src: string): string {
     .join("\n");
 }
 const CODE = codeOnly(ROUTE);
-// MSG-ARCH-01: the selection query lives in lib/cron/reminder-candidate-query.ts.
 const QUERY_CODE = codeOnly(
   readFileSync(path.resolve(__dirname, "../../../../lib/cron/reminder-candidate-query.ts"), "utf8"),
 );
 
-// The appointment email pass is sendReminderPass only; scope assertions there
-// so the SMS pass (which has its own claim_sms_send slot) cannot satisfy them.
-// Since 0186 the separate intake-reminder pass is gone - the intake nudge is
-// composed INTO this pass under this pass's single claim - so the slice now
-// ends at the SMS pass. The lookup is kept tolerant of either name so the
-// slice can never silently become the whole file.
 const EMAIL_PASS_END = Math.min(
   ...[
     CODE.indexOf("async function sendIntakeReminderPass"),
@@ -75,9 +61,6 @@ describe("email reminder pass: claim before send", () => {
   });
 
   it("outcomes are recorded via record_email_result, never record_email_attempt", () => {
-    // recordEmailAttempt increments attempts; the claim already did.
-    // Using it after a claim would double-count, so the claimed pass
-    // must not reference it at all.
     expect(EMAIL_PASS).toMatch(
       /await recordEmailResult\(admin, appt\.id, emailType, false\);/,
     );
@@ -89,9 +72,6 @@ describe("email reminder pass: claim before send", () => {
   });
 
   it("duplicate cron passes cannot double-send: no send path bypasses the claim", () => {
-    // Exactly one sendFn dispatch exists in the email pass and exactly
-    // one claim call guards it (asserted in order above). If a second
-    // unclaimed dispatch is ever added, this count catches it.
     const sends = EMAIL_PASS.match(/await sendFn\(/g) ?? [];
     expect(sends.length).toBe(1);
     const claims = EMAIL_PASS.match(/await claimEmailSendOutcome\(/g) ?? [];
@@ -112,11 +92,6 @@ describe("email reminder pass: preserved behavior", () => {
   });
 
   it("the cheap row guards are all evaluated before any claim", () => {
-    // Since 0186 the studio reminder toggle is no longer a SKIP - it is an
-    // input to which email gets composed, because a studio with the reminder
-    // off may still owe a standalone intake reminder. What must not regress is
-    // that nothing claims a slot before the cheap in-memory guards have run:
-    // a claim costs an attempt off the 3-strike cap.
     const toggleIdx = EMAIL_PASS.indexOf("[studioToggle]");
     const emailIdx = EMAIL_PASS.indexOf("if (!appt.client?.email) return;");
     const claimIdx = EMAIL_PASS.indexOf("await claimEmailSendOutcome(");
@@ -124,7 +99,6 @@ describe("email reminder pass: preserved behavior", () => {
     expect(emailIdx).toBeGreaterThan(-1);
     expect(claimIdx).toBeGreaterThan(toggleIdx);
     expect(claimIdx).toBeGreaterThan(emailIdx);
-    // A row that can produce no email at all never reaches the claim.
     expect(EMAIL_PASS).toMatch(
       /if \(!wantsReminder && !intakeEnabled\) return;/,
     );
@@ -153,8 +127,6 @@ describe("PR #189 boundaries (cron route)", () => {
   });
 });
 
-
-// Exercise the real route across the query/claim boundary with synthetic rows.
 const race = vi.hoisted(() => ({
   start: "2026-10-22T12:00:00.000Z",
   freshStart: "2026-10-22T12:00:00.000Z" as string | null,
@@ -216,8 +188,6 @@ vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
     },
   }) };
 });
-// 0247 compatibility: these suites drive the PRE-0247 (legacy claim) email path. The
-// operation-authority path and the mode choice are proved in reminder-authority-dispatch.test.ts.
 vi.mock("@/lib/email/reminder-authority-mode", () => ({ detectReminderAuthorityMode: async () => { race.probe(); return race.authority; } }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => { if (race.originThrown !== undefined) throw race.originThrown; return "https://example.invalid"; } }));
@@ -302,7 +272,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
             if (!answer) throw new Error("Synthetic intake fixture exhausted");
             return answer;
           }
-          // HON-13: the email pass re-reads the studio's switches at send time.
           if (table === "studios") return { data: row("00000000-0000-4000-8000-000000000001").studio, error: null };
           return ({
           data: race.freshMissing || (race.readError && !race.readErrorWithData) ? null : { ...row("00000000-0000-4000-8000-000000000001"), starts_at: race.freshStart },
@@ -496,7 +465,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     race.backlog = { channel: "email", reason: "claim", skipped: 50, eligible: 1 };
     race.claim.mockImplementation(async (_admin?: unknown, id?: string) => {
       const n = Number(id?.slice(-12));
-      // Half the first page succeeds and disappears; half loses its claim.
       return n > 50 || n % 2 === 0;
     });
     race.record.mockImplementation(async (_admin?: unknown, id?: string, _kind?: unknown, success?: boolean) => {
@@ -548,9 +516,9 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(checkpoint.after).toBeNull();
     expect(JSON.parse(race.store.get("reminder_scan:v1:rotation")!.value).next).toBe("sms2h");
     const retried = await GET(new Request("https://example.invalid"));
-    expect(retried.status).toBe(500); // still a bounded, unfinished backlog
+    expect(retried.status).toBe(500);
     expect(race.smsSend).toHaveBeenNthCalledWith(2, expect.objectContaining({ appointmentId: "00000000-0000-4000-8000-000000000001" }));
-    expect(race.smsSend).toHaveBeenCalledTimes(51); // one refused claim + max50 attempts
+    expect(race.smsSend).toHaveBeenCalledTimes(51);
     expect(race.heartbeat).not.toHaveBeenCalled();
   });
 
@@ -632,8 +600,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.store.has("reminder_scan:v1:checkpoint:email24h")).toBe(false);
     expect(race.store.has("reminder_scan:v1:lock")).toBe(false);
     expect(JSON.stringify(race.alerts.mock.calls)).not.toContain("SYNTHETIC_PRIVATE");
-    // Synthetic subsequent invocation only, NOT the production cron. Keep
-    // all persisted fixture state; no cursor/claim reset or alert resolution.
     race.incidentRead = "none";
     const recovered = await GET(new Request("https://example.invalid/api/cron/appointment-reminders"));
     expect(recovered.status).toBe(200);
@@ -653,7 +619,7 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
       },
     }));
     expect(race.claim).toHaveBeenCalledTimes(1);
-    expect(race.send).toHaveBeenCalledTimes(1); // fake only; aggregate is NOT a no-send proof
+    expect(race.send).toHaveBeenCalledTimes(1);
     expect(race.record).toHaveBeenCalledTimes(1);
     expect(race.heartbeat).not.toHaveBeenCalled();
     expect(JSON.stringify(race.alerts.mock.calls)).not.toContain("SYNTHETIC_PRIVATE");
@@ -792,10 +758,6 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
 
 });
 
-// ---------------------------------------------------------------------------
-// 0247 COMPATIBILITY: the route picks ONE email authority per run from what the
-// database actually has, and never mixes the two.
-// ---------------------------------------------------------------------------
 describe("0247 compatibility: email authority dispatch", () => {
   const accepted = { kind: "dispatched", observation: { kind: "accepted", messageId: "m1" }, persistence: "recorded", projection: "current", attemptNumber: 1, intakeId: null };
   beforeEach(() => {

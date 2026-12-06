@@ -144,7 +144,7 @@ describe("Find a client: the read", () => {
     const underCap = blocks.slice(0, 49);
     underCap.push(ok([row("zzz", "Tail")]));
     const r = await load("owner", recording({ clients: underCap }).client);
-    expect(r.access === "granted" && r.ok && r.clients.length).toBe(24501); // 49 full blocks + a short last one is read whole
+    expect(r.access === "granted" && r.ok && r.clients.length).toBe(24501);
   });
   it("keyset-pages by id across blocks, and a repeated row or an error is read_failed, never a shorter list", async () => {
     const block = (k: number) => Array.from({ length: 500 }, (_, i) => row(`${String(k).padStart(2, "0")}-${String(i).padStart(4, "0")}`, `C ${k}-${i}`));
@@ -172,7 +172,7 @@ describe("last visit dates for same-name clients", () => {
   it("reads each client's latest completed visit as a studio-local date, null when none, scoped by studio and client", async () => {
     const { client, calls } = recording({ appointments: [ok([{ starts_at: "2026-11-04T02:30:00Z" }]), ok([])] });
     const r = await loadLastVisitDates({ role: "owner" }, studioTz, ["c1", "c2"], client);
-    expect(r).toEqual({ access: "granted", ok: true, lastVisit: { c1: "2026-11-03", c2: null } }); // 02:30Z is the evening of the 3rd in Toronto
+    expect(r).toEqual({ access: "granted", ok: true, lastVisit: { c1: "2026-11-03", c2: null } });
     expect(calls.filter((c) => c.method === "eq").map((c) => c.args.join("="))).toEqual(["studio_id=s1", "client_id=c1", "status=completed", "studio_id=s1", "client_id=c2", "status=completed"]);
   });
   it("beyond the cap, or on any error, it is not-ok: never a partial answer", async () => {

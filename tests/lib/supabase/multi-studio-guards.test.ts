@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// Source pins for the multi-studio switcher (PR 2): cookie module, resolver,
-// middleware and switch action. Behavior is exercised by
-// practitioner-membership.test.ts; these lock the guard shape and the
-// security invariants.
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -41,7 +37,6 @@ describe("resolver honors the cookie only against ACTIVE memberships", () => {
     expect(body).toMatch(/kind: "selected"/);
     expect(body).toMatch(/kind: "choose"/);
     expect(body).not.toMatch(/maybeSingle/);
-    // the membership query stays user-scoped + active-scoped (no RLS weakening)
     expect(QUERIES).toMatch(/\.eq\("user_id", userId\)/);
     expect(QUERIES).toMatch(/\.eq\("active", true\)/);
   });
@@ -80,11 +75,9 @@ describe("switch action sets the cookie ONLY after verifying membership", () => 
     expect(ACTIONS).toMatch(/\.eq\("user_id", user\.id\)/);
     expect(ACTIONS).toMatch(/\.eq\("studio_id", studioId\)/);
     expect(ACTIONS).toMatch(/\.eq\("active", true\)/);
-    // no membership -> never set the cookie; back to chooser
     expect(ACTIONS).toMatch(/if \(!membership\)/);
     expect(ACTIONS).toMatch(/setSelectedStudioId\(studioId/);
     expect(ACTIONS).toMatch(/redirect\("\/dashboard"\)/);
-    // the setSelectedStudioId call comes AFTER the membership guard
     expect(ACTIONS.indexOf("if (!membership)")).toBeLessThan(
       ACTIONS.indexOf("setSelectedStudioId(studioId"),
     );

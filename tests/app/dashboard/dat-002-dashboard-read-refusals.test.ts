@@ -2,14 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
 import * as birthdayQueries from "@/lib/clients/birthday-queries";
 
-// DAT-002 regression: "Dashboard database errors are displayed as zero
-// activity". #981 made the practice snapshot refuse (tests/lib/dashboard/
-// practice-metrics-read-failures.test.ts). These cases pin the OTHER dashboard
-// reads that production already refuses, or reports as unknown, so they cannot
-// regress into an empty or zero state. They invoke the real page with a fake
-// client and inspect the promises it hands to the secondary stack (child
-// components are not rendered). Synthetic ids only.
-
 const state = vi.hoisted(() => ({
   fail: new Set<string>(),
   appt: null as Record<string, unknown> | null,

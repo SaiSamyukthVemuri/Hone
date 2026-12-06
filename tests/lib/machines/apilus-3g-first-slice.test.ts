@@ -29,7 +29,6 @@ describe("HON-8 first-slice activation candidate (software profile only)", () =>
   });
   it("publishes only active, fully verified modes, and only v3", () => {
     const plan = planContractPublication();
-    // Scoped to the 3G models: xCell Pur publishes its own single v1 row (pinned in xcell-pur-profile.test.ts).
     const threeG = plan.publish.filter((m) => m.p_machine_profile_id.match(/apilus:(senior|junior)-3g/));
     expect(threeG.every((m) => m.p_machine_profile_version === 3)).toBe(true);
     expect(threeG).toHaveLength(10);

@@ -3,9 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { countVersion, versionsAbove } from "./helpers/migration-state";
 
-// 0319 — "these times don't work". STATIC contract. Behaviour is proved against a
-// real database in tests/db/waitlist-times-unsuitable.db.test.ts.
-
 const M = readFileSync(join(__dirname, "..", "..", "supabase/migrations/0319_waitlist_times_unsuitable.sql"), "utf8");
 const exec = (sql: string) => sql.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n");
 const DOWN = readFileSync(join(__dirname, "..", "..", "supabase/rollbacks/0319_waitlist_times_unsuitable.down.sql"), "utf8");

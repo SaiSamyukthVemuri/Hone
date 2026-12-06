@@ -26,8 +26,6 @@ describe("a restored database against the chain it stands in for", () => {
   });
 
   it("a restored table with MORE grants than the chain is refused, and the extra grant is named", () => {
-    // The failure that matters: pg_dump emits no GRANT for an ACL equal to the default, so the
-    // target's default privileges would add anon access to an owner-only table.
     const restored = fp((s) => s.replace("grants:rel|clients|{postgres=arwdDxtm/postgres}|postgres", "grants:rel|clients|{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres}|postgres"));
     const problems = chainProblems(fp(), restored);
     expect(problems.some((p: string) => p.startsWith("EXTRA GRANT") && p.includes("anon=arwdDxtm/postgres"))).toBe(true);

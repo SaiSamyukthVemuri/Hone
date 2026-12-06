@@ -8,11 +8,6 @@ import { OpsStoreError } from "@/lib/google-calendar/sync/link-transition-store"
 import type { AppointmentState, LinkRow, OpsLinkStore, TransitionArgs, TransitionResult } from "@/lib/google-calendar/sync/link-transition-store";
 import { createCalendarSyncOperations, type OperationDeps } from "@/lib/google-calendar/sync/operations";
 
-// Phase B2.3-c1 — create / placeholder-update / real-update / delete + provider
-// reconciliation, at the MOCKED-OPERATION unit level (GoogleRestClient methods and
-// the transactional store are mocked). Actual REST transport composition is covered
-// separately in operations-transport.test.ts. No real Google call, no DB.
-
 const STUDIO = "s1";
 const CONN = "c1";
 const APPT = "a1";
@@ -133,7 +128,6 @@ describe("create / placeholder create-and-bind", () => {
     const { store: st, calls } = store({ link: link(), appt: appt() });
     const res = await run("event.create", { rest: r, store: st }, ctx());
     expect(res).toEqual({ code: "ok" });
-    // addendum §2: adoption PATCHes the current payload (If-Match from the GET) BEFORE binding.
     expect(r.patchEvent).toHaveBeenCalledTimes(1);
     expect((r.patchEvent as ReturnType<typeof vi.fn>).mock.calls[0][0].etag).toBe("etag-get");
     expect(calls.some((c) => c.action === "bind_confirmed")).toBe(true);
@@ -191,8 +185,6 @@ describe("create / placeholder create-and-bind", () => {
       if (a.action === "bind_confirmed") { n++; return n === 1 ? { status: "rejected", code: "bound_older_version" } : { status: "ok", code: "bound" }; }
       return { status: "ok", code: a.action };
     } });
-    // After bound_older_version the op re-fences; the (still-placeholder) mock link stays create-mode,
-    // so it retries bind and succeeds — proving the reject is not a silent success.
     const res = await run("event.create", { rest: r, store: st }, ctx());
     expect(res.code).toBe("ok");
     expect(calls.filter((c) => c.action === "bind_confirmed").length).toBeGreaterThanOrEqual(1);
@@ -231,7 +223,7 @@ describe("response validation (§7)", () => {
       const r = rest({ insertEvent: vi.fn(async () => evOk(bad, etag)), getEvent: vi.fn(async () => evOk(evMarker(LINK_ID), "etag-get")) });
       const { store: st } = store({ link: link(), appt: appt() });
       expect((await run("event.create", { rest: r, store: st }, ctx()))).toEqual({ code: "ok" });
-      expect(r.getEvent).toHaveBeenCalled(); // reconciled via GET, never bound from the unvalidated 2xx
+      expect(r.getEvent).toHaveBeenCalled();
     }
   });
 
@@ -269,7 +261,7 @@ describe("real update", () => {
     const r = rest({ patchEvent: vi.fn(async () => pcf()), getEvent: vi.fn(async () => evOk(evMarker("other"))) });
     const { store: st } = store({ link: realLink(), appt: appt() });
     expect((await run("event.update", { rest: r, store: st }, ctx({ opType: "event.update" }))).code).toBe("terminal_conflict");
-    expect((r.patchEvent as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1); // never reapplied
+    expect((r.patchEvent as ReturnType<typeof vi.fn>).mock.calls.length).toBe(1);
   });
 
   it("404 / cancelled -> rotate to a fresh id (never bind cancelled)", async () => {
@@ -370,7 +362,6 @@ describe("DB read failure (§8) and 401 invalidation (§9)", () => {
   }
 
   it("replacement-link reload (loadLinkById) throw after rotation -> retry_transient", async () => {
-    // Force a rotation (404 on patch of a real link) then fail the replacement reload.
     const r = rest({ patchEvent: vi.fn(async () => notFound()) });
     const { store: st } = store({ link: link({ googleEventId: deriveEventId(STUDIO, LINK_ID), googleEtag: "e", lastHoneVersion: 2 }), appt: appt() });
     (st.loadLinkById as ReturnType<typeof vi.fn>).mockImplementation(async () => { throw new OpsStoreError("loadLinkById"); });
@@ -419,9 +410,9 @@ describe("update 2xx verification (§2)", () => {
       const r = rest({ patchEvent: vi.fn(async () => evOk(bad, etag)), getEvent: vi.fn(async () => evOk(evMarker(LINK_ID), "e-get")) });
       const { store: st, calls } = store({ link: realLink(), appt: appt() });
       expect((await run("event.update", { rest: r, store: st }, upd())).code).toBe("ok");
-      expect(r.getEvent).toHaveBeenCalledTimes(1); // reconciled
+      expect(r.getEvent).toHaveBeenCalledTimes(1);
       const uc = calls.find((c) => c.action === "update_confirmed");
-      expect(uc?.googleEtag).toBe("e-get"); // persisted the GET etag, NEVER the old stored etag
+      expect(uc?.googleEtag).toBe("e-get");
     }
   });
 
@@ -435,7 +426,7 @@ describe("update 2xx verification (§2)", () => {
 
 describe("fresh-ETag required on recovery paths (§3)", () => {
   const realLink = () => link({ googleEventId: deriveEventId(STUDIO, LINK_ID), googleEtag: "e-old" });
-  const noEtag = (linkId: string, extra: Record<string, unknown> = {}) => evOk(evMarker(linkId, extra), ""); // GET with empty ETag
+  const noEtag = (linkId: string, extra: Record<string, unknown> = {}) => evOk(evMarker(linkId, extra), "");
 
   it("412 PATCH + GET without ETag -> no second PATCH (retry_transient)", async () => {
     const r = rest({ patchEvent: vi.fn(async () => pcf()), getEvent: vi.fn(async () => noEtag(LINK_ID)) });
@@ -473,7 +464,6 @@ describe("re-fence DELETE follow-up (§4) — state changes between GET and the 
   function delete412Setup(refenceLink: LinkRow | null, refenceAppt: AppointmentState | null) {
     const r = rest({ deleteEvent: vi.fn(async () => pcf()), getEvent: vi.fn(async () => evOk(evMarker(LINK_ID), "e-get")) });
     const { store: st } = store({ link: realLink(), appt: appt({ status: "cancelled" }) });
-    // first fence load proceeds (cancelled appt + real link); re-fence load returns the changed state.
     (st.loadActiveLinkByEntity as ReturnType<typeof vi.fn>).mockResolvedValueOnce(realLink()).mockResolvedValue(refenceLink);
     (st.loadAppointmentState as ReturnType<typeof vi.fn>).mockResolvedValueOnce(appt({ status: "cancelled" })).mockResolvedValue(refenceAppt);
     return { r, st };

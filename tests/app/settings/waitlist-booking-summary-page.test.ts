@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The summary is owner-only, read-only and counts only. Page-level pins on where it is read and what it may call.
 const root = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 const PAGE = read("app/(app)/settings/waitlist/page.tsx");

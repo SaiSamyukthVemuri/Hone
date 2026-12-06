@@ -2,10 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// Studio time-format preference wiring (migration 0109). vitest env is "node"
-// (no DOM) → the threading is verified by source pins. Formatter behavior is
-// unit-tested in tests/lib/time-format.test.ts; the DB contract in
-// tests/db/studio-time-format-preference.db.test.ts.
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -22,7 +18,6 @@ describe("centralized helper (no ad-hoc formatting)", () => {
     expect(HELPER).toMatch(/export type TimeFormat = "12h" \| "24h"/);
     expect(HELPER).toMatch(/export function resolveTimeFormat/);
     expect(HELPER).toMatch(/export function formatTimeForStudio/);
-    // resolver defaults to 12h (pre-migration safe: undefined/null → 12h)
     expect(HELPER).toMatch(/time_format_preference === "24h" \? "24h" : "12h"/);
   });
 });
@@ -35,11 +30,8 @@ describe("settings UI + save", () => {
     expect(STUDIO_FORM).toMatch(/initialTimeFormat/);
   });
   it("save writes time_format_preference best-effort (pre-migration safe) and defaults to 12h", () => {
-    // Written by the owner-only display-preferences action (settings redesign D1);
-    // an absent or unknown value is REFUSED, never defaulted over a saved one.
     expect(STUDIO_ACTION).toMatch(/time_format_preference: rawTimeFormat/);
     expect(STUDIO_ACTION).toMatch(/rawTimeFormat !== "12h" && rawTimeFormat !== "24h"/);
-    // tolerate the missing column until 0109 is applied; surface other errors
     expect(STUDIO_ACTION).toMatch(/PGRST204|42703|time_format_preference/);
   });
 });
@@ -52,7 +44,6 @@ describe("practitioner-facing surfaces use the preference", () => {
   });
   it("DayColumn formats DISPLAY via the helper but keeps 24h for positioning", () => {
     expect(DAYCOL).toMatch(/formatTimeForStudio\(start, tz, timeFormat\)/);
-    // positioning still parses a 24h HH:MM string — must NOT be the display value
     expect(DAYCOL).toMatch(/const localTime = localTimeString\(start, tz\); \/\/ 24h/);
     expect(DAYCOL).toMatch(/localTime\.split\(":"\)\.map\(Number\)/);
   });
@@ -61,9 +52,8 @@ describe("practitioner-facing surfaces use the preference", () => {
     expect(DASH).toMatch(/timeFormat=\{resolveTimeFormat\(studio\)\}/);
   });
   it("availability block DISPLAY uses the preference; the form INPUT stays 24h", () => {
-    expect(BLOCKS).toMatch(/const time = formatTimeForStudio\(d, tz, format\)/); // display
-    // the <input> value formatter is untouched (machine 24h HH:MM)
+    expect(BLOCKS).toMatch(/const time = formatTimeForStudio\(d, tz, format\)/);
     expect(BLOCKS).toMatch(/function formatTimeForInput/);
-    expect(BLOCKS).toMatch(/hour12: false/); // still present, for formatTimeForInput
+    expect(BLOCKS).toMatch(/hour12: false/);
   });
 });

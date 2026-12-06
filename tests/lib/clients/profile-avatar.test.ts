@@ -17,8 +17,6 @@ describe("initials avatar", () => {
   });
 });
 
-// Sam: the profile layout is INDEPENDENT of held 0275 (the ID photo). Every file PB writes is scanned,
-// so a later addition cannot quietly bring a photo or 0275 dependency into the shell.
 const FORBIDDEN =
   /\b0275\b|identification[_ -]?(photo|image)|id[_-]photo|portrait|ClientPortrait|PortraitControl|signedClientPortraitUrl|clientPortraitEnabled|portrait_image_id/i;
 

@@ -6,31 +6,15 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// UI-01G (#667) — browser acceptance for the Cluster B touch floor.
-//
-// The unit suite proves the CONTRACT the source declares. It cannot prove what
-// the browser computes. This measures the real boxes, the real focus paint, the
-// real wrap at 390px, and that the row still behaves like navigation.
-//
-// The controls: the Sessions-tab action row on the Client Profile
-// (client-appointment-timeline), which was `px-3 py-1.5 text-xs` = ~30px with
-// no focus indicator on any of its thirteen Cluster B controls.
-
 const IPHONE = {
   viewport: { width: 390, height: 844 },
   hasTouch: true,
   isMobile: true,
   deviceScaleFactor: 3,
-  // The viewport META matters: Playwright's isMobile without it yields a 980px
-  // layout viewport, which wrongly activates `md:` and silently hides controls.
   userAgent:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
 };
 
-// Seeded PER TEST rather than in beforeAll: the two describe blocks carry
-// different `test.use()` contexts, and per-test seeding keeps each run's rows
-// unique — which is also what makes concurrent worktrees safe on the shared
-// stack without anyone resetting it.
 async function freshProfile() {
   const seed: E2eSeed = await seedE2eStudio();
   const charted = await seedE2eEndedAppointmentSession(seed, {
@@ -47,7 +31,6 @@ async function box(l: Locator) {
   return b;
 }
 
-/** Does a real tap at (x,y) land on this element, or on something above it? */
 async function hitTestsTo(page: Page, l: Locator, x: number, y: number) {
   const handle = await l.elementHandle();
   return page.evaluate(
@@ -63,14 +46,6 @@ async function timelineControls(page: Page, clientId: string) {
   await page.goto(`/clients/${clientId}?tab=sessions`);
   await page.waitForLoadState("networkidle");
 
-  // THE TIMELINE GROUPS ARE <details>, AND ONLY `needsCharting` OPENS BY
-  // DEFAULT. A charted appointment therefore lands in a COLLAPSED group, and
-  // its actions are present in the DOM but not tappable. Expand it first, the
-  // way a practitioner does.
-  //
-  // This is also why geometry alone is not acceptance: inside a closed
-  // <details> these anchors still report a 104x44 box to
-  // getBoundingClientRect. Only a visibility-aware locator tells the truth.
   const groups = page.locator("details:has(a)");
   const gn = await groups.count();
   for (let i = 0; i < gn; i++) {
@@ -103,7 +78,6 @@ test.describe("UI-01G: Cluster B on a touch device", () => {
       const b = await box(c);
       expect(b.height, `"${name}" is under the thumb floor`).toBeGreaterThanOrEqual(44);
 
-      // A box that measures 44px but is overlapped by a sibling is not a target.
       const inset = 3;
       expect(await hitTestsTo(page, c, b.x + b.width / 2, b.y + b.height / 2), `"${name}" centre`).toBe(true);
       expect(await hitTestsTo(page, c, b.x + inset, b.y + inset), `"${name}" top-left`).toBe(true);
@@ -119,9 +93,6 @@ test.describe("UI-01G: Cluster B on a touch device", () => {
     await loginAsOwner(page, seed);
     const controls = await timelineControls(page, clientId);
     const first = controls.first();
-    // REAL Tab, not .focus(): `:focus-visible` is a keyboard heuristic and
-    // Chromium does not apply it to programmatic focus, so .focus() would
-    // report "no ring" on a control that rings correctly for a real user.
     await page.locator("body").click({ position: { x: 2, y: 2 } });
     let reached = false;
     for (let i = 0; i < 60 && !reached; i++) {
@@ -134,7 +105,6 @@ test.describe("UI-01G: Cluster B on a touch device", () => {
       return { shadow: s.boxShadow, outline: s.outlineStyle, fv: el.matches(":focus-visible") };
     });
     expect(ring.fv, "Tab focus must match :focus-visible").toBe(true);
-    // Before this slice NONE of the thirteen carried focus-visible at all.
     expect(
       ring.shadow !== "none" || ring.outline !== "none",
       "a keyboard-focused action must paint an indicator",
@@ -167,24 +137,16 @@ test.describe("UI-01G: Cluster B on a touch device", () => {
     await loginAsOwner(page, seed);
     const controls = await timelineControls(page, clientId);
     const href = await controls.first().getAttribute("href");
-    // Pin the control by its destination, resolved ONCE. `controls` finds links by their exact text, and a PendingLink gains a screen-reader
-    // "Opening…" status inside the anchor the moment it is pressed, so its text stops matching and `controls.first()` would silently
-    // resolve to the NEXT link (a different destination) for the second activation. That is a locator artefact, not a swallowed tap: the
-    // second press must land on the SAME control.
     const target = page.locator(`a:visible[href="${href}"]`).first();
     await target.click({ noWaitAfter: true });
     await target.click({ noWaitAfter: true, force: true }).catch(() => undefined);
     await page.waitForURL(`**${href}`, { timeout: 20_000 });
     expect(page.url()).toContain(href!);
-    // Still interactive after the double activation — not stuck mid-transition.
     await expect(page.locator("body")).toBeVisible();
   });
 });
 
 test.describe("UI-01G: desktop density is not inflated", () => {
-  // The negative control for the pointer gate. Without it, the touch
-  // assertions above would pass equally for a change that grew every desktop
-  // control — which is exactly what CONTROL_COMPACT_FINE_POINTER prevents.
   test.use({ viewport: { width: 1280, height: 900 }, hasTouch: false });
 
   test("a fine pointer keeps the compact box, and still paints focus", async ({ page }) => {

@@ -8,7 +8,6 @@ import { STATEMENT_MONTH_NOTICE, STATEMENT_NO_TOTAL, STATEMENT_UNNAMED_PRACTITIO
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-// HON-64 Slice A review findings, pinned by rendering the real view with synthetic data.
 const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   appointmentId: "a1",
   chargeReason: "session_payment",
@@ -35,12 +34,6 @@ import { STATEMENT_FRAMING } from "@/lib/finance/statement-copy";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// The Studio tab, restyled to the approved reference. PRESENTATION ONLY: every figure, sentence and rule is unchanged; these pin what the new layout adds
-// (the sage summary card, the method bar, the breakdown behind a disclosure, the paged latest-first visit table) and that none of it can disagree with the
-// totals. Synthetic records only.
-
-// The tabs stay visible when the Studio read fails, and a row is not "Paid" when what was collected is below the price the visit was settled against, or
-// when nothing was collected. Synthetic records only.
 const cash = (cents: number) => ({ kind: "collected_cash" as const, cents });
 const card = (cents: number) => ({ kind: "collected_card_session" as const, cents });
 
@@ -99,7 +92,7 @@ describe("the row pill in the rendered table", () => {
     const out = await renderFix({ settle: [{ appointmentId: "v1", method: "paid_cash", amountCents: 5000, currency: "cad" }], settlementQuotes: { v1: 10000 } });
     expect(out).toMatch(/>Payment not confirmed<\/span><span[^>]*>Part settled; the rest is not confirmed<\/span>/);
     expect(out).not.toMatch(/>Paid<\/span>/);
-    expect(out).toMatch(/text-right[^"]*"[^>]*>\$50\.00 CAD</); // the amount shown is still what was collected, not a balance
+    expect(out).toMatch(/text-right[^"]*"[^>]*>\$50\.00 CAD</);
     expect(out).not.toMatch(/\bowed?\b|\bdue\b/i);
   });
   it("the same $50 with no quote reads Payment recorded; an exact $100 of $100 reads Paid; a $0 cash settlement is never Paid", async () => {
@@ -164,7 +157,6 @@ describe("the loader carries the settled quote, and only a clean one", () => {
   });
 });
 
-// Fidelity pass against the approved reference (heading, explanatory text placement, service, links, dash). Synthetic records only.
 const withInfo = { visitInfo: { v1: { clientName: "Client v1", clientId: "client-1", serviceName: "Service", minutes: 30 } } };
 
 describe("heading and the explanatory text", () => {
@@ -202,7 +194,7 @@ describe("the visit row", () => {
     const out = await renderFix({ view: withInfo, settle: [{ appointmentId: "v1", method: "still_owes", amountCents: 0, currency: "cad" }] });
     expect(out).toMatch(/<span aria-hidden="true">—<\/span><span class="sr-only">no amount<\/span>/);
     const table = out.slice(out.indexOf('aria-labelledby="stmt-visits"'));
-    expect(table.slice(0, table.indexOf("</summary>")).match(/no amount/g)?.length).toBe(1); // the one copy is the sr-only text asserted above
+    expect(table.slice(0, table.indexOf("</summary>")).match(/no amount/g)?.length).toBe(1);
   });
   it("no row carries 'Marked still owing (a note, not an amount)' under a pill that already says it", async () => {
     const out = await renderFix({ view: withInfo, settle: [{ appointmentId: "v1", method: "still_owes", amountCents: 0, currency: "cad" }] });

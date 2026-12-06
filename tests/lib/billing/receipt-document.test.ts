@@ -8,17 +8,6 @@ import {
   type ReceiptFacts,
 } from "@/lib/billing/receipt-document";
 
-// ===========================================================================
-// PAY-RECEIPT-PDF — the canonical receipt document
-// ===========================================================================
-//
-// The refactor that made a PDF possible moved the receipt's facts AND its
-// approved wording out of the email template. The email is the surface that
-// already shipped and was legally signed off, so the bar for the refactor is
-// not "looks right" — it is BYTE-IDENTICAL. The golden fixture was captured
-// from the pre-refactor template at the base SHA.
-// ===========================================================================
-
 type GoldenCase = { subject: string; html: string; text: string };
 const GOLDEN = JSON.parse(
   readFileSync(
@@ -66,7 +55,6 @@ const CASES: Record<string, Parameters<typeof buildPaymentReceiptEmail>[0]> = {
   },
 };
 
-/** Collapse whitespace runs that sit BETWEEN tags. Nothing a client renders. */
 const collapseInterTag = (html: string): string =>
   html.replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
 
@@ -81,8 +69,6 @@ describe("the refactor changed no rendered byte of the approved email", () => {
   it.each(["live_full", "live_no_last4", "escaping"])(
     "%s: the APPROVED LIVE html is byte-identical",
     (key) => {
-      // The live branch is the legally signed-off surface. It is held to the
-      // strictest bar: not one byte moved.
       expect(buildPaymentReceiptEmail(CASES[key]!).html).toBe(GOLDEN[key]!.html);
     },
   );
@@ -94,27 +80,18 @@ describe("the refactor changed no rendered byte of the approved email", () => {
   });
 
   it("the ONLY raw html difference anywhere is whitespace, and only in TEST-mode rows", () => {
-    // Stated precisely rather than waved at. The historical template put the
-    // optional Charge row on its own conditional line, so `<br/>` sits AFTER
-    // the newline there and BEFORE it on every other row -- an inconsistency
-    // no uniform rule reproduces. Rather than encode a cosmetic artifact into
-    // the canonical data model, the difference is bounded and proven here.
     const differing: string[] = [];
     for (const key of Object.keys(CASES)) {
       const got = buildPaymentReceiptEmail(CASES[key]!).html;
       const want = GOLDEN[key]!.html;
       if (got === want) continue;
       differing.push(key);
-      // Identical once every whitespace character is removed: so the only
-      // edits are whitespace, never a character of content or markup.
       expect(got.replace(/\s/g, "")).toBe(want.replace(/\s/g, ""));
     }
-    // Exactly the three TEST-mode cases, and no live one.
     expect(differing.sort()).toEqual(["empty_names", "test_full", "test_no_charge_no_contact"]);
   });
 
   it("ANTI-VACUITY: the fixture is real, and a changed fact would fail", () => {
-    // Without this, an empty or self-generated fixture would pass everything.
     expect(Object.keys(GOLDEN)).toHaveLength(6);
     expect(GOLDEN.live_full!.subject).toBe(
       "Receipt from Willow Physio: Session payment $125.00 CAD",
@@ -134,8 +111,6 @@ describe("the wording matches the 2026-07-04 approval record", () => {
   });
 
   it("renders the approved live strings verbatim", () => {
-    // docs/16_LIVE_PAYMENTS_READINESS.md §17.14 records that "the actual
-    // strings in the code are the source of truth". These are those strings.
     expect(live.lead).toBe(
       "This receipt confirms that a card payment was processed by Willow Physio.",
     );
@@ -160,7 +135,6 @@ describe("the wording matches the 2026-07-04 approval record", () => {
   });
 
   it("the live detail block carries the card last-4 and NO Stripe ids", () => {
-    // The approval is explicit: live shows payment method, not PI/Charge ids.
     const labels = live.detailRows.map((r) => r.label);
     expect(labels).toEqual(["Studio", "Amount", "Reason", "Date", "Payment method"]);
     const values = live.detailRows.map((r) => r.value).join(" ");
@@ -193,8 +167,6 @@ describe("settlement is a discriminant, and unapproved live copy is refused", ()
   });
 
   it("REFUSES to build a LIVE external receipt — that copy has no approval", () => {
-    // The 2026-07-04 sign-off is specifically about a CARD payment. Modelling
-    // the shape must not create a path to unapproved client-facing wording.
     expect(() => buildReceiptDocument(externalFacts(true))).toThrow(UnapprovedReceiptCopyError);
   });
 
@@ -206,15 +178,11 @@ describe("settlement is a discriminant, and unapproved live copy is refused", ()
       const doc = buildReceiptDocument({ ...externalFacts(false), settlement: { kind: "external", method } });
       const value = doc.detailRows.find((r) => r.label === "Payment method")?.value;
       expect(value).toBe(SETTLEMENT_BADGE_LABEL[method]);
-      // The repo rule: no label says a bare "Paid" — that word is reserved for
-      // money Hone actually verified.
       expect(value).not.toBe("Paid");
     }
   });
 
   it("NO RUNTIME PATH constructs an external receipt yet", () => {
-    // "No external-payment triggers" is a scope boundary, so it is proven, not
-    // promised. The only production adapter builds a card settlement.
     const src = readFileSync(
       join(process.cwd(), "lib/email/templates/payment-receipt.ts"),
       "utf8",

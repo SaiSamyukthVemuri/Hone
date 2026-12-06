@@ -7,16 +7,10 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Migration 0113 admin_action_events: append-only, service-role-only OPERATOR
-// audit log. Proves: service-role inserts work; normal authenticated users can
-// neither READ nor WRITE it (RLS has NO policies); it is append-only; and it has
-// no column for any secret/PII.
-
 let a: SeededStudio;
 
 beforeAll(async () => {
   a = await seedStudio("aae");
-  // The app's only write path is the service-role helper; simulate it here.
   await adminQuery(
     `insert into public.admin_action_events
        (actor_user_id, actor_email, actor_role, studio_id, target_type, target_id, action, outcome, metadata)

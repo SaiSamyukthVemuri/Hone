@@ -8,21 +8,15 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Migration 0107 (schema only): encrypted-token columns + OWNER-only management.
-// This PR (350A) does not include the crypto helper or the sender; it inserts an
-// opaque ciphertext-shaped value to prove: the schema stores an opaque token
-// blob (no raw-token column), and only OWNERS can manage provider config (RLS
-// via is_studio_owner). No raw token is ever placed in a row.
-
-const OPAQUE = "iv64==:tag64==:ciphertext64=="; // stand-in for AES-GCM ciphertext
+const OPAQUE = "iv64==:tag64==:ciphertext64==";
 let a: SeededStudio;
 let b: SeededStudio;
 let memberOfA: { userId: string };
 
 beforeAll(async () => {
-  a = await seedStudio("trk107-a"); // a.userId is the OWNER
+  a = await seedStudio("trk107-a");
   b = await seedStudio("trk107-b");
-  memberOfA = await seedMember(a, "trk107-a-member"); // non-owner practitioner
+  memberOfA = await seedMember(a, "trk107-a-member");
   await adminQuery(
     `insert into public.studio_tracking_providers
        (studio_id, provider, enabled, browser_tag_id, encrypted_server_token, server_token_last4, token_status, server_token_added_at)

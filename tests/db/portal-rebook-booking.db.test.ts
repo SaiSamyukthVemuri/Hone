@@ -3,23 +3,6 @@ import { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
 
-// ===========================================================================
-// EMERG-PORTAL-REBOOK-01 — the guarantees the portal action LEANS ON, proved
-// against the real database rather than against a fake.
-// ===========================================================================
-//
-// The action passes `session.studioId` and `session.clientId` to
-// `create_public_appointment` and relies on the command to refuse everything
-// it must refuse under the studio lock. Those refusals are the second half of
-// the identity boundary: even if the TypeScript were wrong, the database has
-// to say no. Nothing here mocks anything.
-//
-// WHY THE COMMAND AND NOT THE ACTION. The action's own pre-lock re-check runs
-// BEFORE the studio lock and is therefore advisory by construction. What
-// actually decides is this command, and what the unit suite cannot reach is
-// the real availability contract: working hours, blockouts, buffers, the
-// exclusion constraint, and exact membership of the re-derived public grid.
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 
 type Fixture = {
@@ -31,12 +14,10 @@ type Fixture = {
   serviceId: string;
   inactiveServiceId: string;
   otherStudioServiceId: string;
-  /** An offered start: an open weekday at the studio's opening hour + 1h. */
   candidate: string;
   candidateDate: string;
 };
 
-/** A studio open 09:00-17:00 UTC every day, with one active 60-minute service. */
 async function seedStudio(label: string, bufferMinutes = 0) {
   const studioId = randomUUID();
   const userId = randomUUID();
@@ -101,7 +82,6 @@ async function seedClient(
   return id;
 }
 
-/** `select * from create_public_appointment(...)`, one row. */
 async function book(args: {
   studioId: string;
   clientId: string;
@@ -136,8 +116,6 @@ beforeAll(async () => {
   const a = await seedStudio("a");
   const b = await seedStudio("b");
 
-  // Ten days out, at 10:00 UTC — an open day, and a start the public grid
-  // offers (opening hour 09:00 plus one 60-minute step).
   const day = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
   const candidateDate = day.toISOString().slice(0, 10);
   const candidate = `${candidateDate}T10:00:00.000Z`;
@@ -160,7 +138,6 @@ afterAll(async () => {
   await closePool();
 });
 
-/** Keep each test's instant distinct so a booking never blocks its neighbour. */
 function at(hour: number): string {
   return `${fx.candidateDate}T${String(hour).padStart(2, "0")}:00:00.000Z`;
 }
@@ -313,8 +290,6 @@ describe("H + I. the availability contract still holds", () => {
   });
 
   it("refuses a start that is not ON the offered grid", async () => {
-    // 10:17 sits inside working hours and collides with nothing, but the public
-    // page would never offer it. Exact membership is the point.
     const out = await book({
       studioId: fx.studioId,
       clientId: fx.clientId,
@@ -355,8 +330,6 @@ describe("H + I. the availability contract still holds", () => {
     const client = await seedClient(blocked.studioId, "Blocked Client", false);
     const day = new Date(Date.now() + 12 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-    // POSITIVE CONTROL FIRST: the instant books before the blockout exists, so
-    // the refusal below is attributable to the blockout and not to the seed.
     const before = await book({
       studioId: blocked.studioId,
       clientId: client,
@@ -397,8 +370,6 @@ describe("H + I. the availability contract still holds", () => {
     });
     expect(first.result).toBe("created");
 
-    // 11:00 starts exactly when the 10:00-11:00 appointment ends, so it lands
-    // inside the 30-minute buffer and must be refused.
     const inBuffer = await book({
       studioId: buffered.studioId,
       clientId: client,
@@ -408,7 +379,6 @@ describe("H + I. the availability contract still holds", () => {
     expect(inBuffer.result).not.toBe("created");
     expect(inBuffer.appointment_id).toBeNull();
 
-    // NON-VACUITY: a start clear of the buffer is still offered and accepted.
     const clear = await book({
       studioId: buffered.studioId,
       clientId: client,
@@ -437,8 +407,6 @@ describe("J. one press = one appointment, even for two simultaneous presses", ()
           `select result, appointment_id from public.create_public_appointment($1,$2,$3,$4,$5,null,null)`,
           [studio.studioId, client, service, instant, hash64()],
         );
-      // Both dispatched before either is awaited: the command's own studio lock
-      // is what serialises them, not the test.
       const [ra, rb] = await Promise.all([call(a), call(b)]);
       const results = [ra.rows[0].result, rb.rows[0].result];
       expect(
@@ -461,10 +429,6 @@ describe("J. one press = one appointment, even for two simultaneous presses", ()
 
 describe("the command takes no parameter that could widen this surface", () => {
   it("accepts exactly the seven the portal action sends", async () => {
-    // `proargnames` holds INPUT names followed by the OUT columns of the
-    // RETURNS TABLE, so it is sliced to `pronargs` — the input arity. Reading
-    // the whole array would quietly assert the return shape as well and go red
-    // for a reason that has nothing to do with the surface being pinned.
     const r = await adminQuery(
       `select p.proargnames[1:p.pronargs] as in_args
          from pg_proc p

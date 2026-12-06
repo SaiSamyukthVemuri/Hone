@@ -2,17 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #175. Source-grep tests pin the safety invariants of the
-// reason-agnostic receipt helper. Runtime behavior (template
-// rendering, label fallback) is covered by
-// tests/lib/email/payment-receipt.test.ts; this file pins:
-//   * server-only boundary
-//   * eligibility gates BEFORE the email send
-//   * atomic claim shape
-//   * truthful update-on-success vs update-on-failure
-//   * no new Stripe call
-//   * no SMS / no live-mode change / no manual_fee touch
-
 const HELPER_PATH = path.resolve(
   __dirname,
   "../../../lib/billing/payment-receipt.ts",
@@ -41,10 +30,6 @@ describe("sendPaymentChargeReceipt: server boundary + dependencies", () => {
   });
 
   it("renders the email from the ONE canonical receipt document (renderReceiptEmail, the same builder the template wraps) + chargeReasonLabel helper", () => {
-    // HON-58: the sender builds the document once and renders it as the email and
-    // as the PDF, so a Client row can never appear in one and not the other.
-    // renderReceiptEmail(buildReceiptDocument(toReceiptFacts(x))) is exactly what
-    // buildPaymentReceiptEmail(x) returns.
     expect(HELPER).toMatch(/renderReceiptEmail\(receiptDoc\)/);
     expect(HELPER).toMatch(/receiptDoc = buildReceiptDocument\(hon58Facts\)/);
     expect(HELPER).toMatch(/receiptDoc = buildReceiptDocument\(baseFacts\)/);
@@ -115,9 +100,6 @@ describe("sendPaymentChargeReceipt: atomic claim shape", () => {
   });
 
   it("returns the post-update row id so the action can detect a lost race", () => {
-    // claimedRows.length === 0 means the row moved between SELECT
-    // and UPDATE; the action re-reads and returns already_sent
-    // or in_flight.
     expect(HELPER).toMatch(/claimedRows\.length === 0/);
   });
 });
@@ -145,20 +127,6 @@ describe("sendPaymentChargeReceipt: write on success", () => {
 
 describe("sendPaymentChargeReceipt: write on retryable failure (release claim)", () => {
   it("an AMBIGUOUS failure HOLDS the claim and never releases it", () => {
-    // BEHAVIOUR CHANGE, DELIBERATE. This previously asserted
-    // `sendResult.retryable -> receipt_status: null`, i.e. the claim was released
-    // so a later attempt could retry.
-    //
-    // `retryable` covers timeout, network failure, an empty response and 5xx --
-    // every case where the request reached Resend, or may have, so DELIVERY IS
-    // UNKNOWN. Releasing the claim there lets the next caller send a second
-    // receipt for a charge that may already have been receipted, and once several
-    // concurrent charge invocations can reach the sender that stops being
-    // theoretical. The file's own comment named the hazard on the
-    // failure-to-release path while the success path did it anyway.
-    //
-    // The row now stays at 'sending' -- truthful: a send was started and its
-    // outcome is unknown -- and an operator reconciles with the provider.
     const at = HELPER.search(/if \(sendResult\.retryable\)/);
     expect(at).toBeGreaterThan(-1);
     const branch = HELPER.slice(at, HELPER.indexOf("  // Terminal failure", at));
@@ -171,9 +139,6 @@ describe("sendPaymentChargeReceipt: write on retryable failure (release claim)",
   });
 
   it("a PRE-DISPATCH failure still releases the claim, because nothing was sent", () => {
-    // The asymmetry that makes the above safe rather than merely strict. A PDF
-    // failure never reaches the provider, so delivery is definitively "no" and
-    // the claim is released for a later attempt.
     const at = HELPER.indexOf("async function releaseAfterPdfFailure");
     expect(at).toBeGreaterThan(-1);
     const fn = HELPER.slice(at, at + 1400);
@@ -182,17 +147,12 @@ describe("sendPaymentChargeReceipt: write on retryable failure (release claim)",
   });
 
   it("an ambiguous failure records a CRITICAL ops_alert naming the held claim", () => {
-    // Critical rather than warning, because holding the claim removes the
-    // self-healing that made a released claim a warning: the row cannot proceed
-    // until a person reconciles with the provider.
     expect(HELPER).toMatch(
       /severity:\s*"critical"[\s\S]{0,600}event:\s*"payment_receipt_send_ambiguous_claim_held"/,
     );
   });
 
   it("an ambiguous failure returns the ambiguous reason, not a retryable one", () => {
-    // "try again in a moment" is advice that must not be given when a duplicate
-    // is the risk, so the caller is handed the ambiguous outcome instead.
     const at = HELPER.search(/if \(sendResult\.retryable\)/);
     const branch = HELPER.slice(at, HELPER.indexOf("  // Terminal failure", at));
     expect(branch).toMatch(/reason:\s*"send_ambiguous_state_not_recorded"/);
@@ -225,21 +185,12 @@ describe("sendPaymentChargeReceipt: write on terminal failure", () => {
 });
 
 describe("PR #175 patch: sent-email but DB-update-failed safety", () => {
-  // Bug fixed by the patch: the initial PR returned ok:true even
-  // when the post-send UPDATE to stamp receipt_status='sent'
-  // failed. That lost the truthful state -- the email was in the
-  // wild, the row stayed at 'sending', and no ops_alert was
-  // recorded. The patch returns a distinct sent_but_record_update
-  // _failed outcome with a critical-severity ops_alert.
 
   it("the result type declares the new sent_but_record_update_failed reason", () => {
     expect(HELPER).toMatch(/"sent_but_record_update_failed"/);
   });
 
   it("the post-send UPDATE error branch returns ok:false with sent_but_record_update_failed", () => {
-    // The write-failure block must NOT return ok:true. Pin the
-    // shape: when writeErr is truthy on the success-path UPDATE,
-    // the helper returns {ok:false, reason:'sent_but_record_update_failed'}.
     expect(HELPER).toMatch(
       /if \(writeErr\)\s*\{[\s\S]{0,2000}reason:\s*"sent_but_record_update_failed"[\s\S]{0,1000}\}/,
     );
@@ -307,7 +258,6 @@ describe("sendPaymentChargeReceipt: card last-4 lookup is display-only + tenant-
   it("selects ONLY last4 from client_payment_methods (no full card / other card data)", () => {
     expect(HELPER).toMatch(/\.from\("client_payment_methods"\)/);
     expect(HELPER).toMatch(/\.select\("last4"\)/);
-    // Never selects a full card number or PAN-like column.
     expect(HELPER).not.toMatch(/\.select\([^)]*card_number/);
   });
 
@@ -323,7 +273,6 @@ describe("sendPaymentChargeReceipt: card last-4 lookup is display-only + tenant-
 
   it("passes the fetched last4 to the receipt template (display-only)", () => {
     expect(HELPER).toMatch(/last4: cardLast4/);
-    // The read is display-only — it must NOT gate/branch the charge or refund.
     expect(HELPER).not.toMatch(/paymentIntents\.|refunds\.create/);
   });
 
@@ -376,9 +325,6 @@ describe("sendPaymentChargeReceiptAction (server action)", () => {
       '"studio_missing"',
       '"send_failed_retryable"',
       '"send_failed_terminal"',
-      // PR #175 patch. The action's outcome union mirrors the
-      // helper's; this literal must appear so the UI can switch
-      // on the discriminated reason and surface the warning.
       '"sent_but_record_update_failed"',
       '"not_authorized"',
       '"database_error"',

@@ -4,11 +4,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-// HON-109 slice 1: the Overview and Clients-tab loader reads the studio's appointments ONCE and cuts them into the five ranges in memory, where it used to read
-// each range on its own (about three scans of the table). Every figure must be IDENTICAL. These tests run the original loader ("separate") and the new one
-// ("shared") against the SAME in-memory studio, behind a fake that really implements the keyset query (filters, ordering, the (starts_at, id) cursor and the
-// API's 1000-row truncation), and compare the WHOLE output: windows, comparison, history, follow-through and the Clients-tab money.
-
 import { NOW, STUDIO, studio, studioClient, synthetic, table } from "./helpers-synthetic-studio";
 
 type Clients = { sort: "spend"; chip: "all"; page: number };
@@ -40,12 +35,11 @@ describe("the five appointment sets: the shared read cuts exactly the rows the s
         const parsed = parseOverviewParams(raw, { strict: false, practitionerIds: new Set(["pr-1", "pr-2"]) });
         if (!parsed.ok) throw new Error("params");
         const resolved = resolvePeriod({ kind: parsed.params.periodKind, today: localDateString(now, studio.timezone), from: parsed.params.from, to: parsed.params.to, customComparison: parsed.params.compare });
-        if (!resolved.ok) return; // an invalid period never reads
+        if (!resolved.ok) return;
         const separate = await readSetsSeparately(studioClient(data).client, STUDIO, studio.timezone, resolved.period, now);
         const shared = await readSetsShared(studioClient(data).client, STUDIO, studio.timezone, resolved.period, now);
         expect(shared).not.toBeNull();
         expect(shared).toEqual(separate);
-        // anti-vacuity: the ranges are different, populated sets, so equality is not two empty lists
         expect((shared as NonNullable<typeof shared>).history.ok && (shared as NonNullable<typeof shared>).past.ok).toBe(true);
       });
     }
@@ -73,7 +67,6 @@ describe("the Overview read: the shared appointment read returns exactly what th
       expect(shared).toMatchObject({ access: "granted", ok: true });
       expect(shared).toEqual(separate);
     });
-    // the Clients tab adds the lifetime money for all history; two periods are enough to prove it
     if (!["month to date (default)", "custom range, preceding comparison"].includes(label)) continue;
     it(`Clients tab (with the lifetime money), ${label}: the whole output is identical`, async () => {
       const clients: Clients = { sort: "spend", chip: "all", page: 1 };
@@ -96,7 +89,6 @@ describe("the Overview read: the shared appointment read returns exactly what th
     const b = studioClient(data);
     await load(a.client, "separate", { period: "year_to_date" });
     await load(b.client, "shared", { period: "year_to_date" });
-    // 1,100 rows = 3 pages of 500 for one scan. The shared read makes one scan (3 pages); the separate reads together make far more.
     expect(b.log.appointmentPages).toBe(3);
     expect(a.log.appointmentPages).toBeGreaterThan(b.log.appointmentPages * 2);
   });
@@ -108,23 +100,20 @@ describe("the Overview read: failure and cap semantics are unchanged", () => {
   const data = synthetic();
   it("a failed shared read falls back to the separate reads and the answer is the same as theirs", async () => {
     const separate = await load(studioClient(data).client, "separate");
-    // page 2 of the shared read fails; the fallback's own reads then succeed
     const fallback = await load(studioClient(data, 2).client, "shared");
     expect(fallback).toEqual(separate);
   });
   it("a read that fails stays UNAVAILABLE, never zero, with the shared reader in use", async () => {
-    // every appointment page after the first read fails: the shared read fails, and so does each separate read in the fallback
     const failing = {
       from: (t: string) => (t === "appointments" ? table(t, data.appointments, { appointmentReads: 0, appointmentPages: 0 }, 1) : studioClient(data).client.from(t)),
     } as unknown as SupabaseClient;
     const r = await load(failing, "shared");
     expect(r).toMatchObject({ access: "granted", ok: true });
-    // the same client failing the same way gives the same answer from the separate reads
     const failingAgain = { from: (t: string) => (t === "appointments" ? table(t, data.appointments, { appointmentReads: 0, appointmentPages: 0 }, 1) : studioClient(data).client.from(t)) } as unknown as SupabaseClient;
     expect(r).toEqual(await load(failingAgain, "separate"));
   });
   it("more appointments than one read may return: the shared read gives up and the answer equals the separate reads' (capped sets unavailable)", async () => {
-    const big = synthetic(10_100); // over the 10,000 cap in total
+    const big = synthetic(10_100);
     const separate = await load(studioClient(big).client, "separate");
     const shared = await load(studioClient(big).client, "shared");
     expect(shared).toEqual(separate);

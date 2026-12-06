@@ -4,11 +4,6 @@ import {
   providerMoneyMismatchDetails,
 } from "@/lib/billing/provider-money-facts";
 
-// PAY-CCY-01 (#824). The pure rule every payment writer now applies before it
-// records a provider object: the provider's amount and currency must equal the
-// prepared attempt's, exactly. The writers' wiring is proved separately in
-// provider-money-mismatch-writers.test.ts.
-
 const CAD_150 = { amountCents: 15000, currency: "cad" };
 const USD_150 = { amountCents: 15000, currency: "usd" };
 
@@ -107,7 +102,6 @@ describe("compareProviderMoney: what the provider did not state is never a match
 
 describe("compareProviderMoney: no conversion, no defaulting", () => {
   it("never treats zero or a missing amount as matching a zero-cent preparation", () => {
-    // Attempts are > 0 by CHECK, but the rule must not lean on that.
     expect(
       compareProviderMoney({ amountCents: 0, currency: "cad" }, { amount: 0, currency: "cad" }),
     ).toEqual({ ok: true });

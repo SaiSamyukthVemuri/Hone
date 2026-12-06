@@ -3,26 +3,8 @@ import { seedE2eStudio, seedE2eDashboardMemoryClient } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen } from "./helpers/last-visit-details";
 
-// Dashboard memory visibility (Chloe production feedback) — real browser, real
-// local stack.
-//
-// REPRODUCED DEFECT. The Today appointment card clipped the two lines Chloe
-// reads before a client sits down, twice over: a 70-character JS cap on the
-// Remember note AND Tailwind's `truncate` (overflow:hidden; text-overflow:
-// ellipsis; white-space:nowrap) on BOTH that line and the latest-settings line.
-// At 390px the usable text column is ~246px, so the CSS clamp bit at roughly
-// 30-35 characters — long before the 70-character cap. The full text was
-// already in the payload; only the render threw it away.
-//
-// These specs assert the rendered text at iPhone width, not the source: the
-// note must appear IN FULL, wrap onto multiple lines, and never overlap the
-// row's action controls.
-
 const T = 20_000;
 
-// Deliberately long, multi-line, and containing an unbroken token — the three
-// things that could break the layout once the clamp is removed. Clinical
-// wording only; no client name, nothing from the reporter's screenshots.
 const LONG_NOTE_LINE_1 =
   "Upper lip: drop to energy level 8 next visit and re-check tolerance after the first pass.";
 const LONG_NOTE_LINE_2 = "Numbing applied 30 minutes ahead; client preferred shorter passes.";
@@ -37,9 +19,6 @@ function rememberLine(page: Page) {
   return page.getByTestId("dashboard-prep-remember").first();
 }
 
-// The combined Today card labels the watch line "Caution:" and the plan note
-// "Remember:" — the old card collapsed both into one "Remember:" line, which is
-// exactly the duplication the combined workflow removed.
 function cautionLine(page: Page) {
   return page.locator("span").filter({ hasText: /^Caution: / }).first();
 }
@@ -49,13 +28,10 @@ function setupLine(page: Page) {
 }
 
 test.describe("iPhone profile", () => {
-  // ENGINE NOTE: iPhone dimensions on the Chromium engine (the repo E2E engine),
-  // not real iOS Safari/WebKit.
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   test("the Remember note and latest-settings line show in FULL at 390px", async ({ page }) => {
     const seed = await seedE2eStudio();
-    // Seed the PLAN note: it is what the card labels "Remember:".
     await seedE2eDashboardMemoryClient(seed, {
       cautionNote: null,
       nextVisitNote: LONG_NOTE,
@@ -68,7 +44,6 @@ test.describe("iPhone profile", () => {
       expect(text).toContain(LONG_NOTE_LINE_1);
       expect(text).toContain(LONG_NOTE_LINE_2);
       expect(text).not.toContain("…");
-      // Longer than the old 70-character cap, so a regression is unmissable.
       expect(text.length).toBeGreaterThan(70);
     });
 
@@ -87,12 +62,10 @@ test.describe("iPhone profile", () => {
           clientWidth: node.clientWidth,
         };
       });
-      expect(metrics.whiteSpace).toBe("pre-wrap"); // intentional line breaks kept
+      expect(metrics.whiteSpace).toBe("pre-wrap");
       expect(metrics.textOverflow).not.toBe("ellipsis");
       expect(metrics.overflow).not.toBe("hidden");
-      // Multiple visual lines: taller than a single line box.
       expect(metrics.height).toBeGreaterThan(metrics.lineHeight * 1.5);
-      // Nothing is horizontally clipped inside the element.
       expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
     });
 
@@ -122,15 +95,13 @@ test.describe("iPhone profile", () => {
       const noteEl = rememberLine(page);
       const note = await noteEl.boundingBox();
       expect(note).not.toBeNull();
-      // Only controls that are NOT ancestors of the note itself — the row is
-      // wrapped in a Link that legitimately contains it.
       const overlaps = await noteEl.evaluate((el) => {
         const nb = el.getBoundingClientRect();
         const hits: string[] = [];
         document
           .querySelectorAll('ul li a[href^="/calendar/"], ul li button, ul li a[href*="/clients/"]')
           .forEach((node, i) => {
-            if (node.contains(el)) return; // an ancestor of the note, not an overlap
+            if (node.contains(el)) return;
             const b = node.getBoundingClientRect();
             if (b.width === 0 || b.height === 0) return;
             if (
@@ -173,7 +144,6 @@ test.describe("iPhone profile", () => {
     await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
     await loginAsOwner(page, seed);
     await page.goto("/dashboard");
-    // History exists (a charted block) but no watch/plan note was recorded.
     await expect(page.getByTestId("dashboard-memory-toggle").first()).toBeVisible({ timeout: T });
     await expect(page.getByTestId("dashboard-prep-remember")).toHaveCount(0);
     await expect(page.getByTestId("today-row-caution")).toHaveCount(0);
@@ -199,14 +169,6 @@ test.describe("desktop is unaffected", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The CAUTION line on the combined Today card.
-// ---------------------------------------------------------------------------
-// This used to be the "Daily Prep Brief" block: the brief re-rendered the same
-// note a few hundred pixels lower under a different label, with its own
-// 90-character cap. The brief is retired — the caution now renders ONCE, on the
-// appointment's own card, labelled "Caution:" and visually distinct from the
-// plan note. The full-text guarantees it proved are asserted here instead.
 test.describe("the caution line at iPhone width", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -231,12 +193,10 @@ test.describe("the caution line at iPhone width", () => {
       await expect(
         page.locator("span").filter({ hasText: /^Caution: / }),
       ).toHaveCount(1);
-      // ...and the retired brief's second copy is gone entirely.
       await expect(
         page.getByRole("heading", { name: "Daily prep brief" }),
       ).toHaveCount(0);
       await expect(page.getByText("Caution noted:")).toHaveCount(0);
-      // No plan note was recorded, so nothing claims one.
       await expect(
         page.getByTestId("dashboard-prep-remember"),
       ).toHaveCount(0);

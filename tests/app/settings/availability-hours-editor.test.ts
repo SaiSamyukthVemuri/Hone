@@ -3,8 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 
-// The server actions are not under test here and pull in the Supabase server
-// client; the editor only needs their names to exist.
 vi.mock("@/app/(app)/settings/availability/actions", () => ({
   createBlockoutAction: vi.fn(),
   deleteBlockoutAction: vi.fn(),
@@ -20,23 +18,6 @@ import {
   daysFromDefaults,
   type DayState,
 } from "@/app/(app)/settings/availability/AvailabilityClient";
-
-// HON-62 — during onboarding an owner could not type a time into, or scroll,
-// the weekly-hours "Opens"/"Closes" control on Settings > Availability.
-//
-// Cause (source): those fields were a custom picker — a <button> that opened
-// a 15-minute <ul> clamped to 06:00–22:00 inside a max-h-64 overflow-y-auto
-// nested scroller. A button cannot take typed input, the list always opened
-// at 6:00 AM, and a saved time outside the window could not be chosen. The
-// fix replaces it with a native <input type="time">, as every other time
-// field in this directory already uses.
-//
-// What this file can and cannot prove. Vitest runs in the node environment
-// with no DOM, so it proves the rendered CONTRACT (a real, typeable time
-// input carrying the exact saved value, and no nested scroller) and the
-// save → reload mapping. Actual keystrokes and touch scrolling on iPad
-// Safari, macOS Safari and Chrome need a browser and are a separate,
-// slot-gated Playwright run; nothing here claims device acceptance.
 
 const SOURCE = "app/(app)/settings/availability/AvailabilityClient.tsx";
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -67,7 +48,6 @@ function renderEditor(dow: number, draft: DayState): string {
   );
 }
 
-/** The attribute text of the <input> whose aria-label is `label`. */
 function inputFor(markup: string, label: string): string | null {
   for (const m of markup.matchAll(/<input([^>]*)>/g)) {
     if (m[1].includes(`aria-label="${label}"`)) return m[1];
@@ -75,9 +55,6 @@ function inputFor(markup: string, label: string): string | null {
   return null;
 }
 
-// A synthetic established week in the shape the database returns
-// (HH:MM:SS), including times the old picker could not represent: an
-// off-quarter minute and opening/closing outside the 06:00–22:00 grid.
 const ESTABLISHED_WEEK = [
   { day_of_week: 0, is_open: false, open_time: null, close_time: null },
   { day_of_week: 1, is_open: true, open_time: "09:00:00", close_time: "17:00:00" },
@@ -88,7 +65,6 @@ const ESTABLISHED_WEEK = [
   { day_of_week: 6, is_open: false, open_time: null, close_time: null },
 ];
 
-/** What the database row looks like after upsertDayDefaultAction stores fd. */
 function storedRow(fd: FormData) {
   const isOpen = fd.get("is_open") === "true";
   return {
@@ -109,7 +85,6 @@ describe("HON-62 keyboard entry: the hour fields are native time inputs", () => 
     for (const attrs of [opens!, closes!]) {
       expect(attrs).toContain('type="time"');
       expect(attrs).not.toMatch(/\s(readonly|readOnly|disabled)(=|\s|$)/);
-      // No step: an existing off-quarter minute must stay a valid value.
       expect(attrs).not.toContain("step=");
     }
     expect(opens).toContain('value="09:00"');
@@ -119,12 +94,10 @@ describe("HON-62 keyboard entry: the hour fields are native time inputs", () => 
   it("no longer renders the button-and-list picker", () => {
     const markup = renderEditor(1, { is_open: true, open_time: "09:00", close_time: "17:00" });
     expect(markup).not.toContain("Pick time");
-    // The old picker's trigger showed the formatted label on a button.
     expect(markup).not.toMatch(/<button[^>]*>9:00 AM<\/button>/);
     const src = code(SOURCE);
     expect(src).not.toMatch(/function TimePicker\b/);
     expect(src).not.toMatch(/<TimePicker\b/);
-    // Special hours used the same picker; it must use the same input.
     expect(src.match(/<TimeField\b/g)?.length).toBe(4);
   });
 
@@ -138,10 +111,6 @@ describe("HON-62 keyboard entry: the hour fields are native time inputs", () => 
 });
 
 describe("HON-62 touch scroll: no nested scroll container in the day editor", () => {
-  // A real touch-scroll gesture is not modelled in node (or jsdom). What a
-  // unit test can pin is the structural cause: the old list was a nested
-  // overflow-y-auto scroller. The native input hands touch selection to the
-  // OS picker; the gesture itself is in the browser HEAVY-REQUEST.
   it("renders no overflow scroller and no listbox inside the editor", () => {
     const markup = renderEditor(1, { is_open: true, open_time: "09:00", close_time: "17:00" });
     expect(markup).not.toMatch(/overflow-y-(auto|scroll)/);
@@ -149,9 +118,6 @@ describe("HON-62 touch scroll: no nested scroll container in the day editor", ()
     expect(markup).not.toContain('role="listbox"');
   });
 
-  // The markup check alone is vacuous against the old picker: its list was
-  // behind `open` state, closed on first render, so static markup never
-  // contained it. Pin the field's own source as well.
   it("the time field holds no popover state and no scroller of its own", () => {
     const src = code(SOURCE);
     const start = src.indexOf("function TimeField(");
@@ -172,7 +138,6 @@ describe("HON-62 save and reload of edited hours", () => {
     const fd = dayDefaultFormData(1, edited);
     expect(fd.get("day_of_week")).toBe("1");
     expect(fd.get("is_open")).toBe("true");
-    // The exact values the server action validates with TIME_RE.
     expect(fd.get("open_time")).toMatch(TIME_RE);
     expect(fd.get("close_time")).toMatch(TIME_RE);
 
@@ -183,7 +148,6 @@ describe("HON-62 save and reload of edited hours", () => {
     for (const dow of [0, 2, 3, 4, 5, 6]) {
       expect(reloaded.get(dow)).toEqual(before.get(dow));
     }
-    // And the editor reopens on the saved values.
     const markup = renderEditor(1, reloaded.get(1)!);
     expect(inputFor(markup, "Monday opens")).toContain('value="08:30"');
     expect(inputFor(markup, "Monday closes")).toContain('value="16:45"');

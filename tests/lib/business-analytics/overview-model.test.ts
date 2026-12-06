@@ -8,7 +8,6 @@ import { buildOverview, SUPPLIED_EVIDENCE_CLASSES, type OverviewInput, type Wind
 import { resolvePeriod } from "@/lib/business-analytics/period";
 import { FORMER_TEAM_MEMBER_LABEL, UNATTRIBUTED_LABEL } from "@/lib/business-analytics/copy";
 
-// Synthetic appointments and money. The real lib/finance code classifies the money; this file pins how the Overview model uses it.
 const NOW = "2026-11-30T20:00:00Z";
 const appt = (id: string, status: string, startsAt: string, practitionerId: string | null, clientId = `client-${id}`): AssembleAppointment => ({ id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60 });
 const card = (appointmentId: string, amountCents: number, over: Partial<StatementCardRow> = {}): StatementCardRow => ({
@@ -35,7 +34,6 @@ const period = (() => {
   if (!r.ok) throw new Error(r.error);
   return r.period;
 })();
-// The comparison window is the 30 days before: two completed visits there.
 const priorAppointments: AssembleAppointment[] = [appt("old-1", "completed", "2026-10-10T15:00:00Z", "pr-1"), appt("old-2", "completed", "2026-10-12T15:00:00Z", "pr-1")];
 const priorMoney = { cardRows: [], settlementRows: [cash("old-1", 6000, 6000), cash("old-2", 6000, 6000)], legacyFeeRows: [] };
 const practitioners = [
@@ -110,12 +108,10 @@ describe("a price class that could not be read is never a zero and never 'none'"
     expect(sv.unreadClasses).toEqual(["online_booking"]);
   });
   it("no kind of price evidence read: no service value and no line to collected, and never a 0 for either", () => {
-    // The settlement quotes are in the rows (two visits, 18,000 in all) but the class was not read.
     const v = buildOverview(input({ classesRead: [] }));
     expect(v.serviceValue).toEqual({ available: false, reason: "no_evidence_read" });
     expect(v.reconciliation).toEqual({ available: false, reason: "no_evidence_read" });
     expect(JSON.stringify([v.serviceValue, v.reconciliation])).not.toMatch(/Cents|"visits"|:0\b/);
-    // collected money and every other figure stay
     expect(must(v.collected).headlineCents).toBe(30000);
     for (const f of [v.averagePaid, v.series, v.byPractitioner]) expect(f.available).toBe(true);
     expect(must(v.completedVisits).count).toBe(3);
@@ -222,11 +218,7 @@ describe("what may be claimed about Statements", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// History figures: returning versus first-time, visit interval, and no next booking
-// ---------------------------------------------------------------------------
 describe("history figures", () => {
-  // The period is November 2026. Before it: ada saw us on 10 Sep and 10 Oct; bea once, on 1 Oct. In it: ada, bea and cy (new) are seen.
   const hist = (id: string, clientId: string, startsAt: string, status = "completed", practitionerId: string | null = "pr-1"): AssembleAppointment => ({ id, clientId, startsAt, status, practitionerId, serviceId: null, durationMinutes: 60 });
   const prior = [hist("h1", "ada", "2026-09-10T15:00:00Z"), hist("h2", "ada", "2026-10-10T15:00:00Z"), hist("h3", "bea", "2026-10-01T15:00:00Z", "completed", "pr-2"), hist("h4", "dan", "2026-10-02T15:00:00Z", "cancelled")];
   const inWindow = [hist("w1", "ada", "2026-11-05T15:00:00Z"), hist("w2", "bea", "2026-11-06T15:00:00Z", "completed", "pr-2"), hist("w3", "cy", "2026-11-07T15:00:00Z")];
@@ -242,10 +234,8 @@ describe("history figures", () => {
     expect(r.returningPercent).toEqual({ known: true, value: (100 * 2) / 3 });
   });
   it("the practitioner filter decides who counts as seen; history is the whole studio's", () => {
-    // pr-2 saw only bea in November; bea had a visit before (with pr-2). ada's earlier visits with pr-1 do not matter here.
     const r = must(buildOverview(base({ filter: { kind: "one", practitionerId: "pr-2" } })).returning);
     expect(r).toMatchObject({ activeClients: 1, returning: 1, firstTime: 0 });
-    // a client first seen by pr-2 who was previously seen only by pr-1 is RETURNING to the studio
     const moved = [hist("m1", "ada", "2026-10-10T15:00:00Z", "completed", "pr-1")];
     const r2 = must(buildOverview(base({ filter: { kind: "one", practitionerId: "pr-2" }, history: { ok: true, value: { appointments: moved } }, current: window({ appointments: [hist("m2", "ada", "2026-11-05T15:00:00Z", "completed", "pr-2")], money: { cardRows: [], settlementRows: [], legacyFeeRows: [] } }) })).returning);
     expect(r2).toMatchObject({ activeClients: 1, returning: 1 });
@@ -256,17 +246,14 @@ describe("history figures", () => {
     expect(r.returningPercent.known).toBe(false);
   });
   it("visit interval pools RETURNING clients only: a client not seen in the period, or first seen in it, is not in the pool", () => {
-    // fay (1 Jun, 1 Jul) was not seen in November; cy is new in November. Neither is returning, so neither shapes the interval.
     const extra = [...prior, hist("e1", "fay", "2026-06-01T15:00:00Z"), hist("e2", "fay", "2026-07-01T15:00:00Z")];
     const i = must(buildOverview(base({ history: { ok: true, value: { appointments: extra } } })).interval);
-    expect(i.pooledAverageDays).toEqual({ known: true, value: (30 + 26 + 36) / 3 }); // ada 30, 26; bea 36
+    expect(i.pooledAverageDays).toEqual({ known: true, value: (30 + 26 + 36) / 3 });
     expect(i).toMatchObject({ clientsWithInterval: 2, clientsWithoutInterval: 0 });
   });
   it("with a team-member filter, both who is seen AND the visits used for the gaps are that team member's", () => {
-    // pr-2 saw only bea in November. bea's visits: 1 Oct (pr-2), 6 Nov (pr-2): one gap of 36. ada's visits with pr-1 are neither seen nor used.
     const f = must(buildOverview(base({ filter: { kind: "one", practitionerId: "pr-2" } })).interval);
     expect(f.pooledAverageDays).toEqual({ known: true, value: 36 });
-    // a returning client seen by pr-2 whose EARLIER visit was with pr-1: that visit is not pr-2's, so there is no gap to pool (counted as without, never 0)
     const moved = [hist("m1", "ada", "2026-10-10T15:00:00Z", "completed", "pr-1")];
     const g = must(buildOverview(base({ filter: { kind: "one", practitionerId: "pr-2" }, history: { ok: true, value: { appointments: moved } }, current: window({ appointments: [hist("m2", "ada", "2026-11-05T15:00:00Z", "completed", "pr-2")], money: { cardRows: [], settlementRows: [], legacyFeeRows: [] } }) })).interval);
     expect(g.pooledAverageDays.known).toBe(false);
@@ -274,14 +261,13 @@ describe("history figures", () => {
   });
   it("a client with one visit date is left out and counted, never averaged in as a zero gap", () => {
     const one = must(buildOverview(base({ history: { ok: true, value: { appointments: [hist("s1", "ada", "2026-10-10T15:00:00Z"), hist("s2", "bea", "2026-10-01T15:00:00Z", "completed", "pr-2")] } } })).interval);
-    expect(one).toMatchObject({ clientsWithInterval: 2, clientsWithoutInterval: 0 }); // ada 10 Oct to 5 Nov = 26, bea 1 Oct to 6 Nov = 36
+    expect(one).toMatchObject({ clientsWithInterval: 2, clientsWithoutInterval: 0 });
     expect(one.pooledAverageDays).toEqual({ known: true, value: 31 });
     const solo = must(buildOverview(base({ current: window({ appointments: [hist("t1", "ada", "2026-11-05T15:00:00Z")], money: { cardRows: [], settlementRows: [], legacyFeeRows: [] } }), history: { ok: true, value: { appointments: [] } } })).interval);
-    expect(solo.pooledAverageDays.known).toBe(false); // ada has one visit and is first-time: no gap, not 0
+    expect(solo.pooledAverageDays.known).toBe(false);
     expect(solo.clientsWithoutInterval + solo.clientsWithInterval).toBe(0);
   });
   it("visit interval is pooled over the returning clients, through the period's last day only", () => {
-    // ada: 10 Sep, 10 Oct, 5 Nov → gaps 30, 26. bea: 1 Oct, 6 Nov → gap 36. cy is first-time: not in the pool.
     const i = must(buildOverview(base()).interval);
     expect(i.pooledAverageDays).toEqual({ known: true, value: (30 + 26 + 36) / 3 });
     expect(i).toMatchObject({ clientsWithInterval: 2, clientsWithoutInterval: 0 });
@@ -304,7 +290,7 @@ describe("history figures", () => {
   const seenRecently = [hist("l1", "ada", "2026-11-20T15:00:00Z"), hist("l2", "bea", "2026-08-01T15:00:00Z", "completed", "pr-2"), hist("l3", "cy", "2025-01-01T15:00:00Z")];
   it("no next booking: any client with a completed visit, nothing still to come with anyone; a count only, however long ago they were seen", () => {
     const v = buildOverview(base({ followThrough: follow(seenRecently, [future("f1", "ada")]) }));
-    expect(must(v.noNextBooking)).toEqual({ count: 2 }); // bea and cy (seen in 2025: no look-back), ada has a booking
+    expect(must(v.noNextBooking)).toEqual({ count: 2 });
     expect(JSON.stringify(v.noNextBooking)).not.toMatch(/ada|bea|cy/);
   });
   it("only a confirmed booking still to come counts: a cancelled or past one does not", () => {
@@ -312,12 +298,12 @@ describe("history figures", () => {
   });
   it("completed, no-show and cancelled rows dated in the future are not bookings: only a confirmed one counts", () => {
     const wrong = ["completed", "no_show", "cancelled", "pending"].map((st, i) => future(`g${i}`, "ada", st));
-    expect(must(buildOverview(base({ followThrough: follow(seenRecently, wrong) })).noNextBooking).count).toBe(3); // ada, bea and cy are all still without one
+    expect(must(buildOverview(base({ followThrough: follow(seenRecently, wrong) })).noNextBooking).count).toBe(3);
     expect(must(buildOverview(base({ followThrough: follow(seenRecently, [...wrong, future("g9", "ada", "confirmed")]) })).noNextBooking).count).toBe(2);
   });
   it("the practitioner filter narrows who was seen, never the future-booking test", () => {
     const v = buildOverview(base({ filter: { kind: "one", practitionerId: "pr-2" }, followThrough: follow(seenRecently, [future("f1", "bea", "confirmed")].map((a) => ({ ...a, practitionerId: "pr-1" }))) }));
-    expect(must(v.noNextBooking).count).toBe(0); // bea was seen by pr-2 and has a booking with pr-1: still booked
+    expect(must(v.noNextBooking).count).toBe(0);
   });
   it("a client last seen years ago is counted: there is no look-back (the reference's scope), and a cancelled-only client is not a client with a visit", () => {
     const old = [hist("o1", "dee", "2019-03-01T15:00:00Z"), hist("o2", "eli", "2026-10-01T15:00:00Z", "cancelled")];
@@ -405,20 +391,20 @@ describe("beyond their usual visit interval", () => {
   const future: AssembleAppointment[] = [appt("fz", "confirmed", "2026-12-15T15:00:00Z", "pr-2", "client-z"), appt("fp", "pending", "2026-12-16T15:00:00Z", "pr-1", "client-x")];
   const ft = (o: Partial<OverviewInput> = {}) => buildOverview(input({ followThrough: { ok: true, value: { past, future } }, ...o }));
   it("counts the clients past 1.5 times their own average gap, with no confirmed booking to come; a one-visit client is counted apart, never flagged", () => {
-    expect(must(ft().beyondUsual)).toEqual({ count: 3, notEnoughHistory: 1 }); // x, q and m beyond; w short; y within; z has a booking; c never completed
+    expect(must(ft().beyondUsual)).toEqual({ count: 3, notEnoughHistory: 1 });
   });
   it("a pending booking does not count as a booking to come; a confirmed one with ANY practitioner does", () => {
     const v = ft({ followThrough: { ok: true, value: { past, future: [appt("fz", "confirmed", "2026-12-15T15:00:00Z", "pr-2", "client-z"), appt("fx", "confirmed", "2026-12-16T15:00:00Z", "pr-2", "client-x")] } } });
-    expect(must(v.beyondUsual).count).toBe(2); // x now has a confirmed booking with pr-2; q and m are beyond
+    expect(must(v.beyondUsual).count).toBe(2);
   });
   it("the team-member filter narrows who is counted (the clients that member saw), not the history or the future test", () => {
-    expect(must(ft({ filter: { kind: "one", practitionerId: "pr-1" } }).beyondUsual)).toEqual({ count: 2, notEnoughHistory: 1 }); // x, and m: their gaps use pr-2's visits too, not only pr-1's single visit
-    expect(must(ft({ filter: { kind: "one", practitionerId: "pr-2" } }).beyondUsual)).toEqual({ count: 2, notEnoughHistory: 0 }); // q and m
+    expect(must(ft({ filter: { kind: "one", practitionerId: "pr-1" } }).beyondUsual)).toEqual({ count: 2, notEnoughHistory: 1 });
+    expect(must(ft({ filter: { kind: "one", practitionerId: "pr-2" } }).beyondUsual)).toEqual({ count: 2, notEnoughHistory: 0 });
   });
   it("the boundary is strict: exactly 1.5 times the average gap is not beyond, one day more is", () => {
     const run = (last: string, first: string) => must(ft({ followThrough: { ok: true, value: { past: [appt("e1", "completed", `${first}T15:00:00Z`, "pr-1", "client-e"), appt("e2", "completed", `${last}T15:00:00Z`, "pr-1", "client-e")], future: [] } } }).beyondUsual).count;
-    expect(run("2026-11-15", "2026-11-05")).toBe(0); // gap 10, last visit 15 days before 30 Nov: exactly 1.5 x
-    expect(run("2026-11-14", "2026-11-04")).toBe(1); // gap 10, last visit 16 days before
+    expect(run("2026-11-15", "2026-11-05")).toBe(0);
+    expect(run("2026-11-14", "2026-11-04")).toBe(1);
   });
   it("when the follow-through read failed the figure is unavailable with its reason, never 0", () => {
     const v = buildOverview(input({ followThrough: { ok: false, reason: "read_failed" } }));
@@ -430,12 +416,11 @@ describe("beyond their usual visit interval", () => {
 describe("the collected difference, visit frequency buckets and one bucket unit for both series", () => {
   const empty = { cardRows: [], settlementRows: [], legacyFeeRows: [] };
   it("the model says which way collected moved and by how much, so the screen subtracts nothing", () => {
-    // now = 265.00 (the fixture); the comparison collected is set by the prior money
-    const up = must(buildOverview(input()).collected); // previous 120.00
+    const up = must(buildOverview(input()).collected);
     expect(up.difference).toEqual({ direction: "more", cents: up.headlineCents - 12000 });
     const down = must(buildOverview(input({ comparison: window({ appointments: priorAppointments, money: { cardRows: [], settlementRows: [cash("old-1", 40000, 40000)], legacyFeeRows: [] } }) })).collected);
     expect(down.difference).toEqual({ direction: "less", cents: 40000 - down.headlineCents });
-    expect(down.difference!.cents).toBeGreaterThan(0); // the amount is never negative; the direction carries the sign
+    expect(down.difference!.cents).toBeGreaterThan(0);
     const same = must(buildOverview(input({ comparison: window({ appointments: priorAppointments, money: { cardRows: [], settlementRows: [cash("old-1", must(buildOverview(input()).collected).headlineCents, 1)], legacyFeeRows: [] } }) })).collected);
     expect(same.difference).toEqual({ direction: "same", cents: 0 });
     expect(must(buildOverview(input({ comparison: { ok: false, reason: "read_failed" } })).collected).difference).toBeNull();
@@ -474,7 +459,6 @@ describe("the collected difference, visit frequency buckets and one bucket unit 
   });
 });
 
-// Codex P2 on #1827: retained spend (lifetime and period spend, average paid, Top spenders) must subtract succeeded SPLIT refunds. A $100 visit with $40 given back is $60 kept.
 describe("retained spend subtracts succeeded split refunds", () => {
   const refund = (appointmentId: string, cents: number) => ({ appointmentId, method: "partial_refund", amountCents: cents, currency: "cad", quotedAmountCents: null });
   const day = (id: string, client: string, d: string) => appt(id, "completed", `2026-11-${d}T15:00:00Z`, "pr-1", client);

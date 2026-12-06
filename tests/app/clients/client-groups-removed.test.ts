@@ -1,8 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 
-// Client groups were removed from the product. Old links land on the standard directory, and no group control, link,
-// search entry or read remains.
 const mocks = vi.hoisted(() => ({ redirect: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { mocks.redirect(to); throw new Error(`REDIRECT:${to}`); }, notFound: () => { throw new Error("NOT_FOUND"); }, useRouter: () => ({ push: () => undefined }), usePathname: () => "/clients", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/supabase/queries", () => ({

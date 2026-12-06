@@ -4,29 +4,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-// Real-time bound, intrinsic: these cases spawn real `git`/`node` subprocesses
-// and scan the checkout, which measured 5-11 s each on a loaded host against
-// vitest's 5 s default (FLAKE-SYSDEPS). Only the ceiling moves; no assertion does.
 vi.setConfig({ testTimeout: 60_000 });
-
-// The PUSH branch of ci.yml's "Collect changed files" step must list what a
-// production MERGE shipped, not the merge's combined diff.
-//
-// `git show --name-only <merge>` prints a COMBINED diff: only files whose
-// merged content differs from BOTH parents. A production merge that shipped
-// route handlers but also shared one doc with production therefore listed ONE
-// doc, classified docs-only, and skipped validate, db, the browser shards and
-// the canonical lane while the run said success (6acea261 #912, 62ff27b2 #891).
-//
-// This runs the REAL step body from ci.yml against a REAL merge commit of that
-// exact shape, then the REAL classifier on its output.
 
 const ROOT = path.resolve(__dirname, "../..");
 const CI_YML = readFileSync(path.join(ROOT, ".github/workflows/ci.yml"), "utf8");
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-/** The literal shell body of a named step (same extraction as browser-shard-coverage). */
 function stepScript(name: string): string {
   const start = CI_YML.indexOf(`- name: ${name}`);
   expect(start, `step "${name}" not found in ci.yml`).toBeGreaterThan(-1);
@@ -59,11 +43,6 @@ function write(dir: string, file: string, text: string) {
   writeFileSync(path.join(dir, file), text);
 }
 
-/**
- * production: base, then a docs edit (another PR that landed first).
- * PR: edits the SAME doc (a different line) AND ships an app route.
- * Merge commit M = production tip + PR, first parent = the production tip.
- */
 function repoWithMerge() {
   const dir = mkdtempSync(path.join(tmpdir(), "hone-push-diff-"));
   dirs.push(dir);
@@ -119,7 +98,6 @@ const SHIPPED = ["app/ingest/route.ts", "docs/03_SECURITY_AND_PRIVACY.md"];
 describe("push: a production merge lists what it SHIPPED", () => {
   it("CONTROL: the old command lists only the shared doc, which the classifier calls DOCS-ONLY (lanes skipped)", () => {
     const { dir, sha } = repoWithMerge();
-    // A real two-parent merge: both sides touched the doc, only one shipped app code.
     expect(git(dir, "rev-list", "--parents", "-n", "1", sha).split(" ")).toHaveLength(3);
     const combined = git(dir, "show", "--name-only", "--no-renames", "--pretty=format:", sha)
       .split("\n")
@@ -135,8 +113,6 @@ describe("push: a production merge lists what it SHIPPED", () => {
     const { dir, before, sha } = repoWithMerge();
     expect(runStep(dir, { event: "push", sha, before })).toEqual(SHIPPED);
     const c = classify(dir);
-    // application=true runs validate (typecheck/lint/build/unit) and the
-    // application browser lanes; docs-only would have skipped them all.
     expect(c.docs_only).toBe("false");
     expect(c.application).toBe("true");
   });
@@ -167,7 +143,6 @@ describe("push: a production merge lists what it SHIPPED", () => {
     git(dir, "add", "-A");
     git(dir, "commit", "-q", "-m", "docs-only tip");
     const sha = git(dir, "rev-parse", "HEAD");
-    // CONTROL: the dropped ^1 fallback would have seen only the docs-only tip.
     expect(git(dir, "diff", "--name-only", "--no-renames", `${sha}^1`, sha)).toBe("docs/03_SECURITY_AND_PRIVACY.md");
     expect(runStep(dir, { event: "push", sha, before: "0000000000000000000000000000000000000000" })).toEqual([]);
     expect(classify(dir).full_matrix_required).toBe("true");
@@ -197,13 +172,7 @@ describe("push: a production merge lists what it SHIPPED", () => {
     expect(classify(dir).full_matrix_required).toBe("true");
   });
 
-  // (b) PRODUCTION'S REAL HISTORY. #912's merge 6acea261 shipped 5 app files
-  // and shared docs/03 with #913; its push run 39064516027 skipped validate.
-  // validate checks out with fetch-depth: 0, so these commits are reachable in
-  // CI; a shallow local clone skips, and says so.
   const REAL_MERGES = [
-    // #912 also touched next.config.ts (shared infra), so it is FULL matrix;
-    // #891 is application-only, which still runs validate.
     { sha: "6acea261a8840b4b7ae026f4f181f31b6dc976e6", pr: "#912", shipping: "app/monitoring/route.ts", full: "true" },
     { sha: "62ff27b286ea335605342e57067b0c6a05a1a8e5", pr: "#891", shipping: "lib/observability/sentry-scrub.ts", full: "false" },
   ];
@@ -221,14 +190,12 @@ describe("push: a production merge lists what it SHIPPED", () => {
       dirs.push(dir);
       const gitDir = execFileSync("git", ["rev-parse", "--absolute-git-dir"], { cwd: ROOT, encoding: "utf8" }).trim();
       const before = execFileSync("git", ["rev-parse", `${m.sha}^1`], { cwd: ROOT, encoding: "utf8" }).trim();
-      // OLD: the combined diff, as the push step used to compute it.
       const old = execFileSync("git", ["--git-dir", gitDir, "show", "--name-only", "--no-renames", "--pretty=format:", m.sha], { encoding: "utf8" })
         .split("\n")
         .filter(Boolean);
       expect(old).toEqual(["docs/03_SECURITY_AND_PRIVACY.md"]);
       writeFileSync(path.join(dir, "changed.txt"), old.join("\n") + "\n");
       expect(classify(dir).docs_only).toBe("true");
-      // NEW: the real step body, against the real repository's objects.
       const script = stepScript("Collect changed files")
         .split("${{ github.event_name }}").join("push")
         .split("${{ github.sha }}").join(m.sha)

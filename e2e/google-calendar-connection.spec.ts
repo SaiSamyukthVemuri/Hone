@@ -7,15 +7,7 @@ import {
 import { loginAsOwner } from "./helpers/flows";
 
 const DISCOVERY_SCOPE = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
-// B2.4: readiness is destination-aware. An existing-owned destination requires the
-// EXACT calendar.events.owned scope (broad calendar.events no longer satisfies it).
 const EVENTS_OWNED_SCOPE = "https://www.googleapis.com/auth/calendar.events.owned";
-
-// Google Calendar — Phase A + B2.4, real browser. Exercises the connection UI and
-// the owner DESTINATION chooser WITHOUT any Google account: the studio flag gate,
-// the dormant/iCal-distinction copy, the destination chooser rendering, and the
-// fail-closed OAuth paths when the integration is not provisioned (no GOOGLE_* env
-// in the e2e stack). No event sync, no availability change, no external navigation.
 
 test("Google Calendar card: flag-gated, dormant, fail-closed when unconfigured", async ({
   page,
@@ -27,7 +19,6 @@ test("Google Calendar card: flag-gated, dormant, fail-closed when unconfigured",
     await page.goto("/settings/profile");
     await expect(page.getByRole("heading", { name: /^Personal details$/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /connect google calendar/i })).toHaveCount(0);
-    // The one-way iCal feed card is unaffected and still present.
     await expect(page.getByText(/calendar feed/i).first()).toBeVisible();
   });
 
@@ -44,22 +35,17 @@ test("Google Calendar card: flag-gated, dormant, fail-closed when unconfigured",
 
   await test.step("clicking Connect fails closed when the integration is not configured", async () => {
     await page.getByRole("button", { name: /connect google calendar/i }).click();
-    // No GOOGLE_* env in the e2e stack -> the action refuses; we stay on the
-    // settings page (no navigation to accounts.google.com) and see a clear error.
     await expect(page.getByText(/not configured yet/i)).toBeVisible({ timeout: 20_000 });
     await expect(page).toHaveURL(/\/settings\/profile/);
   });
 });
 
-// B2.4 — a connected owner with NO destination sees the destination chooser; the
-// dormant statement is explicit. Choosing a mode records it (a plain DB write, no
-// Google call), then the destination-scope grant fails closed (no GOOGLE_* env).
 test("Google Calendar card: connected owner sees the destination chooser + fail-closed grant", async ({
   page,
 }) => {
   const seed = await seedE2eStudio();
   await setStudioGoogleCalendarConnectionEnabled(seed.studioId, true);
-  await seedE2eGoogleConnection(seed.studioId, [DISCOVERY_SCOPE]); // connected, no destination yet
+  await seedE2eGoogleConnection(seed.studioId, [DISCOVERY_SCOPE]);
   await loginAsOwner(page, seed);
 
   await page.goto("/settings/profile");
@@ -95,10 +81,8 @@ test("Google Calendar card: a fully-configured owned destination reads as ready-
   await page.goto("/settings/profile");
   await expect(page.getByTestId("gcal-ready")).toBeVisible();
   await expect(page.getByText(/Destination ready for future event sync/i)).toBeVisible();
-  // Even when ready, the dormant statement remains — sync is never claimed active.
   await expect(
     page.getByText(/Synchronization is off\. Hone is not creating or changing appointment events\./i),
   ).toBeVisible();
-  // No destination chooser once a destination is configured.
   await expect(page.getByTestId("gcal-destination-chooser")).toHaveCount(0);
 });

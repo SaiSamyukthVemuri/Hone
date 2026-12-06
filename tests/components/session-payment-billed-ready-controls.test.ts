@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
-// Codex P2 on #1827: on a BILLED visit the chart card shows Collected / Refunded / Net instead of ONE succeeded card payment's "Paid", but a READY (prepared, not charged) or
-// pending attempt keeps its controls: hiding them would strand a prepared payment that nothing else can run. Rendered through react-dom/server on the real card.
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({ recordAppointmentSettlementAction: async () => ({ ok: true }), waiveAppointmentFeeAction: async () => ({ ok: true }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("next/link", async () => { const react = await import("react"); return { default: (p: { href: string; children?: ReactNode }) => react.createElement("a", { href: p.href }, p.children) }; });

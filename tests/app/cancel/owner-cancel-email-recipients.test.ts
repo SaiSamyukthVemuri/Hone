@@ -1,11 +1,3 @@
-// ===========================================================================
-// HON-7 — a client's cancellation through the public cancel link must reach the
-// practitioner bell exactly once, whatever the joined reads return.
-// ===========================================================================
-//
-// The recorder and the action are REAL here; only the database client, the
-// rate limiter, the token helpers and the email sender are faked. Synthetic data only.
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const TOKEN = "raw-url-token";
@@ -13,11 +5,9 @@ const APPT = "11111111-1111-4111-8111-111111111111";
 const STUDIO = "22222222-2222-4222-8222-222222222222";
 const CLIENT = "33333333-3333-4333-8333-333333333333";
 const SERVICE = "44444444-4444-4444-8444-444444444444";
-// 2026-11-09 19:30 UTC is 2:30 PM in New York (EST).
 const STARTS_AT = "2026-11-09T19:30:00.000Z";
 const OWNER_A = "bbbbbbbb-0000-4000-8000-00000000000a";
 const OWNER_B = "bbbbbbbb-0000-4000-8000-00000000000b";
-// 2026-11-08T15:00:00.123Z as epoch milliseconds
 const OCCURRENCE = "1794150000123";
 const STAFF = "bbbbbbbb-0000-4000-8000-0000000000cc";
 
@@ -29,25 +19,18 @@ const alerts: unknown[] = [];
 const scenario = {
   cancelResult: "cancelled" as string,
   rpcStudioId: STUDIO as string | null,
-  // The old joined read (appointments + studios(*) + clients(name)) returns nothing.
   joinedReadNull: false,
-  // The new minimal reads return nothing.
   appointmentReadNull: false,
   clientReadNull: false,
   serviceReadNull: false,
   studioReadNull: false,
   seenKeys: new Set<string>(),
-  // the appointment's committed cancelled_at (a restore clears it; the next cancel stamps a new one)
   cancelledAt: "2026-11-08T15:00:00.123456+00:00" as string | null,
-  // active owners of the studio (ids), and the active actor's display name for staff cancels
   owners: [OWNER_A] as string[],
-  // emails of the studio's active owners, as the owner-email read sees them
   ownerEmails: ["owner-a@example.invalid"] as string[],
   ownerEmailReadError: false,
   ownersError: false,
-  // the staff member has no display name, only an email
   actorNoName: false,
-  // the insert completes only after this many ms (proves the writer waits for it)
   insertDelayMs: 0,
 };
 
@@ -72,7 +55,6 @@ function makeQuery(table: string) {
         );
       }
       if (table === "practitioners" && columns === "display_name, email") {
-        // The plural read: every active owner's row, or a read error when the scenario says so.
         return resolve(
           (scenario.ownerEmailReadError
             ? { data: null, error: { code: "XX000", message: "PRIVATE owner read" } }
@@ -109,7 +91,6 @@ function makeQuery(table: string) {
       }
       if (table === "clients") return { data: scenario.clientReadNull ? null : { name: "Test Client" }, error: null };
       if (table === "services") return { data: scenario.serviceReadNull ? null : { name: "Full Face" }, error: null };
-      // Only the bell's own timezone read is emptied; the self-service gate reads the full studio row.
       if (table === "studios") return { data: scenario.studioReadNull && columns === "timezone" ? null : studioRow(), error: null };
       if (table === "practitioners" && columns === "display_name") return { data: { display_name: scenario.actorNoName ? null : "Syn Staff" }, error: null };
       return { data: null, error: null };
@@ -159,8 +140,6 @@ beforeEach(() => {
   Object.assign(scenario, { cancelResult: "cancelled", owners: [OWNER_A], ownerEmails: ["owner-a@example.invalid"], ownerEmailReadError: false, seenKeys: new Set<string>() });
 });
 
-// HON-13: a client's cancel through the link emails the studio owner. The in-app bell already notifies EVERY
-// active owner; the schema does not guarantee a single owner (the invite form can add a second one).
 describe("owner cancellation email: who receives it", () => {
   it("control: one active owner is emailed once", async () => {
     const r = await publicCancelAppointmentAction(cancelForm());

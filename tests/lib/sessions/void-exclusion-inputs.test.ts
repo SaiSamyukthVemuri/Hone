@@ -2,30 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// ===========================================================================
-// HON-10 row 1 (Sam): a VOID session and ITS BLOCKS never feed treatment
-// intelligence or prep.
-// ===========================================================================
-//
-// Every input that reads sessions or blocks for these surfaces, and how each
-// one now excludes `record_status = 'void'`:
-//
-//   1. pickLastTreatment            selector skips void (block G in
-//                                   latest-history-authority.test.ts, and here)
-//   2. pickPreClientWatchPlanSource selector skips void (the note-OR-caution
-//                                   content rule, HON-10 row 2, is unchanged)
-//   3. buildTreatmentIntelligence   drops void sessions AND every block keyed
-//                                   to them before counting anything
-//   4. CHART "From last visit"      SQL `.neq("record_status", "void")`
-//   5. appointment prep loader      chartedSessionCandidates drops void rows,
-//                                   and blocks are read ONLY for those ids
-//   6. dashboard Before-today       feeds 1-3 with record_status selected;
-//                                   proven end to end below
-//
-// Each case puts a void session's block in the input and asserts it is gone,
-// paired with the identical fixture marked 'draft' as the negative control, so
-// the exclusion is attributable to record_status and nothing else.
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 
 import { createClient } from "@/lib/supabase/server";
@@ -167,9 +143,6 @@ describe("3 — buildTreatmentIntelligence", () => {
 });
 
 describe("4 — CHART 'From last visit' note read", () => {
-  // The charting page reads this note straight from SQL; there is no pure
-  // seam, so the query chain itself is pinned.
-  // HON-10: the chain moved from the page into the loader the page calls.
   const CHART = read("lib/sessions/previous-visit-note.ts");
   const chain = (src: string) =>
     /\.from\("sessions"\)[\s\S]*?\.limit\(/.exec(src)?.[0] ?? "";
@@ -193,7 +166,6 @@ describe("5 — appointment prep loader", () => {
   it("void rows never become candidates, so their blocks are never read", () => {
     expect(chartedSessionCandidates(rows("void")).map((c) => c.id)).toEqual(["older"]);
     const LOADER = read("lib/sessions/last-treatment-loader.ts");
-    // Both block reads are keyed ONLY by the filtered candidate ids.
     expect(LOADER).toMatch(/\.in\(\s*"session_id",\s*candidates\.map\(\(s\) => s\.id\),?\s*\)/);
     expect(LOADER).toMatch(/\.in\("session_id", allCandidateIds\)/);
   });
@@ -201,8 +173,6 @@ describe("5 — appointment prep loader", () => {
     expect(chartedSessionCandidates(rows("draft")).map((c) => c.id)).toEqual(["newer", "older"]);
   });
 });
-
-// --- 6. Dashboard Before-today, end to end through the real loader ---------
 
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "aaaaaaaa-0000-0000-0000-00000000000a";

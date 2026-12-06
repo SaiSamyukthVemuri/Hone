@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { buildTreatmentTimeLine, treatmentTimeFirstName } from "@/lib/treatment-time/format";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 
-// HON-58: the reminder email's treatment-time sentence names the client by the name they go by. Synthetic names only; nothing is sent.
-
 type Result = { data: { name?: string; preferred_name?: string | null } | null; error: { code?: string; message?: string } | null };
 function fakeAdmin(results: Result[]) {
   const calls: { select: string; eq: [string, string][] }[] = [];

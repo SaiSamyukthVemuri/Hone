@@ -5,8 +5,6 @@ import { readMoneyForAppointments } from "@/lib/finance/statement-money-read";
 import { buildOverview, type OverviewInput } from "@/lib/business-analytics/overview-model";
 import { resolvePeriod } from "@/lib/business-analytics/period";
 
-// Retained spend (Codex P2 on #1827, Insurance final1728), built through the REAL money read: the rows go through readMoneyForAppointments and into the Overview model,
-// so the shape is the one the pipeline produces (a card's own refund columns are nulled when it has split rows). Synthetic ids only.
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
 const ATT = "33333333-3333-4333-8333-333333333333";

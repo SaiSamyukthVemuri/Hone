@@ -9,11 +9,6 @@ import {
   publicBookingAddress,
 } from "@/lib/booking/studio-location";
 
-// HON-50. One place decides where studios.address is shown. The column does
-// not exist yet, so production rows carry no address_visibility and read as
-// 'both'; these cases also drive the values the column will hold. All values
-// are synthetic.
-
 const ADDRESS = "100 Synthetic Avenue, Toronto ON";
 
 describe("address visibility", () => {
@@ -78,7 +73,7 @@ describe("forPublicBookingPage", () => {
       arrival_instructions: null,
     });
     expect(forPublicBookingPage({ ...row, address_visibility: "both" as const }).address).toBe(ADDRESS);
-    expect(row.address).toBe(ADDRESS); // the input row is not mutated
+    expect(row.address).toBe(ADDRESS);
   });
 });
 

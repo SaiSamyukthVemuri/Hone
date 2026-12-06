@@ -1,7 +1,6 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-// WS-D (settings redesign): role-aware access, enforced on the server. Synthetic ids only.
 const ensure = vi.fn(async () => ({ deduped: false }));
 const alert = vi.fn(async (..._a: unknown[]) => undefined);
 vi.mock("server-only", () => ({}));
@@ -14,7 +13,6 @@ import { ensureCardChangeNotification } from "@/lib/billing/card-change-notifica
 const read = (p: string) => readFileSync(p, "utf8");
 
 describe("owner-only notification scope", () => {
-  // HON-7: the scope also applies the per-recipient rule for appointment_cancelled via .or(); these tests pin the owner-only rule on .not().
   const VIEWER = "00000000-0000-4000-8000-0000000000b1";
   const spy = () => { const calls: unknown[][] = []; const q = { not: (...a: unknown[]) => { calls.push(a); return q; }, or: () => q }; return { q, calls }; };
 
@@ -67,7 +65,6 @@ describe("card-change notification DELIVERY is owner-only", () => {
     const out = await ensureCardChangeNotification(fakeAdmin(null) as never, params as never);
     expect(out).toMatchObject({ skipped: "no_active_owner", deduped: false });
     expect(ensure).not.toHaveBeenCalled();
-    // A1: a durable ops alert (lib/ops/alerts), not only a console line.
     expect(alert).toHaveBeenCalledTimes(1);
     const input = alert.mock.calls[0][0] as Record<string, unknown>;
     expect(input).toMatchObject({
@@ -76,7 +73,6 @@ describe("card-change notification DELIVERY is owner-only", () => {
       studioId: (params as { studioId: string }).studioId,
       safeDetails: { setupIntentId: (params as { setupIntentId: string }).setupIntentId },
     });
-    // No client data anywhere in the alert.
     const serialized = JSON.stringify(input);
     expect(serialized).not.toContain("Synthetic Client");
     expect(serialized).not.toContain("4242");
@@ -98,7 +94,6 @@ describe("card-change notification DELIVERY is owner-only", () => {
 describe("owner-only pages and surfaces refuse before any read", () => {
   it("Practice Snapshot renders for the owner only", () => {
     const s = read("app/(app)/dashboard/secondary-stack.tsx");
-    // WS-DB: also requires the metrics, which are only loaded for the owner.
     expect(s).toMatch(/\{isOwner && practiceMetrics && \(\s*<PracticeSnapshot/);
   });
   it("Practice Capacity keeps its owner check before the capacity read", () => {

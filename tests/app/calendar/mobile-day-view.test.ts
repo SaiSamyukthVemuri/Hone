@@ -9,11 +9,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { formatTimeForStudio } from "@/lib/booking/tz";
 
-// Mobile calendar redesign: a separate single-day timeline replaces the
-// sideways-scrollable 7-day week grid on small screens; desktop week/month is
-// unchanged. Behavior is structural (client components + router); these lock the
-// shape + the reuse invariants (no new booking/block action, no divergent query,
-// studio tz + 12h/24h preserved).
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -34,10 +29,7 @@ describe("mobile renders a single day, not the 7-day week grid", () => {
   });
   it("has NO horizontal week-grid panning: the day timeline scrolls vertically; only the compact date strip scrolls horizontally", () => {
     expect(MOBILE).toMatch(/overflow-y-auto overscroll-contain/);
-    // The day timeline itself never pans horizontally.
     expect(TIMELINE).not.toMatch(/overflow-x|min-w-\[840px\]|grid-cols-\[60px_repeat\(7/);
-    // The old 7-day horizontal week grid is gone from mobile; the ONLY horizontal
-    // scroll is the compact weekday/date navigation strip (not a grid).
     expect(MOBILE).not.toMatch(/min-w-\[840px\]|grid-cols-\[60px_repeat\(7/);
     expect(MOBILE).toMatch(/ref=\{stripRef\}[\s\S]*overflow-x-auto/);
   });
@@ -141,7 +133,6 @@ describe("mobile + chooser (Book / Block) and block-time reuse", () => {
     expect(MOBILE).toMatch(/onBlock=\{/);
     expect(MOBILE).toMatch(/<QuickBlockDrawer/);
     expect(MOBILE).toMatch(/import \{ QuickBlockDrawer/);
-    // Block create reuses the desktop drawer/action — no server action in this file.
     expect(MOBILE).not.toMatch(/"use server"|createCalendarTimedBlockAction|updateTimedBlockAction/);
   });
   it("block-time create prefills the selected day + a start/end range", () => {
@@ -178,7 +169,6 @@ describe("safety: desktop untouched surfaces + no payment/email/SMS", () => {
     }
   });
 });
-
 
 describe("overlap chooser reuses exact authorized calendar identities", () => {
   const appointments = Array.from({ length: 5 }, (_, i) => ({
@@ -233,7 +223,6 @@ describe("overlap chooser reuses exact authorized calendar identities", () => {
     expect(query).toContain("practitioners!appointments_practitioner_same_studio_fk(id, color, display_name)");
   });
 });
-
 
 describe("adjacent appointment and timed-block hit targets", () => {
   const appointment = {

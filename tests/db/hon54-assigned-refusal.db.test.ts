@@ -2,10 +2,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// HON-54: a future appointment assigned to ANOTHER practitioner. The page and the action now answer the refusal with a sentence (unit tests); this file
-// proves the DATABASE side the answer depends on, on the real chain, with synthetic data: who start_session refuses and with exactly which words, that
-// the assignee reaches a chart, that the future booking stays confirmed with exactly ONE linked session, and that the page's pre-check query is valid
-// against the real schema (the named assignment foreign key and the columns it reads).
 afterAll(async () => {
   await closePool();
 });
@@ -78,7 +74,7 @@ describe("HON-54: a future booking assigned to another practitioner", () => {
     const linked = await sessionsFor(appointmentId);
     expect(linked.length).toBe(1);
     expect(linked[0].practitioner_id).toBe(assignee.practitionerId);
-    expect(await statusOf(appointmentId)).toBe("confirmed"); // a future booking is not completed by opening its chart
+    expect(await statusOf(appointmentId)).toBe("confirmed");
   });
 
   it("starting again from the same booking reuses that chart: still exactly one linked session", async () => {
@@ -91,7 +87,6 @@ describe("HON-54: a future booking assigned to another practitioner", () => {
   it("the assignee presses Finish on the still-future booking: completion is refused (not started yet), the booking stays confirmed, and its one linked session is untouched", async () => {
     const before = await sessionsFor(appointmentId);
     expect(before.length, "the chart opened above is the booking's only session").toBe(1);
-    // markAppointmentCompleteAction calls this service-role-only command through the admin client, passing the signed-in practitioner's id.
     const finish = await attempt(() =>
       adminQuery(`select public.mark_appointment_complete($1, $2, $3)`, [appointmentId, studio.studioId, assignee.practitionerId]),
     );
@@ -150,7 +145,7 @@ describe("HON-54: a future booking assigned to another practitioner", () => {
     expect(foreign.ok).toBe(false);
     expect(nonexistent.ok).toBe(false);
     expect(foreign.ok === false && nonexistent.ok === false && foreign.message).toBe(nonexistent.ok === false ? nonexistent.message : "");
-    expect(foreign.ok === false && foreign.message).not.toContain(foreignAppt); // the id, names and times are never echoed
+    expect(foreign.ok === false && foreign.message).not.toContain(foreignAppt);
     expect(foreign.ok === false && foreign.message).not.toMatch(/hon54|\d{4}-\d{2}-\d{2}/);
     expect(await sessionsFor(foreignAppt)).toEqual([]);
   });

@@ -2,16 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// PR #286. Clinical lineage enforcement: a charting write must prove the
-// session belongs to the CLIENT in the route context, not just the studio.
-// Migration 0094 already guarantees same-studio block∈session / entry∈block∈
-// session; this closes the same-studio WRONG-CLIENT action gap.
-
-// ---------------------------------------------------------------------------
-// Behavioral: assertSessionForClient rejects wrong-client / missing sessions.
-// ---------------------------------------------------------------------------
-// A chainable Supabase query mock that records the filters and resolves
-// maybeSingle() with a caller-supplied { data, error }.
 type MaybeSingleResult = { data: unknown; error: unknown };
 function makeSupabaseMock(result: MaybeSingleResult) {
   const filters: Record<string, unknown> = {};
@@ -51,7 +41,6 @@ describe("assertSessionForClient", () => {
     await expect(
       assertSessionForClient(STUDIO, CLIENT_A, SESSION),
     ).resolves.toBeUndefined();
-    // Proves it queries scoped by id + studio_id + client_id + not-deleted.
     expect(mock.from).toHaveBeenCalledWith("sessions");
     expect(mock.filters.id).toBe(SESSION);
     expect(mock.filters.studio_id).toBe(STUDIO);
@@ -60,7 +49,6 @@ describe("assertSessionForClient", () => {
   });
 
   it("rejects a same-studio WRONG-CLIENT session (no row) with a generic error", async () => {
-    // Client B's session does not match client_id = Client A → no row.
     const mock = makeSupabaseMock({ data: null, error: null });
     vi.mocked(createClient).mockResolvedValue(mock.client as never);
     await expect(
@@ -101,9 +89,6 @@ describe("assertSessionForClient", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Source-grep: every block-actions charting write enforces session∈client.
-// ---------------------------------------------------------------------------
 const BLOCK_ACTIONS = readFileSync(
   join(
     process.cwd(),
@@ -124,15 +109,11 @@ describe("block-actions.ts enforces full client lineage (PR #286)", () => {
   });
 
   it("no longer defines or calls the studio-only assertSessionInStudio", () => {
-    // Only the explanatory comment may mention the removed name; there must be
-    // no function definition and no call.
     expect(BLOCK_ACTIONS).not.toMatch(/async function assertSessionInStudio/);
     expect(BLOCK_ACTIONS).not.toMatch(/await assertSessionInStudio\(/);
   });
 
   it("validates session∈client at every charting action (7 call sites, all with input.clientId)", () => {
-    // 6 original + removeSessionAreaAction (Willow P1-B) — every charting write
-    // re-checks the session belongs to the route client.
     const calls = BLOCK_ACTIONS.match(
       /await assertSessionForClient\(studio\.id, input\.clientId, input\.sessionId\)/g,
     );
@@ -140,7 +121,6 @@ describe("block-actions.ts enforces full client lineage (PR #286)", () => {
   });
 
   it("every block-actions server action gates on assertSessionForClient", () => {
-    // Each exported charting action body contains a client-lineage assertion.
     const actionNames = [
       "createSessionBlockAction",
       "updateSessionBlockAction",
@@ -152,7 +132,6 @@ describe("block-actions.ts enforces full client lineage (PR #286)", () => {
     for (const name of actionNames) {
       const start = BLOCK_ACTIONS.indexOf(`export async function ${name}(`);
       expect(start, `${name} missing`).toBeGreaterThan(-1);
-      // The next ~1200 chars of the action body contain the assertion.
       const body = BLOCK_ACTIONS.slice(start, start + 1400);
       expect(body, `${name} must assert session∈client`).toMatch(
         /assertSessionForClient\(studio\.id, input\.clientId/,
@@ -161,8 +140,6 @@ describe("block-actions.ts enforces full client lineage (PR #286)", () => {
   });
 
   it("block + entry writes stay scoped by the (client-validated) session_id", () => {
-    // Block writes carry session_id; entry writes carry session_id + block_id
-    // so the 0094 chain (block∈session, entry∈block∈session) holds.
     expect(BLOCK_ACTIONS).toMatch(/session_id: input\.sessionId/);
     expect(BLOCK_ACTIONS).toMatch(/\.eq\("session_id", input\.sessionId\)/);
   });

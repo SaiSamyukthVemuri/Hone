@@ -7,16 +7,6 @@ import {
   NEW_CLIENT_WAITLIST_SLUGS_ENV,
 } from "@/lib/booking/new-client-waitlist";
 
-// ===========================================================================
-// WAITLIST-NAV-VIS-01 — Settings → Waitlist is discoverable whenever the
-// studio has a live operator queue, not only when the rollout flags are on.
-// ===========================================================================
-//
-// These render the REAL layout against a fake user client that answers the
-// presence read from seeded rows by applying the filters the layout actually
-// sent — so "removed/converted-only hides the tab" and "another studio's rows
-// do not count" are properties of the issued query, not of a canned answer.
-
 const STUDIO_ID = "studio-willow";
 const OTHER_STUDIO_ID = "studio-other";
 const SLUG = "willow-electrolysis";
@@ -37,25 +27,11 @@ const scenario = {
 const queries: Recorded[] = [];
 let clientsBuilt = 0;
 
-// NEW-CLIENT-MODE-01: the nav now reads the canonical mode. Driving it
-// directly makes each case state the mode it is about, instead of stubbing two
-// deploy variables and hoping the bridge turns them into the intended state.
-// `source` is carried because the nav no longer asks WHAT the mode is, it asks
-// whether a permitted join COMMITS DURABLY - and during the migration bridge
-// those differ. A bridged WAITLIST commits durably only while the legacy
-// durable list names the studio; a persisted one always does.
 const admissionScenario: {
   value: { ok: boolean; mode?: string; source?: string };
 } = {
   value: { ok: true, mode: "open", source: "persisted" },
 };
-// PARTIAL, not a replacement. The nav's decision now runs through
-// lib/booking/new-client-waitlist-durability-bridge, which imports
-// `newClientAdmissionIsCutOver` from this module - so a mock that supplied only
-// the read would leave the bridge calling `undefined`. Stub the READ, keep
-// every pure predicate real: they are the thing under test here.
-// WS-D: the layout also reads launch readiness for an owner (to show or hide "Setup"). That read is not what this file measures, so it is stubbed
-// as "unknown" (never complete); it must not add reads to the presence-read counts asserted below.
 vi.mock("@/lib/booking/new-client-readiness", () => ({ getNewClientReadiness: async () => ({ status: "unknown", unavailable: [] }) }));
 
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
@@ -67,9 +43,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   };
 });
 vi.mock("@/lib/supabase/queries", () => {
-  // ONE identity under both names: the settings layout and page resolve it
-  // through the redirecting guard, server actions through the throwing
-  // backstop (SENTRY-IDENTITY-01).
   const identity = async () => ({
     practitioner: { id: "prac-1", role: scenario.role, user_id: "user-1" },
     studio: { id: STUDIO_ID, slug: SLUG, name: "Willow Electrolysis" },
@@ -127,7 +100,6 @@ vi.mock("@/lib/supabase/server", () => ({
   },
 }));
 
-// Service-role must never be reached from the layout.
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     throw new Error("service-role client used by Settings layout");
@@ -213,7 +185,6 @@ describe("Settings → Waitlist tab visibility", () => {
 
   it("6. the read is studio-scoped, HEAD-only, bounded to active states, on the user client", async () => {
     admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
-    // Another studio's active rows must not light up this studio's tab.
     scenario.rows = [{ studio_id: OTHER_STUDIO_ID, status: "waiting" }];
     expect(await waitlistTabShown()).toBe(false);
 
@@ -242,7 +213,6 @@ describe("Settings → Waitlist tab visibility", () => {
 
 describe("the presence rule stays navigation-only", () => {
   const ROOT = path.resolve(__dirname, "../../..");
-  // The presence rule moved from the layout into the nav registry unchanged.
   const LAYOUT = readFileSync(path.join(ROOT, "lib/settings/nav-registry.ts"), "utf8");
   const HELPER = readFileSync(
     path.join(ROOT, "lib/waitlist/operator-queue-presence.ts"),
@@ -270,12 +240,6 @@ describe("the presence rule stays navigation-only", () => {
 });
 
 describe("NEW-CLIENT-MODE-01: the nav follows the canonical mode", () => {
-  // waitlistTabVisible = owner && (mode === WAITLIST || an active queue exists)
-  //
-  // The second half is unchanged and load-bearing: a studio with a real queue
-  // must never lose its navigation to that queue, whatever the mode says. That
-  // is also why UNKNOWN cannot hide an active queue - an unreadable mode is not
-  // evidence that the queue is gone.
   const ACTIVE = [{ studio_id: STUDIO_ID, status: "waiting" }];
 
   it("WAITLIST + empty queue -> visible", async () => {
@@ -306,8 +270,6 @@ describe("NEW-CLIENT-MODE-01: the nav follows the canonical mode", () => {
   );
 
   it("UNKNOWN + an ACTIVE queue -> visible", async () => {
-    // Never invent WAITLIST from an unreadable mode - but never strand a real
-    // queue either.
     admissionScenario.value = { ok: false };
     scenario.rows = ACTIVE;
     expect(await waitlistTabShown()).toBe(true);
@@ -330,25 +292,8 @@ describe("NEW-CLIENT-MODE-01: the nav follows the canonical mode", () => {
   );
 });
 
-// ===========================================================================
-// EXACT-HEAD P2-B at ed0ac2b3 — the nav follows the DURABLE COMMIT PATH.
-//
-// `waitlistLive = admission.mode === "waitlist"` was the wrong authority. During
-// the migration bridge a studio can be in WAITLIST mode while its joins still
-// commit through legacy email acceptance, so the tab opened an operator queue
-// that nothing writes to: the owner saw an empty queue while their prospects sat
-// in an inbox, and a deploy meant to change no behaviour silently added a tab.
-//
-// The rule is now:
-//   owner AND (a permitted join commits DURABLY  OR  actionable rows exist)
-//
-// The second half is untouched, and it is what keeps every hidden case honest:
-// a real queue always keeps its navigation, whatever the mode or the env says.
-// ===========================================================================
 describe("P2-B: the nav follows the durable commit path, not the mode alone", () => {
   const ACTIVE_ROWS = [{ studio_id: STUDIO_ID, status: "waiting" }];
-  // Imported, not spelled out: a containment guard keeps the set of files that
-  // NAME this flag closed, and a test does not need to widen it.
   const DURABLE_ENV = NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV;
   const ORIGINAL_DURABLE = process.env[DURABLE_ENV];
 
@@ -363,9 +308,6 @@ describe("P2-B: the nav follows the durable commit path, not the mode alone", ()
   afterEach(() => durableList(ORIGINAL_DURABLE));
 
   it("persisted WAITLIST + durable env OFF + empty queue -> VISIBLE", async () => {
-    // A cut-over studio commits durably whatever the legacy list says, so its
-    // queue is real and its navigation must not depend on an env var that is
-    // about to be deleted.
     durableList(undefined);
     admissionScenario.value = persisted;
     scenario.rows = [];
@@ -380,8 +322,6 @@ describe("P2-B: the nav follows the durable commit path, not the mode alone", ()
   });
 
   it("legacy WAITLIST + durable OFF + empty queue -> HIDDEN", async () => {
-    // THE REPAIR. Joins still commit by email here, so there is no durable
-    // queue to work and the tab would show the owner an empty one.
     durableList(undefined);
     admissionScenario.value = bridged;
     scenario.rows = [];
@@ -392,9 +332,6 @@ describe("P2-B: the nav follows the durable commit path, not the mode alone", ()
   });
 
   it("legacy WAITLIST + durable OFF + ACTIONABLE queue -> VISIBLE", async () => {
-    // The fallback is load-bearing precisely here: rows written before the
-    // durable slug was dropped are still real work, and the owner must be able
-    // to reach them.
     durableList(undefined);
     admissionScenario.value = bridged;
     scenario.rows = ACTIVE_ROWS;
@@ -438,8 +375,6 @@ describe("P2-B: the nav follows the durable commit path, not the mode alone", ()
   });
 
   it("the durable commit path is the SHARED decision, not a second rule", async () => {
-    // One authority, reused. If the nav grew its own copy of the bridge rule,
-    // the two could drift and the tab could disagree with where joins land.
     const { newClientWaitlistCommitIsDurable } = await import(
       "@/lib/booking/new-client-waitlist-durability-bridge"
     );

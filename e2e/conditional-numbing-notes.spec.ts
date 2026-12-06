@@ -7,12 +7,6 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
-// Conditional numbing notes (0156) — real browser, real stack, 390px iPhone.
-// Proves: the notes field is hidden by default, revealed only for "Numbing
-// used", the unsaved draft survives status toggles, the note round-trips exactly
-// when saved as used, switching away clears it to NULL, blank saves NULL, and
-// there is no horizontal overflow. DB rows are ground truth.
-
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 20_000;
 
@@ -65,7 +59,6 @@ test("numbing notes: hidden by default, conditional reveal, draft-preserving tog
     const saved = await getSavedBlockSetup(sessionId);
     expect(saved?.numbing_status).toBe("used");
     expect(String(saved?.numbing_notes).replace(/\r\n/g, "\n")).toBe("EMLA cream\napplied to chin");
-    // reload → field visible + populated
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await expect(page.getByText(/Numbing notes:/i)).toBeVisible({ timeout: T });
     await expect(page.getByText(/EMLA cream/)).toBeVisible();
@@ -74,8 +67,6 @@ test("numbing notes: hidden by default, conditional reveal, draft-preserving tog
   await test.step("7: an unrelated edit preserves the stored notes", async () => {
     await page.getByTestId(/^edit-area-/).first().click();
     await expect(page.getByTestId("numbing-notes")).toHaveValue(/EMLA cream/, { timeout: T });
-    // Change an UNRELATED field (the Additional notes free-text), keep numbing
-    // used + its notes untouched.
     await page.getByTestId("additional-notes").fill("unrelated observation edit");
     await page.getByTestId("save-treatment-area").click();
     await expect.poll(async () => (await getSavedBlockSetup(sessionId))?.numbing_notes, { timeout: T })

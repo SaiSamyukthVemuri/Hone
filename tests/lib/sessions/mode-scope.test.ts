@@ -11,8 +11,6 @@ import {
   type ScopableInput,
 } from "@/lib/sessions/mode-scope";
 
-// The server's rule for which reading fields belong to a mode. Pure and not wired to any write path yet: these tests pin the rule itself.
-
 const FULL: ScopableInput = {
   apilusModality: "Apilus",
   energyLevel: 7,

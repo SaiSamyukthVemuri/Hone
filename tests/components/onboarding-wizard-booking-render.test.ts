@@ -2,10 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { buildOnboardingModel, type OnboardingPersisted, type OnboardingSignals } from "@/lib/onboarding/steps";
 
-// WHAT THE WIZARD RENDERS FOR THE BOOKING STEP. The page's link and the copy control must appear only when the step is done:
-// a source pin cannot show that every block offering the link is gated, so this runs the real component through react-dom/server.
-// (No jsdom here: this proves the output per state, not a click-through.)
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, push: () => undefined }) }));
 vi.mock("@/app/(app)/dashboard/onboarding-actions", () => ({
   acknowledgeWelcomeAction: async () => ({ ok: true }),
@@ -75,8 +71,6 @@ describe("the wizard's booking step offers the page link only when it is done", 
 });
 
 describe("the final step offers the page link only when the studio is really ready", () => {
-  // A saved position can be "done" while the live facts have regressed (a consent form removed), so the step is reached
-  // with requiredComplete false. The step is forced active here, exactly as a persisted pointer would.
   const BLOCKED = {
     bookingReadiness: { state: "blocked", next: { label: "Add a treatment consent form", href: "/settings/consent" } },
   } as Partial<OnboardingSignals>;

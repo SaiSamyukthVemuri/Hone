@@ -1,17 +1,3 @@
-// CLIENT IDENTIFICATION PHOTO STORE — 0375. HELD.
-//
-// Proved against a real database with synthetic rows only:
-//   * OFF by default IN THE DATABASE: no command writes while the switch is off;
-//   * consent is explicit, in person, by the client, recorded with provider,
-//     recorder, time, wording version AND hash, and is append-only;
-//   * the photo is readable (RLS) only by an active owner/practitioner of the
-//     SAME studio, with the switch ON and a current consent;
-//   * withdrawal, removal and client archive delete the row at once, queue the
-//     object, and write an image-free audit event; treatment_images is untouched;
-//   * every wrong actor is refused non-disclosingly;
-//   * the 0231 bypass is closed: set_client_portrait is uncallable and the
-//     pointer cannot be set by a direct column update.
-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -62,7 +48,6 @@ const pathFor = (s: SeededStudio, clientId: string) => `${s.studioId}/${clientId
 const reserve = async (userId: string, clientId: string): Promise<string> =>
   (await userQuery(userId, `select public.reserve_client_id_photo_path($1) p`, [clientId])).rows[0].p as string;
 
-/** Reserve a path (unless one is given), then record it: the only order the app may use. */
 const setPhoto = async (userId: string, clientId: string, path?: string) =>
   userQuery(userId, `select public.set_client_id_photo($1,$2,$3,$4,$5) id`, [
     clientId,
@@ -97,7 +82,6 @@ beforeAll(async () => {
   memberA = await seedMember(A, "idphoto-member");
   const w = await adminQuery(`select version, wording_sha256 from public.client_id_photo_wording_versions where version = 'v1.1'`);
   WORDING = { version: w.rows[0].version, sha: w.rows[0].wording_sha256 };
-  // The seeded wording is UNAPPROVED; an operator approves it for these tests only.
   await adminQuery(`select public.approve_client_id_photo_wording('v1.1')`);
 });
 afterAll(async () => {
@@ -192,7 +176,6 @@ describe("0375: consent", () => {
     await consent(A.userId, c);
     expect((await refusal(adminQuery(`update public.client_id_photo_consents set event = 'withdrawn' where client_id = $1`, [c]))).code).toBe(INSUFFICIENT_PRIVILEGE);
     expect((await refusal(adminQuery(`delete from public.client_id_photo_consents where client_id = $1`, [c]))).code).toBe(INSUFFICIENT_PRIVILEGE);
-    // TRUNCATE is refused either by the guard trigger or because an FK references the table.
     expect([INSUFFICIENT_PRIVILEGE, "0A000"]).toContain((await refusal(adminQuery(`truncate public.client_id_photo_consents`))).code);
   });
 });
@@ -224,20 +207,14 @@ describe("0375: store, read, replace, remove", () => {
     await enable(A.studioId, true);
     const c = await newClient(A);
     await consent(A.userId, c);
-    // another studio's practitioner
     expect((await refusal(setPhoto(B.userId, c, pathFor(A, c)))).code).toBe(CHECK_VIOLATION);
-    // an unknown client
     expect((await refusal(setPhoto(A.userId, randomUUID(), pathFor(A, c)))).code).toBe(CHECK_VIOLATION);
-    // a path in another studio or another client's folder, or the wrong extension
-    // a path the database did not hand out for this client: never accepted
     for (const bad of [pathFor(B, c), `${A.studioId}/${randomUUID()}/${randomUUID()}.webp`, `${A.studioId}/${c}/${randomUUID()}.jpg`, pathFor(A, c)]) {
       expect((await refusal(setPhoto(A.userId, c, bad))).code).toBe(P0375);
     }
-    // a deactivated practitioner
     await adminQuery(`update public.practitioners set active = false where id = $1`, [memberA.practitionerId]);
     expect((await refusal(setPhoto(memberA.userId, c, pathFor(A, c)))).code).toBe(CHECK_VIOLATION);
     await adminQuery(`update public.practitioners set active = true where id = $1`, [memberA.practitionerId]);
-    // anon
     const anon = await refusal(asRole("anon", (q) => q(`select public.set_client_id_photo($1,$2,1000,512,512)`, [c, pathFor(A, c)])));
     expect(anon.code).toBe(INSUFFICIENT_PRIVILEGE);
   });
@@ -271,14 +248,10 @@ describe("0375: store, read, replace, remove", () => {
 
     const audit = await adminQuery(`select * from public.client_id_photo_audit where client_id = $1 order by seq`, [c]);
     expect(audit.rows.map((r) => r.event)).toEqual(["consent_granted", "photo_set", "photo_replaced", "photo_removed"]);
-    // image-free: the audit table has no path, url, filename or text column
     expect(Object.keys(audit.rows[0]).sort()).toEqual(["actor_practitioner_id", "at", "client_id", "event", "seq", "studio_id"]);
 
-    // the queue is drained by the SERVER with the service role only
     await makeDue(second);
     expect((await serviceDrain()).rows.map((r) => r.storage_path)).toContain(second);
-    // asRole rolls back (privilege probes never persist), so commit the ack as the owner role;
-    // the grant itself is proved separately (service_role may call it, nobody else).
     expect((await serviceAck(second)).rows[0].a).toBe(true);
     expect((await adminQuery(`select public.ack_client_id_photo_object_deletion($1) a`, [second])).rows[0].a).toBe(true);
     expect((await serviceDrain()).rows.map((r) => r.storage_path)).not.toContain(second);
@@ -332,7 +305,6 @@ describe("0375: withdrawal and archive", () => {
     const audit = await adminQuery(`select event from public.client_id_photo_audit where client_id = $1 order by seq`, [c]);
     expect(audit.rows.map((r) => r.event)).toEqual(["consent_granted", "photo_set", "consent_withdrawn_client_archived", "photo_removed_client_archived"]);
     expect(await rowCount(`select count(*) n from public.treatment_images where studio_id = $1`, [A.studioId])).toBe(before);
-    // an archived client cannot be given a photo
     expect((await refusal(setPhoto(A.userId, c, pathFor(A, c)))).code).toBe(CHECK_VIOLATION);
   });
 });
@@ -350,7 +322,6 @@ describe("0375: the object path is reserved in the database BEFORE any upload", 
     await setPhoto(A.userId, c, path);
     expect(await rowCount(`select count(*) n from public.client_id_photo_pending_object_deletions where storage_path = $1`, [path])).toBe(0);
     expect(await readable(A.userId, c)).toBe(1);
-    // the same path cannot be used twice
     expect((await refusal(setPhoto(A.userId, c, path))).code).toBe(P0375);
   });
 
@@ -359,7 +330,6 @@ describe("0375: the object path is reserved in the database BEFORE any upload", 
     const c = await newClient(A);
     await consent(A.userId, c);
     const path = await reserve(A.userId, c);
-    // (the server uploaded the object here)
     await userQuery(A.userId, `select public.withdraw_client_id_photo_consent($1)`, [c]);
     expect((await refusal(setPhoto(A.userId, c, path))).code).toBe(P0375);
     expect(await rowCount(`select count(*) n from public.client_id_photos where client_id = $1`, [c])).toBe(0);
@@ -397,7 +367,6 @@ describe("0375: the object path is reserved in the database BEFORE any upload", 
     expect((await refusal(setPhoto(A.userId, c, expired))).code).toBe(P0375);
     const mine = await reserve(A.userId, c);
     expect((await refusal(setPhoto(A.userId, other, mine))).code).toBe(P0375);
-    // a path queued by a removal is not a reservation and can never be re-adopted
     const live = await reserve(A.userId, c);
     await setPhoto(A.userId, c, live);
     await userQuery(A.userId, `select public.remove_client_id_photo($1)`, [c]);
@@ -421,9 +390,6 @@ describe("0375: the object path is reserved in the database BEFORE any upload", 
 });
 
 describe("0375: cancelling an in-flight upload keeps its queue entry until the reservation window ends", () => {
-  // The race this closes: a cancelled reservation made due at once can be drained and acknowledged while the upload is still running; the
-  // object that then lands has no queue entry. A cancelled reservation is not offered and cannot be acknowledged until its OWN window ends.
-  // "The window ends" is simulated with makeDue (delete_after moved into the past), the same thing the clock does.
   const row = async (path: string) =>
     (await adminQuery(`select reservation, reserved_client_id, delete_after > now() live from public.client_id_photo_pending_object_deletions where storage_path = $1`, [path])).rows[0] as
       | { reservation: boolean; reserved_client_id: string | null; live: boolean }
@@ -450,27 +416,19 @@ describe("0375: cancelling an in-flight upload keeps its queue entry until the r
 
       await cancel(c);
 
-      // Cancelled: no longer a reservation, so a set cannot consume it; it keeps its own, still-future window end.
       for (const p of [mine, mine2]) {
         expect(await row(p), `${name}: the row survives`).toMatchObject({ reservation: false, reserved_client_id: null, live: true });
       }
-      // Another client's reservation is untouched.
       expect(await row(theirs)).toMatchObject({ reservation: true, live: true });
-      // (1) Not offered before the window ends.
       const before = await offered();
       expect(before).not.toContain(mine);
       expect(before).not.toContain(mine2);
-      // (2) An ack before the window ends is refused and the row survives (the object may still be about to land).
       expect((await serviceAck(mine)).rows[0].a, `${name}: ack before expiry`).toBe(false);
       expect(await row(mine), `${name}: the row survives the early ack`).toBeDefined();
-      // (3) A set after the cancel is refused. For withdraw the consent is gone; for remove consent is still current, so only the cleared
-      // reservation flag refuses it. An archived client is refused earlier still, at the client gate (check_violation), like every command.
       expect((await refusal(setPhoto(A.userId, c, mine))).code, `${name}: set after the cancel`).toBe(name === "archive" ? CHECK_VIOLATION : P0375);
       expect(await row(mine), `${name}: a refused set leaves the row`).toBeDefined();
-      // After the window ends, the worker is offered it and may delete whatever landed, then acknowledge.
       await makeDue(mine);
       expect(await offered(), `${name}: offered after the window`).toContain(mine);
-      // The ack must COMMIT to prove the row is really gone (asRole rolls back, so it only shows the return value).
       const acked = await adminTx(async (q) => {
         await q("set local role service_role");
         return (await q(`select public.ack_client_id_photo_object_deletion($1) a`, [mine])).rows[0].a as boolean;
@@ -537,9 +495,6 @@ describe("0375: drain and acknowledge are service-role only", () => {
 });
 
 describe("0375: consent only against the latest approved wording", () => {
-  // The wording tables are append-only and shared by every suite on this database, so a committed v1.2 would make v1.1 superseded for the
-  // rest of the run AND fail a second run on the same database (duplicate primary key). The whole transition therefore runs inside ONE
-  // transaction that is rolled back: nothing about it is committed. The role switches use the same settings as the harness's asUser.
   const ROLLBACK = "roll back the wording transition";
 
   it("approving v1.2 makes v1.1 refused, and v1.2 accepted, without committing anything", async () => {
@@ -563,7 +518,6 @@ describe("0375: consent only against the latest approved wording", () => {
         await q(`select public.approve_client_id_photo_wording('v1.2')`);
         const v12 = (await q(`select wording_sha256 s from public.client_id_photo_wording_versions where version='v1.2'`)).rows[0].s as string;
 
-        // v1.1 is superseded: refused. The failed call runs in a savepoint so the transaction stays usable (and the role switch is undone).
         await q("savepoint refusal");
         await asOwner();
         try {
@@ -587,7 +541,6 @@ describe("0375: consent only against the latest approved wording", () => {
     expect(seen.accepted, "v1.2 accepted").toBe(1);
     expect(seen.current).toBe("v1.2");
 
-    // Nothing was committed: the suite is repeatable on this database, and every other case still sees the wording it saw before.
     expect(await rowCount(`select count(*) n from public.client_id_photo_wording_versions`, [])).toBe(versionsBefore);
     expect(await rowCount(`select count(*) n from public.client_id_photo_wording_versions where version = 'v1.2'`, [])).toBe(0);
     expect(await rowCount(`select count(*) n from public.client_id_photo_consents where client_id = $1`, [c])).toBe(consentsBefore);
@@ -629,8 +582,6 @@ describe("0375: closing the 0231 bypass", () => {
   });
 
   it("the pointer cannot be set by a direct column update or insert, for any role including the owner role", async () => {
-    // A REAL, valid client-scoped treatment photo: 0231's own integrity rule accepts it,
-    // so a refusal here can only be 0375's pointer freeze.
     const img = randomUUID();
     await userQuery(A.userId, `select public.create_treatment_image_metadata($1,$2,null,null,$3,$4,$5,$6,$7)`, [
       img, A.clientId, "treatment-images", `${A.studioId}/${A.clientId}/${img}.jpg`, "synthetic.jpg", "image/jpeg", 1024,
@@ -638,7 +589,6 @@ describe("0375: closing the 0231 bypass", () => {
     const upd = await refusal(
       userQuery(A.userId, `update public.clients set portrait_image_id = $2 where id = $1`, [A.clientId, img]),
     );
-    // authenticated has no column privilege to write the pointer; the trigger is the backstop.
     expect([P0375, INSUFFICIENT_PRIVILEGE]).toContain(upd.code);
     const adm = await refusal(adminQuery(`update public.clients set portrait_image_id = $2 where id = $1`, [A.clientId, img]));
     expect(adm.code).toBe(P0375);
@@ -652,9 +602,6 @@ describe("0375: closing the 0231 bypass", () => {
 });
 
 describe("0375: the three RLS and UI helpers answer a constant refusal to everyone but an active owner or practitioner of THAT studio", () => {
-  // can_read is the RLS predicate, enabled drives the UI, wording_current serves the one global approved consent text. A no-studio user can
-  // call all three without error (the census lists them), so what matters is that they answer the SAME refusal for every non-actor and in
-  // every studio state: no oracle for whether a studio, a client or the feature exists, and never a draft wording.
   async function ask(userId: string, studioId: string, clientId: string) {
     const canRead = (await userQuery(userId, `select public.client_id_photo_can_read($1,$2) v`, [studioId, clientId])).rows[0].v;
     const enabledNow = (await userQuery(userId, `select public.client_id_photo_enabled($1) v`, [studioId])).rows[0].v;
@@ -663,7 +610,6 @@ describe("0375: the three RLS and UI helpers answer a constant refusal to everyo
   }
 
   it("false, false and no rows for a stranger, another studio's practitioner, a receptionist and an inactive practitioner, whatever the studio's state", async () => {
-    // The actors.
     const stranger = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [stranger, `stranger-${stranger.slice(0, 8)}@harness.local`]);
     const receptionist = randomUUID();
@@ -672,8 +618,6 @@ describe("0375: the three RLS and UI helpers answer a constant refusal to everyo
     const inactive = await seedMember(A, "idphoto-inactive");
     await adminQuery(`update public.practitioners set active = false where id = $1`, [inactive.practitionerId]);
 
-    // A studio with the feature ON and a client whose consent is current, so the owner's answers are positive: the control that makes
-    // the refusals below meaningful. The consent uses the CURRENT wording (an earlier case approves a later version).
     await enable(A.studioId, true);
     const c = await newClient(A);
     const cur = (await userQuery(A.userId, `select version, wording_sha256 from public.client_id_photo_wording_current($1)`, [A.studioId])).rows[0];
@@ -695,13 +639,11 @@ describe("0375: the three RLS and UI helpers answer a constant refusal to everyo
     for (const on of [true, false]) {
       await enable(A.studioId, on);
       for (const [label, userId] of actors) {
-        // A real studio and client, the same studio with another client id, and a random studio: one answer for all.
         expect(await ask(userId, A.studioId, c), `${label}, feature ${on ? "on" : "off"}, real client`).toEqual(refusal3);
         expect(await ask(userId, A.studioId, noClient), `${label}, feature ${on ? "on" : "off"}, unknown client`).toEqual(refusal3);
         expect(await ask(userId, noStudio, noClient), `${label}, unknown studio`).toEqual(refusal3);
       }
     }
-    // With the feature OFF even the owner is refused, and still gets no wording from a studio they do not belong to.
     expect(await ask(A.userId, A.studioId, c)).toEqual({ canRead: false, enabledNow: false, wordingRows: 1 });
     expect(await ask(A.userId, noStudio, noClient), "an owner asking about a studio that is not theirs").toEqual(refusal3);
     await enable(A.studioId, true);

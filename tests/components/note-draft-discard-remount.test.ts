@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// HON-130, Codex P2 LHjD: a Discard that succeeds after the card was remounted (a tab switch) must reset EVERY mounted view of that key, not only the
-// component that started it. The registry publishes "discarded" per (scope, client, kind); the notes editor and the budget card both listen.
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -44,7 +42,7 @@ describe("a successful Discard resets the replacement view of the key", () => {
     expect(ta().readOnly).toBe(true);
     await act(async () => { answer({ ok: true }); });
     expect(ta().readOnly).toBe(false);
-    expect(ta().value).toBe(""); // the discarded text is gone from the replacement editor too
+    expect(ta().value).toBe("");
     await act(async () => two.root.unmount());
   });
 
@@ -61,7 +59,7 @@ describe("a successful Discard resets the replacement view of the key", () => {
     expect(ta().value).toBe("BUDGET TEXT TO DISCARD");
     await act(async () => { answer({ ok: true }); });
     expect(ta().value).toBe("");
-    expect(two.host.querySelector('[aria-pressed="true"]')).toBeNull(); // no level chip is left selected
+    expect(two.host.querySelector('[aria-pressed="true"]')).toBeNull();
     await act(async () => two.root.unmount());
   });
 
@@ -77,7 +75,7 @@ describe("a successful Discard resets the replacement view of the key", () => {
     const two = await render(createElement(ClinicalNotesSection, props as never));
     const ta = () => two.host.querySelector("textarea") as HTMLTextAreaElement;
     expect(ta().readOnly).toBe(true);
-    await act(async () => { answer({ ok: false }); }); // the server refused
+    await act(async () => { answer({ ok: false }); });
     expect(ta().value).toBe("KEEP THIS TEXT");
     expect(ta().readOnly).toBe(false);
     await act(async () => two.root.unmount());
@@ -90,7 +88,7 @@ describe("a successful Discard resets the replacement view of the key", () => {
     const older = { key: { clientId: C, kind: "consultation", target: N1 }, fields: { body: "OLDER NOTE DRAFT" }, revision: 2, savedAt: "t", generation: G1 };
     const props = { clientId: C, sections: [{ kind: "consultation", label: "Consultation", description: "d", placeholder: "p", notes: [mk(N1, "2026-10-01T00:00:00Z"), mk(N2, "2026-11-01T00:00:00Z")], total: 2 }], addAction: (async () => ({ ok: false, code: "error", error: "x" })) as never, reviseAction: (async () => ({ ok: false, code: "error", error: "x" })) as never, drafts: [older], draftActions: { scope: "p:s", save, discard } };
     const { host, root } = await render(createElement(ClinicalNotesSection, props as never));
-    await click(button(host, "Cancel")); // the reopened older-note editor is cancelled; its draft shows in the panel
+    await click(button(host, "Cancel"));
     await click(button(host, "Add note"));
     const ta = host.querySelector("textarea") as HTMLTextAreaElement;
     await act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(ta, "MY ADD TEXT"); ta.dispatchEvent(new Event("input", { bubbles: true })); });
@@ -98,9 +96,9 @@ describe("a successful Discard resets the replacement view of the key", () => {
     await click(panelDiscard);
     await click(button(host, "Discard"));
     expect(discard).toHaveBeenCalledTimes(1);
-    expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull(); // the older note's draft is gone
+    expect(host.querySelector('[data-testid="note-draft-orphan"]')).toBeNull();
     const still = host.querySelector("textarea") as HTMLTextAreaElement;
-    expect(still.value).toBe("MY ADD TEXT"); // the Add editor was not reset by the other key's Discard
+    expect(still.value).toBe("MY ADD TEXT");
     await act(async () => root.unmount());
   });
 });

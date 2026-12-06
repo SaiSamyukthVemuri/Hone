@@ -3,32 +3,6 @@ import { Client } from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// ===========================================================================
-// TWO-CONNECTION CONCURRENCY PROOFS for reschedule_appointment_v2 (0171).
-// ===========================================================================
-//
-// THE RACES THIS CLOSES.
-//
-// 1. DUPLICATE SUBMIT. The legacy RPC took only the original appointment's own
-//    row lock. Two submissions carrying the same token could both pass their
-//    checks and both create a successor, because the second one's `for update`
-//    on the original was satisfied the moment the first committed — and nothing
-//    re-read the status afterwards inside the same statement.
-//
-// 2. THE CANDIDATE-SOURCE RACE. A conflict-derived candidate exists only
-//    BECAUSE some appointment generates it. Cancel that appointment between
-//    validation and insert and the candidate silently stops being offered, with
-//    no GiST overlap and no HB001 gap left to reject the write.
-//
-// The command locks the studio row, then the capacity advisory lock, then every
-// relevant appointment row in id order — INCLUDING the original, by an explicit
-// `a.id = p_original_appointment_id` disjunct, so an original whose current
-// start lies outside the replacement window is still locked.
-//
-// These tests prove the BLOCKING ACTUALLY HAPPENS by polling pg_stat_activity,
-// rather than inferring it from two promises resolving in a pleasing order.
-// Each has a negative control alongside it.
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 
 async function conn(): Promise<Client> {
@@ -37,7 +11,6 @@ async function conn(): Promise<Client> {
   return c;
 }
 
-/** Poll pg_stat_activity until `pid` is actually waiting on a lock. */
 async function waitUntilBlocked(pid: number, timeoutMs = 6000): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -107,8 +80,6 @@ async function seed(label: string): Promise<Fixture> {
     [studioId],
   );
 
-  // The original deliberately sits 40 days out — WELL OUTSIDE the replacement
-  // date window a naive window-only lock predicate would cover.
   const originalStart = at(40, 14, 0);
   await adminQuery(
     `insert into public.appointments
@@ -128,8 +99,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// ---------------------------------------------------------------------------
-
 describe("0171 concurrency — duplicate submit with the same token", () => {
   it("serialises two concurrent reschedules: exactly one successor, one refusal", async () => {
     const f = await seed("dup");
@@ -139,8 +108,6 @@ describe("0171 concurrency — duplicate submit with the same token", () => {
       const bPid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
 
       await a.query("begin");
-      // A takes the studio lock and every relevant appointment lock, then stops
-      // short of committing.
       const aRes = await a.query(CALL, [
         f.originalId,
         f.originalHash,
@@ -149,7 +116,6 @@ describe("0171 concurrency — duplicate submit with the same token", () => {
       ]);
       expect(aRes.rows[0].result).toBe("success");
 
-      // B enters the same command and MUST block on A's studio row lock.
       const bPromise = b
         .query("begin")
         .then(() =>
@@ -162,7 +128,6 @@ describe("0171 concurrency — duplicate submit with the same token", () => {
       const bRes = await bPromise;
       await b.query("commit");
 
-      // B re-read the original UNDER the locks and saw it cancelled.
       expect(bRes.rows[0].result).toBe("appointment_not_reschedulable");
 
       const successors = await adminQuery(
@@ -196,7 +161,6 @@ describe("0171 concurrency — duplicate submit with the same token", () => {
       const bPid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
       await b.query("begin");
       const p = b.query(CALL, [f.originalId, f.originalHash, at(11, 10, 0), hash64()]);
-      // Nothing holds the studio lock, so this must NOT report as lock-waiting.
       const blocked = await waitUntilBlocked(bPid, 1200);
       expect(blocked).toBe(false);
       const r = await p;
@@ -207,8 +171,6 @@ describe("0171 concurrency — duplicate submit with the same token", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
 
 describe("0171 concurrency — lifecycle transitions versus reschedule", () => {
   it.each([
@@ -222,14 +184,12 @@ describe("0171 concurrency — lifecycle transitions versus reschedule", () => {
     try {
       const bPid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
 
-      // A moves the original out of 'confirmed' and holds the row lock.
       await a.query("begin");
       await a.query(
         `update public.appointments set status = $2 where id = $1`,
         [f.originalId, status],
       );
 
-      // B enters the command and blocks on A's appointment row lock.
       const bPromise = b
         .query("begin")
         .then(() =>
@@ -280,8 +240,6 @@ describe("0171 concurrency — lifecycle transitions versus reschedule", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
 describe("0171 concurrency — the target slot is taken first", () => {
   it("another booking that commits first forces a refusal, and the original survives", async () => {
     const f = await seed("taken");
@@ -291,7 +249,6 @@ describe("0171 concurrency — the target slot is taken first", () => {
     try {
       const bPid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
 
-      // A takes the studio lock and books the exact target interval.
       await a.query("begin");
       await a.query(
         `select 1 from public.studios where id = $1 for update`,
@@ -315,8 +272,6 @@ describe("0171 concurrency — the target slot is taken first", () => {
       const bRes = await bPromise;
       await b.query("commit");
 
-      // The interval is gone, so the command refuses with a closed code — it
-      // never raises a raw 23P01 to the caller.
       expect(["time_unavailable", "not_a_public_slot"]).toContain(bRes.rows[0].result);
 
       const orig = await adminQuery(
@@ -340,8 +295,6 @@ describe("0171 concurrency — the target slot is taken first", () => {
     }
   });
 });
-
-// ---------------------------------------------------------------------------
 
 describe("0171 concurrency — structural schedule writers", () => {
   it("an availability writer holding the advisory lock blocks the command", async () => {
@@ -372,8 +325,6 @@ describe("0171 concurrency — structural schedule writers", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-
 describe("0171 concurrency — rollback completeness", () => {
   it("an explicit rollback after a successful command leaves NOTHING behind", async () => {
     const f = await seed("rollback");
@@ -390,7 +341,6 @@ describe("0171 concurrency — rollback completeness", () => {
       const successorId = r.rows[0].new_appointment_id as string;
       await a.query("rollback");
 
-      // Original: untouched, still confirmed, still holding its reservation.
       const orig = await adminQuery(
         `select status, cancellation_kind, cancellation_token_hash,
                 rescheduled_to_appointment_id
@@ -402,7 +352,6 @@ describe("0171 concurrency — rollback completeness", () => {
       expect(orig.rows[0].cancellation_token_hash).toBe(f.originalHash);
       expect(orig.rows[0].rescheduled_to_appointment_id).toBeNull();
 
-      // Successor, audits, acknowledgement and reservation: all gone.
       const succ = await adminQuery(`select count(*)::int n from public.appointments where id = $1`, [
         successorId,
       ]);

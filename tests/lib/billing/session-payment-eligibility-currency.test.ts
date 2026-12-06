@@ -3,12 +3,6 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parsePaymentCurrency, formatMoney, checkDisplayedCurrency, currencyLabel, currencyName } from "@/lib/billing/payment-jurisdiction";
 
-// #1035 Codex P1 #4369182087. The currency helpers every checkout / fee / refund
-// surface relies on, and the eligibility mapping of the PERSISTED attempt
-// currency. Behavioural mapping of existing attempts is exercised through the
-// real getSessionPaymentEligibility in eligibility-read-fail-closed.test.ts
-// ("existing attempts carry the persisted currency", appended there).
-
 describe("parsePaymentCurrency", () => {
   it.each([["cad", "cad"], ["usd", "usd"]])("%s is %s", (v, out) => expect(parsePaymentCurrency(v)).toBe(out));
   it.each([["CAD"], ["USD"], ["eur"], [""], [null], [undefined], [0], [{}], [" cad"]])("%j is unknown (null), never a default", (v) =>

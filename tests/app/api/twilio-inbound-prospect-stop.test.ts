@@ -1,25 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// B2a — ONE STOP, EVERY APPLICABLE ROW FOR THAT PHONE
-// ===========================================================================
-//
-// 0202 gave waitlist entries the six SMS columns, which made it possible to
-// RECORD a prospect's consent while nothing could honour their STOP. This file
-// proves the second half now exists, and proves it at the ROUTE — the selector's
-// own unit tests (tests/lib/sms/suppression.test.ts) already cover the matching
-// rule, and re-asserting it here would test the mock.
-//
-// WHAT IS DELIBERATELY REAL: `normalizePhoneForMatch` and `isStopKeyword`. They
-// are pure, and the phone-format and keyword cases below are only meaningful if
-// the real implementations run. Only the signature validator and the database
-// are substituted.
-//
-// NOT DUPLICATED HERE, because it is already proven where it belongs:
-//   * `mobile_verified_at` has no writer — tests/db/waitlist-profile-and-sms-
-//     consent-authority.db.test.ts, against a real database and 0202's guard;
-//   * prospect send eligibility — tests/lib/waitlist/prospect-sms-consent.test.ts.
-
 import { candidateRows, pagedSource, type PagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
 
 type Row = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
@@ -27,10 +7,8 @@ type Row = { id: string; studio_id: string; phone: string | null; sms_opted_out_
 const h: {
   clients: Row[];
   prospects: Row[];
-  /** Both scans answer like PostgREST: row-limited pages (Codex P1 4234615485). */
   clientSource: PagedSource;
   prospectSource: PagedSource;
-  /** Fail exactly this page (0-based) of a scan. */
   clientPageFail: number | null;
   prospectPageFail: number | null;
   validSignature: boolean;
@@ -66,8 +44,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           },
         };
       }
-      // clients: select(...) starts one row-limited page of the scan;
-      // update(...).eq(...).is(...) records the stamp.
       return {
         select: () => h.clientSource.query(),
         update: () => ({
@@ -87,7 +63,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         const ids = (args?.p_entry_ids as string[]) ?? [];
         h.suppressCalls.push({ ids, optedAt: String(args?.p_opted_at) });
         if (h.failProspectSuppress) return Promise.resolve({ data: null, error: { code: "YY", message: "stamp boom" } });
-        // Mirrors the command: only rows not already opted out come back.
         const stamped = ids
           .filter((id) => !h.prospects.find((p) => p.id === id)?.sms_opted_out_at)
           .map((id) => ({ stamped_id: id }));
@@ -155,8 +130,6 @@ describe("the client path is unchanged", () => {
     const res = await stop("+16475551234");
     expect(res.status).toBe(200);
     expect(h.clientUpdates).toEqual([{ id: "c1" }]);
-    // No prospect rows exist, so the command is never called — adding the second
-    // pass must not turn every STOP into a write it did not need.
     expect(h.suppressCalls).toEqual([]);
     expect(h.audits.find((a) => a.entity_id === "c1")?.entity_type).toBe("client");
   });
@@ -164,8 +137,6 @@ describe("the client path is unchanged", () => {
 
 describe("one human, two record types", () => {
   it("the same phone as client AND prospect suppresses BOTH", async () => {
-    // The case the whole slice exists for. A person who booked once and later
-    // joined the waitlist is one human with one phone.
     h.clients = [P("c1", "s1", "647 555 1234")];
     h.prospects = [P("e1", "s1", "(647) 555-1234")];
     const res = await stop("+16475551234");
@@ -183,9 +154,6 @@ describe("suppression stays phone-wide across studios", () => {
   });
 
   it("the sender the STOP arrived on cannot narrow it", async () => {
-    // Same data, a different `To`. Per-studio senders make filtering by the
-    // inbound number look reasonable; it would reintroduce the cross-studio
-    // leak, so the result must not move.
     h.prospects = [P("e1", "s1", "+16475551234"), P("e2", "s2", "+16475551234")];
     await stop("+16475551234", "+15559998888");
     expect(h.suppressCalls[0].ids.sort()).toEqual(["e1", "e2"]);
@@ -197,7 +165,6 @@ describe("retries are harmless", () => {
     h.prospects = [P("e1", "s1", "+16475551234", "2026-09-01T00:00:00.000Z")];
     const res = await stop("+16475551234");
     expect(res.status).toBe(200);
-    // Selected out before the command, so it is not even asked for.
     expect(h.suppressCalls).toEqual([]);
     expect(h.audits).toEqual([]);
   });
@@ -263,8 +230,6 @@ describe("authentication and intent gate every write", () => {
 
 describe("an unprotected prospect earns a retry", () => {
   it("a failed prospect scan returns 500 so Twilio asks again", async () => {
-    // A prospect we could not READ is exactly as unprotected as one we could
-    // not stamp. Reporting 200 would leave them opted in with no second chance.
     h.failProspectScan = true;
     h.prospects = [P("e1", "s1", "+16475551234")];
     const res = await stop("+16475551234");
@@ -279,8 +244,6 @@ describe("an unprotected prospect earns a retry", () => {
   });
 
   it("a client failure does not deny a prospect the protection", async () => {
-    // Both passes are attempted before the status is decided, so one bad row
-    // cannot cost the other record type its suppression.
     h.failClientUpdate = true;
     h.clients = [P("c1", "s1", "+16475551234")];
     h.prospects = [P("e1", "s1", "+16475551234")];
@@ -292,10 +255,6 @@ describe("an unprotected prospect earns a retry", () => {
 
 describe("neither record type can be starved by the other's failure", () => {
   it("a failed CLIENT SCAN still suppresses the prospect", async () => {
-    // Found in review. The clients SELECT catch used to return 500 immediately,
-    // and it sits ABOVE the prospect pass — so a persistent client read failure
-    // would have stopped a healthy prospect from ever being suppressed, on every
-    // retry. The 500 still happens; it is just decided after both passes.
     h.failClientScan = true;
     h.prospects = [P("e1", "s1", "+16475551234")];
     const res = await stop("+16475551234");
@@ -307,18 +266,12 @@ describe("neither record type can be starved by the other's failure", () => {
 
 describe("a suppression that landed is always recorded", () => {
   it("audits the successful subset BEFORE returning the retryable 500", async () => {
-    // Found in review. The status decision used to run before both audit
-    // blocks, so on a partial failure the audit for a suppression that DID land
-    // was never written — and a retry skips rows already stamped, so it was lost
-    // for good. A suppression with no record of it is the one outcome nobody can
-    // reconstruct afterwards.
     h.failClientUpdate = true;
     h.clients = [P("c1", "s1", "+16475551234")];
     h.prospects = [P("e1", "s1", "+16475551234")];
     const res = await stop("+16475551234");
     expect(res.status).toBe(500);
     expect(h.suppressCalls[0].ids).toEqual(["e1"]);
-    // The prospect stamp succeeded, so its audit row must exist despite the 500.
     expect(h.audits.map((a) => a.entity_id)).toEqual(["e1"]);
   });
 
@@ -338,19 +291,11 @@ describe("the route holds no second suppression rule", () => {
     const src = await import("node:fs").then((fs) =>
       fs.readFileSync("app/api/twilio/inbound-sms/route.ts", "utf8"),
     );
-    // Two call sites, one function: clients and prospects are selected by the
-    // same rule. A WAIT-only matcher here is the thing this asserts against.
     const callSites = [...src.matchAll(/selectHoneSuppressionTargets\(\{([\s\S]*?)\}\)/g)].map(
       (m) => m[1],
     );
     expect(callSites.length, "both record types go through the shared selector").toBe(2);
 
-    // SCOPED TO THE ARGUMENTS, not the file. An earlier version of this
-    // assertion searched the whole route and matched a harmless local
-    // `studio_id: studioId` in the audit mapping — a rule that fails on correct
-    // code teaches people to delete it. What must never appear is a studio or
-    // the inbound `To` being handed to the selector, because either would let
-    // one sender's STOP stop covering the other studios.
     for (const args of callSites) {
       expect(args, "no studio scoping reaches the selector").not.toMatch(/studio/i);
       expect(args, "the inbound To never reaches the selector").not.toMatch(/\bto\b/);
@@ -359,13 +304,6 @@ describe("the route holds no second suppression rule", () => {
   });
 });
 
-// ===========================================================================
-// THE SCANS ARE COMPLETE PAST THE API'S ROW LIMIT (Codex P1 4234615485).
-// One PostgREST response stops at its row limit (1,000) with no error, so a
-// single read would never see a match past it, and that STOP would never be
-// recorded. Both scans now read to the end. A failed page is a failed scan:
-// the existing posture, a 500 so Twilio retries.
-// ===========================================================================
 describe("a STOP is recorded however many rows precede the match", () => {
   const FROM = "+14165557777";
 
@@ -374,7 +312,7 @@ describe("a STOP is recorded however many rows precede the match", () => {
     const res = await stop(FROM);
     expect(res.status).toBe(200);
     expect(h.clientUpdates).toEqual([{ id: "c-001500" }]);
-    expect(h.clientSource.requests).toBe(3); // 1,000 + 1,000, then the empty page
+    expect(h.clientSource.requests).toBe(3);
   });
 
   it("a PROSPECT whose number is row 1,200 of 1,300 prospect candidates is suppressed", async () => {
@@ -408,14 +346,6 @@ describe("a STOP is recorded however many rows precede the match", () => {
   });
 });
 
-// ===========================================================================
-// MSG-007 — the inbound route's SUCCESS-path lines carry no phone fragment.
-// ===========================================================================
-//
-// "+1***99" is the sender's phone with the middle masked: the last two digits
-// still identify the number among a studio's clients. The fixed facts an
-// operator acts on (the event, the match/opt-out counts, Twilio's message SID)
-// stay; the sender and the studio's own number do not.
 describe("MSG-007 success-path log privacy", () => {
   const FROM = "+16045550199";
   const TO = "+15550001111";
@@ -459,11 +389,6 @@ describe("MSG-007 success-path log privacy", () => {
   });
 });
 
-// ===========================================================================
-// STOP-family replies are EMPTY TwiML: the carrier/Twilio confirmation is the only one
-// ===========================================================================
-// On a toll-free number the carrier answers STOP itself and Twilio blocks the number, so a TwiML <Message> from Hone would be a
-// duplicate (or fail 21610). The opt-out RECORDING is unchanged: every keyword below still stamps the matching rows.
 describe("STOP-family keywords record the opt-out and return an EMPTY response", () => {
   for (const word of ["STOP", "stop", " Stop ", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]) {
     it(`"${word.trim()}" stamps the matching rows and sends no <Message>`, async () => {
@@ -492,4 +417,3 @@ describe("STOP-family keywords record the opt-out and return an EMPTY response",
     expect(res.status).toBeGreaterThanOrEqual(500);
   });
 });
-

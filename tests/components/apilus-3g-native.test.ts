@@ -23,13 +23,11 @@ describe.each(APILUS_3G_PROFILES)("$model real component static rendering (not b
       expect(html).toContain(field.nativeLabel.replace(/&/g, "&amp;"));
       expect(html).toContain(`step="${field.decimals === 0 ? 1 : 1 / 10 ** field.decimals}"`);
     }
-    expect(html).not.toContain('data-testid="reading-preset_number"'); // identifiers must remain text
+    expect(html).not.toContain('data-testid="reading-preset_number"');
     expect(html).not.toContain("device-display");
     if (mode.captureHold) expect(html).toContain('data-testid="native-control-pending"');
   });
   it.each(profile.modes)("renders $key history and next-visit reference from supplied v2 rows unchanged", (mode) => {
-    // Supplied synthetic rows test display only. No database save, browser
-    // reload or next-session RPC is simulated or claimed here.
     const readings: RecordedReading[] = modeFields(mode).map(({ field, stageKey }) => ({
       blockId: "block", deviceId: "device", profileId: profile.profileId,
       profileVersion: 2, modeKey: mode.key, stageKey, fieldKey: field.key,

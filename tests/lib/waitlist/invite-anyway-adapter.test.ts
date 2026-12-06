@@ -1,12 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// "INVITE ANYWAY" LIFTS THE AVAILABILITY ESTIMATE AND NOTHING ELSE
-//
-// The command refuses no_capacity when the live competing invitations plus this one exceed the number it is given. The owner's explicit override gives it
-// the largest number it accepts, so that one refusal cannot happen; every other answer the command can give must still reach the owner unchanged.
-// ===========================================================================
-
 const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
 let admitReplies: Array<{ data: unknown; error: unknown }> = [];
 let fitCalls = 0;

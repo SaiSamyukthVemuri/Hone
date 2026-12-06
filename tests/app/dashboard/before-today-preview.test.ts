@@ -4,15 +4,6 @@ import { join } from "node:path";
 import { compactBeforeToday } from "@/lib/dashboard/before-today-previews";
 import type { BeforeToday } from "@/lib/sessions/before-today";
 
-// PR #212: compact Before-today previews on the Dashboard Today
-// roster. Same PR #211 pipeline, compacted; four batched reads for
-// the whole roster, never per-appointment.
-//
-// CLIN-BEFORE-TODAY-F2: those four reads now report their own outcome, and the
-// fail-closed behaviour is proven behaviourally in
-// tests/lib/dashboard/before-today-fail-closed.test.ts. Everything here is a
-// SUCCESSFUL read.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -24,9 +15,6 @@ const OVERVIEW = read("app/(app)/clients/[id]/page.tsx");
 
 function briefing(over: Partial<BeforeToday> = {}): BeforeToday {
   return {
-    // CLIN-BEFORE-TODAY-F2: the dashboard preview path DOES set this now, and
-    // `compactBeforeToday` branches on it before `hasHistory`. Every briefing
-    // in this file is one that was read, so it is false throughout.
     unavailable: false,
     hasHistory: true,
     lastTreated: {
@@ -119,10 +107,6 @@ describe("compactBeforeToday", () => {
 
 describe("placement + reuse", () => {
   it("each Today roster row renders the compact preview", () => {
-    // The preview now feeds the combined workflow model (keyed by APPOINTMENT
-    // id) instead of being handed to the row directly, so the same facts can no
-    // longer be rendered twice from two sources.
-    // HON-10: the preview is per VISIT (keyed by appointment id), not per client.
     expect(PAGE).toMatch(/beforeTodayPreviews\.get\(appt\.id\)/);
     expect(PAGE).toMatch(/workflow=\{workflowByAppointment\.get\(appt\.id\) \?\? null\}/);
     expect(PAGE).toContain("<NextSessionReminder note={prepSummary.remember} />");
@@ -151,15 +135,11 @@ describe("placement + reuse", () => {
   });
 
   it("batched: four bounded reads for the roster, never per-appointment", () => {
-    // sessions, session_blocks, clients, and (migration 0128) session_block_areas
-    // — each ONE bounded query over the whole roster, never a per-appointment or
-    // per-session read (no N+1). The areas read is keyed by the loaded block ids.
     expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(4);
     expect(PREVIEWS).toMatch(/\.in\("client_id", ids\)/);
     expect(PREVIEWS).toMatch(/\.in\("session_id", sessionIds\)/);
     expect(PREVIEWS).toMatch(/\.from\("session_block_areas"\)/);
     expect(PREVIEWS).toMatch(/\.in\(\s*\n?\s*"session_block_id",/);
-    // One previews call per page load, fed with the whole roster.
     expect(PAGE).toMatch(
       /getBeforeTodayPreviews\(\s*\n?\s*studio\.id,\s*\n?\s*visibleAppointments\.map/,
     );

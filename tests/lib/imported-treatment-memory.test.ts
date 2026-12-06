@@ -12,11 +12,6 @@ import type {
   ImportedTreatmentMemory,
 } from "@/lib/types/database";
 
-// PR #252: Imported Treatment Memory read model. The pure builder /
-// label functions are tested directly; the loader's RLS / studio-scope /
-// no-service-role / no-write guarantees are proven in the DB lane
-// (tests/db/imported-treatment-memory.db.test.ts) and source-pinned here.
-
 function row(over: Partial<ImportedTreatmentMemory> = {}): ImportedTreatmentMemory {
   return {
     id: "m1",

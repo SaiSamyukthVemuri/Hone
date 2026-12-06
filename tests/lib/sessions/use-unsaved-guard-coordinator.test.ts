@@ -7,9 +7,6 @@ import path from "node:path";
 import { leaveDialogCopy } from "@/lib/sessions/leave-dialog-copy";
 import { registeredGuardCount, useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
 
-// Two dirty BlockSection editors each mounted their own Navigation-API guard. Both cancelled Back and
-// opened a dialog; confirming one armed only that form's replay flag, so the other guard cancelled the replay, and confirming
-// the second re-cancelled the first. The listeners are now owned ONCE by a module-level coordinator the dirty forms register with.
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");

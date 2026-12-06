@@ -1,33 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// WHAT GETS WRITTEN DOWN, AND WHAT MUST NOT BE
-// ===========================================================================
-//
-// 0196 stores an OBSERVED provider outcome. The durable contract:
-//
-//   NULL      no provider outcome was observed or attempted
-//   accepted  the provider was reached and took custody
-//   refused   the provider was reached and definitively declined
-//   unknown   the provider was reached and the answer was unreadable
-//
-// Two adapter defects threatened that, both raised on review:
-//
-//  1. a PRE-PROVIDER failure (policy refusal, app-origin or transport
-//     preparation) was persisted as if it were an observed verdict. The policy's
-//     own note warns about exactly this: `delivered: "no"` says nothing arrived,
-//     NOT whether anyone was called;
-//  2. `admin.rpc(...)` was awaited without reading `error`, so a database
-//     refusal looked like a successful write and nothing was recorded.
-//
-// These cases pin both. The attempt flag is CARRIED from the policy, never
-// inferred from `delivered`, the delivery word, an exception class or a message.
-// ===========================================================================
-
 const rpc = vi.fn();
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    // The admission round is plumbing (lib/waitlist/auto-round.ts); this suite is about the admit call.
     rpc: (name: string, args: unknown) =>
       name === "open_new_client_waitlist_admission_round"
         ? Promise.resolve({ data: [{ result: "opened" }], error: null })
@@ -38,7 +13,6 @@ vi.mock("@/lib/waitlist/send-time-fit", () => ({
   computeConsultationFit: async () => ({ ok: true, fit: 5, firstDate: "2026-09-22" }),
 }));
 
-
 const sendWaitlistInvitationEmail = vi.fn();
 vi.mock("@/lib/waitlist/delivery/send", () => ({ sendWaitlistInvitationEmail }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://example.test" }));
@@ -47,7 +21,6 @@ vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: vi.
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const INVITATION = "22222222-2222-4222-8222-222222222222";
 
-/** Reach the module's delivery seam without standing up the whole command. */
 const loadAdapter = async () => await import("@/lib/waitlist/invite-to-book-adapter");
 
 const recordCalls = () =>
@@ -65,10 +38,6 @@ describe("the module exposes the delivery seam it is asked about", () => {
   });
 });
 
-// The decision under test is small and total, so it is exercised directly
-// through the exported helper rather than by faking an entire authenticated
-// admission. What matters is the RULE: attempted -> record once, not attempted
-// -> never record, and both client failure shapes are observed.
 describe("PRE-PROVIDER failures are never written down", () => {
   it("providerAttempted:false with delivered:no records NOTHING", async () => {
     const { recordObservedDelivery } = await loadAdapter();
@@ -154,7 +123,6 @@ describe("both client failure shapes are failures, and both are fail-soft", () =
     const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { recordObservedDelivery } = await loadAdapter();
     await recordObservedDelivery(STUDIO, INVITATION, { state: "accepted", providerAttempted: true });
-    // Exactly one attempt: no retry loop, and nothing that could resend mail.
     expect(recordCalls()).toHaveLength(1);
     expect(sendWaitlistInvitationEmail).not.toHaveBeenCalled();
     spy.mockRestore();

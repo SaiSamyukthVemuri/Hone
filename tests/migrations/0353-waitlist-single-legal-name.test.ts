@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Rollback contract for 0353 (waitlist single legal name: one flag column, one CHECK, one new completion command version).
-// The behavioural proof is tests/db/waitlist-single-legal-name.db.test.ts.
 const ROOT = join(__dirname, "..", "..");
 const DOWN_FILE = readFileSync(join(ROOT, "supabase/rollbacks/0353_waitlist_single_legal_name.down.sql"), "utf8");
 

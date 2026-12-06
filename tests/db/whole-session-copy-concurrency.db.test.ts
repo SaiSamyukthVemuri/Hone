@@ -9,15 +9,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Migration 0157 — REAL two-connection concurrency for copy_session_setup
-// (P1-1). The commit locks the TARGET session row (FOR UPDATE), which serializes
-// every copy for that target INDEPENDENTLY of the idempotency key. So:
-//   * two DIFFERENT-key commits racing → exactly one batch; the loser sees the
-//     now-nonempty target and rejects (HN003) — no duplicate.
-//   * two SAME-key commits racing → exactly one batch; the loser converges to a
-//     clean idempotent replay (not a raw unique-violation).
-// Both cases complete without a deadlock.
-
 let a: SeededStudio;
 
 beforeAll(async () => {
@@ -119,9 +110,9 @@ describe("copy_session_setup — two-connection concurrency", () => {
     const rejected = results.filter((r) => r.status === "rejected") as PromiseRejectedResult[];
     expect(fulfilled).toHaveLength(1);
     expect(rejected).toHaveLength(1);
-    expect(rejected[0].reason.code).toBe("HN003"); // target became non-empty; NOT a deadlock (40P01)
+    expect(rejected[0].reason.code).toBe("HN003");
     expect(rejected[0].reason.code).not.toBe("40P01");
-    expect(count).toBe(1); // exactly one batch (source had one block)
+    expect(count).toBe(1);
     expect(ledger).toBe(1);
   });
 
@@ -135,21 +126,17 @@ describe("copy_session_setup — two-connection concurrency", () => {
       ]);
       return { results: settled, count: await targetBlockCount(target), ledger: await ledgerCount(target) };
     });
-    // Both converge (no raw unique-violation surfaced to a caller).
     expect(results.every((r) => r.status === "fulfilled")).toBe(true);
     const replays = (results as PromiseFulfilledResult<{ rows: { result: { idempotent_replay: boolean } }[] }>[]).map(
       (r) => r.value.rows[0].result.idempotent_replay,
     );
-    expect(replays.filter((x) => x === false)).toHaveLength(1); // exactly one real insert
-    expect(replays.filter((x) => x === true)).toHaveLength(1); // the other replayed
+    expect(replays.filter((x) => x === false)).toHaveLength(1);
+    expect(replays.filter((x) => x === true)).toHaveLength(1);
     expect(count).toBe(1);
     expect(ledger).toBe(1);
   });
 });
 
-// Helper: run `hold` in txn A (leaving it OPEN, holding a lock), then `attempt`
-// on B with a short statement_timeout; return the settled result of `attempt`
-// and whether it was blocked (57014) — never a deadlock (40P01).
 async function raceSourceEdit(
   editSql: string,
   editParams: unknown[],
@@ -158,16 +145,11 @@ async function raceSourceEdit(
   const editor = new Client({ connectionString: resolveLocalDbUrl() });
   await editor.connect();
   try {
-    // Editor opens a txn and holds a row lock on a source block (edit not yet committed).
     await editor.query("begin");
     await editor.query("select set_config('request.jwt.claims', $1, true)", [
       JSON.stringify({ sub: a.userId, role: "authenticated" }),
     ]);
     await editor.query(editSql, editParams.map((p) => (p === "__SOURCE__" ? source : p)));
-    // Copy runs concurrently; it must WAIT on the source locks, then (after the
-    // editor commits) see the changed fingerprint and reject HN005 — or, if it
-    // grabs the locks first, the editor waits. We commit the editor shortly after
-    // firing the copy so the copy proceeds to its fingerprint recheck.
     const copyClient = new Client({ connectionString: resolveLocalDbUrl() });
     await copyClient.connect();
     await copyClient.query("set statement_timeout = '15s'");
@@ -175,7 +157,6 @@ async function raceSourceEdit(
       .query(CALL, [a.studioId, target, a.practitionerId, JSON.stringify(spec()), randomUUID(), fp, source])
       .then((r) => ({ status: "fulfilled" as const, value: r }))
       .catch((e) => ({ status: "rejected" as const, reason: e }));
-    // Let the copy block on the source locks, then commit the edit.
     await editor.query("commit");
     const copyResult = (await copyPromise) as PromiseSettledResult<unknown>;
     await copyClient.end();
@@ -196,7 +177,7 @@ describe("copy_session_setup — source is locked against concurrent edits", () 
     expect(copyResult.status).toBe("rejected");
     if (copyResult.status === "rejected") {
       expect(copyResult.reason.code).toBe("HN005");
-      expect(copyResult.reason.code).not.toBe("40P01"); // not a deadlock
+      expect(copyResult.reason.code).not.toBe("40P01");
     }
     expect(targetBlocks).toBe(0);
     expect(ledger).toBe(0);
@@ -207,8 +188,6 @@ describe("copy_session_setup — source is locked against concurrent edits", () 
       "delete from public.session_block_areas where session_block_id in (select id from public.session_blocks where session_id = $1)",
       ["__SOURCE__"],
     );
-    // Deleting the only structured area still leaves a legacy primary_area, so the
-    // source stays eligible but its fingerprint changes → HN005.
     expect(copyResult.status).toBe("rejected");
     if (copyResult.status === "rejected") {
       expect(["HN005", "HN004"]).toContain(copyResult.reason.code);
@@ -253,11 +232,8 @@ describe("copy_session_setup — source is locked against concurrent edits", () 
     const holder = new Client({ connectionString: resolveLocalDbUrl() });
     await holder.connect();
     try {
-      // Simulate the copy holding the source block lock mid-commit.
       await holder.query("begin");
       await holder.query("select id from public.session_blocks where id = $1 for update", [blockId]);
-      // A concurrent editor with a short timeout must BLOCK on that lock (57014),
-      // proving the copy path would hold source edits off until it commits.
       const editor = new Client({ connectionString: resolveLocalDbUrl() });
       await editor.connect();
       await editor.query("set statement_timeout = '800ms'");
@@ -267,8 +243,8 @@ describe("copy_session_setup — source is locked against concurrent edits", () 
       } catch (e) {
         code = (e as { code?: string }).code ?? "";
       }
-      expect(code).toBe("57014"); // statement timeout = blocked by the lock
-      expect(code).not.toBe("40P01"); // not a deadlock
+      expect(code).toBe("57014");
+      expect(code).not.toBe("40P01");
       await editor.end();
       await holder.query("rollback");
     } finally {

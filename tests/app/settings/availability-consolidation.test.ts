@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 
-// PR #301 — Settings Availability / Breaks & Blocks consolidation (Chloe pilot
-// feedback). The separate "Breaks & blocks" (/settings/calendar) tab is folded
-// into the Availability page; recurring breaks + one-off timed blocks now live
-// there. Render/IA only — no DB table merge, no booking-slot change, no
-// calendar rendering change, no migration.
-
 const root = path.resolve(__dirname, "../../../");
 const read = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
@@ -21,8 +15,6 @@ describe("Availability is the home for hours, breaks, and blocks", () => {
   it("renders the recurring breaks section", () => {
     expect(AVAIL_PAGE).toMatch(/import \{ RecurringBreaksSection \} from "\.\/RecurringBreaksSection"/);
     expect(AVAIL_PAGE).toMatch(/<RecurringBreaksSection\b/);
-    // PR B 3E-5/6: loaded through the migration-order-safe SCOPED loader
-    // (replaces getRecurringBreakRules) so Legacy shows studio-wide only.
     expect(AVAIL_PAGE).toMatch(/getScopedRecurringBreakRulesSafe\(supabase, studio\.id/);
   });
 
@@ -43,7 +35,6 @@ describe("Availability is the home for hours, breaks, and blocks", () => {
     expect(
       existsSync(path.join(root, "app/(app)/settings/availability/TimedBlocksSection.tsx")),
     ).toBe(true);
-    // Actions still come from the same centralized availability action file.
     expect(RECURRING).toMatch(/from "\.\/actions"/);
     expect(TIMED).toMatch(/from "\.\/actions"/);
   });
@@ -53,7 +44,6 @@ describe("Availability is the home for hours, breaks, and blocks", () => {
     expect(AVAIL_PAGE).toMatch(/Whole-day blocked dates/);
     expect(AVAIL_PAGE).toMatch(/Repeating breaks/);
     expect(AVAIL_PAGE).toMatch(/One-off timed blocks/);
-    // The old "live in the Calendar tab" pointer is gone.
     expect(AVAIL_PAGE).not.toMatch(/Calendar tab/);
   });
 });
@@ -64,10 +54,7 @@ describe("the separate Breaks & blocks tab is removed + the route is safe", () =
   });
 
   it("/settings/calendar is the Calendar page now, not a redirect to Availability", () => {
-    // D2 (settings redesign): the route was reused. Every internal link that meant
-    // Availability points at /settings/availability directly.
     expect(CAL_PAGE).not.toMatch(/redirect\("\/settings\/availability"\)/);
-    // Breaks and blocks stay on Availability only.
     expect(CAL_PAGE).not.toMatch(/RecurringBreaksSection|TimedBlocksSection|getUpcomingTimedBlocks/);
   });
 });

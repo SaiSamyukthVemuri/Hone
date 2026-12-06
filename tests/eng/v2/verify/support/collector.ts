@@ -1,16 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- raw GitHub answers and transport requests are untyped JSON on purpose */
-// Independent verifier support: SPEC-05A §5 (f75ca255) — the collector.
-//
-// A STRICT fake transport written from §5.1's request table alone (not from the
-// builder's fake-github.ts). Every request must be exactly one of the table's
-// routes or queries for the pass's own K0; anything else is a recorded violation.
-// Answers are cloned from real recordings (see world.ts) and edited per scenario.
-//
-// Transport contract (black-box probe of createReaders, 203ed1f4/f75ca255; the spec
-// names the routes but not the call shape):
-//   request({ label, rest: "repos/<owner>/<name>/<route>" }) or
-//   request({ label, graphql: "<document>", variables: { … } })
-//   -> { ok: true, body } | { ok: false, reason, detail }
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -42,9 +30,6 @@ export const PROD_BLOBS: Record<string, string> = {
   [BLOB_CLASSIFY]: REAL.verify("blob-classify-changes.mjs-6cdd830b.json").sha, // cacc8fe4…, real
 };
 
-// ---------------------------------------------------------------------------
-// GraphQL selection sets, compared as trees (order-insensitive)
-// ---------------------------------------------------------------------------
 type Node = { key: string; children: Node[] };
 function tokenize(q: string): string[] {
   const out: string[] = [];
@@ -84,7 +69,6 @@ function tokenize(q: string): string[] {
   }
   return out;
 }
-/** Split on commas outside brackets. */
 const topLevel = (s: string): string[] => {
   const out: string[] = [];
   let depth = 0;
@@ -100,10 +84,6 @@ const topLevel = (s: string): string[] => {
   if (cur) out.push(cur);
   return out.filter(Boolean);
 };
-/**
- * Normalize an argument list: variables become "$", the spec's placeholders compare equal to them, and an enum
- * list (GraphQL `[A, B]`) compares as a set — `itemTypes:[A,B]` asks for the same filter as `itemTypes:[B,A]`.
- */
 const normArgs = (a: string) =>
   topLevel(a.slice(1, -1))
     .map((kv) => {
@@ -120,7 +100,7 @@ function parseSelection(tokens: string[], pos: { i: number }): Node[] {
   while (pos.i < tokens.length && tokens[pos.i] !== "}") {
     let key: string;
     if (tokens[pos.i] === "...") {
-      pos.i++; // "on"
+      pos.i++;
       pos.i++;
       key = `...on ${tokens[pos.i++]}`;
     } else {
@@ -135,7 +115,7 @@ function parseSelection(tokens: string[], pos: { i: number }): Node[] {
     if (tokens[pos.i] === "{") {
       pos.i++;
       children = parseSelection(tokens, pos);
-      pos.i++; // "}"
+      pos.i++;
     }
     nodes.push({ key, children });
   }
@@ -146,22 +126,18 @@ const canonTree = (ns: Node[]): string =>
     .map((n) => (n.children.length ? `${n.key}{${canonTree(n.children)}}` : n.key))
     .sort()
     .join(" ");
-/** The selection tree under the operation, with the operation header and variable definitions dropped. */
 export function selection(document: string): string {
   const body = document.slice(document.indexOf("{"));
   const tokens = tokenize(body);
   return canonTree(parseSelection(tokens, { i: 1 }));
 }
 
-// The spec's queries, written from SPEC-05A §1 (PR-SNAPSHOT-01 §2's nine sources), §2.2 (as amended at 4b0662a2),
-// §4.1 and §4.3.
 const ACTOR = "author{__typename login ... on Bot{databaseId} ... on User{databaseId}}";
 export const SPEC_QUERIES = {
   key: selection(
     "{repository(owner:$owner,name:$name){pullRequest(number:$n){number state isDraft headRefOid headRefName headRepository{databaseId} baseRefName baseRepository{databaseId} baseRef{target{oid}}}}}",
   ),
   context: selection(
-    // §2.2 as amended at 4b0662a2 (R-AUTOBASE): the three base-change event types
     "{repository(owner,name){ pullRequest(number:N){ number createdAt changedFiles baseRefChanges: timelineItems(itemTypes:[BASE_REF_CHANGED_EVENT, AUTOMATIC_BASE_CHANGE_SUCCEEDED_EVENT, AUTOMATIC_BASE_CHANGE_FAILED_EVENT], first:100){ pageInfo{hasNextPage} nodes{__typename} } } object(oid:H){ __typename ... on Commit { associatedPullRequests(first:100){ pageInfo{hasNextPage} nodes{number} } } } }}".replace(
       "repository(owner,name)",
       "repository(owner:$owner,name:$name)",
@@ -180,9 +156,6 @@ export const SPEC_QUERIES = {
   ),
 } as const;
 
-// ---------------------------------------------------------------------------
-// The world the fake serves, and the routes it accepts (SPEC §5.1 table)
-// ---------------------------------------------------------------------------
 export interface KeyVals {
   number: number;
   state: "OPEN" | "CLOSED" | "MERGED";
@@ -195,11 +168,11 @@ export interface KeyVals {
   baseSha: string | null;
 }
 export interface CWorld {
-  base: World; // rows 1-3 (pr, compare, context, head-branch PRs, rules, activity, runs, jobs, observedAt)
+  base: World;
   state: "OPEN" | "CLOSED" | "MERGED";
-  review: any; // raw GraphQL answer for readReviewEvidence
-  rollup: any; // raw GraphQL answer for readCommitRollup
-  prodBlobs: Record<string, string>; // production's blob shas at K0.baseSha
+  review: any;
+  rollup: any;
+  prodBlobs: Record<string, string>;
 }
 
 export function keyOf(w: CWorld): KeyVals {
@@ -236,7 +209,6 @@ export function rawKeyOf(k: KeyVals, liveBaseTip: string): any {
   };
 }
 
-/** The golden OPEN world (#810 as recorded, rows 1-3 golden; #809's real review evidence re-keyed to #810; #810's real rollup). */
 export function goldenC(): CWorld {
   const base = golden();
   const review = REAL.builder("review-809.json");
@@ -265,7 +237,6 @@ export type Kind =
   | `blob:${string}`
   | `jobs:${number}`;
 
-/** The routes §5.1 allows for a pass whose K0 is k. */
 function restRoutes(k: KeyVals, runIds: number[]): Record<string, Kind> {
   const r: Record<string, Kind> = {
     [`${PREFIX}rules/branches/${PRODUCTION_REF}`]: "rules",
@@ -290,13 +261,9 @@ export type Fault =
   | { kind: "raw"; value: unknown };
 
 export interface FakeOptions {
-  /** the key served at each key read (1-based read index); default: the pass world's key */
   keys?: Record<number, Partial<KeyVals>>;
-  /** the world served for pass n (0-based, counted at each pass-opening key read); default: the base world */
   passWorlds?: Record<number, CWorld>;
-  /** faults by 1-based global request index */
   faults?: Record<number, Fault>;
-  /** faults by kind, applied to every request of that kind (e.g. jobs of a non-applicable run) */
   kindFaults?: Partial<Record<string, Fault>>;
 }
 
@@ -319,7 +286,6 @@ export function fakeTransport(w: CWorld, opts: FakeOptions = {}) {
     const bw: World = cw.base;
     switch (true) {
       case kind === "compare": {
-        // the answer reports the base it was asked for (the pass's K0), unless the scenario overrides it
         const b = rawCompareFor(bw);
         b.base_commit.sha = bw.compare.baseSha ?? k.baseSha;
         return b;
@@ -346,7 +312,6 @@ export function fakeTransport(w: CWorld, opts: FakeOptions = {}) {
       case kind === "review":
         return clone(cw.review);
       case kind === "rollup": {
-        // the answer echoes the commit it was asked for (the pass's K0.headSha)
         const r = clone(cw.rollup);
         if (r?.data?.repository?.object && k.headSha) r.data.repository.object.oid = k.headSha;
         return r;
@@ -400,7 +365,6 @@ export function fakeTransport(w: CWorld, opts: FakeOptions = {}) {
     }
     log.push({ index, kind, pass, label: req?.label });
 
-    // the key served at this read, and the K0 that later reads of the pass must use
     let body: any;
     if (kind === "key") {
       const base = keyOf(current());
@@ -431,7 +395,6 @@ export function fakeTransport(w: CWorld, opts: FakeOptions = {}) {
 
 const canon = (x: unknown) => JSON.stringify(x, (_k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, v[k]])) : v));
 
-/** Applicable (§3.4 step 7) and completed/success runs: the only runs whose jobs §5.3 reads. */
 export function jobRunIds(w: CWorld, k: KeyVals = keyOf(w)): number[] {
   return w.base.runs
     .filter(
@@ -448,7 +411,6 @@ export function jobRunIds(w: CWorld, k: KeyVals = keyOf(w)): number[] {
     .sort((a, b) => a - b);
 }
 
-/** One pass's reads in §5.3's fixed order (the two blobs, and the job listings, as unordered groups). */
 export function passKinds(w: CWorld, k: KeyVals = keyOf(w)): Kind[] {
   if (k.state !== "OPEN") return ["key", "key"];
   return [
@@ -469,7 +431,6 @@ export function passKinds(w: CWorld, k: KeyVals = keyOf(w)): Kind[] {
     "key",
   ];
 }
-/** Order-normalize: the two blobs may come in either order, and so may the job listings. */
 export function normalizeKinds(ks: (Kind | "UNKNOWN")[]): string[] {
   const out: string[] = [];
   let i = 0;
@@ -484,24 +445,10 @@ export function normalizeKinds(ks: (Kind | "UNKNOWN")[]): string[] {
   return out;
 }
 
-// ---------------------------------------------------------------------------
-// The local CI definition (§5.2), built here, not by local-ci.mjs
-// ---------------------------------------------------------------------------
 export const gitBlob = (bytes: Buffer | string) => {
   const b = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
   return createHash("sha1").update(Buffer.concat([Buffer.from(`blob ${b.length}\0`), b])).digest("hex");
 };
-/**
- * The local CI definition the RECORDED golden world pairs with: its blobs are
- * the independently recorded production blobs at 6cdd830b (PROD_BLOBS), not
- * this checkout's files. The golden world serves those same recordings as
- * production's blobs, so "local equals production" holds by construction, as
- * the historical recording did, and stays true when a later PR edits ci.yml or
- * the classifier. Pairing the recorded world with TODAY's checkout (localFrom)
- * made every ci.yml change read as ci_definition_mismatch in these verifiers
- * (#881, CI 38502782722: 18 failures). Mismatch cases still mutate prodBlobs
- * or the local blobs explicitly; localFrom keeps its own byte-hashing control.
- */
 export function historicalLocal(classify: (files: string[]) => any, over: Partial<{ blobs: Record<string, string>; tablePinned: boolean; classify: any }> = {}) {
   return { classify: over.classify ?? classify, blobs: over.blobs ?? { ...PROD_BLOBS }, tablePinned: over.tablePinned ?? true };
 }
@@ -514,7 +461,6 @@ export function localFrom(root: string, classify: (files: string[]) => any, over
   return { classify: over.classify ?? classify, blobs: over.blobs ?? blobs, tablePinned: over.tablePinned ?? true };
 }
 
-/** A malformed edit per read kind, each violating its parser's rule (SPEC §1-§5.1). */
 export const MALFORM: Record<string, (b: any) => any> = {
   key: (b) => ((b.data.repository.pullRequest.headRefOid = String(b.data.repository.pullRequest.headRefOid).toUpperCase()), b),
   compare: (b) => ((b.status = "Ahead"), b),

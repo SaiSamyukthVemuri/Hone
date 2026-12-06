@@ -2,12 +2,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { hasDayView, isInitialCalendarEntry, isTeamCalendar } from "@/app/(app)/calendar/initial-view";
 
-// HON-48 (Sam decision 17): Day is the INITIAL view for a team studio. The rule
-// is the pure pair in initial-view.ts; the page applies it only to an entry with
-// no calendar parameter, so every explicit link keeps its meaning (that is how a
-// user's remembered view survives: it lives in the URL of each toggle, step and
-// return link). Permissions are untouched: the same queries run for every role.
-
 const PAGE = readFileSync("app/(app)/calendar/page.tsx", "utf8");
 const MOBILE = readFileSync("app/(app)/calendar/CalendarMobileDayView.tsx", "utf8");
 
@@ -47,8 +41,6 @@ describe("who has a Day view at all (HON-48, Sam 4 Dec: the main studio Calendar
     expect(hasDayView(many)).toBe(true);
   });
   it("a capacity-off studio with several practitioners is offered Day too (the staging case that showed only Week and Month)", () => {
-    // The capacity flag no longer decides whether the tab exists; it still
-    // decides what the columns read (studio-wide hours when off, see team-day.ts).
     expect(hasDayView.length).toBe(1);
     expect(hasDayView(many)).toBe(true);
   });
@@ -67,7 +59,6 @@ describe("the page applies the rule to the initial entry only", () => {
     expect(PAGE).toMatch(
       /if \(isInitialCalendarEntry\(params\) && studio\.practitioner_capacity_enabled === true\) \{\s*const active = await getPractitionersForStudio\(studio\.id\);\s*if \(isTeamCalendar\(true, active\)\) view = "day";\s*\}/,
     );
-    // The default is still the week, and parseView is untouched.
     expect(PAGE).toContain('return raw === "month" ? "month" : raw === "day" ? "day" : "week";');
   });
 
@@ -99,13 +90,6 @@ describe("the page applies the rule to the initial entry only", () => {
   });
 });
 
-// #1131 regression: practitioner-quick-book-studio-b did page.goto("/calendar") on a
-// capacity-ON studio with several practitioners and looked for the WEEK grid's
-// "Open quick-book draft for <date>" button; since #1131 that URL opens the team
-// Day view. The rule below keeps the next spec from repeating it: a spec that
-// turns capacity ON and seeds more practitioners (a team studio) must name its
-// view when it navigates to /calendar. team-day-view.spec.ts is the one spec whose
-// subject IS the bare entry.
 describe("e2e specs on a team studio never rely on the bare /calendar default", () => {
   const BARE_CALENDAR = /(?:goto|waitForURL)\(\s*["'`]\/calendar["'`]\s*[,)]/;
   const files = readdirSync("e2e").filter((f) => f.endsWith(".spec.ts"));
@@ -123,8 +107,6 @@ describe("e2e specs on a team studio never rely on the bare /calendar default", 
     const offenders: string[] = [];
     for (const f of files) {
       if (f === "team-day-view.spec.ts") continue;
-      // #1424: the FIRST visit to the bare /calendar is the behaviour under test (a practitioner opens on their own column), so this spec
-      // navigates there on purpose. Exempt by name; it is opt-in (CAL_OWN_FIRST_E2E=1) and asserts the resulting view itself.
       if (f === "calendar-own-first.spec.ts") continue;
       const src = readFileSync(`e2e/${f}`, "utf8");
       const team = /setStudioCapacityEnabled\([^)]*true/.test(src) && /seedE2eMember|seedFettStudio/.test(src);

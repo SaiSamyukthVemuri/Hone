@@ -5,31 +5,12 @@ import { adminQuery, closePool, seedStudio } from "./helpers/harness";
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
-// ===========================================================================
-// HON-7 — REPRODUCTION: the invitation is redeemed BEFORE the appointment commits
-// ===========================================================================
-//
-// WHAT THIS PINS. The application redeems an invitation in its own transaction
-// (`redeem_new_client_waitlist_invitation_verified`) and only afterwards asks
-// `create_waitlist_public_appointment` to book. Two invitees offered the same
-// time therefore both redeem; the loser's booking is refused, and the loser is
-// left holding a SPENT invitation and an entry still `invited`, with no
-// appointment and no way back: release answers `already_redeemed`.
-//
-// This is a CHARACTERIZATION of the defect on the current chain (0195, 0200). It
-// passes today. The migration that fixes it (0313, one command that redeems only
-// on a successful insert) must INVERT the final block, so the repair is visible
-// as a change to this file rather than a new file that hides the old behaviour.
-// ===========================================================================
-
 const BOOK = `select * from public.create_waitlist_public_appointment($1,$2,$3,$4::timestamptz,$5,$6,null,null)`;
 
 afterAll(async () => {
   await closePool();
 });
 
-// Per-run salt: the cancellation hash is unique across the whole database, so a
-// fixed seed collides with another suite or a re-run.
 const tokenHash = (seed: string): string => {
   const salted = `${seed}-${randomUUID()}`;
   return Array.from({ length: 64 }, (_, i) => "0123456789abcdef"[(salted.charCodeAt(i % salted.length) + i) % 16]).join("");
@@ -68,7 +49,6 @@ async function legalSlot(f: Fixture): Promise<string> {
   throw new Error("no legal slot");
 }
 
-/** The REAL chain, as the app drives it: admit -> proof -> redeem. */
 async function redeemedEntry(f: Fixture, label: string): Promise<{ entryId: string; email: string }> {
   const email = `h7-${label}-${f.studioId.slice(0, 8)}@example.com`;
   const e = await q<any>(
@@ -106,7 +86,6 @@ describe("HON-7 repro: a lost slot burns the invitation (current chain)", () => 
     const f = await fixture("loser");
     const slot = await legalSlot(f);
 
-    // Both invitees redeem first, exactly as the app does before it books.
     const a = await redeemedEntry(f, "a");
     const b = await redeemedEntry(f, "b");
     const clientA = await bookingClient(f, a.email);
@@ -115,7 +94,6 @@ describe("HON-7 repro: a lost slot burns the invitation (current chain)", () => 
     const winner = await q<any>(BOOK, [f.studioId, clientA, f.serviceId, slot, tokenHash("wa"), a.entryId]);
     expect(winner[0].result).toBe("created_and_converted");
 
-    // The loser asks for the SAME time. The command refuses; nothing is written.
     const apptsBefore = await q<{ n: number }>(
       `select count(*)::int as n from public.appointments where studio_id=$1`, [f.studioId],
     );
@@ -127,8 +105,6 @@ describe("HON-7 repro: a lost slot burns the invitation (current chain)", () => 
     );
     expect(apptsAfter[0].n).toBe(apptsBefore[0].n);
 
-    // THE DEFECT, stated as state. The invitation is spent and the entry is still
-    // `invited`: there is no appointment and no durable record of why.
     const inv = await q<{ redeemed_at: string | null }>(
       `select redeemed_at from public.new_client_waitlist_invitations where entry_id=$1`, [b.entryId],
     );
@@ -138,8 +114,6 @@ describe("HON-7 repro: a lost slot burns the invitation (current chain)", () => 
     );
     expect(entry[0].status).toBe("invited");
 
-    // And the way back that exists today is closed: release refuses a redeemed
-    // invitation, so the offer cannot be reissued.
     const rel = await q<{ r: string }>(
       `select public.release_new_client_waitlist_entry($1,$2,$3) as r`,
       [f.studioId, b.entryId, f.userId],

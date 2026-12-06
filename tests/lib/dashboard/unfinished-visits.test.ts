@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// HON-45 (Sam): show the TOTAL unfinished count and a paginated View all; never silently hide unfinished visits beyond the first
-// 100. The fake below really applies eq / lte / is / order / range / count over an in-memory table, so these tests check the
-// behaviour (totals, page coverage, studio scope), not just the shape of the query. Synthetic values only.
-
 type Appt = {
   id: string; studio_id: string; status: string; client_id: string; starts_at: string; ends_at: string;
   client: { id: string; name: string; archived_at: string | null };
@@ -64,7 +60,6 @@ const mk = (i: number, over: Partial<Appt> = {}): Appt => ({
   status: "confirmed",
   client_id: `c${i}`,
   starts_at: "2026-09-01T10:00:00.000Z",
-  // Several rows share an end time so the id tie-break is exercised.
   ends_at: `2026-09-${String(1 + (i % 20)).padStart(2, "0")}T11:00:00.000Z`,
   client: { id: `c${i}`, name: `Client ${i}`, archived_at: null },
   sessions: [{ id: `s${i}`, studio_id: "S1", deleted_at: null }],
@@ -108,7 +103,7 @@ describe("the exact total", () => {
 
 describe("pagination", () => {
   it("the pages cover every row exactly once (no gaps, no duplicates), newest ended first with id as the tie-break", async () => {
-    h.table = Array.from({ length: 130 }, (_, i) => mk(i)); // stored id-ascending: without the id tie-break, ties come out ascending
+    h.table = Array.from({ length: 130 }, (_, i) => mk(i));
     const first = await loadUnfinishedPage("S1", NOW, 1);
     expect(first.pageCount).toBe(Math.ceil(130 / UNFINISHED_PAGE_SIZE));
     const all: Array<{ id: string; endsAt: string }> = [];
@@ -168,8 +163,6 @@ describe("the dashboard line", () => {
 });
 
 describe("each filter is load-bearing (rows that only ONE filter excludes)", () => {
-  // The appointment and its chart disagree about the studio, or the client is archived. Either filter alone would hide these,
-  // so each is exercised by a row only that filter excludes.
   const mismatchedAppt = () => mk(2001, { studio_id: "S2", sessions: [{ id: "s2001", studio_id: "S1", deleted_at: null }] });
   const mismatchedChart = () => mk(2002, { studio_id: "S1", sessions: [{ id: "s2002", studio_id: "S2", deleted_at: null }] });
   const archived = () => mk(2003, { client: { id: "c2003", name: "Gone", archived_at: "2026-01-01T00:00:00Z" } });

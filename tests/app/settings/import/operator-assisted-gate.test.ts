@@ -1,30 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// IMPORT-01 — the SERVER boundary, exercised for real.
-//
-// WHAT THIS PROVES AND WHY SOURCE-PINS ARE NOT ENOUGH
-// quick-import-action.test.ts greps the action source; that catches a deleted
-// gate but not a gate placed after the first write, and not a gate that can be
-// walked around by the arguments a caller controls. So this file INVOKES the
-// two real server actions against a recording Supabase stub and asserts on the
-// statements they actually attempted.
-//
-// The denial claim is "ZERO writes", so the stub records every insert/update
-// on every table — not just the three the import is supposed to touch. A stub
-// that only watched the expected tables could not tell the difference between
-// "wrote nothing" and "wrote somewhere else".
-//
-// The operator allowlist is the REAL lib/admin.ts one, driven through
-// ADMIN_EMAILS rather than mocked, so the fail-closed production behaviour is
-// under test here too.
-
 const practitioner = {
   id: "prac-1",
   role: "owner" as string,
   active: true,
   user_id: "user-1",
-  // Deliberately DIFFERENT from the auth email below: the gate must read the
-  // verified auth user, never this application-data column.
   email: "practitioner-row@example.com",
 };
 
@@ -91,7 +71,6 @@ vi.mock("@/lib/supabase/server", () => {
         }
         return { data: [], error: null };
       }
-      // An update returns the row it matched (the action now asks for it back with .select("id") and treats zero rows as a failed completion mark).
       if (state.verb === "update") return { data: [{ id: "batch-1" }], error: null };
       return { data: [], error: null };
     }
@@ -141,10 +120,6 @@ function writes(): Op[] {
   return ops;
 }
 
-// ---------------------------------------------------------------------------
-// 1. The ordinary studio owner — the whole point of the mitigation
-// ---------------------------------------------------------------------------
-
 describe("an ordinary studio owner cannot execute the import", () => {
   it("confirm is refused, and refused with the operator-assisted wording", async () => {
     const res = await confirmImportAction(TSV, "paper_card");
@@ -166,9 +141,6 @@ describe("an ordinary studio owner cannot execute the import", () => {
   });
 
   it("the denial is not vacuous: this exact paste DID import before the gate", async () => {
-    // Same owner, same text, operator standing granted -> the pipeline runs to
-    // completion. Without this, "zero writes" could just mean the fixture was
-    // never importable in the first place.
     authUser.email = OPERATOR;
     const res = await confirmImportAction(TSV, "paper_card");
     expect(res.ok).toBe(true);
@@ -181,15 +153,8 @@ describe("an ordinary studio owner cannot execute the import", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 2. Direct invocation — the UI is not the control
-// ---------------------------------------------------------------------------
-
 describe("direct server-action invocation cannot get around it", () => {
   it("calling the action directly is refused (no page render involved)", async () => {
-    // Every test in this file already bypasses the page: the action is
-    // imported and called as the HTTP endpoint it is. Stated explicitly here
-    // because it is the claim the mitigation lives or dies on.
     const res = await confirmImportAction(TSV, "spreadsheet");
     expect(res.ok).toBe(false);
     expect(writes()).toEqual([]);
@@ -231,8 +196,6 @@ describe("direct server-action invocation cannot get around it", () => {
   });
 
   it("the practitioner-row email is NOT an authorization signal", async () => {
-    // A practitioners.email that happens to be on the allowlist must not grant
-    // operator standing; only the verified auth user counts.
     practitioner.email = OPERATOR;
     authUser.email = ORDINARY_OWNER;
     const res = await confirmImportAction(TSV, "paper_card");
@@ -241,10 +204,6 @@ describe("direct server-action invocation cannot get around it", () => {
     practitioner.email = "practitioner-row@example.com";
   });
 });
-
-// ---------------------------------------------------------------------------
-// 3. The gate composes with the existing owner gate, and fails closed
-// ---------------------------------------------------------------------------
 
 describe("the operator check is additional to ownership, never instead of it", () => {
   it("a non-owner is still refused first, with the owner message", async () => {
@@ -272,8 +231,6 @@ describe("the operator check is additional to ownership, never instead of it", (
   });
 
   it("fails CLOSED in production when ADMIN_EMAILS is unset", async () => {
-    // lib/admin.ts drops its dev-convenience fallback in production, so an
-    // unconfigured prod deploy denies everyone rather than defaulting open.
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("ADMIN_EMAILS", "");
     for (const email of [OPERATOR, ORDINARY_OWNER, "former-dev-fallback@example.com"]) {

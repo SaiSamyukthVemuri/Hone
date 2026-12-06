@@ -28,8 +28,6 @@ describe("portal magic-link email — has the link + 1-hour expiry, NO client/cl
     expect(email.subject.toLowerCase()).toContain("sign-in link");
   });
   it("takes only studio name + link — cannot carry clinical/intake/payment/client data", () => {
-    // The template signature only accepts studioName + magicLink; assert the
-    // rendered body has none of the sensitive vocab.
     const blob = `${email.subject} ${email.text} ${email.html}`.toLowerCase();
     for (const bad of ["intake", "treatment", "diagnosis", "card", "consent answer", "health"]) {
       expect(blob).not.toContain(bad);

@@ -2,13 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-// Exposure incidents are clinical-incident records: only the studio OWNER may read them (RLS, migration 0088), and the app mirrors that on
-// the surfaces that could otherwise hand them out. Before this file the print page's gate was proved only by a live browser run: the
-// mutants "print shows incidents to everyone" and "the print link / history toggle shown to a non-owner" stayed GREEN.
-//
-// The fake database below returns the incident row to ANYONE who asks, as RLS would not. That is the point: whatever a practitioner does
-// NOT see here is withheld by the page's own role gate, and the table is never even read for them.
-
 const state = vi.hoisted(() => ({ role: "owner" as "owner" | "practitioner", calls: new Map<string, number>() }));
 
 const SENTINELS = {
@@ -85,7 +78,6 @@ beforeEach(() => {
 const printMarkup = async (sp: Record<string, string>) =>
   renderToStaticMarkup((await RecordsPrintPage({ searchParams: Promise.resolve(sp) })) as React.ReactElement);
 
-/** Every href and the visible text of a rendered React tree (the records page holds client components, so it is walked, not rendered). */
 function scan(node: ReactNode) {
   const out = { text: "", hrefs: [] as string[] };
   const seen = new Set<unknown>();

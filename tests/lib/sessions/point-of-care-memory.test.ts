@@ -10,13 +10,6 @@ import {
   type PointOfCareEntry,
 } from "@/lib/sessions/point-of-care-memory";
 
-// Behavioural pins for the point-of-care "Last treatment" view model.
-//
-// The fields under test are exactly the ones Chloe could not see while
-// treating: machine frequency, the probe LOT she must match, numbing, hairs,
-// and the mode-valid machine readings. Removing any of them from the builder
-// must red a test here — the negative controls are recorded in the PR.
-
 function entry(over: Partial<PointOfCareEntry> = {}): PointOfCareEntry {
   return {
     created_at: "2026-01-01T10:00:00Z",
@@ -110,8 +103,6 @@ describe("the memory fields that were missing", () => {
 
   it("carries mode and the CANONICAL Apilus modality label", () => {
     expect(full.areas[0].modeLabel).toBe("Blend");
-    // The shared label map, not the raw storage key — toBeTruthy() here would
-    // have passed on an unmapped value falling through apilusModalityLabel.
     expect(full.areas[0].modalityLabel).toBe("PicoBlend");
   });
 
@@ -123,8 +114,6 @@ describe("the memory fields that were missing", () => {
   it("carries the unified response across the legacy field AND the live passes", () => {
     const m = build([
       block({
-        // Legacy single-select column plus a reaction chip on a live pass:
-        // the unified helper must retain BOTH, never collapse to one.
         reaction_type: "mild_redness",
         entries: [entry({ observation_chips: ["Swelling"] })],
       }),
@@ -216,7 +205,6 @@ describe("mode gating — the first read surface in the app to apply it", () => 
             mode: "thermo",
             thermolysis_duration_seconds: 0.733,
             thermolysis_intensity_percent: 40,
-            // Stale off-mode values left behind by an earlier mode.
             galvanic_ma: 1.2,
             galvanic_duration_seconds: 8,
             units_of_lye: 30,
@@ -300,10 +288,6 @@ describe("mode gating — the first read surface in the app to apply it", () => 
   });
 
   it("still shows the BLOCK-level energy level when the mode is unknown", () => {
-    // A block can be saved with no mode (the form's mode chip toggles off and
-    // the action coerces the empty value to null). Energy level is block-level
-    // and valid in every non-galvanic mode, so suppressing it rendered
-    // "Setup not recorded" over a block that plainly had one.
     const m = build([
       block({ mode: null, energy_level: 14, entries: [entry({ mode: null })] }),
     ]);
@@ -362,7 +346,6 @@ describe("reading precision and the retired input", () => {
           entry({
             mode: "blend",
             galvanic_ma: 1.2,
-            // A historical row still carrying the retired column.
             ...({ galvanic_intensity_percent: 55 } as Record<string, unknown>),
           }),
         ],
@@ -531,9 +514,6 @@ describe("the plan is never shown twice", () => {
 });
 
 describe("a charted visit with NO settings blocks (laser / pre-block legacy)", () => {
-  // A LASER visit charts into laser_entries and never creates a session_block;
-  // pre-0019 electrolysis charted straight into entries. Both qualify as
-  // "charted", so the card must not present them as "nothing was recorded".
   const laser = buildPointOfCareMemory({
     session: {
       id: "s-laser",
@@ -632,11 +612,9 @@ describe("blockless charted visits get a truthful line, never an empty shell", (
         hasLiveElectrolysisEntries: true,
       }),
     ).toBe(BLOCKLESS_LEGACY_ENTRIES_COPY);
-    // Modality wins over entries, so a laser row is never mislabelled legacy.
     expect(
       blocklessTreatmentCopy({ modality: "laser", hasLiveElectrolysisEntries: true }),
     ).toBe(BLOCKLESS_LASER_COPY);
-    // Nothing to say — the caller renders the ordinary summary.
     expect(
       blocklessTreatmentCopy({
         modality: "electrolysis",

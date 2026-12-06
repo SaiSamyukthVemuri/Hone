@@ -1,6 +1,3 @@
-// 05B independent verification: every named row runs against the real `decide` export (a black box).
-// Expected outcomes: oracle.ts and hand-table.ts only (SPEC-05B, ARCH-01 §7/§17-§24, the operator's directive).
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { spawnSync } from "node:child_process";

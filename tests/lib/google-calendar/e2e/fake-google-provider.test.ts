@@ -13,10 +13,6 @@ import {
   GOOGLE_USERINFO_ENDPOINT,
 } from "@/lib/google-calendar/config";
 
-// Focused unit tests for the guarded fake Google provider. We enable the fake
-// markers on process.env for the duration of the test (a valid, unique run id +
-// no deployed signal), exercise the real fakeGoogleFetch + ledger, then restore.
-
 const RUN_ID = "run-providertest01";
 const OWNED = "https://www.googleapis.com/auth/calendar.events.owned";
 const APP_CREATED = "https://www.googleapis.com/auth/calendar.app.created";

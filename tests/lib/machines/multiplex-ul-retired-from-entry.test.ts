@@ -11,10 +11,6 @@ import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
 
-// HON-8 (Chloe, 27 Nov): new MultiPlex charting no longer offers or writes UL, and the long blurbs under EL and UL are gone. EL stays.
-// A reading a visit recorded BEFORE this keeps showing exactly as recorded: the contract itself is untouched, so history, the last-visit
-// summary and exports (which read the stored rows and the contract) are unchanged. Only the ENTRY projection and the submit path change.
-
 const runtimeCatalogue = vi.hoisted(() => ({ value: [] as MachineProfile[] }));
 vi.mock("@/lib/machines/synthetic-profile", () => ({ catalogueForRuntime: () => runtimeCatalogue.value }));
 const { validateSubmittedReadings } = await import("@/lib/machines/validate-submitted-readings");

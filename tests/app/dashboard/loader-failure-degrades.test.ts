@@ -11,10 +11,6 @@ vi.mock("next/link", () => ({
   default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never),
 }));
 
-// OPS #1308 (2): with a Before-Today style read failing, the WHOLE dashboard fell to the error boundary,
-// because the Needs attention loaders were awaited bare. One failing loader must degrade to its own
-// "unavailable" state. These render the real components with each loader rejecting in turn.
-
 const { NeedsAttentionSection, NeedsAttentionHeadingCount } = await import(
   "@/app/(app)/dashboard/secondary-stack"
 );
@@ -80,7 +76,6 @@ describe("one failing Needs attention loader degrades to its own unavailable sta
     expect(out).toContain(`Could not check ${named}`);
     expect(out).toContain("may be incomplete");
     expect(out).not.toContain("Nothing needs attention right now");
-    // only the failing check is named
     for (const other of CASES.filter((c) => c.loader !== loader)) expect(out).not.toContain(other.named);
   });
 
@@ -89,7 +84,6 @@ describe("one failing Needs attention loader degrades to its own unavailable sta
     if (clientAffecting) {
       expect(count).toContain("Unavailable");
     } else {
-      // expiring supplies only adds a studio item: the count is still a real number
       expect(count).toContain("0 clients");
     }
   });

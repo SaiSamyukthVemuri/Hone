@@ -13,11 +13,6 @@ import {
   CALENDAR_DESTINATION_MODES,
 } from "@/lib/google-calendar/destination-scopes";
 
-// Phase B2.4 — the destination-aware event-scope contract. The ONE trap this
-// whole module exists to avoid: broad `calendar.events` is a literal PREFIX of
-// `calendar.events.owned`, so membership MUST be exact, normalized Set equality —
-// never substring / prefix / startsWith / one-string includes. Unknown/unset
-// modes fail closed (required scopes are NULL, never an empty array).
 const EVENTS_BROAD = "https://www.googleapis.com/auth/calendar.events";
 const DISCOVERY = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
 
@@ -62,8 +57,6 @@ describe("requiredEventScopesForDestination — exact mapping + fail-closed NULL
     for (const bad of [null, undefined, "", "  ", "unknown", "existing", "dedicated", "EXISTING_OWNED"]) {
       const r = requiredEventScopesForDestination(bad as unknown as string);
       expect(r).toBeNull();
-      // The fail-closed sentinel is null, not an empty array (empty [] would make
-      // `.every()` vacuously true and mis-report readiness).
       expect(r).not.toEqual([]);
     }
   });
@@ -126,7 +119,6 @@ describe("hasRequiredEventScopes — EXACT set membership + prefix rejection + f
   });
   it("broad calendar.events does NOT satisfy existing_owned (the critical PREFIX trap)", () => {
     expect(hasRequiredEventScopes("existing_owned", [EVENTS_BROAD])).toBe(false);
-    // Even bundled with discovery, the broad prefix must not count.
     expect(hasRequiredEventScopes("existing_owned", [DISCOVERY, EVENTS_BROAD])).toBe(false);
   });
   it("calendar.events.owned does NOT satisfy dedicated (wrong-mode grant)", () => {

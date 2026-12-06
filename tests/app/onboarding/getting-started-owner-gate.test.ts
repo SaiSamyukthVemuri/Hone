@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-44 F1. Payment ledger rows are readable by the studio owner only (0254).
-// A non-owner's head-count of payment_charge_attempts would return 0 with no
-// error and turn a finished step into a false "to do". The read must not be
-// issued for a non-owner, and the item must render as informational.
-
 const reads: string[] = [];
 let paymentResult: { count: number | null; error: unknown } = { count: 3, error: null };
 

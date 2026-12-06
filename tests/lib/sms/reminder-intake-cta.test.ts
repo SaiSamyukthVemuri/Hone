@@ -1,14 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { build24hReminderSms, build2hReminderSms } from "@/lib/sms/templates";
 
-// The intake CTA COMPOSED INTO the appointment reminder SMS. One SMS per
-// appointment per window: the existing claim_sms_send slot owns the window,
-// and there is deliberately no standalone intake SMS - if the window's SMS
-// toggle is off, no intake SMS is sent at all.
-//
-// PURE builder tests: strings only, no Twilio, no network, no DB.
-
-const START = new Date("2026-06-03T18:30:00Z"); // 2:30 PM America/Toronto
+const START = new Date("2026-06-03T18:30:00Z");
 const TZ = "America/Toronto";
 const INTAKE_URL = "https://hone.care/intake/eyJhbGciOi.sig";
 const MANAGE_URL = "https://hone.care/manage/tok";
@@ -60,7 +53,6 @@ describe.each(BUILDERS)("$kind reminder SMS WITH an intake link", ({ kind, build
   });
 
   it("ADDS to the appointment reminder rather than replacing it", () => {
-    // The studio, the moment and the manage link all survive.
     expect(body).toContain("Willow");
     expect(body).toContain("2:30 PM");
     expect(body).toContain(MANAGE_URL);
@@ -68,7 +60,6 @@ describe.each(BUILDERS)("$kind reminder SMS WITH an intake link", ({ kind, build
   });
 
   it("stays ONE message: a single body, not an appointment SMS plus an intake SMS", () => {
-    // One head, one intake phrase, one manage phrase, one disclosure.
     expect(body.match(/complete your intake form/g) ?? []).toHaveLength(1);
     expect(body.match(/Manage appointment:/g) ?? []).toHaveLength(1);
     expect(
@@ -77,7 +68,6 @@ describe.each(BUILDERS)("$kind reminder SMS WITH an intake link", ({ kind, build
   });
 
   it("NEVER states completion state and carries no clinical or health detail", () => {
-    // Lock-screen neutral: it asks for the form, it does not report on it.
     expect(body).not.toMatch(/incomplete|not completed|still need|missing|overdue/i);
     expect(body).not.toMatch(/\b(medical|health|diagnos|condition|medication|treatment plan)\b/i);
   });
@@ -89,8 +79,6 @@ describe.each(BUILDERS)("$kind reminder SMS WITH an intake link", ({ kind, build
   });
 
   it("follows the existing studio-safe part convention", () => {
-    // {Studio}: <event>. <intake>. <manage>. <disclosure> - the same shape the
-    // booking-confirmation SMS has always used.
     const intakeAt = body.indexOf("complete your intake form");
     const manageAt = body.indexOf("Manage appointment:");
     expect(intakeAt).toBeGreaterThan(-1);

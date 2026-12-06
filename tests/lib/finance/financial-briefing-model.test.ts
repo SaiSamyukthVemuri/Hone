@@ -6,26 +6,14 @@ import {
   type CensusRow,
 } from "@/lib/finance/financial-briefing-model";
 
-/**
- * A FIXED reference instant. Nothing in these tests reads the clock, so the tie
- * rule and both sides of the split are pinned rather than sampled.
- */
 const NOW = new Date("2026-08-27T12:00:00.000Z");
 const AN_HOUR_BEFORE = "2026-08-27T11:00:00.000Z";
 const AN_HOUR_AFTER = "2026-08-27T13:00:00.000Z";
 const EXACTLY_NOW = "2026-08-27T12:00:00.000Z";
 
-/**
- * Status-only rows, every one starting in the FUTURE.
- *
- * Deliberate: it keeps every pre-existing expectation about `stillToHappen`
- * meaning what it meant before the temporal split, so those tests still assert
- * the thing they were written to assert.
- */
 const rows = (...statuses: string[]): CensusRow[] =>
   statuses.map((status) => ({ status, starts_at: AN_HOUR_AFTER }));
 
-/** One row, placed in time explicitly. */
 const at = (status: string, starts_at: string): CensusRow => ({ status, starts_at });
 
 describe("summarizeCalendar — the period's appointments, by status", () => {
@@ -42,9 +30,6 @@ describe("summarizeCalendar — the period's appointments, by status", () => {
   });
 
   it("AN EMPTY PERIOD IS A KNOWN ZERO, because the read succeeded", () => {
-    // This is the ONLY route by which a zero reaches this screen. A studio with
-    // a quiet week genuinely had nothing, and saying so is not the same as
-    // failing to find out.
     const c = summarizeCalendar([], NOW);
     for (const fact of [c.booked, c.completed, c.cancelled, c.noShow, c.stillToHappen, c.pastConfirmed]) {
       expect(fact).toEqual({ known: true, value: 0 });
@@ -68,8 +53,6 @@ describe("summarizeCalendar — the period's appointments, by status", () => {
   });
 
   it("AN UNRECOGNISED STATUS IS DETECTED, NOT DROPPED — the counts stay true and the claim is withdrawn", () => {
-    // Dropping the row would leave four correct-looking counts that no longer
-    // account for what was booked, and the screen would print "balanced".
     const c = summarizeCalendar(rows("completed", "rescheduled", "confirmed"), NOW);
     expect(c.booked).toEqual({ known: true, value: 3 });
     expect(c.completed).toEqual({ known: true, value: 1 });
@@ -84,11 +67,6 @@ describe("summarizeCalendar — the period's appointments, by status", () => {
 });
 
 describe("STILL TO HAPPEN is a claim about TIME, not only about status", () => {
-  // Why this exists: `confirmed` says "not closed out either way". Nothing
-  // writes a terminal status when an appointment elapses, so read as "still to
-  // happen" a stale row reports a visit as upcoming forever. Measured on
-  // production 2026-08-27: 29 of Willow's appointments were past and still
-  // confirmed, the oldest from 2026-05-17.
 
   it("A — a FUTURE confirmed appointment is still to happen", () => {
     const c = summarizeCalendar([at("confirmed", AN_HOUR_AFTER)], NOW);
@@ -100,19 +78,13 @@ describe("STILL TO HAPPEN is a claim about TIME, not only about status", () => {
     const c = summarizeCalendar([at("confirmed", AN_HOUR_BEFORE)], NOW);
     expect(c.stillToHappen).toEqual({ known: true, value: 0 });
     expect(c.pastConfirmed).toEqual({ known: true, value: 1 });
-    // ...and it is not reinterpreted as an outcome. The row says the record was
-    // never closed out; it is not evidence the visit happened or was missed.
     expect(c.completed).toEqual({ known: true, value: 0 });
     expect(c.noShow).toEqual({ known: true, value: 0 });
     expect(c.cancelled).toEqual({ known: true, value: 0 });
-    // Still counted. A past-confirmed row is never dropped from the total.
     expect(c.booked).toEqual({ known: true, value: 1 });
   });
 
   it("C — THE TIE: starting exactly at the reference instant is STILL TO HAPPEN", () => {
-    // Pinned deliberately. `>=` opens the interval, matching the half-open
-    // [start, end) convention the period window already uses, and an
-    // appointment starting exactly now has not yet passed.
     const c = summarizeCalendar([at("confirmed", EXACTLY_NOW)], NOW);
     expect(c.stillToHappen).toEqual({ known: true, value: 1 });
     expect(c.pastConfirmed).toEqual({ known: true, value: 0 });
@@ -172,22 +144,16 @@ describe("STILL TO HAPPEN is a claim about TIME, not only about status", () => {
   });
 
   it("AN UNREADABLE START IS NOT SILENTLY 'PAST' — it withdraws the claim", () => {
-    // `Date.parse("nonsense")` is NaN and `NaN >= reference` is false, so an
-    // unguarded comparison would have filed every unreadable start under PAST:
-    // a wrong answer wearing the shape of a decision. Neither bucket is
-    // established, so neither is credited and the completeness claim goes.
     const c = summarizeCalendar([at("confirmed", "not-a-timestamp")], NOW);
     expect(c.stillToHappen).toEqual({ known: true, value: 0 });
     expect(c.pastConfirmed).toEqual({ known: true, value: 0 });
     expect(c.partition.undatableConfirmed).toBe(1);
     expect(c.partition.closed).toBe(false);
-    // The row is still counted in the total, and its status is still true.
     expect(c.booked).toEqual({ known: true, value: 1 });
     expect(c.partition.unrecognisedStatuses).toEqual([]);
   });
 
   it("an unreadable start on a NON-confirmed row changes nothing", () => {
-    // Only `confirmed` is split on time, so only `confirmed` can be undatable.
     const c = summarizeCalendar([at("completed", "not-a-timestamp")], NOW);
     expect(c.completed).toEqual({ known: true, value: 1 });
     expect(c.partition.undatableConfirmed).toBe(0);
@@ -196,18 +162,11 @@ describe("STILL TO HAPPEN is a claim about TIME, not only about status", () => {
 });
 
 describe("THE TOTAL counts every appointment record, whatever became of it", () => {
-  // The arithmetic these pin is UNCHANGED by FIN-01B — that ticket repaired the
-  // owner-facing LABEL, which called this figure "Booked in this period" while
-  // it counted cancellations too. These controls exist so the label and the
-  // count can never drift apart again: if someone later makes the total exclude
-  // cancelled or no-show, the screen's new wording stops being true and this
-  // fails.
 
   it("a CANCELLED appointment is still counted in the total", () => {
     const c = summarizeCalendar([at("cancelled", AN_HOUR_AFTER)], NOW);
     expect(c.booked).toEqual({ known: true, value: 1 });
     expect(c.cancelled).toEqual({ known: true, value: 1 });
-    // ...and it is on no other line.
     expect(c.stillToHappen).toEqual({ known: true, value: 0 });
     expect(c.pastConfirmed).toEqual({ known: true, value: 0 });
     expect(c.completed).toEqual({ known: true, value: 0 });
@@ -225,10 +184,6 @@ describe("THE TOTAL counts every appointment record, whatever became of it", () 
   });
 
   it("THE PROPORTION THE LABEL WAS HIDING: cancellations can be a large share", () => {
-    // Production shape, 2026-08-27: August held 92 appointments of which 18
-    // were cancelled. Rendered as "Booked in this period: 92" that read as a
-    // month's work; roughly a fifth of it had been called off. The total is
-    // deliberately unchanged — the label is what was wrong.
     const rows: CensusRow[] = [
       ...Array.from({ length: 18 }, () => at("cancelled", AN_HOUR_BEFORE)),
       ...Array.from({ length: 54 }, () => at("completed", AN_HOUR_BEFORE)),
@@ -245,8 +200,6 @@ describe("THE TOTAL counts every appointment record, whatever became of it", () 
   });
 
   it("a row whose status this build does not recognise is counted in the total too", () => {
-    // It reaches no category line, so the total is strictly larger than the sum
-    // of the five — which is exactly when the completeness claim is withdrawn.
     const c = summarizeCalendar(
       [at("rescheduled", AN_HOUR_AFTER), at("completed", AN_HOUR_BEFORE)],
       NOW,
@@ -257,7 +210,6 @@ describe("THE TOTAL counts every appointment record, whatever became of it", () 
   });
 
   it("FIN-01B CHANGED NO ARITHMETIC: the temporal split from #650 is intact", () => {
-    // Guards the previous repair against being undone by a copy change.
     const c = summarizeCalendar(
       [
         at("confirmed", AN_HOUR_AFTER),
@@ -294,7 +246,6 @@ describe("unreadableCalendar — an absence never becomes a partial answer", () 
   });
 
   it("does not publish the statuses that happened to arrive before the failure", () => {
-    // A partial census is how a confident, understated screen reaches an owner.
     expect(unreadableCalendar("unavailable").partition.unrecognisedStatuses).toEqual([]);
   });
 });

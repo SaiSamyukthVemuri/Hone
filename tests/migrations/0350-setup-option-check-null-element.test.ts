@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// Rollback contract for 0350 (an option-gated mode is recorded only when its option is fitted).
-// The behavioural proof, with a negative control, is tests/db/machine-setup-option-null-element.db.test.ts.
 const ROOT = join(__dirname, "..", "..");
 const DOWN_FILE = readFileSync(join(ROOT, "supabase/rollbacks/0350_setup_option_check_null_element.down.sql"), "utf8");
 const OLD_FILE = readFileSync(join(ROOT, "supabase/migrations/0237_machine_native_text_readings.sql"), "utf8");

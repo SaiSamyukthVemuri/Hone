@@ -5,8 +5,6 @@ import { VisitMoneyBlock } from "@/components/visit-money-block";
 import { visitMoneySummary } from "@/lib/billing/visit-money";
 import { historyLines, TEST_EXCLUDED_NOTE, type VisitLedger } from "@/lib/billing/visit-payments-core";
 
-// Sam, 27 Nov 2026: a Stripe TEST-mode entry is labelled ON THE ENTRY ("Test payment" for a card charge, "Test refund" for a refund) with "Excluded from statements and
-// analytics."; real cash and transfers on the same visit stay unlabelled. The totals count REAL money only (Sam, 28 Nov 2026).
 const bill = { id: "b", totalCents: 22500, currency: "cad" as const, referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" };
 const mixed: VisitLedger = {
   bill,

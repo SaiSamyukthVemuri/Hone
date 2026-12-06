@@ -4,9 +4,6 @@ import {
   DEFAULT_RETURN_PATH,
 } from "@/lib/google-calendar/config";
 
-// The owner Integrations connection flow passes a return path to the OAuth start /
-// disconnect actions. It must be open-redirect-safe: only exact allow-listed
-// in-app settings paths are honored; anything else falls back to the default.
 describe("safeReturnPath — open-redirect allowlist", () => {
   it("honors the allow-listed settings paths", () => {
     expect(safeReturnPath("/settings/profile")).toBe("/settings/profile");

@@ -2,22 +2,11 @@ import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { migrationState } from "./helpers/migration-state";
 
-// CLAUDE.md §2: only the CURRENT maximum migration's own test may assert isRepoMax. This test enforces exactly that:
-// at most one test asserts `isRepoMax(...)` is TRUE, and if one does it must be the derived current max.
-// An older test that still pins itself, or two tests pinning at once, is what made every migration PR edit every other.
-// It also bans the other spellings §2 names: a hard-coded `toBe(0166)` and a prefix regex that "trips on the next one".
-// It reads every test under tests/migrations, tests/docs and tests/scripts except this file.
-
 export type Pin = { file: string; version: string };
 export type HandTrip = { file: string; text: string };
 
 const TRUE_FORMS = String.raw`(?:toBe\(\s*true\s*\)|toEqual\(\s*true\s*\)|toStrictEqual\(\s*true\s*\)|toBeTruthy\(\s*\)|not\s*\.\s*(?:toBe\(\s*false\s*\)|toEqual\(\s*false\s*\)|toBeFalsy\(\s*\)))`;
 
-/**
- * Every assertion that isRepoMax(...) is true, in any spelling: a literal or a constant argument, toBe(true), toEqual(true),
- * toStrictEqual(true), toBeTruthy(), not.toBe(false), not.toBeFalsy(). Pure.
- * The pinned version is the literal argument, else the NNNN prefix of the file name, else "?" (never equal to the max).
- */
 export function findMaxPins(files: Array<{ name: string; text: string }>): Pin[] {
   const out: Pin[] = [];
   const re = new RegExp(String.raw`isRepoMax\(\s*([^()]*?)\s*\)\s*\)\s*\.\s*${TRUE_FORMS}`, "g");
@@ -31,7 +20,6 @@ export function findMaxPins(files: Array<{ name: string; text: string }>): Pin[]
   return out;
 }
 
-/** Hard-coded "the max is N" spellings: `.toBe(0166)` and a `/^NN(…)_/` prefix regex. Pure. */
 export function findHandTrips(files: Array<{ name: string; text: string }>): HandTrip[] {
   const out: HandTrip[] = [];
   const res = [/\.\s*(?:toBe|toEqual|toStrictEqual)\(\s*0\d{3}\s*\)/g, /\/\^\d{2}\([^/\n]*\)_\//g];
@@ -39,7 +27,6 @@ export function findHandTrips(files: Array<{ name: string; text: string }>): Han
   return out;
 }
 
-/** The violations of the rule for a set of pins and the derived max. Pure. */
 export function pinViolations(pins: Pin[], max: string): string[] {
   const v: string[] = [];
   const files = [...new Set(pins.map((p) => p.file))];

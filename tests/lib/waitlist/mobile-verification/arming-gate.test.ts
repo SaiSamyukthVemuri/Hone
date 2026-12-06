@@ -8,21 +8,6 @@ import {
   resolveMobileVerificationProvider,
 } from "@/lib/waitlist/mobile-verification";
 
-// ===========================================================================
-// THE ARMING GATE — FOUR VARIABLES, ALL OF THEM REQUIRED
-// ===========================================================================
-//
-// WHY THIS IS THE MOST IMPORTANT FILE IN B2b-2. The real adapter now exists, so
-// the difference between an unarmed deployment and an armed one is the difference
-// between "proves nothing" and "sends a text to a real handset and can promote a
-// standing". That difference is four environment variables, and three of them are
-// ALREADY SET wherever Hone sends SMS.
-//
-// So the flag is the only thing standing between merging this code and arming it
-// in production, and this file exists to make its removal loud. Each case below
-// is a state a real deployment can be in, including the three half-configured ones
-// that a credentials-keyed gate would have armed by accident.
-
 const KEYS = [
   "HONE_MOBILE_VERIFICATION_LIVE",
   "TWILIO_ACCOUNT_SID",
@@ -62,9 +47,6 @@ describe("liveMobileVerificationArmed", () => {
   });
 
   it("CREDENTIALS ALONE DO NOT ARM IT", () => {
-    // The whole reason the flag exists. TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN
-    // are already present in every deployment that sends SMS, so a gate keyed on
-    // credentials would have armed live verification the moment B2b-2 merged.
     set({
       TWILIO_ACCOUNT_SID: "ACtest",
       TWILIO_AUTH_TOKEN: "tok",
@@ -87,8 +69,6 @@ describe("liveMobileVerificationArmed", () => {
   }
 
   it("requires the EXACT string 'true', not a truthy-looking one", () => {
-    // A deployment that means to arm this must say so unambiguously. "1" and
-    // "yes" are how a flag gets set by someone who is guessing.
     for (const value of ["1", "yes", "on", "TRUE", "True", " true", "true "]) {
       set({ ...FULLY_ARMED, HONE_MOBILE_VERIFICATION_LIVE: value });
       expect(liveMobileVerificationArmed(), `"${value}" must not arm`).toBe(false);
@@ -133,9 +113,6 @@ describe("resolveMobileVerificationProvider", () => {
   });
 
   it("NEVER resolves to the fake, in any state", () => {
-    // B2b-1's first revision returned the fake here and it was a verification
-    // bypass: the fake approves a fixed exported code. The fake is reachable only
-    // through its own named accessor.
     for (const state of [{}, FULLY_ARMED as Record<string, string>, { HONE_MOBILE_VERIFICATION_LIVE: "true" }]) {
       set(state);
       expect(resolveMobileVerificationProvider()).not.toBeInstanceOf(
@@ -146,12 +123,6 @@ describe("resolveMobileVerificationProvider", () => {
   });
 
   it("re-reads the environment on every call, so nothing caches an armed answer", () => {
-    // WHAT THIS PROVES, STATED NARROWLY. It proves the resolver holds no cached
-    // answer: when `process.env` actually changes, the next call sees it. It does
-    // NOT prove that unsetting a HOSTED variable disarms a running deployment --
-    // on Vercel it does not, and the rollback is "unset plus redeploy" exactly as
-    // this repository already documents for STRIPE_ALLOW_LIVE_MODE. An earlier name
-    // for this test said "disarming takes effect at once", which overstated it.
     set(FULLY_ARMED);
     expect(resolveMobileVerificationProvider()).toBeInstanceOf(TwilioVerifyProvider);
     delete process.env.HONE_MOBILE_VERIFICATION_LIVE;
@@ -169,14 +140,6 @@ describe("resolveMobileVerificationProvider", () => {
 });
 
 describe("THE ADAPTER ENFORCES THE FLAG ITSELF (P1 at b6cecbb0)", () => {
-  // The resolver's gate was the ONLY enforcement point, and the same revision
-  // exported the adapter class. Both of these were live-send bypasses and both are
-  // reproduced here rather than described: they failed before the fix and pass now.
-  //
-  // WHY IT MATTERED IN PRODUCTION SPECIFICALLY: the three Twilio credentials are
-  // already present in every deployment that sends SMS, so the flag is the only
-  // input an operator has to add. Anything that reaches the adapter without
-  // consulting the flag is therefore live in production the day it merges.
 
   function watchFetch(): string[] {
     const calls: string[] = [];
@@ -205,14 +168,6 @@ describe("THE ADAPTER ENFORCES THE FLAG ITSELF (P1 at b6cecbb0)", () => {
   });
 
   it("an instance HELD ACROSS A process.env CHANGE goes inert on its next call", async () => {
-    // The in-process property, and only that. A held provider must not keep a
-    // decision it made when it was constructed -- otherwise the resolver's gate and
-    // the adapter's gate could disagree inside one deployment, which is the defect
-    // the first P1 was about.
-    //
-    // NOT A CLAIM ABOUT HOSTED ROLLBACK. Unsetting the variable in Vercel does not
-    // reach `process.env` in a running deployment; that needs a redeploy, and the
-    // activation checklist requires one and requires verifying it afterwards.
     set(FULLY_ARMED);
     const held = resolveMobileVerificationProvider();
     expect(held).toBeInstanceOf(TwilioVerifyProvider);
@@ -224,8 +179,6 @@ describe("THE ADAPTER ENFORCES THE FLAG ITSELF (P1 at b6cecbb0)", () => {
   });
 
   it("the resolver and the adapter read ONE predicate, so they cannot disagree", async () => {
-    // Each of the four inputs, removed one at a time: the resolver must refuse to
-    // hand out the adapter AND the adapter must refuse to act.
     for (const missing of [
       "HONE_MOBILE_VERIFICATION_LIVE",
       "TWILIO_ACCOUNT_SID",

@@ -10,25 +10,10 @@ import {
 import { randomUUID } from "node:crypto";
 import { CLIENT_BUDGET_LEVELS } from "@/lib/budget/levels";
 
-// Migration 0183 — client_budget_context, proven on the REAL migrated local
-// database rather than by reading the SQL.
-//
-// The properties that actually matter:
-//   1. ONE current budget per client, enforced by the primary key.
-//   2. studio_id is DERIVED from the parent client, so a caller cannot author
-//      it, and the composite FK makes a mismatched pair unrepresentable.
-//   3. RLS refuses a foreign studio's rows for read and write.
-//   4. ATTRIBUTION IS VERIFIED AT THE DATABASE BOUNDARY. A member cannot name
-//      a colleague as the updater, cannot erase attribution, and — when they
-//      hold memberships in two studios — must use the practitioner identity
-//      belonging to the client's own studio.
-//   5. The level vocabulary in the database is exactly the one the app ships.
-
-let a: SeededStudio; // studio A
-let b: SeededStudio; // studio B
-let aSecond: { userId: string; practitionerId: string }; // colleague in A
-let aInactive: { userId: string; practitionerId: string }; // inactive in A
-// One human with legitimate active practitioner rows in BOTH studios.
+let a: SeededStudio;
+let b: SeededStudio;
+let aSecond: { userId: string; practitionerId: string };
+let aInactive: { userId: string; practitionerId: string };
 let dual: { userId: string; inA: string; inB: string };
 
 beforeAll(async () => {
@@ -42,7 +27,6 @@ beforeAll(async () => {
     [aInactive.practitionerId],
   );
 
-  // Dual membership: the exact configuration behind the 0181 incident.
   const dualUser = randomUUID();
   const inA = randomUUID();
   const inB = randomUUID();
@@ -81,8 +65,6 @@ async function clearBudget(clientId: string): Promise<void> {
   );
 }
 
-// Service-role seed helper. Bypasses RLS deliberately: these set up state for
-// the assertions rather than being the thing under test.
 async function seedBudget(
   studio: SeededStudio,
   opts: { level?: string | null; notes?: string; actor?: string } = {},
@@ -173,7 +155,6 @@ describe("0183: one current budget per client", () => {
 describe("0183: studio_id is derived, not authored", () => {
   it("a caller-supplied FOREIGN studio_id is overwritten from the parent client", async () => {
     await clearBudget(a.clientId);
-    // Deliberately lie about the studio. Even as the service role.
     await adminQuery(
       `insert into public.client_budget_context
          (client_id, studio_id, budget_notes, updated_by_practitioner_id)
@@ -184,10 +165,6 @@ describe("0183: studio_id is derived, not authored", () => {
   });
 
   it("an UPDATE touching ONLY studio_id cannot strand the row", async () => {
-    // A trigger scoped to `update of client_id` would never fire here, and a
-    // practitioner with memberships in BOTH studios satisfies
-    // is_studio_member() on both sides — so neither the narrow trigger nor RLS
-    // alone would stop it.
     await seedBudget(a, { notes: "x" });
     await adminQuery(
       "update public.client_budget_context set studio_id = $2 where client_id = $1",
@@ -197,8 +174,6 @@ describe("0183: studio_id is derived, not authored", () => {
   });
 
   it("the composite FK makes a mismatched (client, studio) pair unrepresentable", async () => {
-    // Belt to the trigger's braces: prove the constraint independently, so a
-    // regression that weakened only the trigger still cannot strand a row.
     await clearBudget(a.clientId);
     await adminQuery(
       "alter table public.client_budget_context disable trigger client_budget_context_set_studio_id",
@@ -250,10 +225,6 @@ describe("0183: studio_id is derived, not authored", () => {
     expect(before).toBeTruthy();
   });
 });
-
-// ---------------------------------------------------------------------------
-// ACTOR ATTRIBUTION — verified at the database boundary, not merely supplied
-// ---------------------------------------------------------------------------
 
 describe("0183: attribution authority (authenticated writes)", () => {
   it("A. SELF attribution succeeds", async () => {
@@ -361,7 +332,6 @@ describe("0183: attribution authority (authenticated writes)", () => {
   });
 
   it("E. a DUAL-STUDIO member must use the identity of the CLIENT's studio", async () => {
-    // Writing studio A's client with the studio A identity: allowed.
     await clearBudget(a.clientId);
     const okA = await userQuery(
       dual.userId,
@@ -375,8 +345,6 @@ describe("0183: attribution authority (authenticated writes)", () => {
       dual.inA,
     );
 
-    // Same human, same session, but the OTHER studio's identity on A's client:
-    // refused. This is the cross-attribution the 0181 incident class produces.
     await clearBudget(a.clientId);
     await expect(
       userQuery(
@@ -388,7 +356,6 @@ describe("0183: attribution authority (authenticated writes)", () => {
       ),
     ).rejects.toThrow();
 
-    // And the mirror image on studio B's client.
     await clearBudget(b.clientId);
     const okB = await userQuery(
       dual.userId,
@@ -435,10 +402,6 @@ describe("0183: attribution authority (authenticated writes)", () => {
   });
 
   it("the studio_id TRIGGER runs before WITH CHECK, so a lied-about studio still resolves", async () => {
-    // The caller claims studio B while writing A's client. The trigger
-    // rewrites studio_id to A, and the policy then evaluates the A-scoped
-    // actor rule — so the correct A identity is accepted, not rejected by the
-    // caller's own false claim.
     await clearBudget(a.clientId);
     const res = await userQuery(
       a.userId,
@@ -451,21 +414,6 @@ describe("0183: attribution authority (authenticated writes)", () => {
     expect((await budgetRow(a.clientId)).studio_id).toBe(a.studioId);
   });
 });
-
-// ---------------------------------------------------------------------------
-// CLIENT IDENTITY IMMUTABILITY
-//
-// The row's identity is frozen after INSERT. Without this, a member could
-// PATCH client_id and MOVE a budget record between clients: the studio trigger
-// re-derives studio_id from the new client, the update policy passes on both
-// sides, and both composite FKs are then satisfied. The source client loses
-// its budget and one client's financial notes land on another's record.
-//
-// ANTI-VACUITY: dropping the immutability trigger must turn the SAME-STUDIO
-// and DUAL-STUDIO cases red. Neither is refused by any other rule — in the
-// same-studio case BOTH clients are fully accessible to the actor, which is
-// exactly why it is the load-bearing proof.
-// ---------------------------------------------------------------------------
 
 describe("0183: client_id is immutable", () => {
   let secondClientA: string;
@@ -496,12 +444,10 @@ describe("0183: client_id is immutable", () => {
       ),
     ).rejects.toThrow(/client_id is immutable/i);
 
-    // The source keeps its row, contents untouched.
     const src = await budgetRow(a.clientId);
     expect(src).toBeTruthy();
     expect(src.budget_level).toBe("severely_limited");
     expect(src.budget_notes).toBe("sensitive note belonging to client one");
-    // And nothing was attached to the destination.
     const dst = await adminQuery(
       "select 1 from public.client_budget_context where client_id = $1",
       [secondClientA],
@@ -527,9 +473,6 @@ describe("0183: client_id is immutable", () => {
       [b.clientId],
     );
 
-    // Same human, valid identities in both studios, supplying the destination
-    // studio's practitioner id — the shape that would otherwise satisfy every
-    // remaining check.
     await expect(
       userQuery(
         dual.userId,
@@ -567,8 +510,6 @@ describe("0183: client_id is immutable", () => {
   });
 
   it("C2. re-stating the SAME client_id in the SET list is not a move", async () => {
-    // The guard compares values, not whether the column was mentioned, so a
-    // caller that harmlessly re-sends its own client_id is unaffected.
     await seedBudget(a, { notes: "unchanged identity" });
     const res = await userQuery(
       a.userId,
@@ -582,9 +523,6 @@ describe("0183: client_id is immutable", () => {
   });
 
   it("D. the application's UPSERT on the same client still works", async () => {
-    // This is the shape the server action issues: insert the full row with
-    // ON CONFLICT (client_id) DO UPDATE. The conflicting row has the same
-    // client_id by definition, so the guard must not fire.
     await seedBudget(a, { level: "somewhat_limited", notes: "first" });
     const res = await userQuery(
       a.userId,
@@ -627,20 +565,6 @@ describe("0183: client_id is immutable", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// TIMESTAMP INTEGRITY
-//
-// created_at and updated_at are database-controlled evidence, not caller-
-// authored values. `default now()` alone is NOT a guarantee: a default applies
-// only when the caller omits the column, and an authenticated caller issuing
-// PostgREST directly can simply supply it. Measured before these guards, a
-// direct INSERT supplying both stored BOTH verbatim, and a direct UPDATE
-// rewrote created_at.
-//
-// ANTI-VACUITY: dropping the INSERT guard turns C and D red; dropping the
-// immutability trigger turns A (and the client_id cases) red.
-// ---------------------------------------------------------------------------
-
 describe("0183: timestamps are database-controlled", () => {
   const FORGED = "2001-01-01T00:00:00Z";
   const forgedYear = 2001;
@@ -677,7 +601,6 @@ describe("0183: timestamps are database-controlled", () => {
       [a.clientId, FORGED, a.practitionerId],
     );
     expect(res.rowCount).toBe(1);
-    // The statement is allowed, but the caller's value does not survive.
     expect(yearOf((await budgetRow(a.clientId)).updated_at)).not.toBe(
       forgedYear,
     );
@@ -744,8 +667,6 @@ describe("0183: timestamps are database-controlled", () => {
   });
 
   it("F. the application UPSERT works on BOTH the insert and the update path", async () => {
-    // Exactly the payload updateClientBudgetContextAction sends: no
-    // timestamps at all, ON CONFLICT (client_id).
     const upsert = (notes: string) =>
       userQuery(
         a.userId,
@@ -761,12 +682,10 @@ describe("0183: timestamps are database-controlled", () => {
       );
 
     await clearBudget(a.clientId);
-    // INSERT path.
     expect((await upsert("first")).rowCount).toBe(1);
     const created = (await budgetRow(a.clientId)).created_at;
     expect((await budgetRow(a.clientId)).budget_notes).toBe("first");
 
-    // UPDATE path — must not trip either immutability guard.
     expect((await upsert("second")).rowCount).toBe(1);
     const after = await budgetRow(a.clientId);
     expect(after.budget_notes).toBe("second");
@@ -845,13 +764,6 @@ describe("0183: privileges", () => {
     expect(res.rows).toHaveLength(0);
   });
 
-  // 0184: the privilege contract is now an ALLOWLIST, asserted EXACTLY.
-  //
-  // information_schema.role_table_grants is NOT sufficient here: it does not
-  // report MAINTAIN (PostgreSQL 17), which is precisely the privilege that
-  // 0183's name-and-revoke approach could not have anticipated. These read the
-  // raw ACL via aclexplode so a privilege invented by a future PostgreSQL
-  // shows up rather than hiding behind an incomplete view.
   async function tableAcl(): Promise<Record<string, string[]>> {
     const res = await adminQuery(
       `select coalesce(nullif(pg_get_userbyid(a.grantee), ''), 'PUBLIC') as grantee,
@@ -871,7 +783,6 @@ describe("0183: privileges", () => {
   it("authenticated holds EXACTLY select/insert/update — no REFERENCES, TRIGGER or MAINTAIN", async () => {
     const acl = await tableAcl();
     expect(acl.authenticated).toEqual(["INSERT", "SELECT", "UPDATE"]);
-    // Named individually so a failure says WHICH privilege drifted back.
     for (const unintended of [
       "DELETE",
       "TRUNCATE",
@@ -888,17 +799,10 @@ describe("0183: privileges", () => {
     expect(acl.anon).toBeUndefined();
     expect(acl.service_role).toBeUndefined();
     expect(acl.PUBLIC).toBeUndefined();
-    // Only the owner and authenticated appear at all.
     expect(Object.keys(acl).sort()).toEqual(["authenticated", "postgres"]);
   });
 
   it("no COLUMN-level grant exists, and a table REVOKE would clear one anyway", async () => {
-    // Review raised the concern that column grants live in pg_attribute.attacl
-    // and could survive 0184's table-level REVOKE ALL. Measured here rather
-    // than assumed: none exist, AND seeding two (different roles, different
-    // privileges) then running 0184's exact revoke clears both — matching
-    // PostgreSQL's documented behaviour that revoking a table privilege
-    // revokes the corresponding column privileges.
     const none = await adminQuery(
       `select count(*)::int as n from pg_attribute
         where attrelid = 'public.client_budget_context'::regclass and attacl is not null`,
@@ -918,7 +822,6 @@ describe("0183: privileges", () => {
     expect(seeded.rows[0].a).toBe(true);
     expect(seeded.rows[0].s).toBe(true);
 
-    // 0184's exact statement.
     await adminQuery(
       "revoke all on public.client_budget_context from public, anon, authenticated, service_role",
     );
@@ -932,7 +835,6 @@ describe("0183: privileges", () => {
     expect(after.rows[0].a).toBe(false);
     expect(after.rows[0].s).toBe(false);
 
-    // Put the intended grant back so later tests see the real contract.
     await adminQuery(
       "grant select, insert, update on public.client_budget_context to authenticated",
     );
@@ -962,8 +864,6 @@ describe("0183: privileges", () => {
   });
 
   it("public.set_updated_at() is deliberately UNTOUCHED by 0184", async () => {
-    // A shared helper used by many tables since 0015. Changing it belongs to
-    // its own change with its own blast radius, not to a budget repair.
     const res = await adminQuery(
       `select coalesce(nullif(pg_get_userbyid(a.grantee), ''), 'PUBLIC') as grantee
          from pg_proc p
@@ -976,10 +876,6 @@ describe("0183: privileges", () => {
   });
 
   it("an authenticated member cannot CREATE A TRIGGER on the table", async () => {
-    // The one genuinely exercisable escalation the drift allowed: CREATE
-    // TRIGGER needs only table TRIGGER + function EXECUTE, never ownership,
-    // so before 0184 a member could attach an existing trigger function here
-    // and disrupt writes. Measured succeeding before the repair.
     await expect(
       userQuery(
         a.userId,
@@ -998,14 +894,11 @@ describe("0183: privileges", () => {
       "client_budget_context_server_timestamps",
       "client_budget_context_set_studio_id",
       "client_budget_context_set_updated_at",
-      // HON-130 (0399): clears the author's own budget draft in the same transaction as the save.
       "client_note_drafts_clear_on_budget",
     ]);
   });
 
   it("a trigger function cannot be invoked as an ordinary RPC", async () => {
-    // Refused twice over after 0184: by the privilege layer, and by
-    // PostgreSQL's rule that a `returns trigger` function is not callable.
     await expect(
       userQuery(a.userId, "select public.client_budget_context_set_studio_id()"),
     ).rejects.toThrow();

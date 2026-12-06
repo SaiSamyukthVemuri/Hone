@@ -62,7 +62,7 @@ describe("dates that were not accepted keep the controls, so the range can be co
     expect(html).toContain("The dates were not accepted (range reversed).");
     expect(html).toContain("Ada Example");
     expect(html).not.toContain("could not be read right now");
-    expect(html).not.toMatch(/data-figure=/); // no figure is drawn without a period
+    expect(html).not.toMatch(/data-figure=/);
   });
 });
 

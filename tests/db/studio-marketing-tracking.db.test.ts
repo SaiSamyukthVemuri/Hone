@@ -7,17 +7,12 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// Exercises migration 0106 against the REAL migrated DB: RLS studio isolation,
-// the uniqueness/dedup constraints, and the claim_conversion_delivery RPC.
-// (No tracking is enabled and nothing is sent — this is schema-only.)
-
 let a: SeededStudio;
 let b: SeededStudio;
 
 beforeAll(async () => {
   a = await seedStudio("mkt-a");
   b = await seedStudio("mkt-b");
-  // Studio A configures a Meta provider (admin/service-role write).
   await adminQuery(
     `insert into public.studio_tracking_providers
        (studio_id, provider, enabled, browser_tag_id, server_token_secret_ref)

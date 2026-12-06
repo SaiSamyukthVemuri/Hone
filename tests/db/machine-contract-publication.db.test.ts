@@ -19,8 +19,6 @@ describe("catalogue publication through the real service_role command", () => {
     expect(plan.skipped).toHaveLength(1);
     const studio = await seedStudio("publication");
     const { blockId, sessionId } = await seedSession(studio);
-    // This helper rolls back the whole transaction. No global contracts are
-    // left behind, and the real service_role privilege is exercised, not postgres.
     await asRole("service_role", async (q) => {
       const publish = async (c: Publication) => Number((await q(
         "select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb) as n",
@@ -38,8 +36,6 @@ describe("catalogue publication through the real service_role command", () => {
       expect((await q("select * from public.machine_profile_field_contract where machine_profile_id=$1", [p.profileId])).rows).toEqual(before);
       expect((await q("select * from public.machine_profile_mode_contract where machine_profile_id=$1 and mode_key=$2", [p.profileId, pending.key])).rows).toEqual([]);
 
-      // The operator cannot chart as service_role; recording is a separate,
-      // authenticated member command with full route ownership checks.
       await q("reset role");
       await q("set local role authenticated");
       await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: studio.userId, role: "authenticated" })]);

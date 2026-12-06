@@ -2,16 +2,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-// HON-11 (FLOW-03), step inventory. A SOURCE CONTRACT, not a behaviour test: it
-// pins what today's checkout asks of the practitioner, so the Chloe measurement
-// is taken against a known baseline and a later repair can be shown to have
-// removed steps and nothing else. It changes no behaviour.
-//
-// Counting rule: a STEP is one tap or one value the practitioner must supply
-// on the shortest successful path, for an owner with the appointment already
-// completed. Reading a screen is not a step. Optional fields are listed but not
-// counted. Settlement here is owner-only (HON-44).
-
 const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
 
 const ENTRY = "components/checkout-button.tsx";
@@ -25,7 +15,6 @@ const DRAWER = "app/(app)/calendar/QuickBookDrawer.tsx";
 
 type Step = { path: "card" | "external"; kind: "tap" | "value"; mandatory: boolean; what: string; file: string; marker: string };
 
-// The shortest successful paths, in order.
 const STEPS: Step[] = [
   { path: "card", kind: "tap", mandatory: true, what: "Checkout (opens the modal)", file: ENTRY, marker: 'data-testid="checkout-button"' },
   { path: "card", kind: "tap", mandatory: true, what: "Checkout with Stripe (creates the attempt; no charge)", file: CARD, marker: "Checkout with Stripe" },
@@ -79,7 +68,6 @@ describe("HON-11 checkout step inventory", () => {
     expect(src).toMatch(/differsFromReference &&\s*\(isOwner/);
     expect(src).toContain('name="adjustment_reason"');
     expect(src).toMatch(/name="adjustment_reason"[\s\S]{0,200}required/);
-    // the note is optional
     expect(src).not.toMatch(/name="internal_note"[^>]*required/);
   });
 
@@ -106,7 +94,6 @@ describe("HON-11 checkout step inventory", () => {
     for (const f of [MODAL, CARD, SETTLE, ENTRY]) {
       expect(read(f).toLowerCase(), f).not.toMatch(/rebook|quickbook|book again/);
     }
-    // it lives in the calendar drawer, behind a client search and a service choice
     expect(read(DRAWER)).toContain("Rebook last service?");
     expect(read(DRAWER)).toContain("Book appointment");
   });

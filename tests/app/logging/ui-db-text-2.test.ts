@@ -2,16 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { captureConsole } from "../../lib/sms/helpers/log-capture";
 
-// MSG-LOG-RAW-ERROR (UI-DB-TEXT-2). The remaining places that RETURN database
-// text to the page (or to a caller that throws or prints it): the client
-// budget, personal-notes and treatment-goal actions, the onboarding
-// state writer, the service reorder, the team invite, the area removal, the
-// recurring-break cron response and the payment-webhook attempt lookup. Every
-// case feeds a fake error whose message, details and hint carry synthetic text
-// and asserts none of it reaches the returned value, a thrown message or the
-// log; each site goes red when its old line is restored (see the PR's
-// mutation record). Synthetic values only.
-
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 
@@ -86,7 +76,6 @@ function form(entries: Record<string, string>): FormData {
   return f;
 }
 
-// The client row exists; the named table/verb fails.
 function failAt(table: string, verb: string, error: Hostile) {
   world.script = (t, v) => {
     if (t === "clients" && v === "select") return { data: { id: "c1" }, error: null };
@@ -105,7 +94,7 @@ describe("client actions: budget, personal notes, treatment goal", () => {
     const a = await updateClientBudgetContextAction(form({ client_id: "c1", budget_notes: "n", budget_level: "" }));
     expect(a).toMatchObject({ ok: false, error: expect.stringContaining("check the client") });
     expectNoLeak(a);
-    failAt("rpc:upsert_client_budget_context", "rpc", hostile("23514")); // HON-130: the same upsert, now through the invoker command
+    failAt("rpc:upsert_client_budget_context", "rpc", hostile("23514"));
     const b = await updateClientBudgetContextAction(form({ client_id: "c1", budget_notes: "n", budget_level: "" }));
     expect(b).toMatchObject({ ok: false, error: expect.stringContaining("a value could not be accepted") });
     expectNoLeak(b);

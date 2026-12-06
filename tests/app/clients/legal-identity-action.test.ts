@@ -1,13 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-58 slice 4: staff record a client's LEGAL identity. Same client row,
-// staff-entered only, validated, signed-in client only (never admin), and a
-// failure is a clean message with no name in the log. Synthetic names.
-
 const db = vi.hoisted(() => ({
   inserts: [] as Array<Record<string, unknown>>,
   updates: [] as Array<{ patch: Record<string, unknown>; filters: Array<[string, string, unknown]> }>,
-  /** Rows the conditional update reports changing; 0 = somebody else changed a part first. */
   updatedRows: 1,
   insertCode: null as string | null,
   current: { legal_given_name: "Dana", legal_middle_name: null, legal_family_name: "Okafor" } as Record<string, unknown> | null,

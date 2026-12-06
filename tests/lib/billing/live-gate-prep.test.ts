@@ -3,18 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildPaymentReceiptEmail } from "@/lib/email/templates/payment-receipt";
 
-// PR #201: Live Payments Gate Preparation. NO live enablement.
-//
-// 1. Receipt copy readiness: the template can render a cautious
-//    live-mode receipt, but the test branch is unchanged and the
-//    sender keeps the live branch structurally unreachable.
-// 2. Payment UI copy map: test-mode strings stay present while live
-//    mode is disabled.
-// 3. Refund permission: owner-only, consistently across session
-//    payments and fees.
-// 4. Stale pending_stripe recovery: already shipped; pinned here.
-// 5. Live mode stays blocked everywhere.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -89,12 +77,10 @@ describe("receipt template: live branch (copy readiness only; unreachable at run
     expect(live.text).toContain(
       "For questions about this payment, refund eligibility, cancellation fees, no-show fees, or services provided, please contact Willow Electrolysis directly.",
     );
-    // Platform note: Hone is not the merchant of record.
     expect(live.text).toContain(
       "Hone is the software platform used by the studio and is not the treatment provider or merchant of record.",
     );
     expect(live.html).toContain("not the treatment provider or merchant of record");
-    // Sign-off complete — the PENDING marker is gone.
     const TEMPLATE = read("lib/email/templates/payment-receipt.ts");
     expect(TEMPLATE).not.toMatch(/PENDING legal\/accounting review/);
   });
@@ -112,7 +98,6 @@ describe("receipt template: live branch (copy readiness only; unreachable at run
     expect(live.text).toContain("Amount: $120.00 CAD");
     expect(live.text).toContain("Reason: Session payment");
     expect(live.text).toContain("Date: ");
-    // The live receipt omits the internal Stripe ids the test receipt shows.
     expect(live.text).not.toContain("PaymentIntent: pi_test_123");
     expect(live.text).not.toContain("Charge: ch_test_123");
   });
@@ -125,9 +110,7 @@ describe("receipt template: live branch (copy readiness only; unreachable at run
     });
     expect(withLast4.text).toContain("Payment method: Card ending in 4242");
     expect(withLast4.html).toContain("Card ending in 4242");
-    // Never a full card number.
     expect(withLast4.text).not.toMatch(/\d{13,19}/);
-    // Fallback when last4 is unavailable.
     expect(live.text).toContain("Payment method: Card on file");
   });
 });
@@ -136,8 +119,6 @@ describe("receipt sender: env-gated + live-capable (PR #323; legal-copy gate pen
   const SENDER = read("lib/billing/payment-receipt.ts");
 
   it("refuses only rows whose mode does not match the deployment mode", () => {
-    // PR #323: was `!== false` (test-only). Now env-gated: in test env this is
-    // still `!== false`; a live row is only sendable after the #324 env flip.
     expect(SENDER).toMatch(/attempt\.stripe_livemode !== inferStripeLivemode\(\)/);
     expect(SENDER).not.toMatch(/attempt\.stripe_livemode !== false/);
   });
@@ -149,20 +130,14 @@ describe("receipt sender: env-gated + live-capable (PR #323; legal-copy gate pen
 });
 
 describe("payment UI copy map: neutral, mode-safe strings (copy fast-follow)", () => {
-  // Strip // comments: the assertion targets USER-FACING copy, not stale
-  // historical comments that still reference the old button names.
   const stripComments = (s: string) =>
     s.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
   const CARD = stripComments(read("components/session-payment-prepare-card.tsx"));
   const FEE_CARD = stripComments(read("app/(app)/calendar/[id]/ManualFeeChargeCard.tsx"));
 
   it("session payment card uses neutral labels + NO misleading live-mode copy", () => {
-    // Neutralized so nothing reads false after the #324 env flip.
     expect(CARD).toMatch(/Run charge/);
-    // Compact card: the post-charge headline is now "Paid" via derivePaymentSummary
-    // (the literal "Charge succeeded." was replaced by the summary card).
     expect(CARD).toMatch(/derivePaymentSummary/);
-    // The old test-mode framing that would lie in live mode is gone.
     expect(CARD).not.toMatch(/Run test charge/);
     expect(CARD).not.toMatch(/No live card was charged/);
     expect(CARD).not.toMatch(/test-mode payment record/);
@@ -170,7 +145,6 @@ describe("payment UI copy map: neutral, mode-safe strings (copy fast-follow)", (
   });
 
   it("fee card uses neutral labels + NO misleading live-mode copy", () => {
-    // The rule, not the spelling: a neutral charge button that names the fee type and shows the server amount.
     expect(FEE_CARD).toMatch(/`Charge \$\{chargeTypeLabel\(attempt\.charge_type\)\.toLowerCase\(\)\} \(\$\{formatCents\(attempt\.amount_cents, attempt\.currency\)\}\)`/);
     expect(FEE_CARD).toMatch(/Send receipt/);
     expect(FEE_CARD).toMatch(/Refund charge/);
@@ -213,10 +187,6 @@ describe("refund permission: owner-only across all charge reasons", () => {
   });
 
   it("charging and receipts ARE owner-gated, in every session and fee action (HON-44, Sam decision 12)", () => {
-    // This pin used to say the opposite ("NOT owner-gated: no silent permission
-    // expansion or contraction"). Sam decided on 2026-10-25 that card charges are
-    // owner-only; the change is deliberate and tested behaviourally in
-    // tests/app/hon-44-owner-only-actions.test.ts.
     for (const [source, fns] of [
       [SESSION_ACTIONS, ["prepareSessionPaymentChargeAction", "executeSessionPaymentChargeAction", "sendPaymentChargeReceiptAction"]],
       [FEE_ACTIONS, ["prepareManualFeeChargeAction", "chargeManualFeeAttemptAction", "cancelManualFeeChargeAttemptAction", "sendFeeReceiptAction"]],
@@ -234,9 +204,6 @@ describe("refund permission: owner-only across all charge reasons", () => {
 
 describe("stale pending_stripe recovery (already shipped; pinned)", () => {
   it("the unified executor reconciles pending rows from the stored PaymentIntent", () => {
-    // PR #218 removed the dead legacy manual-fee executor; the
-    // unified session-payment executor (all three charge reasons
-    // since PR #196) is the only charge path.
     const SESSION = read("lib/billing/session-payment-charge.ts");
     expect(SESSION).toMatch(/pending_stripe/);
     expect(SESSION).toMatch(/idempotency/i);
@@ -257,8 +224,6 @@ describe("live mode stays blocked", () => {
       "lib/billing/payment-receipt.ts",
       "lib/email/templates/payment-receipt.ts",
     ];
-    // Strip comments: the runtime code must not ASSIGN/compare STRIPE_ALLOW_LIVE_
-    // MODE (that lives only in server.ts); PR #323 comments may reference it.
     for (const f of RUNTIME_FILES) {
       const codeOnly = read(f)
         .split("\n")

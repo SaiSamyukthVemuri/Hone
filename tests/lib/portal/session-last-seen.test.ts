@@ -2,15 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #183. lib/portal/session.ts previously "fired" the
-// last_seen_at touch as a bare `void admin.from(...).update(...)`
-// builder. Supabase/PostgREST builders are lazy thenables: without
-// await or .then(...) no request is ever sent, so last_seen_at was
-// never written. These source-grep tests pin the fixed shape: the
-// builder chain ends in .then(...) (executed, still fire-and-forget),
-// the failure path logs a sanitized structured event, and none of
-// the surrounding session security behavior changed.
-
 const SESSION_PATH = path.resolve(
   __dirname,
   "../../../lib/portal/session.ts",
@@ -27,9 +18,6 @@ const SESSION_CODE = codeOnly(SESSION);
 
 describe("last_seen_at touch: builder actually executes", () => {
   it("no bare lazy `void admin...update(...).eq(...);` builder remains (code only)", () => {
-    // The buggy form ended the statement right after .eq(...). The
-    // fixed form continues the chain with .then(. Match any void
-    // builder statement whose chain terminates without .then/await.
     expect(SESSION_CODE).not.toMatch(
       /void admin\s*\.from\("client_portal_sessions"\)\s*\.update\([\s\S]{0,200}?\)\s*\.eq\([^)]*\);/,
     );
@@ -61,7 +49,6 @@ describe("last_seen_at touch: failure visibility", () => {
   it("failure path logs the portal_session_last_seen_update_failed event", () => {
     const hits =
       SESSION_CODE.match(/portal_session_last_seen_update_failed/g) ?? [];
-    // Two arms: PostgREST { error } result and transport rejection.
     expect(hits.length).toBe(2);
   });
 
@@ -87,8 +74,6 @@ describe("last_seen_at touch: failure visibility", () => {
   });
 
   it("a failed touch cannot change the returned session (handlers return nothing)", () => {
-    // The .then arms only log; the function's success return is the
-    // plain object literal after the chain, untouched by the touch.
     expect(SESSION_CODE).toMatch(
       /return \{\s*\n?\s*id: data\.id,\s*\n?\s*studioId: data\.studio_id,\s*\n?\s*clientId: data\.client_id,\s*\n?\s*expiresAt: data\.expires_at,\s*\n?\s*\};/,
     );

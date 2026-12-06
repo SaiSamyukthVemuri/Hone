@@ -1,15 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// While new-client admission is Closed (until 0323 is applied) or unreadable, 0204 refuses an INVITED booking,
-// so the owner's send is refused BEFORE the command: nothing is created or counted.
-
 const getCurrentPractitionerWithStudio = vi.fn();
 const getNewClientAdmissionMode = vi.fn();
 const inviteToBook = vi.fn();
 const readRule = vi.fn();
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
-// The server's own estimate: there is room, so the invitation takes the normal path.
 vi.mock("@/app/(app)/settings/waitlist/window-capacity-actions", () => ({ estimateWindowCapacityAction: async () => ({ ok: true, fit: 5, outstanding: 0, open: 5, outstandingScope: "window" }) }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: (...a: unknown[]) => getCurrentPractitionerWithStudio(...a),
@@ -18,7 +14,6 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => ({
   ...((await orig()) as object),
   getNewClientAdmissionMode: (...a: unknown[]) => getNewClientAdmissionMode(...a),
 }));
-// The 0323 marker, read through the admin client by the real predicate.
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async () => {

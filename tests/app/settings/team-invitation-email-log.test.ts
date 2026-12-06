@@ -1,17 +1,11 @@
 import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// MSG-LOG-RAW-ERROR call site: the team invitation email goes through the
-// Resend transport directly, so its failure log is this file's job. A provider
-// error object and a thrown error can both carry the destination and provider
-// text; neither may reach a log line. Synthetic values only.
-
 const LEAK_PHONE = "+1 555 010 0199";
 const LEAK_EMAIL = "leak.probe@example.test";
 const INVITEE = "invitee.synthetic@example.test";
 
 const send = vi.hoisted(() => vi.fn());
-// The invitation goes through the SHARED transport (getResendTransport), so the E2E capture ledger sees it.
 const transportRef = vi.hoisted(() => ({ current: null as null | { emails: { send: unknown } } }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -65,8 +59,6 @@ afterEach(() => {
 function expectNoLeak() {
   const text = logged.join("\n");
   expect(text).not.toContain(LEAK_PHONE);
-  // No fragment of the probe phone (+1 555 010 0199). A bare "555" also matched an
-  // ISO timestamp's milliseconds (e.g. "…:36.555Z") and failed at random.
   expect(text).not.toMatch(/555\D{0,3}010|010\D?0199|5550100199/);
   expect(text).not.toContain(LEAK_EMAIL);
   expect(text).not.toContain(INVITEE);

@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-124 item 19 (PR-1): the studio, postcare, policy, profile and colour actions RETURN a human sentence instead of throwing (production
-// redacts a thrown message), never show a database code, never write on a refusal; the forms keep typed values and show only that sentence.
 const scenario = { role: "owner" as "owner" | "practitioner", dbError: null as null | { code: string; message: string }, rpcId: "p1" as string | null };
 const writes: Array<{ table: string; values: Record<string, unknown> }> = [];
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -113,7 +111,7 @@ describe("the forms keep typed values and show only the sentence", () => {
     const submit = async () => { await act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };
     await submit();
     expect(host.textContent).toContain("Enter a studio name, then save again.");
-    expect(input.value).toBe("Old name"); // typed values survive a failure
+    expect(input.value).toBe("Old name");
     result.current = new Error("Failed to update studio: 42501");
     await submit();
     expect(host.textContent).toContain(GENERIC_SAVE_FAILURE);

@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// A missing or invalid service-role configuration throws from createAdminClient(). On the two public lead forms that must be the
-// form's own generic failure, never an unhandled throw, and nothing may be scheduled.
-
 const schedule = vi.fn();
 const admin = vi.hoisted(() => ({ throws: true, rpc: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));

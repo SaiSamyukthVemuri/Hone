@@ -5,9 +5,6 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// HON-8 D4: the hosted publication runner, against FAKES. Nothing here reaches a network, a key or a real ledger. Design:
-// machines/HON8-D4-HOSTED-RUNNER-DESIGN.md v2.
-
 const lib = await import("../../scripts/lib/hosted-publish.mjs");
 const { runHosted, sha256, redact, Refusal, projectPlanRow, plannedSet, makeHostedClient, makeFsLedger, KEY_VAR, URL_VAR } = lib;
 const root = join(__dirname, "../..");
@@ -30,7 +27,6 @@ function token(over: Record<string, unknown> = {}) {
   });
 }
 
-/** Everything a valid run needs; each test breaks exactly one thing. */
 function deps(over: Record<string, unknown> = {}, tokenOver: Record<string, unknown> = {}) {
   const files = new Map<string, string>();
   const calls: string[] = [];
@@ -242,7 +238,6 @@ describe("single use, write-ahead intent, and partial runs", () => {
     expect(JSON.stringify(receipt)).not.toContain(KEY);
     expect(receipt.not_attempted).toEqual(["fixture:p@3:electrolysis"]);
     expect(receipt.status).toBe("partial_or_failed_token_burned");
-    // the second run, same token: refused with no new write.
     const before = x.calls.filter((c) => c.startsWith("rpc:")).length;
     const second = deps({ ledger: x.d.ledger });
     await refused(second.d, /used or started/);
@@ -348,7 +343,7 @@ describe("exclusive intent claim and uncertain outcomes", () => {
       async readContract(row: any) {
         if (after) throw new Error(`503 ${KEY}`);
         const v = x.stored.get(row.p_mode_key) ?? null;
-        if (lastSynced && row.p_mode_key === "electrolysis") after = true; // the last row's own immediate read-back succeeds; the final pass fails
+        if (lastSynced && row.p_mode_key === "electrolysis") after = true;
         return v;
       },
       async rpc(_n: string, row: any) { x.stored.set(row.p_mode_key, projectPlanRow(row)); if (row.p_mode_key === "electrolysis") lastSynced = true; return row.p_fields.length; },
@@ -447,7 +442,6 @@ describe("approval expiry is rechecked before the first hosted write", () => {
     expect(receipt.status).toBe("expired_before_first_write_token_burned");
     expect(receipt.not_attempted).toHaveLength(3);
     expect(receipt.published).toEqual([]);
-    // and the token stays used
     await refused(deps({ ledger: x.d.ledger }).d, /used or started/);
   });
   it("control: just before expiry the run still completes", async () => {
@@ -540,9 +534,7 @@ describe("source guards", () => {
   });
   it("never logs or writes the key variable, and every error goes through redaction", () => {
     for (const src of [lib, cli]) {
-      // Printing the key means passing it as an argument or interpolating it; mentioning the variable NAME in a usage string is fine.
       expect(src).not.toMatch(/console\.\w+\(\s*(key|d\.env\[KEY_VAR\]|process\.env\[?\.?\w*KEY)/);
-      // The only interpolations of the key or its variable NAME: the request header, and the "is not set" refusal (a name, not a value).
       const hits = [...src.matchAll(/\$\{[^}]*(\bkey\b|KEY_VAR|SERVICE_KEY)[^}]*\}/g)].map((m) => m[0]).sort();
       expect(hits).toEqual(src === lib ? ["${KEY_VAR}", "${key}"].sort() : []);
     }
@@ -550,7 +542,6 @@ describe("source guards", () => {
     expect(lib).toMatch(/redactErr/);
   });
   it("child processes get a scrubbed environment, not the process environment", () => {
-    // Every child process call carries the scrubbed env (the `env: process.env` passed to runHosted is the in-process object, not a child's).
     const calls = cli.match(/execFileSync\(/g)!.length;
     expect(calls).toBeGreaterThanOrEqual(2);
     expect(cli.match(/execFileSync\([^;]*env:\s*scrubbed/g)!.length).toBe(calls);

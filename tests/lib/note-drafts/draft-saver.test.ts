@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DraftSaver, type DraftState } from "@/lib/note-drafts/draft-saver";
 import type { NoteDraftSaveResult } from "@/lib/note-drafts/types";
 
-// HON-130: the draft state machine. One request in flight, newest text wins, honest states, no false conflict on a lost response.
 const GEN_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const GEN_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const GEN_NEW = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -54,7 +53,7 @@ describe("DraftSaver", () => {
     saver.change({ body: "two" });
     saver.change({ body: "three" });
     await vi.advanceTimersByTimeAsync(5000);
-    expect(send).toHaveBeenCalledTimes(1); // nothing overlaps
+    expect(send).toHaveBeenCalledTimes(1);
     releases[0](ok(1));
     await vi.advanceTimersByTimeAsync(0);
     expect(send).toHaveBeenCalledTimes(2);
@@ -99,10 +98,10 @@ describe("DraftSaver", () => {
     expect(last().theirs).toEqual({ body: "theirs" });
     saver.change({ body: "mine more" });
     await vi.advanceTimersByTimeAsync(5000);
-    expect(send).toHaveBeenCalledTimes(1); // no silent retry while in conflict
+    expect(send).toHaveBeenCalledTimes(1);
     saver.keepMine();
     await vi.advanceTimersByTimeAsync(0);
-    expect(send.mock.calls[1]).toEqual([{ body: "mine more" }, 5, GEN_B]); // takes the other window's lifecycle over
+    expect(send.mock.calls[1]).toEqual([{ body: "mine more" }, 5, GEN_B]);
     expect(last().phase).toBe("saved");
   });
 
@@ -122,10 +121,10 @@ describe("DraftSaver", () => {
     const { saver, last } = setup(send, 4);
     saver.change({ body: "autosave in flight" });
     await vi.advanceTimersByTimeAsync(1500);
-    saver.settle(); // THIS tab saved the record while that autosave was still in flight
+    saver.settle();
     release({ status: "cleared", revision: 5 });
     await vi.advanceTimersByTimeAsync(0);
-    expect(last().phase).toBe("idle"); // silent: expected, nothing more written
+    expect(last().phase).toBe("idle");
     expect(send).toHaveBeenCalledTimes(1);
     expect(saver.hasUnsavedWork()).toBe(false);
   });
@@ -139,10 +138,10 @@ describe("DraftSaver", () => {
     expect(saver.hasUnsavedWork()).toBe(true);
     saver.change({ body: "tab A more" });
     await vi.advanceTimersByTimeAsync(5000);
-    expect(send).toHaveBeenCalledTimes(1); // nothing is written while the question is open
+    expect(send).toHaveBeenCalledTimes(1);
     saver.keepAsNew();
     await vi.advanceTimersByTimeAsync(0);
-    expect(send.mock.calls[1]).toEqual([{ body: "tab A more" }, 0, GEN_NEW]); // a NEW lifecycle: new generation, expected revision 0
+    expect(send.mock.calls[1]).toEqual([{ body: "tab A more" }, 0, GEN_NEW]);
     expect(last().phase).toBe("saved");
   });
 
@@ -162,8 +161,6 @@ describe("DraftSaver", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(saver.hasUnsavedWork()).toBe(false);
   });
-
-  // ---- Codex findings on #1879 ----
 
   it("P1: a flush that FAILS resolves false and the text is still held, never treated as saved", async () => {
     const send = vi.fn(async () => ({ status: "error" }) as NoteDraftSaveResult);
@@ -200,20 +197,19 @@ describe("DraftSaver", () => {
     expect(saver.unsavedWork()?.fields).toEqual({ body: "new note after an earlier save" });
   });
 
-
   it("r4 P2a: a late OK acknowledgement from before settle() is dropped: no revision, no 'saved', no old text restored as acknowledged", async () => {
     let release!: (r: NoteDraftSaveResult) => void;
     const send = vi.fn((_f: { body?: string }, _rev: number, _g: string) => new Promise<NoteDraftSaveResult>((r) => (release = r)));
     const { saver, last } = setup(send, 0);
     saver.change({ body: "saved text" });
-    await vi.advanceTimersByTimeAsync(1500); // in flight under GEN_A
-    saver.settle(); // the real Save committed meanwhile; the next lifecycle is GEN_NEW at revision 0
+    await vi.advanceTimersByTimeAsync(1500);
+    saver.settle();
     release(ok(7));
     await vi.advanceTimersByTimeAsync(0);
     expect(saver.currentRevision()).toBe(0);
     expect(saver.currentGeneration()).toBe(GEN_NEW);
     expect(last().phase).toBe("idle");
-    expect(saver.latestFields()).toBeNull(); // the saved text is not reinstated as acknowledged
+    expect(saver.latestFields()).toBeNull();
   });
 
   it("r4 P2a: text typed after settle() while the old request was out is sent under the NEW generation at revision 0", async () => {
@@ -224,7 +220,7 @@ describe("DraftSaver", () => {
     await vi.advanceTimersByTimeAsync(1500);
     saver.settle();
     saver.change({ body: "next note" });
-    releases[0](ok(3)); // late ack of the old lifecycle
+    releases[0](ok(3));
     await vi.advanceTimersByTimeAsync(1600);
     expect(send).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenLastCalledWith({ body: "next note" }, 0, GEN_NEW);
@@ -236,7 +232,7 @@ describe("DraftSaver", () => {
     const { saver, last } = setup(send, 0);
     saver.change({ body: "typed, first autosave in flight" });
     await vi.advanceTimersByTimeAsync(1500);
-    saver.settle(); // Save committed meanwhile
+    saver.settle();
     release({ status: "cleared", revision: 1 });
     await vi.advanceTimersByTimeAsync(0);
     expect(send).toHaveBeenCalledTimes(1);
@@ -253,13 +249,13 @@ describe("DraftSaver", () => {
     let quiesced = false;
     void saver.quiesce().then(() => (quiesced = true));
     await vi.advanceTimersByTimeAsync(0);
-    expect(quiesced).toBe(false); // the in-flight save has not answered yet
+    expect(quiesced).toBe(false);
     release(ok(1));
     await vi.advanceTimersByTimeAsync(0);
     expect(quiesced).toBe(true);
     saver.change({ body: "typed while discarding" });
     await vi.advanceTimersByTimeAsync(5000);
-    expect(send).toHaveBeenCalledTimes(1); // nothing new is sent while quiesced
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("P2: a discard that fails keeps the queued text and sends it again on resume", async () => {
@@ -287,14 +283,14 @@ describe("DraftSaver", () => {
     const send = vi.fn(() => new Promise<NoteDraftSaveResult>((r) => (release = r)));
     const { saver } = setup(send);
     saver.change({ body: "first" });
-    await vi.advanceTimersByTimeAsync(1500); // request 1 is out
-    saver.change({ body: "first, then more" }); // typing during the in-flight save queues text
+    await vi.advanceTimersByTimeAsync(1500);
+    saver.change({ body: "first, then more" });
     let quiesced = false;
-    void saver.quiesce().then(() => (quiesced = true)); // the Discard pauses the saver
-    release(ok(1)); // the response lands: queued text is waiting, but paused, so nothing re-sends
+    void saver.quiesce().then(() => (quiesced = true));
+    release(ok(1));
     await vi.advanceTimersByTimeAsync(0);
     expect(quiesced).toBe(true);
-    expect(send).toHaveBeenCalledTimes(1); // nothing new was sent while paused
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it("quiesce also resolves when the in-flight request ends in a gone or cleared answer that would re-enter run()", async () => {

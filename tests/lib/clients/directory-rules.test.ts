@@ -9,7 +9,6 @@ import {
   type DirectorySourceClient,
 } from "@/lib/clients/directory-rules";
 
-// Privacy S1 (one definition of what a row shows), S7 (role in, default deny).
 const base = (over: Partial<DirectorySourceClient> = {}): DirectorySourceClient => ({
   id: "c1", name: "Stored Name", preferred_name: null, pronouns: "she/her",
   email: "a@example.test", phone: "+1 555 0100", archived_at: null, ...over,
@@ -42,7 +41,6 @@ describe("directory rules: pronouns are staff-only (Privacy R-1)", () => {
     }
     expect(projectReceptionistRow(c).pronouns).toBeNull();
     expect(JSON.stringify(projectReceptionistRow(c))).not.toContain("they/them");
-    // Control: the rest of the permitted identity and contact is untouched.
     expect(projectReceptionistRow(c)).toMatchObject({ displayName: "Janie", email: c.email, phone: c.phone });
   });
 });
@@ -65,7 +63,6 @@ describe("directory rules: roles default-deny (S7)", () => {
     expect(projectRowForRole("receptionist", c)).toEqual(projectReceptionistRow(c));
     expect(projectRowForRole("who-knows", c)).toEqual(projectReceptionistRow(c));
     expect(projectRowForRole(undefined, c)).toEqual(projectReceptionistRow(c));
-    // The receptionist fallback is the regular client name (Sam, 24 Nov, replacing the 2 Nov rule).
     expect(projectRowForRole(undefined, base())).toMatchObject({ displayName: "Stored Name", nameOnFile: false });
   });
 });

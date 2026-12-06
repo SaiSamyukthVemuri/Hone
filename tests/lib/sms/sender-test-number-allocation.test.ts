@@ -3,10 +3,6 @@ import { hashedNumberFor, makeNumberAllocator } from "../../db/helpers/sms-numbe
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// Prod push run 40716437947: studio-sms-sender.db.test.ts "SUCCESSFUL_RENEWAL"
-// failed with `expected false to be true` because two random studios hashed to
-// the same claimed number and the second claim came back not_claimable.
-
 function findHashCollision(): [string, string] {
   const seen = new Map<string, string>();
   for (let i = 0; i < 200_000; i++) {

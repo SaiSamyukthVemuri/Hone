@@ -10,13 +10,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// PR #220 suite A: cross-studio isolation against the REAL migrated
-// local database. Two studios are seeded with clinical + record
-// keeping data; practitioner A (authenticated, RLS enforced) must
-// see their own studio's rows and ZERO of studio B's rows, table by
-// table. Positive controls prove the queries themselves work, so an
-// empty result means RLS filtered it, not a broken query.
-
 let a: SeededStudio;
 let b: SeededStudio;
 let bSessionId: string;
@@ -71,8 +64,6 @@ describe("practitioner A sees their own studio (positive controls)", () => {
         [a.studioId],
       );
       expect(incidents.rowCount).toBe(1);
-      // The exposure-incident INSERT trigger wrote an audit event;
-      // the member can read it for their own studio.
       const audit = await q(
         `select id from public.record_keeping_audit_events where studio_id = $1`,
         [a.studioId],
@@ -129,8 +120,6 @@ describe("practitioner A cannot read studio B rows", () => {
   });
 
   it("record_keeping_audit_events: zero rows", async () => {
-    // Studio B has at least one audit event (the incident INSERT
-    // trigger); confirm it exists as admin, then confirm A sees none.
     const groundTruth = await adminQuery(
       `select id from public.record_keeping_audit_events where studio_id = $1`,
       [b.studioId],
@@ -146,28 +135,9 @@ describe("practitioner A cannot read studio B rows", () => {
   });
 });
 
-// ===========================================================================
-// Appointment boundary B2 — T4.1..T4.4
-// ===========================================================================
-//
-// Until this block the suite covered clients, sessions, session_blocks and two
-// record-keeping tables, all SELECT-only. `appointments` was absent entirely,
-// in both directions: no tenant-consistency write case and no read-isolation
-// case.
-//
-// T4.5 (an authenticated INSERT naming the member's OWN studio is refused
-// 42501) is deliberately NOT here. That becomes true only once B3 / migration
-// 0172 revokes the verb; asserting it now would be a test that is red by
-// design, in a PR that ships no migration.
-
 describe("T4 appointments and appointment_audit cross-studio isolation", () => {
   const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 
-  // Every appointment below gets a unique whole-day offset. The studio-wide
-  // EXCLUDE constraint (no_overlapping_appointments_studio_wide, active while
-  // capacity is off) would otherwise be able to reject an insert for a reason
-  // that has nothing to do with the foreign key under test — and a 23P01 read
-  // as "the FK worked" is exactly the false pass this guards against.
   let dayCursor = 0;
   const nextDayOffset = () => (dayCursor += 1);
 
@@ -178,9 +148,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
   let auditA: string;
   let auditB: string;
 
-  // Builds the INSERT with fully independent parts so each foreign key can be
-  // violated ON ITS OWN. Constructing one row with all three mismatches and
-  // calling it three tests would prove only that *something* rejected it.
   function insertApptSql(): string {
     return `insert into public.appointments
               (id, studio_id, practitioner_id, client_id, service_id, starts_at, ends_at,
@@ -193,8 +160,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
   }
 
   beforeAll(async () => {
-    // buffer_minutes defaults to 15; zero it so appointments_enforce_buffer_trg
-    // (HB001) can never pre-empt the constraint being measured.
     for (const s of [a, b]) {
       await adminQuery(`update public.studios set buffer_minutes = 0 where id = $1`, [
         s.studioId,
@@ -226,9 +191,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
     apptA = await mkAppt(a, serviceA);
     apptB = await mkAppt(b, serviceB);
 
-    // One audit row per studio. Inserted directly rather than through a
-    // command: this block is about READ isolation, and a command would drag
-    // its own preconditions into a test that is not about them.
     const mkAudit = async (apptId: string) => {
       const r = await adminQuery(
         `insert into public.appointment_audit
@@ -242,28 +204,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
     auditA = await mkAudit(apptA);
     auditB = await mkAudit(apptB);
   });
-
-  // -------------------------------------------------------------------------
-  // T4.1 / T4.2 — the 0151 composite same-studio foreign keys, under service_role
-  // -------------------------------------------------------------------------
-  //
-  // Run as `postgres` (adminQuery) on purpose, since B5 / 0174.
-  //
-  // These blocks were written against `service_role` because it bypasses RLS,
-  // so RLS could not be what rejected the rows and the composite FK was
-  // genuinely the control under test. 0174 GROUP 10.1 revoked service_role's
-  // INSERT on public.appointments, so that role now fails at 42501 BEFORE any
-  // constraint is consulted — which would silently destroy the FK coverage.
-  //
-  // The proof therefore moves to `postgres`, the table owner and migration
-  // channel: the only role that still holds INSERT, and also a BYPASSRLS role,
-  // so the original argument carries over intact. The privilege posture that
-  // forced the move is pinned separately in
-  // tests/db/appointment-boundary-revocation.db.test.ts and by T5.5 in
-  // tests/db/appointment-audit-invariant.db.test.ts, so nothing is lost.
-  //
-  // Rows are cleaned up in this suite's teardown rather than by asRole's
-  // rollback.
 
   describe("T4.1 client_id must belong to the appointment's studio", () => {
     it("positive control: a fully same-studio appointment INSERTs successfully as service_role", async () => {
@@ -290,8 +230,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
     });
 
     it("negative control: studio A's studio_id with studio B's client_id is rejected 23503", async () => {
-      // service and practitioner stay valid for A, so the client FK is the
-      // only constraint that can fire.
       const offset = nextDayOffset();
       await expect(
         adminQuery(insertApptSql(), [
@@ -345,12 +283,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
     });
 
     it("the three violations really do trip three DIFFERENT constraints", async () => {
-      // Guards against the shortcut of forging all three references at once and
-      // claiming coverage of all three keys. This does NOT assert a set literal
-      // of three hand-written strings — that could not fail. It re-runs the
-      // three violations and collects the constraint name Postgres actually
-      // reported for each, then asserts those three OBSERVED names are
-      // distinct and are exactly the three composite same-studio keys.
       const observed: string[] = [];
       const forge = async (
         practitionerId: string,
@@ -375,9 +307,9 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
         }
       };
 
-      await forge(a.practitionerId, b.clientId, serviceA); // client key
-      await forge(a.practitionerId, a.clientId, serviceB); // service key
-      await forge(b.practitionerId, a.clientId, serviceA); // practitioner key
+      await forge(a.practitionerId, b.clientId, serviceA);
+      await forge(a.practitionerId, a.clientId, serviceB);
+      await forge(b.practitionerId, a.clientId, serviceA);
 
       expect(observed).toHaveLength(3);
       expect(new Set(observed).size, `observed constraints: ${observed.join(", ")}`).toBe(3);
@@ -388,10 +320,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
       ]);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // T4.3 / T4.4 — authenticated read isolation
-  // -------------------------------------------------------------------------
 
   describe("T4.3 appointments SELECT isolation", () => {
     it("positive control: a member of A can see A's appointment", async () => {
@@ -427,9 +355,6 @@ describe("T4 appointments and appointment_audit cross-studio isolation", () => {
   });
 
   describe("T4.4 appointment_audit SELECT isolation", () => {
-    // Uses the CURRENT policy, appointment_audit_member_read (0010:280-288),
-    // which reaches tenancy through the parent appointment. The future
-    // studio_id-based rewrite arrives with 0174 and is not tested here.
     it("positive control: a member of A can see the audit row of A's appointment", async () => {
       await asUser(a.userId, async (q) => {
         const own = await q(

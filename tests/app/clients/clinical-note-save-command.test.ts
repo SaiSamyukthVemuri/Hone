@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-130 D2/D3: the add and revise actions call the database command add_client_clinical_note (a SECURITY INVOKER wrapper of the same insert) and the
-// budget action calls upsert_client_budget_context. This pins the call shape (the diff of the three actions), the closed codes, and that a missing
-// command FAILS CLOSED and READABLE instead of throwing.
 const S = "11111111-1111-4111-8111-111111111111";
 const C = "33333333-3333-4333-8333-333333333333";
 const G = "55555555-5555-4555-8555-555555555555";
@@ -60,7 +57,6 @@ describe("the add and revise actions call the command with exactly this shape", 
       p_supersedes_note_id: null,
       p_generation: G,
     });
-    // Studio and practitioner are NOT arguments: they come from the session inside the command.
     expect(Object.keys(rpc.mock.calls[0][1]).join(",")).not.toMatch(/studio|practitioner/);
   });
   it("revise passes the note being revised; an invalid or missing generation is NULL and never fails the Save", async () => {
@@ -113,7 +109,7 @@ describe("a MISSING command fails closed and readable (the migration is not appl
     expect(revised).toMatchObject({ ok: false, code: "error" });
     expect(JSON.stringify([added, revised])).not.toContain("SECRET");
     expect(logs.join(" ")).not.toContain("SECRET");
-    expect(rpc).toHaveBeenCalledTimes(2); // and no fallback direct write was attempted
+    expect(rpc).toHaveBeenCalledTimes(2);
   });
   it.each(["PGRST202", "42883"])("budget: %s returns a fixed sentence and does not throw", async (code) => {
     rpc.mockResolvedValue({ data: null, error: { code, message: "no function" } });

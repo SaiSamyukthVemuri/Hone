@@ -1,17 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-48 F1 (held for Sam's rule). This file was BLOCK-SCOPE R1's pin of the
-// old write scope (every calendar drag-to-block inserted a studio-wide row).
-// It is inverted here on purpose:
-//   * capacity OFF: the owner's insert is unchanged (no practitioner_id, the
-//     0137/0138 guard refuses a scoped row there); a non-owner is refused, since
-//     0253 makes a studio-wide block owner-only (decision 14);
-//   * capacity ON, non-owner: practitioner_id = the caller, server-derived; a
-//     submitted scope can neither widen it to the studio nor point it at a
-//     colleague;
-//   * capacity ON, owner: an explicit choice is required; "all" keeps the
-//     pre-F1 studio-wide insert, an id scopes the block to that practitioner.
-
 const state = vi.hoisted(() => ({
   capacity: true,
   role: "practitioner" as "practitioner" | "owner",

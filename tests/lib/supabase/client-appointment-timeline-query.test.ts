@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #157. getAppointmentsForClientProfile is the single query that
-// powers the client profile's appointment timeline. Pin the studio +
-// client scope, the bounded result size, and the explicit-FK linked-
-// session join shape as textual invariants so a future refactor that
-// silently widens the scope is caught by `npm test`.
-
 const QUERIES_PATH = path.resolve(
   __dirname,
   "../../../lib/supabase/queries.ts",
@@ -33,9 +27,6 @@ describe("getAppointmentsForClientProfile scope + shape", () => {
 
   it("returns all four statuses (no .eq on status)", () => {
     const fn = helperBlock();
-    // The timeline surfaces confirmed + completed + cancelled + no_show;
-    // a stray .eq("status", "...") would silently hide cancelled or
-    // no-show rows from the client profile.
     expect(fn).not.toMatch(/\.eq\(\s*["']status["']/);
   });
 
@@ -51,10 +42,6 @@ describe("getAppointmentsForClientProfile scope + shape", () => {
   it("loads linked sessions via the PR #156 appointment_id FK", () => {
     const fn = helperBlock();
     expect(fn).toMatch(/\.in\(\s*["']appointment_id["']\s*,\s*apptIds\s*\)/);
-    // The linked-session select is intentionally narrow: id, started_at,
-    // modality, appointment_id. No notes, no entries, no PII beyond
-    // what the row already exposes via the existing session detail
-    // page.
     expect(fn).toMatch(
       /\.select\(\s*["']id, started_at, modality, appointment_id["']\s*\)/,
     );
@@ -72,10 +59,6 @@ describe("getAppointmentsForClientProfile scope + shape", () => {
   });
 
   it("uses the authenticated RLS server client (no admin / service role)", () => {
-    // The action runs as the authenticated practitioner; the
-    // sessions: members all and appointments_member_all policies
-    // gate visibility. createAdminClient must NOT appear in this
-    // helper block.
     const fn = helperBlock();
     expect(fn).not.toMatch(/createAdminClient|admin-server/);
     expect(fn).toMatch(/await createClient\(\)/);

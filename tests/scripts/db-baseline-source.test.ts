@@ -58,14 +58,12 @@ describe("the restore path is the strict one", () => {
 
 describe("the fingerprint compares effective ACLs, not their spelling", () => {
   it("every ACL fact is a SORTED set of (grantee, privilege, grantable) tuples from aclexplode, with the object's default for a NULL acl, so order and NULL-versus-explicit-default cannot cause a false refusal (Codex P1 r4621516265)", () => {
-    // No category may serialise a raw ACL array any more.
     expect(FINGERPRINT_SQL).not.toMatch(/(relacl|proacl|nspacl|typacl|attacl|defaclacl)::text/);
     expect(FINGERPRINT_SQL).not.toMatch(/coalesce\([a-z]\.(relacl|proacl|nspacl|typacl)::text/);
     for (const col of ["relacl", "proacl", "nspacl", "typacl", "attacl", "defaclacl"]) {
       expect(FINGERPRINT_SQL, col).toMatch(new RegExp(`aclexplode\\([^)]*${col}`));
     }
     expect(FINGERPRINT_SQL).toMatch(/string_agg\([^]*? order by /);
-    // NULL means the object's default for its kind: tables/sequences, functions, schemas, types.
     for (const kind of ["'f'", "'n'", "'T'"]) expect(FINGERPRINT_SQL).toContain(`acldefault(${kind},`);
     expect(FINGERPRINT_SQL).toMatch(/acldefault\(\(case when c\.relkind='S'/);
   });
@@ -73,7 +71,6 @@ describe("the fingerprint compares effective ACLs, not their spelling", () => {
   it("each serialised item carries the grantee, the privilege AND the grantable marker (dropping the grant option or the grantee must fail this test)", () => {
     const n = (FINGERPRINT_SQL.match(/string_agg\(/g) ?? []).length;
     expect(n).toBeGreaterThan(8);
-    // one grantee term, one privilege term and one grantable marker per aggregate, in the item AND in its ordering.
     expect((FINGERPRINT_SQL.match(/coalesce\(nullif\(ax\.grantee::regrole::text,'-'\),'PUBLIC'\) \|\| '=' \|\| ax\.privilege_type \|\| case when ax\.is_grantable then '\*' else '' end/g) ?? []).length).toBe(n);
     expect((FINGERPRINT_SQL.match(/order by coalesce\(nullif\(ax\.grantee::regrole::text,'-'\),'PUBLIC'\), ax\.privilege_type, ax\.is_grantable\)/g) ?? []).length).toBe(n);
   });
@@ -98,7 +95,6 @@ describe("the fingerprint compares effective ACLs, not their spelling", () => {
 
 describe("the fingerprint is one line per fact", () => {
   it("every category collapses whitespace, because a column default or constraint expression can span lines (a continuation line is not a fact)", () => {
-    // Found on the first stack run: a multi-line value parsed as a category-less line ("CASE").
     for (const cat of ["migrations", "catalog", "grants", "platform", "extensions", "outside", "data"]) {
       const at = FINGERPRINT_SQL.indexOf(`'${cat}:'`);
       expect(at, cat).toBeGreaterThan(-1);
@@ -113,15 +109,14 @@ describe("the generated replays cover what pg_dump does not carry", () => {
     expect(ACL_SQL).toMatch(/acldefault/);
     expect(ACL_SQL.indexOf("revoke all on")).toBeGreaterThan(-1);
     for (const kind of ["'TABLE'", "'SEQUENCE'", "'ROUTINE'", "'SCHEMA'", "'DOMAIN'", "'TYPE'"]) expect(ACL_SQL).toContain(kind);
-    expect(ACL_SQL).toContain("supabase_migrations.%I"); // the migration history's own tables
-    expect(ACL_SQL).toMatch(/revoke all \(%I\)/); // column ACLs
+    expect(ACL_SQL).toContain("supabase_migrations.%I");
+    expect(ACL_SQL).toMatch(/revoke all \(%I\)/);
     expect(ACL_SQL).toMatch(/alter default privileges for role/);
   });
 
   it("extensions are created before the dump is loaded, and triggers on auth are replayed", () => {
     expect(EXTENSIONS_SQL).toMatch(/create extension if not exists/);
     expect(TRIGGERS_SQL).toMatch(/pg_get_triggerdef/);
-    // The platform's own triggers already exist on a stack: a plain CREATE TRIGGER failed the first seal on realtime.subscription.
     expect(TRIGGERS_SQL).toMatch(/CREATE OR REPLACE TRIGGER/);
     expect(TRIGGERS_SQL).toMatch(/tgconstraint = 0/);
     expect(TRIGGERS_SQL).toMatch(/'auth'/);

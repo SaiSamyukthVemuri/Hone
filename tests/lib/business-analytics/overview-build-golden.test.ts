@@ -7,14 +7,6 @@ import { NOW, studio, studioClient, synthetic } from "./helpers-synthetic-studio
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-// GOLDEN OUTPUT of the Overview and Clients-tab build (HON-109 slice 2). The build used to spend most of a request re-deriving the same per-visit facts; the
-// speed-up must change no number. These digests were recorded from the build BEFORE that change, on a fixed synthetic studio (1,500 appointments, ties on start
-// time, every status, two practitioners, straddling now, with recorded cash and e-transfer money) behind a fake that implements the keyset query, so the
-// digest of the WHOLE loaded result (every figure, series, table, label and notice) must stay byte-identical. A deliberate change to what the Overview shows
-// re-records these digests in the same commit, and says so.
-// Re-recorded for HON-122/HON-123: the result gained the kinds `refunded_partial` and `bill_note` and the caveat `refundedPartialCents` (all zero here). The old digests are
-// reproduced exactly by removing those three keys, so no figure moved.
-
 const digest = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 type Clients = { sort: "spend"; chip: "all"; page: number };
 const load = async (client: SupabaseClient, raw: Record<string, string>, clients?: Clients) => {

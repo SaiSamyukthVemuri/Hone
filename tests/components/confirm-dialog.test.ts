@@ -2,15 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// Chloe workflow fix. Source-grep pins for the accessible ConfirmDialog that
-// replaces native window.confirm() for consequential practitioner actions
-// (Mark completed / Mark no-show). window.confirm is unreliable on iOS Safari
-// (WebKit can suppress it and return false silently); this dialog removes that
-// class of failure and is keyboard + screen-reader accessible. Real interactive
-// behavior (focus trap, Escape, one-request, 44px targets) is additionally
-// exercised by the WebKit iPhone E2E lane; these pins lock the load-bearing
-// structure in the fast, Docker-free unit lane.
-
 const PATH = path.resolve(
   __dirname,
   "../../components/confirm-dialog.tsx",
@@ -111,8 +102,6 @@ describe("ConfirmDialog: presentational only (owns no mutation)", () => {
 
 describe("ConfirmDialog: iOS Safari paint hardening", () => {
   it("header/footer are shrink-0 (never position:sticky) with safe-area footer padding", () => {
-    // Check comment-stripped CODE so the explanatory "sticky" in the header
-    // comment doesn't trip the negative assertion.
     expect(CODE).toMatch(/shrink-0/);
     expect(CODE).not.toMatch(/sticky/);
     expect(CODE).toMatch(/env\(safe-area-inset-bottom\)/);

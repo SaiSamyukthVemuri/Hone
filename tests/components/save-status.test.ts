@@ -26,7 +26,6 @@ describe("SaveStatus", () => {
     expect(html({ status: "saved" }, () => undefined)).not.toContain("Try again");
     const out = html({ status: "failed", message: "Check the connection." }, () => undefined);
     expect(out).toContain("Try again");
-    // the form renders the error in its own alert; repeating it here made one message match twice
     expect(out).not.toContain("Check the connection.");
   });
   it("uses no pronouns", () => {

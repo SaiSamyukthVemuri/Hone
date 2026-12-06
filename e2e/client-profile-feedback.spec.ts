@@ -2,19 +2,6 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eClientWithPreviousAreas, seedE2eIntake, seedE2eStudio, sql } from "./helpers/seed";
 
-// HON-124 item 7, the client profile (app/(app)/clients/[id]/page.tsx): its navigation links take the shared feedback. Each must show THREE distinct, measurable states
-// (a mouse hovers, a finger only presses, a keyboard only focuses) and be tall enough to tap.
-//   hover   : background (or, for a text link, colour / underline) differs from rest
-//   pressed : (mouse button held) differs from BOTH rest and hover
-//   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not
-// Reached states (one synthetic client, signed in as the owner): the Overview tab with a SUBMITTED intake and a charted past session (the "<- Clients" back link, the header
-// "Edit", "+ Log session", "Add skin & hair analysis", the Client info "Edit"), the Health tab ("View intake"), the Photos tab ("Open treatment photos") and the Sessions tab ("Open session").
-// Not covered: "View statement" (the statements area is being changed elsewhere), the emergency-contact phone link (plain text), and the "View intake" links of the
-// in-progress and reviewed intake states (the same class list as the submitted one).
-// Every control here is a LINK: every press is released off the control, so nothing is followed; the page's address is read back unchanged, and the client, intake and
-// session rows are read back whole (to_jsonb, every column and updated_at) and must be identical.
-// Each state is read after the 120-180ms transition has settled, or a half-finished hover would differ from the held press by itself.
-
 const T = 20_000;
 const SETTLE = 400;
 const look = (l: Locator) =>
@@ -35,7 +22,7 @@ async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.down();
   await page.waitForTimeout(SETTLE);
   const pressed = await look(row);
-  await page.mouse.move(1, 1); // release off the control: a press that ends elsewhere is not a click
+  await page.mouse.move(1, 1);
   await page.mouse.up();
   expect(pressed, `${label}: pressed differs from rest`).not.toBe(rest);
   expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
@@ -47,7 +34,7 @@ async function focusRing(page: Page, row: Locator, label: string) {
   const rest = await ring(row);
   await row.focus();
   await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab"); // arrive by keyboard, so :focus-visible applies
+  await page.keyboard.press("Tab");
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }

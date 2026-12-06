@@ -67,7 +67,6 @@ describe("blockAreasLabel — the single display contract for every surface", ()
     ).toBe("Left cheek · Right sideburn");
   });
   it("mixed laterality is NEVER flattened to one side", () => {
-    // The legacy projection would have side=null here; the label still shows both.
     expect(
       blockAreasLabel(
         [

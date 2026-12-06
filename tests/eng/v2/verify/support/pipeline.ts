@@ -1,20 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- records cross between the functions under test untyped */
-// Independent verifier support: World -> raw GitHub answers -> the REAL parsers ->
-// the REAL binders. The verifier never builds a normalized record itself: every
-// record bindBase/bindCi receive was produced by the implementation's own parser.
-//
-// COMPOSITION, from SPEC-05A §3.4 "Inputs" (amended at 203ed1f4):
-//   base            = bindBase(...).value                         (§2.6 value)
-//   headBranchPrs   = parseHeadBranchPrs(...).record              (§2.3 record)
-//   runs            = parseWorkflowRuns(raw).record = { runs }    (§3.1; the parser takes no parameters)
-//   jobsByRunId     = plain object, run id -> parseRunJobs(...).record (§3.2). A listing that cannot be
-//                     complete (ci_candidate_listing_too_large) leaves the run WITHOUT an entry ("a run with
-//                     no entry has no available listing"); any other parser failure ends the pipeline.
-//   requiredJobNames= requiredJobs(classification)                (§3.3)
-//   rules           = parseBranchRules(raw).record                (§2.4)
-//   activity        = { forcePush, branchDeletion, branchCreation }, each parseActivity(...).record (§2.5),
-//                     requested with the FULL ref refs/heads/<productionRef>
-//   parsePrContext's parameters are { expectedNumber } (§2.2 as amended).
 
 import { noThrow } from "./deep";
 import type { Result } from "./spec-model";
@@ -56,7 +40,6 @@ export interface Evaluation {
 
 const failed = (r: any, stage: string): Evaluation => ({ result: { ok: false, reason: String(r?.reason) }, stage });
 
-/** The whole pipeline for one world. Any exception is reported as a result, so "nothing throws" is visible. */
 export function evaluate(w: World, impl: Impl): Evaluation {
   const run = noThrow(() => evaluateUnsafe(w, impl));
   if (run.threw) return { result: { ok: false, reason: `THREW: ${String(run.error)}` }, stage: "exception" };

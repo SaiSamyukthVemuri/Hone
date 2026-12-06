@@ -17,41 +17,6 @@ import {
   MOBILE_ON_FILE_UNUSABLE,
 } from "@/lib/waitlist/join-copy";
 
-// ===========================================================================
-// #687 P1 — A REFUSED SAVE MUST SAY SO
-// ===========================================================================
-//
-// The defect: a stored mobile that is PRESENT but INVALID ("n/a", "ask", "123")
-// is locked (presence keeps it immutable) AND fails validation (completeness
-// needs a real number). `CompleteProfilePanel.submit` therefore sets errors and
-// returns before `onSubmit` — while the locked branch rendered no error at all.
-// The prospect pressed Save forever against a form that changed nothing.
-//
-// ---------------------------------------------------------------------------
-// HOW "onSubmit CALLED ZERO TIMES" IS PROVED HERE, AND HOW IT IS NOT
-// ---------------------------------------------------------------------------
-//
-// This repo has NO DOM test environment — vitest runs `environment: "node"`, and
-// jsdom, happy-dom and @testing-library are all absent. A test cannot click the
-// Save button. Adding a DOM library would be a package.json change, which
-// CLAUDE.md classifies as shared infra and routes to the FULL CI matrix; that is
-// disproportionate to a copy-and-aria repair.
-//
-// So the guarantee is proved at its decision point instead. The panel's submit is
-// exactly:
-//
-//     const validated = validateJoinProfileDraft(draft);
-//     if (!validated.ok) { setErrors(validated.errors); return; }   // <- here
-//     ... await onSubmit(...)
-//
-// so "onSubmit is unreachable" is identical to "validateJoinProfileDraft(draft)
-// is not ok" for the draft the panel actually builds. Each junk value below is
-// asserted against `validateJoinProfileDraft(completionDraftFromStored(stored))`
-// — the same construction, not a re-typed approximation — and a source guard
-// pins the ordering so the equivalence cannot quietly stop holding.
-// ===========================================================================
-
-/** Every other required field valid, so `mobile` is the ONLY thing failing. */
 function draftFor(stored: StoredWaitlistProfile): JoinProfileDraft {
   return {
     ...completionDraftFromStored(stored),
@@ -82,7 +47,6 @@ function fieldsMarkup(stored: StoredWaitlistProfile) {
   };
 }
 
-/** Tags stripped, entities decoded — copy compared as a reader sees it. */
 function visibleText(html: string): string {
   return html
     .replace(/<[^>]+>/g, " ")
@@ -120,7 +84,6 @@ describe("1+2. LOCKED INVALID MOBILE — refusal is visible, and Save cannot pro
         expect(html).toMatch(/role="alert"/);
         const text = visibleText(html);
         expect(text).toContain(MOBILE_ON_FILE_UNUSABLE);
-        // Points at a human, NOT at a field that is deliberately absent.
         expect(text).toMatch(/contact the studio/i);
         expect(text).not.toContain("Enter a mobile number");
       });
@@ -130,13 +93,10 @@ describe("1+2. LOCKED INVALID MOBILE — refusal is visible, and Save cannot pro
       });
 
       it("onSubmit is UNREACHABLE — the panel's guard refuses first", () => {
-        // Identical to "onSubmit called zero times": the panel returns on a
-        // failed validation before it can be invoked.
         expect(validated.ok).toBe(false);
       });
 
       it("and Save does not appear to succeed", () => {
-        // The done panel is what a successful save renders; it must be absent.
         const panel = renderToStaticMarkup(
           createElement(CompleteProfilePanel, { collectsSmsConsent: true,
         studioName: "Willow",
@@ -178,7 +138,6 @@ describe("3. LOCKED VALID MOBILE — nothing changes for the healthy case", () =
   });
 
   it("a fully valid form reaches onSubmit", () => {
-    // The guard passes, so the panel proceeds to its single onSubmit call.
     expect(validated.ok).toBe(true);
   });
 });
@@ -214,7 +173,6 @@ describe("ACCESSIBILITY — the alert is reachable, not decorative", () => {
     expect(region).toMatch(/aria-labelledby="[^"]+"/);
     const describedBy = region.match(/aria-describedby="([^"]+)"/)?.[1];
     expect(describedBy).toBeTruthy();
-    // The described id must be the ERROR's id, and that element must exist.
     expect(html).toContain(`id="${describedBy}"`);
     expect(html).toMatch(
       new RegExp(`id="${describedBy}"[^>]*role="alert"|role="alert"[^>]*id="${describedBy}"`),
@@ -223,7 +181,7 @@ describe("ACCESSIBILITY — the alert is reachable, not decorative", () => {
 
   it("the error id is stable within a render, not regenerated per element", () => {
     const ids = html.match(/id="([^"]+)"/g) ?? [];
-    expect(new Set(ids).size).toBe(ids.length); // no duplicate ids anywhere
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
   it("points at the NOTE's id instead when the number is valid", () => {
@@ -250,8 +208,6 @@ describe("SOURCE GUARD — the guard-before-onSubmit ordering the proof relies o
     const call = src.indexOf("await onSubmit(");
     expect(guard).toBeGreaterThan(-1);
     expect(call).toBeGreaterThan(-1);
-    // If this ordering ever inverts, "validation fails" stops implying
-    // "onSubmit is unreachable" and every proof above weakens silently.
     expect(guard).toBeLessThan(call);
     expect(src.slice(guard, call)).toContain("return;");
   });
@@ -267,13 +223,7 @@ function readPanelSource(): string {
   );
 }
 
-
 describe("the refusal copy promises nothing the product cannot do", () => {
-  // The operator queue exposes remove / claim / release / expire / requeue /
-  // claim-next and NONE writes a phone; the page renders `phone` with no input,
-  // and no migration provides an RPC that updates one. So the studio can see a
-  // bad number and remove the person — it cannot correct the number. Copy that
-  // said otherwise sent the prospect to a capability that does not exist.
 
   it("does NOT claim the studio can update the number", () => {
     for (const promise of [
@@ -293,8 +243,6 @@ describe("the refusal copy promises nothing the product cannot do", () => {
   });
 
   it("does NOT promise contact by email, which an incomplete entry cannot get", () => {
-    // invitationEligibility refuses an incomplete profile on EVERY channel, so
-    // an email reassurance would be as false as the update promise it replaced.
     expect(MOBILE_ON_FILE_UNUSABLE).not.toMatch(/email you|be in touch|contact you/i);
   });
 

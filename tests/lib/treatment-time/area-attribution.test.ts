@@ -8,22 +8,6 @@ import {
   type MinutesBucketBlock,
 } from "@/lib/treatment-time/area-bucket";
 
-// THE defect: minutes_performed is stored on the settings BLOCK, but a block
-// may treat several structured areas (migration 0128). The old resolver read
-// only the legacy `primary_area` — which 0128 defines as the FIRST area — so a
-// block treating Left cheek + Right sideburn credited its whole duration to
-// Cheek and the sideburn disappeared from the client's breakdown entirely.
-//
-// The database stores ONE duration and NO allocation among the areas, so the
-// rule is: credit the block exactly ONCE, to one bucket that names every area
-// it treated. Never to every area, never split evenly, never to the first area
-// alone, and never dropping the rest.
-//
-// `lib/treatment-time/*` had zero behavioural coverage before this file.
-
-// buildAreaMinutesBreakdown IS the production attribution — getTreatmentTimeByArea
-// does nothing but load rows and call it — so every assertion below runs against
-// the shipped code, not a replica of it.
 function bucketMinutes(blocks: ReadonlyArray<MinutesBucketBlock>): {
   byArea: Map<string, number>;
   total: number;
@@ -47,8 +31,6 @@ function sum(map: ReadonlyMap<string, number>): number {
 describe("multi-area blocks: the duration lands in ONE combined bucket", () => {
   const multiArea: AreaBucketBlock & { minutes_performed: number } = {
     block_name: "Main",
-    // The legacy projection — the FIRST area only. This is exactly what the
-    // old resolver bucketed on, and why the sideburn vanished.
     primary_area: "Cheek",
     minutes_performed: 30,
     structured_areas: [
@@ -114,10 +96,6 @@ describe("multi-area blocks: the duration lands in ONE combined bucket", () => {
   });
 
   it("the bucket key depends on the SET of areas, not the tap order (found by adversarial review)", () => {
-    // display_order is the practitioner's TAP order: multi-area-editor appends
-    // each committed area to the end and the writer stores the index verbatim.
-    // Charting Cheek-then-Sideburn one visit and Sideburn-then-Cheek the next
-    // must not split one anatomical combination across two breakdown rows.
     const visit1: MinutesBucketBlock = {
       minutes_performed: 30,
       structured_areas: [
@@ -141,7 +119,6 @@ describe("multi-area blocks: the duration lands in ONE combined bucket", () => {
     expect(byArea.get("Sideburn · Cheek")).toBeUndefined();
     expect(total).toBe(50);
 
-    // And the single row carries the whole share.
     const rows = buildAreaMinutesBreakdown([visit1, visit2]);
     expect(rows).toHaveLength(1);
     expect(rows[0].percentage).toBe(100);
@@ -255,8 +232,6 @@ describe("legacy fallback: unchanged", () => {
 });
 
 describe("TOTAL INVARIANCE — the attribution label moves, the total never does", () => {
-  // A realistic mixed history: legacy blocks, single-area blocks, and
-  // multi-area blocks with two and three areas.
   const history: Array<AreaBucketBlock & { minutes_performed: number | null }> = [
     { block_name: "Main", primary_area: "Chin", minutes_performed: 20 },
     {
@@ -288,7 +263,6 @@ describe("TOTAL INVARIANCE — the attribution label moves, the total never does
     { primary_area: "Chin", minutes_performed: 0 },
   ];
 
-  // The behaviour BEFORE this change: primary_area, else bucketize(block_name).
   function legacyBucket(b: AreaBucketBlock): string {
     const structured = b.primary_area?.trim();
     if (structured && structured.length > 0) return structured;
@@ -322,8 +296,6 @@ describe("TOTAL INVARIANCE — the attribution label moves, the total never does
   it("the reported percentages can never exceed 100 (a per-area credit would break this)", () => {
     const rows = buildAreaMinutesBreakdown(history);
     const pct = rows.reduce((n, r) => n + r.percentage, 0);
-    // Rounding can move the sum a point or two either way; a double-counted
-    // multi-area block would push it far past 100.
     expect(pct).toBeGreaterThanOrEqual(97);
     expect(pct).toBeLessThanOrEqual(103);
     for (const r of rows) expect(r.percentage).toBeLessThanOrEqual(100);
@@ -358,8 +330,6 @@ describe("TOTAL INVARIANCE — the attribution label moves, the total never does
     for (const name of ["Chin", "Cheek", "Sideburn", "Neck", "Jawline"]) {
       expect(labels).toContain(name);
     }
-    // The precise regression: under the old rule "Sideburn" and "Jawline"
-    // appeared nowhere at all.
     expect(labels).toContain("Sideburn");
     expect(labels).toContain("Jawline");
   });

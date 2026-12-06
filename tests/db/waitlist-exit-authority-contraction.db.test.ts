@@ -4,63 +4,11 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, closePool, resolveLocalDbUrl, seedStudio } from "./helpers/harness";
 import { expectBlockedOn } from "./helpers/waitlist-concurrency";
 
-// ===========================================================================
-// 0201 — WAIT-P1-EXIT SUCCESSOR: THE EXIT READS NO APPOINTMENT
-// ===========================================================================
-//
-// WHAT CHANGED, AND WHY THE PROOF SHAPE CHANGES WITH IT.
-//
-// 0200 decided whether to record a missing conversion by scanning
-// `public.appointments` with no lock, while holding no lock any appointment
-// writer takes. Three findings followed: a cancellation could commit across the
-// decision, a qualifying creation could commit across it, and the predicate was
-// weaker than 0195's scope rules.
-//
-// 0201 deletes the scan. So the property under test is no longer "one command
-// parks on the other" — it is STRONGER and simpler:
-//
-//     THE EXIT'S OUTCOME DOES NOT DEPEND ON APPOINTMENTS AT ALL.
-//
-// Section B proves that by the sharpest available means: an appointment write
-// held OPEN and uncommitted in another session, with the exit run against it.
-// Under 0200 the exit's answer depended on whether that write had committed.
-// Under 0201 the answer is the SAME in both commit orders, because the exit
-// never reads the row at all.
-//
-// A MEASURED CORRECTION, recorded because the obvious stronger claim is false.
-// The exit is NOT lock-free with respect to ordinary booking, and an earlier
-// draft of this file asserted that it was. Measured: the exit's UPDATE of the
-// entry fires `new_client_waitlist_entries_record_event`, which INSERTs the
-// audit row; that INSERT takes FOR KEY SHARE on the entry's `studios` row
-// through the event table's FK, and `create_public_appointment` holds that same
-// studio row FOR UPDATE. So the exit CAN WAIT for an ordinary booking to
-// settle. What it cannot do is ANSWER DIFFERENTLY because of one.
-//
-// That distinction is the whole point, so both halves are proven separately:
-// `an UNCOMMITTED ordinary booking does not change the exit's answer` is the
-// correctness property, and `the exit waits on the STUDIO row, never on
-// appointments` pins the mechanism so a future reader does not re-derive the
-// false claim. The wait is pre-existing — 0200 updates the same entry through
-// the same trigger — and it cannot deadlock, which section F proves.
-//
-// Section C is the scope matrix. Every row of it returns `closed`, because the
-// exit no longer asks. Under 0200 several of those rows returned
-// `converted_instead` and moved the entry to a TERMINAL `converted` state onto
-// an appointment 0195 would have refused.
-//
-// Section F is the regression guard that matters most: the ONE pairing that
-// must still serialise — the exit against `create_waitlist_public_appointment`
-// — still does, through the entry mutex, in both commit orders. 0201 must not
-// buy determinism against ordinary booking by loosening the pair that was
-// already correct.
-// ===========================================================================
-
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
 const CLOSE = `select public.close_unbooked_new_client_waitlist_invitation($1,$2,$3) as r`;
 const BOOK = `select * from public.create_waitlist_public_appointment($1,$2,$3,$4::timestamptz,$5,$6,null,null)`;
-/** The ORDINARY public booking route — the one that does not touch the entry. */
 const BOOK_ORDINARY = `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`;
 
 const EN_T = "public.new_client_waitlist_entries";
@@ -78,7 +26,6 @@ type Fixture = {
   altServiceId: string;
 };
 
-/** A studio that can actually take a public booking: active services + open week. */
 async function fixture(label: string): Promise<Fixture> {
   const s = await seedStudio(`p1x201-${label}`);
   const svc = await q<{ id: string }>(
@@ -113,7 +60,6 @@ async function fixture(label: string): Promise<Fixture> {
   };
 }
 
-/** A legal slot from the booking path's own candidate generator. */
 async function legalSlot(f: Fixture, nth = 0): Promise<string> {
   for (let day = 2; day < 30; day += 1) {
     const when = new Date(Date.now() + day * 86_400_000).toISOString().slice(0, 10);
@@ -126,15 +72,6 @@ async function legalSlot(f: Fixture, nth = 0): Promise<string> {
   throw new Error("no legal slot");
 }
 
-/**
- * A legal slot whose STUDIO-LOCAL date is strictly AFTER `isoDate`.
- *
- * `legalSlot` starts searching two days out and the fixture is open every day,
- * so it returns a slot INSIDE any window wider than a couple of days. Using it
- * for the after-the-window row made that row construct an in-window booking and
- * assert nothing — the row passed for the wrong reason. The studio-local date is
- * the value 0195 compares, so it is the value selected on here.
- */
 async function legalSlotAfterLocalDate(f: Fixture, isoDate: string): Promise<string> {
   for (let day = 2; day < 60; day += 1) {
     const when = new Date(Date.now() + day * 86_400_000).toISOString().slice(0, 10);
@@ -149,7 +86,6 @@ async function legalSlotAfterLocalDate(f: Fixture, isoDate: string): Promise<str
   throw new Error(`no legal slot with a studio-local date after ${isoDate}`);
 }
 
-/** The studio-local calendar date of an instant — what 0195's gate compares. */
 async function studioLocalDate(f: Fixture, at: string): Promise<string> {
   const r = await q<{ d: string }>(
     `select to_char(($1::timestamptz at time zone s.timezone)::date,'YYYY-MM-DD') as d
@@ -159,7 +95,6 @@ async function studioLocalDate(f: Fixture, at: string): Promise<string> {
   return r[0].d;
 }
 
-/** A legal slot whose STUDIO-LOCAL weekday is (or is not) in `want`. */
 async function legalSlotOnWeekday(f: Fixture, want: number[], inSet: boolean): Promise<string> {
   for (let day = 2; day < 40; day += 1) {
     const when = new Date(Date.now() + day * 86_400_000).toISOString().slice(0, 10);
@@ -183,24 +118,6 @@ const tokenHash = (): string =>
 
 type Prospect = { entryId: string; email: string; rawToken: string };
 
-/**
- * An entry with a LIVE invitation via a real issuing chain.
- *
- * There are TWO of them, and they differ exactly in whether the invitation
- * carries a scope — which is why `scoped` selects the function, not a parameter:
- *
- *   scoped   `admit_new_client_waitlist_entry` — binds a service and a date
- *            window. It REFUSES a null service (`invalid_service`), so it can
- *            never produce an unscoped invitation.
- *   unscoped `claim_new_client_waitlist_entry` then
- *            `issue_new_client_waitlist_invitation` — the 4-argument issuer,
- *            which takes no scope arguments at all and leaves all four scope
- *            columns NULL.
- *
- * The unscoped shape is the one whose scope gate 0195 skips ENTIRELY — no
- * service, date or weekday check. It is reachable in the shipped schema, so it
- * is built by its real path here rather than assumed away.
- */
 async function invitedProspect(
   f: Fixture,
   label: string,
@@ -239,7 +156,6 @@ async function invitedProspect(
   return { entryId: e[0].entry_id, email, rawToken: a[0].raw_token };
 }
 
-/** Proves the fixture really built the branch 0195's scope gate skips. */
 async function expectUnscoped(entryId: string): Promise<void> {
   const r = await q<{ n: number }>(
     `select count(*)::int as n from ${IN_T}
@@ -267,7 +183,6 @@ async function redeem(p: Prospect): Promise<void> {
   expect(r[0].result, "the fixture failed to reach the state under test").toBe("redeemed");
 }
 
-/** THE state this slice exists for: redeemed, still `invited`, never booked. */
 async function redeemedUnbooked(
   f: Fixture,
   label: string,
@@ -285,7 +200,6 @@ const statusOf = async (entryId: string): Promise<string> =>
 const close = async (f: Fixture, entryId: string, actor = f.userId): Promise<string> =>
   (await q<{ r: string }>(CLOSE, [f.studioId, entryId, actor]))[0].r;
 
-/** The client the booking authority itself creates or matches for an address. */
 const clientFor = async (f: Fixture, email: string): Promise<string> =>
   (
     await q<{ client_id: string }>(
@@ -294,7 +208,6 @@ const clientFor = async (f: Fixture, email: string): Promise<string> =>
     )
   )[0].client_id;
 
-/** Book by the ORDINARY route — no entry id, so nothing touches the entry mutex. */
 async function bookOrdinary(
   f: Fixture,
   clientId: string,
@@ -312,7 +225,6 @@ async function bookOrdinary(
   return r[0].appointment_id as string;
 }
 
-/** The instant an appointment starts — the value 0195's date gate reads. */
 const apptStartOf = async (id: string): Promise<string> =>
   (
     await q<{ s: string }>(
@@ -333,7 +245,6 @@ const convertedClientOf = async (entryId: string): Promise<string | null> =>
     )
   )[0].c;
 
-// ---------------------------------------------------------------------------
 describe("A — the exit still does its job", () => {
   it("closes the cycle and releases the entry, with no appointment anywhere", async () => {
     const f = await fixture("plain");
@@ -359,16 +270,8 @@ describe("A — the exit still does its job", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("B — FINDINGS 1 AND 2: the exit does not depend on appointments", () => {
   it("an UNCOMMITTED ordinary booking does not change the exit's answer", async () => {
-    // THE DECISIVE PROOF. Under 0200 the exit's answer depended on whether this
-    // insert had committed: visible -> `converted_instead`, invisible ->
-    // `closed`. Under 0201 the insert is invisible to the decision in BOTH
-    // states, so the answer cannot turn on when it commits.
-    //
-    // The exit runs on its OWN session, not the shared pool, so that a wait is
-    // observed as a wait rather than as pool starvation.
     const f = await fixture("uncommitted-create");
     const p = await redeemedUnbooked(f, "uc");
     const clientId = await clientFor(f, p.email);
@@ -383,9 +286,6 @@ describe("B — FINDINGS 1 AND 2: the exit does not depend on appointments", () 
       const ins = await writer.query(BOOK_ORDINARY, [f.studioId, clientId, f.serviceId, slot, tokenHash()]);
       expect(ins.rows[0].result).toBe("created");
 
-      // The exit is issued WHILE the booking is still uncommitted and holds its
-      // locks. It may wait (see the next test for exactly what on); it may not
-      // answer anything other than `closed`.
       const pending = exiter
         .query(CLOSE, [f.studioId, p.entryId, f.userId])
         .then((r) => r.rows[0].r as string);
@@ -397,7 +297,6 @@ describe("B — FINDINGS 1 AND 2: the exit does not depend on appointments", () 
       await exiter.end();
     }
 
-    // Terminal state: the entry closed, the appointment stands and is untouched.
     expect(await statusOf(p.entryId)).toBe("released");
     expect(await convertedClientOf(p.entryId)).toBeNull();
     const appts = await q<{ c: number }>(
@@ -408,16 +307,6 @@ describe("B — FINDINGS 1 AND 2: the exit does not depend on appointments", () 
   });
 
   it("the exit waits on the STUDIO row via the audit-trail FK, never on appointments", async () => {
-    // PINS THE MECHANISM. The exit is not lock-free against ordinary booking,
-    // and the reason is not the appointment: updating the entry fires
-    // `new_client_waitlist_entries_record_event`, whose INSERT into
-    // `new_client_waitlist_entry_events` takes FOR KEY SHARE on the studio row
-    // that `create_public_appointment` holds FOR UPDATE.
-    //
-    // This test exists so that a future reader who sees the wait does not
-    // conclude the appointment scan came back. It asserts the blocker is the
-    // booking session AND that the exit still cannot read appointments — the
-    // static guard for which is the 0201 source-contract suite.
     const f = await fixture("wait-cause");
     const p = await redeemedUnbooked(f, "wc");
     const clientId = await clientFor(f, p.email);
@@ -434,9 +323,6 @@ describe("B — FINDINGS 1 AND 2: the exit does not depend on appointments", () 
       const exitPid = (await exiter.query("select pg_backend_pid() as p")).rows[0].p as number;
 
       await writer.query("begin");
-      // Take ONLY the studio row, by the same mode the booking path takes it.
-      // Nothing is inserted into `appointments` at all, so if the exit still
-      // waits, no appointment row can be the cause.
       await writer.query(`select 1 from public.studios where id = $1 for update`, [f.studioId]);
 
       const pending = exiter
@@ -452,8 +338,6 @@ describe("B — FINDINGS 1 AND 2: the exit does not depend on appointments", () 
       expect(w.rows[0]?.wait_event_type, "the exit did not wait on the studio row alone").toBe("Lock");
       expect(w.rows[0]?.blockers, "the studio-row holder must be the blocker").toEqual([writerPid]);
 
-      // No appointment exists for this studio, so the wait cannot be an
-      // appointment read — the positive control for the claim above.
       const a = await observer.query(
         `select count(*)::int as c from public.appointments where studio_id = $1`,
         [f.studioId],
@@ -499,9 +383,6 @@ describe("B — FINDINGS 1 AND 2: the exit does not depend on appointments", () 
   });
 
   it("FINDING 1 — an UNCOMMITTED cancellation does not block the exit either", async () => {
-    // The practitioner cancel path takes ONLY the appointment row — no studio
-    // lock — so a studio-lock repair would never have reached it. The exit
-    // reaches it by not caring.
     const f = await fixture("uncommitted-cancel");
     const p = await redeemedUnbooked(f, "ux");
     const clientId = await clientFor(f, p.email);
@@ -561,13 +442,7 @@ describe("B — FINDINGS 1 AND 2: the exit does not depend on appointments", () 
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("C — FINDING 3: the scope matrix, every row of which now closes", () => {
-  // Each row constructs an appointment 0195 would have JUDGED, then asserts the
-  // exit is indifferent to it. Under 0200 the rows marked below returned
-  // `converted_instead` and moved the entry to a TERMINAL `converted`.
-  // The two scope bounds are named so the premise check below can compare the
-  // booking's studio-local date against the SAME value the invitation carries.
   const AFTER_WINDOW_END = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
   const BEFORE_WINDOW_START = new Date(Date.now() + 25 * 86_400_000).toISOString().slice(0, 10);
 
@@ -628,12 +503,6 @@ describe("C — FINDING 3: the scope matrix, every row of which now closes", () 
       const p = await redeemedUnbooked(f, `s${i}`, row.scoped ?? {});
       const apptId = await row.build(f, p);
 
-      // PREMISE CHECK. A row named for a date outside the scope window must
-      // actually have built one. The after-the-window row previously did not —
-      // it booked INSIDE the window and still passed, because 0201 answers
-      // `closed` either way, so the assertion could not tell the difference.
-      // Constructing the scenario and asserting the outcome are separate
-      // obligations, and only this check discharges the first.
       if (row.outsideWindow) {
         const local = await studioLocalDate(f, await apptStartOf(apptId));
         if (row.outsideWindow === "after") {
@@ -660,8 +529,6 @@ describe("C — FINDING 3: the scope matrix, every row of which now closes", () 
   }
 
   it("an UNRELATED appointment created after redemption is equally irrelevant", async () => {
-    // 0200 matched on (client, created_at >= redeemed_at, not cancelled) and
-    // would have converted onto this.
     const f = await fixture("unrelated");
     const p = await redeemedUnbooked(f, "ur");
     const clientId = await clientFor(f, p.email);
@@ -673,8 +540,6 @@ describe("C — FINDING 3: the scope matrix, every row of which now closes", () 
   });
 
   it("a CANCELLED appointment is equally irrelevant — for a new reason", async () => {
-    // 0200 skipped cancelled rows deliberately. 0201 skips ALL rows, so this
-    // passes for a simpler reason and must keep passing.
     const f = await fixture("cancelled");
     const p = await redeemedUnbooked(f, "ca");
     const clientId = await clientFor(f, p.email);
@@ -690,7 +555,6 @@ describe("C — FINDING 3: the scope matrix, every row of which now closes", () 
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("D — the refusals the exit still owes", () => {
   it("a CONVERTED entry answers already_booked and writes nothing", async () => {
     const f = await fixture("converted");
@@ -730,13 +594,11 @@ describe("D — the refusals the exit still owes", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("E — tenancy and privilege", () => {
   it("another studio's entry id is not found, and is not touched", async () => {
     const a = await fixture("ten-a");
     const b = await fixture("ten-b");
     const p = await redeemedUnbooked(a, "ta");
-    // b's owner, a's entry.
     expect(await close(b, p.entryId, b.userId)).toBe("not_found");
     expect(await statusOf(p.entryId)).toBe("invited");
   });
@@ -751,8 +613,6 @@ describe("E — tenancy and privilege", () => {
   });
 
   it("EXECUTE is service_role only — anon and authenticated are refused", async () => {
-    // The source test cannot see this; 0197's lesson was that 182 passing
-    // admin-connection assertions missed exactly this class.
     for (const role of ["anon", "authenticated"] as const) {
       await expect(
         asRole(role, async (run) => run(CLOSE, [randomUUID(), randomUUID(), randomUUID()])),
@@ -762,20 +622,14 @@ describe("E — tenancy and privilege", () => {
   });
 
   it("the browser cannot reach the invitation's protected columns", async () => {
-    // 0200 granted `authenticated` SELECT on closed_at + closed_by only. 0201
-    // changes no table privilege, and this pins that it did not widen one.
     await expect(
       asRole("authenticated", async (run) => run(`select token_hash from ${IN_T} limit 1`)),
     ).rejects.toThrow(/permission denied/i);
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("F — REGRESSION: the one pairing that must still serialise", () => {
   it("exit first: the waitlist booking parks on the entry mutex, then refuses", async () => {
-    // 0201 must not buy determinism against ordinary booking by loosening the
-    // pair that was already correct. `create_waitlist_public_appointment` takes
-    // the SAME entry row FOR UPDATE, so these two still exclude each other.
     const f = await fixture("reg-exit");
     const p = await redeemedUnbooked(f, "rx");
     const clientId = await clientFor(f, p.email);
@@ -876,7 +730,6 @@ describe("F — REGRESSION: the one pairing that must still serialise", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("G — invariants 0201 must not have loosened", () => {
   it("requeue still refuses a closed cycle — the one-redeemed-cycle invariant", async () => {
     const f = await fixture("requeue");

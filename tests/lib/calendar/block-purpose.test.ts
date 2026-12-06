@@ -2,10 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { blockPurpose, BLOCK_PURPOSE_GROUPS } from "@/lib/calendar/block-purpose";
 
-// HON-48: breaks, lunch and working-time blocks must stay distinguishable on the
-// calendar by more than a label's wording, and never by colour alone. Existing
-// categories only; a cleaning/charting category is a schema decision (not here).
-
 const CATEGORIES = ["lunch", "break", "meeting", "emergency", "personal", "training", "admin", "other"] as const;
 
 describe("blockPurpose", () => {

@@ -11,9 +11,6 @@ import {
   fakeResendLedgerBodiesEnabled,
 } from "@/lib/email/e2e-fake-resend";
 
-// HON-7 acceptance. The ledger can additionally carry the BODIES of a fake send, behind a second explicit switch, so a browser spec can prove what
-// an email says and links to. Synthetic data only.
-
 const env = (o: Record<string, string>): NodeJS.ProcessEnv => o as unknown as NodeJS.ProcessEnv;
 let dir: string;
 let file: string;
@@ -178,7 +175,6 @@ describe("extractLedgerHrefs", () => {
   });
 });
 
-// A TRIPWIRE, not a proof: it reads source text for names of the new switch and fields. It says nothing about behaviour. Assertions are booleans so a failure never prints a source file.
 describe("tripwire: the real Resend path does not mention the body capture", () => {
   const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
   it("nothing outside the fake module mentions the bodies switch or the new ledger fields", () => {

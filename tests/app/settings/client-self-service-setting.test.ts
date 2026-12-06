@@ -4,8 +4,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseClientSelfServiceForm } from "@/lib/booking/client-self-service-form";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 
-// HON-47 owner setting for client self-service (0234 columns). Synthetic data.
-
 vi.mock("server-only", () => ({}));
 
 const st = vi.hoisted(() => ({
@@ -169,7 +167,6 @@ describe("reminders and postcare are independent of the setting", () => {
     expect(src).toContain("clientSelfServicePolicyFromStudio({ ...studio, studio_managed_appointments: false })");
   });
 });
-
 
 describe("studio-managed appointments owner command", () => {
   function managedForm(value: string) { const f = new FormData(); f.set("studio_managed_appointments", value); f.set("studio_id", "other-studio"); return f; }

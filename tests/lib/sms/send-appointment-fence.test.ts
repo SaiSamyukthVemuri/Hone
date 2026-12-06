@@ -2,12 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 
-// SMS-00 — a fenced deployment skips an appointment SMS BEFORE the claim.
-//
-// Vercel previews run against the production database, so a claim there spends
-// a real appointment's attempt and a failure there writes a real ops alert. The
-// transport would refuse anyway; this pins that the helper never gets that far.
-
 const alerts: unknown[] = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: unknown) => {

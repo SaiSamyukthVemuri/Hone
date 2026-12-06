@@ -6,11 +6,6 @@ import {
   calendarReturnHref,
 } from "@/app/(app)/calendar/calendar-return";
 
-// Calendar return-to-date navigation (Chloe pilot feedback). When a
-// practitioner opens an appointment from the calendar and returns, the back
-// link must restore the view/date they came from — without ever becoming an
-// external/open-redirect URL.
-
 describe("buildCalendarReturnParams", () => {
   it("preserves the week view + week anchor", () => {
     expect(buildCalendarReturnParams({ view: "week", week: "2026-07-06" })).toBe(
@@ -83,9 +78,6 @@ describe("calendar return-nav wiring (source pins)", () => {
   });
 
   it("the appointment preview carries the return context on its full-details link", () => {
-    // PR C-lite: the card now opens an in-context preview (no navigation);
-    // DayColumn passes returnTo into the preview, whose "Open full details" deep
-    // link preserves the return context to /calendar/[id].
     expect(DAYCOL).toMatch(/<AppointmentPreviewDrawer[\s\S]*?returnTo=\{returnTo\}/);
     const PREVIEW = read("app/(app)/calendar/AppointmentPreviewDrawer.tsx");
     expect(PREVIEW).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}`\}/);
@@ -94,7 +86,6 @@ describe("calendar return-nav wiring (source pins)", () => {
   it("the detail page reads searchParams and uses a safe back href", () => {
     expect(DETAIL).toMatch(/calendarReturnHref\(await searchParams\)/);
     expect(DETAIL).toMatch(/href=\{backHref\}/);
-    // The old hard-coded back link is gone.
     expect(DETAIL).not.toMatch(/href="\/calendar"/);
   });
 });

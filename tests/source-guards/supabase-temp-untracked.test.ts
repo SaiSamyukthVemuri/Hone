@@ -2,19 +2,6 @@ import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
-// Permanent source guard: the Supabase CLI's local workspace state under
-// supabase/.temp/ must NEVER be tracked in Git.
-//
-// These files carry the LINKED project reference — supabase/.temp/project-ref,
-// linked-project.json, and pooler-url all embed the project ref. They were once
-// tracked with the PRODUCTION ref, so checking the repo out in a staging
-// workspace silently overwrote the staging link with production. A pre-command
-// guard caught it before a database command, but the durable fix is to keep this
-// directory untracked (see .gitignore) and to fail CI if it is ever re-added.
-//
-// This inspects Git's TRACKED PATH SET (git ls-files), not merely .gitignore
-// text, so a stray `git add -f supabase/.temp/...` is caught too.
-
 const ROOT = path.resolve(__dirname, "../..");
 
 function trackedUnder(pathspec: string): string[] {

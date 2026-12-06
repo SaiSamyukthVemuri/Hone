@@ -3,12 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { formatClockLabel, formatLocalDateLabel } from "@/lib/booking/tz";
 
-// P1 fix: the drag-create "What would you like to do?" modal (and the quick-book
-// drawer header) rendered raw 24h HH:MM ("2026-07-09 · 13:00 to 15:00") even
-// when the studio prefers 12h. They now format via the shared helpers per the
-// studio preference. Machine values (submitted HH:MM / positioning) are
-// unchanged.
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -56,7 +50,6 @@ describe("DragActionChooser — the reported modal now uses the preference", () 
     expect(CHOOSER).toMatch(/formatClockLabel\(draft\.startLocal, timeFormat\)/);
     expect(CHOOSER).toMatch(/formatClockLabel\(draft\.endLocal, timeFormat\)/);
     expect(CHOOSER).toMatch(/formatLocalDateLabel\(draft\.localDate\)/);
-    // the old raw "{draft.startLocal} to {draft.endLocal}" is gone
     expect(CHOOSER).not.toMatch(/\{draft\.startLocal\} to \{draft\.endLocal\}/);
     expect(CHOOSER).not.toMatch(/\{draft\.localDate\} ·/);
   });
@@ -87,6 +80,6 @@ describe("machine/input values are unchanged (formatting-only fix)", () => {
   it("QuickBlockDrawer keeps 24h HH:MM inputs (block time is a machine value)", () => {
     expect(BLOCK).toMatch(/setStart\(draft\.startLocal\)/);
     expect(BLOCK).toMatch(/setEnd\(draft\.endLocal\)/);
-    expect(BLOCK).not.toMatch(/formatClockLabel/); // inputs, not display labels
+    expect(BLOCK).not.toMatch(/formatClockLabel/);
   });
 });

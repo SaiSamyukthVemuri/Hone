@@ -4,19 +4,6 @@ import { join } from "node:path";
 import { orderByRecency } from "@/lib/sessions/charted-session";
 import { pickLastTreatment, pickNewestNonVoidSession } from "@/lib/sessions/clinical-summary";
 
-// PR #199: Last Treatment + charting redundancy + client info cleanup.
-//
-// 1. The Sessions-tab top card shows the most recent CHARTED treatment
-//    (never a newer empty session), labeled "Last treatment".
-// 2. One "For next visit" surface: the per-area inputs are gone; the
-//    session-level note is the single place to write next-visit
-//    instructions. Old area-level caution data still round-trips.
-// 3. One "Performed by" surface: the inline line under the session
-//    title (with an Edit affordance); the separate card is gone.
-// 4. "Detach from this plan" renders INSIDE the treatment plan card.
-// 5. Client info shows Birthday as a plain row: no nested box, no
-//    "Used only for practitioner reminders" helper, one Edit link.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -37,10 +24,6 @@ const ATTACHMENT = read("components/treatment-plan-attachment.tsx");
 const BIRTHDAY = read("components/client-birthday-card.tsx");
 const SUMMARY = read("components/last-session-summary.tsx");
 
-// ---------------------------------------------------------------------------
-// 1. Last treatment selection (pure helper, behavioral)
-// ---------------------------------------------------------------------------
-
 type Candidate = {
   id: string;
   started_at: string;
@@ -49,11 +32,6 @@ type Candidate = {
   laser_entries: ReadonlyArray<unknown>;
 };
 
-// F3: `started_at` is now REQUIRED and is what establishes order. These fixtures
-// used to encode "newest" by array position alone, which is precisely the
-// assumption the selector no longer makes — it sorts by the shared recency rule
-// itself, so a caller cannot decide the winner by handing rows over in a
-// particular sequence.
 function session(
   id: string,
   opts: { electro?: number; laser?: number; at?: string } = {},
@@ -142,7 +120,6 @@ describe("Last treatment card (Sessions tab)", () => {
     const newer = session("newer", { at: NEWER });
     const voided = { ...newer, record_status: "void" };
     expect(pickNewestNonVoidSession([treated, voided])?.id).toBe("treated");
-    // Old raw-row comparison would show the banner for this same void fixture.
     expect(orderByRecency([treated, voided])[0]?.id).toBe("newer");
     expect(pickNewestNonVoidSession([treated, newer])?.id).toBe("newer");
     expect(pickNewestNonVoidSession([voided])).toBeUndefined();
@@ -165,8 +142,6 @@ describe("Last treatment card (Sessions tab)", () => {
     expect(PAGE).toMatch(
       /href=\{`\/clients\/\$\{client\.id\}\/sessions\/\$\{lastTreatment\.id\}`\}/,
     );
-    // Settings / Probe / Tolerance / Watch / Plan all come from the
-    // shared summary components the card renders.
     expect(SUMMARY).toMatch(/Settings/);
     expect(SUMMARY).toMatch(/Probe/);
     expect(SUMMARY).toMatch(/Tolerance/);
@@ -174,10 +149,6 @@ describe("Last treatment card (Sessions tab)", () => {
     expect(SUMMARY).toMatch(/Plan:<\/span>/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// 2. One "For next visit" surface
-// ---------------------------------------------------------------------------
 
 describe("For next visit consolidation", () => {
   it("the treatment-area form no longer renders an area-level For next visit section", () => {
@@ -219,10 +190,6 @@ describe("For next visit consolidation", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 3. One "Performed by" surface
-// ---------------------------------------------------------------------------
-
 describe("Performed by appears once on the session page", () => {
   it("the session page renders the inline performer line and no separate card", () => {
     expect(SESSION_PAGE.match(/<SessionPerformerLine/g)?.length).toBe(1);
@@ -244,10 +211,6 @@ describe("Performed by appears once on the session page", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 4. Detach lives inside the treatment plan card
-// ---------------------------------------------------------------------------
-
 describe("Detach from this plan lives inside the plan card", () => {
   it("the banner accepts a detachSlot and renders it inside its section", () => {
     expect(BANNER).toMatch(/detachSlot\?: ReactNode/);
@@ -263,10 +226,6 @@ describe("Detach from this plan lives inside the plan card", () => {
     expect(ATTACHMENT).not.toMatch(/-mt-1 flex flex-col items-end/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// 5. Client info: birthday as a plain row
-// ---------------------------------------------------------------------------
 
 describe("Client info birthday row", () => {
   it("no nested card/box: the birthday section has no border of its own", () => {
@@ -288,7 +247,6 @@ describe("Client info birthday row", () => {
     expect(birthday).toBeGreaterThan(-1);
     expect(emergency).toBeGreaterThan(birthday);
     expect(address).toBeGreaterThan(emergency);
-    // The row uses the same label style as its siblings.
     expect(BIRTHDAY).toMatch(
       /uppercase tracking-wider text-neutral-500">\s*Birthday/,
     );
@@ -302,7 +260,6 @@ describe("Client info birthday row", () => {
     expect(card).toMatch(/\/clients\/\$\{client\.id\}\/edit/);
     expect(BIRTHDAY).not.toMatch(/<form/);
     expect(BIRTHDAY).not.toMatch(/birthday_year/);
-    // The display still surfaces a stored real year.
     expect(BIRTHDAY).toMatch(/realYear/);
   });
 
@@ -324,7 +281,6 @@ describe("Client info birthday row", () => {
   });
 });
 
-
 describe("latest-session banner uses shared recency", () => {
   it("does not invent an uncharted newer session from a tied charted row", () => {
     const a = session("a", { electro: 1 });
@@ -342,7 +298,6 @@ describe("latest-session banner uses shared recency", () => {
     expect(orderByRecency(rows)[0]?.id).toBe("b");
   });
 });
-
 
 describe("profile candidate bounds follow shared recency", () => {
   it("sorts before taking the bounded window and keeps the block-read windows nested", () => {

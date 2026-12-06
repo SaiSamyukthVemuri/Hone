@@ -8,10 +8,6 @@ import {
   type BookingSettingsErrorCode,
 } from "@/lib/booking/settings-error-codes";
 
-// F2. /settings/booking printed any `?error=` value verbatim: a crafted link
-// could put any words in the studio's own red banner. The URL now carries a
-// code and the page maps it.
-
 const CODES = Object.keys(BOOKING_SETTINGS_ERROR_SENTENCES) as BookingSettingsErrorCode[];
 
 describe("bookingSettingsErrorSentence", () => {
@@ -74,7 +70,7 @@ describe("the redirect carries codes only", () => {
     const src = readFileSync("app/(app)/settings/booking/actions.ts", "utf8");
     expect(src).not.toMatch(/encodeURIComponent/);
     expect(src).not.toMatch(/failureMessage/);
-    expect(src.match(/\?error=/g)?.length ?? 0).toBe(1); // the comment only
+    expect(src.match(/\?error=/g)?.length ?? 0).toBe(1);
   });
 
   it("the page does not render the raw parameter", () => {

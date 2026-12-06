@@ -2,11 +2,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// SETTINGS-SMS against the REAL migrated DB: who can change the three studio SMS
-// columns. The app action is owner-only, but the database is the boundary: the
-// "studios: owners update" policy (0001) must hold for these columns too.
-// Synthetic studios only; nothing is sent.
-
 let a: SeededStudio;
 let b: SeededStudio;
 let memberUserId: string;

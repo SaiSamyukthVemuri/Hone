@@ -2,8 +2,6 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// HON-12: recording the replacement date through the authenticated path (RLS, as the Records edit does) twice leaves ONE logbook row with the same date;
-// the overdue selection the Notification Centre uses (not discarded, has a due date) no longer includes it; a second studio is untouched. Synthetic data.
 afterAll(async () => {
   await closePool();
 });

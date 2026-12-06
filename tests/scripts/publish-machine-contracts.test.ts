@@ -16,8 +16,6 @@ describe("machine publication operator entry", () => {
   it("runs on the declared TypeScript compiler, without credentials or a server", () => {
     const { sha256, ...plan } = dryRun();
     expect(sha256).toBe(createHash("sha256").update(JSON.stringify(plan)).digest("hex"));
-    // First slice: the ten v3 modes publish; Junior Thermolysis and OmniBlend (and every v1/v2 contract) are skipped with reasons.
-    // Deliberately 10 + 1: the ten Senior/Junior 3G v3 rows (pinned below) plus the one xCell Pur MultiPlex row.
     const rows: { p_machine_profile_id: string }[] = plan.publish;
     expect(rows.filter((r) => r.p_machine_profile_id.endsWith("-3g"))).toHaveLength(10);
     expect(rows.filter((r) => r.p_machine_profile_id === "dectro-apilus:xcell-pur")).toHaveLength(1);
@@ -42,7 +40,6 @@ describe("machine publication operator entry", () => {
 
 describe("--owned-target refusals (no real slot file, no real docker: a temp HOME and a fake docker on PATH)", () => {
   const { sha256 } = dryRun();
-  // A fake `docker` driven by files in its own temp dir: names.txt, port-<container>, label-<container>.
   const fixture = (opts: { holder?: string | null; names?: string[]; ports?: Record<string, string>; labels?: Record<string, string> }) => {
     const dir = mkdtempSync(path.join(tmpdir(), "pub-owned-"));
     const home = path.join(dir, "home"), bin = path.join(dir, "bin");

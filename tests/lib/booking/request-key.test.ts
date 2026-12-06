@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { REQUEST_KEY_BYTES, REQUEST_KEY_PATTERN, REQUEST_KEY_REPLAY_WINDOW_HOURS, REQUEST_KEY_SQL_PATTERN, isRequestKey, mintRequestKey, parseRequestKey } from "@/lib/booking/request-key";
 import { REQUEST_KEY_VECTORS } from "../../fixtures/request-key-vectors";
 
-/** The module's code with every comment line (// and /** ... *\/) removed, so a comment may name a number the code must not repeat. */
 const codeOf = () => readFileSync("lib/booking/request-key.ts", "utf8").replace(/\/\*[\s\S]*?\*\//g, "").split("\n").filter((l) => !l.trim().startsWith("//")).join("\n");
 
 describe("the canonical booking request key rule, against the shared vectors", () => {
@@ -15,7 +14,6 @@ describe("the canonical booking request key rule, against the shared vectors", (
   for (const v of REQUEST_KEY_VECTORS) {
     it(`${v.valid ? "accepts" : "rejects"}: ${v.name}`, () => {
       expect(isRequestKey(v.input)).toBe(v.valid);
-      // a key is returned UNCHANGED or not at all: there is no repair path
       expect(parseRequestKey(v.input)).toBe(v.valid ? v.input : null);
     });
   }

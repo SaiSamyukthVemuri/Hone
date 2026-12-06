@@ -22,15 +22,6 @@ import { readReceipts } from "../../../scripts/eng/v2/receipts.mjs";
 import { classify } from "../../../scripts/classify-changes.mjs";
 import { BASE_800, HEAD_800, RUN_800, fakeGhSpawn, load, routes800 } from "./support/fake-github";
 
-// ===========================================================================
-// ENG-LOOP V1 05C: the shepherd command.
-//   * JSON mode writes only JSON to stdout, usage and internal errors included;
-//   * every field the directive requires is present;
-//   * exit codes: 0 candidate (advisory), 4 not a candidate, 3 UNKNOWN, 2 usage;
-//   * no GitHub mutation: every request is a GET or a GraphQL query;
-//   * the dedicated token never reaches stdout, stderr or a receipt.
-// ===========================================================================
-
 const ROOT = path.resolve(__dirname, "..", "..", "..");
 const TOKEN = "github_pat_SHEPHERDtestTOKENshepherd0123456789";
 const TOOL = `eng-loop-v1@${"d".repeat(40)}`;
@@ -348,9 +339,6 @@ describe("shepherd: exit codes and usage", () => {
 });
 
 describe("shepherd: a module that cannot load is still one report (Codex P2 on #817, comment 4218801301)", () => {
-  // The bug: cli.mjs awaited import("./v2/cli-shepherd.mjs") outside any guard, and that module statically
-  // imports the checkout's classifier through local-ci.mjs. A classifier that cannot load (a PR under review
-  // leaving it invalid) gave exit 1, a Node stack trace and ZERO stdout bytes in JSON mode.
   const isolatedCopy = () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-shepherd-load-"));
     cpSync(path.join(ROOT, "scripts", "eng"), path.join(dir, "scripts", "eng"), { recursive: true });
@@ -445,7 +433,6 @@ describe("shepherd: the real CLI, as Claude Code runs it", () => {
         instrumentation: { requests: 0, stage: "transport" },
       });
       expect(report.blocking.detail).toContain("HONE_ENG_READ_TOKEN");
-      // Established from this checkout's git HEAD, or null: never a placeholder.
       expect(report.toolVersion === null || /^eng-loop-v1@[0-9a-f]{40}(\+dirty)?$/.test(report.toolVersion)).toBe(true);
       expect(readdirSync(dir).filter((f) => f.endsWith(".json"))).toHaveLength(1);
       expect(readReceipts(dir)).toMatchObject({ complete: true });

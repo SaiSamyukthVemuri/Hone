@@ -1,40 +1,6 @@
-// ===========================================================================
-// HON-47 — a studio may turn client self-service RESCHEDULING off.
-// ===========================================================================
-//
-// Harness copied from free-consult-waitlist-only.test.ts (same fakes, same
-// sentinels). Every one of the four public entry points goes through
-// assertReschedulableOriginal, so all four must refuse together, with a
-// bounded code, before the slot engine or the command. Synthetic data only.
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
-
-// ===========================================================================
-// EMERG-01 — WAITLIST-ONLY REBOOKING, PROVED THROUGH THE REAL SERVER ACTIONS.
-// ===========================================================================
-//
-// These are NOT source greps. Every public reschedule entry point is invoked
-// for real against an in-memory admin client that records whether the slot
-// engine and the reschedule COMMAND were ever reached.
-//
-// The negative controls this file owns, from the emergency brief:
-//
-//   A. policy match => the reschedule page renders NO slot picker
-//   B. policy match => fetchRescheduleSlotsAction refuses
-//   C. policy match => fetchNextAvailableDateForRescheduleAction refuses
-//   D. policy match => a FORGED submit refuses, the original stays confirmed,
-//      its reservation is untouched, no successor is created, no token rotates
-//   E. paid consultation      => unchanged
-//   F. $0 non-consultation    => unchanged
-//   G. open studio            => unchanged
-//   H. invalid token          => the EXISTING generic collapse, and no hint
-//      that any studio anywhere has this policy
-//   I. past / cancelled / completed / no-show => the same generic collapse
-//
-// The forged-submit control is the load-bearing one: the browser is not the
-// authority, so the proof has to be that the RPC was never called at all.
 
 const bulk = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("@/lib/booking/public-slot-range", () => ({ loadPublicSlotsByDate: bulk.load }));
@@ -91,20 +57,14 @@ const scenario = {
   capacity: false,
   slotError: null as unknown,
   emptySlots: false,
-  // HON-47. The studio's persisted self-service flags. Absent keys = a studio
-  // row loaded before 0234 / the HON-47 migration (today's behaviour).
   flags: {} as Record<string, boolean>,
 };
-
-// --- the in-memory admin client -------------------------------------------
 
 function appointmentRow() {
   return {
     ...ORIGINAL,
     status: scenario.status,
     starts_at: scenario.startsAt,
-    // Both public reschedule reads embed these; the shared gate now reads them
-    // to DERIVE the policy rather than trusting anything from the browser.
     service: scenario.service,
     studio: {
       id: ORIGINAL.studio_id,
@@ -184,10 +144,6 @@ const admin = {
   },
   async rpc(fn: string, args: Record<string, unknown>) {
     rpcCalls.push({ fn, args });
-    // A STRUCTURALLY COMPLETE success row. The controls below assert only that
-    // the command was reached, but a half-built row would make the action log a
-    // contract violation on every one of them — noise a reader would have to
-    // rule out before trusting the result.
     const successorStart = new Date(Date.now() + 172_800_000);
     return {
       data: [
@@ -232,11 +188,6 @@ vi.mock("@/lib/booking/tokens", () => ({
 vi.mock("@/lib/app-origin", () => ({
   getRequiredAppOrigin: () => "https://hone.test",
 }));
-// The controls below assert only WHETHER the command was reached. Everything
-// downstream of a committed reschedule is fail-soft by design and is proved
-// elsewhere (tests/app/reschedule/token-delivery-and-post-commit.test.ts), so
-// it is stubbed here rather than left to log contained failures that a reader
-// would have to rule out before trusting these results.
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: () => undefined,
 }));
@@ -256,9 +207,6 @@ vi.mock("@/lib/sms/send-appointment", () => ({
   sendBookingConfirmationSmsToClient: async () => undefined,
 }));
 
-// The slot engine is mocked so a REACHED call is unmistakable: a policy-matched
-// appointment must never cause one. It returns a non-empty list precisely so
-// "no slots" can never be an accident of an empty calendar.
 vi.mock("@/lib/booking/slots", async () => {
   const actual =
     await vi.importActual<typeof import("@/lib/booking/slots")>(
@@ -286,8 +234,6 @@ vi.mock("@/lib/booking/slots", async () => {
   };
 });
 
-// next/link + the slot picker are stubbed with SENTINELS so the render
-// assertions below are about presence, not phrasing.
 vi.mock("next/link", async () => {
   const react = await import("react");
   return {
@@ -327,9 +273,6 @@ function submitForm(): FormData {
   return fd;
 }
 
-// react-dom escapes ' and " in text nodes, so assertions written in the copy's
-// own punctuation would never match the raw markup. Decoding keeps the
-// assertions readable AND keeps them about the visible text.
 function decode(html: string): string {
   return html
     .replace(/&#x27;/g, "'")
@@ -359,15 +302,12 @@ beforeEach(() => {
     status: "confirmed",
     startsAt: new Date(Date.now() + 86_400_000).toISOString(),
     service: FREE_CONSULT,
-    // A PAID service at a studio the EMERG-01 gate does not name, so the only
-    // rule that can refuse below is HON-47's.
     studioSlug: OPEN_SLUG,
     flags: {},
   });
   scenario.service = PAID_CONSULT;
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
 });
-
 
 const TODAY_PLUS_2 = () => new Date(Date.now() + 172_800_000).toISOString().slice(0, 10);
 

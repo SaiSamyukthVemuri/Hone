@@ -1,24 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// ===========================================================================
-// PUBLIC SLOTS FOR A RANGE — bulk-loaded, error-propagating, locally-dated
-// ===========================================================================
-//
-// Three defects this module was rewritten to close, all of them the same shape:
-// a recipient being shown less availability than exists, or availability that
-// is not real.
-//
-//   1. COST. Looping `getAvailableSlots` issued three queries PER DATE — at the
-//      12-month horizon, over a thousand reads and fifty-odd serial waves for
-//      one page load. The window is now read in a FIXED number of queries
-//      whatever its length.
-//   2. SILENCE. `getAvailableSlots` discards each query's `error`, so a failed
-//      availability read became an empty day and a failed reservation read
-//      generated open-looking times over booked ones. Failures now propagate.
-//   3. THE WEEKDAY. `slots.ts` derives it from noon UTC, so a studio at UTC+13
-//      evaluated Monday against Tuesday's hours. It is now taken from the
-//      studio-local date itself.
-
 const queries: Array<{ table: string; op: string }> = [];
 const scopedFilters: Array<{ table: string; filters: Array<[string, unknown]> }> = [];
 const scenario = {
@@ -69,8 +50,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       const self = () => chain;
       const filters: Array<[string, unknown]> = [];
       scopedFilters.push({ table, filters });
-      // The requested page, when the caller paginates. `null` means it asked
-      // for everything in one go — which is the shape that silently truncates.
       let page: { from: number; to: number } | null = null;
       const settle = () => {
         if (table === "services") {
@@ -97,10 +76,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (scenario.reservationError) {
           return { data: null, error: scenario.reservationError };
         }
-        // POSTGREST'S CAP, MODELLED. A page wider than `max_rows` comes back
-        // clamped, with NO error — the behaviour that made a single unbounded
-        // read invent availability. A paginating caller therefore sees a full
-        // page and asks again; a non-paginating one silently loses the rest.
         const MAX_ROWS = 1000;
         const from = page?.from ?? 0;
         const to = Math.min(page?.to ?? MAX_ROWS - 1, from + MAX_ROWS - 1);
@@ -126,12 +101,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 const { createAdminClient } = await import("@/lib/supabase/admin-server");
 const { fetchPublicSlotsForDates, loadPublicSlotsByDate } = await import("@/lib/booking/public-slot-range");
 
-/** An open studio-wide weekday row. */
 function openDay(dow: number) {
   return { day_of_week: dow, is_open: true, open_time: "09:00", close_time: "17:00" };
 }
 
-/** Every date in an inclusive range. */
 function range(from: string, to: string): string[] {
   const out: string[] = [];
   let c = from;
@@ -174,17 +147,15 @@ beforeEach(() => {
 
 describe("the window costs a FIXED number of queries, whatever its length", () => {
   it("does not scale reads with the number of dates", async () => {
-    const short = range("2026-10-05", "2026-10-07"); // 3 days
+    const short = range("2026-10-05", "2026-10-07");
     await fetchPublicSlotsForDates({ slug: "studio-a", serviceId: "svc", dates: short });
     const shortCount = queries.length;
 
     queries.length = 0;
-    const long = range("2026-10-05", "2026-12-20"); // 77 days
+    const long = range("2026-10-05", "2026-12-20");
     await fetchPublicSlotsForDates({ slug: "studio-a", serviceId: "svc", dates: long });
     const longCount = queries.length;
 
-    // THE POINT: 25x the dates, the SAME number of reads. The old loop issued
-    // three per date, so this would have been 9 vs 231.
     expect(longCount).toBe(shortCount);
     expect(longCount).toBeLessThan(10);
   });
@@ -226,8 +197,6 @@ describe("a failed read is reported, never rendered as an empty diary", () => {
   });
 
   it("propagates a RESERVATION read failure", async () => {
-    // The dangerous one: treating this as "nothing is booked" generates open
-    // times over occupied ones, which are then refused at booking.
     scenario.reservationError = { code: "42501" };
     const out = await fetchPublicSlotsForDates({
       slug: "studio-a", serviceId: "svc", dates: ["2026-10-05"],
@@ -253,9 +222,6 @@ describe("a failed read is reported, never rendered as an empty diary", () => {
 
 describe("the weekday comes from the STUDIO-LOCAL date", () => {
   it("a Monday-only studio east of UTC offers Mondays, not Tuesdays", async () => {
-    // Auckland is UTC+13 in southern daylight time, so noon UTC on a Monday is
-    // already Tuesday locally. Deriving the weekday from that instant evaluated
-    // Monday against Tuesday's hours: Monday openings vanished.
     scenario.studio = {
       id: "studio-1",
       slug: "studio-a",
@@ -264,9 +230,8 @@ describe("the weekday comes from the STUDIO-LOCAL date", () => {
       default_appointment_duration_minutes: 60,
       public_booking_horizon_months: 3,
     };
-    scenario.defaults = [openDay(1)]; // Mondays only
+    scenario.defaults = [openDay(1)];
 
-    // 2026-10-05 is a Monday; 2026-10-06 a Tuesday.
     const out = await fetchPublicSlotsForDates({
       slug: "studio-a", serviceId: "svc", dates: ["2026-10-05", "2026-10-06"],
     });
@@ -274,9 +239,7 @@ describe("the weekday comes from the STUDIO-LOCAL date", () => {
     if (!out.ok) throw new Error("unreachable");
 
     const days = new Set(out.slots.map((s) => s.start.slice(0, 10)));
-    // Monday produced slots…
     expect([...days].some((d) => d === "2026-10-04" || d === "2026-10-05")).toBe(true);
-    // …and the closed Tuesday produced none of its own.
     expect(out.slots.length).toBeGreaterThan(0);
   });
 
@@ -293,15 +256,7 @@ describe("the weekday comes from the STUDIO-LOCAL date", () => {
 
 describe("the reservation read is PAGINATED, so it cannot invent availability", () => {
   it("reads past the 1,000-row Data API cap", async () => {
-    // THE DEFECT THIS PINS. PostgREST clamps a response at `max_rows` (1000)
-    // and sets NO error, so a single unbounded read looked correct while
-    // dropping every conflict past the first thousand. A busy studio needs only
-    // ~3 reservations a day to cross that over a 12-month horizon, and each
-    // omitted conflict becomes an apparently-open time the booking command then
-    // refuses. Truncating reservations does not hide availability — it INVENTS
-    // it, which is the worse direction.
     const dates = range("2026-10-05", "2026-10-09");
-    // 1,500 reservations blanketing the first day's working hours.
     scenario.reservations = Array.from({ length: 1500 }, (_, i) => ({
       starts_at: "2026-10-05T13:00:00.000Z",
       ends_at: "2026-10-05T22:00:00.000Z",
@@ -315,9 +270,6 @@ describe("the reservation read is PAGINATED, so it cannot invent availability", 
     expect(out.ok).toBe(true);
     if (!out.ok) throw new Error("unreachable");
 
-    // The blanket covers 2026-10-05 entirely, and it is only visible if the
-    // read went past row 1000 — the rows are identical, so a truncated read
-    // still sees the blanket. What proves pagination is the QUERY COUNT.
     const reservationReads = queries.filter(
       (q) => q.table === "studio_calendar_reservations",
     ).length;
@@ -325,8 +277,6 @@ describe("the reservation read is PAGINATED, so it cannot invent availability", 
   });
 
   it("a reservation past the cap still blocks its day", async () => {
-    // The rows before it are elsewhere, so this conflict is reachable ONLY by
-    // reading past the cap. An unpaginated read would offer 2026-10-06.
     const dates = ["2026-10-05", "2026-10-06"];
     scenario.reservations = [
       ...Array.from({ length: 1200 }, (_, i) => ({
@@ -354,8 +304,6 @@ describe("the reservation read is PAGINATED, so it cannot invent availability", 
   });
 
   it("NON-VACUITY — that day IS offered when nothing blocks it", async () => {
-    // Without this the assertion above would pass against a helper that never
-    // offered 2026-10-06 for any reason at all.
     const out = await fetchPublicSlotsForDates({
       slug: "studio-a", serviceId: "svc", dates: ["2026-10-06"],
     });
@@ -370,7 +318,6 @@ describe("the horizon bounds what is queried at all", () => {
     const out = await fetchPublicSlotsForDates({
       slug: "studio-a",
       serviceId: "svc",
-      // Well past a 3-month horizon from 2026-10-01.
       dates: ["2026-10-05", "2027-06-30"],
     });
     expect(out.ok).toBe(true);
@@ -379,7 +326,6 @@ describe("the horizon bounds what is queried at all", () => {
     expect(out.skippedOutsideHorizon).toContain("2027-06-30");
   });
 });
-
 
 describe("SCH-003 reschedule range preserves the original appointment timeline", () => {
   const date = "2026-10-05";
@@ -447,8 +393,8 @@ describe("SCH-003 reschedule range preserves the original appointment timeline",
     expect(out.ok).toBe(true);
     if (!out.ok) throw new Error("unreachable");
     const starts = out.byDate[0]?.slots.map((slot) => slot.start);
-    expect(starts).toContain("2026-10-05T20:00:00.000Z"); // 16:00 Toronto
-    expect(starts).not.toContain("2026-10-05T20:15:00.000Z"); // internal-only packed edge
+    expect(starts).toContain("2026-10-05T20:00:00.000Z");
+    expect(starts).not.toContain("2026-10-05T20:15:00.000Z");
   });
 
   it("fails closed without personal row diagnostics instead of falling back to studio hours", async () => {

@@ -10,25 +10,6 @@ import {
   readStoredInstant,
 } from "./helpers/waitlist-concurrency";
 
-// ===========================================================================
-// 0200 — WAIT-P1-EXIT: THE REDEEMED-BUT-UNBOOKED ESCAPE HATCH
-// ===========================================================================
-//
-// THE STATE UNDER TEST. Redemption stamps the invitation and LEAVES the entry
-// at `invited`; only a recorded conversion moves it. So a prospect who opens
-// their invitation and never books sits at `invited` with a redeemed
-// invitation — and section I below proves, on this schema, that all four
-// shipped exits still refuse exactly there. That refusal set is the dead end,
-// and it is asserted rather than described, so this file goes red if any of
-// those commands is ever quietly weakened to accommodate the state instead.
-//
-// WHAT THIS FILE IS NOT. It is not a second opinion about redemption, booking
-// or capacity. Every fixture drives the REAL chain — create entry, admit,
-// prove, redeem, and where a booking is needed, `create_waitlist_public_
-// appointment` — so a state this suite reaches is a state the product can
-// reach.
-// ===========================================================================
-
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
 
@@ -45,7 +26,6 @@ afterAll(async () => {
 
 type Fixture = { studioId: string; userId: string; serviceId: string; roundId: string };
 
-/** A studio that can actually take a public booking: active service + open week. */
 async function fixture(label: string): Promise<Fixture> {
   const s = await seedStudio(`p1exit-${label}`);
   const svc = await q<{ id: string }>(
@@ -74,7 +54,6 @@ async function fixture(label: string): Promise<Fixture> {
   };
 }
 
-/** A legal slot, taken from the booking path's own candidate generator. */
 async function legalSlot(f: Fixture, nth: number): Promise<string> {
   for (let day = 2; day < 30; day += 1) {
     const when = new Date(Date.now() + day * 86_400_000).toISOString().slice(0, 10);
@@ -87,27 +66,11 @@ async function legalSlot(f: Fixture, nth: number): Promise<string> {
   throw new Error("no legal slot");
 }
 
-/**
- * A cancellation-token hash that CANNOT collide with another file's.
- *
- * THE DEFECT THIS REPLACES, observed in CI. The neighbouring 0195 suite derives
- * its hashes from a short seed with
- * `"0123456789abcdef"[(seed.charCodeAt(i % seed.length) + i) % 16]`, and a
- * two-character seed only ever contributes two characters of entropy — so this
- * file's `"rb"` produced a digest byte-identical to that file's `"r2"`, and
- * `appointments_cancellation_token_hash_uniq` failed in the OTHER suite. The db
- * lane shares one database across files, so a weak generator is a cross-file
- * hazard rather than a local one.
- *
- * `randomUUID()` gives 32 hex characters; two of them give the 64 the CHECK
- * requires, from a source with no seed to collide on.
- */
 const tokenHash = (): string =>
   (randomUUID() + randomUUID()).replace(/-/g, "").slice(0, 64).padEnd(64, "0");
 
 type Prospect = { entryId: string; email: string; rawToken: string };
 
-/** An entry with a LIVE, un-redeemed invitation, via the real admission chain. */
 async function invitedProspect(f: Fixture, label: string): Promise<Prospect> {
   const email = `p-${label}-${f.studioId.slice(0, 8)}@example.com`;
   const e = await q<{ result: string; entry_id: string }>(
@@ -125,7 +88,6 @@ async function invitedProspect(f: Fixture, label: string): Promise<Prospect> {
   return { entryId: e[0].entry_id, email, rawToken: a[0].raw_token };
 }
 
-/** Drive that prospect through proof + redemption — the real recipient path. */
 async function redeem(p: Prospect): Promise<void> {
   const b = await q<{ raw_challenge: string }>(
     `select * from public.begin_waitlist_invitation_proof($1,20)`,
@@ -142,7 +104,6 @@ async function redeem(p: Prospect): Promise<void> {
   expect(r[0].result, "the fixture failed to reach the state under test").toBe("redeemed");
 }
 
-/** THE state this slice exists for: redeemed, still `invited`, never booked. */
 async function redeemedUnbooked(f: Fixture, label: string): Promise<Prospect> {
   const p = await invitedProspect(f, label);
   await redeem(p);
@@ -156,7 +117,6 @@ const statusOf = async (entryId: string): Promise<string> =>
 const close = async (f: Fixture, entryId: string, actor = f.userId): Promise<string> =>
   (await q<{ r: string }>(CLOSE, [f.studioId, entryId, actor]))[0].r;
 
-/** The invitation row's close + redemption evidence, at full precision. */
 async function inviteEvidence(entryId: string) {
   const r = await q<{
     redeemed_at: string | null;
@@ -179,7 +139,6 @@ async function inviteEvidence(entryId: string) {
   return r[0];
 }
 
-/** Seats consumed in a round, read through the server's own gateway (0197). */
 const consumed = async (f: Fixture): Promise<number> =>
   (
     await q<{ c: number }>(
@@ -188,12 +147,7 @@ const consumed = async (f: Fixture): Promise<number> =>
     )
   )[0].c;
 
-// ---------------------------------------------------------------------------
 describe("I — the dead end is real on THIS schema, and stays real", () => {
-  // THIS RUNS FIRST ON PURPOSE. Every other assertion in the file is only
-  // interesting if the four shipped exits genuinely refuse here. If one of them
-  // is ever relaxed, this goes red before anything else — which is the signal
-  // that the new command has become a second way to do an existing job.
   it("release, expire, remove and requeue all refuse a redeemed, unbooked entry", async () => {
     const f = await fixture("deadend");
     const p = await redeemedUnbooked(f, "de");
@@ -232,11 +186,6 @@ describe("I — the dead end is real on THIS schema, and stays real", () => {
       `select result from public.issue_new_client_waitlist_invitation($1,$2,$3,72)`,
       [f.studioId, p.entryId, f.userId],
     );
-    // NAMES THE CODE, BECAUSE `not.toBe("issued")` WOULD BE VACUOUS HERE.
-    // 0192's success word is `invited`, not `issued` — so a negative assertion
-    // against a word the command cannot return passes against a SUCCESSFUL
-    // issuance, which is the opposite of what this test claims to prove.
-    // Issuance accepts only a `claimed` entry, and this one is `invited`.
     expect(again[0].result).toBe("not_claimed");
     expect(await statusOf(p.entryId)).toBe("invited");
     expect(
@@ -250,7 +199,6 @@ describe("I — the dead end is real on THIS schema, and stays real", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("A — the exit itself", () => {
   it("closes the cycle, releases the entry, and records who did it", async () => {
     const f = await fixture("happy");
@@ -265,19 +213,11 @@ describe("A — the exit itself", () => {
     const ev = await inviteEvidence(p.entryId);
     expect(ev.closed_at, "the cycle was not stamped closed").not.toBeNull();
     expect(ev.closed_by, "the close has no actor").not.toBeNull();
-    // THE REDEMPTION IS PRESERVED, NOT OVERWRITTEN. The seat it consumed and the
-    // fact the prospect opened the link are both history, and history is not
-    // edited by an exit.
     expect(ev.redeemed_at).toBe(redeemedAtBefore);
-    // NO SECOND TERMINAL OUTCOME. `..._one_outcome_check` permits at most one of
-    // redeemed / expired / released / declined, and this command writes none of
-    // them.
     expect(ev.released_at).toBeNull();
     expect(ev.expired_at).toBeNull();
     expect(ev.declined_at).toBeNull();
 
-    // ONE CLOCK READ: the entry's release and the invitation's close are the
-    // same instant, compared by PostgreSQL at microsecond precision.
     const entryReleased = await readStoredInstant(
       `select released_at from ${EN_T} where id = $1`,
       [p.entryId],
@@ -287,15 +227,12 @@ describe("A — the exit itself", () => {
       "the entry and the invitation disagree about when the cycle was closed",
     ).toBe(ev.closed_at);
 
-    // EXACTLY ONE lifecycle event, and it is the transition that was made.
     await expectExactlyOneNewEvent(p.entryId, before, "invited", "released");
   });
 
   it("the actor recorded is the practitioner who acted, not the one who claimed", async () => {
     const f = await fixture("actor");
     const p = await redeemedUnbooked(f, "ac");
-    // A SECOND OWNER in the same studio. The entry's claim evidence points at
-    // the first; the close must point at whoever actually pressed it.
     const second = await q<{ id: string; user_id: string }>(
       `with u as (
          insert into auth.users (id, email, aud, role)
@@ -324,7 +261,6 @@ describe("A — the exit itself", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("B — redeemed AND booked cannot use this escape hatch", () => {
   it("a converted entry answers already_booked and nothing is written", async () => {
     const f = await fixture("booked");
@@ -341,8 +277,6 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
       tokenHash(),
       p.entryId,
     ]);
-    // 0195's own word for the composed outcome: the appointment AND the
-    // conversion committed together. Plain `created` is create_public_appointment.
     expect(booked[0].result).toBe("created_and_converted");
     expect(await statusOf(p.entryId)).toBe("converted");
 
@@ -355,37 +289,12 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
   });
 
   it("an appointment stranded by the pre-0195 flow is CLOSED OVER — 0201 supersedes the repair", async () => {
-    // THE PRE-0195 SHAPE. Before the atomic command the flow was three
-    // transactions, and a process death between the appointment and the
-    // conversion left a durable appointment behind an entry still reading
-    // `invited`.
-    //
-    // THIS TEST IS THE RECORD OF TWO SUPERSESSIONS, kept whole because the
-    // fixture below is the only one in the suite that builds the stranded shape.
-    //
-    //   The FIRST revision REFUSED here with `booking_exists`, telling the
-    //   operator to record the booking through an operation nothing in the
-    //   product invokes. The dead end came back wearing a different word.
-    //
-    //   0200 then REPAIRED here, answering `converted_instead` and moving the
-    //   entry to a terminal `converted`. 0201 WITHDRAWS that, because the scan
-    //   it rested on could not tell this appointment from one `create_waitlist_
-    //   public_appointment` would have refused, and could not be made to
-    //   decide deterministically against a concurrent writer. The exit now
-    //   answers `closed` and records no conversion it cannot prove.
-    //
-    // What survives unchanged is the property this test was written for: the
-    // entry does not stay stuck, and the appointment is not disturbed.
-    // `tests/db/waitlist-exit-authority-contraction.db.test.ts` carries the
-    // full matrix behind the change.
     const f = await fixture("stranded");
     const p = await redeemedUnbooked(f, "st");
     const client = await q<{ client_id: string }>(
       `select * from public.find_or_create_client_for_booking($1,$2,'Prospect',null)`,
       [f.studioId, p.email],
     );
-    // The ORDINARY booking command — no waitlist entry, so no conversion is
-    // recorded and the entry stays exactly where it was.
     const appt = await q<{ result: string; appointment_id: string }>(
       `select * from public.create_public_appointment($1,$2,$3,$4::timestamptz,$5,null,null)`,
       [f.studioId, client[0].client_id, f.serviceId, await legalSlot(f, 0), tokenHash()],
@@ -396,8 +305,6 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
     const before = await eventIdSet(p.entryId);
     expect(await close(f, p.entryId)).toBe("closed");
 
-    // THE ENTRY IS RELEASED, and NO conversion is claimed on evidence the
-    // command cannot check.
     expect(await statusOf(p.entryId)).toBe("released");
     const entry = await q<{ converted_client_id: string | null; converted_at: string | null }>(
       `select converted_client_id::text, converted_at::text from ${EN_T} where id = $1`,
@@ -406,15 +313,12 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
     expect(entry[0].converted_client_id, "0201 must claim no conversion").toBeNull();
     expect(entry[0].converted_at).toBeNull();
 
-    // THE CYCLE IS STAMPED CLOSED, by the operator who closed it.
     const ev = await inviteEvidence(p.entryId);
     expect(ev.closed_at, "the close must be recorded as an operator close").not.toBeNull();
     expect(ev.redeemed_at).not.toBeNull();
 
-    // ONE lifecycle event, and it is the transition that was made.
     await expectExactlyOneNewEvent(p.entryId, before, "invited", "released");
 
-    // THE APPOINTMENT STANDS — nothing was rolled back to make this tidy.
     const appts = await q<{ c: number }>(
       `select count(*)::int as c from public.appointments
         where id = $1 and status <> 'cancelled'`,
@@ -422,27 +326,10 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
     );
     expect(appts[0].c).toBe(1);
 
-    // AND THE ROW IS NO LONGER STUCK: a retry says so rather than repeating.
     expect(await close(f, p.entryId)).toBe("already_closed");
   });
 
   it("RACE: a concurrent email edit no longer reaches the exit at all — 0201", async () => {
-    // THE SECOND P1 REVIEW FINDING, AND ITS WITHDRAWAL.
-    //
-    // 0200's aggregate resolved the stranded booking's client, and
-    // `record_new_client_waitlist_conversion` checks only studio membership —
-    // not the recipient binding. An owner editing that client's email
-    // concurrently with Close could have the match made on the OLD normalised
-    // address and the conversion recorded after the edit committed. 0200 held
-    // the matched client FOR SHARE and re-compared under that lock, and this
-    // test proved the resulting refusal.
-    //
-    // 0201 removes the client read entirely, so there is no identity to
-    // re-point and no lock to park on. The property inverts, and the inverted
-    // form is the stronger one: THE EXIT COMPLETES WHILE THE EDIT IS STILL
-    // HELD OPEN. Completing against a held `UPDATE clients` — which takes FOR
-    // NO KEY UPDATE, the very mode 0200's FOR SHARE conflicted with — is
-    // positive proof that the read is gone, not merely that it was reordered.
     const f = await fixture("client-edit");
     const p = await redeemedUnbooked(f, "ce");
     const client = await q<{ client_id: string }>(
@@ -463,7 +350,6 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
     await observer.connect();
     let closeResult: string | undefined;
     try {
-      // S1 re-points the identity and HOLDS it, exactly as before.
       await s1.query("begin");
       await s1.query(`update public.clients set email = $2 where id = $1`, [
         client[0].client_id,
@@ -476,15 +362,12 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
       );
       await new Promise((r) => setTimeout(r, 1_200));
 
-      // NOT BLOCKED BY ANYTHING — the discriminator. Under 0200 this pid was
-      // parked on s1; the empty blocker list is what changed.
       const w = await observer.query(
         `select pg_blocking_pids(pid) as blockers from pg_stat_activity where pid = $1`,
         [pid],
       );
       expect(w.rows[0]?.blockers, "the exit still parks on a client identity").toEqual([]);
 
-      // And it has ALREADY ANSWERED, while the edit is still uncommitted.
       closeResult = await closing;
 
       await s1.query("commit");
@@ -495,7 +378,6 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
       await observer.end();
     }
 
-    // It closes the cycle on its own authority and claims no conversion.
     expect(closeResult).toBe("closed");
     const entry = await q<{ status: string; converted_client_id: string | null }>(
       `select status, converted_client_id::text from ${EN_T} where id = $1`,
@@ -507,10 +389,6 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
   });
 
   it("the repair binds to the entry's OWN recipient, never to a neighbour", async () => {
-    // The conversion target is resolved on the same recipient binding 0195
-    // enforces — the entry's normalised address — so another client's
-    // appointment in the same studio cannot pull this prospect into a booking
-    // that is not theirs.
     const f = await fixture("neighbour");
     const p = await redeemedUnbooked(f, "nb");
     const other = await q<{ client_id: string }>(
@@ -523,7 +401,6 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
     );
     expect(appt[0].result).toBe("created");
 
-    // Someone else's booking is not this prospect's, so the ordinary close runs.
     expect(await close(f, p.entryId)).toBe("closed");
     expect(await statusOf(p.entryId)).toBe("released");
     const entry = await q<{ converted_client_id: string | null }>(
@@ -553,7 +430,6 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
   });
 
   it("an appointment from BEFORE this cycle's redemption does not block the exit", async () => {
-    // A prospect's unrelated history is not evidence about this invitation.
     const f = await fixture("history");
     const p = await invitedProspect(f, "hi");
     const client = await q<{ client_id: string }>(
@@ -565,12 +441,11 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
       [f.studioId, client[0].client_id, f.serviceId, await legalSlot(f, 0), tokenHash()],
     );
     expect(appt[0].result).toBe("created");
-    await redeem(p); // redemption happens AFTER the appointment was created
+    await redeem(p);
     expect(await close(f, p.entryId)).toBe("closed");
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("C — an unredeemed invitation does not use this escape hatch", () => {
   it("answers not_redeemed, writes nothing, and leaves release working", async () => {
     const f = await fixture("unredeemed");
@@ -586,7 +461,6 @@ describe("C — an unredeemed invitation does not use this escape hatch", () => 
     expect(ev.released_at).toBeNull();
     expect(await newEventsSince(p.entryId, before)).toHaveLength(0);
 
-    // THE COMMAND THAT OWNS THIS STATE IS UNCHANGED AND STILL WORKS.
     const rel = await q<{ r: string }>(
       `select public.release_new_client_waitlist_entry($1,$2,$3) as r`,
       [f.studioId, p.entryId, f.userId],
@@ -605,14 +479,12 @@ describe("C — an unredeemed invitation does not use this escape hatch", () => 
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("D — a cross-studio or cross-entry request refuses", () => {
   it("another studio's entry id is not found, and is not touched", async () => {
     const mine = await fixture("tenant-a");
     const theirs = await fixture("tenant-b");
     const victim = await redeemedUnbooked(theirs, "vt");
 
-    // MY studio, MY owner, THEIR entry id.
     const r = await q<{ r: string }>(CLOSE, [mine.studioId, victim.entryId, mine.userId]);
     expect(r[0].r).toBe("not_found");
 
@@ -650,7 +522,6 @@ describe("D — a cross-studio or cross-entry request refuses", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("E — double submit is safe", () => {
   it("the second call answers already_closed and changes nothing", async () => {
     const f = await fixture("retry");
@@ -675,9 +546,6 @@ describe("E — double submit is safe", () => {
   });
 
   it("a release this command did NOT perform is not reported as its own retry", async () => {
-    // THE EXACT-INSTANT TEST, NEGATIVELY. An ordinary release also lands the
-    // entry in `released`; answering `already_closed` there would claim an act
-    // this command never performed.
     const f = await fixture("foreign-release");
     const p = await invitedProspect(f, "fr");
     const rel = await q<{ r: string }>(
@@ -689,8 +557,6 @@ describe("E — double submit is safe", () => {
   });
 
   it("an ordinary `released` entry, set aside without redemption, is untouched by all this", async () => {
-    // The closed-cycle idempotency test must not be satisfied by the mere fact
-    // that an entry is `released` — the far commoner way to get there.
     const f = await fixture("plain-released");
     const p = await invitedProspect(f, "pr2");
     expect(
@@ -702,7 +568,6 @@ describe("E — double submit is safe", () => {
       )[0].r,
     ).toBe("released");
     expect(await close(f, p.entryId)).toBe("not_invited");
-    // And its ordinary return path is completely unaffected.
     expect(
       (
         await q<{ r: string }>(`select public.requeue_new_client_waitlist_entry($1,$2,$3) as r`, [
@@ -716,7 +581,6 @@ describe("E — double submit is safe", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("F — a booking race cannot produce both a booking and an exit", () => {
   it("exit first: the booking refuses and NO appointment commits", async () => {
     const f = await fixture("race-exit");
@@ -727,8 +591,6 @@ describe("F — a booking race cannot produce both a booking and an exit", () =>
     );
     const slot = await legalSlot(f, 0);
 
-    // SESSION 1 opens, takes the entry mutex by running the exit, and HOLDS the
-    // transaction open. Session 2's booking must then park on that lock.
     const s1 = new Client({ connectionString: resolveLocalDbUrl() });
     const s2 = new Client({ connectionString: resolveLocalDbUrl() });
     await s1.connect();
@@ -754,9 +616,6 @@ describe("F — a booking race cannot produce both a booking and an exit", () =>
       const booked = await booking;
       await s2.query("commit");
 
-      // The conversion could not find an `invited` entry, so 0195 raised its
-      // private WA002 and unwound the appointment inserts with it. Its success
-      // word is `created_and_converted`; anything else is a refusal.
       expect(booked.rows[0].result).not.toBe("created_and_converted");
     } finally {
       await s1.query("rollback").catch(() => undefined);
@@ -865,7 +724,6 @@ describe("F — a booking race cannot produce both a booking and an exit", () =>
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("G — the admission seat is not recycled, which is 0192's ruling", () => {
   it("the round's consumed count is identical before and after the exit", async () => {
     const f = await fixture("capacity");
@@ -883,7 +741,6 @@ describe("G — the admission seat is not recycled, which is 0192's ruling", () 
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("H — queue priority and provenance are not rewritten", () => {
   it("joined_at, source and identity survive the exit untouched", async () => {
     const f = await fixture("order");
@@ -919,11 +776,7 @@ describe("H — queue priority and provenance are not rewritten", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("K — the exit is ONE-WAY, because five consumers depend on that", () => {
-  // 0195 states the premise it relies on: "an entry cannot acquire a second
-  // invitation once one is redeemed". It held only because a redeemed entry was
-  // STUCK at `invited`. This command unsticks it, so this command owes it.
   it("a closed entry cannot be requeued, and the refusal says so", async () => {
     const f = await fixture("oneway");
     const p = await redeemedUnbooked(f, "ow");
@@ -941,8 +794,6 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
   });
 
   it("so ONE entry can never hold two redeemed invitations", async () => {
-    // THE INVARIANT ITSELF, walked end to end rather than asserted about the
-    // guard that protects it. Every route back into the active set is tried.
     const f = await fixture("invariant");
     const p = await redeemedUnbooked(f, "iv");
     expect(await close(f, p.entryId)).toBe("closed");
@@ -962,8 +813,6 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
       `select result from public.issue_new_client_waitlist_invitation($1,$2,$3,72)`,
       [f.studioId, p.entryId, f.userId],
     );
-    // 0192's success word is `invited`; `issued` is a word it cannot return, so
-    // asserting against that would pass on a successful issuance.
     expect(issued[0].result).toBe("not_claimed");
 
     const count = await q<{ c: number }>(
@@ -975,12 +824,8 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
   });
 
   it("the narrowing is a NO-OP on every state reachable without this command", async () => {
-    // NON-VACUITY FOR THE GUARD. If it fired on ordinary requeues it would be a
-    // regression, not a repair — so both un-redeemed routes into `released` and
-    // `expired` are walked and must still requeue.
     const f = await fixture("noop");
 
-    // Route 1: released without redemption.
     const a = await invitedProspect(f, "n1");
     await q(`select public.release_new_client_waitlist_entry($1,$2,$3)`, [
       f.studioId,
@@ -997,10 +842,6 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
       )[0].r,
     ).toBe("requeued");
 
-    // Route 2: `invited`. Requeue has ALWAYS refused this state, and the word
-    // it refuses with is part of its contract — two shipped DB tests assert
-    // `not_requeueable` there by name. The guard must not change it, which is
-    // why it is scoped to the statuses requeue would otherwise accept.
     const b = await redeemedUnbooked(f, "n2");
     expect(
       (
@@ -1023,25 +864,6 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
   });
 
   it("RACE: a requeue overlapping a close cannot resurrect the entry", async () => {
-    // THE P1 REVIEW FINDING, AND THE SHAPE THAT CLOSES IT.
-    //
-    // THE DEFECT, REPRODUCED before the repair: the redeemed exclusion sat in an
-    // UNLOCKED PRE-CHECK ahead of requeue's UPDATE. Under READ COMMITTED each
-    // statement takes its own snapshot, so a close committing BETWEEN the two
-    // was invisible to the guard and visible to the write — guard saw
-    // `invited` and declined to fire, UPDATE saw `released` and matched, and
-    // the entry came back as `waiting`. With that window forced open the
-    // measured result was `requeued`, entry `waiting`: RESURRECTED.
-    //
-    // THE REPAIR MOVES THE EXCLUSION ONTO THE WRITE, so predicate and write are
-    // one statement and the window does not exist. No row lock is taken, on
-    // purpose: `waitlist-invitation-wall-clock` measured that requeue is
-    // "excluded by its own predicate, not parked by a lock", and 0188's own
-    // comment rules this class of test must be HANDLED, NOT PRE-CHECKED.
-    //
-    // SO THIS TEST ASSERTS THE SCHEDULE THAT ACTUALLY EXISTS: requeue does not
-    // wait, it cannot see the state that would authorise it, and it writes
-    // nothing either way.
     const f = await fixture("race-requeue");
     const p = await redeemedUnbooked(f, "rq");
 
@@ -1053,10 +875,6 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
       const closed = await s1.query(CLOSE, [f.studioId, p.entryId, f.userId]);
       expect(closed.rows[0].r).toBe("closed");
 
-      // A SECOND SESSION, WHILE THE CLOSE IS UNCOMMITTED. Everyone else still
-      // sees `invited`, so requeue's own predicate matches nothing and it
-      // returns without waiting — which is why this call does not deadlock the
-      // test rather than why it is safe.
       duringClose = (
         await q<{ r: string }>(`select public.requeue_new_client_waitlist_entry($1,$2,$3) as r`, [
           f.studioId,
@@ -1081,8 +899,6 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
       "the entry was RESURRECTED — the one-way rule was bypassed",
     ).toBe("released");
 
-    // AND ONCE THE CLOSE IS VISIBLE, the refusal is named truthfully rather
-    // than falling through to the generic one.
     expect(
       (
         await q<{ r: string }>(`select public.requeue_new_client_waitlist_entry($1,$2,$3) as r`, [
@@ -1094,7 +910,6 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
     ).toBe("already_redeemed");
     expect(await statusOf(p.entryId)).toBe("released");
 
-    // The resurrection route stays shut: nothing can re-invite it.
     expect(
       (
         await q<{ result: string }>(
@@ -1106,20 +921,10 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
   });
 
   it("RACE: the redeemed exclusion is on the WRITE, so one statement decides", async () => {
-    // THE DISCRIMINATING HALF. The test above shows the outcome; this shows
-    // WHERE the refusal comes from — the UPDATE itself, not a read before it.
-    //
-    // Both rows requeue's predicate accepts are exercised against a redeemed
-    // entry, and the write must refuse each. A pre-check could be stale here; a
-    // predicate on the write cannot, because `redeemed_at` is write-once and
-    // was committed long before this statement began.
     const f = await fixture("atomic-refusal");
     const p = await redeemedUnbooked(f, "ar");
     expect(await close(f, p.entryId)).toBe("closed");
 
-    // Drive the UPDATE directly, with the command's own predicate, and require
-    // it to match nothing. If the exclusion ever moves off the write, this
-    // matches one row and the one-way rule is gone.
     const moved = await q<{ id: string }>(
       `update ${EN_T}
           set status = 'waiting', claimed_at = null, claimed_by_practitioner_id = null,
@@ -1137,8 +942,6 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
   });
 
   it("RACE: a close overlapping a requeue is decided the same way in reverse", async () => {
-    // The mirror. A requeue that STARTS first on a plain released entry is a
-    // legitimate requeue, and the close that follows must not corrupt it.
     const f = await fixture("race-requeue-rev");
     const p = await invitedProspect(f, "rr");
     await q(`select public.release_new_client_waitlist_entry($1,$2,$3)`, [
@@ -1175,15 +978,11 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
       await s2.end();
     }
 
-    // The entry is `waiting`; the close owns only `invited`.
     expect(closeResult).toBe("not_invited");
     expect(await statusOf(p.entryId)).toBe("waiting");
   });
 
   it("requeue keeps its own duplicate handling, untouched", async () => {
-    // 0188's `already_active` translation of a unique_violation is the one thing
-    // a careless redefinition would drop, because it lives in an exception
-    // handler rather than in a guard.
     const f = await fixture("dup");
     const a = await invitedProspect(f, "d1");
     await q(`select public.release_new_client_waitlist_entry($1,$2,$3)`, [
@@ -1191,7 +990,6 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
       a.entryId,
       f.userId,
     ]);
-    // The same person rejoins through the public form while the entry is away.
     const again = await q<{ result: string }>(
       `select * from public.create_practitioner_waitlist_entry($1,$2,'Prospect',$3,null,null)`,
       [f.studioId, f.userId, a.email],
@@ -1206,7 +1004,6 @@ describe("K — the exit is ONE-WAY, because five consumers depend on that", () 
   });
 });
 
-// ---------------------------------------------------------------------------
 describe("J — the close record is evidence, and the command is service_role only", () => {
   it("closed_at cannot be rewritten, cleared, or re-attributed", async () => {
     const f = await fixture("appendonly");

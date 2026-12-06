@@ -16,14 +16,6 @@ import {
   type PaymentScenario,
 } from "./helpers/payment-seed";
 
-// PAY-SETTLE / 0187 — the BEHAVIOURAL half.
-//
-// This file proves what the migrated database
-// DOES, against the real local Postgres: that authority is re-derived rather
-// than trusted, that financial history is genuinely append-only, and — the part
-// no static test can reach — that settlement and card charging exclude each
-// other under real concurrency rather than by convention.
-
 const LIVE = true;
 const TEST_MODE = false;
 
@@ -41,7 +33,6 @@ afterAll(async () => {
   await closePool();
 });
 
-/** Call a settlement command as a signed-in practitioner. */
 async function record(
   userId: string,
   studioId: string,
@@ -94,7 +85,6 @@ describe("0187 — the Checkout authority records a non-card disposition", () =>
       "settle-member",
     );
 
-    // 0254 (Sam decision 12): recording what a client paid is owner-only.
     const refused = await record(member.userId, s.studioId, s.appointmentId, "paid_cash");
     expect(refused.result).toBe("owner_only");
     expect(await liveRows(s.studioId)).toHaveLength(0);
@@ -105,11 +95,8 @@ describe("0187 — the Checkout authority records a non-card disposition", () =>
     const rows = await liveRows(s.studioId);
     expect(rows).toHaveLength(1);
     expect(rows[0].method).toBe("paid_cash");
-    // Attribution is the ACTOR's practitioner row in THIS studio and never a
-    // caller-supplied id.
     expect(rows[0].recorded_by_practitioner_id).toBe(s.practitionerId);
 
-    // NOT A PAYMENT. No charge attempt was created by recording cash.
     const attempts = await adminQuery(
       `select count(*)::int n from public.payment_charge_attempts where studio_id=$1`,
       [s.studioId],
@@ -139,7 +126,6 @@ describe("0187 — the Checkout authority records a non-card disposition", () =>
   it("a user with no practitioner row in the named studio is refused", async () => {
     const a = await scenario();
     const b = await scenario();
-    // b's user naming a's studio.
     await expect(
       record(b.practitionerUserId, a.studioId, a.appointmentId, "paid_cash"),
     ).rejects.toThrow();
@@ -154,12 +140,9 @@ describe("0187 — waiver and correction are owner-only, in the database", () =>
       "waive-member",
     );
 
-    // Route 1: asking the practitioner command for a waiver.
     const viaRecord = await record(member.userId, s.studioId, s.appointmentId, "waived");
     expect(viaRecord.result).toBe("owner_only");
 
-    // Route 2: calling the owner command directly. UI hiding is not authority,
-    // so this is the call that actually matters.
     const viaWaive = await waive(member.userId, s.studioId, s.appointmentId);
     expect(viaWaive.result).toBe("not_owner");
 
@@ -172,8 +155,6 @@ describe("0187 — waiver and correction are owner-only, in the database", () =>
     expect(out.result).toBe("recorded");
     const rows = await liveRows(s.studioId);
     expect(rows[0].method).toBe("waived");
-    // The amount is what was FORGIVEN. Nothing in the schema lets it be read as
-    // collected: it is a different method on a different table from Stripe.
     expect(rows[0].amount_cents).toBe(4500);
   });
 
@@ -219,7 +200,6 @@ describe("0187 — financial history is append-only", () => {
     expect(rows).toHaveLength(2);
 
     const original = rows.find((r) => r.id === first.settlement_id)!;
-    // THE ORIGINAL IS UNTOUCHED. It still says what it said.
     expect(original.method).toBe("paid_cash");
     expect(original.amount_cents).toBe(4500);
     expect(original.superseded_at).not.toBeNull();
@@ -230,7 +210,6 @@ describe("0187 — financial history is append-only", () => {
     expect(replacement.supersede_reason).toBe("client actually e-transferred");
     expect(replacement.superseded_at).toBeNull();
 
-    // EXACTLY ONE live truth, throughout.
     const live = rows.filter((r) => r.superseded_at === null);
     expect(live).toHaveLength(1);
   });
@@ -297,7 +276,6 @@ describe("0187 — UNKNOWN is an absence, never a value", () => {
   it("a completed appointment with no disposition has no row at all", async () => {
     const s = await scenario();
     expect(await liveRows(s.studioId)).toHaveLength(0);
-    // And nothing in the vocabulary could express it if somebody tried.
     await expect(
       adminQuery(
         `insert into public.appointment_settlements
@@ -335,12 +313,6 @@ describe("0187 — settlement and card charging exclude each other", () => {
 
   it("PERMITS cash after a full refund, because the money went back", async () => {
     const s = await scenario({ attempt: "refunded" });
-    // The seeder stamps refund_status without an amount, which is a row
-    // production never writes: the refund helper always sets
-    // refund_amount_cents = amount_cents (v1 is full-refund-only). The block is
-    // released by CENTS, not by status, so the fixture is completed to match
-    // what a real refund looks like. A status with no amount deliberately keeps
-    // blocking — see the fail-closed case below.
     await adminQuery(
       `update public.payment_charge_attempts
           set refund_amount_cents = amount_cents where studio_id = $1`,
@@ -350,7 +322,6 @@ describe("0187 — settlement and card charging exclude each other", () => {
       s.practitionerUserId, s.studioId, s.appointmentId, "paid_cash", 4500, TEST_MODE,
     );
     expect(out.result).toBe("recorded");
-    // And the refund fact itself was not touched.
     const a = await adminQuery(
       `select refund_status from public.payment_charge_attempts where studio_id=$1`,
       [s.studioId],
@@ -360,9 +331,6 @@ describe("0187 — settlement and card charging exclude each other", () => {
 
   it("a lie about the deployment mode cannot unblock REAL money", async () => {
     const s = await scenario({ attempt: "succeeded" });
-    // A live-mode attempt must also carry its Connect account (0032's
-    // live_requires_account CHECK), so this fixture builds a coherent live row
-    // rather than a half-one.
     await adminQuery(
       `update public.payment_charge_attempts
           set stripe_livemode = true,
@@ -370,7 +338,6 @@ describe("0187 — settlement and card charging exclude each other", () => {
         where studio_id = $1`,
       [s.studioId, s.runId],
     );
-    // The caller claims test mode, hoping the live attempt is ignored.
     const out = await record(
       s.practitionerUserId, s.studioId, s.appointmentId, "paid_cash", 4500, TEST_MODE,
     );
@@ -393,10 +360,6 @@ describe("0187 — settlement and card charging exclude each other", () => {
     );
     expect(claim.rows[0].result).toBe("settled_externally");
 
-    // THE ATTEMPT WAS NEVER CHARGED. It was RETIRED by the settlement itself,
-    // through the existing 0073 lifecycle, rather than left `ready` forever
-    // with no cancellation path — choosing cash IS the decision not to use the
-    // prepared charge.
     const after = await adminQuery(
       `select status, cancelled_at, cancelled_by_practitioner_id, cancelled_reason,
               charged_at, stripe_payment_intent_id
@@ -407,7 +370,6 @@ describe("0187 — settlement and card charging exclude each other", () => {
     expect(after.rows[0].cancelled_at).not.toBeNull();
     expect(after.rows[0].cancelled_by_practitioner_id).toBe(s.practitionerId);
     expect(after.rows[0].cancelled_reason).toMatch(/settled outside Hone/i);
-    // No money moved and no Stripe identity was invented.
     expect(after.rows[0].charged_at).toBeNull();
     expect(after.rows[0].stripe_payment_intent_id).toBeNull();
   });
@@ -423,18 +385,11 @@ describe("0187 — settlement and card charging exclude each other", () => {
 
     await record(s.practitionerUserId, s.studioId, s.appointmentId, "still_owes", 4500, LIVE);
 
-    // The prepared attempt is retired like any other non-card choice: the
-    // practitioner said the client has not paid, so that charge is not the one
-    // being taken.
     expect(
       (await adminQuery(`select status from public.payment_charge_attempts where id=$1`, [first]))
         .rows[0].status,
     ).toBe("cancelled");
 
-    // THE DEBT IS STILL COLLECTABLE BY CARD. A NEW attempt prepared afterwards
-    // claims normally — still_owes is deliberately absent from the blocking
-    // set, so the ordinary "she said she'd pay later, then paid by card"
-    // progression needs no owner correction.
     const second = randomUUID();
     await adminQuery(
       `insert into public.payment_charge_attempts
@@ -454,7 +409,6 @@ describe("0187 — settlement and card charging exclude each other", () => {
     );
     expect(claim.rows[0].result).toBe("claimed");
 
-    // AND THE ORIGINAL RECORD SURVIVES, untouched, with its author's name on it.
     const rows = await liveRows(s.studioId);
     expect(rows).toHaveLength(1);
     expect(rows[0].method).toBe("still_owes");
@@ -464,9 +418,6 @@ describe("0187 — settlement and card charging exclude each other", () => {
 
 describe("0187 — P1-B: settlement never requires a treatment session", () => {
   it("a completed appointment with NO session can still be recorded as paid cash", async () => {
-    // The card path legitimately needs a session (the amount comes off the
-    // treatment record). A cash record does not, and forcing one is the exact
-    // coupling that produced the fake-payment workaround.
     const s = await scenario({ withSession: false, attempt: "none" });
     const sessions = await adminQuery(
       `select count(*)::int n from public.sessions where studio_id=$1`,
@@ -477,7 +428,6 @@ describe("0187 — P1-B: settlement never requires a treatment session", () => {
     const out = await record(s.practitionerUserId, s.studioId, s.appointmentId, "paid_cash");
     expect(out.result).toBe("recorded");
 
-    // AND NO SESSION WAS MANUFACTURED to make it work.
     const after = await adminQuery(
       `select count(*)::int n from public.sessions where studio_id=$1`,
       [s.studioId],
@@ -533,7 +483,6 @@ describe("0187 — P2: a FULL refund releases the block, a PARTIAL one does not"
         [s.studioId],
       )
     ).rows[0].amount_cents as number;
-    // refund_status says a refund SUCCEEDED. Only part of the money went back.
     await setRefund(s.studioId, Math.floor(amount / 2));
 
     const out = await record(
@@ -585,26 +534,19 @@ describe("0187 — P2: a FULL refund releases the block, a PARTIAL one does not"
         [s.studioId],
       )
     ).rows[0];
-    // THE CARD SUCCESS IS STILL HISTORY.
     expect(after.id).toBe(before.id);
     expect(after.status).toBe("succeeded");
     expect(after.stripe_payment_intent_id).toBe(before.stripe_payment_intent_id);
     expect(after.stripe_charge_id).toBe(before.stripe_charge_id);
     expect(after.charged_at).toEqual(before.charged_at);
-    // AND SO IS THE REFUND.
     expect(after.refund_status).toBe("succeeded");
     expect(after.refund_amount_cents).toBe(before.amount_cents);
-    // The replacement is a separate, attested fact on a separate table.
     const rows = await liveRows(s.studioId);
     expect(rows).toHaveLength(1);
     expect(rows[0].method).toBe("paid_e_transfer");
   });
 
   it("a refund whose AMOUNT is unknown keeps blocking — fail closed", async () => {
-    // refund_status = 'succeeded' with a NULL amount cannot prove the money
-    // went back. Production never writes this row, but guessing "probably
-    // full" is how a studio ends up recorded as paid twice, so the unknown
-    // resolves against releasing the block.
     const s = await scenario({ attempt: "succeeded" });
     await setRefund(s.studioId, null);
     const out = await record(
@@ -614,9 +556,6 @@ describe("0187 — P2: a FULL refund releases the block, a PARTIAL one does not"
   });
 
   it("no Stripe object is created or altered anywhere in that flow", async () => {
-    // Structural: the settlement path holds no Stripe column to write and the
-    // commands touch exactly one table. Proven by counting attempt rows, which
-    // is where any fabricated Stripe fact would have to live.
     const s = await scenario({ attempt: "succeeded" });
     const amount = (
       await adminQuery(
@@ -636,9 +575,6 @@ describe("0187 — P2: a FULL refund releases the block, a PARTIAL one does not"
 });
 
 describe("0187 — concurrency, on the shared appointment lock", () => {
-  // Two REAL connections, each holding an open transaction, so the interleaving
-  // is genuine rather than simulated. Neither side may rely on a pre-read or on
-  // the UI having disabled a button.
   const pool = new Pool({ connectionString: resolveLocalDbUrl(), max: 6 });
   afterAll(async () => {
     await pool.end();
@@ -666,7 +602,6 @@ describe("0187 — concurrency, on the shared appointment lock", () => {
       [s.studioId, s.appointmentId, LIVE],
     );
     expect(settled.rows[0].result).toBe("recorded");
-    // Settlement is COMMITTED-PENDING: it holds the advisory key.
 
     const claimer = await pool.connect();
     await claimer.query("begin");
@@ -682,7 +617,6 @@ describe("0187 — concurrency, on the shared appointment lock", () => {
         return r;
       });
 
-    // It must BLOCK on the advisory key rather than proceed on a stale read.
     await new Promise((r) => setTimeout(r, 400));
     expect(claimResolved).toBe(false);
 
@@ -694,8 +628,6 @@ describe("0187 — concurrency, on the shared appointment lock", () => {
     await claimer.query("rollback");
     claimer.release();
 
-    // Retired by the settlement inside the same locked transaction, never
-    // charged.
     const after = await adminQuery(
       `select status, cancelled_by_practitioner_id from public.payment_charge_attempts where id=$1`,
       [attemptId],
@@ -738,8 +670,6 @@ describe("0187 — concurrency, on the shared appointment lock", () => {
     claimer.release();
 
     const settle = await settlePromise;
-    // The claim advanced the attempt to pending_stripe, which is money in
-    // flight, so the attestation is refused.
     expect(settle.rows[0].result).toBe("card_payment_exists");
     await settler.query("rollback");
     settler.release();
@@ -755,7 +685,6 @@ describe("0187 — concurrency, on the shared appointment lock", () => {
     ]);
     const results = [a.result, b.result].sort();
     expect(results).toEqual(["already_settled", "recorded"]);
-    // Both callers are pointed at the record that actually holds the truth.
     expect(a.settlement_id).toBe(b.settlement_id);
 
     const rows = await liveRows(s.studioId);
@@ -767,9 +696,6 @@ describe("0187 — concurrency, on the shared appointment lock", () => {
     const first = await record(s.practitionerUserId, s.studioId, s.appointmentId, "paid_cash", 4500);
     expect(first.result).toBe("recorded");
 
-    // The same submission again — a double-click, a retried server action, a
-    // resent POST. No idempotency token is supplied because none exists: the
-    // natural key IS the idempotency key.
     const replay = await record(s.practitionerUserId, s.studioId, s.appointmentId, "paid_cash", 4500);
     expect(replay.result).toBe("already_settled");
     expect(replay.settlement_id).toBe(first.settlement_id);
@@ -801,7 +727,6 @@ describe("0187 — a PREPARED card charge never dead-ends settlement", () => {
     expect(await statusOf(id)).toBe("cancelled");
     expect(await liveRows(s.studioId)).toHaveLength(1);
 
-    // A later card claim then meets the settlement, not the retired row.
     const claim = await adminQuery(
       `select result from public.claim_session_payment_charge_attempt($1,$2,$3)`,
       [id, s.practitionerId, `idem_${id}`],
@@ -853,7 +778,6 @@ describe("0187 — a PREPARED card charge never dead-ends settlement", () => {
     ).rows[0];
     expect(after).toEqual(before);
 
-    // And the row still EXISTS: a prepared-then-abandoned charge is history.
     const n = await adminQuery(
       `select count(*)::int n from public.payment_charge_attempts where studio_id=$1`,
       [s.studioId],
@@ -882,7 +806,6 @@ describe("0187 — a PREPARED card charge never dead-ends settlement", () => {
     expect(
       (await record(s.practitionerUserId, s.studioId, s.appointmentId, "paid_cash", 4500, TEST_MODE)).result,
     ).toBe("recorded");
-    // Still succeeded, still refunded: no history rewritten.
     const row = (
       await adminQuery(
         `select status, refund_status from public.payment_charge_attempts where id=$1`,
@@ -926,13 +849,12 @@ describe("0187 — a PREPARED card charge never dead-ends settlement", () => {
         });
 
       await new Promise((r) => setTimeout(r, 400));
-      expect(resolved).toBe(false); // blocked on the shared key
+      expect(resolved).toBe(false);
 
       await claimer.query("commit");
       claimer.release();
 
       const out = await settle;
-      // The charge is IN FLIGHT at Stripe. It is not retired and not overridden.
       expect(out.rows[0].result).toBe("card_payment_exists");
       await settler.query("rollback");
       settler.release();
@@ -956,7 +878,6 @@ describe("0187 — a PREPARED card charge never dead-ends settlement", () => {
     expect(a.settlement_id).toBe(b.settlement_id);
     expect(await liveRows(s.studioId)).toHaveLength(1);
 
-    // Cancelled once, by one actor, with one timestamp.
     const row = (
       await adminQuery(
         `select status, cancelled_at, cancelled_by_practitioner_id
@@ -968,7 +889,6 @@ describe("0187 — a PREPARED card charge never dead-ends settlement", () => {
     expect(row.cancelled_at).not.toBeNull();
     expect(row.cancelled_by_practitioner_id).toBe(s.practitionerId);
 
-    // Replay returns the existing truth and retires nothing further.
     const replay = await record(s.practitionerUserId, s.studioId, s.appointmentId, "paid_cash", 4500, TEST_MODE);
     expect(replay.result).toBe("already_settled");
     expect(replay.settlement_id).toBe(a.settlement_id);
@@ -977,16 +897,10 @@ describe("0187 — a PREPARED card charge never dead-ends settlement", () => {
 });
 
 describe("0187 — A REFUSED SETTLEMENT MUTATES ZERO ATTEMPT ROWS", () => {
-  // THE ORDERING LAW. A refusal below is a plain `return query` — a normal
-  // return, which COMMITS — so retiring first and refusing afterwards silently
-  // cancelled a practitioner's prepared charge and then told her the settlement
-  // could not be recorded. Every case here proves the ready row survives.
   const statusOf = async (id: string) =>
     (await adminQuery(`select status from public.payment_charge_attempts where id=$1`, [id]))
       .rows[0].status as string;
 
-  /** A second attempt on a SECOND session of the same appointment. The active
-   *  uniqueness index is (session_id, stripe_livemode), so this is legal. */
   async function secondAttempt(s: PaymentScenario, status: string): Promise<string> {
     const sessionId = randomUUID();
     const id = randomUUID();
@@ -1029,7 +943,6 @@ describe("0187 — A REFUSED SETTLEMENT MUTATES ZERO ATTEMPT ROWS", () => {
     expect(
       (await record(s.practitionerUserId, s.studioId, s.appointmentId, "paid_cash", 4500, TEST_MODE)).result,
     ).toBe("recorded");
-    // A charge prepared AFTERWARDS, e.g. in another tab.
     const ready = await secondAttempt(s, "ready");
 
     const out = await record(s.practitionerUserId, s.studioId, s.appointmentId, "paid_e_transfer", 4500, TEST_MODE);
@@ -1078,8 +991,6 @@ describe("0187 — A REFUSED SETTLEMENT MUTATES ZERO ATTEMPT ROWS", () => {
       await adminQuery(`select id from public.payment_charge_attempts where studio_id=$1`, [s.studioId])
     ).rows[0].id as string;
     await secondAttempt(s, "succeeded");
-    // TEST_MODE, because the seeded attempts are test-mode rows: in a LIVE
-    // deployment test money is deliberately ignored (the asymmetric rule).
     expect(
       (await waive(s.practitionerUserId, s.studioId, s.appointmentId, 4500, TEST_MODE)).result,
     ).toBe("card_payment_exists");
@@ -1091,8 +1002,6 @@ describe("0187 — A REFUSED SETTLEMENT MUTATES ZERO ATTEMPT ROWS", () => {
     const ready = (
       await adminQuery(`select id from public.payment_charge_attempts where studio_id=$1`, [s.studioId])
     ).rows[0].id as string;
-    // A service the studio priced above what a settlement snapshot can hold.
-    // services.price_cents is bounded only by >= 0.
     const svc = randomUUID();
     await adminQuery(
       `insert into public.services (id, studio_id, name, price_cents) values ($1,$2,$3,250000)`,
@@ -1120,12 +1029,9 @@ describe("0187 — A REFUSED SETTLEMENT MUTATES ZERO ATTEMPT ROWS", () => {
       await adminQuery(`select cancelled_at from public.payment_charge_attempts where id=$1`, [first])
     ).rows[0].cancelled_at;
 
-    // A charge prepared after the settlement, then a replayed submission.
     const later = await secondAttempt(s, "ready");
     const replay = await record(s.practitionerUserId, s.studioId, s.appointmentId, "paid_cash", 4500, TEST_MODE);
     expect(replay.result).toBe("already_settled");
-    // The later attempt is NOT collateral damage, and the first cancellation is
-    // not re-stamped.
     expect(await statusOf(later)).toBe("ready");
     expect(
       (await adminQuery(`select cancelled_at from public.payment_charge_attempts where id=$1`, [first]))
@@ -1139,8 +1045,6 @@ describe("0187 — A REFUSED SETTLEMENT MUTATES ZERO ATTEMPT ROWS", () => {
       await adminQuery(`select id from public.payment_charge_attempts where studio_id=$1`, [s.studioId])
     ).rows[0].id as string;
 
-    // Driven through a transaction the test aborts after the command returns,
-    // which is exactly what a raise inside the insert would do.
     const pool = new Pool({ connectionString: resolveLocalDbUrl(), max: 2 });
     try {
       const c = await pool.connect();
@@ -1154,7 +1058,6 @@ describe("0187 — A REFUSED SETTLEMENT MUTATES ZERO ATTEMPT ROWS", () => {
         [s.studioId, s.appointmentId, TEST_MODE],
       );
       expect(r.rows[0].result).toBe("recorded");
-      // Inside the transaction the row is retired...
       expect(
         (await c.query(`select status from public.payment_charge_attempts where id=$1`, [ready]))
           .rows[0].status,
@@ -1165,8 +1068,6 @@ describe("0187 — A REFUSED SETTLEMENT MUTATES ZERO ATTEMPT ROWS", () => {
       await pool.end();
     }
 
-    // ...and outside it, nothing happened at all. Retirement and settlement are
-    // one atom.
     expect(await statusOf(ready)).toBe("ready");
     expect(await liveRows(s.studioId)).toHaveLength(0);
   });
@@ -1176,8 +1077,6 @@ describe("0187 — A REFUSED SETTLEMENT MUTATES ZERO ATTEMPT ROWS", () => {
     const ready = (
       await adminQuery(`select id from public.payment_charge_attempts where studio_id=$1`, [s.studioId])
     ).rows[0].id as string;
-    // Something reached Stripe and the row has not caught up. Erasing this is
-    // the one thing worse than blocking.
     await adminQuery(
       `update public.payment_charge_attempts set stripe_payment_intent_id='pi_evidence' where id=$1`,
       [ready],
@@ -1196,10 +1095,6 @@ describe("0187 — A REFUSED SETTLEMENT MUTATES ZERO ATTEMPT ROWS", () => {
 });
 
 describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
-  // The webhook used to move `ready` straight to `succeeded` with no lock, and
-  // it is the ONLY writer that turns a retirable state into money. Both
-  // orderings below were broken before it took the key: one double-collected,
-  // the other lost a real Stripe success to an ops alert.
   const pool = new Pool({ connectionString: resolveLocalDbUrl(), max: 6 });
   afterAll(async () => {
     await pool.end();
@@ -1239,9 +1134,6 @@ describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
   });
 
   it("ORDERING 1 — settlement holds the key; the webhook waits, then REFUSES", async () => {
-    // The double-collection ordering. Before the mutex, the webhook read a
-    // ready row, the settlement committed, and the webhook flipped it to
-    // succeeded anyway — leaving card money AND a live cash record.
     const s = await scenario({ attempt: "ready" });
     const id = await attemptOf(s.studioId);
 
@@ -1272,19 +1164,16 @@ describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
       });
 
     await new Promise((r) => setTimeout(r, 400));
-    expect(done).toBe(false); // genuinely blocked on the shared key
+    expect(done).toBe(false);
 
     await settler.query("commit");
     settler.release();
 
     const out = await hookPromise;
-    // It sees the committed settlement and refuses to create money beside it.
     expect(out.rows[0].result).toBe("settled_externally_conflict");
     await hook.query("commit");
     hook.release();
 
-    // NO DOUBLE COLLECTION: the attempt was retired by the settlement and was
-    // never flipped to succeeded.
     const row = await rowOf(id);
     expect(row.status).toBe("cancelled");
     expect(row.charged_at).toBeNull();
@@ -1294,8 +1183,6 @@ describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
   });
 
   it("ORDERING 2 — the webhook holds the key; the settlement waits, then refuses", async () => {
-    // The lost-success ordering. Before the mutex, the settlement could retire
-    // the row out from under a real Stripe success.
     const s = await scenario({ attempt: "ready" });
     const id = await attemptOf(s.studioId);
 
@@ -1332,8 +1219,6 @@ describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
     hook.release();
 
     const out = await settlePromise;
-    // Real money moved. The attestation is refused rather than recorded beside
-    // it, and the succeeded row is NOT retired.
     expect(out.rows[0].result).toBe("card_payment_exists");
     await settler.query("commit");
     settler.release();
@@ -1359,10 +1244,8 @@ describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
     const s = await scenario({ attempt: "ready" });
     const id = await attemptOf(s.studioId);
     await record(s.practitionerUserId, s.studioId, s.appointmentId, "still_owes", 4500, TEST_MODE);
-    // The settlement retired the prepared attempt, so this one is terminal.
     expect((await reconcile(id)).rows[0].result).toBe("terminal_mismatch");
 
-    // A charge prepared AFTER the debt was recorded reconciles normally.
     const later = randomUUID();
     await adminQuery(
       `insert into public.payment_charge_attempts
@@ -1408,8 +1291,6 @@ describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
         `select has_function_privilege('reconcile_card_payment_succeeded(uuid,text,text)','execute') x`,
       ),
     );
-    // 0239 closes the historical unbound service API; postgres-only historical
-    // mutex tests above intentionally still exercise its private implementation.
     expect(svc.rows[0].x).toBe(false);
     const bound = await asRole("service_role", (q) => q(
       "select has_function_privilege('reconcile_bound_payment_event(uuid,text,text,uuid,text,boolean,jsonb)','execute') x",
@@ -1418,9 +1299,6 @@ describe("0187 — THE WEBHOOK IS THE THIRD PARTY TO THE LOCK", () => {
   });
 
   it("CENSUS — every writer that can create card money holds the shared key", async () => {
-    // The mutex is only as good as its completeness. Any function that moves an
-    // attempt INTO 'succeeded' must take the appointment key; if a new one
-    // appears without it, the window reopens silently.
     const r = await adminQuery(
       `select p.proname, pg_get_functiondef(p.oid) def
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -1478,8 +1356,6 @@ describe("0187 — privileges", () => {
   });
 });
 
-// PAY-001 / 0239: new service entry point binds event facts under the same mutex.
-// The historical postgres-only 0187 races above continue to prove that mutex.
 describe("0239 — bound signed payment event command", () => {
   async function prepared() {
     const s = await scenario({ attempt: "ready" });
@@ -1611,8 +1487,6 @@ describe("0239 — bound signed payment event command", () => {
     expect(await read()).toEqual(before);
   });
 
-
-  // 0240 cumulative SOURCE ONLY: no local DB authority or execution implied.
   function cumulative(p: Awaited<ReturnType<typeof prepared>>) {
     const first = Math.floor(p.row.amount_cents / 2);
     const component = (amount: number) => ({ object_type: "refund", refund_id: `re_part_${randomUUID()}`,
@@ -1679,7 +1553,6 @@ describe("0239 — bound signed payment event command", () => {
       { amount_cents: 9007199254740992 }, { amount_cents: 0 }, { amount_cents: parts[0].amount_cents + 1 },
       { refund_status: "pending" }, { refund_status: "requires_action" }, { refund_status: "unknown" },
     ];
-    // Use a genuinely different currency even if fixture setup changes later.
     mutations[3] = { currency: p.row.currency === "usd" ? "cad" : "usd" };
     for (const patch of mutations) {
       expect((await bound(p, { ...evidence, charge_refund_components: [{ ...parts[0], ...patch }, parts[1]] }, "charge.refunded")).rows[0].result).toBe("refund_evidence_refused");

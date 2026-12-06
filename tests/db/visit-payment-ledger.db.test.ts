@@ -3,12 +3,6 @@ import { randomUUID } from "node:crypto";
 import { adminQuery, asUser, closePool, seedMember } from "./helpers/harness";
 import { cleanupPaymentScenario, seedEligibleQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
-// 0393 — the visit payment ledger (HON-123 / HON-122), the TABLE half: what the database refuses on its own.
-// The commands are 0394. Here every write is made as the table owner, to prove the constraints and guards that stand
-// behind those commands: one live bill per visit, a transfer that is not "paid" until it is confirmed, no refund that
-// exceeds its payment (also under a race), append-only history, and the legacy single refund kept true by the mirror.
-// $225.00 is the synthetic fixture amount of the payment seed (Sam's acceptance example).
-
 const created: string[] = [];
 async function scenario(opts: Parameters<typeof seedEligibleQuickCheckoutScenario>[0] = {}): Promise<PaymentScenario> {
   const s = await seedEligibleQuickCheckoutScenario({ attempt: "succeeded", ...opts });
@@ -109,14 +103,11 @@ describe("visit_bills", () => {
     const first = await bill(s, 22500);
     await expect(bill(s, 10000)).rejects.toThrow(/visit_bills_one_live_per_appointment|duplicate key/);
 
-    // A price reduction is a NEW version; the old one is retired once.
     const next = await adminQuery(
       `insert into public.visit_bills (studio_id, appointment_id, currency, total_cents, created_by_practitioner_id, supersedes_id, supersede_reason)
        select studio_id, appointment_id, currency, 18500, created_by_practitioner_id, id, 'goodwill' from public.visit_bills where id=$1 returning id`,
       [first],
     ).catch((e) => e);
-    // The old version is still live until it is retired, so the unique index refuses the successor first: the command
-    // (0394) retires and inserts in ONE transaction with the old row retired first.
     expect(next instanceof Error).toBe(true);
     await adminQuery("begin");
     try {
@@ -170,7 +161,6 @@ describe("visit_external_payments", () => {
       [transfer, s.practitionerId],
     );
     expect((await adminQuery(`select state, confirmed_at is not null as c from public.visit_external_payments where id=$1`, [transfer])).rows[0]).toEqual({ state: "confirmed", c: true });
-    // Final: neither a void nor an edit of a confirmed payment.
     await expect(
       adminQuery(`update public.visit_external_payments set state='voided', voided_by_practitioner_id=$2, void_reason='x' where id=$1`, [transfer, s.practitionerId]),
     ).rejects.toThrow(/not allowed/);
@@ -212,15 +202,11 @@ describe("payment_refunds", () => {
     expect(a.amount_cents).toBe(22500);
     expect(await refundable(a.id, null)).toBe(22500);
 
-    // One refund is in flight per card payment at a time (0393 one-pending index): this one settles before the next is asked for.
     await refund(s, { attemptId: a.id }, 4000, { status: "succeeded" });
     expect(await refundable(a.id, null)).toBe(18500);
-    // More than is left: refused by the database.
     await expect(refund(s, { attemptId: a.id }, 18501)).rejects.toThrow(/more than the 18500 cents still refundable/);
-    // A failed refund holds nothing back ...
     await refund(s, { attemptId: a.id }, 18500, { status: "failed" });
     expect(await refundable(a.id, null)).toBe(18500);
-    // ... so the exact remainder can still be refunded, and then nothing is left.
     await refund(s, { attemptId: a.id }, 18500);
     expect(await refundable(a.id, null)).toBe(0);
     await expect(refund(s, { attemptId: a.id }, 1)).rejects.toThrow(/still refundable/);
@@ -246,9 +232,7 @@ describe("payment_refunds", () => {
     await refund(s, { externalId: cash }, 2000);
     expect(await refundable(null, cash)).toBe(3000);
     await expect(refund(s, { externalId: cash }, 3001)).rejects.toThrow(/still refundable/);
-    // Cash cannot be "pending" or "failed": it was handed back or it was not.
     await expect(refund(s, { externalId: cash }, 100, { status: "pending_stripe" })).rejects.toThrow(/confirmed_check|external_status_check/);
-    // Stripe-only evidence cannot ride on an external refund.
     await expect(
       adminQuery(
         `insert into public.payment_refunds (studio_id, appointment_id, external_payment_id, amount_cents, currency, kind, reason, status, submission_id, stripe_refund_id, confirmed_by_practitioner_id)
@@ -271,7 +255,6 @@ describe("payment_refunds", () => {
         [s.studioId, s.appointmentId, a.id, cash, randomUUID(), s.practitionerId],
       ),
     ).rejects.toThrow(/one_payment_check/);
-    // A refund filed under another studio's id for this payment is refused.
     await expect(
       adminQuery(
         `insert into public.payment_refunds (studio_id, appointment_id, attempt_id, amount_cents, currency, kind, reason, status, submission_id)
@@ -296,7 +279,6 @@ describe("payment_refunds", () => {
     await expect(adminQuery(`update public.payment_refunds set status='failed' where id=$1`, [id])).rejects.toThrow(/settled refund is final/);
     await expect(adminQuery(`update public.payment_refunds set platform_fee_returned_cents=6 where id=$1`, [id])).rejects.toThrow(/written once/);
     await expect(adminQuery(`delete from public.payment_refunds where id=$1`, [id])).rejects.toThrow(/never deleted/);
-    // A fee returned can never exceed the refund it came with.
     const second = await refund(s, { attemptId: a.id }, 100);
     await expect(adminQuery(`update public.payment_refunds set platform_fee_returned_cents=101 where id=$1`, [second.rows[0].id])).rejects.toThrow(/payment_refunds_fee_check/);
   });
@@ -306,7 +288,6 @@ describe("the legacy single refund", () => {
   it("is mirrored into one row while the older code still writes the attempt's refund columns, and it counts against the cap", async () => {
     const s = await scenario();
     const a = await attemptOf(s);
-    // The older code: full refund claimed, then settled.
     await adminQuery(`update public.payment_charge_attempts set refund_status='pending_stripe', refund_amount_cents=amount_cents, refund_idempotency_key=$2 where id=$1`, [a.id, `hone:payment_refund:${a.id}`]);
     let rows = (await adminQuery(`select amount_cents, status, legacy, kind from public.payment_refunds where attempt_id=$1`, [a.id])).rows;
     expect(rows).toEqual([{ amount_cents: 22500, status: "pending_stripe", legacy: true, kind: "payment_reversal" }]);
@@ -315,7 +296,6 @@ describe("the legacy single refund", () => {
     expect(rows).toEqual([{ amount_cents: 22500, status: "succeeded", legacy: true }]);
     expect(await refundable(a.id, null)).toBe(0);
     await expect(refund(s, { attemptId: a.id }, 1)).rejects.toThrow(/still refundable/);
-    // A legacy row is written only by the mirror.
     await expect(adminQuery(`update public.payment_refunds set status='failed' where attempt_id=$1`, [a.id])).rejects.toThrow(/written only by the mirror/);
   });
 
@@ -326,8 +306,6 @@ describe("the legacy single refund", () => {
     await adminQuery(`update public.payment_charge_attempts set refund_status='failed' where id=$1`, [a.id]);
     expect(await refundable(a.id, null)).toBe(22500);
     await refund(s, { attemptId: a.id }, 4000);
-    // The older code now tries a FULL refund of an attempt that already has a partial one: the cap refuses the mirror,
-    // and with it the legacy write (the money was never asked for twice).
     await expect(
       adminQuery(`update public.payment_charge_attempts set refund_status='pending_stripe', refund_amount_cents=amount_cents where id=$1`, [a.id]),
     ).rejects.toThrow(/still refundable/);

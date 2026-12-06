@@ -1,7 +1,3 @@
-// HON-58: concurrency of the legal-identity save (saveLegalIdentityAction). The action writes with a conditional UPDATE (every
-// loaded name part in the WHERE) or, when there was no row at load, an INSERT whose unique violation (23505) means "changed by
-// someone else". These tests run that exact statement shape as the signed-in practitioner. Synthetic values only.
-// Known limit (documented, not tested as a pass): the compare is by value, so a change A -> B -> A between load and save is not seen.
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, asUser, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 
@@ -17,7 +13,6 @@ const seedRow = (s: SeededStudio, p: Parts) =>
     [s.clientId, s.studioId, p.given, p.middle, p.family],
   );
 
-/** The action's conditional UPDATE. Returns the number of rows it changed. */
 const conditionalUpdate = (s: SeededStudio, next: Parts, baseline: Parts, updatedBy: string | null = null) =>
   asUser(s.userId, async (q) =>
     (
@@ -34,7 +29,6 @@ const conditionalUpdate = (s: SeededStudio, next: Parts, baseline: Parts, update
     ).rows.length,
   );
 
-/** The action's INSERT. Resolves to "inserted" or the SQLSTATE of the refusal. */
 const insertRow = (s: SeededStudio, p: Parts) =>
   asUser(s.userId, async (q) => {
     await q(
@@ -215,8 +209,6 @@ describe("legal identity save: concurrency", () => {
     await seedRow(s, BASE);
     await adminQuery(`update public.client_legal_identities set legal_given_name = 'Interim' where client_id = $1`, [s.clientId]);
     await adminQuery(`update public.client_legal_identities set legal_given_name = 'Given' where client_id = $1`, [s.clientId]);
-    // Documents the gap: the save applies, although the row changed twice since the page loaded. The revision (now 3) is the signal
-    // a follow-up could compare instead of the values.
     expect(await conditionalUpdate(s, { given: "Mine", middle: null, family: "Family" }, BASE)).toBe(1);
   });
 });

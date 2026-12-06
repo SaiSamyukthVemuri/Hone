@@ -27,7 +27,6 @@ it("email and phone present: shows both, with mailto, tel, copy and the entry li
   expect(h.querySelector('a[href="mailto:a@example.test"]')).not.toBeNull();
   expect(h.querySelector('a[href="tel:+15550100"]')).not.toBeNull();
   expect(h.querySelector(`a[href="/waitlist#entry-${ID}"]`)).not.toBeNull();
-  // Visible label is just "Copy"; the accessible name says which one.
   expect(h.querySelector('button[aria-label="Copy email"]')?.textContent).toBe("Copy");
   expect(h.querySelector('button[aria-label="Copy phone"]')?.textContent).toBe("Copy");
 });
@@ -86,9 +85,7 @@ it("the phone Copy button writes the STORED value, not the formatted display tex
   const write = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
   const h = render(createElement(ReplyContactDetails, { entryId: ID, contact: { kind: "entry", email: null, phone: "4165550123" } }));
-  // The card SHOWS it formatted for reading...
   expect(h.textContent).toContain("(416) 555-0123");
-  // ...but Copy and Call keep the stored dialable digits.
   await act(async () => { h.querySelector<HTMLButtonElement>('button[aria-label="Copy phone"]')!.click(); });
   expect(write).toHaveBeenCalledTimes(1);
   expect(write).toHaveBeenCalledWith("4165550123");

@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { collectedMoneyLines, type CollectedMoneyRow } from "@/lib/finance/collected-money-lines";
 
-// Sam's ruling on fees in owner totals, pinned. Synthetic rows only.
 const ROOT = path.resolve(__dirname, "../../..");
 const row = (over: Partial<CollectedMoneyRow> = {}): CollectedMoneyRow => ({
   chargeReason: "no_show_fee", status: "succeeded", amountCents: 5000, currency: "cad",

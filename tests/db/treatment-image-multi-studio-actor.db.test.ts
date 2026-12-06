@@ -1,21 +1,3 @@
-// TREATMENT-IMAGE ACTOR ACROSS MULTI-STUDIO MEMBERSHIP — 0178.
-//
-// 0168 resolved the actor with `where user_id = auth.uid() and active limit 1`,
-// with no studio scope and no ORDER BY. For a human who is an active
-// practitioner in TWO studios that is a planner-dependent choice: the same call
-// could resolve to either membership, and the commands then validated the
-// resource against whichever studio came back. The consequence was
-// NONDETERMINISM AND INTERMITTENT REFUSAL — the resource check meant a wrong
-// pick failed closed rather than attributing across tenants — but "usually
-// right" is not an authorization model.
-//
-// 0178 inverts the order:  RESOURCE -> STUDIO -> ACTIVE PRACTITIONER THERE.
-//
-// WHY THESE CASES WOULD BE FLAKY, NOT RED, AGAINST THE OLD HELPER: they assert
-// the SPECIFIC practitioner id attributed for each studio. Under `limit 1` the
-// answer depended on the plan, so a run could pass by luck. That is exactly why
-// the assertions name ids instead of merely checking "it worked".
-
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
@@ -30,7 +12,6 @@ const CHECK_VIOLATION = "23514";
 
 let A: SeededStudio;
 let B: SeededStudio;
-/** ONE human, active in BOTH studios. */
 let sharedUser: string;
 let practInA: string;
 let practInB: string;
@@ -91,8 +72,6 @@ describe("0178 — treatment-image actor is resolved PER RESOURCE STUDIO", () =>
   });
 
   it("uploading for studio B's client attributes studio B's practitioner", async () => {
-    // THE CASE THE OLD HELPER COULD NOT ANSWER. Same human, same session, other
-    // studio — the attribution must follow the RESOURCE, not the planner.
     const id = randomUUID();
     const r = await userQuery(sharedUser, CREATE, createArgs(id, B.studioId, B.clientId));
     expect(r.rows[0].id).toBe(id);
@@ -103,8 +82,6 @@ describe("0178 — treatment-image actor is resolved PER RESOURCE STUDIO", () =>
   });
 
   it("attribution is STABLE across repeated interleaved writes", async () => {
-    // Order-dependence is the failure mode, so alternate studios and assert
-    // every single attribution rather than sampling one.
     for (let i = 0; i < 4; i++) {
       const target = i % 2 === 0 ? A : B;
       const expected = i % 2 === 0 ? practInA : practInB;
@@ -132,9 +109,6 @@ describe("0178 — treatment-image actor is resolved PER RESOURCE STUDIO", () =>
 
 describe("0178 — a non-member cannot be attributed, and learns nothing", () => {
   it("CREATE for another studio's client is refused with the SAME message as a nonexistent client", async () => {
-    // NON-DISCLOSURE. `C`'s owner is a member of neither A nor B. "That client
-    // is not available." must cover both "no such client" and "not your studio",
-    // or the wording itself becomes a tenant-existence oracle.
     const C = await seedStudio("mstudio-c");
     const codes: Array<string | undefined> = [];
     for (const clientId of [A.clientId, randomUUID()]) {
@@ -153,8 +127,6 @@ describe("0178 — a non-member cannot be attributed, and learns nothing", () =>
     const id = randomUUID();
     await userQuery(sharedUser, CREATE, createArgs(id, A.studioId, A.clientId));
 
-    // Real image, real client, but the caller is not an active member of its
-    // studio: indistinguishable from "unknown image".
     const note = await userQuery(C.userId, NOTE, [id, A.clientId, "x"]);
     expect(note.rows[0].id).toBeNull();
     const arch = await userQuery(C.userId, ARCHIVE, [id, A.clientId]);
@@ -162,7 +134,6 @@ describe("0178 — a non-member cannot be attributed, and learns nothing", () =>
     const unknown = await userQuery(C.userId, NOTE, [randomUUID(), A.clientId, "x"]);
     expect(unknown.rows[0].id).toBeNull();
 
-    // ...and nothing was mutated.
     const img = await readImage(id);
     expect(img.practitioner_note).toBeNull();
     expect(img.deleted_at).toBeNull();
@@ -195,8 +166,6 @@ describe("0178 — the actor helper itself", () => {
               has_function_privilege('service_role',  'public.treatment_image_actor(uuid)', 'EXECUTE') svc_x`,
       [A.studioId, randomUUID()],
     );
-    // Run as the table owner, so the auth.uid() predicate matches nothing —
-    // what matters here is the SHAPE and the grant posture.
     expect(r.rows[0].in_c).toBe(0);
     expect(r.rows[0].auth_x).toBe(false);
     expect(r.rows[0].anon_x).toBe(false);
@@ -204,8 +173,6 @@ describe("0178 — the actor helper itself", () => {
   });
 
   it("the old GLOBAL no-argument helper is gone", async () => {
-    // Leaving it would preserve the exact nondeterministic selection 0178
-    // exists to remove, one call site away.
     const r = await adminQuery(
       `select count(*)::int n from pg_proc p join pg_namespace n on n.oid=p.pronamespace
         where n.nspname='public' and p.proname='treatment_image_actor'

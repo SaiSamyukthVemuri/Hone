@@ -73,9 +73,6 @@ describe("SCH-005 calendar range completeness", () => {
   });
 });
 
-// Migration-order safety: the missing-column detector is column-scoped so the
-// calendar read + settings write fall back ONLY when calendar_color is genuinely
-// absent (app deployed before 0153), and NEVER swallow unrelated DB errors.
 describe("isMissingColumnError — column-scoped, migration-order safe", () => {
   it("detects a missing SELECT column (42703) that names the column", () => {
     expect(isMissingColumnError({ code: "42703", message: 'column services.calendar_color does not exist' }, "calendar_color")).toBe(true);
@@ -100,7 +97,6 @@ describe("isMissingColumnError — column-scoped, migration-order safe", () => {
   });
 });
 
-
 describe("SCH-005 moving appointments cannot shift an unread row behind an offset", () => {
   it.each(["move outside view", "delete", "move later"])("preserves unread appointments when a prior-page row changes: %s", async (change) => {
     seedAppointments(9); calendar.cap = 3;
@@ -111,8 +107,6 @@ describe("SCH-005 moving appointments cannot shift an unread row behind an offse
       else prior.starts_at = change === "move outside view" ? END : "2026-10-20T23:00:00Z";
     };
     const rows = await getAppointmentsForRange("A", START, END);
-    // Captured rows are snapshots, not a whole-range transaction. A change to
-    // an already-read row must not drop an untouched later appointment.
     expect(rows.map((row) => row.id).sort()).toEqual(Array.from({ length: 9 }, (_, i) => String(i).padStart(5, "0")));
     expect(calendar.requests.every((q) => q.studio === "A" && q.start === START && q.end === END
       && q.columns.includes("appointments_practitioner_same_studio_fk") && q.columns.includes("client:clients"))).toBe(true);

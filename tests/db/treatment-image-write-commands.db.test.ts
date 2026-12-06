@@ -11,21 +11,6 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 
-// ===========================================================================
-// L18 Phase 4 — treatment_images write commands (migration 0168)
-// ===========================================================================
-//
-// Three runtime writers wrote public.treatment_images directly. Three
-// fixed-purpose commands replace them. These are SECURITY DEFINER and bypass
-// RLS, so each re-establishes the tenant boundary itself.
-//
-// STORAGE IS NOT IN SCOPE HERE. These commands only write the metadata row;
-// they cannot upload, sign or delete a storage object, and the application
-// keeps its compensating cleanup because the two planes are not one
-// transaction.
-//
-// SCOPE: additive. No table privilege is revoked — asserted below.
-
 const CHECK_VIOLATION = "23514";
 
 let A: SeededStudio;
@@ -54,7 +39,6 @@ const newId = async () =>
 const pathFor = (studioId: string, clientId: string, id: string) =>
   `${studioId}/${clientId}/${id}.jpg`;
 
-/** Standard argument bag for a valid same-studio metadata write. */
 function createArgs(
   id: string,
   over: Partial<{
@@ -104,10 +88,6 @@ const readImage = async (id: string) =>
     )
   ).rows[0];
 
-// --------------------------------------------------------------------------
-// 1. Metadata creation.
-// --------------------------------------------------------------------------
-
 describe("0168 — create_treatment_image_metadata", () => {
   it("1. records a valid same-studio image and DERIVES uploaded_by", async () => {
     const id = await newId();
@@ -115,7 +95,7 @@ describe("0168 — create_treatment_image_metadata", () => {
     const row = await readImage(id);
     expect(row.studio_id).toBe(A.studioId);
     expect(row.client_id).toBe(A.clientId);
-    expect(row.uploaded_by).toBe(A.practitionerId); // the ACTOR
+    expect(row.uploaded_by).toBe(A.practitionerId);
     expect(row.storage_bucket).toBe("treatment-images");
     expect(row.deleted_at).toBeNull();
   });
@@ -191,10 +171,8 @@ describe("0168 — create_treatment_image_metadata", () => {
     await userQuery(A.userId, CREATE, createArgs(id, { blockId: blockA }));
     const row = await readImage(id);
     expect(row.session_block_id).toBe(blockA);
-    expect(row.session_id).toBe(sessionA); // derived from the block
+    expect(row.session_id).toBe(sessionA);
 
-    // A block can never be recorded without its session, and a mismatched
-    // session id is refused rather than silently ignored.
     const other = await seedSession(A);
     await expectDenied(
       A.userId,
@@ -240,10 +218,6 @@ describe("0168 — create_treatment_image_metadata", () => {
     expect(src).not.toMatch(/storage\./);
   });
 });
-
-// --------------------------------------------------------------------------
-// 2. Note.
-// --------------------------------------------------------------------------
 
 describe("0168 — set_treatment_image_note", () => {
   let imageId: string;
@@ -297,10 +271,6 @@ describe("0168 — set_treatment_image_note", () => {
   });
 });
 
-// --------------------------------------------------------------------------
-// 3. Archive.
-// --------------------------------------------------------------------------
-
 describe("0168 — archive_treatment_image", () => {
   it("19. soft-archives and DERIVES deleted_by from the actor", async () => {
     const id = await newId();
@@ -310,7 +280,7 @@ describe("0168 — archive_treatment_image", () => {
     expect(r.rows[0].archive_treatment_image).toBe(id);
     const row = await readImage(id);
     expect(row.deleted_at).not.toBeNull();
-    expect(row.deleted_by).toBe(m.practitionerId); // the ACTOR
+    expect(row.deleted_by).toBe(m.practitionerId);
   });
 
   it("20. the row still EXISTS — archive is soft, never a delete", async () => {
@@ -363,10 +333,6 @@ describe("0168 — archive_treatment_image", () => {
   });
 });
 
-// --------------------------------------------------------------------------
-// 4. Preserved protections and privileges.
-// --------------------------------------------------------------------------
-
 describe("0168 — preserved protections and privileges", () => {
   it("24. the exact trigger inventory retains integrity, finalized and sessionless-stage guards", async () => {
     const r = await adminQuery(
@@ -374,10 +340,7 @@ describe("0168 — preserved protections and privileges", () => {
         where tgrelid='public.treatment_images'::regclass and not tgisinternal
         order by tgname`,
     );
-    // 0232 adds the sessionless INSERT/UPDATE cleanup; keep this census closed.
     expect(r.rows.map((x) => x.tgname)).toEqual([
-      // 0232 (Codex 4308037526): clears a before/after label when the row
-      // loses its session.
       "treatment_images_clear_stage_without_session",
       "treatment_images_enforce_integrity",
       "treatment_images_guard_finalized",
@@ -396,8 +359,6 @@ describe("0168 — preserved protections and privileges", () => {
       blocked = true;
     }
     if (!blocked) {
-      // If the guard permits the metadata write, the legacy record's own
-      // status must still be untouched — that is the invariant 0160 protects.
       const sess = await adminQuery(
         `select record_status from public.sessions where id=$1`,
         [s.sessionId],
@@ -454,9 +415,6 @@ describe("0168 — preserved protections and privileges", () => {
   });
 
   it("28. direct table DML is revoked by 0169; 0168 itself revoked nothing", async () => {
-    // This phase revoked nothing — correct for its own scope. Migration 0169 is
-    // the cutover that removes the capability, so the assertion is INVERTED here
-    // rather than deleted, and SELECT is asserted retained.
     const r = await adminQuery(
       `select has_table_privilege('authenticated','public.treatment_images','INSERT') i,
               has_table_privilege('authenticated','public.treatment_images','UPDATE') u,

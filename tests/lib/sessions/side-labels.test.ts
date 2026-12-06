@@ -4,12 +4,6 @@ import {
   sessionBlockSideLabel,
 } from "@/lib/sessions/side-labels";
 
-// PR #162. Chloe asked whether "Bilateral" meant "both sides" while
-// charting a real session. The stored enum value MUST stay
-// "bilateral" because migration 0039 + server validation pin it; only
-// the display label changes. These tests pin both halves of that
-// contract so a future refactor cannot drift them apart.
-
 describe("SESSION_BLOCK_SIDE_OPTIONS pins the five canonical values", () => {
   it("carries exactly five options in canonical order", () => {
     expect(SESSION_BLOCK_SIDE_OPTIONS.map((o) => o.value)).toEqual([
@@ -27,7 +21,6 @@ describe("SESSION_BLOCK_SIDE_OPTIONS pins the five canonical values", () => {
     );
     expect(bilateral).toBeDefined();
     expect(bilateral?.label).toBe("Both sides");
-    // The prior "Bilateral" copy must NOT appear as a label.
     for (const opt of SESSION_BLOCK_SIDE_OPTIONS) {
       expect(opt.label).not.toBe("Bilateral");
     }
@@ -61,15 +54,6 @@ describe("sessionBlockSideLabel maps stored values to user-facing labels", () =>
     expect(sessionBlockSideLabel(undefined)).toBeNull();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Source-grep: the internal "bilateral" value must remain in:
-//   * server validation array in block-actions.ts
-//   * TypeScript SessionBlockSide union in lib/types/database.ts
-//   * migration 0039 CHECK constraint (immutable history)
-// A future refactor that renames the stored value would silently
-// break every existing session block row.
-// ---------------------------------------------------------------------------
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -108,14 +92,6 @@ describe("internal 'bilateral' value is unchanged", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The setup-form and the read-only blocks view both consume the
-// shared helper. Pin the imports + usage so a future PR cannot
-// reintroduce a local SIDE_OPTIONS array that drifts from the
-// canonical labels (which is exactly how the "Bilateral" copy
-// survived for so long).
-// ---------------------------------------------------------------------------
-
 describe("charting surfaces consume the shared side-labels helper", () => {
   it("block-setup-form imports SESSION_BLOCK_SIDE_OPTIONS from the shared helper", () => {
     const text = readFileSync(
@@ -128,9 +104,6 @@ describe("charting surfaces consume the shared side-labels helper", () => {
     expect(text).toMatch(
       /import \{ SESSION_BLOCK_SIDE_OPTIONS \} from "@\/lib\/sessions\/side-labels"/,
     );
-    // The local hardcoded SIDE_OPTIONS array (with "Bilateral") must
-    // be gone. Only the alias `const SIDE_OPTIONS = SESSION_BLOCK_SIDE_OPTIONS;`
-    // remains.
     expect(text).not.toMatch(
       /\{\s*value:\s*"bilateral",\s*label:\s*"Bilateral"\s*\}/,
     );
@@ -148,9 +121,6 @@ describe("charting surfaces consume the shared side-labels helper", () => {
       /import \{ sessionBlockSideLabel \} from "@\/lib\/sessions\/side-labels"/,
     );
     expect(text).toMatch(/sessionBlockSideLabel\(block\.side\)/);
-    // Prior shape pushed block.side raw; that path must be gone so a
-    // saved record with side='bilateral' no longer prints lowercase
-    // "bilateral" in the read view.
     expect(text).not.toMatch(/extras\.push\(block\.side\)/);
   });
 });

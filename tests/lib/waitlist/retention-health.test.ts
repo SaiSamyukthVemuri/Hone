@@ -12,7 +12,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: async (input: Record<string, unknown>) => {
     h.recorded.push(input);
-    // a recorded alert becomes a visible, unresolved row, as the real insert would
     h.alertsRows.push({ event: String(input.event), created_at: new Date(NOW).toISOString(), resolved_at: null });
   },
 }));
@@ -109,8 +108,8 @@ describe("the alert rules", () => {
     expect(kinds(healthy({ lastSuccessAt: new Date(NOW - RETENTION_MISSED_AFTER_SECONDS * 1000).toISOString() }))).toEqual([]);
   });
   it("a day-D 10:00 run that never happens is caught by the 08:00 check on day D+1", () => {
-    const lastSuccess = Date.parse("2026-11-10T10:00:00.000Z"); // day D-1's run; day D (11 Nov) never ran
-    const check = Date.parse("2026-11-12T08:00:00.000Z"); // 08:00 on D+1
+    const lastSuccess = Date.parse("2026-11-10T10:00:00.000Z");
+    const check = Date.parse("2026-11-12T08:00:00.000Z");
     expect(evaluateRetentionHealth(healthy({ lastSuccessAt: new Date(lastSuccess).toISOString() }), check, ctx()).findings.map((f) => f.kind)).toEqual(["missed"]);
   });
   it("failed: the last outcome is failed or partial_failure", () => {

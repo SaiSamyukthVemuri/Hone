@@ -2,10 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { PracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 
-// HON-44 (b): the dashboard's Service value and Payments cards are owner-only.
-// The page asks the loader for money only when the viewer is the owner, and the
-// snapshot renders money only when the loader returned it.
-
 vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ children }: { children: unknown }) => children,
 }));

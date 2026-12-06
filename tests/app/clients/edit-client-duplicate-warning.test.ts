@@ -1,14 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-58, Team review of #1084 (I1): editing a client could turn the record
-// into a probable duplicate (a phone or date of birth changed to another
-// client's) with no warning. The edit path now runs #1084's matcher
-// (lib/clients/possible-duplicate.ts, unchanged) when the edit changes an
-// identity field (name, phone or date of birth), never counts the client
-// being edited, and saves only when every probable duplicate was confirmed.
-// An edit that leaves those fields alone is not re-warned about a duplicate
-// that already existed.
-
 type Row = {
   id: string; studio_id: string; name: string; phone: string | null; sms_phone: string | null;
   date_of_birth: string | null; archived_at: string | null;
@@ -31,7 +22,6 @@ vi.mock("@/lib/supabase/queries", () => ({
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
-    // 0281: the edit is one function call; record its patch where the old chain recorded `.update(row)`.
     rpc: async (_name: string, args: { p_client_id: string; p_patch: Record<string, unknown> }) => {
       db.updates.push(JSON.parse(JSON.stringify(args.p_patch)));
       return { data: args.p_client_id, error: null };
@@ -53,7 +43,6 @@ vi.mock("@/lib/supabase/server", () => ({
         select: (c: string) => { columns = c; db.selects.push(c); return query; },
         eq: (k: string, v: unknown) => { filters.push([k, v]); return query; },
         limit: (n: number) => { limit = n; return query; },
-        // #1084's matcher pages by id (Codex P2 4365730664); a page holds at most 1000.
         gt: (k: string, v: string) => { expect(k).toBe("id"); after = v; return query; },
         order: (k: string, o: { ascending: boolean }) => { expect([k, o.ascending]).toEqual(["id", true]); ordered = true; return query; },
         range: (a: number, b: number) => { from = a; to = b; return query; },
@@ -72,7 +61,6 @@ vi.mock("@/lib/supabase/server", () => ({
         },
         update: (row: Record<string, unknown>) => {
           db.updates.push(row);
-          // update(patch).eq(...).is(...).select("id"): the conditional write reports the row it changed.
           const u = { eq: () => u, is: () => u, select: async () => ({ data: [{ id: "client-x" }], error: null }) };
           return u;
         },
@@ -97,7 +85,6 @@ async function edit(fields: Record<string, string>, confirm: string[] = []) {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
   for (const id of confirm) fd.append("confirm_possible_duplicate", id);
-  // The page's loaded values travel with the form; here they are the stored row as it stands.
   const stored = db.rows.find((r) => r.id === fields.client_id);
   if (stored && !fd.has("baseline")) {
     fd.set("baseline", JSON.stringify({
@@ -144,7 +131,6 @@ describe("HON-58 I1: an edit that creates a probable duplicate warns before savi
   });
 
   it("the client being edited is never its own duplicate", async () => {
-    // A name change runs the check, and the phone read returns Jane's own row.
     const { redirected } = await edit({ client_id: "client-jane", name: "Janie Smith", phone: "604 555 0199", date_of_birth: "1990-01-02" });
     expect(redirected).toBe("/clients/client-jane");
     expect(db.updates).toHaveLength(1);
@@ -194,8 +180,6 @@ describe("HON-58 I1: an edit that creates a probable duplicate warns before savi
   });
 });
 
-// The warning's button on the EDIT page must not say "new client": an edit
-// saves the existing record. ClientForm takes the label; create keeps its own.
 describe("HON-58 I1: the edit page's 'save anyway' wording", () => {
   it("the edit page asks to save the changes anyway, not to create a new client", async () => {
     const { readFileSync } = await import("node:fs");
@@ -207,8 +191,6 @@ describe("HON-58 I1: the edit page's 'save anyway' wording", () => {
   });
 });
 
-// Codex P2 on #1358 (0281): a stored name that is ALREADY over 200 characters (older data) must not block an edit of
-// another field. The length rule applies when the submitted name differs from the stored one.
 describe("legacy over-length stored name", () => {
   const LONG = "L".repeat(250);
   const LEGACY: Row = { id: "client-legacy", studio_id: "studio-A", name: LONG, phone: "250-555-0111", sms_phone: "+12505550111", date_of_birth: "1975-05-06", archived_at: null };

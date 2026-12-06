@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-44: the Team page decides whether to OFFER a receptionist invitation from the same switch the database guard reads
-// (platform_rollout_enabled_for('front_desk', studio)). The database stays the authority, so a failed read never hides the option.
-
 const db = vi.hoisted(() => ({
   result: { data: null as unknown, error: null as { message?: string } | null },
   throws: false,

@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The capacity estimate's outstanding-invitation count (HON-7, 0323). The scope columns
-// have no API grant, so the narrowed count comes from an owner-gated function; until it is
-// applied the action falls back to counting every live invitation and says so.
-
 const h = vi.hoisted(() => ({
   role: "owner" as string,
   rpc: vi.fn(),

@@ -7,8 +7,6 @@ import { classify, STORAGE_DB_TEST, WEBKIT_PAYMENT_SEEDS, storagePolicyDeps, tou
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { forwardClosure, reverseClosure } from "../../scripts/import-graph.mjs";
 
-// CI-SELECT-03. storage-photos used to start on ANY database change and webkit-hon-62 on ANY payment change. Each now starts only when a changed
-// file can alter what that lane executes, and fails safe (unreadable migration, shared infrastructure, the full matrix).
 type R = { storage_photos: boolean; webkit_surface: boolean; database: boolean; payment: boolean; full_matrix_required: boolean };
 const c = (...f: string[]) => classify(f) as R;
 
@@ -147,7 +145,6 @@ describe("storage_photos: grant hardening, policies and triggers on what the sto
     const root = mkdtempSync(path.join(tmpdir(), "storage-deps-"));
     mkdirSync(path.join(root, "supabase/migrations"), { recursive: true });
     const w = (n: string, t: string) => writeFileSync(path.join(root, "supabase/migrations", n), t);
-    // can_see_blob has no `$$ ... $$` body anywhere (defined by a tool, or in a form the parser does not read); the policy still calls it.
     w("0001_a.sql", 'create policy "p" on storage.objects for select using (public.can_see_blob(owner::uuid));');
     const d = storagePolicyDeps(root) as { fns: string[]; tables: string[] };
     expect(d.fns).toEqual(["can_see_blob"]);

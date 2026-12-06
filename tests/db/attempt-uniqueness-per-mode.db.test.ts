@@ -8,12 +8,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// Migration 0105: the active-attempt partial uniques on payment_charge_attempts
-// are now mode-scoped — (session_id, stripe_livemode) for session_payment and
-// (appointment_id, charge_reason, stripe_livemode) for fees. A test attempt no
-// longer blocks a live attempt for the same session/appointment/reason (and
-// vice versa); same-mode duplicate protection is preserved.
-
 let s: SeededStudio;
 
 beforeAll(async () => {
@@ -24,9 +18,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// Each appointment gets its own non-overlapping slot — the studio-wide
-// no_overlapping_active_appointments_per_studio exclusion constraint refuses
-// two appointments at the same time.
 let apptSlot = 0;
 async function seedAppointment(): Promise<string> {
   const id = randomUUID();
@@ -44,8 +35,6 @@ async function seedAppointment(): Promise<string> {
   return id;
 }
 
-// Live rows must carry a stripe_account_id (0101:
-// payment_charge_attempts_live_requires_account_check).
 async function insertSessionAttempt(
   sessionId: string,
   livemode: boolean,
@@ -103,7 +92,6 @@ describe("session_payment: per-mode active uniqueness", () => {
     await expect(insertSessionAttempt(sessionId, false)).rejects.toThrow(
       /payment_charge_attempts_active_session_payment_uniq/,
     );
-    // Same for live.
     await insertSessionAttempt(sessionId, true);
     await expect(insertSessionAttempt(sessionId, true)).rejects.toThrow(
       /payment_charge_attempts_active_session_payment_uniq/,
@@ -113,7 +101,6 @@ describe("session_payment: per-mode active uniqueness", () => {
   it("a terminal (cancelled) attempt frees the slot within its mode only", async () => {
     const { sessionId } = await seedSession(s);
     await insertSessionAttempt(sessionId, false, "cancelled");
-    // Active test attempt allowed after a terminal one.
     await expect(insertSessionAttempt(sessionId, false)).resolves.toBeDefined();
   });
 });
@@ -131,17 +118,12 @@ describe("fees: per-mode active uniqueness on (appointment, reason)", () => {
     await expect(insertFeeAttempt(appt, "late_cancellation_fee", true)).rejects.toThrow(
       /payment_charge_attempts_active_fee_per_appointment_uniq/,
     );
-    // 0338 supersedes the old "different reason is a different slot": one manual fee per appointment and
-    // mode, across both types (the cross-type index). tests/db/one-fee-per-appointment.db.test.ts owns it.
     await expect(insertFeeAttempt(appt, "no_show_fee", true)).rejects.toThrow(
       /payment_charge_attempts_one_fee_per_appointment_uniq/,
     );
   });
 });
 
-// Manual-fee duplicate protection (cancellation / no-show fees). Fee attempts live on the
-// canonical ledger, so the same claim RPC and the same partial unique index protect them. These
-// cases prove it for the FEE reasons rather than assume it from the session-payment cases above.
 async function newFeeAttempt(
   appointmentId: string,
   reason: "no_show_fee" | "late_cancellation_fee",

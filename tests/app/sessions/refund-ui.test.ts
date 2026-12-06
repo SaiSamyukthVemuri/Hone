@@ -2,16 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #178. Source-grep tests pin the refund sub-panel shape:
-//   * lives ONLY inside SucceededPanel (not in any other panel)
-//   * reads refund_status from the persisted summary so the
-//     already-refunded / pending / failed states survive refresh
-//   * shows Refund charge button only when refund_status is
-//     null or 'failed'
-//   * uses two-click confirm (Refund charge then
-//     "Confirm: refund charge ($X.XX)")
-//   * never says "Live refund" or "Official refund receipt"
-
 const CARD_PATH = path.resolve(
   __dirname,
   "../../../components/session-payment-prepare-card.tsx",
@@ -104,7 +94,6 @@ describe("PR #178: SessionPaymentPrepareCard wires refundAction", () => {
     expect(dispatch).toMatch(
       /case "succeeded":[\s\S]{0,500}refundAction=\{refundAction\}/,
     );
-    // Other branches must NOT receive the prop.
     const sliceCase = (name: string): string => {
       const start = dispatch.indexOf(`case "${name}":`);
       if (start === -1) return "";
@@ -139,7 +128,6 @@ describe("PR #178: RefundSubPanel rendering shape", () => {
     for (const kind of ["refunded", "pending", "needs_action", "unclear", "failed"]) {
       expect(block, kind).toMatch(new RegExp(`display\\.kind === "${kind}"`));
     }
-    // The old single-column reads must be gone: they are what let "succeeded" hide a provider failure.
     expect(block).not.toMatch(/attempt\.refundStatus === "/);
   });
 
@@ -176,10 +164,7 @@ describe("PR #178: RefundSubPanel rendering shape", () => {
     expect(block).toMatch(/Amount refunded/);
     expect(block).toMatch(/Refunded:/);
     expect(block).toMatch(/attempt\.refundedAt/);
-    // The raw Stripe refund id is no longer inline — it lives in the owner-only
-    // Technical payment details disclosure on SucceededPanel.
     expect(block).not.toMatch(/Stripe refund:/);
-    // R1: the refund id is an INPUT to refundDisplayState (a provider trace blocks a new attempt) and is never rendered.
     expect([...block.matchAll(/attempt\.stripeRefundId/g)]).toHaveLength(1);
     expect(block).toMatch(/stripeRefundId:\s*attempt\.stripeRefundId,/);
   });

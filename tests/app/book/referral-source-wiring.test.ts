@@ -2,24 +2,11 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #163. Source-grep tests that pin the wiring of the new
-// referral_source field across every surface it touches: the
-// migration, the Appointment TS type, the public booking form, the
-// public booking action, the practitioner notification email, the
-// appointment detail page. A future refactor that drops one of the
-// surfaces would either silently leak the field out of the practitioner
-// view (no more attribution) or silently drop the value at insert (no
-// more capture). Both are caught here.
-
 const REPO_ROOT = path.resolve(__dirname, "../../..");
 
 function read(rel: string): string {
   return readFileSync(path.join(REPO_ROOT, rel), "utf8");
 }
-
-// ---------------------------------------------------------------------------
-// Migration 0069 textual invariants.
-// ---------------------------------------------------------------------------
 
 describe("migration 0069 adds appointments.referral_source as nullable text", () => {
   const SQL = read("supabase/migrations/0069_appointment_referral_source.sql");
@@ -31,17 +18,10 @@ describe("migration 0069 adds appointments.referral_source as nullable text", ()
   });
 
   it("does NOT add a CHECK constraint on referral_source", () => {
-    // The allowed value set is enforced at the action layer (see
-    // lib/booking/referral-source.ts:parseReferralSource), not at
-    // the DB layer. Pinning the option set at the DB would force a
-    // migration every time the list grows.
     expect(SQL).not.toMatch(/check\s*\([^)]*referral_source/i);
   });
 
   it("does NOT run an UPDATE backfill on historical rows", () => {
-    // Historical rows legitimately have no answer; null is the
-    // honest representation. A backfill that invents values would
-    // corrupt the attribution data this column exists to capture.
     expect(SQL).not.toMatch(/update\s+public\.appointments\s+set\s+referral_source/i);
   });
 
@@ -52,10 +32,6 @@ describe("migration 0069 adds appointments.referral_source as nullable text", ()
   });
 });
 
-// ---------------------------------------------------------------------------
-// Appointment TS type carries the new field.
-// ---------------------------------------------------------------------------
-
 describe("Appointment TS type carries referral_source", () => {
   const DATABASE = read("lib/types/database.ts");
 
@@ -65,10 +41,6 @@ describe("Appointment TS type carries referral_source", () => {
     expect(apptBlock).toMatch(/referral_source:\s*string\s*\|\s*null/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Public booking form renders the dropdown bound to the shared helper.
-// ---------------------------------------------------------------------------
 
 describe("public booking form renders the 'How did you hear about us?' question", () => {
   const FORM = read("app/book/[slug]/PublicBookForm.tsx");
@@ -100,10 +72,6 @@ describe("public booking form renders the 'How did you hear about us?' question"
   });
 });
 
-// ---------------------------------------------------------------------------
-// Public booking action validates and persists the field.
-// ---------------------------------------------------------------------------
-
 describe("public booking action validates + persists referral_source", () => {
   const ACTIONS = read("app/book/[slug]/actions.ts");
 
@@ -115,8 +83,6 @@ describe("public booking action validates + persists referral_source", () => {
 
   it("calls parseReferralSource on the form value and catches the throw", () => {
     expect(ACTIONS).toMatch(/parseReferralSource\(formData\.get\("referral_source"\)\)/);
-    // Surrounded by try/catch so a tampered value surfaces the
-    // generic visitor-safe banner instead of a stack trace.
     expect(ACTIONS).toMatch(/try \{[\s\S]*?parseReferralSource[\s\S]*?\} catch \{/);
   });
 
@@ -130,10 +96,6 @@ describe("public booking action validates + persists referral_source", () => {
     );
   });
 });
-
-// ---------------------------------------------------------------------------
-// Practitioner notification email gained the new field.
-// ---------------------------------------------------------------------------
 
 describe("practitioner notification email renders How they heard about us when set", () => {
   const TEMPLATE = read("lib/email/templates/appointment.ts");
@@ -161,10 +123,6 @@ describe("practitioner notification helper threads the new field", () => {
   const SEND = read("lib/email/send-appointment.ts");
 
   it("sendBookingNotificationToPractitioner accepts + forwards referralSourceLabel", () => {
-    // The function spans roughly 40 lines; isolating its body via
-    // brace-matching is brittle. Pin the contract textually: the
-    // file contains the typed param AND the forward into
-    // buildPractitionerNotificationEmail.
     expect(SEND).toMatch(/referralSourceLabel:\s*string\s*\|\s*null/);
     expect(SEND).toMatch(/referralSourceLabel:\s*params\.referralSourceLabel/);
   });
@@ -177,10 +135,6 @@ describe("practitioner-side booking action passes null (it never asked)", () => 
     expect(CALENDAR_ACTIONS).toMatch(/referralSourceLabel:\s*null/);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Calendar appointment detail page renders the row when set, omits when null.
-// ---------------------------------------------------------------------------
 
 describe("calendar appointment detail surfaces the practitioner-only row", () => {
   const PAGE = read("app/(app)/calendar/[id]/page.tsx");
@@ -204,18 +158,9 @@ describe("calendar appointment detail surfaces the practitioner-only row", () =>
   });
 });
 
-// ---------------------------------------------------------------------------
-// CLIENT-FACING surfaces deliberately do NOT render referral source.
-// ---------------------------------------------------------------------------
-
 describe("client-facing emails + portal do NOT expose referral source", () => {
   it("client confirmation email body does not mention 'How they heard about us'", () => {
     const APPT = read("lib/email/templates/appointment.ts");
-    // The string appears in the practitioner-notification branch
-    // only. The client confirmation builder is buildClientConfirmation
-    // Email; assert the substring count is exactly 2 (html + text in
-    // the practitioner notification builder only). Both reside in
-    // template fragments gated on p.referralSourceLabel.
     const matches = APPT.match(/How they heard about us/g) ?? [];
     expect(matches.length).toBe(2);
   });

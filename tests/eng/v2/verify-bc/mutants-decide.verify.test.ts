@@ -1,5 +1,3 @@
-// Mutation detection for 05B: every unsafe mutant of the real `decide` must be caught by at least one named row.
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { beforeAll, describe, expect, test } from "vitest";
 import path from "node:path";
@@ -9,8 +7,6 @@ import { timed } from "./support/timing";
 
 const V2 = path.resolve(__dirname, "../../../../scripts/eng/v2");
 let real: any;
-/** Stratified thinning for the 37 mutant runs (every stratum keeps its failure row; 1/31 of the review variants).
- * The real decide runs the full 94,756-input table in decide.verify. */
 const STRIDE = 31;
 const caughtBy: Record<string, string[]> = {};
 

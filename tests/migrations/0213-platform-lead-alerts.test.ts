@@ -5,36 +5,14 @@ import path from "node:path";
 
 import { countVersion } from "./helpers/migration-state";
 
-// ===========================================================================
-// Migration 0213 — LEAD-ALERT-01 (#826): the operator alert for a new Hone
-// demo request or early-access signup. SOURCE CONTRACT.
-//
-// Behaviour is proved against a real database in
-// tests/db/platform-lead-alerts.db.test.ts and
-// tests/db/platform-lead-alert-actions.db.test.ts. This file pins what those
-// cannot see:
-// - the frozen migrations it sits on (0209, 0210) and the lead tables it
-//   writes to (0004, 0006) are byte-identical;
-// - it adds one table and eight functions, and touches no existing object:
-//   the anonymous insert policies stay, so the deployed forms keep working
-//   until the application that uses the commands is deployed;
-// - no row is written at top level: no backfill, so no catch-up alert;
-// - no column, parameter or default can hold a recipient address;
-// - every grantee is revoked by name, and only service_role is granted.
-// ===========================================================================
-
 const VERSION = "0213";
 const FILE = "0213_platform_lead_alerts.sql";
 const MIGRATIONS = path.join(process.cwd(), "supabase/migrations");
 const read = (f: string) => readFileSync(path.join(MIGRATIONS, f), "utf8");
 const SQL = read(FILE);
-// LINE comments first: a comment must never satisfy a code assertion.
-// Block comments first, then line comments: a commented-out statement of
-// either kind is neither counted nor able to hide a real one.
 const stripComments = (sql: string) =>
   sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/^\s*--.*$/gm, " ").replace(/\s+--.*$/gm, " ");
 const CODE = stripComments(SQL);
-// Everything OUTSIDE dollar-quoted bodies: the migration's own top-level statements.
 const TOP_LEVEL = CODE.replace(/\$\$[\s\S]*?\$\$/g, " ");
 const normalise = (sql: string) => stripComments(sql).replace(/\s+/g, " ").trim();
 
@@ -50,7 +28,6 @@ const COMMANDS: ReadonlyArray<readonly [string, string]> = [
 ];
 const GUARD = "platform_lead_alerts_guard";
 
-/** One function's full definition, from its create statement to its closing $$;. */
 function definition(fn: string): string {
   const start = SQL.indexOf(`create or replace function public.${fn}(`);
   expect(start, `no ${fn} definition`).toBeGreaterThan(-1);
@@ -72,9 +49,6 @@ describe("0213 leaves every applied migration it relies on untouched", () => {
     ["0006_demo_requests.sql", "03991df392de0f87a0b78e770201b25db96486bbea8e740771d24f0f2922a681"],
     ["0209_public_slot_candidate_buffer_window.sql", "9fa04999b974d70d838ba27800a22338b1f08fd7977f553dec38fba034e3f877"],
     ["0210_sms_waitlist_join_acknowledgement.sql", "b1d33743235644447da41a17778e890c05c14deda6c299303cc5febdceea7157"],
-    // STACKED BELOW 0213, carried byte-identical to their own PR heads:
-    // #827 (481e60c6) and #832 (b5d50e78, itself on #827). A change there must be
-    // re-merged here.
     ["0211_client_sms_permission_guard.sql", "33232496322727b2db67e33f15a38bd6281898d112d4d6b4d3b25534766578c3"],
     ["0212_email_delivery_events.sql", "cc2abfa3059157b841c1c1c095a84045410121be13d96ff93e34f8332f81d6d1"],
   ];
@@ -150,14 +124,10 @@ describe("the commands", () => {
       expect(def, fn).toContain("security definer");
       expect(def, fn).toContain("set search_path = pg_catalog, pg_temp");
       expect(def, fn).toContain("set lock_timeout = '5s'");
-      // Every table it names is schema-qualified. "for update of" and "is
-      // distinct from" are not relation clauses; locals (v_) and parameters
-      // (p_) are not relations.
       const relations = [...def.matchAll(/(?<!for |distinct )\b(from|join|into|update)\s+([a-z_.]+)/g)]
         .map((m) => m[2])
         .filter((r) => !/^(v_|p_)/.test(r) && r !== "a");
       expect(relations.filter((r) => !r.startsWith("public.")), fn).toEqual([]);
-      // Not vacuous: every command names at least one real table.
       expect(relations.length, fn).toBeGreaterThan(0);
     }
   });
@@ -168,7 +138,6 @@ describe("the commands", () => {
     expect(demo).toMatch(/insert into public\.platform_lead_alerts \(lead_kind, demo_request_id, event_at, next_attempt_at\)/);
     const early = normalise(definition("record_platform_early_access_signup"));
     expect(early).toMatch(/insert into public\.waitlist \(email\) values \(p_email\) on conflict \(email\) do nothing/);
-    // A duplicate returns before any alert is written.
     expect(early.indexOf("'duplicate'")).toBeLessThan(early.indexOf("insert into public.platform_lead_alerts"));
   });
 
@@ -199,7 +168,6 @@ describe("the commands", () => {
   it("no command takes or returns an address to send to", () => {
     for (const [fn] of COMMANDS) {
       const signature = definition(fn).split(/\b(language|as \$\$)/)[0];
-      // A recipient DIGEST (the frozen payload's check, Codex P2 4244387544) is not an address.
       expect(signature, fn).not.toMatch(/recipient(?!_sha256\b)|p_to\b|destination/);
     }
   });
@@ -233,10 +201,6 @@ describe("privileges and blast radius", () => {
   });
 });
 
-// EXACT PRIVILEGES (cross-lane finding from History 0223): the grantee lists
-// above match one grantee per statement, so a stray multi-grantee grant
-// (`to anon, authenticated`) or `grant all` slipped past them. This compares
-// EVERY top-level grant statement, of any shape or case, to the exact list.
 describe("exactly these grants, and no other", () => {
   it("every top-level GRANT statement, normalised, is exactly the intended list; no default-privilege change", () => {
     const grants = TOP_LEVEL.split(";")
@@ -257,8 +221,6 @@ describe("exactly these grants, and no other", () => {
   });
 });
 
-// Codex P2 4276616247: the list of failures retried WITHOUT confirmation is
-// exactly lib/platform-leads/alert-status.ts LEAD_ALERT_KNOWN_UNSENT_CODES.
 describe("the operator's retry and possible duplicates", () => {
   it("the SQL known-unsent list matches the console's, and anything else needs confirmation", async () => {
     const { LEAD_ALERT_KNOWN_UNSENT_CODES } = await import("@/lib/platform-leads/alert-status");

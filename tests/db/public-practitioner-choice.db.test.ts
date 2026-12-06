@@ -2,19 +2,6 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool } from "./helpers/harness";
 
-// ===========================================================================
-// 0416 (HON-48) — a client may choose a practitioner when the studio's owner
-// switches it on, in a studio that has NOT enabled practitioner capacity.
-// ===========================================================================
-//
-// 0222 / 0225 refused every named practitioner unless capacity booking was on,
-// and CHECK studios_capacity_booking_valid makes that impossible while capacity
-// is off. 0416 adds an owner switch and a gate shared by both v2 commands and
-// the options function:
-//   choice_on = switch AND (capacity off OR capacity booking on)
-// Capacity-off conflict logic (studio-wide windows, studio-keyed conflicts,
-// full-day blockouts) is the engine's own and is exercised here, not re-implemented.
-
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 
 type Studio = {
@@ -67,7 +54,6 @@ async function seed(label: string): Promise<Studio> {
   const p1 = await practitioner(studioId, "practitioner", "Pat One");
   const p2 = await practitioner(studioId, "practitioner", "Pat Two");
   const blank = await practitioner(studioId, "practitioner", "   ");
-  // 0081/0141/0218 seed display_name from the sign-in email when an invite has no name.
   const emailNamed = await practitioner(studioId, "practitioner", "pending");
   await adminQuery(`update public.practitioners set display_name = ' ' || upper(email) || ' ' where id=$1`, [emailNamed]);
   const clientId = randomUUID();
@@ -254,7 +240,6 @@ describe("options for a service", () => {
     const r = await options(S);
     expect(r.rows.map((x) => x.practitioner_id)).not.toContain(S.emailNamed);
     expect(r.rows.some((x) => /[^\s@]+@[^\s@]+\.[^\s@]+/.test(String(x.public_name)))).toBe(false);
-    // Even when the service list names them explicitly.
     await pin(S, S.p1, S.emailNamed);
     expect((await options(S)).rows.map((x) => x.practitioner_id)).toEqual([S.p1]);
     await unpin(S);
@@ -267,7 +252,6 @@ describe("options for a service", () => {
     await adminQuery(`update public.practitioners set active=false where id=$1`, [S.p2]);
     expect((await options(S)).rows.map((x) => x.practitioner_id).sort()).toEqual([S.ownerId, S.p1].sort());
     await adminQuery(`update public.practitioners set active=true where id=$1`, [S.p2]);
-    // 0134 pins a service to a practitioner on (re)activation; restore "everyone eligible".
     await unpin(S);
   });
 

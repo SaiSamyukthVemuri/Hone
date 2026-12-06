@@ -2,19 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// ===========================================================================
-// SOURCE GUARDS — the public reschedule route's authority boundary (0171).
-// ===========================================================================
-//
-// These are textual guards over the route source. They exist because every rule
-// below was, at some point, violated by code that typechecked and passed its
-// unit tests: a caller-supplied duration, a detached policy INSERT, a
-// post-commit re-read that reported failure for a committed reschedule, and a
-// "current active owner" lookup standing in for the appointment's practitioner.
-//
-// A behavioural test proves the command is right. These prove the ROUTE did not
-// quietly grow a second authority beside it.
-
 const ROOT = join(__dirname, "..", "..");
 const ACTIONS = readFileSync(
   join(ROOT, "app", "reschedule", "[token]", "actions.ts"),
@@ -29,7 +16,6 @@ const MIGRATION = readFileSync(
   "utf8",
 );
 
-/** Source with comments stripped, so prose about a pattern never satisfies a guard. */
 function code(src: string): string {
   return src
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -47,7 +33,6 @@ describe("public reschedule route — calls v2 and only v2", () => {
   });
 
   it("no longer calls the LEGACY reschedule_appointment RPC", () => {
-    // `.rpc("reschedule_appointment", ...)` — the exact legacy call shape.
     expect(ACTIONS_CODE).not.toMatch(/rpc\(\s*["']reschedule_appointment["']/);
   });
 
@@ -73,8 +58,6 @@ describe("public reschedule route — the command owns persistence", () => {
   });
 
   it("never re-reads the successor appointment after the command commits", () => {
-    // The old code did `.from("appointments").select("*").eq("id", newAppointmentId)`
-    // and returned {ok:false} when it failed.
     expect(ACTIONS_CODE).not.toContain("newAppointmentId)");
     expect(ACTIONS_CODE).not.toMatch(/select\(\s*["']\*["']\s*\)[\s\S]{0,80}newAppointmentId/);
   });
@@ -86,12 +69,6 @@ describe("public reschedule route — the command owns persistence", () => {
     expect(ACTIONS_CODE).toContain("created_at: parsed.createdAt");
   });
 
-  // 0171 amendment. `row.new_appointment_id as string` would silently thread a
-  // null into a management URL, an email payload and a notification href.
-  // The casts are legitimate in exactly ONE place — inside
-  // parseRescheduleSuccessRow, AFTER missingSuccessFields() has validated the
-  // row — so the guard is scoped to the ACTION body, which is where an
-  // unvalidated cast would actually be dangerous.
   it("the action body never casts a raw command-row field straight to a type", () => {
     const actionBody = ACTIONS_CODE.slice(
       ACTIONS_CODE.indexOf("rescheduleAppointmentViaTokenAction"),
@@ -120,26 +97,12 @@ describe("public reschedule route — the command owns persistence", () => {
   });
 });
 
-// ===========================================================================
-// 0171 AMENDMENT — the raw successor token must never be lost.
-// ===========================================================================
-//
-// The successor's raw management token is a one-time in-memory secret: only its
-// SHA-256 is persisted, the old token is not reused, and nothing can regenerate
-// it after the commit. So the confirmation email is the ONLY carrier of the
-// credential the client needs to manage the successor.
-//
-// The command independently re-verifies the client, so a failed application-side
-// client lookup does NOT stop the mutation — which is exactly the hazard these
-// guards close: commit, skip the email (gated on the client's address), drop the
-// token on return.
 describe("public reschedule route — token-delivery gate", () => {
   const SUBMIT = ACTIONS_CODE.slice(
     ACTIONS_CODE.indexOf("rescheduleAppointmentViaTokenAction"),
   );
 
   it("captures the client lookup's error rather than discarding it", () => {
-    // The lookup runs through readWithPreferredName (the missing-column-safe helper): `data` is bound as clientRowRaw and cast to the typed row.
     expect(SUBMIT).toMatch(/const\s*\{\s*data:\s*clientRow(?:Raw)?,\s*error:\s*clientErr\s*\}\s*=\s*await\s+readWithPreferredName\(/);
     expect(SUBMIT).toMatch(/const clientRow = clientRowRaw as RescheduleClientRow \| null;/);
   });
@@ -156,7 +119,6 @@ describe("public reschedule route — token-delivery gate", () => {
   });
 
   it("scopes the client lookup by studio as well as id (no cross-tenant satisfaction)", () => {
-    // The ONE builder passed to readWithPreferredName serves BOTH attempts (with and without the column), so both are scoped by id AND studio_id.
     const idx = SUBMIT.indexOf("error: clientErr } = await readWithPreferredName(");
     expect(idx).toBeGreaterThan(-1);
     const window = SUBMIT.slice(idx, idx + 700);
@@ -180,9 +142,6 @@ describe("public reschedule route — token-delivery gate", () => {
   it("logs no client PII on the refusal path", () => {
     const idx = SUBMIT.indexOf("public_reschedule_client_metadata_unavailable");
     expect(idx).toBeGreaterThan(-1);
-    // Exactly the logged object literal — not a fixed character window, which
-    // previously swept up the following `const newToken = ...` declaration and
-    // failed on a token that is merely DECLARED nearby, not logged.
     const call = SUBMIT.slice(idx, SUBMIT.indexOf("});", idx));
     for (const pii of [
       "clientRow.email",
@@ -203,13 +162,6 @@ describe("public reschedule route — token-delivery gate", () => {
   });
 });
 
-// SUPERSEDED STRUCTURE, KEPT AS A CONTRACT. The previous amendment wrapped the
-// whole post-commit region in ONE try. That contained exceptions correctly but
-// CHAINED the effects: a rejected practitioner lookup — an optional enrichment
-// used only for a display name — jumped straight to the catch and the client's
-// confirmation email was never attempted. The email carries the successor's
-// management credential, so the region is now a sequence of INDEPENDENTLY
-// isolated effects. These guards assert that shape.
 describe("public reschedule route — post-commit exception containment", () => {
   const SUBMIT = ACTIONS_CODE.slice(
     ACTIONS_CODE.indexOf("rescheduleAppointmentViaTokenAction"),
@@ -224,8 +176,6 @@ describe("public reschedule route — post-commit exception containment", () => 
   });
 
   it("every post-commit read and side effect is inside an isolator", () => {
-    // Each of these must appear, and each must be reached through `attempt(...)`
-    // so its failure degrades ONLY itself.
     for (const op of [
       'from("practitioners")',
       'from("services")',
@@ -238,28 +188,19 @@ describe("public reschedule route — post-commit exception containment", () => 
     ]) {
       expect(POST_COMMIT.indexOf(op), `${op} must appear post-commit`).toBeGreaterThan(-1);
     }
-    // The isolator itself, and no bare shared try wrapping the whole region.
     expect(POST_COMMIT).toContain("await attempt");
   });
 
   it("the ONLY try/catch in the post-commit region is the isolator's", () => {
     const tries = POST_COMMIT.match(/\btry\s*\{/g) ?? [];
     expect(tries).toHaveLength(1);
-    // ...and it lives inside `attempt`, not around the effects.
     const attemptIdx = POST_COMMIT.indexOf("async function attempt<T>");
     expect(attemptIdx).toBeGreaterThan(-1);
     expect(POST_COMMIT.indexOf("try {")).toBeGreaterThan(attemptIdx);
   });
 
   it("no post-commit SIDE EFFECT can return ok:false", () => {
-    // Measured from after the malformed-success-row handling. That ONE branch
-    // may return ok:false, and only when the command's return carries no
-    // salvageable appointment id — there is then nothing truthful to report.
-    // Every other case returns the committed success WITH the management URL.
     const effects = POST_COMMIT.slice(POST_COMMIT.indexOf("const newAppointmentId ="));
-    // Match an actual RETURN of a failure, not the string "ok: false" — the
-    // confirmation sender's fallback result object legitimately carries
-    // `{ ok: false }` because that is the PROVIDER's shape, not the action's.
     expect(effects).not.toMatch(/return\s*\{[^}]*ok:\s*false/);
   });
 
@@ -286,7 +227,6 @@ describe("public reschedule route — post-commit exception containment", () => 
 
   it("the committed-success return is the last statement of the action", () => {
     const tail = SUBMIT.slice(FINAL_RETURN);
-    // Only the return object and the closing brace may follow.
     expect(tail).not.toContain("await ");
     expect(tail).not.toContain("ok: false");
   });
@@ -298,8 +238,6 @@ describe("public reschedule route — practitioner attribution", () => {
   });
 
   it('never selects a practitioner by role = "owner"', () => {
-    // The old code picked "the current active owner", which is not the
-    // appointment's practitioner.
     expect(ACTIONS_CODE).not.toMatch(/eq\(\s*["']role["']\s*,\s*["']owner["']\s*\)/);
   });
 
@@ -313,7 +251,6 @@ describe("public reschedule route — practitioner attribution", () => {
 
 describe("public reschedule route — no second authority beside the command", () => {
   it("the SUBMIT path does not re-derive an end time in TypeScript", () => {
-    // `new Date(start.getTime() + existing.duration_minutes * 60_000)`
     expect(ACTIONS_CODE).not.toMatch(/duration_minutes\s*\*\s*60_?000/);
   });
 
@@ -322,8 +259,6 @@ describe("public reschedule route — no second authority beside the command", (
   });
 
   it("the SUBMIT path does not run its own slot-membership re-check", () => {
-    // getAvailableSlots survives ONLY in the two read surfaces. Prove the
-    // submit action itself contains no `.some(` membership test.
     const submitIdx = ACTIONS_CODE.indexOf("rescheduleAppointmentViaTokenAction");
     expect(submitIdx).toBeGreaterThan(-1);
     const submitBody = ACTIONS_CODE.slice(submitIdx);
@@ -340,7 +275,6 @@ describe("public reschedule route — slot surfaces carry the booked contract", 
   it("passes the original appointment's own reservation as a server-derived exclusion", () => {
     expect(ACTIONS_CODE).toContain("excludeReservation");
     expect(ACTIONS_CODE).toMatch(/sourceKind:\s*["']appointment["']/);
-    // The exclusion id comes from the RESOLVED original, never from input.
     expect(ACTIONS_CODE).toContain("sourceId: original.appointment_id");
   });
 
@@ -381,7 +315,6 @@ describe("public reschedule — raw token handling", () => {
   });
 
   it("never logs the raw token", () => {
-    // Any log line that interpolates newToken directly.
     expect(ACTIONS_CODE).not.toMatch(/logInternal\([^)]*newToken/);
     expect(ACTIONS_CODE).not.toMatch(/console\.(log|error)\([^)]*newToken(?!\`)/);
   });
@@ -468,10 +401,6 @@ describe("migration 0171 — structural contract", () => {
   });
 
   it("does not redefine any existing trigger function", () => {
-    // Production's snapshot_appointment_buffer carries an out-of-band GUC
-    // bypass that is absent from this repository. A `create or replace` of it
-    // from a migration would silently delete that bypass. 0171 must not touch
-    // ANY trigger function.
     for (const fn of [
       "snapshot_appointment_buffer",
       "set_appointment_capacity_enabled",
@@ -497,21 +426,15 @@ describe("migration 0171 — structural contract", () => {
   it("schema-qualifies pgcrypto per the repository extension policy", () => {
     expect(MIGRATION_CODE).toContain("extensions.digest(");
     expect(MIGRATION_CODE).toContain("extensions.gen_random_uuid()");
-    // A bare digest()/gen_random_uuid() would not resolve under search_path=''.
     expect(MIGRATION_CODE).not.toMatch(/[^.]\bdigest\(/);
     expect(MIGRATION_CODE).not.toMatch(/[^.]\bgen_random_uuid\(/);
   });
 
   it("reproduces the canonical policy separator exactly, as an E-string", () => {
-    // A plain '\n---\n' literal is the four characters backslash-n and would
-    // never match buildPolicySnapshot().
     expect(MIGRATION_CODE).toContain("E'\\n---\\n'");
   });
 
   it("uses a JS-trim-compatible whitespace predicate, never bare btrim()", () => {
-    // btrim(x) with no second argument strips ONLY spaces, so it disagrees with
-    // String.prototype.trim() on tabs/newlines — and hasAnyPolicy() decides on
-    // the page whether the checkbox even renders.
     expect(MIGRATION_CODE).not.toMatch(/btrim\(\s*v_(cancel|noshow)_text\s*\)/);
     expect(MIGRATION_CODE).toContain("[^[:space:]");
     expect(MIGRATION_CODE).toContain("U&'\\FEFF'");
@@ -543,11 +466,6 @@ describe("migration 0171 — structural contract", () => {
     expect(MIGRATION_CODE).toContain("a.id = p_original_appointment_id");
   });
 });
-
-// ===========================================================================
-// 0171 AMENDMENT — the successful result must carry a usable management path,
-// and the UI must describe the email truthfully.
-// ===========================================================================
 
 describe("public reschedule — the success result carries a management path", () => {
   const SUBMIT = ACTIONS_CODE.slice(
@@ -590,8 +508,6 @@ describe("public reschedule — post-commit effects are ISOLATED, not chained", 
   );
 
   it("each optional dependency runs through the per-effect isolator", () => {
-    // One shared try would let an optional practitioner lookup jump past the
-    // client's confirmation email — the carrier of the management credential.
     for (const event of [
       "public_reschedule_practitioner_lookup_failed",
       "public_reschedule_service_lookup_failed",
@@ -608,7 +524,6 @@ describe("public reschedule — post-commit effects are ISOLATED, not chained", 
   });
 
   it("the confirmation email is NOT downstream of the optional enrichments", () => {
-    // The email call must not sit inside any of their failure paths.
     const email = SUBMIT.indexOf("sendBookingConfirmationToClient({");
     for (const enrichment of [
       "public_reschedule_practitioner_lookup_failed",
@@ -640,8 +555,6 @@ describe("public reschedule — post-commit logging is classification only", () 
   );
 
   it("never logs an arbitrary thrown message", () => {
-    // A provider or template error can carry the recipient address, a generated
-    // management URL (which embeds the RAW successor token) or a credential.
     expect(SUBMIT).not.toMatch(/err\s+instanceof\s+Error\s*\?\s*err\.message/);
     expect(SUBMIT).not.toContain("error: err.message");
     expect(SUBMIT).not.toContain("String(err)");

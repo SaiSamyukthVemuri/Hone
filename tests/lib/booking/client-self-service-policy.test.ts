@@ -18,10 +18,6 @@ const { loadClientSelfServicePolicy } = await import(
   "@/lib/booking/client-self-service-policy-store"
 );
 
-// ===========================================================================
-// HON-47 — the one reader of a studio's client self-service policy.
-// ===========================================================================
-
 describe("defaults: today's studios keep today's behaviour", () => {
   it("a row with NO policy columns (loaded before 0234 / the HON-47 migration) allows everything", () => {
     expect(clientSelfServicePolicyFromStudio({})).toEqual({
@@ -168,7 +164,6 @@ describe("the server loader", () => {
     silence.mockRestore();
   });
 });
-
 
 describe("studio-managed override",()=>{
   it("withdraws every self-service permission without overwriting saved choices",()=>{

@@ -3,14 +3,6 @@ import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 
-// ===========================================================================
-// INVITE ANYWAY WHEN THE ESTIMATE IS ZERO
-//
-// With a short day (two slots) and more live invitations out than slots, the estimate for the chosen service is zero. Send then asks first: Cancel sends nothing, Invite anyway sends exactly one email
-// through the same invitation flow. Above zero nothing changes. Every recipient is a synthetic harness address on the fake provider, so nothing leaves
-// the machine. Run on a desktop and a phone viewport.
-// ===========================================================================
-
 const T = 30_000;
 const CONFIRM_TEXT = "No estimated consultation availability remains. Invite this person anyway? They may find no appointments available.";
 
@@ -31,8 +23,6 @@ async function seedWaiting(seed: E2eSeed, label: string) {
   return { id: rows[0]!.id, name, email };
 }
 
-// The estimate reads zero when the live invitations out are at least the consultations that fit. The day is cut to two slots, so a fortnight holds at
-// most about thirty, and forty people are invited through the command with the largest capacity number (no email is sent by this seed).
 async function makeEstimateZero(seed: E2eSeed) {
   await sql(`update public.studio_availability_default set open_time = '06:00', close_time = '07:00' where studio_id = $1`, [seed.studioId]);
   const owner = await ownerId(seed);
@@ -106,7 +96,6 @@ for (const [label, viewport] of [
       await row.locator('[data-testid="composer-send"]').click();
       const confirm = row.locator('[data-testid="composer-beyond-confirm"]');
       await expect(confirm).toBeVisible({ timeout: T });
-      // A double press sends once: the second click lands on a disabled button or a row that is already invited.
       await confirm.getByRole("button", { name: "Invite anyway" }).dblclick();
 
       await expect(page.locator('[data-testid="invite-outcome"]').first()).toBeVisible({ timeout: 60_000 });
@@ -114,7 +103,6 @@ for (const [label, viewport] of [
       const status = await sql<{ status: string }>(`select status from public.new_client_waitlist_entries where id = $1`, [p.id]);
       expect(status[0]!.status).toBe("invited");
       expect(readResendLedger(mark).filter((r) => r.to.toLowerCase() === p.email.toLowerCase())).toHaveLength(1);
-      // The counts refresh: the allowance section is still there and now reports the invitation that is out.
       await expect(page.locator('[data-testid="allowance-headline"]')).toBeVisible();
     });
 
@@ -146,7 +134,6 @@ for (const [label, viewport] of [
       const row = await openComposer(page, p.name);
       await expect(row.locator('[data-testid="composer-capacity"]')).toContainText("You can invite", { timeout: T });
       await expect(row.locator('[data-testid="composer-capacity"]')).not.toContainText("You can invite 0 more people");
-      // The room goes away after the page read it.
       await makeEstimateZero(seed);
 
       await row.locator('[data-testid="composer-send"]').click();
@@ -155,7 +142,6 @@ for (const [label, viewport] of [
       expect(await liveInvitations(p.id)).toBe(0);
       expect(readResendLedger(mark).filter((r) => r.to.toLowerCase() === p.email.toLowerCase())).toHaveLength(0);
 
-      // The question itself is not an outcome: nothing is announced above the queue for it.
       await expect(page.locator('[data-testid="invite-outcome"]')).toHaveCount(0);
 
       await confirm.locator('[data-testid="composer-invite-anyway"]').click();

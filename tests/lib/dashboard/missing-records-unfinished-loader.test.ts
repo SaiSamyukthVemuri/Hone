@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-45: the loader's read for "past, still CONFIRMED, has a chart". The pure builder is tested elsewhere; this exercises the
-// QUERY the loader actually issues (table, embed, filters) and how it folds the rows. Synthetic values only.
-
 type Rec = { table: string; n: number; columns: string; filters: string[] };
 const recs: Rec[] = [];
 const calls = new Map<string, number>();
@@ -49,7 +46,6 @@ describe("the unfinished-visit read", () => {
     expect(open!.filters.some((f) => f.startsWith("gte:starts_at="))).toBe(true);
     expect(open!.filters).toContain("eq:sessions.studio_id=studio-1");
     expect(open!.filters).toContain("is:sessions.deleted_at=null");
-    // It reads, and only reads: nothing about money, completion or sending.
     expect(open!.columns).not.toMatch(/payment|charge|stripe|postcare/i);
   });
 
@@ -70,7 +66,6 @@ describe("the unfinished-visit read", () => {
     ];
     const out = await getMissingRecordsAssistant("studio-1", NOW);
     const finish = out.items.filter((i) => i.type === "unfinished");
-    // Order of the rows is preserved (the database orders them).
     expect(finish.map((i) => i.appointmentId)).toEqual(["a1", "a2"]);
     expect(finish.find((i) => i.appointmentId === "a1")).toMatchObject({
       href: "/clients/c1/sessions/s1",

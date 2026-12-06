@@ -5,9 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// The real BusinessMenu, mounted. Only its two framework seams are stood in for: the pathname (a variable the test moves, as a
-// committed navigation would) and the link (a plain anchor that records the click and never navigates, so a "slow page" is simply
-// a pathname that has not changed YET).
 const state = { path: "/dashboard" };
 vi.mock("next/navigation", () => ({ usePathname: () => state.path }));
 vi.mock("@/components/pending-link", () => ({
@@ -123,11 +120,8 @@ describe("the Business menu, mounted", () => {
     mount();
     click(trigger());
     click(link("Statements"));
-    // THE SLOW PAGE: the click has happened, the pathname has not changed yet. The link that carries the acknowledgement is still
-    // there. Closing on the click (the earlier behaviour) unmounted it and left the owner with no feedback.
     expect(panel()).not.toBeNull();
     expect(link("Statements")).toBeTruthy();
-    // The navigation commits.
     state.path = "/financials/statement";
     rerender();
     expect(panel()).toBeNull();
@@ -150,7 +144,6 @@ describe("the Business menu, mounted", () => {
     state.path = "/dashboard/capacity";
     rerender();
     expect(panel()).toBeNull();
-    // Back: the pathname returns to where the menu was opened. It must still be closed.
     state.path = "/dashboard";
     rerender();
     expect(panel()).toBeNull();

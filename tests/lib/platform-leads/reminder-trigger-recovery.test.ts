@@ -4,13 +4,6 @@ import { readFileSync } from "node:fs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
 
-// LEAD-ALERT-01 (Codex P2 4253278108; decision on #831/#843): bounded lead-alert
-// recovery on the existing 15-minute reminders trigger.
-//   * GATED before any database or provider call until lead alerts are configured;
-//   * BOUNDED (at most two alerts, a short budget) and never throws;
-//   * the SAME worker and authority as every other lead-alert send;
-//   * wired AFTER every reminder pass and the heartbeat, outside the failure path.
-
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
 const afterCtl = vi.hoisted(() => ({ handed: [] as unknown[] }));
 vi.mock("next/server", () => ({ after: (task: unknown) => { afterCtl.handed.push(task); } }));
@@ -80,7 +73,6 @@ describe("recoverLeadAlertsOnReminderTrigger", () => {
     const out = await recoverLeadAlertsOnReminderTrigger({ admin: recordingAdmin(calls, 100), transport, env: ENV, appOrigin: () => "https://hone.example" });
     expect(out).toMatchObject({ ran: true, summary: { ok: true, attempted: REMINDER_TRIGGER_LEAD_ALERT_MAX, drained: false } });
     expect(calls.filter((c) => c === "claim_platform_lead_alert")).toHaveLength(REMINDER_TRIGGER_LEAD_ALERT_MAX);
-    // One authority: expire, claim, freeze, settle -- nothing else.
     expect([...new Set(calls)].sort()).toEqual(["claim_platform_lead_alert", "expire_platform_lead_alerts", "freeze_platform_lead_alert_message", "settle_platform_lead_alert"]);
   });
 
@@ -104,15 +96,11 @@ describe("wiring in the reminders route (source guard)", () => {
     expect(failureAlert).toBeGreaterThan(catchAt);
     const calls = [...SRC.matchAll(/await runLeadAlertRecovery\(startedAt\)/g)].map((m) => m.index!);
     expect(calls).toHaveLength(3);
-    // An incomplete scan: after its diagnostic, before the heartbeat.
     expect(calls[0]).toBeGreaterThan(incomplete);
     expect(calls[0]).toBeLessThan(heartbeat);
-    // Success: after every pass and the heartbeat.
     expect(calls[1]).toBeGreaterThan(heartbeat);
     expect(calls[1]).toBeLessThan(catchAt);
-    // A thrown run: after cron_route_failed.
     expect(calls[2]).toBeGreaterThan(failureAlert);
-    // The reminders' failure answers are unchanged: still a 500.
     for (const at of [calls[0], calls[2]]) {
       expect(SRC.slice(at)).toMatch(/^await runLeadAlertRecovery\(startedAt\);\s*return NextResponse\.json\(\s*\{ ok: false, error: "cron_failed", lead_alerts \},\s*\{ status: 500 \}/);
     }
@@ -120,8 +108,6 @@ describe("wiring in the reminders route (source guard)", () => {
   });
 
   it("a lead-alert problem is an ops alert and a response field, never a failed reminders run", () => {
-    // The report is written INSIDE the bounded recovery, under its own
-    // cancellation (Codex P2 4259034271); the route adds no unbounded write.
     const LIB = readFileSync("lib/platform-leads/alert-delivery.ts", "utf8");
     expect(LIB).toMatch(/event: "lead_alert_recovery_failed"[\s\S]*\{ signal: report\.signal \}/);
     expect(SRC).not.toMatch(/lead_alert_recovery_failed/);
@@ -130,7 +116,6 @@ describe("wiring in the reminders route (source guard)", () => {
   });
 });
 
-// Codex P2 4253569253: the budget holds DURING a send, not only before it.
 describe("the sweep deadline holds during a send", () => {
   it("a provider that never answers is CANCELLED at the send deadline, settled as a retry under the SAME key", async () => {
     afterCtl.handed.length = 0;
@@ -147,7 +132,6 @@ describe("the sweep deadline holds during a send", () => {
         }),
       } as unknown as SupabaseClient;
       const hanging: IdempotentEmailTransport = {
-        // Like fetch: pending until its signal aborts, then rejects.
         emails: {
           send: (_p, o) => {
             keys.push(o?.idempotencyKey);
@@ -159,14 +143,9 @@ describe("the sweep deadline holds during a send", () => {
       };
       const started = Date.now();
       const running = recoverLeadAlertsOnReminderTrigger({ admin, transport: hanging, env: ENV, appOrigin: () => "https://hone.example" });
-      // Only up to the send deadline (budget minus the settle reserve): the
-      // sweep must already be done by then.
       await vi.advanceTimersByTimeAsync(REMINDER_TRIGGER_LEAD_ALERT_BUDGET_MS - LEAD_ALERT_SETTLE_RESERVE_MS);
       const out = await running;
-      // Finished inside the budget, settle reserve included -- not at the send's own 15 s ceiling.
       expect(Date.now() - started).toBeLessThanOrEqual(REMINDER_TRIGGER_LEAD_ALERT_BUDGET_MS - LEAD_ALERT_SETTLE_RESERVE_MS);
-      // The request itself was cancelled: nothing is left running, so nothing
-      // needs keeping alive past the response (Codex P2 4259034271).
       expect(signals).toHaveLength(1);
       expect(signals[0].aborted).toBe(true);
       expect(afterCtl.handed).toHaveLength(0);

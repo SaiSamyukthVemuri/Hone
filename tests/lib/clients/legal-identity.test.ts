@@ -6,9 +6,6 @@ import {
 } from "@/lib/clients/legal-identity";
 import { parseLegalIdentity, parsePreferredName } from "@/lib/clients/identity";
 
-// HON-58: legal identity reads are signed-in reads that report "unavailable"
-// separately from "none", page by id, and never invent a name. Synthetic.
-
 type Row = { client_id: string; studio_id?: string; legal_given_name: string | null; legal_middle_name: string | null; legal_family_name: string | null };
 
 function fake(rows: Row[], opts: { failAfterPages?: number; maxRows?: number } = {}) {

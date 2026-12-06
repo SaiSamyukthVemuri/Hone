@@ -1,8 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// A stale lifecycle notice must not survive an acknowledgement: every waitlist
-// action that redirects clears the one-shot notice cookie first (#1401 pattern).
-
 const order: string[] = [];
 
 vi.mock("@/lib/waitlist/lifecycle-notice-cookie", () => ({

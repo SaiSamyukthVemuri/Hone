@@ -3,14 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 import { recordSetupSubmission, type MachineDb } from "@/lib/machines/machine-queries";
 import { isMissingCommand } from "@/lib/machines/save-attempt";
 
-// ===========================================================================
-// MIGRATION-FIRST ORDER CAN SLIP (0301)
-//
-// recordSetupSubmission prefers the identity-recording wrapper. Only a
-// MISSING function (PGRST202 / 42883, so nothing ran) may send the same
-// arguments to the 0223 command. Both directions, plus the negative controls.
-// ===========================================================================
-
 const INPUT = {
   blockId: "block-1",
   machineId: "dev-1",
@@ -68,7 +60,6 @@ describe("recordSetupSubmission without 0301", () => {
       "record_setup_submission_with_identity",
       "record_treatment_setup_submission",
     ]);
-    // The 0223 command does not accept the held version, so the fallback omits it - and ONLY it.
     const { p_expected_updated_at: _held, ...withoutHeld } = rpc.mock.calls[0][1] as Record<string, unknown>;
     expect(rpc.mock.calls[1][1]).toEqual(withoutHeld);
     expect(rpc.mock.calls[1][1]).not.toHaveProperty("p_expected_updated_at");

@@ -4,10 +4,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { countVersion, isRepoMax } from "../migrations/helpers/migration-state";
 
-// Portal messages and replies. STATIC contract only: who writes the two tables in the
-// application, that each writer resolves its actor and tenant from the session before it opens the service-role
-// client, and the shape of migration 0341. Runtime behaviour is in tests/db/portal-message-direct-writes.db.test.ts.
-
 const root = join(__dirname, "..", "..");
 const STAFF = "app/(app)/clients/[id]/portal-messages-actions.ts";
 const PORTAL = "app/portal/portal-message-actions.ts";
@@ -44,13 +40,12 @@ describe("portal message writers: actor and tenant come from the session, never 
       expect(who, name).toBeGreaterThan(-1);
       expect(active, name).toBeGreaterThan(who);
       expect(admin, name).toBeGreaterThan(active);
-      // tenant: the studio is the session's, never form data
       expect(body, name).not.toMatch(/formData[\s\S]{0,40}studio_id/);
       expect(body, name).toMatch(/studio_id: studio\.id|\.eq\("studio_id", studio\.id\)/);
     }
     const create = actions.find((a) => a.name === "createPortalMessageAction")!.body;
-    expect(create).toContain("created_by_practitioner_id: practitioner.id"); // the sender is the caller
-    expect(create).toMatch(/\.from\("clients"\)[\s\S]{0,200}\.eq\("studio_id", studio\.id\)/); // the client is in that studio
+    expect(create).toContain("created_by_practitioner_id: practitioner.id");
+    expect(create).toMatch(/\.from\("clients"\)[\s\S]{0,200}\.eq\("studio_id", studio\.id\)/);
   });
 
   it("every portal action resolves the portal session before the service-role client, and scopes by its studio and client", () => {
@@ -80,12 +75,11 @@ describe("0341: the two portal message tables only, policies and write grants on
     ["client_portal_messages_studio_member_update", "client_portal_messages"],
     ["client_portal_message_replies_studio_member_update", "client_portal_message_replies"],
   ] as const;
-  // every "public.<table>" either file names must be one of the two
   const tablesNamed = (sql: string) => [...new Set([...sql.matchAll(/\bon (?:table )?public\.([a-z_]+)/g)].map((m) => m[1]))].sort();
 
   it("consumes exactly one migration number", () => {
     expect(countVersion("0341")).toBe(1);
-    expect(isRepoMax("0341")).toBe(false); // only the current maximum asserts this (CLAUDE.md §2)
+    expect(isRepoMax("0341")).toBe(false);
   });
 
   it("opens its own transaction, drops exactly the three member write policies and creates nothing", () => {
@@ -96,7 +90,7 @@ describe("0341: the two portal message tables only, policies and write grants on
       expect(E).toContain(`drop policy if exists "${policy}" on public.${table};`);
     }
     expect(E).not.toMatch(/create policy|create (or replace )?function|create trigger|alter table|\bgrant\b|\b(insert into|update public|delete from)\b/);
-    expect(E).not.toMatch(/drop policy if exists "[a-z_]*select"/); // read access untouched
+    expect(E).not.toMatch(/drop policy if exists "[a-z_]*select"/);
     expect(tablesNamed(E)).toEqual([...TABLES].sort());
   });
 
@@ -110,9 +104,8 @@ describe("0341: the two portal message tables only, policies and write grants on
     expect(DOWN.match(/grant [^;]+;/g) ?? []).toEqual(
       TABLES.map((t) => `grant insert, update on table public.${t} to anon, authenticated;`),
     );
-    expect(DOWN).not.toMatch(/\bpublic\b(?!\.)|service_role|\ball\b|\b(insert into|update public|delete from)\b/); // nothing to PUBLIC, nothing broader
+    expect(DOWN).not.toMatch(/\bpublic\b(?!\.)|service_role|\ball\b|\b(insert into|update public|delete from)\b/);
     expect(tablesNamed(DOWN)).toEqual([...TABLES].sort());
-    // each restored policy is, statement for statement, the 0055 definition
     const original = strip(read("supabase/migrations/0055_client_portal_message_rls_policies.sql"));
     const norm = (x: string) => x.replace(/\s+/g, " ").trim();
     const def = (sql: string, policy: string) => norm(sql.match(new RegExp(`create policy "${policy}"[^;]+;`))?.[0] ?? `missing ${policy}`);

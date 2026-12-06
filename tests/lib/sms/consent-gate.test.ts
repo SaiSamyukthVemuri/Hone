@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { confirmationSmsWillPass, passesConsentGate } from "@/lib/sms/consent-gate";
 import type { SmsType } from "@/lib/types/database";
 
-// The one gate every appointment text clears before a send is attempted. Pure; no provider, nothing is sent.
-// Synthetic data only. A studio switch that is off, absent or null sends nothing, and each message type reads its OWN switch.
-
 const CONSENTED = { phone: "+14165550123", sms_consent_at: "2026-10-01T12:00:00Z", sms_opted_out_at: null };
 const ALL_ON = { id: "studio", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
 const TYPES: SmsType[] = ["confirmation", "reminder_24h", "reminder_2h"];

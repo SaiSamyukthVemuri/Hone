@@ -3,16 +3,6 @@ import { loginAsOwner } from "./helpers/flows";
 import { listMessageIds } from "./helpers/mail";
 import { getE2eServiceId, getOwnerPractitionerId, seedE2eClient, seedE2eStudio, sql } from "./helpers/seed";
 
-// HON-124 item 7, the "Move appointment" dialog (MoveAppointmentDialog.tsx): its buttons take the shared feedback. Each must show THREE distinct, measurable states
-// (a mouse hovers, a finger only presses, a keyboard only focuses) and be tall enough to tap.
-//   hover   : background differs from rest
-//   pressed : (mouse button held) differs from BOTH rest and hover
-//   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not
-// A move is a WRITE that emails the client, so this spec is built never to make one: "Move appointment" (the confirm) is only hovered, pressed and focused, and every
-// press is released off the control, so nothing is clicked. The only real clicks are the opener, a time tile and the available/custom toggle, which change client
-// state only. Afterwards the appointment's starts_at, ends_at and status are read back and must be unchanged, and no client email, text message or calendar sync was queued.
-// Each state is read after the 120-180ms transition has settled, or a half-finished hover would differ from the held press by itself.
-
 const T = 20_000;
 const SETTLE = 400;
 const SLOT = /^\d{1,2}:\d{2} (AM|PM)$/;
@@ -30,7 +20,7 @@ async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.down();
   await page.waitForTimeout(SETTLE);
   const pressed = await bg(row);
-  await page.mouse.move(1, 1); // release off the control: a press that ends elsewhere is not a click
+  await page.mouse.move(1, 1);
   await page.mouse.up();
   expect(pressed, `${label}: pressed differs from rest`).not.toBe(rest);
   expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
@@ -42,7 +32,7 @@ async function focusRing(page: Page, row: Locator, label: string) {
   const rest = await ring(row);
   await row.focus();
   await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab"); // arrive by keyboard, so :focus-visible applies
+  await page.keyboard.press("Tab");
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
@@ -57,7 +47,6 @@ const snapshot = async (f: Fixture): Promise<Snapshot> => {
   return { ...a, sms: Number(sms), sync: Number(sync) };
 };
 
-/** One studio, one client with a known address, one confirmed appointment tomorrow. The owner is signed in. */
 async function setUp(page: Page): Promise<{ f: Fixture; before: Snapshot }> {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
@@ -85,7 +74,6 @@ async function openDialog(page: Page, f: Fixture) {
   await expect(dialogOf(page).getByRole("button", { name: SLOT }).first()).toBeVisible({ timeout: T });
 }
 
-/** Nothing moved, nothing queued: the appointment is exactly as seeded, and no client email, text or calendar sync appeared. */
 async function expectNothingMoved(f: Fixture, before: Snapshot) {
   expect(await snapshot(f), "the appointment's times and status are unchanged and nothing was queued").toEqual(before);
   expect(await listMessageIds(f.clientEmail), "no email reached the client").toEqual(f.mailBefore);
@@ -98,7 +86,6 @@ async function walk(page: Page) {
   const slots = d.getByRole("button", { name: SLOT });
   const available = d.getByRole("button", { name: "Available times" });
   const custom = d.getByRole("button", { name: "Custom time" });
-  // The tiles: an UNCHOSEN one shows all three states; the chosen one is a dark fill and carries aria-pressed.
   const idleSlot = slots.nth(1);
   const walked: Array<[string, Locator]> = [
     ["Close", d.getByRole("button", { name: "Close" })],
@@ -112,7 +99,7 @@ async function walk(page: Page) {
     await focusRing(page, el, label);
   }
   await expect(available, "the chosen mode is marked, not only coloured").toHaveAttribute("aria-pressed", "true");
-  await slots.first().click(); // a client-side selection only: nothing is written until "Move appointment" is pressed
+  await slots.first().click();
   await expect(slots.first(), "the chosen tile is marked, not only coloured").toHaveAttribute("aria-pressed", "true");
   const confirm = d.getByRole("button", { name: /^Move appointment$/ });
   await expect(confirm).toBeEnabled();

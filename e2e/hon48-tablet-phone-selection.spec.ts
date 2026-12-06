@@ -6,22 +6,6 @@ import {
 import { loginByMagicLink } from "./helpers/flows";
 import { clientNameOf, TZ } from "./hon48-support/five-user-team";
 
-// HON-48 tablet and phone appointment selection. Chromium EMULATION of an iPad Pro 11 (landscape and portrait) and an
-// iPhone 13: touch input, a coarse pointer, the device viewport. It is NOT a physical iPad and NOT the WebKit engine; the
-// human recheck on a real device stays open.
-//
-// Runs in the required calendar lane.
-//
-// The report: on an iPad, nearby appointments in the day calendar were hidden in one "multiple appointments" bubble. A
-// calendar of 15-minute appointments back to back is the case that crowds: each card is drawn at least 44 px tall, so
-// neighbours overlap on the screen even though the database holds them apart.
-//
-// Proved per device, with three back-to-back 15-minute appointments in one practitioner's column:
-//   * every one of the three clients is individually reachable (a card of its own, or a row in the chooser that names it);
-//   * every tap target that stands for them (card, chooser button, chooser row) is at least 44 x 44 CSS px;
-//   * choosing each opens THAT appointment (the preview drawer, or the appointment's own page), never a neighbour;
-//   * the chooser, when used, lists all three: nothing is hidden behind a count alone.
-
 test.describe.configure({ mode: "serial" });
 
 const { defaultBrowserType: _a, ...IPAD } = devices["iPad Pro 11"];
@@ -66,7 +50,6 @@ async function size(page: Page, loc: ReturnType<Page["locator"]>) {
 }
 
 async function openByName(page: Page, name: string, tapped: string[]) {
-  // A card of its own for this client, or the chooser that stands for the cluster.
   const card = page.getByRole("button").filter({ hasText: name }).first();
   const isChooserButton = ((await card.getAttribute("aria-label").catch(() => null)) ?? "").startsWith("Choose from");
   if (!isChooserButton && (await card.isVisible().catch(() => false))) {
@@ -85,7 +68,6 @@ async function openByName(page: Page, name: string, tapped: string[]) {
   await bubble.click();
   const chooser = page.getByRole("dialog", { name: "Choose an appointment" });
   await expect(chooser).toBeVisible();
-  // Nothing is hidden behind a count: every one of the three names is a row.
   for (const c of cluster) await expect(chooser.getByText(c.name), `chooser lists ${c.name}`).toBeVisible();
   const row = chooser.getByRole("button").filter({ hasText: name }).or(chooser.getByRole("link").filter({ hasText: name })).first();
   const rb = await size(page, row);
@@ -123,13 +105,6 @@ for (const [label, device] of [["iPad portrait", IPAD], ["iPad landscape", IPAD_
     await ctx.close();
   });
 }
-
-
-// ---------------------------------------------------------------------------------------------------------------------
-// iPad VISIBILITY (not only selection): the chooser button that stands for crowded items must NAME each client on the
-// calendar itself, so the owner sees who is there without opening anything. 820 x 1180 (portrait) and 1180 x 820
-// (landscape), touch + coarse pointer, Day (all five practitioners) and Week. Chromium emulation: NOT WebKit, NOT a
-// physical iPad; the real-device recheck stays a human step.
 
 const IPAD_820 = { ...IPAD, viewport: { width: 820, height: 1180 } };
 const IPAD_1180 = { ...IPAD_LAND, viewport: { width: 1180, height: 820 } };
@@ -172,11 +147,9 @@ test.describe("iPad: crowded items are named on the calendar", () => {
         await page.goto(url);
         await expect(page.getByRole("main")).toBeVisible();
 
-        // 1. Visible on the calendar surface, before anything is tapped.
         for (const c of cluster) {
           const row = page.locator("[data-chooser-row]:visible").filter({ hasText: c.name }).first();
           await expect(row, `${c.name} is named on the calendar (${label} ${view})`).toBeVisible();
-          // Day with five practitioners scrolls sideways inside the grid: bring the column into view first.
           await row.scrollIntoViewIfNeeded();
           const box = await row.boundingBox();
           expect(box, `${c.name} row is on screen`).not.toBeNull();
@@ -185,18 +158,15 @@ test.describe("iPad: crowded items are named on the calendar", () => {
         if (process.env.HON48_SHOT_DIR) {
           await page.screenshot({ path: `${process.env.HON48_SHOT_DIR}/ipad-${label.replace(/ /g, "")}-${view}.png` });
         }
-        // 2. The one-per-practitioner appointments are not swallowed by the cluster (Day: other columns).
         if (view === "day") {
           for (const l of lone) {
             await expect(page.getByRole("button").filter({ hasText: l.name }).first(), `${l.name} still has its own card`).toBeVisible();
           }
         }
-        // 3. The button that holds them is a real touch target, and the chooser still lists all three.
         const bubble = page.getByRole("button", { name: /^Choose from 3 appointments$/ }).first();
         const bb = await bubble.boundingBox();
         expect(bb!.width).toBeGreaterThanOrEqual(43.5);
         expect(bb!.height).toBeGreaterThanOrEqual(43.5);
-        // 4. Each client opens THEIR appointment.
         for (const c of cluster) {
           await page.goto(url);
           await page.getByRole("button", { name: /^Choose from 3 appointments$/ }).first().click();

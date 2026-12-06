@@ -4,9 +4,6 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import os from "node:os";
 import path from "node:path";
 
-// pstack is required for ALL work (docs/engineering/pstack.md, operator rule 3 Dec 2026). The Claude Code hook restates it on every
-// prompt and after a compaction. These tests pin the wiring, the pinned version, and what the hook says with and without the install.
-
 const ROOT = path.resolve(__dirname, "../..");
 const HOOK = path.join(ROOT, ".claude/hooks/pstack-required.sh");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");

@@ -11,17 +11,6 @@ import {
   type UserQuery,
 } from "./helpers/harness";
 
-// LINT-TRIAGE: the Supabase security advisor's SECURITY DEFINER rows, proved
-// against the REAL migrated chain. Two synthetic studios; an anonymous caller
-// carries exactly what the anon key carries (role anon, no sub), so auth.uid()
-// is NULL. Synthetic data only.
-
-// The anon-executable SECURITY DEFINER set the migration chain produces (hosted
-// max 0212). The 2026-10-25 advisor export lists seven of these plus
-// rls_auto_enable (a platform event-trigger function with no migration) and
-// omits snapshot_appointment_buffer (production carries out-of-band changes to
-// it; see LINT-TRIAGE-END). A new entry here is a new unauthenticated surface:
-// revoke it from anon, or add it with its own proof below.
 const ANON_EXECUTABLE_DEFINERS = [
   "enforce_appointment_buffer()",
   "guard_scoped_recurring_rule_capacity()",
@@ -52,7 +41,6 @@ afterAll(async () => {
   await closePool();
 });
 
-/** One rolled-back transaction as the anon key: role anon, no JWT claims, so auth.uid() is NULL. */
 const asAnon = <T,>(fn: (q: UserQuery) => Promise<T>): Promise<T> => asRole("anon", fn);
 
 async function sqlState(run: () => Promise<unknown>): Promise<string | null> {
@@ -132,8 +120,6 @@ describe("anon: what an unauthenticated caller can learn or change", () => {
   });
 });
 
-// Financial: the owner-gated payment readers. The four 0032 readers had no
-// DB test before this file; none is called by the application today.
 const appointmentId = "00000000-0000-4000-8000-0000000000a1";
 const PAYMENT_READERS: Array<[string, (studio: string) => [string, unknown[]]]> = [
   ["get_appointment_payment_display", (s) => [`select * from public.get_appointment_payment_display($1, $2)`, [appointmentId, s]]],

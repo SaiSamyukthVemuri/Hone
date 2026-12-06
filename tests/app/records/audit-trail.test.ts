@@ -3,10 +3,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 
-// PR #206 (migration 0086): append-only Record Keeping audit trail.
-// Events are written ONLY by security-definer DB triggers, so normal
-// authenticated clients cannot skip, forge, edit, or delete them.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
@@ -69,10 +65,6 @@ describe("audit table + immutability (migration 0086)", () => {
       .toString()
       .trim();
     expect(out).toBe("");
-    // And no app code inserts into the audit table directly (triggers are the
-    // only writers). App code may READ it — lib/record-keeping/queries.ts
-    // surfaces the history, and (PR #312) the owner-only studio export includes
-    // a reduced audit CSV. Both are SELECT-only.
     const refs = execSync(
       'grep -rl "record_keeping_audit_events" app lib components 2>/dev/null || true',
       { cwd: process.cwd() },
@@ -82,16 +74,11 @@ describe("audit table + immutability (migration 0086)", () => {
       .split("\n")
       .filter(Boolean)
       .sort();
-    // TRUTH-01A adds the export resource registry, which NAMES this table in
-    // order to record its export disposition. It is a declaration, not an
-    // access path: no client, no query, no DML — and the loop below proves
-    // that for every file in this list, this one included.
     expect(refs).toEqual([
       "app/(app)/settings/data/actions.ts",
       "lib/export/resource-registry.ts",
       "lib/record-keeping/queries.ts",
     ]);
-    // No referencing file inserts/updates/deletes the audit table.
     for (const rel of refs) {
       const src = read(rel);
       expect(
@@ -104,13 +91,9 @@ describe("audit table + immutability (migration 0086)", () => {
   });
 
   it("trigger functions are narrow security definer with empty search_path", () => {
-    // Four function declarations (actor helper + three triggers); the
-    // line-anchored match avoids counting prose comments.
     const fns = MIGRATION.match(/\nsecurity definer\n/g);
     expect(fns?.length).toBe(4);
     expect(MIGRATION.match(/\nset search_path = ''\n/g)?.length).toBe(4);
-    // Each function only INSERTs into the audit table (plus the actor
-    // lookup); no dynamic SQL, no other writes.
     expect(MIGRATION).not.toMatch(/execute format|execute '/i);
     const inserts = MIGRATION.match(/insert into public\./g);
     expect(
@@ -194,7 +177,6 @@ describe("events captured by triggers (not bypassable app code)", () => {
     expect(MIGRATION).toMatch(
       /after update of probe_lot_number on public\.session_blocks\s*\n\s*for each row\s*\n\s*when \(old\.probe_lot_number is distinct from new\.probe_lot_number\)/,
     );
-    // Old and new lot are logged; never the whole treatment area.
     expect(MIGRATION).toMatch(
       /jsonb_build_object\('old', to_jsonb\(v_old\),\s*\n\s*'new', to_jsonb\(new\.probe_lot_number\)\)/,
     );
@@ -231,9 +213,6 @@ describe("edit behavior (no delete anywhere)", () => {
       expect(FORMS).toMatch(new RegExp(`export function ${f}`));
     }
     expect(FORMS).toMatch(/name="record_id"/);
-    // No delete/archive AFFORDANCE: no capitalized UI label, no
-    // handler, no action (the design-note comment may mention the
-    // word in lowercase prose).
     expect(FORMS).not.toMatch(/Delete/);
     expect(FORMS).not.toMatch(/Archive/);
     expect(FORMS).not.toMatch(/\.delete\(|onDelete|deleteAction|archiveAction/);

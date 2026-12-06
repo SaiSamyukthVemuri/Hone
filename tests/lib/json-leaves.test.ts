@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { jsonLeaves, leavesLeaking } from "../db/helpers/json-leaves";
 
-// The deleted-pass assertions in tests/db/appointment-prep-memory.db.test.ts use this helper instead of a substring scan over the whole JSON.
 describe("leavesLeaking", () => {
   const clean = { id: "8e1225ca-9999-4c3d-8e7f-0123456789ab", at: "2026-01-01T09999:00Z", hairs: 65, notes: ["First pass"] };
 
   it("does NOT trip on a '9999' inside an id or a timestamp (the flake this replaces)", () => {
-    expect(JSON.stringify(clean)).toMatch(/9999/); // the old scan WOULD have failed here
+    expect(JSON.stringify(clean)).toMatch(/9999/);
     expect(leavesLeaking(clean, { numbers: [9999], texts: ["FORBIDDEN-DELETED-PASS"] })).toEqual([]);
   });
 

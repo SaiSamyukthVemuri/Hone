@@ -2,32 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// ===========================================================================
-// HON-10 (DASH-NOTE-02): the "previous relevant note" must be a PREVIOUS note.
-// ===========================================================================
-//
-// Two selections feed it, and each showed the wrong thing in a way the existing
-// suites could not see, because every fixture put the prior history strictly
-// before an unbounded read:
-//
-//   1. The dashboard Today roster ("Before today" Remember line). The read had
-//      no boundary at all: no appointment, no time. A visit's OWN session (the
-//      one created when it was started), or any session after it, was a
-//      candidate, so the line could quote this visit's note back as the one
-//      from last time. The sibling prep loader on the same page already keys
-//      every request by appointment and excludes it.
-//
-//   2. The same read is `LIMIT 400` over the WHOLE roster, newest first. A full
-//      window cuts the oldest history of exactly the clients with the longest
-//      records, and a client with nothing inside it was rendered as having no
-//      history. A truncated read proves nothing about what it cut off.
-//
-//   3. The chart page's "From last visit" read ignored its error (`{ data }`
-//      only), so a failed read rendered as no note, and ordered by started_at
-//      alone, which is not a total order.
-//
-// Synthetic data only.
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 
 import { createClient } from "@/lib/supabase/server";
@@ -42,7 +16,6 @@ const CLIENT = "aaaaaaaa-0000-0000-0000-00000000000a";
 const OTHER = "bbbbbbbb-0000-0000-0000-00000000000b";
 const APPT = "cccccccc-0000-0000-0000-00000000000c";
 const APPT_2 = "dddddddd-0000-0000-0000-00000000000d";
-// The visit being prepared for starts at 15:00Z.
 const STARTS_AT = "2026-10-20T15:00:00.000Z";
 const YESTERDAY = "2026-10-19T15:00:00.000Z";
 
@@ -89,8 +62,6 @@ function block(id: string, sessionId: string, cautionNote: string | null): Row {
   };
 }
 
-// A PostgREST stand-in that honours `.limit(n)` on the sessions read, because
-// truncation is the whole subject of one case.
 function fakeSupabase(tables: Record<string, Row[]>) {
   return {
     from(table: string) {
@@ -126,8 +97,6 @@ function use(tables: Record<string, Row[]>) {
 
 const VISIT = { clientId: CLIENT, appointmentId: APPT, startsAt: STARTS_AT };
 
-// The third argument is the roster's visits. On the unrepaired loader it is
-// ignored, which is the defect: the cases below fail by assertion, not by type.
 const previewFor = (visits: ReadonlyArray<typeof VISIT>) =>
   (getBeforeTodayPreviews as unknown as (
     s: string,
@@ -198,10 +167,8 @@ describe("1 — the dashboard preview is the note BEFORE this visit", () => {
       session_blocks: [block("b-prior", "prior", null)],
     });
     const m = await previewFor([VISIT, { clientId: CLIENT, appointmentId: APPT_2, startsAt: "2026-10-20T18:00:00.000Z" }]);
-    // The first visit never sees itself or the later visit.
     expect(JSON.stringify(m.get(APPT))).not.toMatch(/FIRST VISIT|SECOND VISIT/);
     expect(m.get(APPT)?.nextVisitNote).toBe("PRIOR plan");
-    // The second visit sees the first visit's note (core-memory-loop), never its own.
     expect(m.get(APPT_2)?.nextVisitNote).toBe("FIRST VISIT plan");
     expect(JSON.stringify(m.get(APPT_2))).not.toMatch(/SECOND VISIT/);
   });
@@ -226,7 +193,6 @@ describe("2 — a full 400-row window is not proof that a client has no history"
   const oldNote = session("old", CLIENT, "2025-01-01T10:00:00.000Z", { next_session_note: "OLD plan" });
 
   it("a client whose only history was cut off by the cap is unavailable, not 'no history'", async () => {
-    // 400 newer rows fill the cap; CLIENT's one real session is row 401.
     use({ sessions: [...filler(400), oldNote], session_blocks: [block("b-old", "old", "OLD caution")] });
     const p = (await previewFor([VISIT])).get(APPT);
     expect(p?.unavailable).toBe(true);
@@ -262,7 +228,6 @@ describe("3a — the loader behind the chart page 'From last visit'", () => {
         return b;
       };
     }
-    // The read ends at `.limit(n)` and is awaited: a few rows, not one.
     b.limit = async (...a: unknown[]) => {
       calls.push(["limit", ...a]);
       if (result === "throw") throw new Error("socket closed");
@@ -318,9 +283,6 @@ describe("3a — the loader behind the chart page 'From last visit'", () => {
 });
 
 describe("3b — HON-10 F4: a blank amended note does not hide the real one before it", () => {
-  // 0120's amendment RPC stores `p->>'next_session_note'` untrimmed, so an
-  // amended note can be "" or whitespace-only. The old read took the newest
-  // NON-NULL note, trimmed it, and rendered nothing, hiding an older real note.
   const row = (id: string, at: string, note: string | null) => ({ id, started_at: at, next_session_note: note });
   const input = { studioId: STUDIO, clientId: CLIENT, before: STARTS_AT };
   function stubRows(rows: unknown[]) {

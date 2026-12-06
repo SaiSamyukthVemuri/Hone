@@ -1,8 +1,3 @@
-// Adversarial review. Each probe states its verdict and layer:
-//   CONFIRMED HOLE  — the test asserts the spec-safe behaviour and FAILS against the builder head under test;
-//   SPEC AMBIGUITY  — the spec does not fix the outcome; the test records it and asserts only what is unambiguous;
-//   NO HOLE         — the attempt failed; the test asserts the safe behaviour and passes.
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import path from "node:path";
@@ -35,7 +30,6 @@ beforeAll(timed("adversarial beforeAll", async () => {
 
 describe("05B adversarial", { timeout: 120_000 }, () => {
   test("ADV-B1 NO HOLE (05B, pass 2; was SPEC AMBIGUITY): an out-of-enum verdict or channel on a trusted at-head review is malformed, so it cannot slip past a candidate", () => {
-    // SPEC-05B §1 at df8dd9b5: channel and verdict are closed enums; a value outside them is malformed when row 9 is reached.
     const outs = [
       decide(candidate({ reviews: ok({ reviews: [CLEAN(), review("PR_REVIEW", CODEX, "changes_requested", true)], threads: [] }) })),
       decide(candidate({ reviews: ok({ reviews: [CLEAN(), review("PR_REVIEW", CODEX, "CHANGES_REQUESTED ", true)], threads: [] }) })),
@@ -66,8 +60,6 @@ describe("05B adversarial", { timeout: 120_000 }, () => {
   });
 
   test("ADV-B5 NO HOLE (05B, outside the threat model): only an in-process caller can build getters, prototypes or lying Proxies", () => {
-    // These steer the decision (recorded), but a caller able to build them can pass any evidence at all; 05A emits
-    // frozen plain data, and 05B is not a boundary against code in its own process.
     const r7 = Object.create({ channel: "CLEAN_COMMENT", actor: CODEX, verdict: "CLEAN", qualifiesAtHead: true });
     const inherited = decide(candidate({ reviews: ok({ reviews: [r7], threads: [] }) }));
     const x: any = candidate({ reviews: ok({ reviews: [CLEAN(), review("PR_REVIEW", CODEX, "CHANGES_REQUESTED", true)], threads: [] }) });
@@ -78,8 +70,6 @@ describe("05B adversarial", { timeout: 120_000 }, () => {
   });
 
   test("ADV-B6 NO HOLE (05B): a malformed value at a row the table does not reach never reaches candidacy", () => {
-    // Row-scoped malformed (A10: a draft with a bogus CI outcome reads DRAFT_HOLD) is the SPEC-SILENT reading;
-    // candidacy needs every row read, so any malformed field forces UNKNOWN on the way there.
     let n = 0;
     for (const mut of malformedReads()) {
       for (const base of [candidate(), candidate({ base: ok(baseValue(3)) }), collected(evidence(key("OPEN", true), openRows()))]) {
@@ -105,8 +95,6 @@ describe("05B adversarial", { timeout: 120_000 }, () => {
   });
 
   test("ADV-B8 SPEC (upstream ARCH-01 §17-§19): a Codex findings review at head whose findings have no thread reads CANDIDATE", () => {
-    // ARCH-01 §17: every findings verdict is a COMMENTED review; channel A COMMENTED establishes trust, and findings are
-    // only seen through threads. A finding without a thread (or a deleted one: SPEC-05A §7 R5-DELETE) is invisible.
     expect(L(decide(candidate({ reviews: ok({ reviews: [review("PR_REVIEW", CODEX, "COMMENTED", true)], threads: [] }) })))).toBe(CAND);
   });
 
@@ -156,12 +144,10 @@ describe("05B adversarial: raw GitHub shapes", { timeout: 120_000 }, () => {
 describe("05C adversarial", { timeout: 120_000 }, () => {
   test("ADV-C1 NO HOLE at 738a4537 (pass 1 CONFIRMED HOLE, fixed by 05A 63bd3b6e): the dedicated token echoed inside a GitHub body field never reaches stdout", () => {
     const run = runIn(runShepherdCli, ["shepherd", "800", "--json"], world("ready", "protectedRules", "resolveOpenThread", ["vercelContextName", `deploy ${TOKEN}`], ["vercelState", "FAILURE"]));
-    // SPEC-05A §5.1: "an echo of it ... is redacted"; operator: the token is never in stdout.
     expect(run.out.includes(TOKEN), `stdout: ${run.out.slice(0, 200)}`).toBe(false);
   });
 
   test("ADV-C1b NO HOLE (05A/05C, pass 2; was SPEC AMBIGUITY): a token-shaped string (not the dedicated token) inside a GitHub body field is redacted", () => {
-    // SPEC-05A §5.1 at 738a4537: anything shaped like a GitHub token is redacted in a successful answer's body before parsing.
     const pat = "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVW";
     const run = runIn(runShepherdCli, ["shepherd", "800", "--json"], world("ready", "protectedRules", "resolveOpenThread", ["vercelContextName", `deploy ${pat}`], ["vercelState", "FAILURE"]));
     expect(run.out).not.toContain(pat);
@@ -222,7 +208,6 @@ describe("pass 2 adversarial (05C at 738a4537)", { timeout: 120_000 }, () => {
     const prs = w["head-branch-prs"];
     for (const p of prs) p.head.ref = branch;
     for (const r of w["candidate-runs"].workflow_runs) r.head_branch = branch;
-    // As GitHub answers: the real branch lists #800; any other branch name (the redaction placeholder) lists nothing.
     w["head-branch-prs"] = (route: any) => (route.headRef === branch ? prs : []);
     const log: any[] = [];
     const run = runIn(runShepherdCli, ["shepherd", "800", "--json"], { ...w, __lenient: true }, { spawnOpts: {} });

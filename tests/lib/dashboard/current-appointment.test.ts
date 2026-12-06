@@ -6,13 +6,6 @@ import {
   type CurrentAppointmentCandidate,
 } from "@/lib/dashboard/current-appointment";
 
-// Chloe: "dashboard should highlight current client".
-//
-// The rule is `starts_at <= now < ends_at` AND the appointment is not
-// completed / cancelled / no_show. These tests drive the real predicate with a
-// fixed instant — no clock, no database — so removing either half of the rule
-// turns them red.
-
 const NOW = Date.parse("2026-08-18T15:30:00.000Z");
 const MIN = 60_000;
 
@@ -53,11 +46,9 @@ describe("isCurrentAppointment — the clock half of the rule", () => {
   it("the interval is HALF-OPEN: start counts, end does not", () => {
     const start = new Date(NOW).toISOString();
     const end = new Date(NOW + 60 * MIN).toISOString();
-    // now === starts_at → already current (she is walking in).
     expect(isCurrentAppointment(appt({ starts_at: start, ends_at: end }), NOW)).toBe(
       true,
     );
-    // now === ends_at → finished. Back-to-back visits never both light up.
     expect(
       isCurrentAppointment(
         appt({ starts_at: new Date(NOW - 60 * MIN).toISOString(), ends_at: start }),
@@ -82,10 +73,6 @@ describe("isCurrentAppointment — the clock half of the rule", () => {
 });
 
 describe("isCurrentAppointment — the status half of the rule", () => {
-  // Load-bearing: an appointment whose booked interval contains the current
-  // minute but which is already completed / cancelled / no-show is NOT the
-  // person in the room. Highlighting it sends the practitioner to an empty
-  // chair.
   for (const status of NOT_CURRENT_STATUSES) {
     it(`a ${status} appointment inside the clock interval is NOT current`, () => {
       expect(isCurrentAppointment(appt({ status }), NOW)).toBe(false);
@@ -117,8 +104,6 @@ describe("currentAppointmentIds — a set, not a winner", () => {
   });
 
   it("two GENUINELY overlapping appointments are both current", () => {
-    // Two practitioners, two rooms, one minute. Nothing here may impose a
-    // single-chair studio by silently picking one.
     const rows = [appt({ id: "room-1" }), appt({ id: "room-2" })];
     expect(currentAppointmentIds(rows, NOW)).toEqual(
       new Set(["room-1", "room-2"]),

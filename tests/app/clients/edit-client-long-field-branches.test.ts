@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// #1328 + 0281: the long-field save is ONE database call (update_client_profile_if_unchanged) that compares in the JSON body,
-// so there is no read-then-write gap. A NULL answer is "not saved" and the follow-up read says why. Synthetic values.
-
 const db = vi.hoisted(() => ({
   rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
-  // What the row holds NOW (the colleague's write, if any). kind decides the follow-up read after a NULL answer.
   stored: { kind: "value" as "value" | "error" | "missing", value: null as string | null },
   rpcError: null as { code: string; message: string } | null,
   reads: 0,
@@ -25,7 +21,6 @@ vi.mock("@/lib/supabase/server", () => ({
       db.rpcCalls.push({ name, args });
       if (db.rpcError) return { data: null, error: db.rpcError };
       const expected = args.p_expected as Record<string, unknown>;
-      // The database compares every expected key; this fixture only models allergies.
       const same = !("allergies" in expected) || (expected.allergies ?? null) === db.stored.value;
       return { data: same ? "client-x" : null, error: null };
     },

@@ -8,20 +8,6 @@ import {
 } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
 
-// ===========================================================================
-// PR A — practitioner-capacity foundation (migration 0134).
-// ===========================================================================
-//
-// Proves the resource_key + fan-out collision model against the REAL migrated
-// schema (db-integration lane), on SYNTHETIC studios only (seedSynthStudioB =
-// owner + 2 practitioners; localhost-pinned harness; never Willow/production).
-//
-// The two load-bearing guarantees:
-//   * OFF studios behave byte-for-byte like today (studio-wide collision +
-//     studio_id-keyed shadow) — Willow safety.
-//   * ON studios get per-practitioner parallelism while same-practitioner and
-//     studio-wide blocks still collide (fan-out).
-
 let B: SynthStudio;
 let clientB: string;
 
@@ -85,7 +71,6 @@ const disable = (studioId: string) =>
     [studioId],
   );
 
-// Fresh 3-practitioner studio per test — no cross-test state.
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(`update public.studios set buffer_minutes = 0 where id = $1`, [
@@ -100,7 +85,6 @@ afterAll(async () => {
   await closePool();
 });
 
-// Distinct fixed windows keep pairs unambiguous.
 const T10 = "2031-03-10T10:00:00Z";
 const T11 = "2031-03-10T11:00:00Z";
 const T1030 = "2031-03-10T10:30:00Z";
@@ -238,13 +222,12 @@ describe("PR A: studio-wide blocks fan out to every practitioner when ON", () =>
     );
     const keys = rows.rows.map((r) => r.resource_key).sort();
     const practitioners = B.practitioners.map((p) => p.practitionerId).sort();
-    expect(keys).toEqual(practitioners); // exactly one row per active practitioner
+    expect(keys).toEqual(practitioners);
   });
 
   it("8. ON: a timed block blocks EVERY practitioner (overlapping appointment collides)", async () => {
     await enable(B.studioId);
     await insertTimedBlock({ studioId: B.studioId, startsAt: T10, endsAt: T11 });
-    // Any practitioner overlapping the block must collide.
     for (const p of B.practitioners) {
       await expect(
         insertAppt({
@@ -283,14 +266,13 @@ describe("PR A: service→practitioner eligibility", () => {
         `insert into public.services (id, studio_id, name) values ($1, $2, 'SYNTH svc B')`,
         [svc, B.studioId],
       );
-      // practitioner from studio A, but studio_id = B -> no (id, studio_id) match.
       await expect(
         adminQuery(
           `insert into public.service_practitioners (studio_id, service_id, practitioner_id)
              values ($1, $2, $3)`,
           [B.studioId, svc, A.practitioners[0].practitionerId],
         ),
-      ).rejects.toMatchObject({ code: "23503" }); // FK violation
+      ).rejects.toMatchObject({ code: "23503" });
     } finally {
       await dropSynthStudio(A);
     }
@@ -308,11 +290,10 @@ describe("PR A: integrity + activation lifecycle", () => {
         startsAt: T10,
         endsAt: T11,
       }),
-    ).rejects.toMatchObject({ code: "23514" }); // check_violation
+    ).rejects.toMatchObject({ code: "23514" });
   });
 
   it("12. flag flip re-materializes the shadow (OFF→ON re-keys + fans; ON→OFF reverts; no orphans)", async () => {
-    // Seed OFF: one appointment + one timed block.
     const p = B.practitioners[0].practitionerId;
     await insertAppt({
       studioId: B.studioId,
@@ -327,7 +308,6 @@ describe("PR A: integrity + activation lifecycle", () => {
       endsAt: "2031-03-10T14:00:00Z",
     });
 
-    // OFF: 2 rows, both studio-keyed.
     let rows = await adminQuery(
       `select source_kind, resource_key, studio_id from public.studio_calendar_reservations where studio_id = $1`,
       [B.studioId],
@@ -335,7 +315,6 @@ describe("PR A: integrity + activation lifecycle", () => {
     expect(rows.rows.length).toBe(2);
     for (const r of rows.rows) expect(r.resource_key).toBe(r.studio_id);
 
-    // Flip ON: appointment re-keyed to its practitioner; block fanned to all 3.
     await enable(B.studioId);
     const appt = await adminQuery(
       `select resource_key from public.studio_calendar_reservations
@@ -351,7 +330,6 @@ describe("PR A: integrity + activation lifecycle", () => {
     );
     expect(block.rows[0].c).toBe(3);
 
-    // Flip OFF again: everything reverts to studio-keyed, no duplicates/orphans.
     await disable(B.studioId);
     rows = await adminQuery(
       `select resource_key, studio_id from public.studio_calendar_reservations where studio_id = $1`,
@@ -371,8 +349,6 @@ describe("PR A: integrity + activation lifecycle", () => {
     );
     expect(block.rows[0].c).toBe(3);
 
-    // Remove a practitioner (no appointments) -> their fanned row is gone (FK
-    // cascade + rebuild) and the block now covers exactly the remaining 2.
     const removed = B.practitioners[2].practitionerId;
     await adminQuery(`delete from public.practitioners where id = $1`, [removed]);
     block = await adminQuery(
@@ -385,11 +361,7 @@ describe("PR A: integrity + activation lifecycle", () => {
     expect(block.rows[0].has_removed).toBe(false);
   });
 
-  // ---- Regression locks for the adversarial-review findings ----
-
   it("14. activation is NOT blocked by a cancelled appointment with a null practitioner_id", async () => {
-    // The public path legitimately writes practitioner_id = owner?.id ?? null,
-    // and the row can be cancelled. Such a row must not trip the CHECK on flip.
     await insertAppt({
       studioId: B.studioId,
       clientId: clientB,
@@ -398,9 +370,7 @@ describe("PR A: integrity + activation lifecycle", () => {
       endsAt: T11,
       status: "cancelled",
     });
-    // Flip ON must succeed (no spurious 23514) ...
     await expect(enable(B.studioId)).resolves.toBeTruthy();
-    // ... and the cancelled row must hold no shadow reservation.
     const shadow = await adminQuery(
       `select count(*)::int as c from public.studio_calendar_reservations where studio_id = $1`,
       [B.studioId],
@@ -411,8 +381,6 @@ describe("PR A: integrity + activation lifecycle", () => {
   it("15. ON: a practitioner whose only appointment is cancelled can be removed (FK set-null does not trip the CHECK)", async () => {
     await enable(B.studioId);
     const p = B.practitioners[1].practitionerId;
-    // A cancelled appointment for p; deleting p nulls its practitioner_id via
-    // the ON DELETE SET NULL FK, which must not fail the capacity CHECK.
     await insertAppt({
       studioId: B.studioId,
       clientId: clientB,
@@ -426,10 +394,6 @@ describe("PR A: integrity + activation lifecycle", () => {
     ).resolves.toBeTruthy();
   });
 });
-
-// ===========================================================================
-// Final pre-merge gates — access control (Gates 1/2/3).
-// ===========================================================================
 
 const ownerUser = (s: SynthStudio) =>
   s.practitioners.find((p) => p.role === "owner")!.userId;
@@ -462,11 +426,10 @@ describe("Gate 1: capacity flag is operator-controlled (not tenant-writable)", (
 
   it("service_role CAN set the flag", async () => {
     const r = await asRole("service_role", (q) => setFlag(q));
-    expect(r.rowCount).toBe(1); // rolled back by asRole; proves the write is permitted
+    expect(r.rowCount).toBe(1);
   });
 
   it("no browser attempt leaked through — the flag is still false", async () => {
-    // Run the three browser attempts, then confirm the persisted value.
     await asUser(ownerUser(B), (q) => setFlag(q)).catch(() => undefined);
     await asUser(memberUser(B), (q) => setFlag(q)).catch(() => undefined);
     await asRole("anon", (q) => setFlag(q)).catch(() => undefined);
@@ -518,8 +481,6 @@ describe("Gate 3: service_practitioners authorization", () => {
       asUser(ownerUser(B), (q) =>
         q(
           `insert into public.service_practitioners (studio_id, service_id, practitioner_id) values ($1,$2,$3)`,
-          // A VALID active practitioner so the row passes the BEFORE active-guard
-          // and the composite FKs; RLS (no write policy) is then the failing check.
           [B.studioId, svc, B.practitioners[0].practitionerId],
         ),
       ),
@@ -553,8 +514,6 @@ describe("Gate 3: service_practitioners authorization", () => {
       ]),
     );
     expect(ownerRows.rows[0].c).toBeGreaterThan(0);
-    // anon: RLS filters to zero rows (or, if anon lacks the grant, a denial) —
-    // either way anon cannot read the studio's eligibility.
     const anonCount = await asRole("anon", (q) =>
       q(`select count(*)::int as c from public.service_practitioners where studio_id = $1`, [
         B.studioId,
@@ -585,21 +544,17 @@ describe("Gate 3: service_practitioners authorization", () => {
 
   it("an inactive practitioner cannot be newly marked eligible (23514)", async () => {
     const p = B.practitioners[2].practitionerId;
-    // Deactivate FIRST, so the default-eligibility trigger skips p entirely and
-    // there is no pre-existing (svc, p) row to confound the guard.
     await adminQuery(`update public.practitioners set active = false where id = $1`, [p]);
     const svc = randomUUID();
     await adminQuery(
       `insert into public.services (id, studio_id, name) values ($1, $2, 'g3 inactive')`,
       [svc, B.studioId],
     );
-    // The default trigger added the 2 ACTIVE practitioners, not p.
     const seeded = await adminQuery(
       `select count(*)::int as c from public.service_practitioners where service_id = $1`,
       [svc],
     );
     expect(seeded.rows[0].c).toBe(2);
-    // Even an operator (service-role/postgres) direct insert of p is fail-closed.
     await expect(
       adminQuery(
         `insert into public.service_practitioners (studio_id, service_id, practitioner_id) values ($1,$2,$3)`,

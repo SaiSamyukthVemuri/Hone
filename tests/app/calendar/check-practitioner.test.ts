@@ -3,10 +3,6 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { classifyForCheck, practitionerLabel, type OpenAppointment, type PractitionerLite } from "@/lib/appointments/check-practitioner";
 
-// Sam 1 Nov: the owner reviews OPEN appointments whose practitioner may be wrong (NULL, owner-assigned in a
-// multi-practitioner studio, booker-assigned with a chart written by someone else). Nothing is changed
-// automatically; each correction is an explicit, owner-only, audited command.
-
 const OWNER = "p-owner", ANN = "p-ann", BEA = "p-bea";
 const NOW = new Date("2031-01-01T12:00:00Z");
 const team: PractitionerLite[] = [
@@ -37,7 +33,7 @@ describe("classifyForCheck", () => {
     );
     expect(out[0].reasons).toEqual(["owner_default", "booker_session_differs"]);
     expect(out[0].suggestionPractitionerId).toBe(ANN);
-    expect(out[0].currentPractitionerId).toBe(OWNER); // never rewritten by classification
+    expect(out[0].currentPractitionerId).toBe(OWNER);
   });
   it("no session evidence, or the session was performed by the assignee: no booker flag and no suggestion", () => {
     const out = classifyForCheck(
@@ -210,7 +206,6 @@ describe("source contracts", () => {
     const page = read("app/(app)/calendar/check-practitioner/page.tsx");
     expect(page).toContain("readWithPreferredName");
     expect(page).toContain("preferredNameColumn(withPreferred)");
-    // the select never names preferred_name literally (that is what failed on a chain that lacks the column)
     expect(page).not.toMatch(/clients\(name, preferred_name\)/);
   });
   it("only an upcoming row has a reassign control; a past row says what is permitted and links to the appointment (Sam, 2 Nov)", () => {
@@ -236,15 +231,13 @@ describe("source contracts", () => {
     const act = read("app/(app)/calendar/check-practitioner/actions.ts");
     const code = act.replace(/\/\/.*$/gm, "");
     expect(code).not.toMatch(/email|sendMail|resend|settlement|charge|refund|payment/i);
-    // reads only: the appointment, its live linked sessions (a treatment record refuses the change), and the target
-    // practitioner's active/studio membership; no other table
     expect(code).not.toMatch(/\.from\("(?!appointments"|practitioners"|sessions")/);
     expect(code).not.toMatch(/\.(insert|update|upsert|delete)\(/);
   });
 });
 
 describe("phase: a past DATE is not a recorded treatment start (Sam, 2 Nov)", () => {
-  const past = "2030-12-01T10:00:00Z"; // before NOW
+  const past = "2030-12-01T10:00:00Z";
   it("a future appointment is upcoming and reassignable", () => {
     const [it] = classifyForCheck([appt({ id: "u1", practitionerId: null })], team, NOW);
     expect(it.phase).toBe("upcoming");
@@ -294,8 +287,6 @@ describe("navigation: an owner-only link, hidden for others, and independent of 
     expect(bar).toMatch(/\{reviewAssignmentsHref && \(/);
     expect(bar).toContain("Review practitioner assignments");
     const page = read("app/(app)/calendar/page.tsx");
-    // one owner-only computation, STARTED once and awaited at each of the three toolbars (V-1b A; the ordering is proved behaviourally in
-    // review-link-off-critical-path.test.ts); a non-owner never runs the read
     expect(page).toMatch(/const reviewAssignmentsHref: Promise<string \| undefined> = isOwner\s*\? shouldShowReviewLink\(studio\.id\)\.then\(/);
     expect(page).not.toMatch(/await shouldShowReviewLink/);
     expect(page.match(/reviewAssignmentsHref=\{await reviewAssignmentsHref\}/g) ?? []).toHaveLength(3);
@@ -304,7 +295,7 @@ describe("navigation: an owner-only link, hidden for others, and independent of 
   it("Team settings (an owner-only page) links to it", () => {
     const team = read("app/(app)/settings/team/page.tsx");
     expect(team).toContain('href="/calendar/check-practitioner"');
-    expect(team).toMatch(/showReviewLink && \(/); // the prominent reminder is conditional again; the quiet DQ-7 entry is separate and unconditional (tests/app/settings/team-review-entry.test.ts)
+    expect(team).toMatch(/showReviewLink && \(/);
     expect(team).toContain("Review practitioner assignments");
   });
   it("the page still 404s for a non-owner and reads no table that needs new storage", () => {

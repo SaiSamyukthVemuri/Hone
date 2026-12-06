@@ -50,7 +50,6 @@ describe("the current waiting pool", () => {
     expect(pool).toMatchObject({ total: 0, agedCount: 0, medianDays: null, longestDays: null });
   });
   it("an imported entry with an unknown join date is counted but adds no wait", () => {
-    // The import time is stamped into joined_at; here 0 days ago, which would drag a median toward zero.
     const pool = summarizeWaitingPool([
       form("waiting", "2026-11-12T12:00:00Z"), form("waiting", "2026-11-02T12:00:00Z"),
       { status: "waiting", joinedAt: "2026-11-22T11:00:00Z", provenance: "unknown" },

@@ -1,13 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// HON-58 (OPS Q2b). A payment receipt is a document the client may submit for
-// reimbursement: the RECEIPT BLOCK (the email's detail rows and the PDF, which
-// render ONE canonical document) names the client by LEGAL name when a legal
-// identity is recorded; the GREETING may use the preferred name. No legal
-// identity, or a legal read that fails, changes nothing: the receipt is what it
-// was before HON-58 (so this is behaviour-neutral until 0258 exists). The
-// preferred name is never the receipt block's name. Synthetic names only.
-
 import { buildReceiptDocument, type ReceiptFacts } from "@/lib/billing/receipt-document";
 
 const FACTS: ReceiptFacts = {
@@ -57,8 +49,6 @@ describe("receipt document: the Client row", () => {
     expect(JSON.stringify(withRow.detailRows.find((r) => r.label === "Client"))).not.toMatch(/claim|reimburs|insurance|eligible/i);
   });
 });
-
-// ---- the sender -----------------------------------------------------------------
 
 const h = vi.hoisted(() => ({
   hasPreferredColumn: true,
@@ -166,7 +156,7 @@ describe("sendPaymentChargeReceipt: names", () => {
   });
 
   it("legal read FAILS CLOSED: a throwing reader is not caught by the sender, the DEFAULT reader is: no request scope means no legal name and the receipt still goes", async () => {
-    const res = await send(); // the default signed-in reader; createClient throws in this fake
+    const res = await send();
     expect(res.ok).toBe(true);
     const text = String(h.sends[0].text);
     expect(text).toContain("Hi Maggie,");
@@ -211,6 +201,6 @@ describe("sendPaymentChargeReceipt: names", () => {
     const text = String(h.sends[0].text);
     expect(text).not.toContain("Client:");
     expect(text).not.toContain("Okafor");
-    expect(text).toContain("Hi Margaret Nowak,"); // the whole HON-58 document is dropped, not half of it
+    expect(text).toContain("Hi Margaret Nowak,");
   });
 });

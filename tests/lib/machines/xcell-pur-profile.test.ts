@@ -11,14 +11,10 @@ import { validateReading } from "../../../lib/machines/validate-reading";
 import { applyFirstSlice } from "../../../lib/machines/apilus-3g";
 import { XCELL_PUR_ACTIVE_MODES, XCELL_PUR_PROFILE_ID, XCELL_PUR_RECORDED_LIMITS, applyXcellPurSlice } from "../../../lib/machines/xcell-pur";
 
-// HON-71 (linked to HON-8): the xCell Pur MultiPlex contract, enabled on device-observed evidence. These tests pin what it records, that values keep every digit
-// the screen shows, that nothing calculates EL, that a blank UL is an absence and never 0, and that the publication plan is unchanged by it.
-
 const pur = MACHINE_CATALOGUE.find((p) => p.profileId === XCELL_PUR_PROFILE_ID)!;
 const multiplex = pur.modes[0]!;
 const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 
-/** The profile and its mode switched on, in a throwaway copy only: the real entry is never mutated. */
 function activeCopy(): MachineProfile {
   const copy = structuredClone(pur);
   copy.availability = "active";
@@ -198,7 +194,6 @@ describe("xCell Pur: EL is displayed, never calculated; a blank UL is an absence
   it("declares EL as read off the machine's display, optional, and with no derivation of any kind on any field", () => {
     const el = modeFields(multiplex).find(({ field }) => field.key === "displayed_el")!.field;
     expect([el.expectedSource, el.optional, el.valueKind ?? "number"]).toEqual(["machine-displayed", true, "number"]);
-    // A field may only carry the keys the contract type defines. A formula, a derivedFrom or a default would be a new key and fails here.
     const allowed = new Set(["key", "nativeLabel", "quantity", "unit", "decimals", "optional", "expectedSource", "editable", "verification", "unverified", "evidence", "note", "valueKind"]);
     for (const { field } of modeFields(multiplex)) {
       for (const k of Object.keys(field)) expect(allowed.has(k), `${field.key} has unexpected key '${k}'`).toBe(true);

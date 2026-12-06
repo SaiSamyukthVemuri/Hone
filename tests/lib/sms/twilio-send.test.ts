@@ -1,16 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { outboundSmsFence, sendSmsSafely } from "@/lib/sms/twilio";
 
-// SMS-00 — the outbound transport. The network is stubbed; everything else is
-// real. Three facts are pinned, because the ledger and every caller depend on
-// them:
-//
-//   1. A non-production Vercel deployment never reaches the provider.
-//   2. `attempt` says whether a message can exist: `none` (no request),
-//      `refused` (the provider said no), `ambiguous` (it may exist). A lost
-//      answer is never reported as a refusal.
-//   3. The StatusCallback is sent when asked for and only then.
-
 const SID = `SM${"0f".repeat(16)}`;
 const ENV_KEYS = [
   "VERCEL_ENV",
@@ -149,7 +139,6 @@ describe("what the provider's answer means", () => {
       attempt: "refused",
       providerErrorCode: 21211,
     });
-    // The provider's message (which echoes the number) is not carried.
     expect(JSON.stringify(r)).not.toContain("6475550123");
   });
 

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getClientIdsWithUpcomingVisits } from "@/lib/dashboard/upcoming-visit-clients";
 
-// Synthetic ids only.
 function fake(rows: Array<{ client_id: string | null }>, error = false) {
   const seen = { eq: [] as Array<[string, unknown]>, ranges: [] as number[] };
   const q: Record<string, unknown> = {};

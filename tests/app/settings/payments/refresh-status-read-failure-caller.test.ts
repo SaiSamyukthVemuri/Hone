@@ -1,20 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// PAY-READ-01 PR C remainder - CALLER SAFETY for R-32.
-//
-// refreshAccountStatusFromStripe() now throws when the preserve-first-completion
-// read fails. It already threw for two other reasons (Stripe unreachable, sync
-// RPC failed), so the throw itself is not new - but a caller that turned the new
-// failure into a STATE CLAIM would be. The bar: no caller may report onboarding
-// complete, onboarding incomplete, enabled, rejected, or a false success on the
-// strength of a database read that failed.
-//
-// This drives the real server action. It also pins that no database text
-// escapes: `sanitizeForUser` is an ALLOWLIST, so the new message - deliberately
-// not added to it - collapses to the existing generic retryable copy. That is a
-// deny-by-default property, and this test is what stops someone "helpfully"
-// allowlisting the raw message later.
-
 const h = vi.hoisted(() => ({
   refreshThrows: null as Error | null,
   refreshCalls: 0,
@@ -75,7 +60,6 @@ const { refreshStripeStatusAction } = await import(
   "@/app/(app)/settings/payments/actions"
 );
 
-// The exact message lib/stripe/account.ts throws on a failed preserve read.
 const PRESERVE_READ_THROW = new Error(
   "Stripe status refresh could not verify local onboarding state. Try again.",
 );
@@ -90,8 +74,6 @@ describe("the refresh action on a failed preserve-first-completion read", () => 
     h.refreshThrows = PRESERVE_READ_THROW;
     const res = await refreshStripeStatusAction();
     expect(res.ok).toBe(false);
-    // Critically: no snapshot is returned, so no surface can render a status
-    // derived from a refresh that did not happen.
     expect("status" in res).toBe(false);
   });
 
@@ -100,17 +82,11 @@ describe("the refresh action on a failed preserve-first-completion read", () => 
     const res = await refreshStripeStatusAction();
     const message = res.ok ? "" : res.error;
 
-    // No claim about the STUDIO's onboarding state. Note the copy legitimately
-    // says "could not complete that action" - that is a statement about the
-    // request, not about the studio, so matching the bare word "complete" would
-    // be a false positive. The exact-equality assertion below is the real pin;
-    // these are the readable statement of intent.
     expect(message).not.toMatch(/onboard/i);
     expect(message).not.toMatch(/enabled|rejected|restricted/i);
     expect(message).not.toMatch(
       /57014|statement timeout|PGRST|supabase|studio_payment_settings/i,
     );
-    // The existing generic retryable copy, reached via the allowlist default.
     expect(message).toBe("Stripe could not complete that action. Please try again.");
   });
 
@@ -122,8 +98,6 @@ describe("the refresh action on a failed preserve-first-completion read", () => 
   });
 
   it("CONTROL: a successful refresh still returns the snapshot", async () => {
-    // Proves the failure assertions above are caused by the throw and not by an
-    // action that refuses under this harness for some unrelated reason.
     const res = await refreshStripeStatusAction();
     expect(res.ok).toBe(true);
     expect(h.refreshCalls).toBe(1);

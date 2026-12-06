@@ -1,37 +1,9 @@
-// ===========================================================================
-// HON-47 — a studio may turn client self-service CANCELLATION off.
-// ===========================================================================
-//
-// Harness copied from free-consult-waitlist-only.test.ts. The page, the fetch
-// action and the submit action must all refuse, understandably, and the submit
-// must refuse BEFORE the command so nothing is mutated on a database where 0234
-// has not applied. Synthetic data only.
-
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
 import { CANCELLATION_REASONS } from "@/lib/booking/cancellation-reasons";
-
-// ===========================================================================
-// EMERG-01 — THE CANCELLATION SIDE OF WAITLIST-ONLY REBOOKING.
-// ===========================================================================
-//
-// Cancellation itself stays ALLOWED, for every studio and every service. What
-// changes for a policy-matched free consultation is what the visitor is TOLD:
-//
-//   J. the cancel page warns, BEFORE the destructive action, that this
-//      appointment cannot be rescheduled
-//   K. a scheduling-shaped reason NEVER offers "Reschedule instead"; it
-//      explains the waitlist instead
-//   L. an ordinary treatment cancellation keeps the existing nudge, verbatim
-//   M. after a successful cancellation the visitor is pointed at the waitlist
-//   N. NOTHING joins a waitlist on the visitor's behalf — no row, no PII copy
-//
-// The copy assertions render the REAL components through react-dom/server, so
-// a refactor that reintroduces a reschedule link under a different phrasing
-// still fails here.
 
 const WAITLISTED_SLUG = "e2e-waitlist-p0";
 const OPEN_SLUG = "e2e-open-studio";
@@ -65,7 +37,6 @@ const scenario = {
   service: FREE_CONSULT as ServiceShape,
   studioSlug: WAITLISTED_SLUG as string | null,
   cancelResult: "cancelled" as string,
-  // HON-47. The studio's persisted self-service flags; absent = today's row.
   flags: {} as Record<string, boolean>,
   ownerMissing: false,
   ownerLookupThrows: false,
@@ -77,8 +48,6 @@ const scenario = {
 
 const ownerEmail = vi.fn(async (): Promise<{ ok: true } | { ok: false; error: string; retryable: boolean }> => ({ ok: true }));
 const recoveryAlert = vi.fn(async () => undefined);
-
-// --- the in-memory admin client -------------------------------------------
 
 function studioRow() {
   return {
@@ -144,8 +113,6 @@ function makeQuery(table: string) {
           error: null,
         };
       }
-      // HON-47: the studio policy read. No policy column, so the studio has
-      // today's defaults and every existing assertion keeps its meaning.
       if (table === "studios") return { data: studioRow(), error: null };
       if (table === "practitioners") {
         if (scenario.ownerLookupThrows) throw new Error("PRIVATE owner lookup");
@@ -220,8 +187,6 @@ const NON_SCHEDULING_REASONS = CANCELLATION_REASONS.map((r) => r.value).filter(
   (v) => !SCHEDULING_REASONS.includes(v as (typeof SCHEDULING_REASONS)[number]),
 );
 
-// react-dom escapes ' and " in text nodes, so assertions written in the copy's
-// own punctuation would never match the raw markup.
 function decode(html: string): string {
   return html
     .replace(/&#x27;/g, "'")
@@ -273,8 +238,6 @@ beforeEach(() => {
     tokenResolves: true,
     status: "confirmed",
     startsAt: new Date(Date.now() + 86_400_000).toISOString(),
-    // An ordinary paid treatment at a studio EMERG-01 does not name, so the
-    // only rule in play below is HON-47's.
     service: TREATMENT,
     studioSlug: OPEN_SLUG,
     flags: {},
@@ -284,7 +247,6 @@ beforeEach(() => {
   });
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
 });
-
 
 function cancelForm(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
@@ -404,9 +366,6 @@ describe("an unreadable studio policy fails CLOSED", () => {
   });
 });
 
-
-// Codex P2 4370339945. With cancellation ON and rescheduling OFF, the cancel form
-// must not tell the client they can reschedule, nor link to a route that refuses.
 describe("client_reschedule_enabled drives the cancel form's reschedule nudge", () => {
   it.each([true, false])("the fetch summary carries rescheduleEnabled=%s", async (on) => {
     scenario.flags = on ? {} : { client_reschedule_enabled: false };

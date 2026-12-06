@@ -2,18 +2,6 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eOverdueDisinfectant, seedE2eProbeInventoryItem, seedE2eStudio, sql } from "./helpers/seed";
 
-// HON-124 item 7, Record Keeping rows (app/(app)/records/page.tsx): a sterile-item row and a disinfectant-batch row are disclosures; their in-row "Trace usage" link, the
-// "Review batch" notice link and the Edit / History summaries inside an opened row take the shared feedback. Each must show THREE distinct, measurable states (a mouse
-// hovers, a finger only presses, a keyboard only focuses) and be tall enough to tap.
-//   hover   : background (or, for a text link, colour / underline weight) differs from rest
-//   pressed : (mouse button held) differs from BOTH rest and hover
-//   focus   : reached by Tab, it draws a ring (box-shadow) that rest does not
-// Synthetic logbook rows are seeded (one sterile purchase, one overdue disinfectant batch). Rows are opened (a client-side toggle), but the Edit form is NEVER opened or
-// submitted and no link is followed: every press is released off the control. After each walk, every seeded row is read back as a whole (to_jsonb, so every column and
-// updated_at) and must be identical, the studio's audit events must be unchanged, and the page's address must not have changed.
-// Not covered here: exposure-incident rows and the per-session usage rows, which need personal-health and clinical-session fixtures.
-// Each state is read after the 120-180ms transition has settled, or a half-finished hover would differ from the held press by itself.
-
 const T = 20_000;
 const SETTLE = 400;
 const look = (l: Locator) =>
@@ -34,7 +22,7 @@ async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.down();
   await page.waitForTimeout(SETTLE);
   const pressed = await look(row);
-  await page.mouse.move(1, 1); // release off the control: a press that ends elsewhere is not a click
+  await page.mouse.move(1, 1);
   await page.mouse.up();
   expect(pressed, `${label}: pressed differs from rest`).not.toBe(rest);
   expect(pressed, `${label}: pressed differs from hover`).not.toBe(hover);
@@ -46,7 +34,7 @@ async function focusRing(page: Page, row: Locator, label: string) {
   const rest = await ring(row);
   await row.focus();
   await page.keyboard.press("Shift+Tab");
-  await page.keyboard.press("Tab"); // arrive by keyboard, so :focus-visible applies
+  await page.keyboard.press("Tab");
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
@@ -89,7 +77,7 @@ async function walkRow(page: Page, text: string, extra: Array<[string, Locator]>
     await threeStates(page, el, label);
     await focusRing(page, el, label);
   }
-  await summary.locator("strong").first().click(); // opens the row: a client-side toggle, nothing is written
+  await summary.locator("strong").first().click();
   for (const name of ["Edit", "History"] as const) {
     const tool = toolsOf(page, text, name);
     await expect(tool, `${text}: ${name} is shown in the opened row`).toBeVisible({ timeout: T });

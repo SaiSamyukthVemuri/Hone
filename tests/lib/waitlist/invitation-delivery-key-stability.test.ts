@@ -6,14 +6,10 @@ import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-s
 
 vi.mock("server-only", () => ({}));
 
-// The studio-local deadline puts the studio's timezone into the invitation email. The provider's idempotency key for that email is the
-// INVITATION ALONE (no payload digest), so the same key must never carry different bytes: the provider answers that with a refusal
-// (`invalid_idempotent_request`), not a replay. This file pins every case where that could happen today, and names the one it relies on structure for.
-
 const STUDIO = { id: "11111111-1111-4111-8111-111111111111", name: "Willow Electrolysis", postcare_contact_email: "hello@willow.test", owner_email: "owner@willow.test" };
 const INVITATION_ID = "22222222-2222-4222-8222-222222222222";
 const ISSUED = new Date("2026-03-05T12:00:00.000Z");
-const EXPIRES = new Date("2026-03-08T12:00:00.000Z"); // 72 h later, across the 2026 North American spring-forward (2026-03-08 07:00Z)
+const EXPIRES = new Date("2026-03-08T12:00:00.000Z");
 const base = (timezone: string | null) => ({
   studio: { ...STUDIO, timezone },
   invitationId: INVITATION_ID,
@@ -68,7 +64,6 @@ describe("one delivery key always carries the same bytes", () => {
   it("DST: for one deadline and zone, the label does not change with when it is rendered, even across the clock change", () => {
     vi.useFakeTimers();
     const labels: string[] = [];
-    // Before, during and after the 2026-03-08 spring-forward, and across the autumn change.
     for (const at of ["2026-03-07T12:00:00Z", "2026-03-08T06:59:59Z", "2026-03-08T07:00:01Z", "2026-03-09T12:00:00Z", "2026-11-01T12:00:00Z", "2027-01-01T00:00:00Z"]) {
       vi.setSystemTime(new Date(at));
       labels.push(invitationExpiryLabel(EXPIRES, "America/Toronto"));
@@ -84,9 +79,6 @@ describe("one delivery key always carries the same bytes", () => {
     expect(after).toContain("EDT");
   });
 
-  // THE ONE CASE THE PAYLOAD CANNOT PROTECT, STATED RATHER THAN HIDDEN. A SECOND invocation for the SAME invitation after the studio's timezone
-  // setting changed would render different bytes under the same key. It cannot happen because nothing sends an invitation twice (below); if it ever
-  // did, the provider would REFUSE (it never sends a second email), and the key stays timezone-free on purpose: moving it would send a duplicate.
   it("KNOWN LIMIT: the same invitation rendered again after a timezone change has the same key and different bytes, which is why a second invocation is forbidden", async () => {
     const a = transport(["accepted"]);
     const b = transport(["accepted"]);

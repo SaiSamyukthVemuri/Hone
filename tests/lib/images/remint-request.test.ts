@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchSignedImageUrl, signedImageUrlPath } from "@/lib/images/remint-request";
 
-// FETT photos (HON-43): the browser side of a re-mint. A URL only from a 200;
-// every other answer — 4xx, 5xx, and the session middleware's 307 to /login or
-// /no-access (an opaque redirect under redirect: "manual") — is a DEFINITIVE
-// null; a network failure or an abort REJECTS (the hook's retry path).
-
 const C = "22222222-2222-2222-2222-222222222222";
 const I = "33333333-3333-3333-3333-333333333333";
 

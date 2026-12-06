@@ -13,22 +13,6 @@ import {
   invitationRefusalCopy,
 } from "@/lib/waitlist/invite-to-book-contract";
 
-// ===========================================================================
-// DELIVERY STATUS VISIBILITY — the practitioner is told which of FOUR things
-// actually happened
-// ===========================================================================
-//
-// The adapter recorded the gap in its own comment: because the composer's
-// action was void, "a `committed / refused` and a `committed / accepted` look
-// identical to the practitioner". The truth was computed and thrown away.
-//
-// Two lies are forbidden in BOTH directions, and each has a case here:
-//   * provider acceptance is NOT delivery or readership — nothing this side of
-//     the wire observes either;
-//   * an invitation that COMMITTED is not uncreated because its email failed —
-//     it already consumed the round's allowance.
-// ===========================================================================
-
 const submittedFor = (
   notice: ReturnType<typeof invitationNoticeFor>,
   entryName = "Sarah",
@@ -53,7 +37,6 @@ describe("the four distinctions stay apart", () => {
   it("committed + refused — the invitation EXISTS, the email did not go", () => {
     const n = invitationNoticeFor({ state: "committed", expiresAt: "x", delivery: "refused" });
     expect(n.invitationExists, "a committed invitation was reported as uncreated").toBe(true);
-    // Not a success: the surface must not style a failed send as one.
     expect(n.tone).not.toBe("success");
     expect(n.message).toBe(INVITATION_DELIVERY_COPY.refused);
   });
@@ -76,8 +59,6 @@ describe("the four distinctions stay apart", () => {
   it("indeterminate — never 'failed', never a bare retry", () => {
     const n = invitationNoticeFor({ state: "indeterminate", code: "unavailable" });
     expect(n.message).toBe(INDETERMINATE_ADMISSION_COPY);
-    // An invitation MAY exist and may already hold the round's allowance, so
-    // this must not read as a definite failure.
     expect(n.tone).not.toBe("error");
     expect(n.message).not.toMatch(/failed/i);
     expect(n.message).toMatch(/Check the waitlist/);
@@ -110,7 +91,6 @@ describe("the forbidden claims are absent", () => {
   });
 
   it("does not infer delivery success where evidence is absent", () => {
-    // Nothing maps to `accepted` except an explicit accepted disposition.
     const notAccepted = [
       invitationNoticeFor({ state: "committed", expiresAt: "x", delivery: "unknown" }),
       invitationNoticeFor({ state: "committed", expiresAt: "x", delivery: "refused" }),
@@ -167,15 +147,6 @@ describe("rendered output", () => {
   });
 });
 
-// ===========================================================================
-// THE BINDING — the result must actually reach the composer
-// ===========================================================================
-//
-// The translation above is only useful if the surface consumes a result at all.
-// These read the executable source, comment-stripped, so a prose promise cannot
-// satisfy them. They exist because the previous state of this code computed the
-// truth correctly and then discarded it.
-
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -192,8 +163,6 @@ const BOUNDARY = code("components/waitlist/invite-outcome-boundary.tsx");
 
 describe("the structured result reaches the practitioner", () => {
   it("the BOUNDARY owns the result, not the composer", () => {
-    // The composer unmounts on a committed admission; whatever it owned dies
-    // with it. These assertions exist so that cannot be reintroduced.
     expect(BOUNDARY).toMatch(/useActionState</);
     expect(BOUNDARY).toMatch(/invitationNoticeFor\(/);
     expect(COMPOSER).not.toMatch(/useActionState/);
@@ -214,14 +183,11 @@ describe("the structured result reaches the practitioner", () => {
   });
 
   it("the VOID binding still works — #683's contract is untouched", () => {
-    // Additive, not a replacement: callers passing only `action` are unaffected.
     expect(COMPOSER).toMatch(/action\?: InviteComposerAction \| null;/);
     expect(ACTIONS).toMatch(/export async function inviteToBookFormAction/);
   });
 
   it("DUPLICATE SUBMISSION is refused while a send is in flight, per form", () => {
-    // Scoped to the enclosing form: inviting one prospect must not freeze every
-    // other row, which a boundary-wide pending flag would have done.
     expect(COMPOSER).toMatch(/useFormStatus\(\)/);
     expect(COMPOSER).toMatch(/disabled=\{disabled \|\| pending\}/);
   });
@@ -232,12 +198,8 @@ describe("the structured result reaches the practitioner", () => {
 
   it("the page mounts the boundary ABOVE the sections, and revalidation stays", () => {
     expect(PAGE).toMatch(/<InviteOutcomeBoundary\s+action=\{inviteToBookAction\}/);
-    // The prospect name comes from SERVER state, never from a hidden form field.
     expect(PAGE).toMatch(/entryNames=\{Object\.fromEntries\(rows\.map/);
-    // No HIDDEN field carries the name: the composer's own guard requires every
-    // hidden input to be a declared intent field, and a display name is not one.
     expect(COMPOSER).not.toMatch(/type="hidden"[^>]*entryName/);
-    // It must enclose the section map, which is what the row lives inside.
     const open = PAGE.search(/<InviteOutcomeBoundary/);
     const map = PAGE.search(/visibleSections\.map\(/);
     const close = PAGE.search(/<\/InviteOutcomeBoundary>/);

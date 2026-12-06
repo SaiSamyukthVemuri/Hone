@@ -8,7 +8,6 @@ import { STATEMENT_MONTH_NOTICE, STATEMENT_NO_TOTAL, STATEMENT_UNNAMED_PRACTITIO
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 
-// HON-64 Slice A review findings, pinned by rendering the real view with synthetic data.
 const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   appointmentId: "a1",
   chargeReason: "session_payment",
@@ -33,13 +32,6 @@ vi.mock("next/link", () => ({
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// The Studio tab, restyled to the approved reference. PRESENTATION ONLY: every figure, sentence and rule is unchanged; these pin what the new layout adds
-// (the sage summary card, the method bar, the breakdown behind a disclosure, the paged latest-first visit table) and that none of it can disagree with the
-// totals. Synthetic records only.
-
-// PR-D: the Studio visit list also shows COMPLETED visits that have no payment recorded, as the approved design does. A LISTING ONLY: no amount, in no total,
-// nothing implied as owed. Which appointments qualify is the statement's existing visit rule (a completed treatment is a visit; cancelled, no-show and
-// not-yet-completed bookings are not), in the same window and behind the same owner gate. Synthetic records only.
 type Result = { data: unknown[] | null; error: unknown };
 type Call = { table: string; method: string; args: unknown[] };
 function recording(results: Record<string, Result>) {
@@ -223,8 +215,6 @@ describe("the summary, the method bar and the breakdown are identical with and w
   });
 });
 
-// Q: what happens when the appointments read reaches its row cap. The statement FAILS CLOSED at the cap (no list at all, the existing "too many
-// appointments" message), so a partial list of visits with no payment can never render, and never silently short.
 describe("at the appointments row cap nothing partial is ever listed", () => {
   const many = (n: number) => Array.from({ length: n }, (_, i) => appt(`a${i}`, "completed", 3));
   it("999 appointments are read in full (listed); 1000 or more return the 'too many appointments' error with NO visits and NO no-payment list", async () => {

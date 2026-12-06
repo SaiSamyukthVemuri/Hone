@@ -8,8 +8,6 @@ import {
   verifyEventMarker,
 } from "@/lib/google-calendar/sync/event-id";
 
-// Phase B2.3-c1 — deterministic provider identity + private correlation marker.
-
 const STUDIO = "9d37c51a-0000-0000-0000-000000000001";
 const LINK_A = "11111111-2222-3333-4444-555555555555";
 const LINK_B = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -31,12 +29,10 @@ describe("deriveEventId", () => {
 
   it("changes ONLY when the link id changes (a new provider lifecycle)", () => {
     expect(deriveEventId(STUDIO, LINK_A)).not.toBe(deriveEventId(STUDIO, LINK_B));
-    // A different studio also separates the id space (per-calendar uniqueness).
     expect(deriveEventId(STUDIO, LINK_A)).not.toBe(deriveEventId("other-studio", LINK_A));
   });
 
   it("does not depend on any mutable appointment value (only studio + link id)", () => {
-    // The function signature makes this structural — there is no version/time input.
     expect(deriveEventId.length).toBe(2);
   });
 });
@@ -47,7 +43,6 @@ describe("marker", () => {
     expect(m.hone).toBe("1");
     expect(m.hlk).toBe(deriveLinkFingerprint(LINK_A));
     expect(m.hlk).toMatch(/^[0-9a-v]{52}$/);
-    // Never the raw UUID.
     expect(m.hlk).not.toContain(LINK_A);
     expect(JSON.stringify(m)).not.toContain(LINK_A);
   });

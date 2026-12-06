@@ -10,41 +10,12 @@ import {
 } from "@/e2e/helpers/local-env";
 import { adminQuery, seedSession, seedStudio } from "@/tests/db/helpers/harness";
 
-// ===========================================================================
-// PERF2 — what the Client Profile ACTUALLY asks the database, per tab.
-//
-// This is the proof of record for #612. It replaces a long line of static
-// harnesses — source substring checks, AST call walkers, alias/shadow maps,
-// binding-purity analysis and a hand-written React renderer — every one of
-// which was defeated by how some expression happened to be written, because
-// none of them observed the thing the optimization is about.
-//
-// Here nothing is modelled and nothing is simulated. The REAL page function
-// runs against the LOCAL Supabase stack as a REAL signed-in practitioner, and
-// every PostgREST request it issues is captured off `fetch`. The assertions are
-// on those requests: which tables, how many, in what order, with which
-// projection. A read cannot hide from this, however it is spelled, because it
-// has to leave the process to reach the database.
-//
-// WHAT IS AND IS NOT CLAIMED. This proves the SHAPE of the decomposition —
-// which reads happen per tab. It does not measure latency. The 584ms p50
-// `client-profile.domain` baseline came from production and must be remeasured
-// there after merge; nothing here should be read as a speed claim.
-// ===========================================================================
-
-// supabase-js requires a global WebSocket at client construction; Node 20 in
-// this lane has none and the real Next server does. Profile reads never open a
-// realtime channel, so a no-op stub satisfies construction with no dependency
-// and no production change. Must be set before any client is built.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
 
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-// The signed-in session, held as the cookies the app would receive. It is
-// written by @supabase/ssr itself rather than hand-rolled, so the format is
-// whatever the library actually expects.
 const jar = vi.hoisted(() => new Map<string, string>());
 
 vi.mock("next/headers", () => ({
@@ -55,11 +26,6 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-// The browser half of the App Router, which client components call while the
-// returned tree renders. Next supplies these from router context; this process
-// has no router mounted, so they are shimmed exactly as `next/headers` is
-// above. Only the client hooks are overridden — `notFound()` keeps its real
-// implementation, because the unknown-client case below depends on it.
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   useRouter: () => ({
@@ -78,18 +44,6 @@ vi.mock("next/navigation", async (importOriginal) => ({
 
 type Captured = { table: string; select: string; url: string };
 
-/**
- * Every PostgREST request this process issues, in order.
- *
- * Installed ONCE and never uninstalled for the lifetime of the suite. An
- * earlier version wrapped each invocation and restored the real fetch in a
- * `finally`, which meant a read the page had detached — an `after()` callback,
- * or a floated helper that awaits `createClient()` first — could reach the
- * database AFTER the page promise resolved and never enter the log, silently
- * satisfying the very boundary this file claims. With capture permanently on,
- * such a read still lands here; it lands in the NEXT window, where it breaks
- * that tab's counts loudly instead of vanishing.
- */
 const ALL_REQUESTS: Captured[] = [];
 
 function installCapture(): void {
@@ -113,7 +67,6 @@ function installCapture(): void {
   }) as typeof fetch;
 }
 
-/** The product's tab vocabulary, read from the ProfileTab contract. */
 const ALL_TABS: string[] = (() => {
   const file = path.resolve(__dirname, "../../components/profile-tab.ts");
   const src = readFileSync(file, "utf8");
@@ -124,9 +77,6 @@ const ALL_TABS: string[] = (() => {
   return tabs;
 })();
 
-// The exact tables each tab reads, and how many times. Counts, not a set: the
-// two session_blocks reads on Overview are separately gated, and so are the two
-// client_intake_forms reads.
 const ALWAYS = {
   practitioners: 2, // identity, then the studio's practitioner list
   clients: 1,
@@ -138,13 +88,8 @@ const ALWAYS = {
 const EXPECTED: Record<string, Record<string, number>> = {
   overview: {
     ...ALWAYS,
-    // 2 base + 2 for getClinicalNotesSummary attributing the seeded notes to
-    // the practitioner who wrote them. With no notes on file that loader
-    // returns before its lookup, which is why this used to read 2.
     practitioners: 4,
     client_intake_forms: 2, // latest, and latest submitted-or-reviewed
-    // Last visit / Next appointment: two bounded .limit(1) reads (newest completed past appointment,
-    // next upcoming). Read-only; the Sessions tab keeps its own full list read.
     appointments: 2,
     client_pinned_notes: 1,
     consent_form_templates: 1,
@@ -152,37 +97,25 @@ const EXPECTED: Record<string, Record<string, number>> = {
     imported_treatment_memories: 1,
     client_clinical_notes: 2,
     session_blocks: 2, // last treatment AND treatment intelligence
-    // PERF-02A: ONE attachStructuredAreas call now covers both session_blocks
-    // reads. The summary read's block ids were always a strict subset of the
-    // intelligence read's, and getSessionBlockAreasByBlockIds de-duplicates ids,
-    // so the second call only ever re-fetched rows the first already had.
     session_block_areas: 1,
   },
   sessions: {
     ...ALWAYS,
-    // 3 + the second `sessions` request inside getAppointmentsForClientProfile,
-    // which resolves the session linked to each appointment. It returns early
-    // before that request when the client has no appointments, which is why
-    // this used to read 3.
     sessions: 4,
     appointments: 1,
     treatment_goals: 1,
     session_blocks: 1, // last treatment only
     session_block_areas: 1,
   },
-  // Treatment: plans + consultation / skin-hair notes + budget (one tab).
   treatment: {
     ...ALWAYS,
-    // 2 base + 2 for the note loaders attributing the seeded notes.
     practitioners: 4,
     treatment_plans: 1,
     client_clinical_notes: 4,
     client_budget_context: 1,
   },
   photos: { ...ALWAYS },
-  // Notes: personal notes and the (shared) pinned notes.
   notes: { ...ALWAYS, client_personal_notes: 1, client_pinned_notes: 1 },
-  // Messages: portal access, pending tasks (intake + consent + messages), activity.
   messages: {
     ...ALWAYS,
     client_portal_magic_links: 1,
@@ -195,27 +128,16 @@ const EXPECTED: Record<string, Record<string, number>> = {
     client_consent_signatures: 1,
   },
   health: { ...ALWAYS, client_intake_forms: 1 },
-  // Billing (owner only): card on file and the card-authorization state.
   billing: {
     ...ALWAYS,
     client_payment_methods: 1,
     consent_form_templates: 1,
     client_consent_signatures: 1,
-    // HON-90: the card form's publishable key is the key of the platform that owns the studio's account, resolved from the studio's own
-    // payment jurisdiction. ONE read, only here (the card block renders on Billing only); every other tab is still held to zero.
     studio_payment_jurisdictions: 1,
-    // 0402 (Codex P1): the platform that owns the studio's account is RECORDED on its studio_payment_settings row, so resolving the key's platform
-    // (resolveStudioPlatform -> readAccountBinding, via studio-publishable-key) reads that table ONCE as well: a studio created before #1821 can be
-    // US-stamped with a CA-owned account, and its card form needs the CA key. One bounded read of one studio's rows, Billing only.
     studio_payment_settings: 1,
   },
 };
 
-// Tables no other tab may touch. This is the optimization's whole point.
-// (Pinned notes and consent templates/signatures are shared by design and are
-// pinned in EXPECTED per tab instead.)
-// (`appointments` is shared: Overview's two bounded visit reads and the Sessions list, each pinned
-// in EXPECTED, so every other tab is still held to zero by its exact-tally expectation.)
 const TAB_EXCLUSIVE: Record<string, string> = {
   treatment_goals: "sessions",
   treatment_plans: "treatment",
@@ -240,16 +162,6 @@ let renderPage: (props: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) => Promise<unknown>;
 
-/**
- * Run the real page for a tab and return the requests it made.
- *
- * The returned element tree is RENDERED, not discarded. Awaiting the page
- * function alone executes its body but never invokes the components it
- * returns, so a read moved into a child would issue no request here and leave
- * every count below green while the page still paid for it at runtime. Real
- * react-dom/server closes that: whatever the tree does on the way to markup
- * happens inside the window.
- */
 async function requestsFor(tab: string, id = clientId): Promise<Captured[]> {
   const from = ALL_REQUESTS.length;
   const el = await renderPage({
@@ -262,7 +174,6 @@ async function requestsFor(tab: string, id = clientId): Promise<Captured[]> {
   return ALL_REQUESTS.slice(from);
 }
 
-/** Give anything the page detached a chance to reach fetch before we count. */
 async function settle(ms = 50): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -281,18 +192,8 @@ describe("Client Profile — real per-tab query behaviour", () => {
 
     const seed = await seedStudio(`perf2-${randomUUID().slice(0, 6)}`);
     clientId = seed.clientId;
-    // A session with a block, so the gated session_blocks reads are reachable.
     const { sessionId } = await seedSession(seed);
 
-    // The data-dependent follow-up paths. Several reads below only happen when
-    // there is something to follow up on, so an empty client silently pins the
-    // SHORT path and lets a change inside the long one pass unnoticed:
-    //   * getAppointmentsForClientProfile() returns early, before its second
-    //     `sessions` request, when the client has no appointment;
-    //   * the clinical-note loaders skip their `practitioners` lookup when
-    //     there are no note rows to attribute.
-    // Seeding both means the counts asserted here are the counts a real client
-    // with history produces.
     const appointmentId = randomUUID();
     await adminQuery(
       `insert into public.appointments
@@ -313,9 +214,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
       [seed.clientId, seed.studioId, seed.practitionerId],
     );
 
-    // A REAL local GoTrue user with a password. The DB harness inserts auth
-    // rows directly, which GoTrue does not own, so the practitioner is
-    // repointed at a user the auth service actually knows about.
     const email = `perf2-${randomUUID().slice(0, 8)}@harness.local`;
     const password = `Pw-${randomUUID()}`;
     const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
@@ -356,7 +254,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
     if (jar.size === 0) throw new Error("no auth cookie was written");
 
     renderPage = (await import("@/app/(app)/clients/[id]/page")).default as typeof renderPage;
-    // On for the rest of the suite; see ALL_REQUESTS.
     installCapture();
   }, 60_000);
 
@@ -382,9 +279,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
   }, 60_000);
 
   it("keeps the pending-task inputs on the tabs that render them", async () => {
-    // The pending-tasks card moved to Messages (Q3), so Overview no longer reads portal messages.
-    // Intake still feeds Overview's own readiness line; Messages reads both for the card.
-    // Narrowing a gate below the tab that renders the card would empty it.
     const overview = tally(await requestsFor("overview"));
     expect(overview.client_intake_forms).toBe(2);
     expect(overview.client_portal_messages).toBeUndefined();
@@ -396,7 +290,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
     const taken = await requestsFor("overview");
     const clientAt = taken.findIndex((r) => r.table === "clients");
     expect(clientAt, "the client was never read").toBeGreaterThanOrEqual(0);
-    // Everything gated on the client existing must come after it.
     for (const table of ["client_pinned_notes", "session_blocks", "consent_form_templates"]) {
       const at = taken.findIndex((r) => r.table === table);
       expect(at, `${table} was read before the client was resolved`).toBeGreaterThan(clientAt);
@@ -404,8 +297,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
   }, 30_000);
 
   it("issues no profile query at all when the client does not resolve", async () => {
-    // A client id that is not in this studio. The page must stop at the client
-    // lookup — observed from real requests, not from where notFound() sits.
     let threw = false;
     const from = ALL_REQUESTS.length;
     try {
@@ -428,9 +319,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
   }, 30_000);
 
   it("leaves nothing in flight once the page has resolved", async () => {
-    // The counts above are only a boundary if the page has no read that
-    // arrives late. Render, let the window settle, then wait a further
-    // quarter-second: a detached read would land in this gap.
     await requestsFor("overview");
     const settled = ALL_REQUESTS.length;
     await settle(250);
@@ -451,10 +339,6 @@ describe("Client Profile — real per-tab query behaviour", () => {
   }, 60_000);
 
   it("asks for exactly the pinned session_blocks columns and no others", async () => {
-    // Data minimisation, read off the wire. Every previous version of this
-    // guard parsed the source and was evaded by an alias, a rebound name, a
-    // helper-returned builder, `blocks["select"]` or `Reflect.apply`. None of
-    // that matters here: the projection is in the request.
     const projections = (await requestsFor("overview"))
       .filter((r) => r.table === "session_blocks")
       .map((r) => r.select)

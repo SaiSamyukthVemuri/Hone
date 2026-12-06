@@ -1,6 +1,3 @@
-// Unsafe 05B mutants, built by wrapping the real `decide` export (its source is never read). Each simulates one
-// class of defect; the mutation test shows that at least one named row catches it.
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import fs from "node:fs";
 import { CODEX, HUMAN, CLOSED_REASONS, CHANNELS, ALL_VERDICTS, CI_OUTCOMES, EXTERNAL_STATES, review, deepClone } from "./oracle";
@@ -20,7 +17,6 @@ const okRow = (r: any) => isPlain(r) && r.ok === true && isPlain(r.value);
 const failRow = (r: any) => isPlain(r) && r.ok === false;
 const POL_TYPES = new Map<number, string>([[CODEX.id, CODEX.type], [HUMAN.id, HUMAN.type]]);
 
-/** Rewrite the input (on a JSON clone) and hand it to the real decide. */
 const rewrite = (real: Decide, f: (x: any) => void): Decide => (c, p) => {
   const x = tryClone(c);
   if (x === undefined) return p === undefined ? real(c) : real(c, p);
@@ -213,7 +209,6 @@ export function decideMutants(real: Decide): Record<string, Decide> {
       counter += 1;
       return counter % 2 === 0 ? { ...d, decision: "REVIEW_MISSING", reasonCodes: ["REVIEW_MISSING"] } : d;
     },
-    // Pass 2 mutants (SPEC-05B df8dd9b5).
     "M34 out-of-enum verdict or channel treated as inert": rewrite(real, (x) => {
       for (const r of rowsOf(x)?.reviews?.value?.reviews ?? []) {
         if (!isPlain(r)) continue;

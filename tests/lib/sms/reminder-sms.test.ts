@@ -13,21 +13,6 @@ import {
   type SendReminderInput,
 } from "@/lib/sms/send-appointment";
 
-// ===========================================================================
-// SMS-02 — the appointment reminder SMS, end to end through the send helper.
-//
-// Real: the consent gate, the deployment fence, the templates (and so the
-// studio-timezone rendering), the transport's answer classification and the
-// ledger mapping. Substituted: the database (the atomic reminder claim, record
-// and ledger commands) and the network.
-//
-// The cases are the P0 acceptance list: duplicates, cancellation, moves made
-// before the reminder is sent (decided inside the atomic claim), missing
-// consent and opt-out, provider failure (refused, unreachable, ambiguous) and
-// the studio's timezone. A move AFTER the send is the specified follow-up
-// SMS-03 and is deliberately not exercised here.
-// ===========================================================================
-
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: Record<string, unknown>) => {
@@ -38,15 +23,13 @@ vi.mock("@/lib/ops/alerts", () => ({
 
 const LEDGER_ROW = "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10";
 const SID = `SM${"3c".repeat(16)}`;
-const START = "2026-10-09T17:00:00.000Z"; // 10:00 AM in Vancouver (PDT)
+const START = "2026-10-09T17:00:00.000Z";
 const WINDOW = { startIso: "2026-10-09T16:00:00.000Z", endIso: "2026-10-09T18:00:00.000Z" };
 
 type ClaimAnswer = { result: string; starts_at?: string | null } | "error";
 const h: {
   claim: ClaimAnswer;
-  /** "hang": never answers. { afterMs }: answers with the row after that long. */
   begin: { data: unknown; error: unknown } | "hang" | { afterMs: number };
-  /** "hang": settle_sms_message never answers (a stalled or killed request). */
   settle: "ok" | "hang";
   attemptNumber: unknown;
   sentAt: string | null;
@@ -75,7 +58,6 @@ function admin(): SupabaseClient {
         );
       }
       if (fn === "record_sms_result" && h.recordError) return Promise.resolve({ data: null, error: { message: "synthetic record failure" } });
-      // The confirmation path's plain claim (0049).
       if (fn === "claim_sms_send") return Promise.resolve({ data: true, error: null });
       if (fn === "begin_appointment_sms_message") {
         const begin = h.begin;
@@ -103,7 +85,7 @@ function admin(): SupabaseClient {
           eq: (column: string, value: string) => { read.filters.push([column, value]); return query; },
           abortSignal: (signal: AbortSignal) => { read.signal = signal; return query; },
           maybeSingle: async () => {
-            if (h.readMode === "hang") return new Promise<never>(() => undefined); // ignores abort deliberately
+            if (h.readMode === "hang") return new Promise<never>(() => undefined);
             return { data: h.readMode === "error" ? null : {
               [`${match[1]}_send_attempts`]: h.attemptNumber,
               [`${match[1]}_sent_at`]: h.sentAt,
@@ -185,7 +167,6 @@ const calls = (fn: string) => h.rpcs.filter((c) => c.fn === fn);
 const recorded = () => calls("record_sms_result").map((c) => c.args.p_success);
 const settled = () => calls("settle_sms_message").map((c) => c.args);
 const sentForm = () => new URLSearchParams(String(fetchMock.mock.calls[0]![1]!.body));
-// Vitest's flush: logSmsFailure raises its alert in a detached async task.
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe("a reminder that sends", () => {
@@ -196,7 +177,7 @@ describe("a reminder that sends", () => {
 
     const body = sentForm().get("Body")!;
     expect(body).toContain("Willow");
-    expect(body).toContain("10:00"); // Vancouver, not 17:00 UTC
+    expect(body).toContain("10:00");
     expect(body).not.toMatch(/\b5:00\b/);
     expect(sentForm().get("To")).toBe("+16045550199");
 
@@ -334,8 +315,6 @@ describe("cancellation and moves before the send", () => {
 
   it("an unreachable claim spends NOTHING: no send, no record, retried on a later fire", async () => {
     h.claim = "error";
-    // A SKIP, not a failure: no provider request was made, so the cron must
-    // not count it as an attempt (Codex P2 4212849211). It is still logged.
     expect(await send24hReminderSmsToClient(input())).toEqual({
       ok: false,
       skipped: true,
@@ -384,14 +363,6 @@ describe("provider failure", () => {
   });
 });
 
-// ===========================================================================
-// THE AUTHORITATIVE RECORD COMES BEFORE THE BEST-EFFORT SETTLE (Codex P1
-// 4212849205). record_sms_result decides whether a reminder may be sent again;
-// settle_sms_message is bookkeeping. If the settle hangs, or the invocation is
-// killed during it, an accepted or possibly-accepted reminder must already be
-// stamped sent. Otherwise only its claim remains, the claim goes stale after
-// five minutes, and a later fire sends the reminder again.
-// ===========================================================================
 describe("the slot is recorded before the ledger is settled", () => {
   it("in order: claim, ledger row, provider, slot record, ledger settle", async () => {
     await send24hReminderSmsToClient(input());
@@ -459,16 +430,6 @@ describe("the slot is recorded before the ledger is settled", () => {
   });
 });
 
-// ===========================================================================
-// THE LEDGER CAN NEVER HOLD UP A REMINDER (Codex P1 4224110912, P2 4224110922).
-// Each ledger step is bounded well inside the five-minute claim lease:
-// - a ledger row that stalls cannot keep this worker paused until another run
-//   reclaims the stale slot and sends it too;
-// - a settle that stalls cannot keep the cron's sequential batch from moving
-//   on and writing its heartbeat.
-// A step that runs out of time is abandoned: the reminder goes, or returns,
-// as it would without a ledger.
-// ===========================================================================
 describe("each ledger step is bounded inside the claim lease", () => {
   it("the bound is far inside the five-minute lease", () => {
     expect(LEDGER_STEP_BOUND_MS).toBeGreaterThan(0);
@@ -524,13 +485,6 @@ describe("each ledger step is bounded inside the claim lease", () => {
   });
 });
 
-// ===========================================================================
-// POSSIBLY SENT, AND WHAT THE MESSAGE CARRIED (Codex P2 4232680581). An
-// ambiguous answer is recorded as sent and never retried, as before; the
-// helper now says so explicitly instead of returning the shape of a definite
-// failure, and reports whether the message carried the intake link, read from
-// the message itself, so the cron can account for that link.
-// ===========================================================================
 describe("a possibly-sent reminder is named as such, with what it carried", () => {
   const INTAKE = "https://hone.care/intake/fixture-token";
   const ambiguous: Array<[label: string, answer: () => Promise<Response>, error: string]> = [
@@ -591,15 +545,6 @@ describe("a possibly-sent reminder is named as such, with what it carried", () =
   });
 });
 
-// ===========================================================================
-// ONE LEDGER BUDGET PER CRON RUN (Codex P1 4232680578). The run's two SMS
-// passes share it (driven through the real route in
-// tests/app/api/cron/reminder-ledger-run-budget.test.ts); here, one reminder's
-// steps against it. Each step waits at most what is left and is charged its
-// wait; a step that runs out of time spends the rest; once it is spent no
-// ledger request is started. The reminder is still claimed, sent and recorded,
-// and the record still comes before the settle.
-// ===========================================================================
 describe("one ledger budget per cron run", () => {
   it("is five seconds, whole for each run", () => {
     expect(LEDGER_RUN_BUDGET_MS).toBe(5_000);
@@ -649,7 +594,7 @@ describe("one ledger budget per cron run", () => {
     const pending = send24hReminderSmsToClient(input({ ledgerBudget: budget }));
     await vi.advanceTimersByTimeAsync(LEDGER_RUN_BUDGET_MS);
     await expect(pending).resolves.toMatchObject({ ok: true });
-    await vi.advanceTimersByTimeAsync(3_000); // the late row lands now
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(sentForm().has("StatusCallback"), "sent before any row existed").toBe(false);
     expect(h.rpcs.map((c) => c.fn)).toEqual([
       "claim_reminder_sms_send",
@@ -670,9 +615,7 @@ describe("one ledger budget per cron run", () => {
   });
 });
 
-
 const PRIVATE_PAYLOAD = /SYNTHETIC_PRIVATE|appt-1|studio-1|555/;
-// Every argument of every call stays under the privacy pattern; only the real clock reading in the first argument is dropped.
 const withoutClock = (calls: unknown[][]) =>
   calls.map(([first, ...rest]) => [{ ...JSON.parse(String(first)), timestamp: undefined }, ...rest]);
 describe("MSG006 production final-failure observer", () => {
@@ -754,7 +697,6 @@ describe("MSG006 production final-failure observer", () => {
   });
 });
 
-
 describe("MSG-007 SMS diagnostics carry only closed metadata", () => {
   const APPOINTMENT_ID = "11111111-1111-4111-8111-111111111111";
   const PRIVATE = "PRIVATE patient@example.invalid +16045550199 https://example.invalid/manage/SECRET_TOKEN clinical note";
@@ -813,22 +755,11 @@ describe("MSG-007 SMS diagnostics carry only closed metadata", () => {
 
 });
 
-// ===========================================================================
-// MSG-007 — the SUCCESS path logs the minimum necessary.
-// ===========================================================================
-//
-// The failure path was bounded in #1016/#1038 (fixed reasons, no ids). The
-// success line `sms_sent` went out through raw console.log with the
-// appointment's record id and a masked destination ("+1***99" still discloses
-// the last two digits). It now carries the event, the SMS type and the
-// provider message SID only. The appointment and destination stay in the
-// delivery ledger, which is where an operator correlates them.
 describe("MSG-007 success-path log privacy", () => {
   const APPT = "7d3f1c2e-1b4a-4c5d-8e6f-0a1b2c3d4e5f";
   const PHONE = "604-555-0199";
   const INTAKE_URL = "https://hone.care/intake/synthetic-intake-token-0001";
   const MANAGE_URL = "https://hone.care/manage/synthetic-manage-token-0001";
-  // Each link as the text carries it, without the sentence's closing punctuation.
   const linksIn = (body: string) =>
     (body.match(/https?:\/\/\S+/g) ?? []).map((l) => l.replace(/[.,;:!?)]+$/, ""));
 
@@ -838,7 +769,6 @@ describe("MSG-007 success-path log privacy", () => {
     const r = await send24hReminderSmsToClient(input({ appointmentId: APPT, intakeUrl: INTAKE_URL }));
     expect(r.ok).toBe(true);
     const body = sentForm().get("Body")!;
-    // Every link the text carried is a bearer credential; none may be logged.
     const links = linksIn(body);
     expect(links).toEqual(expect.arrayContaining([INTAKE_URL, expect.stringContaining("/manage/")]));
     expectMinimumNecessary(logs.text(), {
@@ -846,7 +776,6 @@ describe("MSG-007 success-path log privacy", () => {
       bodies: [body],
       secrets: links,
     });
-    // Operator-useful fixed facts survive.
     expect(logs.events()).toContainEqual(
       expect.objectContaining({ event: "sms_sent", smsType: "reminder_24h", messageSid: SID }),
     );

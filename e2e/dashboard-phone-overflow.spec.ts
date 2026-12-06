@@ -11,27 +11,14 @@ import {
 } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 
-// ===========================================================================
-// #1308 phone fixes, proved in a browser (Sam, 2 Nov): an unbroken 95-character client name must not
-// widen the Dashboard at 320 or 390, and tapping the client name must reach that client’s profile.
-// ===========================================================================
-// A page-level scrollWidth check cannot see overflow inside an overflow-hidden ancestor (the roster
-// clips its cards), so this ALSO asserts every link and card's right edge against its own container
-// and against the viewport.
-
 const T = 15_000;
-const LONG_NAME = "Abcdefghij".repeat(9) + "Klmno"; // 95 characters, no break opportunity
+const LONG_NAME = "Abcdefghij".repeat(9) + "Klmno";
 
 async function seedStudioWithName(name = LONG_NAME) {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
   await sql(`update public.clients set name = $1 where id = $2`, [name, clientId]);
-  // An intake awaiting review puts this client in Needs attention.
   await seedE2eIntake(seed.studioId, clientId, "submitted");
-  // FIXED studio-local times, never "now + N hours": a relative offset crosses local midnight when CI runs late in the
-  // day and the visit lands on tomorrow's roster. The studio clock reads ~09:00 at seed time (timezoneWithLocalMorning), the
-  // memory client's own visit sits at about 11:00-13:00 local, and these three are two hours apart after it, all well inside
-  // one local day and never overlapping (the studio-wide exclusion refuses an overlap).
   const tz = await getStudioTimezone(seed.studioId);
   const owner = await getOwnerPractitionerId(seed.studioId);
   await seedFutureAppointmentAt(seed.studioId, owner, clientId, tz, "14:00");
@@ -49,8 +36,7 @@ async function assertNoSidewaysOverflow(page: Page, width: number) {
     );
     nodes.forEach((el) => {
       const r = el.getBoundingClientRect();
-      if (r.width === 0 && r.height === 0) return; // not rendered (closed details content)
-      // Something meant to scroll sideways on its own is allowed to extend past its box.
+      if (r.width === 0 && r.height === 0) return;
       for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
         const ox = getComputedStyle(p).overflowX;
         if (ox === "auto" || ox === "scroll") return;
@@ -69,9 +55,6 @@ async function assertNoSidewaysOverflow(page: Page, width: number) {
   await assertSummaryStripTextInsideCells(page);
 }
 
-// The strip's LABELS and values, not only its cards: text that overflows its own cell does not widen the page, so the page-level
-// checks above cannot see it (Photos, fa5183e8d at 320: "APPOINTMENTS" ran past its card and touched "BOOKED TIME"). Each dt/dd must
-// fit its own box (scrollWidth) and end inside its cell, and no label may reach into the next cell.
 async function assertSummaryStripTextInsideCells(page: Page) {
   const bad = await page.evaluate(() => {
     const out: string[] = [];
@@ -82,7 +65,6 @@ async function assertSummaryStripTextInsideCells(page: Page) {
       const r = el.getBoundingClientRect();
       const text = (el.textContent ?? "").trim();
       if (el.scrollWidth > el.clientWidth + 1) out.push(`${text}: content ${el.scrollWidth} > box ${el.clientWidth}`);
-      // Range over the text itself: a block's own box can look fine while its glyphs spill out.
       const range = document.createRange();
       range.selectNodeContents(el);
       const t = range.getBoundingClientRect();
@@ -120,7 +102,6 @@ for (const width of [320, 390]) {
   });
 }
 
-// Physical coordinates exercise the profile link and the appointment overlay underneath.
 test.describe("tapping the appointment name on a 390px touch phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 

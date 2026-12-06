@@ -8,41 +8,12 @@ import {
   PRE_CLAIM_READS,
 } from "@/lib/sms/provider/fenced";
 
-// COMMS-01B — THE LEASE-FENCING FAMILY GUARD.
-//
-// Three consecutive reviews found the same defect wearing three faces:
-//   1. the purchase was fenced; the ADOPTED path was not;
-//   2. provider mutations were fenced; the finalize-error WRITE was not;
-//   3. a write's `lease_lost` answer was discarded and a stale provider error
-//      reported over it.
-//
-// Each was fixed where it was found, and that was the mistake: fencing was a
-// RULE THE CALLER HAD TO REMEMBER, applied by hand at each await. A rule you
-// have to remember is one that is eventually forgotten.
-//
-// An earlier revision of this file guarded that rule by measuring the LINE
-// DISTANCE between a fence and the call it protected. That guard is gone, and
-// so is what it guarded: the fence is now a TYPE (lib/sms/provider/fenced.ts).
-// The orchestration receives a provider that cannot perform an unfenced
-// effect, so there is no longer a call site at which to forget, and no
-// heuristic needed to check one.
-//
-// What remains genuinely un-structural, and is therefore guarded here:
-//
-//   A. the CLASSIFICATION must stay exhaustive -- a new port method that is
-//      neither mutating nor read-only would slip through the wrapper;
-//   B. the orchestration must not reach PAST the wrapper to the raw provider;
-//   C. no authoritative write may DISCARD its result, because the database's
-//      `lease_lost` outranks whatever this worker was about to say. TypeScript
-//      cannot express "you must inspect this return value".
-
 const ROOT = path.resolve(__dirname, "../..");
 const ORCHESTRATION = "lib/sms/provisioning.ts";
 const PORT = "lib/sms/provider/types.ts";
 
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 
-/** Source with comment lines removed: a negative assertion must not be met by prose. */
 function code(rel: string): string {
   return read(rel)
     .split("\n")
@@ -53,19 +24,7 @@ function code(rel: string): string {
 const SRC = code(ORCHESTRATION);
 const LINES = SRC.split("\n");
 
-/**
- * Just the provisioning function's body.
- *
- * Scoped deliberately: `searchAvailableSenderNumbers` is a SEPARATE, read-only
- * entry point that takes its own provider and holds no claim at all, so it has
- * nothing to fence. Counting it would make this guard fire on correct code,
- * and a guard that cries wolf gets deleted.
- */
 const PROVISION_BODY = SRC.slice(SRC.indexOf("export async function provisionStudioSmsSender"));
-
-// ---------------------------------------------------------------------------
-// A. The classification is exhaustive
-// ---------------------------------------------------------------------------
 
 describe("A — every provider port method is classified", () => {
   it("the three groups are disjoint", () => {
@@ -75,9 +34,6 @@ describe("A — every provider port method is classified", () => {
   });
 
   it("everything a provisioning attempt can do is fenced", () => {
-    // The union the wrapper actually guards. `searchAvailableNumbers` is the
-    // ONLY unfenced member of the port, and it is pre-claim: unreachable from
-    // an attempt, because no generation exists yet to check.
     expect([...FENCED_PROVIDER_OPERATIONS].sort()).toEqual(
       [...BILLABLE_OR_MUTATING_EFFECTS, ...CLAIM_SCOPED_READS].sort(),
     );
@@ -85,9 +41,6 @@ describe("A — every provider port method is classified", () => {
   });
 
   it("every method the PORT declares appears in exactly one list", () => {
-    // Read the interface itself rather than a copy of it: a method added to
-    // SmsProvisioningProvider and classified nowhere is precisely how the
-    // adopted path shipped unfenced.
     const iface = read(PORT);
     const block = iface.slice(
       iface.indexOf("export interface SmsProvisioningProvider"),
@@ -98,7 +51,6 @@ describe("A — every provider port method is classified", () => {
     const declared = new Set(
       [...block.matchAll(/^\s{2}([a-zA-Z]+)\s*\(/gm)].map((m) => m[1]),
     );
-    // `name` is a readonly property, not an operation.
     declared.delete("name");
     expect(declared.size).toBeGreaterThanOrEqual(9);
 
@@ -118,10 +70,6 @@ describe("A — every provider port method is classified", () => {
     expect(phantom, "A classified method no longer exists on the port.").toEqual([]);
   });
 });
-
-// ---------------------------------------------------------------------------
-// B. The orchestration cannot reach past the fence
-// ---------------------------------------------------------------------------
 
 describe("B — the raw provider is unreachable after the fence is built", () => {
   it("builds the fenced provider exactly once", () => {
@@ -146,10 +94,6 @@ describe("B — the raw provider is unreachable after the fence is built", () =>
   });
 });
 
-// ---------------------------------------------------------------------------
-// C. No authoritative write discards its result
-// ---------------------------------------------------------------------------
-
 describe("C — the database's verdict is always read", () => {
   const AUTHORITATIVE_WRITES = ["finalize", "fail"] as const;
 
@@ -161,8 +105,6 @@ describe("C — the database's verdict is always read", () => {
       );
       expect(sites.length, `no input.store.${write}() call found`).toBeGreaterThan(0);
       for (const site of sites) {
-        // A bare `await input.store.X({` at statement position throws the
-        // answer away, which is defect #3 of the family.
         const discarded = /^\s*await\s+input\.store\.[a-zA-Z]+\(/.test(site.text);
         expect(
           discarded,
@@ -191,15 +133,11 @@ describe("C — the database's verdict is always read", () => {
 
   it("displacement has exactly ONE constructor, so it cannot drift", () => {
     expect(SRC).toMatch(/const displaced = \(\): ProvisionOutcome => \(\{/);
-    // Object literals only: `result: "lease_lost",` constructs an outcome,
-    // whereas `result: "lease_lost";` is the type declaring the arm exists.
     const constructed = (SRC.match(/result: "lease_lost",/g) ?? []).length;
     expect(constructed, "lease_lost outcome is built in more than one place").toBe(1);
   });
 
   it("a lease_lost verdict is still inspected in several places", () => {
-    // Not a count that must match one-to-one, but a codebase that stopped
-    // mentioning lease_lost after a write has stopped checking.
     const checks = (SRC.match(/=== "lease_lost"|wrote\(/g) ?? []).length;
     expect(checks).toBeGreaterThanOrEqual(4);
   });

@@ -6,27 +6,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { adminQuery, adminTx, closePool, seedStudio } from "./helpers/harness";
 
-// 0300 — PAY-006 legacy history BOUNDED ABOVE by its own insert time, proved
-// against real PostgreSQL. Synthetic data only.
-//
-// 0245 returned unknown_event_order whenever the client's same-mode history
-// held ANY NULL-evidence (pre-0245) row, so such a client could never save or
-// replace a card again (live incident 2026-11-04). 0300 lets a success event
-// through ONLY when it is strictly newer than ceil(epoch(created_at)) + 900 s of
-// every legacy row, and then runs 0245's known-evidence logic unchanged.
-//
-// Legacy rows are written here the way the pre-0245 writers wrote them (NULL
-// evidence, added_via 'portal'); created_at is set explicitly ONLY to put the
-// synthetic row at a known instant. Proof of the bound:
-// docs/production/0300-card-legacy-event-order-bound.md.
-
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
 
 const MARGIN = 900;
-// A legacy insert instant with a fractional second, so the ceil() is exercised:
-// bound = (T_L + 1) + 900.
 const T_L = 1_790_000_000;
 const LEGACY_CREATED_AT = T_L + 0.25;
 const BOUND = T_L + 1 + MARGIN;
@@ -40,7 +24,6 @@ let admin: SupabaseClient;
 let ensureCardChangeNotification: (typeof import("@/lib/billing/card-change-notification"))["ensureCardChangeNotification"];
 
 beforeAll(async () => {
-  // createAdminClient() must reach the SAME isolated stack as the pg pool.
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
   process.env.STRIPE_SECRET_KEY = "sk_test_dummy";
@@ -77,7 +60,6 @@ async function seedCardStudio(label: string): Promise<Fixture> {
   return { ...s, acct, cust };
 }
 
-/** A pre-0245 row: NULL success evidence, inserted at a known instant. */
 async function seedLegacy(
   f: Fixture,
   opts: { status?: "active" | "removed"; addedVia?: string; createdAt?: number; seti?: string } = {},
@@ -124,15 +106,12 @@ async function activeCards(f: Fixture) {
   return r.rows;
 }
 
-/** Columns whose value differs between two snapshots of one row. */
 function changed(before: Record<string, unknown>, after: Record<string, unknown>) {
   return Object.keys(before)
     .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]))
     .sort();
 }
 
-// The 0180 retire is the ONLY sanctioned change to a legacy row: status and
-// removed_at (0180 step 6), plus updated_at from the 0058 BEFORE UPDATE trigger.
 const RETIRE_COLUMNS = ["removed_at", "status", "updated_at"];
 
 describe("0300 (a) — REPRODUCE: 0245's body refuses a provably newer event forever", () => {
@@ -153,7 +132,6 @@ describe("0300 (a) — REPRODUCE: 0245's body refuses a provably newer event for
     let under0245: string | undefined;
     await expect(
       adminTx(async (query) => {
-        // DDL is transactional: the 0245 body exists only inside this transaction.
         await query(oldBody);
         const r = await query(
           `select * from public.save_client_card_on_file_ordered(
@@ -165,7 +143,6 @@ describe("0300 (a) — REPRODUCE: 0245's body refuses a provably newer event for
       }),
     ).rejects.toBe(ROLLED_BACK);
     expect(under0245).toBe("unknown_event_order");
-    // The rollback really rolled back: nothing changed, and 0300 is live again.
     expect(await activeCards(f)).toMatchObject([{ id: legacy.id }]);
     expect((await ordered(f, "seti_new", T_L + 86_400)).outcome).toBe("inserted");
   });
@@ -189,7 +166,6 @@ describe("0300 — active legacy card", () => {
       stripe_setup_success_event_id: "evt_seti_new",
       created: String(BOUND + 1),
     });
-    // Old record keeps NULL evidence; only the 0180 retire touched it.
     const after = await row(legacy.id);
     expect(changed(before, after)).toEqual(RETIRE_COLUMNS);
     expect(after.status).toBe("removed");
@@ -274,11 +250,10 @@ describe("0300 (f) — removed-only legacy history", () => {
   it("behaves like (b) and (c): older refused, newer inserted with no previous card, legacy rows untouched", async () => {
     const f = await seedCardStudio("legacy-removed");
     const a = await seedLegacy(f, { status: "removed", createdAt: T_L - 86_400 });
-    const b = await seedLegacy(f, { status: "removed" }); // the greatest bound wins
+    const b = await seedLegacy(f, { status: "removed" });
     const beforeA = await row(a.id);
     const beforeB = await row(b.id);
 
-    // Newer than row a's bound but not row b's: still refused.
     expect((await ordered(f, "seti_mid", T_L - 86_400 + 2 + MARGIN)).outcome).toBe("unknown_event_order");
     expect((await ordered(f, "seti_older", T_L - 10)).outcome).toBe("unknown_event_order");
     expect((await ordered(f, "seti_inside", BOUND)).outcome).toBe("unknown_event_order");
@@ -287,7 +262,6 @@ describe("0300 (f) — removed-only legacy history", () => {
     const out = await ordered(f, "seti_new", BOUND + 1);
     expect(out).toMatchObject({ outcome: "inserted", previous_card_id: null });
     expect(await activeCards(f)).toMatchObject([{ id: out.card_id, stripe_setup_success_event_id: "evt_seti_new" }]);
-    // Already removed, so nothing retires them: not one column changes.
     expect(changed(beforeA, await row(a.id))).toEqual([]);
     expect(changed(beforeB, await row(b.id))).toEqual([]);
   });
@@ -302,7 +276,6 @@ describe("0300 (g) — known evidence keeps 0245's stale / ambiguous / idempoten
     expect((await ordered(f, "seti_a", BOUND + 500)).outcome).toBe("stale_event");
     expect((await ordered(f, "seti_tie", BOUND + 1_000)).outcome).toBe("ambiguous_event_order");
     expect(await ordered(f, "seti_b", BOUND + 1_000)).toMatchObject({ outcome: "idempotent", card_id: b.card_id });
-    // Inside the legacy margin stays UNKNOWN even though it is also older than b.
     expect((await ordered(f, "seti_inside", BOUND)).outcome).toBe("unknown_event_order");
     const c = await ordered(f, "seti_c", BOUND + 2_000);
     expect(c).toMatchObject({ outcome: "inserted", previous_card_id: b.card_id });
@@ -327,9 +300,7 @@ describe("0300 — CONCURRENT different new events on two connections", () => {
     await adminTx(async (query) => {
       await query(`select pg_advisory_xact_lock(hashtextextended($1 || '|' || $2 || '|f',0))`, [f.studioId, f.clientId]);
       workers = Promise.all([ordered(f, "seti_early", BOUND + 100), ordered(f, "seti_late", BOUND + 200)]);
-      // Attach immediately so an early command failure is never unhandled.
       void workers.catch(() => undefined);
-      // Wait for a REAL lock wait (pg_locks), not a sleep standing in for one.
       let waiting = 0;
       for (let retry = 0; retry < 100; retry++) {
         const locks = await query(`with k as (select hashtextextended($1 || '|' || $2 || '|f',0) as key)
@@ -342,10 +313,8 @@ describe("0300 — CONCURRENT different new events on two connections", () => {
       }
       expect(waiting).toBe(2);
     });
-    // Settle both deferred commands before asserting anything.
     const [early, late] = await workers!;
     expect(late.outcome).toBe("inserted");
-    // Whichever took the lock first: early is either superseded or refused stale.
     expect(["inserted", "stale_event"]).toContain(early.outcome);
     const active = await activeCards(f);
     expect(active).toHaveLength(1);

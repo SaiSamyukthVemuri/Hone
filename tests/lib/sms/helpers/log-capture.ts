@@ -1,16 +1,7 @@
 import { vi } from "vitest";
 
-// MSG-007. Captures everything a code path writes to the console, so a test
-// can prove what a SUCCESS-path log line does NOT carry.
-//
-// Captures the four console methods safeLog and raw console calls both end in.
-// Arguments are serialised the way a log drain sees them: strings as is,
-// everything else as JSON.
-
 export type LogCapture = {
-  /** Every captured line, joined. */
   text(): string;
-  /** Parsed JSON payloads of lines that are JSON objects. */
   events(): Array<Record<string, unknown>>;
 };
 
@@ -42,24 +33,14 @@ export function captureConsole(): LogCapture {
 
 const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
-// Any link at all. No SMS log line has a reason to carry a URL: every link an
-// SMS sends (manage, intake, invitation, portal) is a bearer credential.
 const LINK_RE = /\bhttps?:\/\/|\bwww\./i;
-// A token-bearing path without its origin ("/manage/<token>").
 const TOKEN_PATH_RE =
   /\/(?:manage|intake|cancel|reschedule|invitation|portal\/verify|waitlist)\/[A-Za-z0-9._~%-]{6,}/i;
-// A key that names a phone fragment, whatever its value looks like.
 const PHONE_FRAGMENT_KEY_RE =
   /"[A-Za-z_]*(?:phone|masked|last\d*|digits|suffix|tail)[A-Za-z_]*"\s*:\s*"?(\d+)/gi;
 
-// An ISO-8601 instant ("2026-10-24T03:17:41.199Z"). Every log line stamps one
-// from the real clock, so its digit runs (a millisecond of 199, say) must not be
-// read as a phone suffix. Only the whole instant is removed; any other number
-// in the line is still scanned.
 const ISO_INSTANT_RE = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g;
 
-// The secret parts of a link: its last path segment and its query values,
-// when they are long enough to be a token. Logged alone they still grant access.
 function tokenPartsOf(secret: string): string[] {
   let url: URL;
   try {
@@ -72,17 +53,6 @@ function tokenPartsOf(secret: string): string[] {
   return parts.filter((p) => p.length >= 8);
 }
 
-/**
- * The minimum-necessary rule for a messaging log line, as assertions:
- *   * no record id (#828 G-26: a UUID beside messaging context is linkable);
- *   * no phone number and no fragment of one: no digits of the destination
- *     (any run of 3+ that ends the number, or 2+ under a phone-like key), and
- *     no masked form ("+1***99" still discloses the last two digits);
- *   * no message body;
- *   * no link and no token: no URL, no token-bearing path, and none of the
- *     test's own secrets (a manage or intake URL, or its token part alone);
- *   * nothing named like a phone, body or consent field.
- */
 export function expectMinimumNecessary(
   text: string,
   opts: { phones: string[]; bodies?: string[]; secrets?: string[] },

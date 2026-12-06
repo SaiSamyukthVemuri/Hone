@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// Provider selector: where the token input and sender code may NOT appear
-// (source pins; vitest env is "node", no DOM).
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -43,7 +41,6 @@ describe("selector — renders every provider; Meta editable, others read-only",
   });
   it("the Meta panel has 'How to get your Meta details' + the editable token form", () => {
     expect(SELECTOR).toMatch(/How to get your Meta details/);
-    // MetaPanel renders the token form; ComingSoonPanel does not.
     const metaPanel = SELECTOR.slice(SELECTOR.indexOf("function MetaPanel"), SELECTOR.indexOf("function ComingSoonPanel"));
     expect(metaPanel).toMatch(/<TrackingProviderForm/);
     expect(metaPanel).toMatch(/provider="meta"/);
@@ -56,7 +53,7 @@ describe("selector — coming-soon panels are INERT (no fields/forms/actions)", 
     SELECTOR.indexOf("export function TrackingProviderSelector"),
   );
   it("has NO token input, NO form, NO save/clear action", () => {
-    expect(comingSoon).toMatch(/Coming soon/); // non-vacuity: the slice found the panel
+    expect(comingSoon).toMatch(/Coming soon/);
     expect(comingSoon).not.toMatch(/<TrackingProviderForm/);
     expect(comingSoon).not.toMatch(/<input/);
     expect(comingSoon).not.toMatch(/type="password"/);

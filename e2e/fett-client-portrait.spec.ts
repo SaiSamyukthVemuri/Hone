@@ -4,10 +4,6 @@ import { seedE2eStudio, seedE2eClientWithPreviousAreas, sql } from "./helpers/se
 import { loginAsOwner } from "./helpers/flows";
 import { E2E_SUPABASE_URL, E2E_WEB_SERVER_ENV } from "./helpers/local-env";
 
-// HON-43 / 0231: distinct from B2 recovery. Real set → replace → remove via UI,
-// persisted pointer and rendered header; synthetic data on the owned local stack.
-// Requires an OPS heavy slot to EXECUTE. CI without storage self-skips, not passes.
-// Local storage is HTTP; bypass CSP in this test context only, as other photo specs do.
 test.use({ bypassCSP: true, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 30_000;
 type Photo = { id: string; storage_path: string; session_id: string | null; deleted_at: string | null };
@@ -33,8 +29,6 @@ async function pointer(clientId: string): Promise<string | null> {
 }
 
 function tile(page: Page, photo: Photo): Locator {
-  // Match the original OR derivative by their shared storage-path stem. Never
-  // depend on grid ordering, timestamps or signed tokens (which change on refresh).
   const stem = photo.storage_path.replace(/\.[^.]+$/, "");
   return page.locator("main div.grid > div").filter({ has: page.locator(`img[src*="${stem}"]`) });
 }
@@ -47,8 +41,6 @@ async function touchFloor(control: Locator) {
 }
 
 async function saveWithPending(page: Page, control: Locator, busyLabel: string) {
-  // Hold the actual Next action request BEFORE sending it, not a fake success.
-  // Release in finally so failed pending assertions cannot strand an action.
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let entered = false;
@@ -70,15 +62,12 @@ async function saveWithPending(page: Page, control: Locator, busyLabel: string) 
   try {
     await touchFloor(control);
     await control.click();
-    // Bounded by Playwright's assertion timeout, even if no request arrives.
     await expect.poll(() => entered, { timeout: T }).toBe(true);
     const busy = page.getByRole("button", { name: busyLabel, exact: true });
     await expect(busy).toBeDisabled();
     await expect(busy).toHaveAttribute("aria-busy", "true");
   } finally {
     release();
-    // unroute changes interception for in-flight requests too. Wait until the
-    // held action has actually continued before removing its handler.
     try {
       await actionDone;
     } finally {
@@ -87,10 +76,6 @@ async function saveWithPending(page: Page, control: Locator, busyLabel: string) 
   }
 }
 
-// HELD (portrait policy): the app server runs with HONE_CLIENT_PORTRAIT_ENABLED
-// = "true" only when the outer process sets it (local-env passes it through),
-// so the ON case needs its own server run and the OFF case runs on the default
-// server where the variable is absent.
 const PORTRAIT_ON = E2E_WEB_SERVER_ENV.HONE_CLIENT_PORTRAIT_ENABLED === "true";
 
 test("ID photo set, replacement and removal persist without archiving the source photos", async ({ page }) => {
@@ -125,7 +110,6 @@ test("ID photo set, replacement and removal persist without archiving the source
     await page.reload();
     const image = page.getByTestId("client-portrait");
     await expect(image).toHaveAttribute("alt", `ID photo of ${clientName}`);
-    // Assert only booleans: signed tokens must not enter assertion output.
     await expect.poll(() => image.evaluate((node, stem) => {
       const img = node as HTMLImageElement;
       return img.complete && img.naturalWidth > 0 && new URL(img.src).pathname.includes(stem);
@@ -188,9 +172,6 @@ test("portrait use OFF: no control, no header portrait, the stored pointer is le
   await expect(tile(page, photo)).toHaveCount(1, { timeout: T });
   await expect(page.getByRole("button", { name: /Use as ID photo|Remove ID photo/ })).toHaveCount(0);
 
-  // A pointer stored before the hold is neither rendered nor cleared. 0375 refuses
-  // any non-null write of the pointer, so a legacy one is planted the way a restore
-  // would: the owner switches the guard trigger off for this one statement batch.
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
   expect(photo.id).toMatch(uuid);
   expect(clientId).toMatch(uuid);

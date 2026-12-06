@@ -1,23 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractPdfText } from "./helpers/pdf-text";
 
-// ===========================================================================
-// PAY-RECEIPT-PDF — ONE email, ONE attachment, or nothing at all
-// ===========================================================================
-//
-// The product requirement is that an automatic receipt is not release-complete
-// without an attached Hone-generated PDF. That turns "the PDF failed" into a
-// DELIVERY question, not a cosmetic one: sending the email anyway would ship a
-// receipt the product does not consider a receipt.
-//
-// The statement-level mock is reused verbatim from
-// payment-receipt-outcome-persistence.test.ts, because the thing that must be
-// proven here is the same thing it proves: which UPDATE ran, in what order,
-// and what the row was left as. A PDF failure that strands the row at
-// 'sending' would hide the manual Send button and make the receipt
-// permanently unretryable -- the exact defect that suite exists for.
-// ===========================================================================
-
 type Stmt = {
   key: string;
   table: string;
@@ -28,7 +11,6 @@ type Stmt = {
 
 const h = vi.hoisted(() => ({
   livemode: true,
-  // key -> { data, error }
   responses: {} as Record<string, { data: unknown; error: unknown }>,
   stmts: [] as Array<{
     key: string;
@@ -65,10 +47,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       const st: Stmt = { key: "", table, op: "select", filters: [] };
       const q: Record<string, unknown> = {};
       const settle = () => {
-        // Statement identity:
-        //   update -> the receipt_status it is trying to write
-        //   select -> the table (the two attempt selects are told apart by
-        //             the narrow re-read column list)
         if (st.op === "update") {
           st.key = `${table}:update:${String(st.payload?.receipt_status)}`;
         } else {
@@ -84,7 +62,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           st.key = "reread";
         }
         if (st.op === "select" && st.key === "reread") {
-          // keep the marker; settle() will use it
           const inner = { ...q };
           inner.maybeSingle = async () => {
             h.stmts.push({ ...st, key: "payment_charge_attempts:reread" });
@@ -112,10 +89,6 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       q.is = () => q;
       q.order = () => q;
       q.maybeSingle = async () => {
-        // The re-read marker set by select() must survive a chained .eq(),
-        // which returns the ORIGINAL builder. Without this the re-read falls
-        // through to the generic attempt select and every claim-loss case
-        // reads as in_flight.
         if (st.op === "select" && st.key === "reread") {
           h.stmts.push({ ...st, key: "payment_charge_attempts:reread" });
           return (
@@ -168,7 +141,6 @@ function baseline(receiptStatus: string | null = null) {
     "clients:select": { data: { id: CLIENT, studio_id: STUDIO, name: "A", email: "c@example.com" }, error: null },
     "studios:select": { data: { id: STUDIO, name: "Willow", owner_email: "o@example.com", postcare_contact_email: null }, error: null },
     "client_payment_methods:select": { data: { last4: "4242" }, error: null },
-    // claim: one row updated
     "payment_charge_attempts:update:sending": { data: [{ id: ATTEMPT }], error: null },
     "payment_charge_attempts:update:sent": { data: [{ id: ATTEMPT }], error: null },
     "payment_charge_attempts:update:null": { data: [{ id: ATTEMPT }], error: null },
@@ -200,7 +172,6 @@ describe("a successful receipt is ONE email carrying ONE PDF", () => {
   it("the attachment is a real PDF, named deterministically", async () => {
     await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
     const att = (h.sends[0] as unknown as Sent).attachments![0]!;
-    // charged_at is 2026-08-14 in the fixture.
     expect(att.filename).toBe("receipt-2026-08-14.pdf");
     expect(Buffer.isBuffer(att.content)).toBe(true);
     expect(att.content.subarray(0, 5).toString()).toBe("%PDF-");
@@ -208,8 +179,6 @@ describe("a successful receipt is ONE email carrying ONE PDF", () => {
   });
 
   it("THE ATTACHED BYTES agree with the email body they arrive with", async () => {
-    // The whole point of the canonical document. Asserted on the bytes that
-    // were actually handed to the transport, not on a re-render.
     await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
     const sent = h.sends[0] as unknown as Sent;
     const pdfText = await extractPdfText(sent.attachments![0]!.content);
@@ -221,7 +190,6 @@ describe("a successful receipt is ONE email carrying ONE PDF", () => {
     expect(pdfText).toContain(amount!);
     expect(pdfText).toContain(date!);
     expect(pdfText).toContain("Card ending in 4242");
-    // Live row: the approved live copy, and no Stripe ids.
     expect(pdfText).toContain("not the treatment provider or merchant of record");
     expect(pdfText).not.toContain("pi_live_1");
   });
@@ -247,18 +215,14 @@ describe("a PDF failure sends NOTHING, and never strands the row", () => {
 
     const res = await fresh({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
 
-    // NOTHING WAS SENT. Not a receipt without its attachment; nothing.
     expect(h.sends).toHaveLength(0);
     expect(res).toMatchObject({ ok: false, reason: "receipt_pdf_unavailable" });
 
-    // The claim was RELEASED, so the manual Send button stays available.
     const keys = h.stmts.map((s) => s.key);
     expect(keys).toContain("payment_charge_attempts:update:sending");
     expect(keys).toContain("payment_charge_attempts:update:null");
     expect(keys).not.toContain("payment_charge_attempts:update:sent");
 
-    // Visible to an operator, but only a warning: no money and no email are
-    // at risk, so this must not read like the stranded-row emergencies.
     expect(h.alerts).toHaveLength(1);
     expect(h.alerts[0]).toMatchObject({
       severity: "warning",
@@ -285,8 +249,6 @@ describe("a PDF failure sends NOTHING, and never strands the row", () => {
     const res = await fresh({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
 
     expect(h.sends).toHaveLength(0);
-    // Stuck at 'sending' and definitively nothing was dispatched, so the
-    // operator instruction must NOT be "reconcile with the provider".
     expect(res).toMatchObject({ ok: false, reason: "send_failed_state_not_recorded" });
     const alert = h.alerts.at(-1) as Record<string, unknown>;
     expect(alert).toMatchObject({ severity: "critical" });
@@ -295,8 +257,6 @@ describe("a PDF failure sends NOTHING, and never strands the row", () => {
   });
 
   it("ANTI-VACUITY: with the real renderer the same fixture DOES send", async () => {
-    // Without this, a harness that silently sent nothing would pass both tests
-    // above while proving nothing about the failure path.
     baseline();
     vi.resetModules();
     const { sendPaymentChargeReceipt: fresh } = await import("@/lib/billing/payment-receipt");
@@ -334,10 +294,6 @@ describe("the automatic/manual claim protection is unchanged", () => {
 
 describe("an unsupported name fails preparation — zero emails, honest advice", () => {
   it("a name outside font coverage sends NOTHING and releases the claim", async () => {
-    // The real path, end to end: no mocked renderer. A CJK studio name is a
-    // declared coverage boundary, and the product rule is that a receipt is
-    // never sent without its PDF -- so this must send zero emails rather than
-    // a receipt that silently spells the studio "??".
     baseline();
     h.responses["studios:select"] = {
       data: { id: STUDIO, name: "東京スタジオ", owner_email: "o@example.com", postcare_contact_email: null },
@@ -350,18 +306,15 @@ describe("an unsupported name fails preparation — zero emails, honest advice",
     expect(h.sends).toHaveLength(0);
     expect(res).toMatchObject({ ok: false, reason: "receipt_pdf_unavailable" });
 
-    // Claim released, so the row is not stranded and manual Send stays live.
     const keys = h.stmts.map((s) => s.key);
     expect(keys).toContain("payment_charge_attempts:update:null");
     expect(keys).not.toContain("payment_charge_attempts:update:sent");
 
-    // "Try again" would be advice that can never succeed for this cause.
     expect(String((res as { message: string }).message)).not.toContain("Try sending the receipt again");
     expect(String((res as { message: string }).message)).toContain("cannot render");
   });
 
   it("a TRANSIENT failure still says try again — the two are told apart", async () => {
-    // Anti-vacuity for the message above: the generic path must be unchanged.
     baseline();
     vi.doMock("@/lib/billing/receipt-pdf", () => ({
       renderReceiptPdf: async () => {
@@ -377,7 +330,6 @@ describe("an unsupported name fails preparation — zero emails, honest advice",
   });
 
   it("a SUPPORTED non-Latin name sends normally, with the name intact", async () => {
-    // The boundary must be the font's, not a blanket refusal of non-ASCII.
     baseline();
     h.responses["studios:select"] = {
       data: { id: STUDIO, name: "Ωμέγα Φυσιοθεραπεία", owner_email: "o@example.com", postcare_contact_email: null },
@@ -402,8 +354,6 @@ describe("an unsupported name fails preparation — zero emails, honest advice",
     baseline();
     await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p" });
     const att = (h.sends[0] as unknown as Sent).attachments![0]!;
-    // Resend's limit is 40MB across all attachments; this is orders of
-    // magnitude below it because the fonts are subset per receipt.
     expect(att.content.byteLength).toBeLessThan(200_000);
   });
 });

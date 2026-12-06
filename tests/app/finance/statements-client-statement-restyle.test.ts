@@ -15,8 +15,6 @@ import { StatementsTabs } from "@/app/(app)/financials/statements/statements-chr
 import { buildStatementDocument } from "@/lib/finance/statement-document";
 import { formatClock12h, formatStatementMoney, splitCurrency } from "@/lib/finance/statement-money";
 
-// One client's statement, restyled to the approved layout. Presentation only: the document, its totals, the CSV and the print page are unchanged; the screen
-// shows the same visits latest first, with short method words, CAD once, 12-hour times and a primary Print action. Synthetic records only.
 const fmt = (c: number) => formatStatementMoney(c, "cad");
 const visit = (id: string, day: string, time: string, over = {}) => ({
   appointmentId: id, clientId: "c1", startsAt: `${day}T${time}:00Z`, localDate: day, localTime: time, serviceName: "Service A", scheduledMinutes: 60,
@@ -60,7 +58,7 @@ describe("chrome and actions", () => {
     expect(out).toMatch(/<h2 id="stmt-find" class="sr-only">Find a client<\/h2>/);
     expect(out).toContain('aria-current="page"');
     const print = out.match(/<a [^>]*><span[^>]*>Print \/ Save as PDF<\/span>/)?.[0] ?? "";
-    expect(print).toContain("bg-accent"); // the app's solid action
+    expect(print).toContain("bg-accent");
     const csv = out.match(/<a [^>]*>Export CSV<\/a>/)?.[0] ?? "";
     expect(csv).not.toContain("bg-accent");
     expect(csv).toContain("href=");
@@ -76,7 +74,7 @@ describe("the visits and the card", () => {
     const order = [...out.matchAll(/<time dateTime="\d{4}-\d\d-(\d\d)">[^<]*<\/time><span[^>]*>(\d+:\d{2} [AP]M)</g)].map((m) => `${Number(m[1])} ${m[2]}`);
     expect(order).toEqual(["17 11:00 AM", "10 1:30 PM", "3 9:00 AM"]);
     expect(out).not.toMatch(/>09:00<|>13:30<|>11:00</);
-    expect(out).toContain(">Nov 17<"); // within one month the year is left off
+    expect(out).toContain(">Nov 17<");
   });
   it("the card: the client's name, '<month> · Collected', the total with CAD once beside it, '3 visits · <studio>'; short method words, the bar ABOVE them, no currency suffix", () => {
     const out = html(three(), { studioName: "Studio One" });
@@ -89,7 +87,7 @@ describe("the visits and the card", () => {
     expect(card.indexOf("h-[7px]")).toBeLessThan(card.indexOf("<span>Card</span>"));
     expect(card).toContain("Collected by method");
     expect(out).not.toContain("How it was paid");
-    expect(card).toMatch(/<p class="sr-only">\$180\.00 CAD paid<\/p>|<p class="sr-only">[^<]*paid<\/p>/); // the verified sentence is kept for screen readers
+    expect(card).toMatch(/<p class="sr-only">\$180\.00 CAD paid<\/p>|<p class="sr-only">[^<]*paid<\/p>/);
   });
   it("without a studio name the line is only the visit count", () => {
     expect(html(three())).toMatch(/>3 visits<\/p>/);
@@ -103,7 +101,6 @@ describe("the visits and the card", () => {
     expect(breakdown).toContain("Card (Hone-verified): session payments");
     expect(breakdown).toMatch(/Balance due/);
     expect(breakdown).toContain("Total spend is money recorded as collected and kept");
-    // none of those sit in the card itself any more
     const card = out.slice(out.indexOf('aria-labelledby="cs-summary"'), out.indexOf("Full payment breakdown"));
     expect(card).not.toContain("Total spend is money recorded");
   });
@@ -185,7 +182,7 @@ describe("the display order is a COPY, and the page loads the finder only after 
     html(doc);
     expect(doc.visits).toBe(ref);
     expect(doc.visits.map((v) => v.appointmentId)).toEqual(before);
-    expect(before).not.toEqual([...before].reverse()); // the order is a real one, so an in-place sort would be noticed
+    expect(before).not.toEqual([...before].reverse());
   });
   it("the client statement page hands the view the studio's name (source guard)", () => {
     const src = readFileSync("app/(app)/financials/statements/[clientId]/page.tsx", "utf8");
@@ -197,7 +194,6 @@ describe("the display order is a COPY, and the page loads the finder only after 
     const call = src.indexOf("await loadFinderState(");
     expect(gate).toBeGreaterThan(-1);
     expect(call).toBeGreaterThan(gate);
-    // The statement itself is read only after the gate too. The page times the read, so the call is `await loadOwnerClientStatement(` or the same inside `timed("...", () => ...)`; either form is accepted, and the call must be awaited.
     const load = /await (?:timed\("[a-z.-]+", \(\) => )?loadOwnerClientStatement\(/.exec(src);
     expect(load, "the statement read is awaited, directly or inside timed()").not.toBeNull();
     expect((load as RegExpExecArray).index).toBeGreaterThan(gate);
@@ -250,7 +246,6 @@ describe("the print paper follows the approved hierarchy and keeps what must sta
     ]);
     const out = paper(d);
     const cells = [...out.matchAll(/<td class="py-1 text-right tabular-nums">([^<]*)<\/td>/g)].map((m) => m[1]);
-    // latest first: the split visit (4000 + 2500 = 6500) then the single one (6000)
     expect(cells).toEqual(["$65.00", "$60.00"]);
   });
   it("G2: a line that is not collected money (pending, failed or test mode) is never printed on the paper, in its words or its amount", () => {
@@ -276,9 +271,6 @@ describe("the print paper follows the approved hierarchy and keeps what must sta
   });
 });
 
-
-// Sam's acceptance (HON-123 / HON-122): the $225 split ($100 card, $50 cash, $75 transfer, then a $40 partial card refund) reads Collected $225.00, Refunded $40.00, Net $185.00
-// on the statement and its print paper, with the same labels checkout and the visit page use.
 describe("Collected / Refunded / Net on the statement and its print paper", () => {
   const split = () => docFor([visit("s1", "2026-11-17", "11:00", {
     feeCandidates: [{ source: "settlement_quote", cents: 22500 }],
@@ -307,7 +299,6 @@ describe("Collected / Refunded / Net on the statement and its print paper", () =
     expect(out).toMatch(/data-testid="statement-money-net">\$0\.00</);
     expect(out).toMatch(/>\$60\.00</);
   });
-  // Item 4 (Sam, 27 Nov 2026): while a refund awaits confirmation it is "Refund pending $X", never in Refunded or Net, and the not-final note is shown on the screen AND the print paper.
   const pending = () => docFor([visit("p1", "2026-11-17", "11:00", {
     feeCandidates: [{ source: "settlement_quote", cents: 22500 }],
     lines: [
@@ -339,7 +330,6 @@ describe("Collected / Refunded / Net on the statement and its print paper", () =
       expect(out).not.toContain("Refund pending");
       expect(out).not.toContain("Not counted in Refunded or Net");
     }
-    // Codex P2 on #1827: a part refund leaves its payment in "paid" in full, so "originally paid" is $225.00, never $265.00.
     expect(confirmed.totals.originalPaidCents).toBe(22500);
     expect(confirmed.totals.paidCents).toBe(22500);
     expect(html(confirmed)).toMatch(/data-testid="statement-money-net">\$185\.00</);

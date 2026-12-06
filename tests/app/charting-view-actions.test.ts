@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// A fake sign-in profile with REPLACE semantics, the worst case: if the action sent only its own key, every other
-// key would be lost and these tests would fail.
 const state = vi.hoisted(() => ({
   user: null as null | { id: string; user_metadata: unknown },
   updateError: null as null | { message: string },
@@ -30,7 +28,7 @@ vi.mock("@/lib/supabase/server", () => ({
           state.calls.push("updateUser");
           if (state.throwOn === "updateUser") throw new Error("down");
           if (state.updateError) return { error: state.updateError };
-          state.user!.user_metadata = attrs.data; // replace
+          state.user!.user_metadata = attrs.data;
           return { error: null };
         },
       },

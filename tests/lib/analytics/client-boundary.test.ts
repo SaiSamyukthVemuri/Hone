@@ -9,11 +9,6 @@ import {
   sanitizeMarketingUrl,
 } from "@/lib/analytics/client-boundary";
 
-// Behavioral tests for the fail-closed browser-event boundary
-// (P1-ANALYTICS-01/-02). Real event-shaped payloads (as PostHog serializes
-// them) are run through the actual `before_send` guard — not source-string
-// scans. All UUIDs/tokens/names below are synthetic.
-
 const HOST = "https://hone.care";
 const U1 = "11111111-1111-4111-8111-111111111111";
 const U2 = "22222222-2222-4222-8222-222222222222";
@@ -125,7 +120,6 @@ describe("Scenario 9 — unknown route under an allowed prefix is denied", () =>
     expect(
       guardBrowserEvent(ev("$pageview", `${HOST}/resources/future-user-content`)),
     ).toBeNull();
-    // The exact allowed resource articles still pass.
     expect(
       guardBrowserEvent(
         ev("$pageview", `${HOST}/resources/electrolysis-treatment-record-checklist`),

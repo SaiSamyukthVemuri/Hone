@@ -2,11 +2,6 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-// 0380: a receptionist sees the preferred name, else the regular client name, else the words 'Name on file' only when both are
-// blank. SOURCE contract for the migration and its down file. Behaviour is the authority and is proved by
-// tests/db/receptionist-name-rule.db.test.ts on a real database; this file pins what a database run cannot see in a diff:
-// which text changed against the 0374 bodies, that the legal identity is never named, and the grants and the after-check.
-
 const UP = readFileSync("supabase/migrations/0380_receptionist_name_rule.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0380_receptionist_name_rule.down.sql", "utf8");
 const S0374 = readFileSync("supabase/migrations/0374_receptionist_name_rule.sql", "utf8");
@@ -150,7 +145,6 @@ describe("the down file", () => {
 });
 
 describe("the down file refuses to run over 0382", () => {
-  // Source contract; the behaviour is proved on a real database by tests/db/receptionist-name-rule-0380-down.db.test.ts.
   const guardEnd = DOWN.indexOf("$guard$;");
   const firstChange = DOWN.indexOf("create or replace function");
   it("the refusal is in the PREAMBLE, before the first change, and is a 55000 naming 0382's down file", () => {
@@ -169,9 +163,6 @@ describe("the down file refuses to run over 0382", () => {
     expect(pre.slice(pre.indexOf("authenticated cannot execute") - 700)).not.toContain("receptionist_calendar_v2(");
   });
   it("POLARITY: it raises when authenticated can NOT execute (false or NULL), for each of the two functions, and never when it can", () => {
-    // Inverting the condition (raising when authenticated CAN execute) would refuse every normal rollback and allow the one this file exists to stop; the
-    // other source tests cannot see that, only a database run can. So pin the shape: the second loop of the preamble, over BOTH functions, whose only raise
-    // is under `if not coalesce(has_function_privilege('authenticated', <fn>, 'execute'), false)`. NULL (a missing function) counts as "cannot", via coalesce.
     const pre = DOWN.slice(0, guardEnd);
     const loops = [...pre.matchAll(/for r in[\s\S]*?end loop;/g)].map((m) => m[0]);
     const grantLoop = loops.find((l) => l.includes("authenticated cannot execute"));
@@ -181,7 +172,6 @@ describe("the down file refuses to run over 0382", () => {
       expect(loop, `${sig} is in the loop that raises`).toContain(`'${sig}'`);
     }
     expect(loop).toMatch(/if not coalesce\(\s*pg_catalog\.has_function_privilege\('authenticated',\s*pg_catalog\.to_regprocedure\(r\.sig\),\s*'execute'\),\s*false\)\s+then\s+raise exception '0380 down refuses to run: authenticated cannot execute/);
-    // exactly ONE condition guards the raise, and it is the negated one: no un-negated has_function_privilege('authenticated') test in this loop
     expect(loop.match(/has_function_privilege\('authenticated'/g)).toHaveLength(1);
     expect(loop).not.toMatch(/if\s+(?!not\b)coalesce\(\s*pg_catalog\.has_function_privilege\('authenticated'/);
     expect(loop).not.toMatch(/if\s+pg_catalog\.has_function_privilege\('authenticated'/);
@@ -192,4 +182,3 @@ describe("the down file refuses to run over 0382", () => {
     expect(DOWN).toContain("0380 down check: % is not the reviewed restored body");
   });
 });
-

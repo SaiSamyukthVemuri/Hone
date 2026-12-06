@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from "vitest";
 
-// A native (MultiPlex) area's recorded readings belong to the AREA, not to a pass: they stay on the card when the last pass is removed. And the
-// existing xCell workflow's area (its model on the block, readings in the legacy columns) keeps its pulse count.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),

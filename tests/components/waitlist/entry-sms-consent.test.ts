@@ -6,15 +6,6 @@ import path from "node:path";
 import { EntrySmsConsent, type SmsConsentView } from "@/components/waitlist/entry-sms-consent";
 import { PRACTITIONER_SMS_CONSENT_SCOPE_TEXT } from "@/lib/waitlist/prospect-sms-consent";
 
-// ===========================================================================
-// 0208 — ONE ROW'S SMS STANDING, AND THE OWNER'S RECORDING FORM
-// ===========================================================================
-//
-// Rendered through react-dom/server and asserted on OUTPUT. The page-level
-// mapping from a row to a view is proved in
-// tests/app/settings/waitlist-queue.test.ts; this file proves each view says
-// only what it may, and that the form carries no default answer.
-
 const ENTRY = "33333333-3333-4333-8333-333333333333";
 const action = async () => ({ ok: true as const });
 
@@ -51,7 +42,6 @@ describe("the status line says what is on record, and nothing more", () => {
       html({ kind: "consented", source: "practitioner", recordedOnLabel: "Oct 9, 2026", agreedOnLabel: null }),
     );
     expect(unknown).toBe("Texts: consent recorded by the studio on Oct 9, 2026 · they agreed on a day not known");
-    // The recording day is never presented as the day they agreed.
     expect(unknown).not.toMatch(/agreed on Oct 9/);
   });
 
@@ -84,8 +74,6 @@ describe("the recording form", () => {
   it("asks for all three answers, and preselects NONE of them", () => {
     const markup = html({ kind: "none", recordable: true });
     const form = markup.slice(markup.indexOf("<form"), markup.indexOf("</form>"));
-    // React orders a form control's attributes as it pleases, so each input
-    // is found by name and its attributes checked individually.
     const inputs = (name: string) =>
       [...form.matchAll(/<input[^>]*>/g)].map((m) => m[0]).filter((tag) => tag.includes(`name="${name}"`));
     expect(inputs("entry_id")).toEqual([`<input type="hidden" name="entry_id" value="${ENTRY}"/>`]);
@@ -98,11 +86,8 @@ describe("the recording form", () => {
     const dayAnswers = inputs("sms_consent_date_known");
     expect(dayAnswers.map((tag) => tag.match(/value="([^"]+)"/)?.[1])).toEqual(["known", "unknown"]);
     for (const tag of dayAnswers) expect(tag).toContain('type="radio"');
-    // No default anywhere: an unticked attestation, no chosen day answer, no
-    // prefilled evidence.
     expect(form).not.toMatch(/\bchecked\b/);
     expect(evidence).not.toMatch(/\bvalue=/);
-    // The day field exists only once "I know the day" is chosen.
     expect(form).not.toContain('name="sms_consent_given_on"');
   });
 

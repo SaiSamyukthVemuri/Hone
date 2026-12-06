@@ -2,11 +2,6 @@ import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Sam, DQ-7 (#1336): the review page keeps a quiet PERMANENT entry in Settings for whoever can already reach it, ALWAYS shown, whether or
-// not the prominent reminder is (the reminder appears in addition when something needs review). No authorization changes. Two kinds of
-// test: source pins for structure, and a behavioural render of the real Team page for each role (below). The browser behaviour is in
-// e2e/review-link-solo-owner.spec.ts.
-
 const team = readFileSync("app/(app)/settings/team/page.tsx", "utf8");
 const review = readFileSync("app/(app)/calendar/check-practitioner/page.tsx", "utf8");
 const calendar = readFileSync("app/(app)/calendar/page.tsx", "utf8");
@@ -19,7 +14,6 @@ describe("the Settings entry to the assignment review", () => {
     const quietAt = team.indexOf('data-testid="team-review-assignments-quiet"');
     expect(reminderAt).toBeGreaterThan(-1);
     expect(quietAt).toBeGreaterThan(reminderAt);
-    // between the end of the reminder block and the quiet link there is no opening of another conditional on showReviewLink
     const between = team.slice(team.indexOf("</p>", reminderAt), quietAt);
     expect(between).not.toContain("showReviewLink");
   });
@@ -41,7 +35,6 @@ describe("authorization is unchanged (a source pin)", () => {
     expect(review.indexOf("requirePractitionerWithStudio()")).toBeLessThan(review.indexOf('if (practitioner.role !== "owner") notFound();'));
   });
   it("the calendar reminder is still owner-only and still hidden when nothing needs review", () => {
-    // V-1b A moved the read off the critical path; who gets it and when it hides are unchanged (behaviour: review-link-off-critical-path.test.ts)
     expect(calendar).toContain("? shouldShowReviewLink(studio.id).then(");
     expect(calendar).toContain('(show) => (show ? "/calendar/check-practitioner" : undefined)');
     expect(calendar).toMatch(/isOwner\s*\? shouldShowReviewLink/);
@@ -63,7 +56,6 @@ describe("behaviour of the real Team page, by role (queries mocked, page and com
     }));
     vi.doMock("@/lib/supabase/server", () => ({
       createClient: async () => ({
-        // Every read on this page (invitations, receptionists) ends in an empty, successful result, however many eq/order calls it chains.
         from: () => {
           const chain: Record<string, unknown> = {};
           const done = { data: [], error: null };

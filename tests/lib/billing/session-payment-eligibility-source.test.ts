@@ -2,33 +2,6 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// PR #172. Source-grep tests pin the load-bearing shape of the
-// session payment eligibility helper. The runtime tests for the
-// helper's branching behavior live in the prepare-action source
-// tests below (which exercise the helper indirectly via the
-// action's discriminated-result contract). These tests guard
-// against a refactor that drops one of the structural invariants:
-//
-//   * the helper imports "server-only" so a future client tree
-//     accidentally importing it fails at build time
-//   * it uses createAdminClient (service-role) so the FK targets
-//     across client_payment_methods + client_consent_signatures +
-//     payment_charge_attempts can all be read in one server call
-//   * the chargeability proxy is the explicit
-//     (sessions.appointment_id IS NOT NULL,
-//      appointments.status='completed',
-//      sessions.started_at IS NOT NULL) per audit Audit 1
-//   * the card_authorization gate is the shared
-//     getCardAuthorizationStatus helper (PR #170), not an inline
-//     re-query
-//   * the duplicate-attempt check reads payment_charge_attempts
-//     scoped to (studio, session, charge_reason='session_payment')
-//     and the active-status set matches the partial unique index
-//     payment_charge_attempts_active_session_payment_uniq from
-//     migration 0073
-//   * the helper returns a discriminated union mirroring the
-//     manual fee shape
-
 const HELPER_PATH = path.resolve(
   __dirname,
   "../../../lib/billing/session-payment-eligibility.ts",
@@ -51,8 +24,6 @@ describe("getSessionPaymentEligibility: server boundary + admin client", () => {
   });
 
   it("uses inferStripeLivemode to scope the card lookup", () => {
-    // Reuses the PR #168 dormancy guard. In test mode livemode is
-    // false; live mode is structurally blocked elsewhere.
     expect(HELPER).toMatch(/inferStripeLivemode\(\)/);
   });
 });
@@ -91,8 +62,6 @@ describe("getSessionPaymentEligibility: card + authorization gates", () => {
   });
 
   it("the card-missing message tells the practitioner what to do", () => {
-    // HON-45: the literal moved to the shared types module so the card can
-    // recognise it; the helper must still push exactly that constant.
     expect(TYPES).toMatch(
       /NO_CARD_ON_FILE_REASON\s*=\s*"Client must add a card on file before a session payment can be prepared\."/,
     );
@@ -100,12 +69,6 @@ describe("getSessionPaymentEligibility: card + authorization gates", () => {
   });
 
   it("uses the PR #177 charge-ready helper (which wraps the PR #170 base)", () => {
-    // PR #172 used the base PR #170 helper; PR #177 tightened the
-    // gate so a stale client_payment_methods.card_authorization
-    // _signature_id pointer (the docs/16 §5.11 finding) blocks
-    // prepare with a clear remedy. The charge-ready helper wraps
-    // the base helper and adds the card-row pointer-equality
-    // check; eligibility now imports the charge-ready variant.
     expect(HELPER).toMatch(
       /import \{ getChargeReadyCardAuthorizationStatus \} from "@\/lib\/consent\/current-card-authorization"/,
     );
@@ -119,7 +82,6 @@ describe("getSessionPaymentEligibility: card + authorization gates", () => {
       /case "no_live_template"[\s\S]*?break;[\s\S]*?case "unsigned"[\s\S]*?break;[\s\S]*?case "signed_out_of_date"[\s\S]*?break;[\s\S]*?case "signed_current"[\s\S]*?break;/,
     );
     expect(kinds).not.toBeNull();
-    // No two cases share a message string.
     expect(HELPER).toMatch(/Card authorization template is not configured/);
     expect(HELPER).toMatch(/Card authorization is not signed/);
     expect(HELPER).toMatch(/Card authorization on file is out of date/);
@@ -146,17 +108,11 @@ describe("getSessionPaymentEligibility: studio Stripe settings", () => {
 describe("getSessionPaymentEligibility: duplicate attempt check", () => {
   it("reads payment_charge_attempts scoped by studio + session + reason", () => {
     expect(HELPER).toMatch(
-      // SELECT body widened by PR #175 (receipt_*) and PR #178
-      // (refund_*); the window between .from and the first .eq
-      // grows when more columns are added. Keep the structural
-      // anchors but widen the slack.
       /\.from\("payment_charge_attempts"\)[\s\S]{0,1500}\.eq\("studio_id",\s*args\.studioId\)[\s\S]{0,400}\.eq\("session_id",\s*sessionSummary\.id\)[\s\S]{0,400}\.eq\("charge_reason",\s*"session_payment"\)/,
     );
   });
 
   it("the active-status set matches the partial unique index from migration 0073", () => {
-    // payment_charge_attempts_active_session_payment_uniq:
-    //   status in ('ready', 'pending_stripe', 'succeeded')
     expect(HELPER).toMatch(
       /blockingStatuses[\s\S]{0,200}"ready"[\s\S]{0,40}"pending_stripe"[\s\S]{0,40}"succeeded"/,
     );

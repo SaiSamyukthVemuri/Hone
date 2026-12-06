@@ -9,32 +9,11 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// ===========================================================================
-// "Remove pass" after the L18 FINAL revocation (migration 0169) — behavioural.
-// ===========================================================================
-//
-// 0169 revoked INSERT/UPDATE/DELETE from `authenticated` on electrolysis_entries
-// and laser_entries, leaving SELECT. `softDeleteEntry` was still writing through
-// the AUTHENTICATED client, so the practitioner-facing Remove pass action began
-// failing in production with 42501. The repair moves ONLY that final mutation to
-// the service-role client, after the existing authenticated actor + lineage
-// checks.
-//
-// Service_role BYPASSES RLS, so the mutation's own filter is now the whole
-// tenant boundary. That is what this suite proves on the REAL migrated local
-// database rather than by reading the source: the exact production statement is
-// executed here, and every isolation property is asserted against real rows.
-//
-// THE STATEMENT UNDER TEST — byte-for-byte the predicate the action issues
-// (`.eq("id").eq("session_id").is("deleted_at", null).select("id")`):
 const SOFT_DELETE = (table: "electrolysis_entries" | "laser_entries") => `
   update public.${table}
      set deleted_at = now(), deleted_by = $1, delete_reason = $2
    where id = $3 and session_id = $4 and deleted_at is null
   returning id`;
-
-// GOTCHA (harness): asRole() ALWAYS rolls back, so every assertion about a write
-// must happen INSIDE the callback. Rows seeded for later reads use adminQuery.
 
 let studioA: SeededStudio;
 let studioB: SeededStudio;
@@ -118,7 +97,7 @@ describe("0169 privilege boundary is INTACT after the hotfix", () => {
 describe("the service-role soft-delete affects exactly the selected pass", () => {
   it("removes ONE electrolysis pass and leaves its sibling active", async () => {
     const target = await seedElectrolysisEntry(sessionA, "chin");
-    const sibling = await seedElectrolysisEntry(sessionA, "chin"); // same area
+    const sibling = await seedElectrolysisEntry(sessionA, "chin");
 
     await asRole("service_role", async (q) => {
       const res = await q(SOFT_DELETE("electrolysis_entries"), [
@@ -137,7 +116,6 @@ describe("the service-role soft-delete affects exactly the selected pass", () =>
       expect(t.rows[0].deleted_by).toBe(studioA.practitionerId);
       expect(t.rows[0].delete_reason).toBe("wrong area");
 
-      // The other pass in the SAME area of the SAME session is untouched.
       const s = await q(
         `select deleted_at from public.electrolysis_entries where id = $1`,
         [sibling],
@@ -162,7 +140,6 @@ describe("the service-role soft-delete affects exactly the selected pass", () =>
       );
       expect(t.rows[0].deleted_at).not.toBeNull();
       expect(t.rows[0].deleted_by).toBe(studioA.practitionerId);
-      // An omitted optional reason stores NULL, per the existing contract.
       expect(t.rows[0].delete_reason).toBeNull();
     });
   });
@@ -222,8 +199,6 @@ describe("lineage isolation — the filter is the whole tenant boundary", () => 
   });
 
   it("cannot remove ANOTHER STUDIO's entry using this studio's session id", async () => {
-    // studio B's pass, addressed with studio A's session — the shape a forged
-    // entry id would take once the actor has passed A's own lineage check.
     const foreign = await seedElectrolysisEntry(sessionB, "chin");
     await asRole("service_role", async (q) => {
       const res = await q(SOFT_DELETE("electrolysis_entries"), [

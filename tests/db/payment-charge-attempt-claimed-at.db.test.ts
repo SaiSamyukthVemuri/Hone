@@ -2,8 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 
-// 0352: claimed_at is stamped once, at ready -> pending_stripe, and is immutable. Real database, synthetic ids only.
-
 let s: SeededStudio;
 let slot = 0;
 beforeAll(async () => { s = await seedStudio("claimed-at"); });
@@ -56,7 +54,6 @@ describe.each([["fee attempt", feeAttempt], ["session payment", sessionAttempt]]
     const row = await claimedAt(id);
     expect(row.status).toBe("pending_stripe");
     expect(row.claimed_at).not.toBeNull();
-    // a second claim reports already_pending and does not move the stamp
     const again = (await claim(id)).rows[0];
     expect(again.result).toBe("already_pending");
     expect((await claimedAt(id)).claimed_at).toEqual(row.claimed_at);
@@ -99,7 +96,6 @@ describe.each([["fee attempt", feeAttempt], ["session payment", sessionAttempt]]
     const id = await make();
     await adminQuery(`update public.payment_charge_attempts set status = 'pending_stripe' where id = $1`, [id]);
     expect((await claimedAt(id)).claimed_at).not.toBeNull();
-    // a row inserted directly as pending_stripe was never claimed here: no stamp
     const direct = await sessionAttempt("pending_stripe");
     expect((await claimedAt(direct)).claimed_at).toBeNull();
   });

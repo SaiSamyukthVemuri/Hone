@@ -8,10 +8,6 @@ import {
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 
-// PR #279 (migration 0095): session_blocks gains numbing_status + probe_lot_confirmed.
-// Proven on the REAL migrated local database. Additive + safely defaulted so every
-// legacy row reads correctly (numbing NULL = Not recorded; not confirmed).
-
 let s: SeededStudio;
 let sess: { sessionId: string; blockId: string };
 

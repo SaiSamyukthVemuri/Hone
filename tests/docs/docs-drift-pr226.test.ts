@@ -2,12 +2,6 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
-// PR #226. Post-hardening docs drift pins. After PRs #217-#225 a
-// fresh review found root-level and operational docs still
-// describing the pre-hardening world (deleted executor as the
-// allowed charge path, DB/RLS suite "not built", refunds "zero").
-// These pins lock the corrected claims and the no-overclaim posture.
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
 }
@@ -20,9 +14,6 @@ const OPS_RUNBOOK = read("docs/11_RUNBOOK.md");
 const HANDOFF = read("docs/14_AI_HANDOFF.md");
 
 describe("canonical charge path", () => {
-  // The gate's counts and allowlists live in the gate script, not in prose (a restated "exactly one" refunds.create went
-  // stale when HON-122 added the partial-refund file). CONTRIBUTING points there; the paymentIntents.create file is pinned
-  // in the script itself.
   it("CONTRIBUTING points at the gate script; the script allows paymentIntents.create only in session-payment-charge.ts", () => {
     expect(CONTRIBUTING).toMatch(/scripts\/check-stripe-gates\.mjs/);
     expect(CONTRIBUTING).not.toMatch(/allowed in `lib\/billing\/manual-fee-charge\.ts`/);
@@ -42,7 +33,6 @@ describe("canonical charge path", () => {
       ["CONTRIBUTING", CONTRIBUTING],
       ["docs/11", OPS_RUNBOOK],
     ] as const) {
-      // Mentions are fine only alongside deleted/legacy framing.
       const lines = doc
         .split("\n")
         .filter((l) => l.includes("manual-fee-charge.ts"))
@@ -71,9 +61,7 @@ describe("canonical charge path", () => {
   });
 
   it("README names the canonical payment_charge_attempts ledger + current live-payment posture", () => {
-    // Still names the canonical ledger (not the deleted manual_fee_charge executor)...
     expect(README).toMatch(/`payment_charge_attempts` ledger/);
-    // ...and states the CURRENT posture (supervised live for approved studios; broad self-serve not ready).
     expect(README).toMatch(/live for approved studios/i);
     expect(README).toMatch(/broad self-serve live-payment rollout is not complete|broad self-serve live payments are not ready/i);
   });
@@ -93,26 +81,14 @@ describe("DB/RLS and types coverage acknowledged", () => {
     expect(OVERVIEW).toMatch(/db-integration/);
   });
 
-  // SUPERSEDED PIN (2026-07-27). This test previously required docs/00 to say
-  //   "Browser E2E coverage is the piece still NOT built"
-  // That is false at the production SHA: playwright.config.ts exists, 44 specs
-  // live under e2e/, and .github/workflows/ci.yml runs them as the dedicated
-  // `browser-e2e` job (plus a separate `payment-browser-e2e` lane). The guard
-  // was forcing a false sentence to stay in the canonical product overview.
   it("docs/00 states browser E2E is shipped, not missing", () => {
-    // Negative pins: the stale claims may not return, in any phrasing.
     expect(OVERVIEW).not.toMatch(/Browser E2E coverage is the piece still NOT built/);
     expect(OVERVIEW).not.toMatch(/browser E2E remains deferred/i);
     expect(OVERVIEW).not.toMatch(/[Nn]o browser E2E/);
     expect(OVERVIEW).not.toMatch(/browser E2E coverage all required first/i);
-    // AFFIRMATIVE pin — the test name promises a positive claim, so assert one.
-    // A bare /browser E2E/i substring would pass on almost any text and would
-    // not catch drift; pin the actual sentence and the CI job name.
     expect(OVERVIEW).toMatch(/\*\*Browser E2E is shipped\*\*/);
     expect(OVERVIEW).toMatch(/`browser-e2e` CI job/);
     expect(OVERVIEW).toMatch(/`playwright\.config\.ts`/);
-    // Manual smoke stays complementary — synthetic E2E does not replace real
-    // provider sends, real Stripe Elements, or real webhook delivery.
     expect(OVERVIEW).toMatch(
       /\*\*Manual smoke \(docs\/12\) remains\s+complementary and is not replaced by synthetic E2E\*\*/,
     );
@@ -123,17 +99,13 @@ describe("DB/RLS and types coverage acknowledged", () => {
     const specs = readdirSync(path.resolve(__dirname, "../..", "e2e")).filter((f) =>
       f.endsWith(".spec.ts"),
     );
-    // Pin the EXACT count the docs advertise, not a floor. If a spec is added or
-    // removed, every doc quoting the number must be updated in the same PR.
     expect(specs.length).toBeGreaterThan(0);
     const claimed = new RegExp(`${specs.length} specs under`);
     expect(OVERVIEW).toMatch(claimed);
     expect(SECURITY).toMatch(claimed);
-    // CI actually runs it — a config on disk is not coverage.
     const ci = read(".github/workflows/ci.yml");
     expect(ci).toMatch(/^\s{2}browser-e2e:/m);
     expect(ci).toMatch(/npm run test:e2e/);
-    // The default lane really does run the whole suite, not one spec.
     expect(read("package.json")).toMatch(/"test:e2e":\s*"playwright test"/);
     expect(read("playwright.config.ts")).toMatch(/testDir:\s*"\.\/e2e"/);
   });
@@ -159,13 +131,10 @@ describe("product reality acknowledged", () => {
   });
 
   it("live-payment posture is current across the touched docs (supervised live; still-off items documented)", () => {
-    // README no longer claims live is blocked; it states the supervised-live posture + still-off items.
     expect(README).not.toMatch(/Live payments remain blocked/);
     expect(README).toMatch(/live for approved studios/i);
     expect(README).toMatch(/public booking card collection/i);
-    // docs/00 payment row reflects the current posture.
     expect(OVERVIEW).toMatch(/\| Live payment \| \*\*Supervised live for approved studios/);
-    // docs/11 runbook's manual-review note is now a point-in-time note, not a current "disabled" claim.
     expect(OPS_RUNBOOK).not.toMatch(/Live payments remain disabled; this is operations hardening/);
   });
 });

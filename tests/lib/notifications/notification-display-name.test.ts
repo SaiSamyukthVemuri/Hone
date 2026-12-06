@@ -1,17 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
-// A notification names the client by their DISPLAY name: the field the calendar shows (the preferred name where set, else the stored name).
-// Never the legal identity. The cancel and card-change writers are driven for real against a recording fake client; the four public-flow writers
-// (book, rebook, reschedule, intake) run inside large server actions, so for those the source contract pins that the text is built from the
-// display-name loader's result.
-
 type Row = Record<string, unknown>;
 const tables: Record<string, Row[]> = {};
 const inserted: Row[] = [];
-let clientReads = 0; // how many times `clients` was read
+let clientReads = 0;
 let failClientRead = false;
-let failClientCode: string | null = "XX000"; // the code on the failed read's error; null = a codeless error object
+let failClientCode: string | null = "XX000";
 
 function from(table: string) {
   const filters: Array<[string, unknown]> = [];
@@ -172,7 +167,7 @@ describe("the public-flow writers take the preferred name from the client row th
     expect(src).toMatch(/\.select\(`\$\{preferredNameColumn\(includePreferred\)\}id, name, email, phone, sms_consent_at, sms_opted_out_at`\)\s*\.eq\("studio_id", studio\.id\)\s*\.eq\("normalized_email", normalizedEmail\)/);
     expect(src).toContain("clientPreferredName = existingClient.preferred_name ?? null;");
     expect(src).toMatch(/clientPreferredName === undefined\s*\?\s*await loadCommunicationName\(admin, studio\.id, clientId, clientName\)\s*:\s*notificationClientName\(\{ name: clientName, preferred_name: clientPreferredName \}\)/);
-    expect(src.match(/loadCommunicationName\(/g)?.length).toBe(1); // exactly one call site: the unknown-row fallback
+    expect(src.match(/loadCommunicationName\(/g)?.length).toBe(1);
   });
 
   it("card-change and cancel contain no separate display-name lookup", () => {

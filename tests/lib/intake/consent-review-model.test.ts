@@ -3,15 +3,6 @@ import { buildConsentReviewModel } from "@/lib/intake/consent-review-model";
 import type { IntakeConsentFormView } from "@/lib/intake/consent-forms";
 import type { PortalPhotoConsentView } from "@/lib/consent/queries";
 
-// Chloe, minutes after #545 shipped: "consent was both accepted and denied",
-// "this should not be possible".
-//
-// Both records were real — an intake photo answer of Accepted at 3:56 PM and a
-// portal answer of Consent denied at 3:57 PM. The defect was that the screen
-// gave them equal authority. This suite pins the rule that fixes it: exactly
-// one CURRENT answer per consent question, everything else history, and a
-// "superseded" claim only where the records actually prove it.
-
 const TREATMENT: IntakeConsentFormView = {
   templateId: "tmpl-treatment",
   formType: "treatment_consent",
@@ -77,8 +68,6 @@ describe("consent review model — the partition", () => {
   });
 
   it("an intake PHOTO answer is history and never current, even when it says Accepted", () => {
-    // The exact shape of Chloe's complaint: a historical Accepted must not be
-    // able to reach the current block at all.
     const m = buildConsentReviewModel({
       intakeForms: [TREATMENT, photoIntake({ response: "accepted" })],
       portalPhotos: [portalPhoto({ state: "denied" })],
@@ -98,7 +87,6 @@ describe("consent review model — the partition", () => {
     });
     expect(m.currentPortalPhotos).toHaveLength(1);
     expect(m.currentPortalPhotos[0].state).toBe("denied");
-    // ...and the Accepted still exists, untouched, in history.
     expect(m.history[0].form.response).toBe("accepted");
     expect(m.history[0].form.respondedAtIso).toBe("2026-08-09T15:56:00.000Z");
   });
@@ -114,9 +102,6 @@ describe("consent review model — supersession is PROVEN, never assumed", () =>
   });
 
   it("a DIFFERENT template_id never supersedes — that would be a fabricated claim", () => {
-    // A different template id is a different consent question. Editing a
-    // template versions it IN PLACE (update ... set version = version + 1
-    // where id = $id), so a new id is genuinely a new form, not a new version.
     const m = buildConsentReviewModel({
       intakeForms: [photoIntake({ templateId: "tmpl-legacy-photo" })],
       portalPhotos: [portalPhoto({ templateId: "tmpl-photo" })],
@@ -141,10 +126,6 @@ describe("consent review model — supersession is PROVEN, never assumed", () =>
   });
 
   it("a portal answer OLDER than the intake answer is not 'newer' and must not say so", () => {
-    // Client signs in the portal, then later completes an intake that still
-    // asked for photo consent. The portal is still the operational authority,
-    // but calling the intake record "superseded by a NEWER portal response"
-    // would be false.
     const older = portalPhoto();
     (older.record as { signed_at: string }).signed_at =
       "2026-08-01T09:00:00.000Z";
@@ -174,7 +155,6 @@ describe("consent review model — multiple live photo templates (#545, preserve
   it("history attaches to the template it actually answered, not to whichever came first", () => {
     const doc = portalPhoto({ templateId: "tmpl-doc", state: "denied" });
     const mkt = portalPhoto({ templateId: "tmpl-mkt", state: "granted" });
-    // This old answer belongs to the MARKETING template.
     const m = buildConsentReviewModel({
       intakeForms: [photoIntake({ templateId: "tmpl-mkt" })],
       portalPhotos: [doc, mkt],
@@ -197,7 +177,6 @@ describe("consent review model — nothing is ever destroyed", () => {
       portalPhotos: [portalPhoto()],
     });
     expect(m.currentIntakeForms.length + m.history.length).toBe(forms.length);
-    // Verbatim: the projection copies records, it does not rewrite them.
     expect(m.history.map((h) => h.form.response)).toEqual([
       "accepted",
       "denied",

@@ -5,7 +5,7 @@ import {
   encryptTrackingProviderToken,
 } from "@/lib/conversion/token-crypto";
 
-const KEY_HEX = randomBytes(32).toString("hex"); // 64 hex chars = 32 bytes
+const KEY_HEX = randomBytes(32).toString("hex");
 
 beforeEach(() => {
   vi.stubEnv("TRACKING_TOKEN_ENCRYPTION_KEY", KEY_HEX);
@@ -20,7 +20,7 @@ describe("token-crypto — encrypt/decrypt roundtrip", () => {
     const enc = encryptTrackingProviderToken(raw);
     expect(enc.ok).toBe(true);
     if (!enc.ok) return;
-    expect(enc.encrypted).not.toContain(raw); // raw token NOT in ciphertext
+    expect(enc.encrypted).not.toContain(raw);
     expect(enc.last4).toBe("1234");
     const dec = decryptTrackingProviderToken(enc.encrypted);
     expect(dec).toEqual({ ok: true, token: raw });
@@ -50,7 +50,6 @@ describe("token-crypto — failure handling (safe reasons, no token leak)", () =
   it("wrong key / tampered ciphertext → decrypt_failed (never the token)", () => {
     const enc = encryptTrackingProviderToken("secret_token_9999");
     if (!enc.ok) throw new Error("ok");
-    // rotate to a different key
     vi.stubEnv("TRACKING_TOKEN_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
     const dec = decryptTrackingProviderToken(enc.encrypted);
     expect(dec.ok).toBe(false);

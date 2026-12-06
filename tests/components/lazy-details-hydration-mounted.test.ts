@@ -6,12 +6,6 @@ import { renderToString } from "react-dom/server";
 
 import { LazyDetails } from "@/components/waitlist/lazy-details";
 
-// HON-109. The other LazyDetails tests render to a string and read source text, so nothing there hydrates on a client. This one does: it renders the
-// server HTML, hydrates it with hydrateRoot in a real DOM (jsdom), and asks the DOM which nodes React has attached to. React marks every node it has
-// hydrated with a `__reactProps$…` key, so "no React props on the row's controls" IS "the row body was left dehydrated".
-// The control for that claim is the <summary>, which sits OUTSIDE the lazy body and must be hydrated: a check that passes while the whole tree is
-// unhydrated proves nothing.
-
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const props = (p: Record<string, unknown>) => p as unknown as Parameters<typeof LazyDetails>[0];
@@ -38,7 +32,6 @@ afterEach(() => {
   host = null;
 });
 
-/** Server HTML as the SERVER makes it (no `window`, so the gate is a settled promise and the render never suspends), then hydrated in the DOM. */
 async function hydrate() {
   vi.stubGlobal("window", undefined);
   let html: string;
@@ -88,9 +81,6 @@ describe("LazyDetails leaves the row body dehydrated until the row is reached (h
   }
 });
 
-// A server action revalidates the page, and Next applies the new tree in a TRANSITION. If any row that nobody has reached is still gated (a promise that
-// never settles), that row suspends the transition and the page keeps showing the old tree: the action ran, the stored result is right, and the screen
-// never says so (the owner-records-SMS-consent regression, e2e/new-client-waitlist.spec.ts).
 describe("a refreshed page still commits while another row has not been reached", () => {
   const rows = (v: string) =>
     createElement(
@@ -127,7 +117,6 @@ describe("a refreshed page still commits while another row has not been reached"
     });
     expect(q(host!, "status-a")?.textContent).toBe("a: before");
 
-    // The refresh: the same page, new server output, applied in a transition (what Next does with a server action's response).
     await act(async () => {
       startTransition(() => root!.render(rows("after")));
     });
@@ -139,8 +128,6 @@ describe("a refreshed page still commits while another row has not been reached"
   });
 });
 
-// A row that MOUNTS on the client (a new entry, a filter soft-navigation) has no server HTML to leave dehydrated, so it must show its body and have its
-// controls live at once. The gate belongs to hydration only.
 describe("a row mounted on the client after hydration renders its body at once", () => {
   const row = (id: string) =>
     createElement(
