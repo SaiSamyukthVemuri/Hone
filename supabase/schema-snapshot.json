@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 303,
+    "count": 304,
     "last": "0416_public_practitioner_choice.sql",
-    "sha256": "af15a098ec0875ee221c55da4069a73e4eb95791f749b1015e24da14f3c0b2f2"
+    "sha256": "4f283083ca70952bb74315cfb8f48a3b3b51f3923aae21ed44dcb5ce2409a7bf"
   },
   "public": {
     "tables": [
@@ -600,6 +600,7 @@
       "resolve_waitlist_invitation_recipient_identity",
       "restore_attention_item",
       "restore_attention_item_if_latest",
+      "retire_multiplex_legacy_area",
       "retire_practitioner_capacity",
       "retire_ready_card_attempts",
       "retire_studio_machine",

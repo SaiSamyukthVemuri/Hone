@@ -32,7 +32,7 @@ import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { BlockSetupForm } from "./block-setup-form";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
 import { finishCarriedSplit, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
-import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
+import { pendingMultiplexConversions, type ConvertClaim } from "@/lib/machines/multiplex-convert";
 import { SimplifiedEntryForm } from "./simplified-entry-form";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { RemoveAreaButton } from "@/components/remove-area-button";
@@ -114,6 +114,10 @@ type Props = {
   defaultMachineFrequency?: string | null;
   /** MultiPlex is offered to this studio (read with the page). Null = not offered. */
   multiplexOffer?: { deviceId: string } | null;
+  /** Conversions recorded for this visit (the keyed create's own record), so an interrupted switch is found without matching the two areas by look. */
+  convertClaims?: ReadonlyArray<ConvertClaim>;
+  /** False when the conversion record could not be read: then no recovery banner is shown (never a look-alike guess). */
+  convertClaimsOk?: boolean;
   // PR #279 (Chloe charting feedback): latest lot/batch per probe (probe_key) from the
   // studio's session blocks, auto-populated per selected probe (never auto-confirmed).
   probeLotSuggestions?: ProbeLotSuggestions;
@@ -137,6 +141,8 @@ export function SessionBlocksView({
   defaultPrimaryArea = null,
   defaultMachineFrequency = null,
   multiplexOffer = null,
+  convertClaims = [],
+  convertClaimsOk = false,
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
@@ -149,7 +155,7 @@ export function SessionBlocksView({
   // block is written only when the practitioner saves (existing create action).
   const [adding, setAdding] = useState(false);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
-  const pendingConversions = pendingMultiplexConversions(blocks);
+  const pendingConversions = pendingMultiplexConversions(blocks, convertClaims, convertClaimsOk);
 
   // The fast-start param is a ONE-SHOT instruction ("open the editor for the
   // area I just created"), not durable page state. Consume it here with a
@@ -378,7 +384,7 @@ function BlockSection({
         const split = finishCarriedSplit(block, entriesSorted, pendingTwin, pendingTwin?.electrolysis_entries ?? []);
         const groups = legacyReadingGroups(block, entriesSorted);
         return (
-          <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} twinBlockId={pendingTwinId} carried={split.carried} groups={split.history.length > 0 ? [{ title: "Values the MultiPlex area does not hold", rows: split.history }, ...groups] : groups} passCount={legacyPassCount(entriesSorted)} />
+          <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} legacyUpdatedAt={block.updated_at} legacyPassIds={entriesSorted.filter((e) => !e.deleted_at).map((e) => e.id)} twinBlockId={pendingTwinId} carried={split.carried} groups={split.history.length > 0 ? [{ title: "Values the MultiPlex area does not hold", rows: split.history }, ...groups] : groups} passCount={legacyPassCount(entriesSorted.filter((e) => !e.deleted_at))} />
         );
       })()}
       {editing ? (
@@ -388,7 +394,7 @@ function BlockSection({
           previousBlock={null}
           block={block}
           firstEntry={entriesSorted[0] ?? null}
-          allEntries={entriesSorted}
+          livePassIds={entriesSorted.filter((e) => !e.deleted_at).map((e) => e.id)}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
           // Multi-area (0128): seed the editor from the block's structured
