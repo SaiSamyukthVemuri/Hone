@@ -996,6 +996,8 @@ describe("J. a second press cannot produce a second appointment", () => {
 
 // ---------------------------------------------------------------------------
 // K. WAIT gates new-client ADMISSION, never a returning client's authority.
+// (The narrower EMERG-01 free-consultation rule is pinned in its own block
+// below; K books an ordinary treatment, which EMERG-01 never touches.)
 // ---------------------------------------------------------------------------
 
 describe("K. a WAIT-enabled studio still lets an authenticated returning client rebook", () => {

@@ -470,7 +470,10 @@ describe("it does not reopen the unauthenticated existing-client path", () => {
   it("never consults the new-client waitlist ADMISSION gate", () => {
     // WAIT gates whether a visitor presenting nothing may be admitted as a NEW
     // client. A returning client with a live session was admitted long ago and
-    // is not re-admitted here, so this file must not be able to refuse one.
+    // is not re-admitted here, so this file must not refuse one on ADMISSION.
+    // The one narrower rule that does apply is EMERG-01 (a waitlisted studio's
+    // free consultation is cancel-only). It lives in the shared service loader,
+    // not here, and is pinned by "EMERG-01: the loader drops ..." below.
     const forbidden = /isNewClientWaitlistEnabled|new-client-waitlist|NEW_CLIENT_WAITLIST/;
     expect(CODE).not.toMatch(forbidden);
     expect(
