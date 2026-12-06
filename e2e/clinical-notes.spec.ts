@@ -44,7 +44,7 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
     await loginAsOwner(page, seed);
   });
 
-  await test.step("open the client's Consultation tab", async () => {
+  await test.step("open the client's Notes tab", async () => {
     await page.goto(`/clients/${clientId}?tab=notes`);
     await expect(
       page.getByRole("heading", { name: /consultation notes/i }),
@@ -93,12 +93,13 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
     await expect(editor).toHaveValue(consultBody);
     await editor.fill(revisedBody);
     await consultCard.getByRole("button", { name: /save revision/i }).click();
-    await expect(consultCard.getByText(revisedBody)).toBeVisible({ timeout: 20_000 });
+    // The editor closes on save; until then its textarea text would also match the revised body.
+    await expect(editor).toHaveCount(0, { timeout: 20_000 });
+    await expect(consultCard.getByText(revisedBody)).toBeVisible();
   });
 
   await test.step("the original consultation text is preserved in history, not overwritten", async () => {
-    // On the full profile view history is expanded by default; the original body
-    // stays present alongside the revision (append-only — nothing overwritten).
+    // On the full profile view history is expanded by default; the original body stays present alongside the revision (append-only).
     // Exactly once each in the consultation card: the original in history, the revision as current.
     await expect(consultCard.getByText(consultBody)).toHaveCount(1);
     await expect(consultCard.getByText(consultBody)).toBeVisible();
