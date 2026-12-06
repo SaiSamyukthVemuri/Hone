@@ -11,6 +11,7 @@ import type { SmsType } from "@/lib/types/database";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const PHONE = "+16475551234";
 const SENDER = "+16045550100";
+const STUDIO_MG = `MG${"a".repeat(32)}`;
 const STOP_AT = "2026-12-05T10:00:00.000Z";
 const START_AT = "2026-12-05T11:00:00.000Z";
 const NOW = Date.now();
@@ -27,7 +28,14 @@ function legacyClientAfterStopStart(): SupabaseClient {
   };
   const row = { studio_id: STUDIO, sms_consent_at: "2026-01-01T00:00:00.000Z", sms_opted_out_at: STOP_AT, sms_opt_out_source: "twilio_stop", archived_at: null };
   return {
-    rpc: (fn: string) => Promise.resolve(fn === "sms_send_permission_facts" ? { data: facts, error: null } : { data: null, error: { message: fn } }),
+    rpc: (fn: string) =>
+      Promise.resolve(
+        fn === "sms_send_permission_facts"
+          ? { data: facts, error: null }
+          : fn === "resolve_approved_studio_sms_sender"
+            ? { data: [{ messaging_service_sid: STUDIO_MG, phone_number: SENDER }], error: null } // the studio sends from SENDER
+            : { data: null, error: { message: fn } },
+      ),
     from: () => {
       const chain: Record<string, unknown> = {};
       chain.select = () => chain;
@@ -60,19 +68,19 @@ afterEach(() => {
 });
 
 const sendCheck = async (smsType: SmsType) =>
-  (await checkAppointmentSmsPermission(legacyClientAfterStopStart(), { studioId: STUDIO, phone: PHONE, smsType, rowStopAt: STOP_AT })).ok;
+  (await checkAppointmentSmsPermission(legacyClientAfterStopStart(), { studioId: STUDIO, phone: PHONE, smsType, sender: SENDER, rowStopAt: STOP_AT })).ok;
 
 describe("the START read-back uses the send path's grace decision", () => {
   it("grace active: START says texts are back on, and the send check agrees", async () => {
     Object.assign(process.env, GRACE_STATES.active);
-    expect(await readTextingResumes(legacyClientAfterStopStart(), PHONE)).toEqual({ ok: true, resumes: true, stillBlocked: false });
+    expect(await readTextingResumes(legacyClientAfterStopStart(), PHONE, SENDER)).toEqual({ ok: true, resumes: true, stillBlocked: false });
     expect(await sendCheck("reminder_24h")).toBe(true);
   });
 
   for (const state of ["expired", "other_studio", "absent"] as const) {
     it(`grace ${state}: START says texts can't resume, and the send check agrees`, async () => {
       Object.assign(process.env, GRACE_STATES[state]);
-      expect(await readTextingResumes(legacyClientAfterStopStart(), PHONE)).toEqual({ ok: true, resumes: false, stillBlocked: false });
+      expect(await readTextingResumes(legacyClientAfterStopStart(), PHONE, SENDER)).toEqual({ ok: true, resumes: false, stillBlocked: false });
       expect(await sendCheck("reminder_24h")).toBe(false);
     });
   }
@@ -81,7 +89,7 @@ describe("the START read-back uses the send path's grace decision", () => {
     for (const [state, env] of Object.entries(GRACE_STATES)) {
       for (const k of [LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_UNTIL_ENV]) delete process.env[k];
       Object.assign(process.env, env);
-      const read = await readTextingResumes(legacyClientAfterStopStart(), PHONE);
+      const read = await readTextingResumes(legacyClientAfterStopStart(), PHONE, SENDER);
       const sends = (await Promise.all((["confirmation", "reminder_24h", "reminder_2h"] as const).map(sendCheck))).some(Boolean);
       expect(read.ok && read.resumes, state).toBe(sends);
     }
