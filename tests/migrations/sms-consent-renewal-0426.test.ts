@@ -1,6 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 // HON-93 0426 (OPS decision, 6 Dec 2026): ONE migration, no row changes.
 //   * sms_send_permission_facts is 0423's body with ONE addition: each consent carries `last_version`, the wording version of its LATEST
@@ -25,9 +24,9 @@ const RECORD7 = "public.record_sms_consent(uuid, uuid, text, public.sms_consent_
 const RECORD6 = "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)";
 
 describe("0426: renewal facts and the practitioner-requested source", () => {
-  it("exists as the current repo maximum and opens its own transaction with a lock timeout", () => {
+  it("exists and opens its own transaction with a lock timeout", () => {
+    // Pins 0426's own file, never the live latest: 0427 (the studio SMS pause) sits above it.
     expect(file()).toBe("0426_sms_consent_renewal.sql");
-    expect(isRepoMax("0426")).toBe(true);
     const s = sql();
     expect(s).toMatch(/^begin;\nset local lock_timeout = '5s';$/m);
     expect(s.trimEnd().endsWith("commit;")).toBe(true);
