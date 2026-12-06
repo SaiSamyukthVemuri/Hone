@@ -21,6 +21,10 @@ const h = vi.hoisted(() => ({
   alertThrows: false,
   clients: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null }>,
   stamps: [] as Array<Record<string, unknown>>,
+  /** Waitlist prospect rows (waitlist_prospect_suppression_candidates) and the suppress_waitlist_prospects calls. */
+  prospects: [] as Array<{ id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null }>,
+  suppressArgs: [] as Array<Record<string, unknown>>,
+  suppressError: false,
   stopState: { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: false } as { occurred_at: string; lifted: boolean } | null,
   /** Client rows holding the phone, as readTextingResumes reads them (by sms_phone). */
   phoneRows: [] as Array<Record<string, unknown>>,
@@ -53,6 +57,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       return b;
     };
     const clientSource = pagedSource(() => h.clients);
+    const prospectSource = pagedSource(() => h.prospects);
     return {
       from(table: string) {
         h.calls.push(`from:${table}`);
@@ -85,6 +90,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           const number = h.senders[args.p_studio_id as string];
           if (number === "fail") return Promise.resolve({ data: null, error: { code: "XX" } });
           return Promise.resolve({ data: number ? [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: number }] : [], error: null });
+        }
+        if (fn === "waitlist_prospect_suppression_candidates") return prospectSource.query();
+        if (fn === "suppress_waitlist_prospects") {
+          h.suppressArgs.push(args);
+          if (h.suppressError) return Promise.resolve({ data: null, error: { code: "08006" } });
+          return Promise.resolve({ data: (args.p_entry_ids as string[]).map((id) => ({ stamped_id: id })), error: null });
         }
         if (fn === "sms_send_permission_facts") {
           const studio = args.p_studio_id as string | null;
@@ -134,6 +145,9 @@ beforeEach(() => {
   h.alertThrows = false;
   h.clients = [];
   h.stamps = [];
+  h.prospects = [];
+  h.suppressArgs = [];
+  h.suppressError = false;
   h.stopState = { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: false };
   h.phoneRows = [];
   h.keywords = [];
@@ -221,14 +235,35 @@ describe("row stamps follow the ledger STOP (Willow 3)", () => {
     expect(h.stamps).toEqual([{ sms_opted_out_at: "2026-12-05T10:00:00.123Z", sms_opt_out_source: "twilio_stop" }]);
   });
 
-  it("a Twilio retry of a STOP that a later START already lifted stamps nothing", async () => {
+  it("a Twilio retry of a STOP that a later START already lifted stamps no client row", async () => {
     h.clients = [row()];
     h.keywordAnswer = "duplicate";
     h.stopState = { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: true };
     const res = await say("STOP");
     expect(res.status).toBe(200);
     expect(h.stamps).toEqual([]);
-    expect(h.calls).not.toContain("rpc:suppress_waitlist_prospects");
+  });
+
+  // Codex P2 4817943154: the STOP's first attempt recorded the ledger but its stamps failed (500); the person's START landed before
+  // Twilio's retry. START never restores waitlist texts, so the retry must still finish the waitlist suppression, at the STOP's own time.
+  it("a retry of a lifted STOP still finishes the waitlist suppression, at the STOP's own time, and stamps no client row", async () => {
+    const prospect = { id: "p1", studio_id: "s1", phone: "(647) 555-1234", sms_opted_out_at: null };
+    h.clients = [row()];
+    h.prospects = [prospect];
+    h.keywordAnswer = "duplicate";
+    h.stopState = { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: true };
+    const res = await say("STOP");
+    expect(res.status).toBe(200);
+    expect(h.stamps).toEqual([]);
+    expect(h.suppressArgs).toEqual([{ p_entry_ids: ["p1"], p_opted_at: "2026-12-05T10:00:00.123Z" }]);
+  });
+
+  it("a lifted STOP whose waitlist suppression fails answers 500, so Twilio retries it", async () => {
+    h.prospects = [{ id: "p1", studio_id: "s1", phone: "(647) 555-1234", sms_opted_out_at: null }];
+    h.keywordAnswer = "duplicate";
+    h.stopState = { occurred_at: "2026-12-05T10:00:00.123+00:00", lifted: true };
+    h.suppressError = true;
+    expect((await say("STOP")).status).toBe(500);
   });
 });
 
