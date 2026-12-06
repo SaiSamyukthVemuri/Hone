@@ -271,7 +271,7 @@ for (const device of DEVICES) {
       await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
       await expect(page.locator("body")).toContainText("Left Chin", { timeout: T });
       await expect(page.locator("body")).not.toContainText(/\bpulses?\b/i);
-      await page.goto(`/clients/${s.clientId}?tab=treatment`);
+      await page.goto(`/clients/${s.clientId}?tab=notes`);
       await page.evaluate(() => document.querySelectorAll("details").forEach((d) => { d.open = true; }));
       await expect(page.getByRole("heading").first()).toBeVisible({ timeout: T });
       await expect(page.locator("body")).not.toContainText(/\bpulses?\b/i);

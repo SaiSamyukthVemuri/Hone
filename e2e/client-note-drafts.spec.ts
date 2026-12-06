@@ -35,7 +35,7 @@ test.beforeAll(async () => {
   otherClientId = rows[1].id;
 });
 
-const treatment = (id: string) => `/clients/${id}?tab=treatment`;
+const treatment = (id: string) => `/clients/${id}?tab=notes`;
 const card = (page: Page, heading: string) => page.locator("section", { has: page.getByRole("heading", { name: heading }) });
 
 async function openNoteForm(page: Page, heading: string) {
@@ -219,7 +219,7 @@ test("P1: text typed while saves fail survives switching section and back, with 
   const text = `typed during an outage ${Date.now()}`;
   await box.fill(text);
   await goTab(page, "Overview"); // client-side navigation: the editor unmounts while the save has not reached the server
-  await goTab(page, "Treatment");
+  await goTab(page, "Notes");
   const back = card(page, "Skin & hair analysis").locator("textarea[name=body]");
   await expect(back).toHaveValue(text, { timeout: T });
   await expect(card(page, "Skin & hair analysis").getByText("Couldn't save the draft. Your text is still here.")).toBeVisible({ timeout: 30_000 });
