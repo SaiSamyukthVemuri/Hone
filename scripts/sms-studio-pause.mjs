@@ -12,10 +12,22 @@
 // command (read -rs), then unset it. A write to production needs Sam's per-change authorization. The reason is stored verbatim: never
 // put a client name, a phone number or message text in it.
 
+export const USAGE = [
+  "Pause or resume ONE studio's SMS (docs/runbooks/sms-account-suspension.md).",
+  "",
+  "  node scripts/sms-studio-pause.mjs --studio <uuid> --state",
+  "  node scripts/sms-studio-pause.mjs --studio <uuid> --pause  --actor <handle> --reason \"<why>\"",
+  "  node scripts/sms-studio-pause.mjs --studio <uuid> --resume --actor <handle> --reason \"<why>\"",
+  "",
+  "The reason is stored verbatim in an append-only history: never put a client name, a phone number or message text in it.",
+  "The database URL comes only from HONE_OPS_DB_URL in the environment (read -rs), never an argument.",
+].join("\n");
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Pure: the request this command line asks for, or an error. Exported for the test. */
 export function parsePauseArgs(argv) {
+  if (argv.includes("--help") || argv.includes("-h")) return { mode: "help" };
   const has = (name) => argv.includes(name);
   const value = (name) => {
     const i = argv.indexOf(name);
@@ -56,6 +68,10 @@ export async function runPause(client, req) {
 const isMain = import.meta.url === `file://${process.argv[1]}`;
 if (isMain) {
   const req = parsePauseArgs(process.argv.slice(2));
+  if (req.mode === "help") {
+    console.log(USAGE);
+    process.exit(0);
+  }
   if (req.error) {
     console.error(req.error);
     process.exit(1);

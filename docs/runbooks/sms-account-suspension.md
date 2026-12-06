@@ -131,6 +131,30 @@ unless an operator sets `HONE_SMS_NON_PRODUCTION_SENDS=allow`. Its coverage of V
 - Verify challenges;
 - provisioning test texts.
 
+### 2d. Hone's shared number is listed as a platform number
+
+Before any studio moves off Hone's shared number, list the shared number and its Messaging Service once:
+
+```bash
+read -rs HONE_OPS_DB_URL && export HONE_OPS_DB_URL
+node scripts/sms-platform-number.mjs --actor <your handle> --phone <the shared number> --service <its Messaging Service id>
+unset HONE_OPS_DB_URL
+```
+
+This does two things (0427):
+
+- A listed number or Messaging Service can never become a studio's sender. Every claim, adoption or activation that tries is
+  refused by the database.
+- A STOP sent to a listed number always blocks texts from every studio, even if the number were later held by a studio.
+
+The list is append-only.
+
+### 2e. Deleting a studio widens its STOPs
+
+When a studio is deleted, its sender rows go with it. A STOP that a client sent to that studio's former number then belongs to no
+studio, so it is treated as an unknown-sender STOP: it blocks texts from **every** studio, and no START lifts it. This
+over-suppresses, which is the safe direction. Expect it when a deleted studio's former clients book with another studio.
+
 ## 3. What clients and studios experience
 
 - **Clients.**

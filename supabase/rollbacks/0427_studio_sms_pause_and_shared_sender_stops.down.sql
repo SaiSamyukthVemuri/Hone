@@ -5,7 +5,8 @@
 -- (set_studio_sms_pause(..., false, ...)), with a reason, so the history records who lifted it.
 --
 -- AFTER THIS ROLLBACK a STOP sent to Hone's shared number blocks only that number again (0423 behaviour), so a client who sent STOP
--- there could be texted from their studio's own number. Roll back only with that understood.
+-- there could be texted from their studio's own number, and the platform-number list (and its refusal) is gone. Roll back only with
+-- that understood.
 begin;
 set local lock_timeout = '5s';
 
@@ -18,6 +19,10 @@ begin
   end if;
 end;
 $down$;
+
+drop trigger if exists studio_sms_senders_refuse_platform_number on public.studio_sms_senders;
+drop function if exists public.studio_sms_senders_refuse_platform_number();
+drop function if exists public.register_sms_platform_number(text, text, text);
 
 drop function if exists public.set_studio_sms_pause(uuid, boolean, text, text);
 drop function if exists public.studio_sms_pause_state(uuid);
@@ -163,5 +168,9 @@ revoke execute on function public.sms_send_permission_facts(uuid, text, timestam
 revoke execute on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) from authenticated;
 revoke execute on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) from service_role;
 grant execute on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) to service_role;
+
+-- The platform-number list, after the facts that read it are restored. Nothing else uses it.
+drop table if exists public.sms_platform_numbers;
+drop function if exists public.sms_platform_numbers_guard();
 
 commit;
