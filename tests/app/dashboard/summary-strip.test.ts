@@ -157,7 +157,8 @@ describe("booked time counts a midnight-crossing visit (Codex P2)", () => {
   });
   it("the dashboard reads the boundary rows through the calendar's own function, for booked time only", () => {
     expect(page).toMatch(/getBoundaryCrossingAppointments\(studio\.id, startUtc\)/);
-    expect(page).toMatch(/\[\.\.\.visibleAppointments, \.\.\.boundaryCrossers\]\.map/);
+    // HON-48 B1: the roster rows carry their practitioner so the scope's selection applies to both sets.
+    expect(page).toMatch(/\.\.\.visibleAppointments\.map\(\(a\) => \(\{ \.\.\.a, practitioner_id: a\.practitioner\?\.id \?\? null \}\)\),\s*\.\.\.boundaryCrossers,\s*\]\.map/);
     // the roster, the appointment count and the client count never see them
     expect(page).toMatch(/appointmentCount=\{visibleAppointments\.length\}/);
     expect(page).toMatch(/new Set\(visibleAppointments\.map\(\(a\) => a\.client_id\)\)/);
