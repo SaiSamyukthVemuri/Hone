@@ -240,11 +240,18 @@ async function swipeScrolls(page: Page, testInfo: TestInfo, device: Device) {
   const viewport = page.viewportSize()!;
   expect(y, "the swipe starts on screen").toBeGreaterThan(0);
   expect(y, "the swipe starts on screen").toBeLessThan(viewport.height);
-  expect(await area.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop), "room to scroll").toBeGreaterThan(150);
+  // A tall screen (iPad) can open the grid already near its bottom, so the swipe goes whichever way has room: up the grid when there is room
+  // below, otherwise back toward the morning.
+  const below = await area.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop);
+  const down = below > 150;
+  expect(down ? below : before, "room to scroll").toBeGreaterThan(150);
   expect(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest("[data-desk-start]") !== null, [x, y] as const),
     "the swipe starts on a bookable cell").toBe(true);
-  await touchSwipe(page, x, y, Math.max(5, y - 240));
-  await expect.poll(() => area.evaluate(node => node.scrollTop), { message: "the grid scrolled under the finger" }).toBeGreaterThan(before + 100);
+  const distance = Math.min(240, down ? y - 5 : viewport.height - 5 - y);
+  expect(distance, "room on screen for the finger to travel").toBeGreaterThan(110);
+  await touchSwipe(page, x, y, down ? y - distance : y + distance);
+  const moved = async () => Math.abs((await area.evaluate(node => node.scrollTop)) - before);
+  await expect.poll(moved, { message: "the grid scrolled under the finger" }).toBeGreaterThan(100);
   await page.waitForTimeout(800); // longer than the hold: a swipe must not turn into a booking afterwards either
   await expect(page.getByRole("dialog", { name: "Appointment booking" })).toHaveCount(0);
   await expect(page.locator("[data-slot-selection]")).toHaveCount(0);
@@ -356,7 +363,11 @@ async function deskJourney(page: Page, browser: import("@playwright/test").Brows
 
   // Owner parity: the owner's own Calendar shows the same appointment, practitioner, client and time.
   // The owner's appointment page shows times in the viewer's own timezone (components/formatted-date-time.tsx), so the owner sits in the studio's.
-  const ownerContext = await browser.newContext({ timezoneId: await getStudioTimezone(studio.studioId) });
+  // The owner sits at a desktop (the device options a phone/iPad test sets would otherwise carry into this context and render the owner's
+  // mobile Day instead of the Calendar grid).
+  const { defaultBrowserType: _desktopEngine, ...DESKTOP } = devices["Desktop Chrome"];
+  void _desktopEngine;
+  const ownerContext = await browser.newContext({ ...DESKTOP, timezoneId: await getStudioTimezone(studio.studioId) });
   try {
     const owner = await ownerContext.newPage();
     await loginAsOwner(owner, studio);

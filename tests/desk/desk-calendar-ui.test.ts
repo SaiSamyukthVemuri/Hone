@@ -361,6 +361,79 @@ describe("receptionist calendar interactions", () => {
         click(cell(), "touch");
         expect(onBook).toHaveBeenCalledTimes(2);
       });
+
+      describe("server starts off the quarter hour (9:10, 10:10)", () => {
+        // The press resolves to the server-start cell that CONTAINS it, at its exact start: a press at 10:12 is in the 10:10 cell (the quarter
+        // before it, 10:00, would wrongly resolve to 9:10), and a press at 9:12 is in the 9:10 cell (its quarter, 9:00, has no start at all).
+        const offQuarter = (rows: DeskScheduleRow[] = []) => act(() => root.render(createElement(DeskTimeGrid, {
+          today: date, nowIso: date + "T12:00:00Z", timezone: booking.timezone, bookableIds: [chloe.id], onVisit: vi.fn(), onBook,
+          openings: { status: "ready", starts: { [`${date}|${chloe.id}`]: [550, 610] } },
+          columns: [{ date, person: { ...chloe, color: undefined }, heading: "Chloe", visits: rows }],
+        })));
+        const startCell = (time: string) => el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from ${time}"]`)!;
+
+        it("a mouse click books the start of the cell it pressed", async () => {
+          offQuarter();
+          for (const [time, y] of [["10:10 AM", at(10, 12)], ["9:10 AM", at(9, 12)]] as const) {
+            pointer(startCell(time), "pointerdown", { y, pointerType: "mouse" });
+            pointer(startCell(time), "pointerup", { y, pointerType: "mouse" });
+            click(startCell(time), "mouse");
+          }
+          expect(onBook.mock.calls).toEqual([[date, chloe.id, "10:10"], [date, chloe.id, "09:10"]]);
+        });
+
+        it("a mouse drag starts at the pressed cell's own start", async () => {
+          offQuarter();
+          pointer(startCell("10:10 AM"), "pointerdown", { y: at(10, 12), pointerType: "mouse" });
+          pointer(startCell("10:10 AM"), "pointermove", { y: at(10, 40), pointerType: "mouse" });
+          pointer(startCell("10:10 AM"), "pointerup", { y: at(10, 40), pointerType: "mouse" });
+          expect(onBook.mock.calls).toEqual([[date, chloe.id, "10:10", 35]]);
+        });
+
+        it("a held finger lifted in place books the start of the cell it pressed", async () => {
+          vi.useFakeTimers();
+          offQuarter();
+          for (const [time, y] of [["9:10 AM", at(9, 12)], ["10:10 AM", at(10, 12)]] as const) {
+            touch(startCell(time), "touchstart", y);
+            act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS); });
+            touch(startCell(time), "touchend", y);
+            act(() => { vi.advanceTimersByTime(1000); });
+          }
+          expect(onBook.mock.calls).toEqual([[date, chloe.id, "09:10"], [date, chloe.id, "10:10"]]);
+        });
+      });
+    });
+
+    describe("an appointment that starts before the grid's first hour", () => {
+      const grid = (rows: DeskScheduleRow[]) => act(() => root.render(createElement(DeskTimeGrid, {
+        today: date, nowIso: date + "T12:00:00Z", timezone: booking.timezone, bookableIds: [chloe.id], onVisit: vi.fn(), onBook: vi.fn(),
+        openings: { status: "ready", starts: {} }, columns: [{ date, person: { ...chloe, color: undefined }, heading: "Chloe", visits: rows }],
+      })));
+      const card = (name: string) => buttons().find(b => b.title.includes(name));
+      const early = { ...visit, practitionerId: chloe.id, practitionerName: chloe.name };
+
+      it("is drawn clipped to the visible day, from its first visible minute to its end", () => {
+        // 5:30-7:00 AM in Toronto: 6:00-7:00 is visible, so the card runs from the grid's top for that hour.
+        grid([{ ...early, appointmentId: "dawn", clientName: "Dawn Visit", startsAt: date + "T09:30:00Z", endsAt: date + "T11:00:00Z" }]);
+        const dawn = card("Dawn Visit");
+        expect(dawn, "the visit is not dropped").toBeDefined();
+        expect(dawn!.style.top).toBe("0px");
+        expect(dawn!.style.height).toBe(`${60 - 2}px`);
+      });
+
+      it("draws an overnight visit's continuation into this day, clipped the same way", () => {
+        // 10:00 PM the evening before to 7:00 AM this day.
+        grid([{ ...early, appointmentId: "night", clientName: "Night Visit", startsAt: "2099-06-15T02:00:00Z", endsAt: date + "T11:00:00Z" }]);
+        const night = card("Night Visit");
+        expect(night, "the continuation is not dropped").toBeDefined();
+        expect(night!.style.top).toBe("0px");
+        expect(night!.style.height).toBe(`${60 - 2}px`);
+      });
+
+      it("still draws nothing for a visit wholly outside the visible day", () => {
+        grid([{ ...early, appointmentId: "small-hours", clientName: "Small Hours", startsAt: date + "T07:00:00Z", endsAt: date + "T08:00:00Z" }]);
+        expect(card("Small Hours")).toBeUndefined();
+      });
     });
 
     it("refuses a drag that reaches into time already past", async () => {

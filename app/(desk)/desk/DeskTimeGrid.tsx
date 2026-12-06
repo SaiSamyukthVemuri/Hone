@@ -48,10 +48,11 @@ function quarterAt(y: number): number {
   return HOUR_START * 60 + Math.max(0, Math.min(VISIBLE_MINUTES - 15, Math.floor(y / 15) * 15));
 }
 
-/** The server start a press at `quarter` begins from: the latest offered start at or before it (the cell it landed in). */
-export function startAtOrBefore(offered: readonly number[], quarter: number): number | null {
+/** The server start a press at `minute` begins from: the latest offered start at or before it (the cell it landed in, since each cell runs from
+ * its start to the next one). */
+export function startAtOrBefore(offered: readonly number[], minute: number): number | null {
   let found: number | null = null;
-  for (const start of offered) if (start <= quarter) found = start;
+  for (const start of offered) if (start <= minute) found = start;
   return found;
 }
 
@@ -67,8 +68,11 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, op
       const until = localDateString(end, timezone) > column.date ? 1440 : localMinutesSinceMidnight(localTimeString(end, timezone));
       // Across the repeated fall-back hour an end clock can precede its start.
       const minutes = until > from ? until - from : Math.max(1, (end.getTime() - start.getTime()) / 60_000);
-      // The owner Calendar's placement: the same top, the same minimum height, the same visible day.
-      const placed = gridPlacement(from - HOUR_START * 60, minutes);
+      // The owner Calendar's placement (the same top and minimum height), with one desk opt-in: a visit that starts before the grid's first
+      // hour (or continues overnight into this day) is drawn from the grid's top for the part that is visible, never dropped. A visit wholly
+      // outside the visible day still draws nothing. The owner's own placement is unchanged.
+      const shownFrom = Math.max(from, HOUR_START * 60), shownTo = Math.min(from + minutes, HOUR_END * 60);
+      const placed = shownTo > shownFrom ? gridPlacement(shownFrom - HOUR_START * 60, shownTo - shownFrom) : null;
       return placed ? [{ row, id: row.appointmentId, from, to: from + minutes, ...placed }] : [];
     });
     const bookable = column.date >= today && bookableIds.includes(column.person.id);
@@ -123,10 +127,11 @@ function DeskColumn({ date, person, cards, bookable, candidates, now, isToday, t
   const offered = candidates.filter(start => !occupied(start, start + 15));
   const lanes = appointmentLanes(cards);
 
-  // The press began in the cell of the server start at or before it. A release in the press's own quarter (or within the tap threshold) is a
-  // tap on that cell; a release elsewhere is a range from that start.
+  // The press began in a server-start cell (only a cell can start one), and that cell's own start is the range's start: the latest offered
+  // start at or before the pressed MINUTE (not its quarter, so a start off the quarter hour such as 10:10 resolves to its own cell). A release
+  // in the press's own quarter (or within the tap threshold) is a tap on that cell; a release elsewhere is a range from that start.
   function rangeFor(startY: number, endY: number): { from: number; to: number; tap: boolean } | null {
-    const press = quarterAt(startY), start = startAtOrBefore(offered, press);
+    const press = quarterAt(startY), start = startAtOrBefore(offered, HOUR_START * 60 + Math.floor(startY));
     if (start === null) return null;
     const end = quarterAt(endY);
     if (Math.abs(endY - startY) < SLOT_DRAG_THRESHOLD_PX || end === press) return { from: start, to: start + 15, tap: true };
