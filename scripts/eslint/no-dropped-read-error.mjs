@@ -110,4 +110,41 @@ export const noDroppedReadError = {
   },
 };
 
-export const readsPlugin = { rules: { "no-dropped-read-error": noDroppedReadError } };
+/**
+ * The record left after dropping stale sites, for READS_RATCHET_WRITE=1.
+ * `stale` lists each stale report as `{ file, site }`. Each file's record is a
+ * multiset: one stale report removes one occurrence from that file only, so a
+ * fixed site never takes an identical site elsewhere, or its unfixed twin in
+ * the same file, out of the record.
+ */
+export function pruneRecorded(recorded, stale) {
+  const next = Object.fromEntries(Object.entries(recorded).map(([file, sites]) => [file, [...sites]]));
+  for (const { file, site } of stale) {
+    const sites = next[file];
+    const at = sites ? sites.indexOf(site) : -1;
+    if (at === -1) throw new Error(`stale report for a site ${file} does not record: ${site}`);
+    sites.splice(at, 1);
+  }
+  return Object.fromEntries(Object.entries(next).filter(([, sites]) => sites.length > 0));
+}
+
+/**
+ * Each recorded site whose occurrence count in `proposed` exceeds its count in
+ * `target`. A pull request may only remove recorded sites: the lint trusts the
+ * record on the PR branch, so a record that grows would exempt the new read it
+ * arrived with.
+ */
+export function recordGrowth(target, proposed) {
+  const counts = (sites = []) => sites.reduce((m, s) => m.set(s, (m.get(s) ?? 0) + 1), new Map());
+  const growth = [];
+  for (const [file, sites] of Object.entries(proposed)) {
+    const before = counts(target[file]);
+    for (const [site, after] of counts(sites)) {
+      const was = before.get(site) ?? 0;
+      if (after > was) growth.push({ file, site, target: was, proposed: after });
+    }
+  }
+  return growth;
+}
+
+export const readsPlugin ={ rules: { "no-dropped-read-error": noDroppedReadError } };

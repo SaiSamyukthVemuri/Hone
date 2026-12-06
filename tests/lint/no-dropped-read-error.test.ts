@@ -1,13 +1,29 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ESLint, RuleTester } from "eslint";
 import tsParser from "@typescript-eslint/parser";
 import { describe, expect, it } from "vitest";
-import { noDroppedReadError, readsPlugin } from "../../scripts/eslint/no-dropped-read-error.mjs";
+import { noDroppedReadError, pruneRecorded, readsPlugin, recordGrowth } from "../../scripts/eslint/no-dropped-read-error.mjs";
 
 const ROOT = path.resolve(__dirname, "../..");
 const BASELINE_PATH = path.join(ROOT, "scripts/eslint/no-dropped-read-error.baseline.json");
 const baseline: Record<string, string[]> = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
+
+const BASELINE_REL = "scripts/eslint/no-dropped-read-error.baseline.json";
+// The record as reviewed on #2002. It is the target only for a branch whose
+// target has no record yet; once #2002 merges, every target carries one.
+const REVIEWED_RECORD_COMMIT = "3bc1875847b2a0a109323d30dbb31a5d780e32b3";
+const RECORD_GROWTH_FIX =
+  "the read-error record gained a site its target branch does not record: destructure `error` and handle it instead of recording the read";
+const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
+const recordAt = (sha: string): Record<string, string[]> => JSON.parse(git("show", `${sha}:${BASELINE_REL}`));
+
+function targetRecord(baseSha: string, headSha: string): Record<string, string[]> {
+  if (git("ls-tree", "--name-only", baseSha, "--", BASELINE_REL).trim()) return recordAt(baseSha);
+  git("merge-base", "--is-ancestor", REVIEWED_RECORD_COMMIT, headSha);
+  return recordAt(REVIEWED_RECORD_COMMIT);
+}
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -52,6 +68,13 @@ const ruleMessages = (results: ESLint.LintResult[]) =>
     r.messages.filter((m) => m.ruleId === "hone-reads/no-dropped-read-error").map((m) => `${path.relative(ROOT, r.filePath)}: ${m.message}`),
   );
 
+const staleSites = (results: ESLint.LintResult[]) =>
+  results.flatMap((r) =>
+    r.messages
+      .filter((m) => m.ruleId === "hone-reads/no-dropped-read-error" && m.message.includes("no longer has"))
+      .map((m) => ({ file: path.relative(ROOT, r.filePath).split(path.sep).join("/"), site: m.message.split("Site: ")[1] })),
+  );
+
 describe("recorded sites only shrink, and a recorded site never covers a new one", () => {
   const repoLint = new ESLint({ cwd: ROOT });
 
@@ -59,33 +82,125 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
     const results = await repoLint.lintFiles(Object.keys(baseline));
     const messages = ruleMessages(results);
     if (process.env.READS_RATCHET_WRITE === "1") {
-      const stale = new Set(messages.filter((m) => m.includes("no longer has")).map((m) => m.split("Site: ")[1]));
-      const next = Object.fromEntries(
-        Object.entries(baseline)
-          .map(([file, sites]) => [file, sites.filter((site) => !stale.has(site))] as const)
-          .filter(([, sites]) => sites.length > 0),
-      );
+      const next = pruneRecorded(baseline, staleSites(results));
       writeFileSync(BASELINE_PATH, `${JSON.stringify(next, null, 2)}\n`);
     }
     expect(messages, "fix the new site; READS_RATCHET_WRITE=1 only removes stale entries, it never records a new one").toEqual([]);
   }, 60_000);
 
+  // Fixture sources and records, so production debt can shrink without touching these tests.
+  const fixtureLint = (recorded: Record<string, string[]>) =>
+    new ESLint({
+      cwd: ROOT,
+      overrideConfigFile: true,
+      overrideConfig: [
+        {
+          files: ["**/*.ts"],
+          languageOptions: { parser: tsParser },
+          plugins: { "hone-reads": readsPlugin },
+          rules: { "hone-reads/no-dropped-read-error": ["error", { recorded }] },
+        },
+      ],
+    });
+  const lintFixture = async (recorded: Record<string, string[]>, file: string, text: string) =>
+    (await fixtureLint(recorded).lintText(text, { filePath: path.join(ROOT, file) }))[0];
+
   it("fixing one recorded site and adding a new read in the same file fails", async () => {
-    const file = "app/(app)/settings/payments/fee-amounts-actions.ts";
-    expect(baseline[file]).toEqual(['updateStudioFeeAmountsAction { data: current } from("studios")']);
+    const file = "fixtures/reads/fees.ts";
+    const recorded = { [file]: ['updateFees { data: current } from("studios")'] };
+    const before = `export async function updateFees(supabase: any) {
+  const { data: current } = await supabase.from("studios").select("id");
+  return current;
+}
+`;
+    expect(ruleMessages([await lintFixture(recorded, file, before)])).toEqual([]);
+
     const swapped =
-      readFileSync(path.join(ROOT, file), "utf8").replace(
-        "const { data: current } = await supabase",
-        "const { data: current, error: currentError } = await supabase",
-      ) +
-      '\nexport async function readFees(supabase: any) {\n  const { data: fees } = await supabase.from("studio_fees").select("id");\n  return fees;\n}\n';
-    const [result] = await repoLint.lintText(swapped, { filePath: path.join(ROOT, file) });
-    const reports = ruleMessages([result]).map((m) => [m.includes("no longer has") ? "stale" : "new", m.split("Site: ")[1]]);
+      before.replace("const { data: current }", "const { data: current, error: currentError }") +
+      `export async function readFees(supabase: any) {
+  const { data: fees } = await supabase.from("studio_fees").select("id");
+  return fees;
+}
+`;
+    const reports = ruleMessages([await lintFixture(recorded, file, swapped)]).map((m) => [
+      m.includes("no longer has") ? "stale" : "new",
+      m.split("Site: ")[1],
+    ]);
     expect(reports.sort()).toEqual([
       ["new", 'readFees { data: fees } from("studio_fees")'],
-      ["stale", 'updateStudioFeeAmountsAction { data: current } from("studios")'],
+      ["stale", 'updateFees { data: current } from("studios")'],
     ]);
   }, 60_000);
+
+  it("removing a fixed site consumes only that file's occurrences, so untouched debt is never reported as new", async () => {
+    const cancel = "fixtures/reads/cancel.ts";
+    const manage = "fixtures/reads/manage.ts";
+    const images = "fixtures/reads/images.ts";
+    const shared = 'resolve { data: byColumn } from("appointments")';
+    const twin = 'load { data } from("photos")';
+    const resolveSource = `export async function resolve(admin: any) {
+  const { data: byColumn } = await admin.from("appointments").select("id");
+  return byColumn;
+}
+`;
+    const imagesSource = `export async function load(admin: any) {
+  const { data } = await admin.from("photos").select("id");
+  const again = async () => {
+    return 0;
+  };
+  {
+    const { data } = await admin.from("photos").select("id");
+    return [data, again];
+  }
+}
+`;
+    // The two collisions: one site recorded in two files, and two identical sites in one file.
+    const recorded = { [cancel]: [shared], [manage]: [shared], [images]: [twin, twin] };
+    for (const [file, text] of [[cancel, resolveSource], [manage, resolveSource], [images, imagesSource]] as const) {
+      expect(ruleMessages([await lintFixture(recorded, file, text)]), file).toEqual([]);
+    }
+
+    const fixedCancel = resolveSource.replace("{ data: byColumn }", "{ data: byColumn, error: byColumnError }");
+    const fixedImages = imagesSource.replace("const { data } =", "const { data, error: firstError } =");
+    const stale = staleSites([await lintFixture(recorded, cancel, fixedCancel), await lintFixture(recorded, images, fixedImages)]);
+    expect(stale).toEqual([
+      { file: cancel, site: shared },
+      { file: images, site: twin },
+    ]);
+
+    const next = pruneRecorded(recorded, stale);
+    expect(next).toEqual({ [manage]: [shared], [images]: [twin] });
+
+    const after = [
+      await lintFixture(next, cancel, fixedCancel),
+      await lintFixture(next, manage, resolveSource),
+      await lintFixture(next, images, fixedImages),
+    ];
+    expect(ruleMessages(after), "no untouched site reads as new after pruning").toEqual([]);
+  }, 60_000);
+
+  it("the record may lose sites but never gain one, counted per file, site and occurrence", () => {
+    const target = { "a.ts": ["f x", "f x", "g y"], "b.ts": ["h z"] };
+    expect(recordGrowth(target, { "a.ts": ["f x", "g y"] })).toEqual([]);
+    expect(recordGrowth(target, {})).toEqual([]);
+    expect(recordGrowth(target, { ...target, "a.ts": [...target["a.ts"], "f x"] })).toEqual([
+      { file: "a.ts", site: "f x", target: 2, proposed: 3 },
+    ]);
+    expect(recordGrowth(target, { ...target, "a.ts": ["f x", "f x", "g y", "k new"] })).toEqual([
+      { file: "a.ts", site: "k new", target: 0, proposed: 1 },
+    ]);
+    expect(recordGrowth(target, { "a.ts": ["f x", "f x"], "b.ts": ["h z"], "c.ts": ["h z"] })).toEqual([
+      { file: "c.ts", site: "h z", target: 0, proposed: 1 },
+    ]);
+  });
+
+  it("the PR's record does not grow past its target branch's record (pull_request runs only)", () => {
+    const eventPath = process.env.GITHUB_EVENT_PATH;
+    if (process.env.GITHUB_EVENT_NAME !== "pull_request" || !eventPath || !existsSync(eventPath)) return;
+    const pr = (JSON.parse(readFileSync(eventPath, "utf8")) as { pull_request: { base: { sha: string }; head: { sha: string } } })
+      .pull_request;
+    expect(recordGrowth(targetRecord(pr.base.sha, pr.head.sha), recordAt(pr.head.sha)), RECORD_GROWTH_FIX).toEqual([]);
+  });
 
   it("a file outside the record gets the rule as an error with no recorded sites", async () => {
     const config = await repoLint.calculateConfigForFile("lib/new-module.ts");
