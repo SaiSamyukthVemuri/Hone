@@ -34,7 +34,6 @@ import { useHeldBlockVersion } from "@/lib/sessions/use-held-block-version";
 import { leaveDialogCopy } from "@/lib/sessions/leave-dialog-copy";
 import { useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
 import {
-  APILUS_MODALITIES_BY_MODE,
   ELECTROLYSIS_MODES,
   MACHINE_FREQUENCIES,
   PULSE_COUNT_DEFAULT,
@@ -113,6 +112,7 @@ import { DraftRegistryProvider, useDraftRegistryState, useReportDraft } from "@/
 import { MachineFirstSetupConnected } from "@/components/machines/machine-first-setup-connected";
 import { ProbePicker } from "@/components/probe-picker";
 import { READING_INPUT_CLS } from "@/lib/sessions/charting-input-styles";
+import { selectableApilusModalities } from "@/lib/machines/apilus-modality-options";
 import { resolveModeSections } from "@/lib/sessions/mode-sections";
 import {
   INITIAL_SAVE_ALREADY_SAVED,
@@ -1956,12 +1956,8 @@ export function BlockSetupForm({
   // Shared UI mode-gating (same helper the whole-session copy editor uses).
   const modeSections = resolveModeSections(mode);
   const showModality = modeSections.showModality;
-  const modalityOptions =
-    mode === "thermo"
-      ? APILUS_MODALITIES_BY_MODE.thermo
-      : mode === "blend"
-        ? APILUS_MODALITIES_BY_MODE.blend
-        : [];
+  // Chloe (6 Dec 2026): narrowed to what the chosen machine offers; the stored value is always kept (old readings show and save unchanged).
+  const modalityOptions = selectableApilusModalities(mode, chosenModel, draft.apilusModality);
 
   // PR #279 (Chloe charting feedback): OmniBlend-specific reading layout. For
   // OmniBlend the galvanic settings are charted BEFORE thermolysis, OmniBlend
@@ -2427,7 +2423,7 @@ export function BlockSetupForm({
             className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
           >
             <option value="">Select…</option>
-            {(multiplexSelected ? APILUS_MODALITIES_BY_MODE.thermo : modalityOptions).map((opt) => (
+            {(multiplexSelected ? selectableApilusModalities("thermo", chosenModel, draft.apilusModality) : modalityOptions).map((opt) => (
               <option key={opt} value={opt}>
                 {apilusModalityLabel(opt)}
               </option>

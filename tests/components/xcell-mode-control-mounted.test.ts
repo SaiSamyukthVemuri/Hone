@@ -159,7 +159,7 @@ describe("MultiPlex in the ONE Mode control (new area)", () => {
     await clickPill("Thermolysis");
     expect(multiplexOn()).toBe(false);
     expect(legacyFieldsShown()).toBe(true);
-    expect(Array.from(modalitySelect(host!)!.options).map((o) => o.value)).toEqual(["", "Picoflash", "Meloflash", "Multiplex", "Synchro", "Microflash", "Thermoflash"]);
+    expect(Array.from(modalitySelect(host!)!.options).map((o) => o.value)).toEqual(["", "Picoflash", "Meloflash", "Multiplex", "Synchro"]); // Chloe (6 Dec 2026): no MicroFlash or Flash on an xCell (Dectro chart)
     expect(legacyFieldsShown()).toBe(true);
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
   });
