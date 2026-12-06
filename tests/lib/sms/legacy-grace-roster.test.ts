@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_UNTIL_ENV } from "@/lib/sms/legacy-consent-grace";
-import { graceNoticeText, loadLegacyGraceRoster, type GraceClientRow } from "@/lib/sms/legacy-grace-roster";
+import { graceNoticeText, graceUntilFor, loadLegacyGraceRoster, readGraceSender, type GraceClientRow, type LegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
 
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { createElement } = await import("react");
@@ -16,6 +16,7 @@ const A = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-12-06T12:00:00Z");
 const ENV = { [LEGACY_GRACE_STUDIOS_ENV]: A, [LEGACY_GRACE_STARTED_ENV]: "2026-12-05", [LEGACY_GRACE_UNTIL_ENV]: "2027-01-31T08:00:00Z" };
 const SENDER = "+16045550100";
+const SENT = { ok: true as const, senderE164: SENDER };
 
 const row = (id: string, name: string, phone: string | null, extra: Partial<GraceClientRow> = {}): GraceClientRow => ({
   id,
@@ -62,7 +63,7 @@ const FACTS = {
 describe("the roster", () => {
   it("lists only legacy-only, unstopped, active clients as on grace; renewed and stopped are not counted; a failed read is visible", async () => {
     const calls: string[] = [];
-    const r = await loadLegacyGraceRoster({ admin: admin(FACTS, calls), studioId: A, env: ENV, now: NOW, sender: SENDER, clients: CLIENTS });
+    const r = await loadLegacyGraceRoster({ admin: admin(FACTS, calls), studioId: A, env: ENV, now: NOW, sender: SENT, clients: CLIENTS });
     expect(r).not.toBeNull();
     expect(r!.until.toISOString()).toBe("2027-01-31T08:00:00.000Z");
     expect(r!.onGrace.map((c) => [c.clientId, c.renewal])).toEqual([
@@ -80,9 +81,9 @@ describe("the roster", () => {
       reads += 1;
       return null;
     };
-    expect(await loadLegacyGraceRoster({ admin: admin(FACTS), studioId: A, env: {}, now: NOW, sender: SENDER, clients: reader })).toBeNull();
+    expect(await loadLegacyGraceRoster({ admin: admin(FACTS), studioId: A, env: {}, now: NOW, sender: SENT, clients: reader })).toBeNull();
     expect(reads).toBe(0);
-    const r = await loadLegacyGraceRoster({ admin: admin(FACTS), studioId: A, env: ENV, now: NOW, sender: SENDER, clients: reader });
+    const r = await loadLegacyGraceRoster({ admin: admin(FACTS), studioId: A, env: ENV, now: NOW, sender: SENT, clients: reader });
     expect(reads).toBe(1);
     expect(r).toEqual({ until: new Date("2027-01-31T08:00:00Z"), onGrace: [], uncheckedCount: 0, listFailed: true });
     const html = renderToStaticMarkup(createElement(LegacyGraceNotice, { roster: r, timeZone: "America/Toronto" }) as ReactNode);
@@ -96,7 +97,7 @@ describe("the roster", () => {
       [ENV, "22222222-2222-4222-8222-222222222222", NOW],
     ] as const) {
       const calls: string[] = [];
-      expect(await loadLegacyGraceRoster({ admin: admin(FACTS, calls), studioId: studio, env, now, sender: SENDER, clients: CLIENTS })).toBeNull();
+      expect(await loadLegacyGraceRoster({ admin: admin(FACTS, calls), studioId: studio, env, now, sender: SENT, clients: CLIENTS })).toBeNull();
       expect(calls).toEqual([]);
     }
   });
@@ -152,5 +153,73 @@ describe("the chart badge", () => {
     expect(html).toContain("Texts: earlier consent until January 31, 2027");
     expect(html).toContain("data-legacy-grace-badge");
     expect(renderToStaticMarkup(createElement(LegacyGraceBadge, { until: null, timeZone: "America/Toronto" }) as ReactNode)).toBe("");
+  });
+});
+
+// Privacy addendum L: when the studio's own sender does not resolve (none approved, ambiguous, unreadable, or operator-paused) the studio
+// sends NOTHING, so no client is "on grace" and nothing may claim texts "continue". The roster says texts are not being sent instead.
+describe("a studio whose sender does not resolve sends nothing, and the roster says so", () => {
+  const MG = `MG${"a".repeat(32)}`;
+  /** resolve_approved_studio_sms_sender and studio_sms_pause_state answers; every client's facts are legacy-only and unstopped. */
+  function senderAdmin(resolve: { data: unknown; error: unknown } | "throw", pause: { data: unknown; error: unknown }, calls: string[] = []) {
+    return {
+      rpc: (fn: string, args: Record<string, string>) => {
+        calls.push(fn);
+        if (fn === "resolve_approved_studio_sms_sender") return resolve === "throw" ? Promise.reject(new Error("x")) : Promise.resolve(resolve);
+        if (fn === "studio_sms_pause_state") return Promise.resolve(pause);
+        return Promise.resolve({ data: legacy(args.p_phone), error: null });
+      },
+    } as unknown as SupabaseClient;
+  }
+  const NOT_PAUSED = { data: { paused: false }, error: null };
+  const PAUSED = { data: { paused: true }, error: null };
+  const ONE = { data: [{ messaging_service_sid: MG, phone_number: SENDER }], error: null };
+  const CASES = {
+    unresolved: { resolve: { data: [], error: null }, pause: NOT_PAUSED, state: "not_sending" },
+    ambiguous: {
+      resolve: { data: [...ONE.data, { messaging_service_sid: MG, phone_number: "+16045550101" }], error: null },
+      pause: NOT_PAUSED,
+      state: "not_sending",
+    },
+    read_failure: { resolve: { data: null, error: { message: "x" } }, pause: NOT_PAUSED, state: "not_sending" },
+    read_throws: { resolve: "throw" as const, pause: NOT_PAUSED, state: "not_sending" },
+    // 0427 returns no sender for a paused studio; the pause read tells the two apart.
+    paused: { resolve: { data: [], error: null }, pause: PAUSED, state: "paused" },
+    // An unreadable pause state is never claimed as a pause.
+    pause_unreadable: { resolve: { data: [], error: null }, pause: { data: null, error: { message: "x" } }, state: "not_sending" },
+  } as const;
+
+  for (const [name, c] of Object.entries(CASES)) {
+    it(`${name}: the not-sending state, no client list, no client read, no "continue" claim, no chart badge`, async () => {
+      const calls: string[] = [];
+      const a = senderAdmin(c.resolve, c.pause, calls);
+      const sender = await readGraceSender(a, A);
+      expect(sender.ok).toBe(false);
+      let listReads = 0;
+      const r = await loadLegacyGraceRoster({ admin: a, studioId: A, env: ENV, now: NOW, sender, clients: async () => ((listReads += 1), CLIENTS) });
+      expect(r).not.toBeNull();
+      expect(r!.notSending).toBe(c.state);
+      expect(r!.onGrace).toEqual([]);
+      expect(listReads).toBe(0);
+      expect(calls).not.toContain("sms_send_permission_facts");
+      for (const cl of CLIENTS) expect(graceUntilFor(r, cl.id)).toBeNull();
+      const html = renderToStaticMarkup(
+        createElement(LegacyGraceNotice, { roster: r, timeZone: "America/Toronto", requestConsentHref: (id: string) => `/clients/${id}` }) as ReactNode,
+      );
+      expect(html).toContain(c.state === "paused" ? "Texts from this studio are paused right now." : "Texts are not being sent from this studio right now.");
+      expect(html).not.toMatch(/continue|earlier consent|until|data-grace-client|Request text consent|could not be checked/);
+    });
+  }
+
+  it("CONTROL: with the studio's own sender resolved, the same clients ARE on grace and badged", async () => {
+    const a = senderAdmin(ONE, NOT_PAUSED);
+    const sender = await readGraceSender(a, A);
+    expect(sender).toEqual({ ok: true, senderE164: SENDER });
+    const r = await loadLegacyGraceRoster({ admin: a, studioId: A, env: ENV, now: NOW, sender, clients: CLIENTS });
+    expect(r!.notSending).toBeUndefined();
+    expect(r!.onGrace.map((x) => x.clientId)).toEqual(["c1", "c2", "c3", "c4", "c7"]);
+    expect(graceUntilFor(r, "c1")?.toISOString()).toBe("2027-01-31T08:00:00.000Z");
+    expect(graceUntilFor(r, "c5")).toBeNull();
+    expect(graceUntilFor(null as LegacyGraceRoster | null, "c1")).toBeNull();
   });
 });
