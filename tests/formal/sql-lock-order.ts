@@ -12,8 +12,11 @@ interface Definition {
  * Every `public.<fn>` body defined by the migrations up to and including `throughFile`, latest definition wins.
  * A definition the body pattern cannot parse is recorded, so a lookup of it fails instead of silently using an older body.
  */
-function definitionsThrough(throughFile?: string): { defs: Map<string, Definition>; unparsed: Set<string> } {
-  const files = readdirSync(MIGRATIONS)
+function definitionsThrough(
+  throughFile?: string,
+  migrationsDir: string = MIGRATIONS,
+): { defs: Map<string, Definition>; unparsed: Set<string> } {
+  const files = readdirSync(migrationsDir)
     .filter((f) => f.endsWith(".sql"))
     .sort()
     .filter((f) => throughFile === undefined || f <= throughFile);
@@ -23,7 +26,7 @@ function definitionsThrough(throughFile?: string): { defs: Map<string, Definitio
   const fn =
     /create\s+(?:or\s+replace\s+)?function\s+public\.(\w+)\s*\((?:(?!create\s+(?:or\s+replace\s+)?function\b)[\s\S])*?(\$\w*\$)([\s\S]*?)\2/gi;
   for (const file of files) {
-    const src = readFileSync(path.join(MIGRATIONS, file), "utf8");
+    const src = readFileSync(path.join(migrationsDir, file), "utf8");
     const parsed = [...src.matchAll(fn)];
     for (const m of parsed) {
       defs.set(m[1], { file, body: m[3] });
@@ -53,9 +56,9 @@ const withoutComments = (sql: string) =>
  */
 export function sqlFirstAcquisitionOrder(
   fnName: string,
-  opts: { tables: readonly string[]; throughFile?: string },
+  opts: { tables: readonly string[]; throughFile?: string; migrationsDir?: string },
 ): { file: string; order: string[] } {
-  const { defs, unparsed } = definitionsThrough(opts.throughFile);
+  const { defs, unparsed } = definitionsThrough(opts.throughFile, opts.migrationsDir);
   const lookup = (name: string) => {
     if (unparsed.has(name)) throw new Error(`a migration defines public.${name} in a form this reader cannot parse`);
     return defs.get(name);

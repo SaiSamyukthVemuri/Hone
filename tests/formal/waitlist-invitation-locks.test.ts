@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { check, firstAcquisitionOrder, type ActionResult, type Program, type Tx } from "./lock-model";
 import { sqlFirstAcquisitionOrder } from "./sql-lock-order";
 import {
@@ -117,4 +120,38 @@ describe("the model takes locks in the order the SQL does", () => {
       expect(firstAcquisitionOrder(program), `model vs ${sql.file}`).toEqual(sql.order);
     },
   );
+});
+
+describe("the SQL reader never borrows the next function's body (Codex P2 on #2001)", () => {
+  // Codex's example: a covered function with a single-quoted body and no locks, followed by an
+  // unrelated dollar-quoted helper that locks entries then invitations. A reader that scans past the
+  // first definition's end would hand the helper's body to the covered function and report the
+  // expected release lock order. The reader must refuse instead.
+  const MIGRATION = `create or replace function public.release_new_client_waitlist_entry(p_entry uuid) returns void
+language sql as 'select 1';
+
+create or replace function public.unrelated_helper(p_entry uuid) returns void
+language plpgsql as $$
+begin
+  perform 1 from public.new_client_waitlist_entries where id = p_entry for update;
+  perform 1 from public.new_client_waitlist_invitations where entry_id = p_entry for update;
+end
+$$;
+`;
+
+  it("a single-quoted covered function followed by a dollar-quoted helper is refused as unparseable", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "lock-order-reader-"));
+    try {
+      writeFileSync(path.join(dir, "0001_fixture.sql"), MIGRATION);
+      expect(() =>
+        sqlFirstAcquisitionOrder("release_new_client_waitlist_entry", { tables: MODELED_TABLES, migrationsDir: dir }),
+      ).toThrow("a migration defines public.release_new_client_waitlist_entry in a form this reader cannot parse");
+      // The helper itself still parses, so the refusal is about the covered function, not the file.
+      expect(
+        sqlFirstAcquisitionOrder("unrelated_helper", { tables: MODELED_TABLES, migrationsDir: dir }).order.length,
+      ).toBeGreaterThan(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
