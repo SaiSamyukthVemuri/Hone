@@ -4,6 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_UNTIL_ENV } from "@/lib/sms/legacy-consent-grace";
 import { readFileSync } from "node:fs";
 import {
+  formatGraceLastDay,
   graceNoticeText,
   graceUntilFor,
   loadLegacyGraceRoster,
@@ -18,7 +19,7 @@ const { createElement } = await import("react");
 const { LegacyGraceNotice, LegacyGraceBadge } = await import("@/components/sms-legacy-grace");
 
 // Sam, 6 Dec: the grace is VISIBLE to the practitioner. A studio-level notice with the expiry date ("Texts to N clients continue under
-// their earlier consent until <date>"), the list of clients on grace with their consent-renewal status and a slot for the sms-copy lane's
+// their earlier consent through <last day>"), the list of clients on grace with their consent-renewal status and a slot for the sms-copy lane's
 // "Request text consent" action, and a badge on each such client's chart. All of it disappears when the grace ends or is not configured.
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -102,7 +103,7 @@ describe("the roster", () => {
     expect(reads).toBe(1);
     expect(r).toEqual({ until: new Date("2027-01-31T08:00:00Z"), onGrace: [], uncheckedCount: 0, listFailed: true });
     const html = renderToStaticMarkup(createElement(LegacyGraceNotice, { roster: r, timeZone: "America/Toronto" }) as ReactNode);
-    expect(html).toContain("until January 31, 2027. The list could not be loaded right now.");
+    expect(html).toContain("through January 30, 2027. The list could not be loaded right now.");
   });
 
   it("expiry: past the end date, or not configured, or another studio: no roster and no reads", async () => {
@@ -180,10 +181,10 @@ describe("the client read is complete above the 1000-row cap", () => {
 describe("the notice", () => {
   it("names the count and the end date in the studio's time zone", () => {
     expect(graceNoticeText(2, new Date("2027-01-31T08:00:00Z"), "America/Toronto")).toBe(
-      "Texts to 2 clients continue under their earlier consent until January 31, 2027.",
+      "Texts to 2 clients continue under their earlier consent through January 30, 2027.",
     );
     expect(graceNoticeText(1, new Date("2027-01-31T08:00:00Z"), "America/Vancouver")).toBe(
-      "Texts to 1 client continue under their earlier consent until January 31, 2027.",
+      "Texts to 1 client continue under their earlier consent through January 30, 2027.",
     );
   });
 
@@ -200,7 +201,7 @@ describe("the notice", () => {
 
   it("renders the notice, each client with a chart link and renewal status, and the unchecked count", () => {
     const html = render({});
-    expect(html).toContain("Texts to 2 clients continue under their earlier consent until January 31, 2027.");
+    expect(html).toContain("Texts to 2 clients continue under their earlier consent through January 30, 2027.");
     expect(html).toContain('href="/clients/c1"');
     expect(html).toContain('href="/clients/c4"');
     expect(html.match(/data-grace-client=/g)).toHaveLength(2);
@@ -221,10 +222,34 @@ describe("the notice", () => {
   });
 });
 
+// Privacy addendum O.2 note 2: one meaning for the printed date everywhere. UNTIL is exclusive, so the printed date is the LAST local day
+// on which texts are sent: the studio-local calendar day before UNTIL's local day, said as "through {last day}". The grace config is unchanged.
+describe("the printed grace date is the last day, said as 'through'", () => {
+  it("UNTIL at local midnight prints the day before", () => {
+    expect(formatGraceLastDay(new Date("2027-02-08T05:00:00Z"), "America/Toronto")).toBe("February 7, 2027");
+  });
+  it("UNTIL part-way through a day still prints the day before (never a day texts stop on)", () => {
+    expect(formatGraceLastDay(new Date("2027-02-08T15:00:00Z"), "America/Toronto")).toBe("February 7, 2027");
+  });
+  it("across a DST change it is the calendar day before, not 24 hours before", () => {
+    // 2027-03-15 00:00 in Toronto (EDT) is 04:00Z; 24 hours earlier is 2027-03-13 23:00 local, which would print the 13th.
+    expect(formatGraceLastDay(new Date("2027-03-15T04:00:00Z"), "America/Toronto")).toBe("March 14, 2027");
+  });
+  it("in another time zone it is that zone's day", () => {
+    expect(formatGraceLastDay(new Date("2027-02-08T08:00:00Z"), "America/Vancouver")).toBe("February 7, 2027");
+    expect(formatGraceLastDay(new Date("2027-02-08T08:00:00Z"), "America/Toronto")).toBe("February 7, 2027");
+  });
+  it("every printed surface says 'through', never 'until {date}'", () => {
+    for (const f of ["lib/sms/legacy-grace-roster.ts", "components/sms-legacy-grace.tsx", "app/(app)/clients/[id]/TextConsentRequestCard.tsx"]) {
+      expect(readFileSync(f, "utf8"), f).not.toMatch(/until \$?\{(formatGrace|graceUntil)/);
+    }
+  });
+});
+
 describe("the chart badge", () => {
   it("shows the end date for a client on grace; nothing otherwise", () => {
     const html = renderToStaticMarkup(createElement(LegacyGraceBadge, { until: new Date("2027-01-31T08:00:00Z"), timeZone: "America/Toronto" }) as ReactNode);
-    expect(html).toContain("Texts: earlier consent until January 31, 2027");
+    expect(html).toContain("Texts: earlier consent through January 30, 2027");
     expect(html).toContain("data-legacy-grace-badge");
     expect(renderToStaticMarkup(createElement(LegacyGraceBadge, { until: null, timeZone: "America/Toronto" }) as ReactNode)).toBe("");
   });

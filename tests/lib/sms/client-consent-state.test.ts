@@ -97,8 +97,8 @@ describe("the chart card during the legacy-consent grace", () => {
   const html = (graceUntilLabel: string | null) =>
     renderToStaticMarkup(createElement(TextConsentRequestCard, { clientId: "c1", state: "needs_fresh_consent", clientHasEmail: true, graceUntilLabel }));
   it("on grace: says texts continue until the date, never 'paused', and still offers the request", () => {
-    const h = html("February 8, 2027");
-    expect(h).toContain("Texts continue until February 8, 2027 under this client’s earlier consent.");
+    const h = html("February 7, 2027");
+    expect(h).toContain("Appointment texts continue through February 7, 2027 under this client’s earlier consent.");
     expect(h).toContain("After that, appointment messages go by email until the client agrees.");
     expect(h).not.toContain("Texts paused");
     expect(h).not.toContain("Appointment messages go by email until the client agrees.");
@@ -112,6 +112,6 @@ describe("the chart card during the legacy-consent grace", () => {
   it("the chart page passes the grace date it read through the send path's verdict", async () => {
     const { readFileSync } = await import("node:fs");
     const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
-    expect(page).toContain("graceUntilLabel={textConsent.graceUntil ? formatGraceDate(textConsent.graceUntil, studio.timezone) : null}");
+    expect(page).toContain("graceUntilLabel={textConsent.graceUntil ? formatGraceLastDay(textConsent.graceUntil, studio.timezone) : null}");
   });
 });
