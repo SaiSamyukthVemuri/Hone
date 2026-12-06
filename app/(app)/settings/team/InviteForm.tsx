@@ -5,6 +5,7 @@ import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { invitePractitionerAction } from "./actions";
 import { fieldControlClass } from "@/components/ui/field";
 import { CopyButton } from "@/components/copy-button";
+import { FRONT_DESK_FULL_MESSAGE, FRONT_DESK_OFF_MESSAGE } from "@/lib/team-seats/errors";
 
 type Status =
   | { kind: "idle" }
@@ -16,7 +17,12 @@ function buildShareMessage(email: string): string {
   return `Tell ${email}: visit hone.care, click Sign in, use ${email}. They will be added to your team automatically.`;
 }
 
-export function InviteForm() {
+// "unknown" (could not be read) and "available" leave the choice open: the database refuses a receptionist invitation when the Front Desk is off
+// or no seat is free, so this prop only decides what to OFFER and what to say.
+export type ReceptionistInvites = "available" | "off" | "full" | "unknown";
+
+export function InviteForm({ receptionistInvites = "unknown" }: { receptionistInvites?: ReceptionistInvites }) {
+  const deskRefuses = receptionistInvites === "off" || receptionistInvites === "full";
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [role, setRole] = useState<"practitioner" | "owner" | "receptionist">("practitioner");
@@ -122,8 +128,15 @@ export function InviteForm() {
         >
           <option value="practitioner">Practitioner</option>
           <option value="owner">Owner</option>
-          <option value="receptionist">Receptionist (front desk)</option>
+          <option value="receptionist" disabled={deskRefuses}>
+            Receptionist (front desk){receptionistInvites === "off" ? " - not switched on" : receptionistInvites === "full" ? " - no free seat" : ""}
+          </option>
         </select>
+        {deskRefuses && (
+          <span id="invite-role-desk-note" className="text-sm text-neutral-600 dark:text-neutral-400">
+            {receptionistInvites === "off" ? FRONT_DESK_OFF_MESSAGE : FRONT_DESK_FULL_MESSAGE}
+          </span>
+        )}
       </label>
       <div className="flex items-center gap-3">
         <button
