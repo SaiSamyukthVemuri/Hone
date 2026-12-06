@@ -15,7 +15,7 @@ import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio,
 const A_NUM = "+16045550100";
 const B_NUM = "+16045550200";
 const FNS = [
-  "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)",
+  "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)",
   "public.record_sms_keyword(text, text, text, text, jsonb, text, text[])",
   "public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])",
   "public.record_sms_provider_stop(text, text, jsonb, text, text[])",
@@ -56,7 +56,7 @@ const consent = async (studio: SeededStudio, clientId: string, purposes = BOTH, 
   const phone =
     agreedPhone ??
     String((await adminQuery(`select public.sms_normalized_phone(phone) p from public.clients where id = $1`, [clientId])).rows[0]!.p);
-  return adminQuery(`select public.record_sms_consent($1, $2, $3, $4::public.sms_consent_purpose[], $5, $6) as n`, [
+  return adminQuery(`select public.record_sms_consent($1, $2, $3, $4::public.sms_consent_purpose[], $5, $6, 'public_booking') as n`, [
     studio.studioId,
     clientId,
     phone,
@@ -140,7 +140,7 @@ describe("studio members cannot create consent or clear a STOP", () => {
   it("a member cannot call the writers or the reader", async () => {
     const c = await client(S);
     for (const sql of [
-      `select public.record_sms_consent('${S.studioId}', '${c.id}', '${c.e164}', '${BOTH}', 'x', 'v1')`,
+      `select public.record_sms_consent('${S.studioId}', '${c.id}', '${c.e164}', '${BOTH}', 'x', 'v1', 'public_booking')`,
       `select public.record_sms_keyword('${A_NUM}', '${c.e164}', 'start', null)`,
       `select public.sms_send_permission_facts('${S.studioId}', '${c.e164}')`,
     ]) {
@@ -205,7 +205,7 @@ describe("consent per studio + phone + purpose, with the exact wording", () => {
 
   it("the booking path cannot claim a verified phone: record_sms_consent takes no verification argument and writes unverified rows", async () => {
     const args = await adminQuery(
-      `select pg_get_function_arguments('public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)'::regprocedure) a`,
+      `select pg_get_function_arguments('public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)'::regprocedure) a`,
     );
     expect(String(args.rows[0]!.a)).not.toMatch(/verif/i);
     const c = await client(S);
@@ -220,7 +220,7 @@ describe("consent per studio + phone + purpose, with the exact wording", () => {
   it("refuses: no wording or version, a client of another studio, an unsendable number, no purposes", async () => {
     const c = await client(S);
     const call = (studio: string, clientId: string, purposes: string, wording: string | null, version: string | null) =>
-      adminQuery(`select public.record_sms_consent($1, $2, $3, $4::public.sms_consent_purpose[], $5, $6)`, [
+      adminQuery(`select public.record_sms_consent($1, $2, $3, $4::public.sms_consent_purpose[], $5, $6, 'public_booking')`, [
         studio,
         clientId,
         c.e164,

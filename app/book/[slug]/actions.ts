@@ -2131,6 +2131,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         // HON-93: the same name the box showed (the page passes studioSmsDisplayName of the same `*` row).
         wordingText: appointmentSmsConsentWording(studioSmsDisplayName(studio)),
         wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
+        source: "public_booking",
       });
       if (!recorded.ok) {
         logInternalBookingError("public_booking_sms_consent_ledger_failed", {

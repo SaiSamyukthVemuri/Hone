@@ -1,0 +1,112 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+
+// HON-93 0426 against the migrated database: the version each consent was last given under is readable (so renewal can be decided), the
+// practitioner-requested source is accepted only as an explicit argument, the 6-argument writer is gone, the grants are service_role only,
+// and no stored consent is changed by any of it.
+
+const REC7 = "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)";
+const FACTS = "public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])";
+const BOTH = "{appointment_confirmations,appointment_reminders}";
+
+let S: SeededStudio;
+beforeAll(async () => {
+  S = await seedStudio("sms-renewal-0426");
+});
+afterAll(async () => {
+  await closePool();
+});
+
+async function client(): Promise<{ id: string; e164: string }> {
+  const tail = String(Math.floor(Math.random() * 1e7)).padStart(7, "0");
+  const area = String(200 + Math.floor(Math.random() * 700));
+  const id = randomUUID();
+  await adminQuery(`insert into public.clients (id, studio_id, name, phone) values ($1, $2, 'Renewal client', $3)`, [
+    id,
+    S.studioId,
+    `(${area}) ${tail.slice(0, 3)}-${tail.slice(3)}`,
+  ]);
+  return { id, e164: `+1${area}${tail}` };
+}
+const record = (c: { id: string; e164: string }, version: string, source: string, purposes = BOTH) =>
+  adminQuery(`select public.record_sms_consent($1, $2, $3, $4::public.sms_consent_purpose[], $5, $6, $7) as n`, [
+    S.studioId,
+    c.id,
+    c.e164,
+    purposes,
+    `wording ${version}`,
+    version,
+    source,
+  ]).then((r) => Number(r.rows[0]!.n));
+const facts = (phone: string) =>
+  adminQuery(`select public.sms_send_permission_facts($1, $2, null, '[]'::jsonb, '{}'::text[]) as f`, [S.studioId, phone]).then(
+    (r) => r.rows[0]!.f as { consents: Array<{ purpose: string; last_version: string }> },
+  );
+
+describe("0426 grants and shape", () => {
+  it("the 6-argument writer is gone; the 7-argument writer and the facts reader execute for service_role only", async () => {
+    const old = await adminQuery(`select to_regprocedure('public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)') p`);
+    expect(old.rows[0]!.p).toBeNull();
+    for (const fn of [REC7, FACTS]) {
+      for (const [role, allowed] of [["anon", false], ["authenticated", false], ["service_role", true]] as const) {
+        const r = await adminQuery(`select has_function_privilege($1, $2, 'execute') p`, [role, fn]);
+        expect(r.rows[0]!.p, `${role} ${fn}`).toBe(allowed);
+      }
+    }
+  });
+});
+
+describe("0426 behaviour", () => {
+  it("last_version is the version of each purpose's LATEST row", async () => {
+    const c = await client();
+    expect(await record(c, "appointment_sms_consent_v2", "public_booking")).toBe(2);
+    let f = await facts(c.e164);
+    expect(f.consents.map((x) => x.last_version)).toEqual(["appointment_sms_consent_v2", "appointment_sms_consent_v2"]);
+    expect(await record(c, "appointment_sms_consent_v3", "practitioner_requested", "{appointment_reminders}")).toBe(1);
+    f = await facts(c.e164);
+    const byPurpose = Object.fromEntries(f.consents.map((x) => [x.purpose, x.last_version]));
+    expect(byPurpose).toEqual({ appointment_confirmations: "appointment_sms_consent_v2", appointment_reminders: "appointment_sms_consent_v3" });
+  });
+
+  it("a renewal appends: the earlier row keeps its text, version, source and time", async () => {
+    const c = await client();
+    await record(c, "appointment_sms_consent_v2", "public_booking", "{appointment_reminders}");
+    const before = await adminQuery(
+      `select id, wording_text, wording_version, source, created_at from public.sms_consent_events where client_id = $1`,
+      [c.id],
+    );
+    await record(c, "appointment_sms_consent_v3", "practitioner_requested", "{appointment_reminders}");
+    const after = await adminQuery(
+      `select id, wording_text, wording_version, source, created_at from public.sms_consent_events where client_id = $1 and id = $2`,
+      [c.id, before.rows[0]!.id],
+    );
+    expect(after.rows).toEqual(before.rows);
+    const n = await adminQuery(`select count(*)::int n from public.sms_consent_events where client_id = $1`, [c.id]);
+    expect(n.rows[0]!.n).toBe(2);
+  });
+
+  it("the source must be one of the two, and is never defaulted", async () => {
+    const c = await client();
+    for (const bad of ["practitioner_marked", "", null]) {
+      await expect(record(c, "appointment_sms_consent_v3", bad as string)).rejects.toMatchObject({ code: "22023" });
+    }
+    await expect(
+      adminQuery(
+        `insert into public.sms_consent_events (studio_id, client_id, phone_e164, purpose, source, wording_text, wording_version)
+         values ($1, $2, $3, 'appointment_reminders', 'studio_marked', 'w', 'appointment_sms_consent_v3')`,
+        [S.studioId, c.id, c.e164],
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("a practitioner_requested consent is still bound to the client's own stored number", async () => {
+    const c = await client();
+    const n = await adminQuery(`select public.record_sms_consent($1, $2, '+16045559999', $3::public.sms_consent_purpose[], 'w', 'appointment_sms_consent_v3', 'practitioner_requested') n`, [
+      S.studioId,
+      c.id,
+      BOTH,
+    ]);
+    expect(Number(n.rows[0]!.n)).toBe(0);
+  });
+});

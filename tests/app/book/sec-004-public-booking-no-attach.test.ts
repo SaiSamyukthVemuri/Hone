@@ -433,6 +433,8 @@ describe("SEC-004: knowing an email does not attach a public booking to a client
         p_purposes: ["appointment_confirmations", "appointment_reminders"],
         p_wording_text: appointmentSmsConsentWording("Waitlisted Studio"),
         p_wording_version: APPOINTMENT_SMS_CONSENT_VERSION,
+        // 0426: the public booking form names its own source; only a client's submit on a practitioner's link names the other.
+        p_source: "public_booking",
         smsSentBefore: 0,
       },
     ]);
