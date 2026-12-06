@@ -127,6 +127,17 @@ describe("the chart's grace state", () => {
     });
   }
 
+  it("STOP takes precedence (Sam, 6 Dec): a STOP during the grace blocks every appointment text and the card shows no 'continue'", async () => {
+    Object.assign(process.env, GRACE_STATES.active);
+    for (const k of ["stop_on_sender", "stop_unknown_sender"] as const) {
+      const db = admin({ keywords: KEYWORDS[k] });
+      for (const t of ["confirmation", "reminder_24h", "reminder_2h"] as const) expect(await wholeGate(db, STUDIO_ROW, CLIENT, t), `${k} ${t}`).toBe(false);
+      expect((await readClientTextConsent(db, STUDIO_ROW, CLIENT)).graceUntil, k).toBeNull();
+    }
+    // The same client without the STOP is on grace: the STOP, not anything else, is what removed it.
+    expect((await readClientTextConsent(admin(), STUDIO_ROW, CLIENT)).graceUntil?.toISOString()).toBe(UNTIL);
+  });
+
   it("grace active but a STOP stands, the studio is off the allowlist, or has no sender: no grace date", async () => {
     Object.assign(process.env, GRACE_STATES.active);
     expect((await readClientTextConsent(admin({ keywords: KEYWORDS.stop_on_sender }), STUDIO_ROW, CLIENT)).graceUntil).toBeNull();

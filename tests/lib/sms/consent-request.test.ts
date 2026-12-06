@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmSmsConsentRequest, issueSmsConsentRequest, loadSmsConsentRequest } from "@/lib/sms/consent-request";
 import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
 import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
@@ -88,6 +88,45 @@ describe("the practitioner's request", () => {
       expect(await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send, state: async () => state })).toEqual({ ok: true });
     }
   });
+  it("records the requester: one log line per request sent, ids only (Sam, 6 Dec: record the requester)", async () => {
+    const lines: string[] = [];
+    const spy = vi.spyOn(console, "log").mockImplementation((l: unknown) => void lines.push(String(l)));
+    try {
+      const send = async () => ({ ok: true as const });
+      const P = "44444444-4444-4444-8444-444444444444";
+      expect(await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, requesterId: P, now: NOW, send, state: paused })).toEqual({ ok: true });
+      const sent = lines.map((l) => JSON.parse(l)).filter((e) => e.event === "sms_consent_request_sent");
+      expect(sent).toEqual([{ event: "sms_consent_request_sent", studioId: STUDIO.id, clientId: CLIENT_ID, requesterId: P, timestamp: NOW.toISOString() }]);
+      expect(lines.join("\n")).not.toMatch(/client@example|6045550123|555-0123/);
+      // A refused or failed request logs no "sent" line.
+      lines.length = 0;
+      await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, requesterId: P, now: NOW, send: async () => ({ ok: false }), state: paused });
+      await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, requesterId: P, now: NOW, send, state: async () => null });
+      expect(lines.filter((l) => l.includes("sms_consent_request_sent"))).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+  it("the action: an ACTIVE practitioner of the server-resolved studio, rate limited per requester and client, and the requester passed on", () => {
+    const src = readFileSync("app/(app)/clients/[id]/sms-consent-request-actions.ts", "utf8");
+    const body = src.slice(src.indexOf("export async function requestSmsConsentFormAction"));
+    const at = (s: string) => {
+      const i = body.indexOf(s);
+      expect(i, s).toBeGreaterThan(-1);
+      return i;
+    };
+    // Order matters: the actor and studio come from the session, then the active check, then the limiter, then the studio-scoped read.
+    const actor = at("await getCurrentPractitionerWithStudio()");
+    const active = at("if (!practitioner.active) return");
+    const limit = at('limitPractitionerClientEmail({ action: "sms_consent_request", practitionerId: practitioner.id, clientId })');
+    const issue = at("issueSmsConsentRequest(createAdminClient(), {");
+    expect(actor < active && active < limit && limit < issue).toBe(true);
+    expect(body.slice(issue)).toMatch(/studio,\s*clientId,\s*requesterId: practitioner\.id,/);
+    // The client is read only within the actor's own studio, never archived (the clients RLS rule is is_studio_member: 0087).
+    const lib = readFileSync("lib/sms/consent-request.ts", "utf8");
+    expect(lib).toMatch(/\.eq\("id", clientId\)\s*\.eq\("studio_id", studioId\)/);
+    expect(lib).toContain("return c.archived_at ? null : c;");
+  });
   it("by default the server uses the chart card's own check", async () => {
     const { readFileSync } = await import("node:fs");
     expect(readFileSync("lib/sms/consent-request.ts", "utf8")).toContain("args.state ?? ((c) => readClientTextConsentState(db as never, args.studio.id, c))");
@@ -139,6 +178,27 @@ describe("the client's own confirmation", () => {
     const r = await loadSmsConsentRequest(fakeAdmin({ client: client() }), token(), NOW);
     expect(r).toMatchObject({ ok: true, studioDisplayName: "Glow Studio" });
     expect(JSON.stringify(r)).not.toContain("6045550123");
+  });
+  it("on grace when the page is opened, it carries the grace's last day in the studio's time zone; otherwise none (Sam, 6 Dec)", async () => {
+    const until = new Date("2027-02-08T05:00:00Z");
+    const seen: unknown[] = [];
+    const onGrace = async (s: unknown, c: unknown) => (seen.push([s, c]), until);
+    const r = await loadSmsConsentRequest(fakeAdmin({ client: client(), studio: { ...STUDIO, timezone: "America/Toronto" } }), token(), NOW, onGrace);
+    expect(r).toMatchObject({ ok: true, graceLastDay: "February 7, 2027" });
+    // The check is given the studio row (its switches) and the client the server read.
+    expect(seen[0]).toMatchObject([{ id: STUDIO.id }, { id: CLIENT_ID, phone: "(604) 555-0123" }]);
+    expect(await loadSmsConsentRequest(fakeAdmin({ client: client() }), token(), NOW, async () => null)).toMatchObject({ ok: true, graceLastDay: null });
+  });
+  it("by default the page reads the grace through the chart's whole-gate check, at the moment it is opened", () => {
+    const lib = readFileSync("lib/sms/consent-request.ts", "utf8");
+    expect(lib).toContain("grace: GraceReader = async (studio, c) => (await readClientTextConsent(db as never, gateStudio(studio), c)).graceUntil");
+    expect(readFileSync("app/text-consent/[token]/page.tsx", "utf8")).toContain("loadSmsConsentRequest(createAdminClient(), token, new Date())");
+  });
+  it("the page shows the grace's last day only while on grace; otherwise the shipped intro is unchanged", () => {
+    const page = readFileSync("app/text-consent/[token]/page.tsx", "utf8");
+    expect(page).toContain("Your appointment texts continue through {loaded.graceLastDay}. After that they stop, and appointment messages come by email, until you tick the box and save.");
+    expect(page).toContain("{loaded.graceLastDay ? (");
+    expect(page).toMatch(/has changed, so they are asking you to agree again\. Nothing changes unless you tick the box and save; until then, appointment\s+messages come by email\./);
   });
   it("a link whose number no longer matches the file, an expired or a forged link loads nothing and names no studio", async () => {
     expect(await loadSmsConsentRequest(fakeAdmin({ client: client({ phone: "(604) 555-0999" }) }), token(), NOW)).toEqual({ ok: false });

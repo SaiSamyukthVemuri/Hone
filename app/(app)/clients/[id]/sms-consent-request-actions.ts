@@ -23,6 +23,7 @@ export async function requestSmsConsentFormAction(_prev: RequestSmsConsentResult
   return issueSmsConsentRequest(createAdminClient(), {
     studio,
     clientId,
+    requesterId: practitioner.id,
     now: new Date(),
     send: (m) => sendEmailSafely(m),
   });
