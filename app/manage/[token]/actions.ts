@@ -17,6 +17,7 @@ import {
 } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { readStudioSmsDisplayName, studioSmsDisplayName } from "@/lib/sms/studio-display-name";
 
 // Generic public-facing message for the /manage surface. Returned for
 // any non-success outcome so the existence of a real appointment row
@@ -82,6 +83,8 @@ async function resolveAppointmentIdFromToken(
 // fetchers.
 export type ManageSummary = {
   studioName: string;
+  /** HON-93: the name the studio's texts carry (lib/sms/studio-display-name.ts); the page heads with it. */
+  studioDisplayName: string;
   studioTimezone: string;
   serviceName: string;
   startsAt: string;
@@ -103,7 +106,7 @@ export type FetchManageResult =
   | { ok: true; summary: ManageSummary }
   // HON-47: "manage_disabled" only for a future confirmed appointment whose
   // studio offers none of cancel, reschedule or the portal online.
-  | { ok: false; code?: "manage_disabled"; error: string };
+  | { ok: false; code?: "manage_disabled"; error: string; studioDisplayName?: string };
 
 export async function fetchAppointmentForManageAction(
   token: string,
@@ -196,17 +199,22 @@ export async function fetchAppointmentForManageAction(
   }
   const policy = policyRead.policy;
   if (!clientManagePageAllowed(policy)) {
+    const shortName = studio?.id ? await readStudioSmsDisplayName(admin, studio.id) : null;
     return {
       ok: false,
       code: "manage_disabled",
       error: clientManageDisabledMessage(studio?.name ?? null),
+      studioDisplayName: studioSmsDisplayName({ name: studio?.name ?? null, sms_display_name: shortName }),
     };
   }
 
+  // HON-93: the name the studio's texts carry (the owner-confirmed short name, else the studio's name), read only for a token that resolved.
+  const shortName = studio?.id ? await readStudioSmsDisplayName(admin, studio.id) : null;
   return {
     ok: true,
     summary: {
       studioName: studio?.name ?? "studio",
+      studioDisplayName: studioSmsDisplayName({ name: studio?.name ?? null, sms_display_name: shortName }),
       studioTimezone: studio?.timezone ?? "UTC",
       serviceName: service?.name ?? "Appointment",
       startsAt: row.starts_at,

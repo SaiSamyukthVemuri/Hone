@@ -76,6 +76,8 @@ export type OfferedDay = {
 /** Everything the screen needs that is not the invitation itself. */
 export type OfferPresentation = {
   studioName: string;
+  /** HON-93: the name the studio's texts carry (lib/sms/studio-display-name.ts). Absent on a placeholder: then no studio is shown. */
+  studioDisplayName?: string;
   serviceName: string;
   serviceDurationMinutes: number;
   studioTimezone: string;

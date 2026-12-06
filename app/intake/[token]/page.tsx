@@ -10,6 +10,8 @@ import { getIntakeConsentFormsForRender } from "@/lib/intake/consent-gate";
 import { IntakeWizard } from "./IntakeWizard";
 import type { RenderedConsentForm } from "./IntakeConsentForms";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
+import { readStudioSmsDisplayName, studioSmsDisplayName } from "@/lib/sms/studio-display-name";
 
 // PR #142. Token-bearing route. See
 // app/portal/verify/[token]/page.tsx for the full rationale.
@@ -22,6 +24,8 @@ type LoadResult =
       ok: true;
       token: string;
       studioName: string;
+      /** HON-93: the name the studio's texts carry (lib/sms/studio-display-name.ts). */
+      studioDisplayName: string;
       initialStep: number;
       initialResponses: Record<string, unknown>;
       initialRevision: string | null;
@@ -130,10 +134,13 @@ async function loadIntake(token: string): Promise<LoadResult> {
         headerRow.client_id,
       );
 
+  // HON-93: the name the studio's texts carry, read only once the token resolved.
+  const shortName = await readStudioSmsDisplayName(admin, headerRow.studio_id);
   return {
     ok: true,
     token,
     studioName: studio?.name ?? "your studio",
+    studioDisplayName: studioSmsDisplayName({ name: studio?.name ?? null, sms_display_name: shortName }),
     initialStep,
     initialResponses,
     initialRevision,
@@ -162,6 +169,7 @@ export default async function IntakePage({
     >
       <section className="px-6 py-12 md:px-12 md:py-20 lg:px-16">
         <div className="mx-auto flex max-w-[640px] flex-col gap-10">
+          {result.ok && <StudioLinkHeader studioName={result.studioDisplayName} purpose="intake" />}
           <div>
             <EyebrowCaption>Health intake</EyebrowCaption>
             {result.ok ? (
