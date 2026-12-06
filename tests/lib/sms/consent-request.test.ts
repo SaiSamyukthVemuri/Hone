@@ -168,9 +168,11 @@ describe("the client's page copy (Privacy C.2)", () => {
   it("the done message never promises texts while a STOP may stand", () => {
     const form = read("app/text-consent/[token]/TextConsentForm.tsx");
     expect(form).toContain(
-      "Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to that number. Reply STOP to any text to stop.",
+      "Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to that studio's number. Reply STOP to any text to stop.",
     );
     expect(form).not.toContain("can now text you");
+    // START goes to the studio's own number (STOP and START are keyed by sender), never to "that number" read as the client's own.
+    expect(form).not.toContain("reply START to that number.");
   });
   it("a dead link does not claim it was replaced (older links stay valid for their 14 days)", () => {
     const page = read("app/text-consent/[token]/page.tsx");
