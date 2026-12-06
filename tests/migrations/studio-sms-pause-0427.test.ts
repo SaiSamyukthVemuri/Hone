@@ -126,6 +126,13 @@ describe("register_sms_platform_number appends each missing identity", () => {
     expect(fn()).toMatch(/v_service_new\s*:=\s*p_messaging_service_sid is not null and not exists/);
     expect(fn()).toMatch(/if not v_phone_new and not v_service_new then/);
   });
+  // Codex P2 4818737860: `text[] || 'literal'` resolves the untyped literal as text[] ("malformed array literal"), which rolled
+  // back every registration of a new identity. Append with array_append and an explicitly typed element.
+  it("appends each added identity as a typed element, never text[] || an untyped literal", () => {
+    expect(fn()).not.toMatch(/v_added\s*\|\|/);
+    expect(fn()).toContain("v_added := array_append(v_added, 'phone'::text);");
+    expect(fn()).toContain("v_added := array_append(v_added, 'messaging_service'::text);");
+  });
   it("serialises registrations so two concurrent calls cannot both add the same identity", () => {
     expect(fn()).toContain("lock table public.sms_platform_numbers in share row exclusive mode;");
   });

@@ -307,8 +307,8 @@ begin
   -- Append-only: one row carrying exactly the identities not yet listed.
   insert into public.sms_platform_numbers (phone_e164, messaging_service_sid, actor)
   values (case when v_phone_new then p_phone_e164 end, case when v_service_new then v_mg end, btrim(p_actor));
-  if v_phone_new then v_added := v_added || 'phone'; end if;
-  if v_service_new then v_added := v_added || 'messaging_service'; end if;
+  if v_phone_new then v_added := array_append(v_added, 'phone'::text); end if;
+  if v_service_new then v_added := array_append(v_added, 'messaging_service'::text); end if;
   -- Registered even when a studio sender already holds it: the facts then treat it as non-studio, which only widens a STOP.
   return jsonb_build_object(
     'result',
