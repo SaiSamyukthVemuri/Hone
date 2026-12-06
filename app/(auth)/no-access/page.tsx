@@ -12,6 +12,8 @@ import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
 import Link from "next/link";
 import { deskEntryAvailable, type EntrySupabase } from "@/lib/desk/entry";
+import { readGateAccount, type GateSupabase } from "@/lib/subscriptions/gate-account";
+import { paidAwaitingAcceptance } from "@/lib/subscriptions/paid-awaiting-acceptance";
 import { signOutFromGate, switchStudioAction } from "./actions";
 
 // The checkout and restart server actions run under this page's ceiling. It keeps a request that holds the two-minute checkout
@@ -90,9 +92,27 @@ export default async function NoAccessPage({
         ? "There is more than one pending invitation for your account. Please contact the studio or Hone support so it can be resolved."
         : "Hone is currently invite-only for supervised studios. Use the email address your studio invitation was sent to, or contact Hone if you believe you should have access.";
 
-  const purchase =
-    !multiple && !inviteIssue && isSelfServeCheckoutEnabled(process.env);
+  // Self-serve checkout on, no studio yet: who is this? (HON-70, Sam's rules of 6 Dec 2026; tests/app/no-access-receptionist-and-bound-purchase.test.ts.)
+  //  - A receptionist, in any state (an active, ended or refused receptionist row, a pending receptionist invitation, or a read that could
+  //    not tell): NEVER the paid-signup form. They follow their own invitation and Front Desk journey.
+  //  - An owner whose payment 0424 bound to the studio the operator made first: the studio is ready, so stop waiting and send them to accept
+  //    the owner invitation. The paid state is read (service role) only when their one pending invitation is an owner's.
+  const selfServe = !multiple && !inviteIssue && isSelfServeCheckoutEnabled(process.env);
+  const gate = selfServe ? await readGateAccount(supabase as unknown as GateSupabase, user.id) : null;
+  const receptionistPage = !!gate?.receptionist;
+  const readyStudio =
+    selfServe && !receptionistPage && gate?.ownerInvitationStudio && user.email && user.email_confirmed_at &&
+    (await paidAwaitingAcceptance(user.email))
+      ? gate.ownerInvitationStudio
+      : null;
+  const purchase = selfServe && !receptionistPage && readyStudio === null;
   const pending = purchase && reason === "confirming-payment";
+  const receptionistBody =
+    gate?.receptionistKind === "row"
+      ? "This is a studio's front desk account. Your studio owner manages its access."
+      : gate?.receptionistKind === "invitation"
+        ? "You have a front desk invitation from a studio. Your studio owner manages your access."
+        : null;
   const checkoutMessage: Record<string, string> = {
     "checkout-input": "Enter your name and studio name.",
     "checkout-open":
@@ -124,24 +144,43 @@ export default async function NoAccessPage({
           className="font-[var(--font-fraunces)] mb-6 text-[32px] font-bold leading-[1.05]"
           style={{ letterSpacing: "-0.02em", color: PALETTE.ink }}
         >
-          {pending
-            ? "Confirming your payment"
-            : purchase
-              ? "Start your studio"
-              : heading}
+          {readyStudio !== null
+            ? "Your studio is ready"
+            : pending
+              ? "Confirming your payment"
+              : purchase
+                ? "Start your studio"
+                : heading}
         </h1>
 
         <p
           className="mb-10 text-[16px] leading-[1.6]"
           style={{ color: PALETTE.muted }}
         >
-          {pending
-            ? "Once Stripe confirms your payment, Hone will open your studio setup automatically."
-            : purchase
-              ? "Enter your name and studio name. After payment, Hone will guide you through setup."
-              : body}
+          {readyStudio !== null
+            ? `Your payment is confirmed and ${readyStudio} is ready. Accept your owner invitation to open it.`
+            : pending
+              ? "Once Stripe confirms your payment, Hone will open your studio setup automatically."
+              : purchase
+                ? "Enter your name and studio name. After payment, Hone will guide you through setup."
+                : (receptionistBody ?? body)}
         </p>
 
+        {readyStudio !== null && (
+          <div className="mb-8 flex flex-col items-center gap-3">
+            <Link
+              href="/accept-invitation"
+              prefetch={false}
+              className="inline-flex items-center justify-center px-7 py-3 text-[14px] font-medium"
+              style={{ backgroundColor: PALETTE.ink, color: PALETTE.bg }}
+            >
+              Accept your invitation
+            </Link>
+            <p className="text-[14px]" style={{ color: PALETTE.muted }}>
+              If Hone emailed you an invitation, its link opens the same page.
+            </p>
+          </div>
+        )}
         {pending && (
           <PaymentConfirmation />
         )}

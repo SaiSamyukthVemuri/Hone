@@ -60,6 +60,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "auth.auth.getUser",
   },
   {
+    path: "lib/subscriptions/paid-awaiting-acceptance.ts",
+    purpose: "Tell /no-access that an owner's payment was bound (0424) to the studio the operator made first, so it stops waiting and sends them to accept the owner invitation.",
+    why: "hone_owner_signup_state is service_role only (0424). The page asks it only about the signed-in user's own verified email, and only when that user's one pending invitation (my_pending_invitation, row-scoped) is an owner's; it returns booleans and counts, never another account's data.",
+    scopeGuard: "hone_owner_signup_state",
+  },
+  {
     path: "lib/portal/presentation-server.ts",
     purpose: "Render only published client portal copy, or the owner's classic-portal choice, for one studio.",
     why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only that studio's published copy and classic flag; service_role cannot select the draft column.",

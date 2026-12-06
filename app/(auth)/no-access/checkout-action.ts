@@ -1,6 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { readGateAccount, type GateSupabase } from "@/lib/subscriptions/gate-account";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
@@ -57,6 +58,9 @@ export async function beginStudioCheckout(form: FormData) {
     data: { user },
   } = await auth.auth.getUser();
   if (!user?.email_confirmed_at || !user.email) redirect("/login");
+  // HON-70 (Sam, 6 Dec 2026): a receptionist, in any state, is NEVER sent into owner signup or payment. Checked before any attempt is
+  // claimed or any Stripe call is made, so a direct submit cannot get past the page's own rule (tests/lib/subscriptions/checkout-action.test.ts).
+  if ((await readGateAccount(auth as unknown as GateSupabase, user.id)).receptionist) redirect("/no-access");
 
   let destination = "/no-access?reason=checkout-unavailable";
   // The generation this request claimed, while it holds the two-minute lease and no session is bound.

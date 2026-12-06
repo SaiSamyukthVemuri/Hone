@@ -13,6 +13,9 @@ const hooks = vi.hoisted(() => ({
   user: vi.fn(),
   billing: vi.fn(),
   origin: vi.fn(() => "https://sandbox.example.test"),
+  // The signed-in user's own reads (row security): receptionist rows and their one pending invitation. Default: neither.
+  receptionistRows: vi.fn(),
+  invitation: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => {
@@ -20,7 +23,14 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({ auth: { getUser: hooks.user } }),
+  createClient: async () => ({
+    auth: { getUser: hooks.user },
+    rpc: (fn: string) => (fn === "my_pending_invitation" ? hooks.invitation() : Promise.resolve({ data: null, error: { message: fn } })),
+    from: () => {
+      const q = { select: () => q, eq: () => q, limit: () => hooks.receptionistRows() };
+      return q;
+    },
+  }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ rpc: hooks.rpc }),
@@ -59,6 +69,25 @@ beforeEach(() => {
   for (const [key, value] of Object.entries(ENV_ON)) vi.stubEnv(key, value);
   hooks.user.mockResolvedValue({ data: { user } });
   hooks.origin.mockReturnValue("https://sandbox.example.test");
+  hooks.receptionistRows.mockResolvedValue({ data: [], error: null });
+  hooks.invitation.mockResolvedValue({ data: { status: "no_invitation" }, error: null });
+});
+
+// HON-70 (Sam, 6 Dec 2026): a receptionist is NEVER sent into owner signup or payment, so a direct submit of the form is refused before any
+// signup attempt is claimed or any Stripe call is made, whatever the state of the receptionist row or invitation.
+it.each([
+  ["an active receptionist row", () => hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r1" }], error: null })],
+  ["an ended receptionist row", () => hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r2" }], error: null })],
+  ["a pending receptionist invitation", () => hooks.invitation.mockResolvedValue({ data: { status: "ok", role: "receptionist", studio_name: "S" }, error: null })],
+  ["several pending invitations", () => hooks.invitation.mockResolvedValue({ data: { status: "ambiguous" }, error: null })],
+  ["a failed read", () => hooks.receptionistRows.mockResolvedValue({ data: null, error: { message: "x" } })],
+])("refuses checkout for %s without claiming a signup", async (_label, arrange) => {
+  arrange();
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  hooks.billing.mockReturnValue(stripe);
+  await expect(submit()).rejects.toThrow(/^redirect \/no-access$/);
+  expect(hooks.rpc).not.toHaveBeenCalled();
+  expect(stripe.calls.createCheckoutSession).toHaveLength(0);
 });
 afterEach(() => vi.unstubAllEnvs());
 

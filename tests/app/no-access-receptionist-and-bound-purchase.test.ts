@@ -1,0 +1,169 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// /no-access with self-serve checkout on (HON-70, Sam's rules of 6 Dec 2026).
+//  1. A receptionist always follows their role-specific invitation and Front Desk journey and is NEVER offered owner signup or payment,
+//     whatever the state of their receptionist row (active, ended, refused) or invitation (pending). A user with no studio still gets the form.
+//     The page reads only the signed-in user's own rows: studio_receptionists (self select, 0216) and my_pending_invitation() (0141).
+//  2. 0424 binds a first payment to the studio the operator already made for this owner (a pending OWNER invitation). The owner has no
+//     membership until they accept it, so the page stops "confirming" and sends them to /accept-invitation.
+// Synthetic users and studios only.
+
+class Redirected extends Error {}
+type Row = { id: string; user_id: string; active: boolean };
+const S = vi.hoisted(() => ({
+  rows: [] as Row[],
+  invitation: { status: "no_invitation" } as Record<string, unknown>,
+  readFails: false,
+  paid: false,
+  paidAsked: [] as string[],
+}));
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({
+  redirect: (to: string) => {
+    throw new Redirected(to);
+  },
+  useRouter: () => ({ refresh: () => {} }),
+}));
+vi.mock("@/lib/supabase/queries", () => ({ listActiveStudioMemberships: async () => [] }));
+vi.mock("@/app/(auth)/no-access/actions", () => ({ signOutFromGate: async () => {}, switchStudioAction: async () => {} }));
+vi.mock("@/app/(auth)/no-access/checkout-action", () => ({ beginStudioCheckout: async () => {} }));
+vi.mock("@/components/billing/payment-confirmation", () => ({ PaymentConfirmation: () => "PAYMENT-CONFIRMATION-POLLING" }));
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => ({
+    rpc: async (fn: string, args: { p_email: string }) => {
+      if (fn !== "hone_owner_signup_state") return { data: null, error: { message: `unexpected ${fn}` } };
+      S.paidAsked.push(args.p_email);
+      return { data: { owned_studios: 1, open_attempt: false, held_attempt: false, paid_attempt: S.paid }, error: null };
+    },
+  }),
+}));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    auth: {
+      getUser: async () => ({ data: { user: { id: "u1", email: "owner-1@example.test", email_confirmed_at: "2026-12-06T00:00:00Z" } } }),
+    },
+    rpc: async (fn: string) =>
+      fn === "my_pending_invitation"
+        ? S.readFails
+          ? { data: null, error: { message: "x" } }
+          : { data: S.invitation, error: null }
+        : { data: null, error: { message: `unexpected ${fn}` } },
+    from: (table: string) => {
+      let rows = table === "studio_receptionists" ? S.rows.filter((r) => r.user_id === "u1") : [];
+      const q = {
+        select: () => q,
+        eq: (c: string, v: unknown) => {
+          rows = rows.filter((r) => (r as Record<string, unknown>)[c] === v);
+          return q;
+        },
+        limit: async () => (S.readFails ? { data: null, error: { message: "x" } } : { data: rows, error: null }),
+      };
+      return q;
+    },
+  }),
+}));
+
+import NoAccessPage from "@/app/(auth)/no-access/page";
+
+const render = async (params: Record<string, string> = {}) =>
+  renderToStaticMarkup(await NoAccessPage({ searchParams: Promise.resolve(params) }));
+const PURCHASE = /Start your studio|name="studio"|Continue to Stripe/;
+const row = (active: boolean): Row => ({ id: "r1", user_id: "u1", active });
+
+beforeEach(() => {
+  S.rows = [];
+  S.invitation = { status: "no_invitation" };
+  S.readFails = false;
+  S.paid = false;
+  S.paidAsked = [];
+  vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
+  vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "true");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("with self-serve checkout on, a receptionist never sees the paid-signup form", () => {
+  it("an active receptionist with the desk on: no form, and the way into the desk", async () => {
+    S.rows = [row(true)];
+    const html = await render({ plan: "solo" });
+    expect(html).not.toMatch(PURCHASE);
+    expect(html).toMatch(/href="\/desk"/);
+  });
+
+  it("an active receptionist with the desk flag off: no form", async () => {
+    vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
+    S.rows = [row(true)];
+    const html = await render({ plan: "studio" });
+    expect(html).not.toMatch(PURCHASE);
+    expect(html).toContain("front desk account");
+  });
+
+  it("a receptionist whose row has ended: no form", async () => {
+    S.rows = [row(false)];
+    expect(await render()).not.toMatch(PURCHASE);
+  });
+
+  it("a pending receptionist invitation (not yet joined, or refused by the Front Desk gate): no form", async () => {
+    S.invitation = { status: "ok", role: "receptionist", studio_name: "Twin Studio" };
+    const html = await render({ plan: "solo" });
+    expect(html).not.toMatch(PURCHASE);
+    expect(html).toContain("front desk invitation");
+  });
+
+  it("several pending invitations, one of which may be a receptionist's: no form", async () => {
+    S.invitation = { status: "ambiguous" };
+    expect(await render({ plan: "solo" })).not.toMatch(PURCHASE);
+  });
+
+  it("a failed read never opens the form", async () => {
+    S.readFails = true;
+    expect(await render({ plan: "solo" })).not.toMatch(PURCHASE);
+  });
+
+  it("a user with no studio, no receptionist row and no invitation still gets the form", async () => {
+    const html = await render({ plan: "solo" });
+    expect(html).toMatch(/Start your studio/);
+    expect(html).toContain('name="studio"');
+    expect(S.paidAsked).toEqual([]);
+  });
+});
+
+describe("a payment bound to the studio the operator made first (0424): the page stops waiting", () => {
+  it("paid, no membership, a pending OWNER invitation: the studio is ready, go to /accept-invitation", async () => {
+    S.invitation = { status: "ok", role: "owner", studio_name: "Twin Operator Studio" };
+    S.paid = true;
+    const html = await render({ reason: "confirming-payment" });
+    expect(html).toContain("Your studio is ready");
+    expect(html).toContain("Twin Operator Studio");
+    expect(html).toMatch(/href="\/accept-invitation"/);
+    expect(html).not.toContain("Confirming your payment");
+    expect(html).not.toContain("PAYMENT-CONFIRMATION-POLLING");
+    expect(html).not.toMatch(PURCHASE);
+    // The service-role read is asked about the signed-in user's own verified email only.
+    expect(S.paidAsked).toEqual(["owner-1@example.test"]);
+  });
+
+  it("the same without the confirming reason (a later visit): still the ready state, never the form", async () => {
+    S.invitation = { status: "ok", role: "owner", studio_name: "Twin Operator Studio" };
+    S.paid = true;
+    const html = await render();
+    expect(html).toContain("Your studio is ready");
+    expect(html).not.toMatch(PURCHASE);
+  });
+
+  it("an owner invitation but no paid purchase yet: confirming as before", async () => {
+    S.invitation = { status: "ok", role: "owner", studio_name: "Twin Operator Studio" };
+    const html = await render({ reason: "confirming-payment" });
+    expect(html).toContain("Confirming your payment");
+    expect(html).toContain("PAYMENT-CONFIRMATION-POLLING");
+    expect(html).not.toContain("Your studio is ready");
+  });
+
+  it("no owner invitation: confirming as before, and the paid state is not read", async () => {
+    S.paid = true;
+    const html = await render({ reason: "confirming-payment" });
+    expect(html).toContain("Confirming your payment");
+    expect(S.paidAsked).toEqual([]);
+  });
+});
