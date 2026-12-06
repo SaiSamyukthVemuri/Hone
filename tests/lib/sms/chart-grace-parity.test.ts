@@ -21,6 +21,7 @@ const PHONE = "+16475551234";
 const SENDER = "+16045550100";
 const STUDIO_MG = `MG${"a".repeat(32)}`;
 const NOW = Date.now();
+const ROW_STOP_AT = new Date(NOW - 2 * 3_600_000).toISOString();
 const iso = (ms: number) => new Date(ms).toISOString();
 const UNTIL = iso(NOW + 86_400_000);
 
@@ -57,6 +58,8 @@ const KEYWORDS: Record<string, Kw[]> = {
   none: [],
   stop_on_sender: [{ sender: SENDER, last_stop_at: iso(NOW - 3_600_000), last_start_at: null }],
   stop_unknown_sender: [{ sender: null, last_stop_at: iso(NOW - 3_600_000), last_start_at: null }],
+  // A STOP to this sender that a later START to it lifted: the ledger allows texts again.
+  stop_then_start: [{ sender: SENDER, last_stop_at: ROW_STOP_AT, last_start_at: iso(NOW - 3_600_000) }],
 };
 
 const clearGrace = () => {
@@ -73,7 +76,13 @@ afterEach(() => {
   process.env = { ...saved };
 });
 
-type Client = { phone: string; sms_consent_at: string | null; sms_opted_out_at: null; sms_opt_out_source: null; archived_at: string | null };
+type Client = {
+  phone: string;
+  sms_consent_at: string | null;
+  sms_opted_out_at: string | null;
+  sms_opt_out_source: "twilio_stop" | null;
+  archived_at: string | null;
+};
 const CLIENT: Client = { phone: PHONE, sms_consent_at: "2026-01-01T00:00:00.000Z", sms_opted_out_at: null, sms_opt_out_source: null, archived_at: null };
 type Studio = { id: string; send_confirmation_sms: boolean; send_24h_sms_reminders: boolean; send_2h_sms_reminders: boolean };
 const STUDIO_ROW: Studio = { id: STUDIO, send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
@@ -86,12 +95,22 @@ const ROWS: Record<string, Partial<Client>> = {
   consented: {},
   no_row_consent: { sms_consent_at: null }, // another client on the same phone may hold the studio's facts
   archived: { archived_at: "2026-11-01T00:00:00.000Z" },
+  // The row's Twilio-STOP stamp: the gate hands it to the ledger only with its source, where a later START lifts it.
+  twilio_stop_stamp: { sms_opted_out_at: ROW_STOP_AT, sms_opt_out_source: "twilio_stop" },
 };
 /** The whole gate for one appointment text: the cron's archived skip, passesConsentGate, then the permission check. */
 const wholeGate = async (db: SupabaseClient, studio: Studio, client: Client, smsType: SmsType) =>
   !client.archived_at &&
   passesConsentGate({ studio, client, smsType }).ok &&
-  (await checkAppointmentSmsPermission(db, { studioId: STUDIO, phone: PHONE, smsType, sender: SENDER, rowStopAt: null })).ok;
+  (
+    await checkAppointmentSmsPermission(db, {
+      studioId: STUDIO,
+      phone: PHONE,
+      smsType,
+      sender: SENDER,
+      rowStopAt: client.sms_opt_out_source === "twilio_stop" ? client.sms_opted_out_at : null,
+    })
+  ).ok;
 
 describe("the chart's grace state", () => {
   it("grace active: the chart says texts continue until the grace end, and still offers a consent request", async () => {
@@ -149,9 +168,10 @@ describe("the chart's grace state", () => {
         }
       }
     }
-    expect(combos).toBe(2 * 6 * 3 * 3 * 3);
-    // Non-vacuous: exactly active + listed + no STOP + a switch on (all_on, only_2h) + consented and not archived.
-    expect(continues).toBe(2);
+    expect(combos).toBe(2 * 6 * 4 * 3 * 4);
+    // Non-vacuous: exactly active + listed + a switch on (all_on, only_2h), not archived and consented, with either no STOP at all, or a
+    // STOP a later START lifted (with or without the row's Twilio-STOP stamp). A row stamp with no ledger START stays blocked.
+    expect(continues).toBe(6);
   });
 });
 
