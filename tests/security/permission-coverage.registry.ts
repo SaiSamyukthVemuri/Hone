@@ -345,6 +345,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     moveServiceAction: "owner?(assertOwner)",
     toggleServiceActiveAction: "owner?(assertOwner)",
   },
+  // HON-48 A1. Owner-only at the top; the service-role command runs only after the service and every chosen practitioner are checked against the session's studio.
+  "app/(app)/settings/services/practitioner-actions.ts": {
+    setServicePractitionersAction: "owner(self)+admin",
+  },
   "app/(app)/settings/studio/actions.ts": {
     setStudioManagedAppointmentsAction: "owner(self)",
     updateStudioAction: "owner(self)",
@@ -772,6 +776,7 @@ export const RPC_NAMES: readonly string[] = [
   "set_own_default_machine",
   "set_own_default_machine_frequency",
   "set_practitioner_active_locked",
+  "set_service_practitioners_locked",
   "set_session_aftercare_explained",
   "set_session_performer",
   "set_session_price",
@@ -996,6 +1001,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   set_own_default_machine: "-u-D",
   set_own_default_machine_frequency: "-u-D",
   set_practitioner_active_locked: "--sD",
+  // 0418: service_role only. HON-48 A1: the owner's "who offers this service" list replaces the whole set with it, after the owner, service and roster checks.
+  set_service_practitioners_locked: "--sD",
   set_session_aftercare_explained: "-u-D",
   set_session_performer: "-u-D",
   set_session_price: "-u-D",
