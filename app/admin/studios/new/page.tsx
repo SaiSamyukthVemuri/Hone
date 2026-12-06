@@ -189,10 +189,13 @@ function WizardForm({ error }: { error: string | null }) {
             id="payment_country"
             name="payment_country"
             defaultValue=""
+            required
             aria-describedby="payment_country_hint"
             className={FIELD}
           >
-            <option value="">Set up payments later</option>
+            <option value="" disabled>
+              Choose a country
+            </option>
             <option value="US">United States · USD</option>
             <option value="CA">Canada · CAD</option>
           </select>
@@ -200,6 +203,40 @@ function WizardForm({ error }: { error: string | null }) {
             Select the business country and charge currency the owner confirmed.
           </p>
         </div>
+
+        <div>
+          <label htmlFor="billing_arrangement" className={LABEL}>
+            Billing arrangement
+          </label>
+          <select id="billing_arrangement" name="billing_arrangement" defaultValue="" required className={FIELD}>
+            <option value="" disabled>
+              Choose an arrangement
+            </option>
+            <option value="pilot_agreement">Pilot agreement</option>
+            <option value="complimentary">Complimentary</option>
+          </select>
+        </div>
+
+        <div>
+          <label htmlFor="plan" className={LABEL}>
+            Plan
+          </label>
+          <select id="plan" name="plan" defaultValue="" required className={FIELD}>
+            <option value="" disabled>
+              Choose a plan
+            </option>
+            <option value="solo">Solo</option>
+            <option value="studio">Studio</option>
+          </select>
+        </div>
+
+        <label className="flex items-start gap-2 text-sm text-neutral-700 dark:text-neutral-300">
+          <input type="checkbox" name="confirm_second_studio" value="yes" className="mt-1" />
+          <span>
+            Create a second studio for this owner. Tick this only when the owner already has a studio or a paid signup
+            and wants another one.
+          </span>
+        </label>
 
         <details className="rounded-md border border-neutral-200 px-4 py-3 dark:border-neutral-800">
           <summary className="cursor-pointer text-sm font-medium text-neutral-700 dark:text-neutral-300">

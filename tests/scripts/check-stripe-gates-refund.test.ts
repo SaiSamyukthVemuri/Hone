@@ -47,9 +47,9 @@ describe("check-stripe-gates: other gates unchanged in PR #178", () => {
     );
   });
 
-  it("checkout.sessions still declares exactly 0", () => {
+  it("checkout.sessions declares exactly 1, only in the HON-70 billing adapter (PROPOSED, pending Sam)", () => {
     expect(GATE).toMatch(
-      /name:\s*"checkout\.sessions"[\s\S]{0,600}exactly:\s*0/,
+      /name:\s*"checkout\.sessions"[\s\S]{0,1200}?"lib\/subscriptions\/billing-client\.ts",\s*\],\s*exactly:\s*1/,
     );
   });
 

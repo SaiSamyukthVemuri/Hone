@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   MAX_OPS_ALERT_RECIPIENTS,
+  MAX_SIGNUP_ALERT_RECIPIENTS,
+  SIGNUP_ALERT_RECIPIENTS_ENV,
   OPERATOR_ALERT_INTENTS,
   OPERATOR_ALERT_ROUTES,
   resolveOperatorAlertRoute,
@@ -34,10 +36,53 @@ describe("the HON-84 intent table", () => {
     }
   });
 
-  it("the paid-signup intents are not routed until HON-70 produces them, whatever is configured", () => {
-    for (const intent of ["owner_verified", "paid_studio_created", "subscription_attention"] as const) {
-      expect(OPERATOR_ALERT_ROUTES[intent]).toEqual({ list: null, awaiting: "HON-70" });
-      expect(resolveOperatorAlertRoute(intent, both)).toEqual({ ok: false, code: "intent_not_routed" });
+  it("subscription attention is not routed until HON-70 produces it, whatever is configured", () => {
+    expect(OPERATOR_ALERT_ROUTES.subscription_attention).toEqual({ list: null, awaiting: "HON-70" });
+    expect(resolveOperatorAlertRoute("subscription_attention", { ...both, [SIGNUPS]: "founder@hone.test" })).toEqual({
+      ok: false,
+      code: "intent_not_routed",
+    });
+  });
+});
+
+// HON-84 (5 Dec): exactly ONE signup email per new studio. Both intents that announce a new studio (an invited owner's account
+// becoming active, a paid signup's studio being created) go to ONE fail-closed list, and the per-studio record in 0413 lets only
+// one of them send for any studio (lib/platform-alerts/signup-alert.ts).
+const SIGNUPS = "SIGNUP_ALERT_RECIPIENTS";
+const SIGNUP_INTENTS = ["owner_verified", "paid_studio_created"] as const;
+
+describe("the signup list", () => {
+  it("owner_verified and paid_studio_created go to SIGNUP_ALERT_RECIPIENTS only, never to the lead or ops list", () => {
+    expect(SIGNUP_ALERT_RECIPIENTS_ENV).toBe(SIGNUPS);
+    for (const intent of SIGNUP_INTENTS) {
+      expect(OPERATOR_ALERT_ROUTES[intent]).toEqual({ list: "signups" });
+      expect(resolveOperatorAlertRoute(intent, { ...both, [SIGNUPS]: " Founder@Hone.test " })).toEqual({
+        ok: true,
+        list: "signups",
+        recipients: ["founder@hone.test"],
+        dropped: 0,
+      });
+      expect(resolveOperatorAlertRoute(intent, both)).toEqual({ ok: false, code: "recipient_not_configured" });
+    }
+  });
+
+  it("no other intent reads the signup list, and no signup intent reads another list", () => {
+    for (const intent of OPERATOR_ALERT_INTENTS) {
+      const announcesStudio = (SIGNUP_INTENTS as readonly string[]).includes(intent);
+      expect(OPERATOR_ALERT_ROUTES[intent].list === "signups", intent).toBe(announcesStudio);
+    }
+  });
+
+  it("is fail-closed like the lead list: one bad entry, an empty piece or a list over the cap refuses the whole list", () => {
+    for (const raw of ["founder@hone.test, Not An Address", "founder@hone.test,,b@hone.test", "Founder <founder@hone.test>"]) {
+      expect(resolveOperatorAlertRoute("owner_verified", { [SIGNUPS]: raw }), raw).toEqual({ ok: false, code: "recipient_not_allowlisted" });
+    }
+    expect(MAX_SIGNUP_ALERT_RECIPIENTS).toBe(5);
+    const list = (n: number) => Array.from({ length: n }, (_, i) => `r${i}@hone.test`).join(",");
+    expect(resolveOperatorAlertRoute("owner_verified", { [SIGNUPS]: list(5) })).toMatchObject({ ok: true });
+    expect(resolveOperatorAlertRoute("owner_verified", { [SIGNUPS]: list(6) })).toEqual({ ok: false, code: "recipient_not_allowlisted" });
+    for (const raw of ["", "   "]) {
+      expect(resolveOperatorAlertRoute("owner_verified", { [SIGNUPS]: raw })).toEqual({ ok: false, code: "recipient_not_configured" });
     }
   });
 

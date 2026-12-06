@@ -8,6 +8,8 @@ import path from "node:path";
 
 const h = vi.hoisted(() => ({
   sweeps: 0,
+  signupSweeps: 0,
+  deadlines: [] as Array<number | undefined>,
   summary: {
     ok: true,
     expired: 0,
@@ -21,6 +23,15 @@ const h = vi.hoisted(() => ({
   },
 }));
 
+// HON-84 (Codex P2 on #1955): the same daily run also sends signup alerts left owed (rate-limited, unconfigured, store down).
+vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({
+  sweepOwedSignupAlerts: async (deadlineMs?: number) => {
+    h.signupSweeps += 1;
+    h.deadlines.push(deadlineMs);
+    return { claimed: 1, sent: 1 };
+  },
+}));
+
 vi.mock("@/lib/platform-leads/alert-delivery", () => ({
   sweepPlatformLeadAlerts: async () => {
     h.sweeps += 1;
@@ -28,7 +39,8 @@ vi.mock("@/lib/platform-leads/alert-delivery", () => ({
   },
 }));
 
-import { GET } from "@/app/api/cron/lead-alerts/route";
+import { GET, maxDuration } from "@/app/api/cron/lead-alerts/route";
+import { CRON_DEADLINE_MARGIN_MS } from "@/lib/platform-alerts/signup-alert";
 
 const SECRET = "lead-alert-route-test-secret";
 const saved = process.env.CRON_SECRET;
@@ -36,6 +48,8 @@ const saved = process.env.CRON_SECRET;
 beforeEach(() => {
   process.env.CRON_SECRET = SECRET;
   h.sweeps = 0;
+  h.signupSweeps = 0;
+  h.deadlines.length = 0;
   h.summary.ok = true;
 });
 afterEach(() => {
@@ -55,6 +69,7 @@ describe("GET /api/cron/lead-alerts", () => {
       expect(res.status, String(auth)).toBe(401);
     }
     expect(h.sweeps).toBe(0);
+    expect(h.signupSweeps).toBe(0);
   });
 
   it("refuses everything when CRON_SECRET is unset", async () => {
@@ -66,8 +81,19 @@ describe("GET /api/cron/lead-alerts", () => {
   it("with the bearer: one sweep, and its counts as the answer", async () => {
     const res = await GET(request(`Bearer ${SECRET}`));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(h.summary);
+    expect(await res.json()).toEqual({ ...h.summary, signups: { claimed: 1, sent: 1 } });
     expect(h.sweeps).toBe(1);
+    expect(h.signupSweeps).toBe(1);
+  });
+
+  it("bounds the signup sweep by the route's own execution limit, minus a margin (Codex P2 on #1955)", async () => {
+    const before = Date.now();
+    await GET(request(`Bearer ${SECRET}`));
+    const [deadline] = h.deadlines;
+    expect(typeof deadline).toBe("number");
+    expect(deadline!).toBeLessThanOrEqual(Date.now() + maxDuration * 1000 - CRON_DEADLINE_MARGIN_MS);
+    expect(deadline!).toBeGreaterThanOrEqual(before + maxDuration * 1000 - CRON_DEADLINE_MARGIN_MS);
+    expect(CRON_DEADLINE_MARGIN_MS).toBeGreaterThanOrEqual(5_000);
   });
 
   it("a sweep whose database calls failed answers 500, so the scheduler sees it", async () => {
