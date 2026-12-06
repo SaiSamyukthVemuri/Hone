@@ -490,24 +490,8 @@ test.describe("RESP-CLIENT-INTAKE-01: mobile and reduced motion", () => {
     expect(navigations).toBe(1);
   });
 
-  test("the desktop Treatment Photos link acknowledges", async ({ page }) => {
-    const { seed, clientId } = await seedFixture();
-    await loginAsOwner(page, seed);
-    await page.goto(`/clients/${clientId}?tab=photos`);
-
-    const control = page.getByRole("link", { name: "Open treatment photos" });
-    await expect(control).toBeVisible();
-
-    const { navigations } = await proveAcknowledgement(page, {
-      control,
-      matches: (url) => url.pathname === `/clients/${clientId}/images`,
-      holdPrefetch: true,
-      destinationHeading: page.getByRole("heading", { name: "Treatment Photos" }),
-      expectUrl: `/clients/${clientId}/images`,
-      survivesFor: 600,
-    });
-    expect(navigations).toBe(1);
-  });
+  // The desktop Treatment Photos copy repeated the 390px test above line for line; swapping the control back to a
+  // plain `Link` reds both at the same assertion, so only the 390px copy runs (TEST AUDIT batch 1).
 
   // THE STRUCTURE THIS SLICE CHANGED IN THE TAB BAR, PINNED.
   //

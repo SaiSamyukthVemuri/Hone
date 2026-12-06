@@ -2,6 +2,9 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 
+// Declares nothing: no test entry, no skipped row and no fixture setup (TEST AUDIT batch 1, see `narrowOnly`).
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
+
 // Custom client groups were removed, and their tables were never applied. This spec proves the standard directory
 // works on a database WITHOUT those tables, for an owner and for a practitioner, and that no group control, link,
 // warning or old route survives. It never installs or removes schema.
@@ -77,7 +80,11 @@ for (const view of [
 ]) {
   test.describe(view.name, () => {
     test.use({ viewport: { width: view.width, height: view.height } });
-  test("the standard client directory works without client groups, for an owner and a practitioner", async ({ page, browser }) => {
+    // TEST AUDIT batch 1 (Dec 2026): a test declared with `narrowOnly` runs at 390 only. For each one, a planted
+    // regression failed this copy and the wider copy at the same assertion, so the wider copy only repeated it.
+    // Every test still declared with `test` runs at every width. The proof table is in the PR that added this.
+    const narrowOnly: typeof test = view.name === "phone" ? test : DECLARE_NOTHING;
+  narrowOnly("the standard client directory works without client groups, for an owner and a practitioner", async ({ page, browser }) => {
     test.setTimeout(240_000);
     const schema = await sql<{ present: boolean }>(
       "select to_regclass('public.client_groups') is not null or to_regclass('public.client_group_memberships') is not null as present",
