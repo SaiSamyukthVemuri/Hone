@@ -88,7 +88,10 @@ describe("receptionist calendar interactions", () => {
     await render("day");
     const cards = buttons().filter(b => b.title.includes("Short visit"));
     // The owner grid's placement (lib/calendar/grid-geometry): 1px a minute from HOUR_START, never shorter than a row less 2px.
-    expect(cards.map(b => b.style.height)).toEqual([`${ROW_HEIGHT_PX - 2}px`, `${ROW_HEIGHT_PX - 2}px`]);
+    const face = (b: HTMLElement) => b.querySelector<HTMLElement>("[data-desk-card-face]")!;
+    expect(cards.map(b => face(b).style.height)).toEqual([`${ROW_HEIGHT_PX - 2}px`, `${ROW_HEIGHT_PX - 2}px`]);
+    // Only the visit's real 15 minutes takes a press (the drawn face never does).
+    expect(cards.map(b => b.style.height)).toEqual(["15px", "15px"]);
     expect(cards.map(b => parseInt(b.style.top))).toEqual([(10 - HOUR_START) * 60, (10 - HOUR_START) * 60 + 15]);
     // Their drawn boxes overlap, so they share the column in two lanes, exactly like the owner's cards.
     expect(cards.map(b => [b.style.left, b.style.right])).toEqual([["calc(0% + 4px)", "calc(50% + 4px)"], ["calc(50% + 4px)", "calc(0% + 4px)"]]);
@@ -418,7 +421,8 @@ describe("receptionist calendar interactions", () => {
         const dawn = card("Dawn Visit");
         expect(dawn, "the visit is not dropped").toBeDefined();
         expect(dawn!.style.top).toBe("0px");
-        expect(dawn!.style.height).toBe(`${60 - 2}px`);
+        expect(dawn!.querySelector<HTMLElement>("[data-desk-card-face]")!.style.height).toBe(`${60 - 2}px`);
+    expect(dawn!.style.height, "the visible hour takes a press").toBe("60px");
       });
 
       it("draws an overnight visit's continuation into this day, clipped the same way", () => {
@@ -427,7 +431,8 @@ describe("receptionist calendar interactions", () => {
         const night = card("Night Visit");
         expect(night, "the continuation is not dropped").toBeDefined();
         expect(night!.style.top).toBe("0px");
-        expect(night!.style.height).toBe(`${60 - 2}px`);
+        expect(night!.querySelector<HTMLElement>("[data-desk-card-face]")!.style.height).toBe(`${60 - 2}px`);
+    expect(night!.style.height, "the visible hour takes a press").toBe("60px");
       });
 
       it("still draws nothing for a visit wholly outside the visible day", () => {
@@ -490,6 +495,32 @@ describe("receptionist calendar interactions", () => {
     await act(async () => card.click());
     expect(el.querySelector('dialog[aria-labelledby="desk-visit-title"]')).not.toBeNull();
     expect(el.querySelector('section[aria-label="Desk booking"]')).toBeNull();
+  });
+  it("keeps the start right after a short visit tappable: the card's drawn minimum height never takes a tap from the next cell", async () => {
+    // A day opening at 9:45: the server offers 10:30 and 10:45 right after a 10:15-10:30 visit. The owner grid draws that 15-minute card
+    // 28px tall (to 10:43), but only its real 15 minutes may take a press; the 10:30 cell under the rest must stay the tap target.
+    serveOpenings({ chloe: ["10:30", "10:45"] });
+    const short = { ...visit, appointmentId: "short", practitionerId: chloe.id, practitionerName: chloe.name, startsAt: date + "T14:15:00Z", endsAt: date + "T14:30:00Z" };
+    await render("day", [short], { booking: { ...booking, services: [{ id: "svc", name: "Electrolysis", durationMinutes: 15 }] } });
+    const column = el.querySelector<HTMLElement>(`[data-desk-column][data-practitioner-id="${chloe.id}"]`)!;
+    const card = column.querySelector<HTMLButtonElement>("button[data-desk-card]")!;
+    const ten30 = column.querySelector<HTMLButtonElement>(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 10:30 AM"]`)!;
+    // jsdom has no hit testing, so model the browser's: the topmost (by z-index) target whose OWN box holds the point. A card's children must
+    // never take a press themselves (a child drawn below the card's box would otherwise still catch it).
+    for (const child of card.querySelectorAll("*")) expect(child.className, "a card child is never a press target").toContain("pointer-events-none");
+    const z = (node: Element) => Math.max(0, ...[...node.className.matchAll(/(?:^|\s)z-\[?(\d+)\]?(?=\s|$)/g)].map(m => Number(m[1])));
+    const hitAt = (y: number) => [...column.querySelectorAll<HTMLElement>("button[data-desk-slot], button[data-desk-card]")]
+      .filter(node => parseFloat(node.style.top) <= y && y < parseFloat(node.style.top) + parseFloat(node.style.height))
+      .sort((a, b) => z(b) - z(a))[0];
+    expect(column.querySelector<HTMLElement>("[data-desk-card-face]")?.style.height, "the card is still drawn one row tall").toBe(`${ROW_HEIGHT_PX - 2}px`);
+    const centre = (node: HTMLElement) => parseFloat(node.style.top) + parseFloat(node.style.height) / 2;
+    expect(hitAt(centre(ten30)), "the 10:30 cell's centre").toBe(ten30);
+    expect(hitAt(centre(card)), "the card's own time").toBe(card);
+    act(() => ten30.click());
+    expect(el.querySelector('section[aria-label="Desk booking"]')?.textContent).toContain(`Chloe · ${date} · 10:30`);
+    contact.mockResolvedValue({ ok: true, phone: "•••0100", email: "•••@ex…com" });
+    await act(async () => card.click());
+    expect(el.querySelector('dialog[aria-labelledby="desk-visit-title"]')).not.toBeNull();
   });
   it("offers two practitioners the same start, and each cell books its own practitioner, when the server offers both", async () => {
     // A capacity-ON studio: the server offers 10:00 to both, even though Maya already has a visit from 10:00 in her own column.

@@ -73,7 +73,9 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, op
       // outside the visible day still draws nothing. The owner's own placement is unchanged.
       const shownFrom = Math.max(from, HOUR_START * 60), shownTo = Math.min(from + minutes, HOUR_END * 60);
       const placed = shownTo > shownFrom ? gridPlacement(shownFrom - HOUR_START * 60, shownTo - shownFrom) : null;
-      return placed ? [{ row, id: row.appointmentId, from, to: from + minutes, ...placed }] : [];
+      // `hit` is the card's real (visible) interval: only that takes a press. The owner's minimum height draws a short visit taller than it
+      // is, and that drawn overflow must not cover the next start's cell (a 10:15-10:30 card drawn to 10:43 would take the 10:30 cell's taps).
+      return placed ? [{ row, id: row.appointmentId, from, to: from + minutes, hit: Math.max(1, shownTo - shownFrom), ...placed }] : [];
     });
     const bookable = column.date >= today && bookableIds.includes(column.person.id);
     const candidates = bookable ? [...new Set(openings.starts[gridStartsKey(column.date, column.person.id)] ?? [])]
@@ -115,7 +117,7 @@ export function DeskTimeGrid({ today, nowIso, timezone, columns, bookableIds, op
   </div>;
 }
 
-type Card = { row: DeskScheduleRow; id: string; from: number; to: number; top: number; height: number };
+type Card = { row: DeskScheduleRow; id: string; from: number; to: number; hit: number; top: number; height: number };
 
 function DeskColumn({ date, person, cards, bookable, candidates, now, isToday, timezone, onVisit, onBook }: {
   date: string; person: DeskPerson; cards: Card[]; bookable: boolean; candidates: number[]; now: { date: string; minutes: number };
@@ -189,17 +191,23 @@ function DeskColumn({ date, person, cards, bookable, candidates, now, isToday, t
         {formatClockLabel(minutesToHHMM(shown.from), "12h")} to {formatClockLabel(minutesToHHMM(shown.to), "12h")} · {shown.to - shown.from} min
       </span>
     </SlotSelectionOverlay>}
-    {cards.map(({ row, id, top, height }) => {
+    {cards.map(({ row, id, hit, top, height }) => {
       const lane = lanes.get(id)!;
       const tone = resolvePractitionerColor(row.practitionerColor ?? person.color);
       const description = `${formatStudioTime(row.startsAt, timezone)}–${formatStudioTime(row.endsAt, timezone)} · ${row.clientName} · ${row.serviceName} · ${row.practitionerName}`;
+      // The button (the press target) spans the visit's real interval; its face is drawn at the owner grid's height and never takes a press
+      // itself, so where a short card's face overhangs the next start's cell, a tap there reaches the cell.
       return <button key={id} type="button" data-desk-card title={description} aria-label={description} onClick={() => onVisit(row)}
-        className={`absolute z-10 overflow-hidden rounded-lg border border-line ${deskCardTint(tone.token)} pl-2 pr-1.5 text-left text-[11px] leading-tight shadow-sm hover:border-fg-muted`}
-        style={{ top, height, left: laneLeft(lane), right: laneRight(lane) }}>
-        <span aria-hidden="true" data-practitioner-color={tone.token} className={`absolute inset-y-0 left-0 w-1 ${tone.bg}`} />
-        <span className="block truncate font-semibold">{row.clientName}</span>
-        {height >= 26 && <span className="block truncate">{formatStudioTime(row.startsAt, timezone)}–{formatStudioTime(row.endsAt, timezone)}</span>}
-        {height >= 46 && <span className="block truncate text-fg-muted">{row.serviceName}</span>}
+        className="group absolute z-10 overflow-visible text-left text-[11px] leading-tight outline-hidden"
+        style={{ top, height: hit, left: laneLeft(lane), right: laneRight(lane) }}>
+        <span aria-hidden="true" data-desk-card-face=""
+          className={`pointer-events-none absolute inset-x-0 top-0 overflow-hidden rounded-lg border border-line ${deskCardTint(tone.token)} pl-2 pr-1.5 shadow-sm group-hover:border-fg-muted group-focus-visible:ring-2 group-focus-visible:ring-sky-400`}
+          style={{ height }}>
+          <span data-practitioner-color={tone.token} className={`pointer-events-none absolute inset-y-0 left-0 w-1 ${tone.bg}`} />
+          <span className="pointer-events-none block truncate font-semibold">{row.clientName}</span>
+          {height >= 26 && <span className="pointer-events-none block truncate">{formatStudioTime(row.startsAt, timezone)}–{formatStudioTime(row.endsAt, timezone)}</span>}
+          {height >= 46 && <span className="pointer-events-none block truncate text-fg-muted">{row.serviceName}</span>}
+        </span>
       </button>;
     })}
   </CalendarColumnFrame>;
