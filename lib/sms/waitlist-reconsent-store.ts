@@ -144,21 +144,21 @@ export async function recordReconsent(
 export type WaitlistEntryLift = WaitlistLift & { entryStampCleared: boolean };
 
 /**
- * For the two waitlist send paths: a lazy, read-once lift for the entry the text is about. Read only when something suppresses.
- * Any failure is "not lifted".
+ * For the two waitlist send paths: the lift for the entry the text is about. EVERY call is a fresh SQL assessment, never a cached one
+ * (Codex P1 on #2015): the final phone-wide lookup calls it AFTER its own ledger read, so a STOP that committed since an earlier check
+ * is seen by this assessment too, and the lift is refused. Called only when something suppresses. Any failure is "not lifted".
  */
 export function waitlistLiftReader(
   db: Db,
   scope: { studioId: string; entryId?: string; invitationId?: string },
 ): () => Promise<WaitlistEntryLift> {
-  let pending: Promise<WaitlistEntryLift> | null = null;
   const none: WaitlistEntryLift = { ok: false, entryStampCleared: false };
   return () =>
-    (pending ??= (async (): Promise<WaitlistEntryLift> => {
+    (async (): Promise<WaitlistEntryLift> => {
       const entry = await readReconsentEntry(db, scope);
       if (!entry) return none;
       const s = await readReconsentState(db, { studioId: scope.studioId, entryId: entry.entryId, phone: entry.phone });
       if (!s.ok || !s.lifted) return { ok: true, lifted: false, clearedRowIds: [], entryStampCleared: false };
       return { ok: true, lifted: true, clearedRowIds: s.clearedRowIds, entryStampCleared: s.clearedRowIds.includes(entry.entryId) };
-    })().catch(() => none));
+    })().catch(() => none);
 }

@@ -152,7 +152,7 @@ export async function sendWaitlistInvitationSms(args: {
   // Waitlist texts are suppressed by ANY STOP at ANY number, lifted or not (Sam, 5 Dec 2026); the studio's own sender is still the one the
   // text leaves from.
   const suppression = await (args.phoneSuppression ??
-    ((p: string) => lookupPhoneWideSuppression(args.admin, p, { lift })))(phone);
+    ((p: string) => lookupPhoneWideSuppression(args.admin, p, { assessLift: lift })))(phone);
   const suppressionSkip: SmsSkipReason | null = !suppression.ok
     ? "suppression_check_failed"
     : suppression.suppressed

@@ -43,9 +43,9 @@ describe("the waitlist re-consent stays on the waitlist", () => {
 
   it("no appointment-text code passes a lift to the phone-wide suppression read", () => {
     const appointment = all.filter((f) => /lib\/sms\/|app\/api\/|lib\/appointments?\//.test(f.path) && !f.path.startsWith("lib/sms/waitlist-reconsent"));
-    const withLift = appointment.filter((f) => /lookupPhoneWideSuppression\([^)]*\{\s*lift\b/.test(f.text)).map((f) => f.path);
+    const withLift = appointment.filter((f) => /lookupPhoneWideSuppression\([^)]*\{\s*assessLift\b/.test(f.text)).map((f) => f.path);
     expect(withLift).toEqual([]);
-    const waitlist = all.filter((f) => /lookupPhoneWideSuppression\([^)]*\{\s*lift\b/.test(f.text)).map((f) => f.path).sort();
+    const waitlist = all.filter((f) => /lookupPhoneWideSuppression\([^)]*\{\s*assessLift\b/.test(f.text)).map((f) => f.path).sort();
     expect(waitlist).toEqual(["lib/waitlist/delivery/join-ack-sms.ts", "lib/waitlist/delivery/sms.ts"]);
   });
 });

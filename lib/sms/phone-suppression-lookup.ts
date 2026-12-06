@@ -43,8 +43,12 @@ export type WaitlistLift = { ok: true; lifted: boolean; clearedRowIds: readonly 
 export async function lookupPhoneWideSuppression(
   admin: SupabaseClient,
   phone: string,
-  /** Waitlist paths only (invitation and join-acknowledgement texts). Never passed for appointment texts. */
-  opts: { lift?: () => Promise<WaitlistLift> } = {},
+  /**
+   * Waitlist paths only (invitation and join-acknowledgement texts). Never passed for appointment texts. An ASSESSOR, never an answer:
+   * it is called here, after this lookup's own ledger and row reads, so it sees every STOP they saw (Codex P1 on #2015). A precomputed
+   * lift could predate a STOP the ledger read just found and wrongly discard it.
+   */
+  opts: { assessLift?: () => Promise<WaitlistLift> } = {},
 ): Promise<PhoneSuppressionAnswer> {
   const [clients, prospects, ledger] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
@@ -56,13 +60,14 @@ export async function lookupPhoneWideSuppression(
   // 0410 / HON-93: ANY STOP the keyword ledger holds for this phone, at any number and even one a START later lifted (including one from
   // a phone no row carried yet), also suppresses. Waitlist texts are terminal like the row stamps: START does not restore them.
   const suppressed = ledger.stopped || isPhoneSuppressedPhoneWide({ candidates, phone });
-  if (!suppressed || !opts.lift) return { ok: true, suppressed };
+  if (!suppressed || !opts.assessLift) return { ok: true, suppressed };
 
   // 0428: only the client's own verified re-consent at this studio lifts it, and only what SQL vouched for is subtracted: every other
   // matched stamp still suppresses. A failed or thrown lift read leaves the number suppressed.
   let lift: WaitlistLift;
   try {
-    lift = await opts.lift();
+    // Fresh, and strictly after the reads above: a STOP they saw is above any earlier watermark, so SQL refuses the lift.
+    lift = await opts.assessLift();
   } catch {
     return { ok: true, suppressed: true };
   }
