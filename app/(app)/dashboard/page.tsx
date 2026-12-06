@@ -1078,6 +1078,7 @@ export default async function DashboardPage({
             expiringSupplies={expiringSuppliesPromise}
             isOwner={isOwner}
             todayLocal={todayLocal}
+            practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
           />
         </div>
         {/* KEYED like the secondary stack below, for the same reason. */}
@@ -1099,6 +1100,7 @@ export default async function DashboardPage({
             expiringSupplies={expiringSuppliesPromise}
             isOwner={isOwner}
             todayLocal={todayLocal}
+            practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
           />
         </Suspense>
       </section>

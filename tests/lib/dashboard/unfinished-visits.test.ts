@@ -219,6 +219,10 @@ describe("HON-48 B1: Mine narrows the count and the list to the viewer's own vis
     const mine = renderToStaticMarkup(await UnfinishedVisitsNote({ studioId: "S1", nowIso: NOW, practitionerId: "P-even", viewAllHref: "/dashboard/unfinished?who=mine" }));
     expect(mine).toContain("3 of your visits not finished");
     expect(mine).toContain('href="/dashboard/unfinished?who=mine"');
+    // One of the viewer's visits reads naturally, never "1 of your visit".
+    expect(unfinishedTotalLabel(1, true)).toBe("1 of your visits not finished");
+    expect(unfinishedTotalLabel(2, true)).toBe("2 of your visits not finished");
+    expect(unfinishedTotalLabel(1)).toBe("1 visit not finished");
     const all = renderToStaticMarkup(await UnfinishedVisitsNote({ studioId: "S1", nowIso: NOW }));
     expect(all).toContain("6 visits not finished");
     expect(all).toContain('href="/dashboard/unfinished"');
