@@ -1,0 +1,322 @@
+{
+  "app/(app)/GlobalSearch.tsx": {
+    "outlineNone": 2,
+    "bareFocus": 4
+  },
+  "app/(app)/calendar/AppointmentNotesEditor.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "app/(app)/calendar/AppointmentOutcomeRepair.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "app/(app)/calendar/DayColumn.tsx": {
+    "outlineNone": 2,
+    "bareFocus": 3
+  },
+  "app/(app)/calendar/MobileDayTimeline.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/calendar/MoveAppointmentDialog.tsx": {
+    "outlineNone": 4,
+    "bareFocus": 12
+  },
+  "app/(app)/calendar/PostcareSendButton.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/calendar/PractitionerCancelForm.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "app/(app)/calendar/QuickBlockDrawer.tsx": {
+    "outlineNone": 4,
+    "bareFocus": 4
+  },
+  "app/(app)/calendar/QuickBookDrawer.tsx": {
+    "outlineNone": 10,
+    "bareFocus": 20
+  },
+  "app/(app)/calendar/[id]/ManualFeeChargeCard.tsx": {
+    "outlineNone": 2,
+    "bareFocus": 2
+  },
+  "app/(app)/clients/OverviewFrame.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/clients/[id]/BookAppointment.tsx": {
+    "outlineNone": 5,
+    "bareFocus": 9
+  },
+  "app/(app)/clients/[id]/intake/IntakeReviewForm.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "app/(app)/clients/[id]/sessions/[sessionId]/DeleteSessionForm.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 3
+  },
+  "app/(app)/clients/[id]/sessions/[sessionId]/EditSessionStartedAt.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 1
+  },
+  "app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx": {
+    "outlineNone": 8,
+    "bareFocus": 8
+  },
+  "app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx": {
+    "outlineNone": 9,
+    "bareFocus": 9
+  },
+  "app/(app)/dashboard/onboarding/OnboardingModal.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/error.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/financials/statements/statements-chrome.tsx": {
+    "outlineNone": 0,
+    "bareFocus": 7
+  },
+  "app/(app)/records/page.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 1
+  },
+  "app/(app)/records/record-forms.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 1
+  },
+  "app/(app)/settings/availability/page.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/settings/booking/BookingView.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "app/(app)/settings/import/page.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/settings/launch/page.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/settings/machines/page.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/settings/page.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/settings/profile/page.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/settings/services/ServiceFormControls.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "app/(app)/settings/services/page.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/settings/studio/PostcareEditingHelpers.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(app)/settings/team/page.tsx": {
+    "outlineNone": 3,
+    "bareFocus": 0
+  },
+  "app/(auth)/login/page.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/(desk)/desk/DeskTimeGrid.tsx": {
+    "outlineNone": 0,
+    "bareFocus": 1
+  },
+  "app/_components/WaitlistForm.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/_components/marketing/SkipLink.tsx": {
+    "outlineNone": 0,
+    "bareFocus": 12
+  },
+  "app/_components/marketing/primitives.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/admin/studios/new/page.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 4
+  },
+  "app/book/[slug]/NewClientWaitlistForm.tsx": {
+    "outlineNone": 2,
+    "bareFocus": 0
+  },
+  "app/book/[slug]/PublicBookForm.tsx": {
+    "outlineNone": 10,
+    "bareFocus": 0
+  },
+  "app/cancel/[token]/CancelForm.tsx": {
+    "outlineNone": 2,
+    "bareFocus": 0
+  },
+  "app/portal/PortalConsentForms.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/portal/PortalReplyForm.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/portal/login/LoginForm.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "app/reschedule/[token]/RescheduleForm.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "components/add-pricing-form.tsx": {
+    "outlineNone": 3,
+    "bareFocus": 6
+  },
+  "components/area-picker.tsx": {
+    "outlineNone": 2,
+    "bareFocus": 2
+  },
+  "components/body-map-area-picker.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "components/chip-selector.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "components/client-budget-card.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "components/client-form.tsx": {
+    "outlineNone": 4,
+    "bareFocus": 8
+  },
+  "components/client-personal-notes-editor.tsx": {
+    "outlineNone": 2,
+    "bareFocus": 4
+  },
+  "components/client-pinned-notes-card.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 1
+  },
+  "components/client-search.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "components/client-tags-card.tsx": {
+    "outlineNone": 2,
+    "bareFocus": 1
+  },
+  "components/clinical-notes-section.tsx": {
+    "outlineNone": 3,
+    "bareFocus": 6
+  },
+  "components/confirm-dialog.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "components/intake/intake-question-field.tsx": {
+    "outlineNone": 2,
+    "bareFocus": 4
+  },
+  "components/legal-identity-form.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "components/log-electrolysis-entry-form.tsx": {
+    "outlineNone": 6,
+    "bareFocus": 12
+  },
+  "components/log-laser-entry-form.tsx": {
+    "outlineNone": 5,
+    "bareFocus": 10
+  },
+  "components/multi-area-picker.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 1
+  },
+  "components/multi-chip-selector.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "components/portal-messages-card.tsx": {
+    "outlineNone": 3,
+    "bareFocus": 2
+  },
+  "components/probe-lot-select.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 1
+  },
+  "components/profile-tab-bar.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "components/session-payment-prepare-card.tsx": {
+    "outlineNone": 3,
+    "bareFocus": 3
+  },
+  "components/session-performer-line.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 2
+  },
+  "components/settings/view-heading.tsx": {
+    "outlineNone": 2,
+    "bareFocus": 0
+  },
+  "components/sms/WaitlistSmsConsentFieldset.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "components/treatment-plan-attachment.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 1
+  },
+  "components/treatment-plans-card.tsx": {
+    "outlineNone": 6,
+    "bareFocus": 6
+  },
+  "components/treatment-schedule-editor.tsx": {
+    "outlineNone": 7,
+    "bareFocus": 6
+  },
+  "components/treatment-time-card.tsx": {
+    "outlineNone": 3,
+    "bareFocus": 3
+  },
+  "components/waitlist/declined-section.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "components/waitlist/profile-fields.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  },
+  "components/waitlist/workspace-header.tsx": {
+    "outlineNone": 1,
+    "bareFocus": 0
+  }
+}

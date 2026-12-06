@@ -78,7 +78,7 @@ function evaluateUnsafe(w: World, impl: Impl): Evaluation {
   if (!compare?.ok) return failed(compare, "parseCompare");
   const prContext = impl.parsePrContext(rawPrContextFor(w), { expectedNumber: w.pr.number });
   if (!prContext?.ok) return failed(prContext, "parsePrContext");
-  const base = impl.bindBase({ key, productionRef: PRODUCTION_REF, compare: compare.record, prContext: prContext.record });
+  const base = impl.bindBase({ key, productionRefs: [PRODUCTION_REF], compare: compare.record, prContext: prContext.record });
   if (!base?.ok) return failed(base, "bindBase");
 
   const headBranchPrs = impl.parseHeadBranchPrs(rawHeadBranchPrsFor(w), { headRef: key.headRef });

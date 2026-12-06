@@ -1,4 +1,5 @@
 import "server-only";
+import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmailSafely } from "./send-appointment";
 import { resolveReplyTo, studioClientContactEmail } from "@/lib/email/studio-identity";
@@ -200,9 +201,10 @@ export async function notifyAppointmentMoved(
     const start = new Date(row.starts_at);
     const serviceName = row.service?.name ?? "your appointment";
     const studioName = row.studio?.name ?? "the studio";
-    // Post-commit row → the NEW practitioner. Include the display name only when
-    // present; never an id. Absent name falls back to neutral phrasing.
-    const practitionerName = row.practitioner?.display_name ?? null;
+    // Post-commit row → the NEW practitioner. Never an id or an email address
+    // (HON-48): a blank or email-shaped name reads "your practitioner"; no
+    // practitioner at all falls back to neutral phrasing.
+    const practitionerName = clientFacingPractitionerName(row.practitioner);
 
     // Stateless HMAC token (no stored raw token) → the neutral manage + reschedule links.
     const token = generateCancellationToken(row.id, start);

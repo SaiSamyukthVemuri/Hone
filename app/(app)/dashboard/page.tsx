@@ -50,12 +50,12 @@ import {
   formatTimeForStudio,
   localTimeString12h,
   localLongDate,
+  localWeekdayDate,
   resolveTimeFormat,
   todayInTz,
   utcInstantFromLocal,
   type TimeFormat,
 } from "@/lib/booking/tz";
-import { FormattedToday } from "@/components/formatted-date-time";
 import {
   getNewClientReadiness,
   type NewClientReadiness,
@@ -828,7 +828,7 @@ export default async function DashboardPage({
       <header className="flex flex-wrap items-center justify-between gap-3 [--color-accent:#4d405b] [--color-accent-hover:#41354e] [--color-accent-active:#372d43] lg:order-first lg:col-span-2">
         <div className="flex min-w-0 flex-col gap-1">
           <SectionLabel as="p">
-            <FormattedToday format="weekday-date" />
+            {localWeekdayDate(renderNow, studio.timezone)}
           </SectionLabel>
           <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Dashboard</h1>
           <DashboardGreeting displayName={practitioner.display_name} />
@@ -1477,6 +1477,7 @@ function AppointmentRow({
           ) : null}
           rebookHref={rebookHref}
           chartHref={chartHref}
+          clientHref={appt.client ? `/clients/${appt.client_id}` : undefined}
           nextAction={nextAction.href !== chartHref || nextAction.label === "Finish visit" ? nextAction : null}
           consultation={{
             href: `/clients/${appt.client_id}?tab=treatment`,

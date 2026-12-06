@@ -73,15 +73,11 @@ export function DashboardTreatmentMemory({
   summary: DashboardTreatmentDisclosureSummary;
   timeZone: string;
 }) {
-  // practitioner feedback (26 Nov): the last visit's details are ON the card by default, no click needed. The button is now only a
-  // secondary "hide / show"; it starts open. The details are still read by the server on request, after it re-checks
-  // the appointment belongs to this studio, and never travel in the page payload.
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [result, setResult] = useState<PrepMemoryResult | null>(null);
   // The in-flight read, so it can be cancelled on unmount and never started twice.
   const inflight = useRef<AbortController | null>(null);
   const regionId = useId();
-  const showable = !summary.unavailable && summary.hasTreatment;
 
   // A plain GET fetch (not a server action): server actions run one at a time on the client, so a read started on mount would
   // hold a pinned-note save behind it. The route re-checks the session and studio server-side (prep-memory/route.ts).
@@ -108,17 +104,10 @@ export function DashboardTreatmentMemory({
     }
   }
 
-  useEffect(() => {
-    if (showable && open) void load();
-    // Cancel the read if the row unmounts (a day change, a navigation). Clearing the ref lets a remounted effect start fresh.
-    return () => {
-      inflight.current?.abort();
-      inflight.current = null;
-    };
-    // Runs on mount AND when the row first becomes showable while open (a first read that was unavailable, then a later
-    // revalidation that succeeds). load() skips a kept answer and an in-flight call, so a re-render never refetches.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showable]);
+  useEffect(() => () => {
+    inflight.current?.abort();
+    inflight.current = null;
+  }, []);
 
   // Truthful ordering of the three genuinely different states. "We could not
   // read it" must never render as "this client has no treatment history": that
@@ -139,7 +128,7 @@ export function DashboardTreatmentMemory({
   function toggle() {
     const next = !open;
     setOpen(next);
-    if (next) load();
+    if (next) void load();
   }
 
   return (
@@ -161,8 +150,9 @@ export function DashboardTreatmentMemory({
            but the hit area matches every other control on the row. It was the
            height of its own text, which this PR made worse by putting it on
            the future-day path, where preparing on a phone is the whole point. */
-        className="inline-flex min-h-[44px] min-w-0 max-w-full items-center self-start py-2 text-left text-[11px] font-medium text-blue-700 underline underline-offset-2 [overflow-wrap:anywhere] hover:text-blue-900 dark:text-blue-300"
+        className="inline-flex min-h-[44px] min-w-0 max-w-full items-center self-start py-2 text-left text-xs font-medium text-fg-muted [overflow-wrap:anywhere] hover:text-fg"
       >
+        <span aria-hidden="true" className="mr-1.5">{open ? "▾" : "▸"}</span>
         {open
           ? "Hide last visit details"
           : "Last visit details"}
