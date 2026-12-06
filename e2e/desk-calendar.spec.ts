@@ -217,13 +217,16 @@ async function tapRightAfterShortVisit(page: Page, testInfo: TestInfo, device: D
   await expect(cell).toBeVisible();
   const card = page.locator(`[data-desk-column][data-practitioner-id="${member.practitionerId}"] button[data-desk-card]`);
   await expect(card).toHaveCount(1);
+  // A viewport screenshot, taken BEFORE measuring: a full-page one resizes the viewport while it captures, and on the emulated phone and
+  // iPad the page came back scrolled about 35px away, so a point measured before it no longer lay over the same cell afterwards.
+  await page.screenshot({ path: testInfo.outputPath(`desk-short-visit-${device}.png`) });
   const face = (await card.locator("[data-desk-card-face]").boundingBox())!;
   const box = (await cell.boundingBox())!;
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   expect(face.y + face.height, "the drawn card overhangs the 10:30 cell's centre").toBeGreaterThan(y);
   expect(await page.evaluate(([px, py]) => (document.elementFromPoint(px, py)?.closest("[data-desk-start]") as HTMLElement | null)?.dataset.deskStart ?? null,
     [x, y] as const), "the browser's hit test at the 10:30 cell's centre").toBe(String(10 * 60 + 30));
-  await page.screenshot({ path: testInfo.outputPath(`desk-short-visit-${device}.png`), fullPage: true });
+  // Nothing runs between the hit test and the press at that same point.
   if (device === "desktop") await page.mouse.click(x, y);
   else await page.touchscreen.tap(x, y);
   await expect(page.getByRole("dialog", { name: "Appointment booking" })).toContainText(`${member.displayName} · ${date} · 10:30`);

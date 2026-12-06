@@ -522,6 +522,31 @@ describe("receptionist calendar interactions", () => {
     await act(async () => card.click());
     expect(el.querySelector('dialog[aria-labelledby="desk-visit-title"]')).not.toBeNull();
   });
+  it("books 10:30 from a finger at the 10:30 cell's centre, under a short visit's drawn card: a quick tap and a held lift", () => {
+    vi.useFakeTimers();
+    try {
+      type OnBook = (date: string, person: string, time: string, duration?: number) => void;
+      const onBook = vi.fn<OnBook>();
+      const short = { ...visit, appointmentId: "short", practitionerId: chloe.id, practitionerName: chloe.name, startsAt: date + "T14:15:00Z", endsAt: date + "T14:30:00Z" };
+      act(() => root.render(createElement(DeskTimeGrid, {
+        today: date, nowIso: date + "T12:00:00Z", timezone: booking.timezone, bookableIds: [chloe.id], onVisit: vi.fn(), onBook,
+        openings: { status: "ready", starts: { [`${date}|${chloe.id}`]: [585, 630, 645] } }, // 9:45, 10:30, 10:45
+        columns: [{ date, person: { ...chloe, color: undefined }, heading: "Chloe", visits: [short] }],
+      })));
+      const ten30 = el.querySelector<HTMLButtonElement>(`button[data-desk-slot][data-desk-start="630"]`)!;
+      const y = parseFloat(ten30.style.top) + parseFloat(ten30.style.height) / 2; // jsdom: the column's top is 0, so this is its clientY
+      const finger = (type: string) => {
+        const point = { clientX: 5, clientY: y, identifier: 1, target: ten30 };
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperties(event, { touches: { value: type === "touchend" ? [] : [point] }, changedTouches: { value: [point] } });
+        act(() => { ten30.dispatchEvent(event); });
+      };
+      finger("touchstart"); finger("touchend"); act(() => ten30.click()); // a quick tap: the browser's click books it
+      act(() => { vi.advanceTimersByTime(1000); });
+      finger("touchstart"); act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS); }); finger("touchend"); act(() => ten30.click()); // a held lift
+      expect(onBook.mock.calls).toEqual([[date, chloe.id, "10:30"], [date, chloe.id, "10:30"]]);
+    } finally { vi.useRealTimers(); }
+  });
   it("offers two practitioners the same start, and each cell books its own practitioner, when the server offers both", async () => {
     // A capacity-ON studio: the server offers 10:00 to both, even though Maya already has a visit from 10:00 in her own column.
     serveOpenings({ maya: ["10:00", "11:00"], chloe: ["10:00", "11:00"] });
