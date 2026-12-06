@@ -66,6 +66,14 @@ describe("old readings are kept exactly", () => {
     expect(selectableApilusModalities("thermo", "dectro-apilus:senior-3g", null)).toEqual(["Multiplex", "Microflash", "Thermoflash"]);
     expect(selectableApilusModalities("blend", "dectro-apilus:junior-3g", null)).toEqual(["Omniblend"]);
   });
+  it("keeps the saved and draft choices distinct, deduplicated and in the active family", () => {
+    const options = selectableApilusModalities("thermo", "Dectro xCell", "Microflash", "Thermoflash");
+    expect(options).toEqual(["Picoflash", "Meloflash", "Multiplex", "Synchro", "Microflash", "Thermoflash"]);
+    expect(selectableApilusModalities("thermo", "Dectro xCell", "Microflash", "Microflash")).toEqual(options.slice(0, -1));
+    expect(selectableApilusModalities("blend", "Dectro xCell", "Microflash", "Thermoflash")).toEqual(
+      selectableApilusModalities("blend", "Dectro xCell", null),
+    );
+  });
   it("Flash is the label of the stored Thermoflash value; nothing stored is renamed", () => {
     expect(apilusModalityLabel("Thermoflash")).toBe("Flash");
     expect(APILUS_MODALITIES_BY_MODE.thermo).toContain("Thermoflash");
@@ -73,8 +81,8 @@ describe("old readings are kept exactly", () => {
   });
   it("the treatment-area form offers the narrowed list for its chosen machine, keeping the stored value", () => {
     const form = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
-    expect(form).toContain("selectableApilusModalities(mode, modelForModes, draft.apilusModality)");
-    expect(form).toContain('selectableApilusModalities("thermo", modelForModes, draft.apilusModality)');
+    expect(form).toContain("selectableApilusModalities(mode, modelForModes, block?.apilus_modality, draft.apilusModality)");
+    expect(form).toContain('selectableApilusModalities("thermo", modelForModes, block?.apilus_modality, draft.apilusModality)');
     // A saved area narrows by its OWN stored model while (or if) the machine panel has not reported one (Chloe, #2016 capture d).
     expect(form).toContain("const modelForModes = chosenModel ?? block?.machine_profile_id ?? null;");
     expect(form).not.toMatch(/\(multiplexSelected \? APILUS_MODALITIES_BY_MODE\.thermo : modalityOptions\)/);

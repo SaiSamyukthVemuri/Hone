@@ -339,6 +339,22 @@ describe("the readings placement is for MultiPlex only", () => {
 });
 
 describe("saved areas", () => {
+  it.each(["Microflash", "Thermoflash"])("keeps saved %s available after changing an xCell draft", async (saved) => {
+    await mount({ ...BLOCK, mode: "thermo", machine_profile_id: "dectro-apilus:xcell", apilus_modality: saved });
+    const select = () => modalitySelect(host!)!;
+    const choose = async (value: string) => {
+      await act(async () => {
+        select().value = value;
+        select().dispatchEvent(new Event("change", { bubbles: true }));
+      });
+      expect(select().value).toBe(value);
+    };
+    expect(select().value).toBe(saved);
+    await choose("Picoflash");
+    expect(Array.from(select().options, (option) => option.value)).toEqual(["", "Picoflash", "Meloflash", "Multiplex", "Synchro", saved]);
+    await choose(saved);
+  });
+
   it("an area already holding xCell values never offers MultiPlex (today's refusal stands)", async () => {
     await mount({ ...BLOCK, mode: "thermo", machine_profile_id: "dectro-apilus:xcell" });
     await openPanel();
