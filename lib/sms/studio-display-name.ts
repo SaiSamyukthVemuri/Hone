@@ -41,3 +41,16 @@ export async function readStudioSmsDisplayName(db: unknown, studioId: string): P
     return null;
   }
 }
+
+/**
+ * The name a studio's TEXT carries (Sam's decision 3): its confirmed short name when set (read here if the row in hand lacks the column),
+ * otherwise its name. Never throws; a failed read falls back to the name.
+ */
+export async function resolveStudioSmsName(
+  db: unknown,
+  studio: { id: string; name?: string | null; sms_display_name?: string | null },
+): Promise<string> {
+  if (typeof studio.sms_display_name === "string" && studio.sms_display_name.trim()) return studioSmsDisplayName(studio);
+  const short = await readStudioSmsDisplayName(db, studio.id);
+  return studioSmsDisplayName({ name: studio.name ?? null, sms_display_name: short });
+}

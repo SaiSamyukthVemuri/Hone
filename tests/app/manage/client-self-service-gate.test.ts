@@ -53,6 +53,8 @@ const scenario = {
   studioSlug: WAITLISTED_SLUG as string | null,
   // HON-47. The studio's persisted self-service flags; absent = today's row.
   flags: {} as Record<string, boolean>,
+  // HON-93: the owner-confirmed short name (#2012's column). Returned only when the read asks for it, like the real projection.
+  smsDisplayName: null as string | null,
 };
 
 // THE FAKE HONOURS THE PROJECTION, because a fake that returns columns the
@@ -114,7 +116,12 @@ function makeQuery(table: string) {
       // today's defaults and every existing assertion keeps its meaning.
       if (table === "studios") {
         return {
-          data: { id: "22222222-2222-4222-8222-222222222222", name: "Test Studio", ...scenario.flags },
+          data: {
+            id: "22222222-2222-4222-8222-222222222222",
+            name: "Test Studio",
+            ...scenario.flags,
+            ...(projection.includes("sms_display_name") && scenario.smsDisplayName ? { sms_display_name: scenario.smsDisplayName } : {}),
+          },
           error: null,
         };
       }
@@ -221,6 +228,7 @@ beforeEach(() => {
     service: TREATMENT,
     studioSlug: OPEN_SLUG,
     flags: {},
+    smsDisplayName: null,
   });
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
 });
@@ -305,5 +313,40 @@ describe("all three off (the selected initial policy)", () => {
     const html = await render();
     expect(html).toContain("This manage link can't be used right now.");
     expect(html).not.toContain("Appointments are managed by the studio.");
+  });
+});
+
+// HON-93 (Privacy addendum B.2): the page a text links to names the studio at the top, as the same string the texts carry; a link that
+// does not resolve names no studio at all.
+describe("the studio header", () => {
+  const HEADER = 'data-testid="studio-link-header"';
+  it("a manageable appointment: the studio's name heads the page, then what the page is", async () => {
+    const html = await render();
+    expect(html).toContain(HEADER);
+    expect(html.indexOf(HEADER)).toBeLessThan(html.indexOf("Manage appointment"));
+    expect(html).toContain("Your appointment with Test Studio");
+  });
+  it("the owner-confirmed short name, when set, is the name shown", async () => {
+    scenario.smsDisplayName = "Test Short";
+    const html = await render();
+    expect(html).toContain("Your appointment with Test Short");
+    expect(html).toContain("reply STOP to any text from Test Short");
+  });
+  it("the studio-managed state still names the studio", async () => {
+    scenario.flags = { client_cancellation_enabled: false, client_reschedule_enabled: false, client_portal_enabled: false };
+    const html = await render();
+    expect(html).toContain(HEADER);
+    expect(html).toContain("Your appointment with Test Studio");
+  });
+  it("an unknown token or a past appointment names no studio", async () => {
+    scenario.tokenResolves = false;
+    let html = await render();
+    expect(html).not.toContain(HEADER);
+    expect(html).not.toContain("Test Studio");
+    scenario.tokenResolves = true;
+    scenario.startsAt = new Date(Date.now() - 86_400_000).toISOString();
+    html = await render();
+    expect(html).not.toContain(HEADER);
+    expect(html).not.toContain("Test Studio");
   });
 });

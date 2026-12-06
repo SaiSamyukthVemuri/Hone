@@ -1,5 +1,6 @@
 "use server";
 
+import { studioSmsDisplayName } from "@/lib/sms/studio-display-name";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { loadCommunicationName } from "@/lib/clients/communication-name-loader";
@@ -2127,7 +2128,8 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         // Codex 4794836179: bound to the number submitted WITH the agreement; a phone changed meanwhile records nothing.
         agreedPhone: normalizePhoneForSms(phone) ?? "",
         purposes: SMS_CONSENT_PURPOSES,
-        wordingText: appointmentSmsConsentWording(studio.name),
+        // HON-93: the same name the box showed (the page passes studioSmsDisplayName of the same `*` row).
+        wordingText: appointmentSmsConsentWording(studioSmsDisplayName(studio)),
         wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
       });
       if (!recorded.ok) {

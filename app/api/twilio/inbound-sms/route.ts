@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { resolveHelpReplyStudio } from "@/lib/sms/help-reply-studio";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
   isHelpKeyword,
@@ -20,6 +21,7 @@ import {
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
 import {
   APPOINTMENT_SMS_HELP_REPLY,
+  appointmentSmsHelpReply,
   FREE_TEXT_STOP_EMAIL_REPLY,
   FREE_TEXT_STOP_REPLY,
   START_RESUMED_REPLY,
@@ -93,8 +95,8 @@ function messageTwiml(text: string): string {
 
 // STOP-family keywords get an EMPTY response. The opt-out confirmation a person receives is the carrier's / Twilio's own (on a toll-free
 // number the carrier answers STOP itself and Twilio blocks the number, so a <Message> from here would be a duplicate or fail 21610).
-// HELP/INFO keep Hone's reply. START/UNSTOP also get an EMPTY response: the provider's own opt-in confirmation is the reply.
-const HELP_TWIML = messageTwiml(APPOINTMENT_SMS_HELP_REPLY);
+// HELP/INFO get the studio's reply (HON-93: the studio whose number was texted, else no studio named). START/UNSTOP also get an EMPTY
+// response: the provider's own opt-in confirmation is the reply.
 
 const EMPTY_TWIML =
   '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
@@ -204,9 +206,16 @@ export async function POST(req: Request): Promise<Response> {
     typeof formParams.MessageSid === "string" ? formParams.MessageSid : null;
 
   if (isHelpKeyword(body)) {
-    // HELP / INFO: a reply to the sender, nothing proactive, no data read or written, the body is not logged.
+    // HELP / INFO: a reply to the sender, nothing proactive, nothing written, the body is not logged. The only read is the studio
+    // configuration behind the number texted (HON-93), never a client; an uncertain answer gives the reply that names no studio.
     logEvent("twilio_inbound_help", { messageSid });
-    return twimlResponse(HELP_TWIML);
+    let studio: Awaited<ReturnType<typeof resolveHelpReplyStudio>> = null;
+    try {
+      studio = await resolveHelpReplyStudio(createAdminClient(), to);
+    } catch {
+      studio = null; // no database: the reply that names no studio, never an error
+    }
+    return twimlResponse(messageTwiml(studio ? appointmentSmsHelpReply(studio) : APPOINTMENT_SMS_HELP_REPLY));
   }
 
   if (isStartKeyword(body)) {

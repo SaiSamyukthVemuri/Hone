@@ -1,4 +1,5 @@
 import "server-only";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely, type SendSmsResult } from "@/lib/sms/twilio";
@@ -150,7 +151,7 @@ export async function sendWaitlistJoinAckSms(args: {
   }
 
   const to = normalizePhoneForSms(phone) as string;
-  const body = buildWaitlistJoinAckSms({ studioName: args.studio.name ?? "" });
+  const body = buildWaitlistJoinAckSms({ studioName: await resolveStudioSmsName(args.admin, args.studio) });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
 
   let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164 });
