@@ -7,6 +7,7 @@ name: build probe
 on:
   push:
     branches: [ci/private-run-measure]
+    paths-ignore: [".github/workflows/cache-save-probe.yml"]
 
 permissions:
   contents: read
