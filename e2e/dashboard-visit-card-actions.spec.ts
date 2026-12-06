@@ -21,7 +21,7 @@ import {
 
 const T = 20_000;
 
-test("visit card: one action row, yellow pins, blue reminder, last visit details open with no click", async ({ page }) => {
+test("visit card: one action row, yellow pins, blue reminder, last visit details open on request", async ({ page }) => {
   const studio = await seedE2eStudio();
   const { clientId, appointmentId } = await seedE2eDashboardMemoryClient(studio, {
     cautionNote: "Avoid the jawline",

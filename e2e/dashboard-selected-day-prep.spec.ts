@@ -429,8 +429,7 @@ test.describe("the full treatment is not in the page payload (each row loads its
         SENTINELS.probeLot,
         { timeout: T },
       );
-      // Every row now loads ITS OWN details on first render, so the other client's chart is legitimately on the page
-      // under its own row; what must hold is that the first row never receives it.
+      await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(1);
       const html = await page.getByTestId("dashboard-memory-full").first().innerHTML();
       expect(
         html.includes("SENTINELLOT-OTHER-ROW"),
@@ -552,13 +551,12 @@ test.describe("a rejected disclosure fails to its own line", () => {
     });
 
     await test.step("27. the NEIGHBOURING row is still usable once transport recovers", async () => {
-      // BOTH rows failed on mount. Transport recovers; only row B is closed and reopened, which retries its read.
       await page.unroute("**/dashboard/prep-memory**");
       const toggleB = page.getByTestId("dashboard-memory-toggle").nth(1);
-      await expect(page.getByTestId("dashboard-memory-unavailable")).toHaveCount(2);
-      await closeLastVisitDetails(toggleB);
+      await expect(page.getByTestId("dashboard-memory-unavailable")).toHaveCount(1);
+      await expect(toggleB).toHaveAttribute("aria-expanded", "false");
       await ensureLastVisitDetailsOpen(toggleB);
-      await expect(page.getByTestId("dashboard-memory-full").nth(1)).toContainText(
+      await expect(page.getByTestId("dashboard-memory-full").first()).toContainText(
         "SENTINELLOT-ROW-B",
         { timeout: T },
       );
