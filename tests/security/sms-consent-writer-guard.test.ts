@@ -100,6 +100,7 @@ describe("the owner number-setup consent has one writer of its own", () => {
       expect.stringMatching(/^grant execute on function public\.consume_studio_sms_test_verification\([^)]*\) to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.purge_expired_studio_sms_test_verifications\(\) to service_role;$/),
       expect.stringMatching(/^grant execute on function public\.sms_help_studio_for_number\(text\) to service_role;$/),
+      expect.stringMatching(/^grant execute on function public\.studio_sms_campaign_sweep_batch\(integer\) to service_role;$/),
     ]);
     expect(code).toMatch(/security definer/);
     expect(code).toMatch(/before update or delete on public\.studio_sms_sender_owner_consents/);
@@ -155,6 +156,30 @@ describe("the owner number-setup consent has one writer of its own", () => {
     }
     // The redefinition comes after the identities table it reads.
     expect(start).toBeGreaterThan(code.indexOf("create table public.studio_sms_identities"));
+  });
+
+  it("0429: the campaign sweep lists studios through one narrow definer (0191 revoked the senders table from service_role)", () => {
+    const start = code.indexOf("create or replace function public.studio_sms_campaign_sweep_batch(");
+    expect(start).toBeGreaterThan(-1);
+    const body = code.slice(start, code.indexOf("$$;", code.indexOf("as $$", start)));
+    expect(body).toMatch(/returns table \(studio_id uuid\)/);
+    expect(body).toMatch(/security definer/);
+    expect(body).toMatch(/set search_path = pg_catalog, pg_temp/);
+    expect(body).toMatch(/s\.status = 'active'/);
+    // Least recently checked first, never-checked first, ties by studio id: every sender is reached.
+    expect(body).toMatch(/order by min\(b\.checked_at\) asc nulls first, s\.studio_id asc/);
+    expect(body).toMatch(/limit least\(greatest\(coalesce\(p_limit, 0\), 0\), 500\)/);
+    // It returns studio ids only: no number, no sid, no status.
+    const select = body.slice(body.indexOf("as $$"));
+    expect(select).not.toMatch(/phone_number|messaging_service_sid|phone_number_sid/);
+    for (const role of ["public", "anon", "authenticated", "service_role"]) {
+      expect(code).toMatch(new RegExp(`revoke execute on function public\\.studio_sms_campaign_sweep_batch\\(integer\\) from ${role};`));
+    }
+    const down = readFileSync("supabase/rollbacks/0429_studio_sms_sender_owner_consents.down.sql", "utf8");
+    expect(down).toContain("drop function if exists public.studio_sms_campaign_sweep_batch(integer);");
+    const sweep = readFileSync("lib/sms/campaign-binding-sync.ts", "utf8");
+    expect(sweep).toContain('args.admin.rpc("studio_sms_campaign_sweep_batch", { p_limit: SWEEP_LIMIT })');
+    expect(sweep).not.toMatch(/\.from\(\s*["']studio_sms_senders["']/);
   });
 
   it("0429 DOWN restores 0426's HELP lookup body before dropping the identities table, so HELP keeps answering", () => {

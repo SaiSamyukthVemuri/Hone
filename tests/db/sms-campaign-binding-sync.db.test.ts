@@ -72,3 +72,42 @@ describe("the checked_at the caller read decides whether its write lands", () =>
     expect(await resolve()).toEqual([]);
   });
 });
+
+// Codex P2 (4818552179, 4818552187): 0191 revoked studio_sms_senders from service_role, so the sweep lists studios through 0429's
+// studio_sms_campaign_sweep_batch: active senders only, least recently checked first (never checked first), studio ids only.
+describe("0429 studio_sms_campaign_sweep_batch", () => {
+  const batch = (limit: number) =>
+    asRole("service_role", (q) => q(`select studio_id from public.studio_sms_campaign_sweep_batch($1)`, [limit])).then((r) =>
+      r.rows.map((x) => x.studio_id as string),
+    );
+
+  it("service_role cannot read the senders table directly, and only service_role may execute the batch", async () => {
+    await expect(asRole("service_role", (q) => q(`select studio_id from public.studio_sms_senders limit 1`))).rejects.toMatchObject({ code: "42501" });
+    for (const [role, allowed] of [["anon", false], ["authenticated", false], ["service_role", true]] as const) {
+      const r = await adminQuery(`select has_function_privilege($1, 'public.studio_sms_campaign_sweep_batch(integer)', 'execute') p`, [role]);
+      expect(r.rows[0]!.p, role).toBe(allowed);
+    }
+  });
+
+  it("returns studios with an active sender, never-checked first, then least recently checked", async () => {
+    const fresh = await seedStudio("hon93-sync-batch");
+    try {
+      await adminQuery(
+        `insert into public.studio_sms_senders
+           (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
+            messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
+            provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
+         values ($1,'twilio','active','US',$2,$2,$3,$4,$5,now(),$6,1,now(),now())`,
+        [fresh.studioId, "+15555550412", "PN" + "6".repeat(32), "MG" + "6".repeat(32), "hone-sms-" + "6".repeat(32), fresh.practitionerId],
+      );
+      const all = await batch(500);
+      expect(all).toContain(S.studioId);
+      // The never-checked studio comes before the one checked above.
+      expect(all.indexOf(fresh.studioId)).toBeLessThan(all.indexOf(S.studioId));
+      expect(await batch(0)).toEqual([]);
+    } finally {
+      await adminQuery(`delete from public.studio_sms_senders where studio_id = $1`, [fresh.studioId]).catch(() => {});
+      await adminQuery(`delete from public.studios where id = $1`, [fresh.studioId]).catch(() => {});
+    }
+  });
+});

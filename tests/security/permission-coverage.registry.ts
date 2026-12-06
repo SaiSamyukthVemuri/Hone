@@ -789,6 +789,8 @@ export const RPC_NAMES: readonly string[] = [
   "consume_studio_sms_test_verification",
   // HON-93 0429: the clock purge of expired test-number verifications, from app/api/cron/sms-test-verification-purge/route.ts.
   "purge_expired_studio_sms_test_verifications",
+  // HON-93 0429: the campaign sweep's studio list (0191 revoked studio_sms_senders from service_role), from lib/sms/campaign-binding-sync.ts.
+  "studio_sms_campaign_sweep_batch",
   "resolve_new_client_waitlist_invitation",
   "resolve_waitlist_invitation_followup",
   "resolve_waitlist_invitation_recipient_identity",

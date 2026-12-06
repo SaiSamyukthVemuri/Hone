@@ -68,20 +68,17 @@ function db(init: { senders?: Sender[]; binding?: Binding | null; stateFails?: b
           .map((s) => ({ messaging_service_sid: s.messaging_service_sid, phone_number: s.phone_number }));
         return Promise.resolve({ data: rows, error: null });
       }
+      if (fn === "studio_sms_campaign_sweep_batch") {
+        return Promise.resolve({ data: senders.some((x) => x.status === "active") ? [{ studio_id: STUDIO }] : [], error: null });
+      }
       if (fn === "sms_send_permission_facts") {
         return Promise.resolve({ data: { phone: "+16475550123", purposes: ["appointment_confirmations", "appointment_reminders"], unworded_consent: false, keywords: [] }, error: null });
       }
       return Promise.resolve({ data: true, error: null });
     },
     from(table: string) {
-      expect(table).toBe("studio_sms_senders");
-      const chain = {
-        select: () => chain,
-        eq: () => chain,
-        order: () => chain,
-        limit: () => Promise.resolve({ data: [{ studio_id: STUDIO }], error: null }),
-      };
-      return chain;
+      // 0191 revoked every privilege on studio_sms_senders from service_role: a direct read always fails, so nothing may try one.
+      throw new Error(`no direct table read (${table})`);
     },
   } as unknown as SupabaseClient;
   return { admin, writes, binding: () => binding };
@@ -263,6 +260,71 @@ describe("the sweep", () => {
   it("checks each studio with an active sender and counts outcomes", async () => {
     const d = db();
     expect(await syncCampaignBindings({ admin: d.admin, provider })).toEqual({ checked: 1, recorded: 1, refused: 0, skipped: 0, failed: 0, read_failed: false });
+  });
+
+  it("lists studios through 0429's definer only (0191 revoked the senders table from service_role); a failed list is read_failed", async () => {
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const admin = {
+      rpc: (fn: string, a: Record<string, unknown> = {}) => {
+        calls.push([fn, a]);
+        return Promise.resolve({ data: null, error: { code: "42501" } });
+      },
+      from: (t: string) => {
+        throw new Error(`no direct table read (${t})`);
+      },
+    } as unknown as SupabaseClient;
+    expect(await syncCampaignBindings({ admin, provider })).toEqual({ checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: true });
+    expect(calls).toEqual([["studio_sms_campaign_sweep_batch", { p_limit: 200 }]]);
+  });
+
+  it("takes the least recently checked first (never checked first, ties by studio id), so 450 senders are all checked in three runs", async () => {
+    const ids = Array.from({ length: 450 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const mg = (i: number) => `MG${i.toString(16).padStart(32, "0")}`;
+    const checked = new Map<string, number>();
+    let clock = 0;
+    const seen = new Set<string>();
+    const admin = {
+      rpc(fn: string, a: Record<string, unknown> = {}) {
+        if (fn === "studio_sms_campaign_sweep_batch") {
+          const order = [...ids].sort((x, y) => {
+            const cx = checked.get(x), cy = checked.get(y);
+            if (cx === undefined && cy !== undefined) return -1;
+            if (cy === undefined && cx !== undefined) return 1;
+            if (cx !== undefined && cy !== undefined && cx !== cy) return cx - cy;
+            return x < y ? -1 : x > y ? 1 : 0;
+          });
+          return Promise.resolve({ data: order.slice(0, Number(a.p_limit)).map((studio_id) => ({ studio_id })), error: null });
+        }
+        if (fn === "get_live_studio_sms_sender_registration_state") {
+          const i = ids.indexOf(String(a.p_studio_id));
+          seen.add(ids[i]);
+          const at = checked.get(ids[i]);
+          return Promise.resolve({
+            data: {
+              senders: [{ id: `s-${i}`, studio_id: ids[i], status: "active", phone_number: `+1212555${String(1000 + i).padStart(4, "0")}`, messaging_service_sid: mg(i) }],
+              registrations: [],
+              campaign_bindings: at === undefined ? [] : [{ sender_id: `s-${i}`, checked_at: `t${at}` }],
+            },
+            error: null,
+          });
+        }
+        if (fn === "record_studio_sms_campaign_binding") {
+          checked.set(String(a.p_studio_id), ++clock);
+          return Promise.resolve({ data: [{ result: "recorded", binding_id: "b" }], error: null });
+        }
+        return Promise.resolve({ data: null, error: { code: "XX000" } });
+      },
+      from: (t: string) => {
+        throw new Error(`no direct table read (${t})`);
+      },
+    } as unknown as SupabaseClient;
+    const many = new FakeSmsProvisioningProvider({ campaigns: Object.fromEntries(ids.map((_, i) => [mg(i), { campaignSid: QE, status: "VERIFIED" }])) });
+    const runs = [];
+    for (let r = 0; r < 3; r++) runs.push(await syncCampaignBindings({ admin, provider: many }));
+    expect(runs.map((x) => x.checked)).toEqual([200, 200, 200]);
+    expect(runs.every((x) => x.recorded === 200 && x.failed === 0)).toBe(true);
+    expect(seen.size).toBe(450);
+    expect(checked.size).toBe(450);
   });
 });
 

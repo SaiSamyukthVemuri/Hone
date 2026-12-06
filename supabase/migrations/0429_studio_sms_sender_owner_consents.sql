@@ -26,7 +26,11 @@
 -- THE HELP LOOKUP. Section 3c redefines 0426's sms_help_studio_for_number (same signature and columns) to return the confirmed texting
 -- name, and the HELP contact only once the owner confirmed it. The rollback restores 0426's body.
 --
--- DEPENDS ON: public.studios, public.practitioners (0001 and later); 0426's sms_help_studio_for_number and 0191's studio_sms_senders
+-- THE CAMPAIGN SWEEP. Section 3d adds studio_sms_campaign_sweep_batch, the narrow read the daily campaign-binding sweep needs (0191
+-- revoked studio_sms_senders from service_role, so the sweep's direct read always failed).
+--
+-- DEPENDS ON: public.studios, public.practitioners (0001 and later); 0426's sms_help_studio_for_number, 0191's studio_sms_senders and
+-- 0229's studio_sms_sender_campaign_bindings
 -- (apply after 0427). 0425 is permanently skipped: this file held that number before it was renumbered.
 
 begin;
@@ -460,6 +464,39 @@ revoke execute on function public.sms_help_studio_for_number(text) from service_
 grant execute on function public.sms_help_studio_for_number(text) to service_role;
 
 -- ---------------------------------------------------------------------------
+-- 3d. The campaign sweep's studio list (lib/sms/campaign-binding-sync.ts, the daily cron)
+-- ---------------------------------------------------------------------------
+-- 0191 revoked every privilege on studio_sms_senders from service_role, so the sweep cannot read the table. This definer returns only
+-- the studio ids that hold an ACTIVE sender, least recently checked first (never-checked first, ties by studio id), so a bounded run
+-- reaches every sender over successive runs. No number, no sid, no status. service_role only. Reads; writes nothing.
+create or replace function public.studio_sms_campaign_sweep_batch(
+  p_limit integer
+)
+returns table (studio_id uuid)
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select s.studio_id
+    from public.studio_sms_senders s
+    left join public.studio_sms_sender_campaign_bindings b on b.sender_id = s.id
+   where s.status = 'active'
+   group by s.studio_id
+   order by min(b.checked_at) asc nulls first, s.studio_id asc
+   limit least(greatest(coalesce(p_limit, 0), 0), 500);
+$$;
+
+comment on function public.studio_sms_campaign_sweep_batch(integer) is
+  'HON-93 (0429): the studios with an active SMS sender, least recently campaign-checked first (never-checked first, ties by studio id), at most p_limit (capped at 500). Studio ids only. For the daily campaign-binding sweep; service_role only.';
+
+revoke execute on function public.studio_sms_campaign_sweep_batch(integer) from public;
+revoke execute on function public.studio_sms_campaign_sweep_batch(integer) from anon;
+revoke execute on function public.studio_sms_campaign_sweep_batch(integer) from authenticated;
+revoke execute on function public.studio_sms_campaign_sweep_batch(integer) from service_role;
+grant execute on function public.studio_sms_campaign_sweep_batch(integer) to service_role;
+
+-- ---------------------------------------------------------------------------
 -- 4. Self-check
 -- ---------------------------------------------------------------------------
 do $$
@@ -493,7 +530,8 @@ begin
     'public.pending_studio_sms_test_verification(uuid, uuid, uuid, text)',
     'public.approve_studio_sms_test_verification(uuid, uuid, uuid, text)',
     'public.consume_studio_sms_test_verification(uuid, uuid, uuid, text)',
-    'public.purge_expired_studio_sms_test_verifications()'
+    'public.purge_expired_studio_sms_test_verifications()',
+    'public.studio_sms_campaign_sweep_batch(integer)'
   ] loop
     if has_function_privilege('anon', v_fn_v, 'execute') or has_function_privilege('authenticated', v_fn_v, 'execute')
        or not has_function_privilege('service_role', v_fn_v, 'execute') then

@@ -111,7 +111,7 @@ export async function syncStudioCampaignBinding(args: {
   return { result: "recorded", status: mapped.status };
 }
 
-/** Bounded per run; the next run picks up the rest. */
+/** Bounded per run; the next run takes the least recently checked, so every sender is reached. */
 const SWEEP_LIMIT = 200;
 
 export type CampaignSweepSummary = { checked: number; recorded: number; refused: number; skipped: number; failed: number; read_failed: boolean };
@@ -122,12 +122,8 @@ export async function syncCampaignBindings(args: {
   provider: CampaignStatusReader;
 }): Promise<CampaignSweepSummary> {
   const summary: CampaignSweepSummary = { checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: false };
-  const { data, error } = await args.admin
-    .from("studio_sms_senders")
-    .select("studio_id")
-    .eq("status", "active")
-    .order("studio_id", { ascending: true })
-    .limit(SWEEP_LIMIT);
+  // 0429's definer: 0191 revoked studio_sms_senders from service_role. Least recently checked first, so successive runs reach every sender.
+  const { data, error } = await args.admin.rpc("studio_sms_campaign_sweep_batch", { p_limit: SWEEP_LIMIT });
   if (error || !Array.isArray(data)) return { ...summary, read_failed: true };
   for (const { studio_id } of data as Array<{ studio_id: string }>) {
     summary.checked += 1;

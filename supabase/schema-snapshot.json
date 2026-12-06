@@ -3,7 +3,7 @@
   "migrations": {
     "count": 309,
     "last": "0429_studio_sms_sender_owner_consents.sql",
-    "sha256": "cd91ccd0634e3b7676b017f0a4948051d2e8605be5eb26b2f7728472624ffe94"
+    "sha256": "614c5a4ca44db4164e5b987d2d142c1562e5aa505277b9473ac07a4e74465b2e"
   },
   "public": {
     "tables": [
@@ -704,6 +704,7 @@
       "studio_named_stripe_accounts",
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
+      "studio_sms_campaign_sweep_batch",
       "studio_sms_lease_window",
       "studio_sms_pause_events_guard",
       "studio_sms_pause_state",

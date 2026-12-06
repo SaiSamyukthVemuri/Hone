@@ -207,7 +207,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "HON-93 slice 3: records each active studio sender's carrier-campaign status through 0229, so 0423 can tell an approved sender from a waiting one.",
     why:
       "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client, and builds none unless live provisioning " +
-      "is armed (HONE_SMS_PROVISIONING_LIVE plus credentials). syncCampaignBindings reads studio_ids of active senders, reads each studio's live sender " +
+      "is armed (HONE_SMS_PROVISIONING_LIVE plus credentials). syncCampaignBindings lists studio ids with an active sender through studio_sms_campaign_sweep_batch (0429, service_role only), reads each studio's live sender " +
       "through get_live_studio_sms_sender_registration_state, and writes only through record_studio_sms_campaign_binding (service_role only, checked_at " +
       "guarded). A failed read writes nothing. It returns counts only.",
     scopeGuard: "isAuthorizedCronRequest",

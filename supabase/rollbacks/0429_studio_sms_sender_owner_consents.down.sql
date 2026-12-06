@@ -51,6 +51,7 @@ revoke execute on function public.sms_help_studio_for_number(text) from authenti
 revoke execute on function public.sms_help_studio_for_number(text) from service_role;
 grant execute on function public.sms_help_studio_for_number(text) to service_role;
 
+drop function if exists public.studio_sms_campaign_sweep_batch(integer);
 drop function if exists public.start_studio_sms_test_verification(uuid, uuid, text, text);
 drop function if exists public.pending_studio_sms_test_verification(uuid, uuid, uuid, text);
 drop function if exists public.approve_studio_sms_test_verification(uuid, uuid, uuid, text);
