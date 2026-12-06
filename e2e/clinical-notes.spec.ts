@@ -89,7 +89,8 @@ test("consultation + skin/hair notes: add, revise (append-only), export — on m
   await test.step("revise the consultation note (append-only correction)", async () => {
     await consultCard.getByRole("button", { name: /revise current/i }).click();
     // The revision editor opens pre-filled with the current note's text.
-    const editor = consultCard.getByRole("textbox");
+    // By its own accessible name: while revising, the card holds other text fields too.
+    const editor = consultCard.getByRole("textbox", { name: "Revised note", exact: true });
     await expect(editor).toHaveValue(consultBody);
     await editor.fill(revisedBody);
     await consultCard.getByRole("button", { name: /save revision/i }).click();
