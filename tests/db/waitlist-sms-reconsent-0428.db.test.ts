@@ -54,7 +54,9 @@ async function keyword(q: UserQuery, env: Env, sender: string, phone: string, ki
   const r = await q(`select public.record_sms_keyword($1, $2, $3, $4, $5::jsonb, $6, $7::text[]) as r`, [
     sender, phone, kind, `SM${randomUUID().replace(/-/g, "")}`, JSON.stringify(a.p_phone_hashes), a.p_active_key_id, a.p_key_ids,
   ]);
-  expect(String(r.rows[0].r)).toBe("recorded");
+  // A START that lifts a standing STOP answers 'restored' (0410); a STOP, or a START with nothing to lift, answers 'recorded'.
+  expect(["recorded", "restored"], `${kind}: ${String(r.rows[0].r)}`).toContain(String(r.rows[0].r));
+  if (kind === "stop") expect(String(r.rows[0].r)).toBe("recorded");
   return (await q(`select max(occurred_at) as at from public.sms_keyword_events`)).rows[0].at as Date;
 }
 
@@ -80,8 +82,9 @@ async function stampEntry(q: UserQuery, entryId: string, at: Date, source: "twil
 }
 
 type State = { liftable: boolean; lifted: boolean; cleared_row_ids: string[]; paused: boolean; nonce_used: boolean };
-async function state(q: UserQuery, studio: SeededStudio, entryId: string, env: Env = K1, n: Buffer | null = null): Promise<State> {
-  const a = hashArgs(env, PHONE);
+/** As lib/sms/waitlist-reconsent-store.ts calls it: hashes of the entry's number AS STORED (PHONE unless the case changed it). */
+async function state(q: UserQuery, studio: SeededStudio, entryId: string, env: Env = K1, n: Buffer | null = null, phone = PHONE): Promise<State> {
+  const a = hashArgs(env, phone);
   return (
     await q(`select public.waitlist_sms_reconsent_state($1, $2, $3::jsonb, $4::text[], $5::bytea) as s`, [
       studio.studioId, entryId, JSON.stringify(a.p_phone_hashes), a.p_key_ids, n,
@@ -196,6 +199,7 @@ describe("LIFT 2: one studio, one entry", () => {
       const e = await entry(q, A);
       await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       await keyword(q, K1, STUDIO_SENDER, PHONE, "start");
+      expect((await state(q, A, e)).liftable).toBe(true); // the START is in the ledger; only a verified re-consent lifts
       expect((await state(q, A, e)).lifted).toBe(false);
     });
   });
@@ -267,7 +271,8 @@ describe("LIFT 4: single use, and the number", () => {
       await q(`set local session_replication_role = replica`);
       await q(`update public.new_client_waitlist_entries set phone = '+16045550698' where id = $1`, [e2]);
       await q(`set local session_replication_role = origin`);
-      expect((await state(q, A, e2)).lifted).toBe(false);
+      // The store reads the entry's number as stored and hashes THAT: the re-consent was for the old number, so nothing is lifted.
+      expect((await state(q, A, e2, K1, null, "+16045550698")).lifted).toBe(false);
     });
   });
 
