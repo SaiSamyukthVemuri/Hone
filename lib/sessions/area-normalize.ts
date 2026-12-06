@@ -133,3 +133,18 @@ export function normalizedComments(r: { comments?: string | null }): string | nu
 export function normalizedChips(r: { observationChips?: string[] | null }): string[] {
   return normalizeChips(r.observationChips);
 }
+
+/**
+ * THE STORED FREE-TEXT AREA DETAIL for a write that may carry a structured area set (HON-8). The detail ("left jaw corner") is KEPT beside the area rows: the chart title
+ * renders "Left Chin · left jaw corner", the edit form sends the stored value back, and a whole-session copy already stores both. Only a save that removes every area
+ * (`areaRows` is an empty set) clears it. `areaRows` null is the legacy single-area path, which always stored the detail.
+ */
+export function areaDetailColumn(areaRows: ReadonlyArray<unknown> | null, detail: string | null): string | null {
+  return areaRows !== null && areaRows.length === 0 ? null : detail;
+}
+
+/** A carried free-text value as stored: trimmed, blank to null. */
+export function trimmedOrNull(v: string | null | undefined): string | null {
+  const t = (v ?? "").trim();
+  return t.length === 0 ? null : t;
+}

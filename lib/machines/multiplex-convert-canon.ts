@@ -240,6 +240,7 @@ export const CANON_COLUMNS: Record<string, Record<string, keyof CanonShared>> = 
 const BOOKKEEPING = "bookkeeping: identity, ordering, audit or timestamps; not part of what the practitioner entered";
 const LEGACY_READING = "a legacy reading: NULL on a native area by design (the readings live in the reading groups, compared as `readings`)";
 const MIRROR = "mirrors a block value that is compared on session_blocks";
+const CARRIED_AS_STORED = "carried as stored from the earlier area by the server; not a form field, so not compared";
 const DERIVED_PROBE = "derived server-side from probe_key by the catalog; probe_key is compared";
 export const CANON_EXCLUDED: Record<string, Record<string, string>> = {
   session_blocks: {
@@ -248,7 +249,9 @@ export const CANON_EXCLUDED: Record<string, Record<string, string>> = {
     mode: LEGACY_READING, apilus_modality: LEGACY_READING, energy_level: LEGACY_READING, machine_frequency: LEGACY_READING, probe_type: "legacy free-text probe, never carried", probe_size: "legacy free-text probe, never carried",
     probe_brand: DERIVED_PROBE, probe_material: DERIVED_PROBE, probe_piece_type: DERIVED_PROBE, probe_shank: DERIVED_PROBE, probe_size_value: DERIVED_PROBE, probe_length: DERIVED_PROBE, probe_label: DERIVED_PROBE,
     primary_area: "legacy projection derived from the area rows, which are compared", side: "legacy projection derived from the area rows, which are compared",
-    custom_area_detail: "shown, not carried: the switch does not send it", block_name: "shown, not carried: the switch does not send it", block_notes: "shown, not carried: the switch does not send it",
+    // Carried from the EARLIER AREA by the server (never a form field): the form cannot change them, so a retry has nothing of the practitioner's to compare. The create writes all three;
+    // a retry's update writes the detail again from the same source and never writes the name or notes.
+    custom_area_detail: CARRIED_AS_STORED, block_name: CARRIED_AS_STORED, block_notes: CARRIED_AS_STORED,
     machine_profile_id: "identity: read from the replacement itself, never compared or written by a retry", studio_machine_id: "identity: read from the replacement itself, never compared or written by a retry",
     machine_mode_key: "identity: read from the replacement itself, never compared or written by a retry",
   },

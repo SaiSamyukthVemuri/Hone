@@ -139,6 +139,15 @@ function materialize(a: Record<string, unknown>, bump = false) {
     reaction_notes: c.reaction_notes, caution_for_next_session: c.caution_for_next_session, caution_note: c.caution_note, numbing_status: c.numbing_status, numbing_notes: c.numbing_notes,
     ...(bump ? { updated_at: `bumped-${Date.now()}-${Math.random()}` } : {}),
   };
+  // THE AREA'S OWN FREE TEXT (HON-8). The create stores the detail, name and notes it is given. The update stores the detail it is given (the edit form always sends the stored
+  // one, so an update WITHOUT it clears it, exactly as the real update does) and never writes the name or notes. The stored-row rule for a detail beside area rows is pinned
+  // separately against block-actions.ts (tests/app/sessions/area-free-text-carried.test.ts).
+  const free = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  h.blocks["new-1"]!.custom_area_detail = free(a.customAreaDetail);
+  if (!bump) {
+    h.blocks["new-1"]!.block_name = free(a.blockName);
+    h.blocks["new-1"]!.block_notes = free(a.blockNotes);
+  }
   h.areas["new-1"] = areaSet.ok ? areaSet.value : [];
   h.newEntries = [{ id: "n1", deleted_at: null, hairs_treated: r.hairsTreated ?? null, comments: normalizedComments(r), observation_chips: normalizedChips(r) }];
   const groups = (a.initialSetup as { groups?: Array<{ readings: Array<{ stageKey: string | null; fieldKey: string; value: unknown }> }> } | undefined)?.groups ?? [];
@@ -1150,5 +1159,49 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
   it("refuses the same area as legacy and twin", async () => {
     expect((await finishMultiplexSwitchAction({ ...FIN, twinBlockId: OLD.id })).ok).toBe(false);
     expect(h.retireBlock).not.toHaveBeenCalled();
+  });
+});
+
+// SAM, 6 Dec (Twin retest at a4cad505d): "Left Chin · left jaw corner" became "Left Chin" after Save. Switching an older-style area to MultiPlex must keep the area's name,
+// detail, notes and the readings the replacement can hold, after the first Save AND after a retry that rewrites the replacement.
+describe("HON-8: the switch keeps the area's name, detail, notes and readings", () => {
+  const SETUP = (el: number) => ({ machineId: "unit-pur", modeKey: "multiplex", idempotencyKey: "browser-key-1", groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: [{ stageKey: null, fieldKey: "displayed_el", value: { kind: "value", value: el }, observationSource: "machine-displayed" }] }] });
+  const tokenOf = (r: unknown) => (r as { replacementToken?: string }).replacementToken;
+  const FREE = { custom_area_detail: "left jaw corner", block_name: "Jaw line", block_notes: "Sensitive on the left; go slow." };
+  const kept = () => {
+    const b = h.blocks["new-1"]!;
+    expect(b.custom_area_detail, "the detail").toBe("left jaw corner");
+    expect(b.block_name, "the name").toBe("Jaw line");
+    expect(b.block_notes, "the notes").toBe("Sensitive on the left; go slow.");
+    expect(h.areas["new-1"], "the area rows").toEqual([{ area: "Chin", laterality: "left" }]);
+    expect(h.newEntries?.[0], "the first pass's readings").toMatchObject({ hairs_treated: 12, comments: "note", observation_chips: ["Fine hair"] });
+    expect(b.tolerance_rating, "the client response").toBe(3);
+  };
+
+  it("FIRST Save: the replacement holds the earlier area's name, detail, notes and readings; the earlier area is retired", async () => {
+    world(FREE);
+    const r = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    expect(r).toEqual({ ok: true, newBlockId: "new-1" });
+    kept();
+    expect(h.blocks[OLD.id]!.deleted_at).not.toBeNull();
+  });
+
+  it("RETRY that rewrites the replacement (a changed note after a failed retire): the detail survives the update, and the name and notes are untouched", async () => {
+    world(FREE);
+    h.retireBlock.mockImplementationOnce(async () => ({ ok: false, error: "nope" }));
+    const first = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never });
+    expect(first).toMatchObject({ ok: false, partial: true });
+    h.update.mockClear();
+    const r = await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never, replacementToken: tokenOf(first), shared: { numbingStatus: "used", numbingNotes: "cream" } });
+    expect(r).toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.update, "the retry rewrote the replacement, so this is the update path").toHaveBeenCalledTimes(1);
+    kept();
+    expect(h.blocks["new-1"]!.numbing_notes).toBe("cream");
+  });
+
+  it("an earlier area with NO free text: the replacement stores none (blank is null, never a placeholder)", async () => {
+    world({ custom_area_detail: "  ", block_name: null, block_notes: "" });
+    expect(await convertAreaToMultiplexAction({ ...INPUT, initialSetup: SETUP(12) as never })).toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.blocks["new-1"]).toMatchObject({ custom_area_detail: null, block_name: null, block_notes: null });
   });
 });

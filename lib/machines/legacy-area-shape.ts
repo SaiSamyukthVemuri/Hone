@@ -1,6 +1,6 @@
 // HON-8: ONE reader of a LEGACY treatment area, exactly as the chart still displays it, feeding BOTH the preview of what a switch to MultiPlex retires AND the values
 // the switch carries to the new area. They cannot drift because they are the same call. It mirrors the display's own fallbacks (session-blocks-view and entry-row):
-//   * AREAS      structured area rows, else primary_area + side (resolveBlockAreas). custom_area_detail and block_name are shown, not carried (the create stores neither).
+//   * AREAS      structured area rows, else primary_area + side (resolveBlockAreas). custom_area_detail, block_name and block_notes are CARRIED as stored (HON-8: the switch keeps the area's name, detail and notes).
 //   * PROBE      probe_key (a catalogue option), else the free text probe_label / probe_type + probe_size. Only a catalogue key can be carried to a structured area.
 //   * PASSES     the structured thermolysis / galvanic fields, else the old intensity and duration_seconds the pass row still shows, plus pulse count and delay.
 // Anything that cannot be carried is SHOWN as "kept with the earlier area" (the retired area stays in the record); nothing is dropped silently.
@@ -165,11 +165,7 @@ export function normalizeLegacyArea(block: LegacyBlock | null | undefined, entri
     const legacyProbe = present(block?.probe_label) ? text(block?.probe_label) : [block?.probe_type, block?.probe_size].filter(present).map(text).join(" · ");
     if (legacyProbe) kept.push({ label: "Probe (typed in the earlier record)", value: legacyProbe });
   }
-  // The create command stores no free-text area detail beside a structured area set, so it is shown, not carried.
-  if (present(block?.custom_area_detail)) kept.push({ label: "Area detail", value: text(block?.custom_area_detail) });
-  if (present(block?.block_name)) kept.push({ label: "Area name", value: text(block?.block_name) });
   if (!probeKey && present(block?.probe_inventory_item_id)) kept.push({ label: "Inventory link", value: "The lot number is carried; the link to the inventory item stays with the earlier area." });
-  if (present(block?.block_notes)) kept.push({ label: "Area notes", value: text(block?.block_notes) });
   if (kept.length > 0) groups.push({ title: LEGACY_KEPT_TITLE, rows: kept });
 
   return {
@@ -208,6 +204,10 @@ export function buildLegacyCarry(block: LegacyBlock | null | undefined, entries:
       cautionNote: block?.caution_note ?? null,
       numbingStatus: block?.numbing_status ?? null,
       numbingNotes: block?.numbing_notes ?? null,
+      // The area's own free text, as stored: the replacement reads exactly as the earlier area did ("Left Chin · left jaw corner"). Never a form field: the server reads it.
+      customAreaDetail: block?.custom_area_detail ?? null,
+      blockName: block?.block_name ?? null,
+      blockNotes: block?.block_notes ?? null,
     },
   };
 }
@@ -215,6 +215,8 @@ export function buildLegacyCarry(block: LegacyBlock | null | undefined, entries:
 export function legacyCarriedRows(block: LegacyBlock | null | undefined, entries: ReadonlyArray<LegacyPass> | null | undefined): LegacyReadingRow[] {
   const { payload: p } = buildLegacyCarry(block, entries);
   const rows: LegacyReadingRow[] = [];
+  if (present(p.blockName)) rows.push({ label: "Area name", value: text(p.blockName) });
+  if (present(p.customAreaDetail)) rows.push({ label: "Area detail", value: text(p.customAreaDetail) });
   if (p.areas.length > 0) rows.push({ label: "Body areas", value: p.areas.map((a) => (a.laterality && a.laterality !== "n/a" ? `${a.area} (${a.laterality})` : a.area)).join(" · ") });
   const opt = p.probeOptionKey ? findProbeOptionByKey(p.probeOptionKey) : null;
   if (opt) rows.push({ label: "Probe", value: getProbeDisplayLabel(opt) });
@@ -230,6 +232,7 @@ export function legacyCarriedRows(block: LegacyBlock | null | undefined, entries
   if (p.cautionForNextSession) rows.push({ label: "Caution for next session", value: present(p.cautionNote) ? text(p.cautionNote) : "Yes" });
   else if (present(p.cautionNote)) rows.push({ label: "Caution note", value: text(p.cautionNote) });
   if (present(p.numbingStatus)) rows.push({ label: "Numbing", value: text(p.numbingStatus) + (present(p.numbingNotes) ? ` · ${text(p.numbingNotes)}` : "") });
+  if (present(p.blockNotes)) rows.push({ label: "Area notes", value: text(p.blockNotes) });
   return rows;
 }
 

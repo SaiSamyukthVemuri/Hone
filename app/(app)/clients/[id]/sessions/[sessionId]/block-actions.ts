@@ -32,7 +32,7 @@ import type {
 } from "@/lib/machines/machine-queries";
 import { resolveProbeInventorySelection } from "@/lib/record-keeping/probe-inventory-validation";
 import { validateTreatmentArea } from "@/lib/sessions/area-validation";
-import { normalizeClinicalResponse, normalizeAreaSet, normalizedComments, normalizedChips, type AreaSetInput } from "@/lib/sessions/area-normalize";
+import { areaDetailColumn, normalizeClinicalResponse, normalizeAreaSet, normalizedComments, normalizedChips, trimmedOrNull, type AreaSetInput } from "@/lib/sessions/area-normalize";
 import { deriveLegacyProjection } from "@/lib/sessions/block-areas";
 import {
   PULSE_COUNT_DEFAULT,
@@ -995,6 +995,11 @@ export type CreateAreaWithEntryInput = {
   side?: string | null;
   customAreaDetail?: string | null;
   areaIsCustom?: boolean;
+  // HON-8: the earlier area's free-text name and notes, carried by the in-place
+  // MultiPlex switch (read from the stored area on the server, never typed in
+  // this form). Absent on every ordinary create, which stores neither.
+  blockName?: string | null;
+  blockNotes?: string | null;
   // Multi-area (0128): the full set of areas treated with these settings, each
   // with its own laterality. When present + non-empty it is authoritative over
   // the single primaryArea/side above (which become a legacy projection).
@@ -1166,7 +1171,11 @@ export async function createTreatmentAreaWithEntryAction(
       ? null
       : areaCheck.value.primary_area;
   const blockSide = proj ? proj.side : areaRows ? null : areaCheck.value.side;
-  const blockCustomDetail = areaRows ? null : areaCheck.value.custom_area_detail;
+  // The free-text detail ("left jaw corner") is KEPT beside a structured area set: the
+  // chart title renders it after the areas, and the edit form sends back the stored
+  // value. Only a save that removes every area clears it (HON-8: a switch, and any
+  // later edit, kept dropping it).
+  const blockCustomDetail = areaDetailColumn(areaRows, areaCheck.value.custom_area_detail);
 
   const readings = input.readings ?? {};
   const area = blockPrimaryArea;
@@ -1257,7 +1266,9 @@ export async function createTreatmentAreaWithEntryAction(
       // 0129's create writes neither of these, so they are routed to the
       // strict allow-list writer instead of being silently dropped.
       p_block_extra: {
-        block_notes: null,
+        // Null on an ordinary create; the switch carries the earlier area's own.
+        block_name: trimmedOrNull(input.blockName),
+        block_notes: trimmedOrNull(input.blockNotes),
         probe_inventory_item_id: inv.probeInventoryItemId,
       },
       // A brand-new block has no prior area rows, so an absent set and an empty
@@ -1771,7 +1782,11 @@ export async function updateTreatmentAreaWithEntryAction(
       ? null
       : areaCheck.value.primary_area;
   const blockSide = proj ? proj.side : areaRows ? null : areaCheck.value.side;
-  const blockCustomDetail = areaRows ? null : areaCheck.value.custom_area_detail;
+  // The free-text detail ("left jaw corner") is KEPT beside a structured area set: the
+  // chart title renders it after the areas, and the edit form sends back the stored
+  // value. Only a save that removes every area clears it (HON-8: a switch, and any
+  // later edit, kept dropping it).
+  const blockCustomDetail = areaDetailColumn(areaRows, areaCheck.value.custom_area_detail);
 
   const readings = input.readings ?? {};
   const area = blockPrimaryArea;

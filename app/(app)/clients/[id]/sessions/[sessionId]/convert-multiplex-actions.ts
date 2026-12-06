@@ -528,6 +528,8 @@ async function adoptExistingReplacement(ctx: {
       probeLotConfirmed: payload.probeLotConfirmed,
       probeInventoryItemId: payload.probeInventoryItemId,
       areas: payload.areas,
+      // The earlier area's detail, carried: the update stores it beside the area rows (it never writes the name or notes, which the create already carried).
+      customAreaDetail: payload.customAreaDetail,
       readings: payload.readings,
       toleranceRating: payload.toleranceRating,
       reactionType: payload.reactionType,
