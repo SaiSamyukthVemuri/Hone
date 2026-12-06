@@ -556,7 +556,9 @@ test.describe("a rejected disclosure fails to its own line", () => {
       await expect(page.getByTestId("dashboard-memory-unavailable")).toHaveCount(1);
       await expect(toggleB).toHaveAttribute("aria-expanded", "false");
       await ensureLastVisitDetailsOpen(toggleB);
-      await expect(page.getByTestId("dashboard-memory-full").first()).toContainText(
+      // Row A was opened in step 23 and its region still holds A's failure, so B's region is the second one.
+      await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(2);
+      await expect(page.getByTestId("dashboard-memory-full").nth(1)).toContainText(
         "SENTINELLOT-ROW-B",
         { timeout: T },
       );

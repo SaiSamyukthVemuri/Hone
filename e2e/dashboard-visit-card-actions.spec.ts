@@ -189,7 +189,7 @@ test("a pinned note saves while the last visit details are still loading, and su
 
   // 3. The save is confirmed (the editor closes and the PINNED strip shows the note) while the details request is STILL held.
   await expect(input).toBeHidden({ timeout: T });
-  await expect(row.getByText("Pinned", { exact: true })).toBeVisible({ timeout: T });
+  await expect(row.getByText("Pinned notes", { exact: true })).toBeVisible({ timeout: T });
   await expect(row.getByText(message, { exact: true })).toBeVisible({ timeout: T });
   expect(released, "the details request must not have been released yet").toBe(false);
   await expect(row.getByTestId("dashboard-memory-loading")).toBeVisible();
@@ -197,9 +197,13 @@ test("a pinned note saves while the last visit details are still loading, and su
   const saved = await sql<{ text: string }>("select text from public.client_pinned_notes where studio_id = $1 and client_id = $2", [studio.studioId, clientId]);
   expect(saved.map((n) => n.text)).toEqual([message]);
 
-  // 4. A reload (the new details request is held too) still shows the note.
+  // 4. A reload still shows the note. The details start collapsed again, so reopen them: that request is held too.
   await page.reload();
   await expect(row.getByText(message, { exact: true })).toBeVisible({ timeout: T });
+  const heldBeforeReopen = heldRequests;
+  await row.getByTestId("dashboard-memory-toggle").click();
+  await expect.poll(() => heldRequests, { timeout: T }).toBeGreaterThan(heldBeforeReopen);
+  await expect(row.getByTestId("dashboard-memory-loading")).toBeVisible();
   expect(released).toBe(false);
 
   // 5. Release the hold: the details then render.
