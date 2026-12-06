@@ -299,7 +299,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the two raw anchors are soft navigations n
 
     // The href must be byte-identical to the one the <a> carried.
     expect(await control.getAttribute("href")).toBe(
-      `/clients/${clientId}?tab=treatment`,
+      `/clients/${clientId}?tab=notes`,
     );
 
     let rsc = 0;
@@ -322,7 +322,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the two raw anchors are soft navigations n
     // `<h2>Skin</h2>` for the retired legacy column, so a loose match would
     // have resolved against the ORIGIN page and this test would have passed
     // without the navigation ever happening.
-    await page.waitForURL((u) => u.search === "?tab=treatment", {
+    await page.waitForURL((u) => u.search === "?tab=notes", {
       timeout: 20_000,
     });
     await expect(
@@ -339,7 +339,7 @@ test.describe("RESP-CLIENT-INTAKE-01: the two raw anchors are soft navigations n
     expect(stamp, "the document must survive the navigation").toBe("alive");
 
     // Query preserved exactly.
-    expect(new URL(page.url()).search).toBe("?tab=treatment");
+    expect(new URL(page.url()).search).toBe("?tab=notes");
   });
 
   test("Intake history View version: RSC soft navigation, document NOT replaced", async ({
