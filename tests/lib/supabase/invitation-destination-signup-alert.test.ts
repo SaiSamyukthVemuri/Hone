@@ -38,6 +38,13 @@ describe("invitationDestination schedules the owner signup alert", () => {
     expect(h.schedule).not.toHaveBeenCalled();
   });
 
+  it("a reconcile that returns an error is no status: data alongside it is ignored and sign-in continues", async () => {
+    await expect(
+      invitationDestination(client({ status: "acceptance_required" }, { message: "db" }), "/dashboard", USER),
+    ).resolves.toEqual({ dest: "/dashboard", clearSelection: false });
+    expect(h.schedule).not.toHaveBeenCalled();
+  });
+
   it("keeps routing a linked multi-studio account to the chooser", async () => {
     await expect(invitationDestination(client({ status: "linked", choose_studio: true }), "/x", USER)).resolves.toEqual({ dest: "/dashboard", clearSelection: true });
     expect(h.schedule).toHaveBeenCalledWith(USER);
