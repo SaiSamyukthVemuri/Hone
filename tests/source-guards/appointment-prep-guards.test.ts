@@ -99,9 +99,10 @@ describe("the duplicate legacy previous-treatment path is GONE, not parallel", (
     expect((PAGE_CODE.match(/\.from\("sessions"\)/g) ?? []).length).toBe(1);
     const only = PAGE_CODE.slice(PAGE_CODE.indexOf('.from("sessions")'));
     expect(only).toMatch(/\.eq\("appointment_id", id\)/);
-    // And it selects only the three columns the View-session affordance needs —
-    // no clinical column, no note column.
-    expect(only).toMatch(/\.select\("id, started_at, modality"\)/);
+    // And it selects only the columns the View-session affordance needs: the three it shows plus the
+    // AUTHOR (HON-48, so the Chart link follows the current assignee after a handover). No clinical column,
+    // no note column.
+    expect(only).toMatch(/\.select\("id, started_at, modality, practitioner_id"\)/);
     expect(only.slice(0, 400)).not.toMatch(/session_notes|next_session_note/);
   });
 
@@ -194,7 +195,10 @@ describe("the duplicate legacy previous-treatment path is GONE, not parallel", (
 describe("the linked-session query is separate and unchanged", () => {
   it("still reads sessions by this appointment id", () => {
     expect(PAGE_CODE).toMatch(/\.eq\("appointment_id", id\)/);
-    expect(PAGE_CODE).toMatch(/linkedSession = \(linkedSessionRes\.data \?\? null\)/);
+    // HON-48: the linked session is the CURRENT assignee's (pickChartSession over every session on this
+    // appointment), so a covering practitioner never opens the earlier author's chart.
+    expect(PAGE_CODE).toMatch(/linkedSessionRes\.data \?\? \[\]/);
+    expect(PAGE_CODE).toMatch(/pickChartSession\(appointmentSessions, data\.practitioner_id \?\? null, data\.status\)/);
   });
 
   it("the View session affordance still points at the LINKED session", () => {

@@ -153,6 +153,8 @@ import type {
 } from "@/lib/types/database";
 import { DashboardGreeting } from "./DashboardGreeting";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { loadReadyForCheckoutMarks } from "@/lib/appointments/handover-queries";
+import { pickChartSession } from "@/lib/sessions/appointment-chart-session";
 
 // ---------------------------------------------------------------------------
 // Color convention (Chloe P0 feedback). Kept here as the canonical note
@@ -556,6 +558,13 @@ export default async function DashboardPage({
   // HON-44 (Sam decision 12): payment state and checkout are owner-only. A
   // non-owner never queries payment_charge_attempts or client_pricing here (the
   // read is not issued), and the row below renders no checkout control for them.
+  // HON-48 (0415): which completed visits a practitioner marked Ready for checkout. Members may read it;
+  // fails soft to "none marked" (before 0415 is applied, or on any read error).
+  const readyMarksPromise = loadReadyForCheckoutMarks(
+    supabase,
+    studio.id,
+    dayAppointments.filter((a) => a.status === "completed").map((a) => a.id),
+  );
   const paymentStatesPromise = settleLater(
     isOwner
       ? timed("dashboard.payment-states", () => getAppointmentPaymentStates(studio.id, apptIds, studio.timezone, isOwner))
@@ -595,7 +604,7 @@ export default async function DashboardPage({
   if (apptIds.length > 0) {
     const { data: linkedSessions, error: linkedError } = await timed("dashboard.linked-sessions", async () => await supabase
       .from("sessions")
-      .select("id, appointment_id")
+      .select("id, appointment_id, practitioner_id, started_at")
       .eq("studio_id", studio.id)
       .in("appointment_id", apptIds)
       .is("deleted_at", null));
@@ -603,10 +612,26 @@ export default async function DashboardPage({
     // route error boundary. Read as "no linked session" or "no charted area",
     // it would tell the practitioner a charted visit still needs charting.
     if (linkedError) throw new Error("Failed to load charting status");
-    const sessions = (linkedSessions ?? []) as Array<{
+    // HON-48 (Codex P1 on #1976): per appointment, the session the Chart link opens follows the CURRENT assignee
+    // (pickChartSession), so after a handover the covering practitioner starts or opens their own chart, never the
+    // earlier author's.
+    const allSessions = (linkedSessions ?? []) as Array<{
       id: string;
       appointment_id: string;
+      practitioner_id: string | null;
+      started_at: string;
     }>;
+    const byAppt = new Map<string, Array<{ id: string; appointment_id: string; practitionerId: string | null; startedAt: string }>>();
+    for (const r of allSessions) {
+      const list = byAppt.get(r.appointment_id) ?? [];
+      list.push({ id: r.id, appointment_id: r.appointment_id, practitionerId: r.practitioner_id, startedAt: r.started_at });
+      byAppt.set(r.appointment_id, list);
+    }
+    const sessions: Array<{ id: string; appointment_id: string }> = [];
+    for (const a of dayAppointments) {
+      const chosen = pickChartSession(byAppt.get(a.id) ?? [], a.practitioner?.id ?? null, a.status);
+      if (chosen) sessions.push({ id: chosen.id, appointment_id: chosen.appointment_id });
+    }
     if (sessions.length > 0) {
       const { data: blockRows, error: blocksError } = await timed("dashboard.session-blocks", async () => await supabase
         .from("session_blocks")
@@ -632,6 +657,7 @@ export default async function DashboardPage({
   // Quick checkout (Chloe): one bounded, tenant-scoped batch loader for the
   // visible appointments' payment state, no per-row query, no full history.
   const paymentStates = await paymentStatesPromise;
+  const readyMarks = await readyMarksPromise;
 
   // THE LOAD-BEARING RULE OF THIS CHANGE.
   //
@@ -996,6 +1022,7 @@ export default async function DashboardPage({
                   intakeStatus={intakeByClient.get(appt.client_id) ?? null}
                   linkedSession={sessionByAppointment.get(appt.id) ?? null}
                   paymentState={paymentStates.get(appt.id) ?? "unavailable"}
+                  readyForCheckout={readyMarks.has(appt.id)}
                   billed={isBilledVisit(paymentStates, appt.id)}
                   isOwner={isOwner}
                   portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
@@ -1153,6 +1180,7 @@ function AppointmentRow({
   intakeStatus,
   linkedSession,
   paymentState,
+  readyForCheckout,
   billed,
   isOwner,
   portalEnabled,
@@ -1176,6 +1204,8 @@ function AppointmentRow({
   intakeStatus: ClientIntakeForm["status"] | null;
   linkedSession: { sessionId: string; hasChartedArea: boolean } | null;
   paymentState: AppointmentPaymentState;
+  /** HON-48: a practitioner marked this completed visit Ready for checkout (0415). */
+  readyForCheckout: boolean;
   /** The visit has a split-payments bill (see isBilledVisit): its paid / unavailable badge also offers "Manage payments". */
   billed: boolean;
   // The viewer is the studio owner. Checkout is owner-only (HON-44).
@@ -1422,6 +1452,15 @@ function AppointmentRow({
               pinnedNotes={(pinnedNotes ?? []).map(({ id, text, created_by_practitioner_id }) => ({ id, text, created_by_practitioner_id }))}
               viewer={{ isOwner, practitionerId: viewerId }}
             />
+          </div>
+        )}
+        {/* HON-48: Ready for checkout, shown until the visit is settled. For the owner it sits beside Checkout; the
+            practitioner sees that their hand-off landed. Payment itself stays owner-only. */}
+        {readyForCheckout && appt.status === "completed" && !["paid", "processing", "refunded", "free"].includes(paymentState) && (
+          <div data-testid="today-ready-for-checkout" className="order-1 ml-[5.75rem] basis-full">
+            <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
+              Ready for checkout
+            </span>
           </div>
         )}
         {/* practitioner feedback (26 Nov): ONE action row. Quick checkout (owner) takes payment from the roster without opening charting;

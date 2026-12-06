@@ -1,14 +1,16 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 303,
+    "count": 304,
     "last": "0416_public_practitioner_choice.sql",
-    "sha256": "af15a098ec0875ee221c55da4069a73e4eb95791f749b1015e24da14f3c0b2f2"
+    "sha256": "42cef21f4ce82697dc369105e99406458e32808a9b95aa1d8ef7b14d3320e87b"
   },
   "public": {
     "tables": [
       "admin_action_events",
       "appointment_audit",
+      "appointment_checkout_ready",
+      "appointment_handovers",
       "appointment_payments",
       "appointment_policy_acknowledgements",
       "appointment_settlements",
@@ -192,6 +194,7 @@
       "appointment_actor_role",
       "appointment_audit_derive_trusted_fields",
       "appointment_buffer_conflict",
+      "appointment_checkout_ready_clear_on_reopen",
       "appointment_has_blocking_dependents",
       "appointment_has_blocking_settlement",
       "appointment_has_live_card_money",
@@ -396,6 +399,7 @@
       "guard_service_practitioner_active",
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
+      "hand_over_appointment",
       "handle_new_user",
       "import_legacy_waitlist_entry",
       "imported_treatment_memory_audit_row",
@@ -426,6 +430,7 @@
       "lookup_payment_recovery_token",
       "mark_appointment_complete",
       "mark_appointment_no_show",
+      "mark_appointment_ready_for_checkout",
       "mark_session_cleaned",
       "mark_session_finalization_failed",
       "mark_session_payment_method_saved",

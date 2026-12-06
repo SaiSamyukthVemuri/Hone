@@ -335,6 +335,9 @@ export const BROWSER_GROUPS = {
       // HON-48 Week and Month per practitioner (five synthetic practitioners with different booking counts, a moved booking, a lunch block,
       // a crowded day) at desktop width and at iPhone width. REQUIRED, like the five above.
       "hon48-week-month-per-user.spec.ts",
+      // HON-48 / HON-44 (0415): handover to a teammate, the owner's notification and log, completion by the covering
+      // practitioner, Ready for checkout on the owner's dashboard. Desktop and iPad portrait.
+      "hon48-handover-ready-for-checkout.spec.ts",
       // HON-48 commit-visibility measurement rig (opt-in: self-skips unless HON48_TIMING_E2E=1).
       "hon48-commit-visibility-timing.spec.ts",
     ],

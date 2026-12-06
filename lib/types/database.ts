@@ -1525,7 +1525,11 @@ export type PractitionerNotificationEventType =
   // Written by the waitlist decline command (HON-7), owner-only like the card events.
   | "waitlist_offer_declined"
   // Written by the waitlist withdrawal command (HON-7, 0325), owner-only like the decline event.
-  | "waitlist_withdrawal_requested";
+  | "waitlist_withdrawal_requested"
+  // HON-48 (0415): written by hand_over_appointment / mark_appointment_ready_for_checkout in the same
+  // transaction as the change, deduped on the handover id / appointment id. Owner-only.
+  | "appointment_handed_over"
+  | "appointment_ready_for_checkout";
 
 export type PractitionerNotification = {
   id: string;

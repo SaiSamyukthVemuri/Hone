@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { observePermission } from "@/lib/permissions/observe-permission";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { canCompleteAppointment } from "@/lib/appointments/completion-authority";
 import { getAvailableSlots, INTERNAL_SLOT_PACKING } from "@/lib/booking/slots";
 import { captureServerEvent } from "@/lib/analytics/server";
 import { generateCancellationToken } from "@/lib/booking/tokens";
@@ -616,6 +617,11 @@ export type AppointmentStateActionResult =
   // retry would risk a duplicate email.
   | { ok: false; code?: "provider_sent_status_unrecorded"; error: string };
 
+// One plain sentence for every completion refusal on the assignment rule (not found, another studio's,
+// someone else's, unassigned), so the text reveals nothing about the row.
+const COMPLETION_NOT_ALLOWED_MESSAGE =
+  "Only the practitioner assigned to this appointment, or the studio owner, can mark it complete.";
+
 // P0-1 + P0-3: practitioner-initiated mark complete. Calls the
 // service-role-only RPC public.mark_appointment_complete (introduced by
 // migration 0032, redefined by B6 / 0175) which:
@@ -637,6 +643,23 @@ export async function markAppointmentCompleteAction(
     return { ok: false, error: "Inactive practitioners cannot mark appointments complete." };
   }
 
+  // Decision 3 + HON-48: a practitioner completes only an appointment ASSIGNED to them (a covering
+  // practitioner once a handover assigned it); the owner any in the studio. The assignment is read through
+  // the caller's RLS client. 0415's command enforces the same rule under lock, so this read is a fast,
+  // friendly refusal, not the authority. Nothing financial is read on this path.
+  if (practitioner.role !== "owner") {
+    const supabase = await createClient();
+    const { data: assignment } = await supabase
+      .from("appointments")
+      .select("practitioner_id")
+      .eq("id", appointmentId)
+      .eq("studio_id", studio.id)
+      .maybeSingle();
+    if (!assignment || !canCompleteAppointment(practitioner, assignment.practitioner_id as string | null)) {
+      return { ok: false, error: COMPLETION_NOT_ALLOWED_MESSAGE };
+    }
+  }
+
   const { createAdminClient } = await import("@/lib/supabase/admin-server");
   const admin = createAdminClient();
   const { error: rpcErr } = await admin.rpc("mark_appointment_complete", {
@@ -655,6 +678,10 @@ export async function markAppointmentCompleteAction(
     );
     // Map known structural failures to user-friendly messages.
     //
+    // 0415's assignment rule (a handover can race the click).
+    if (rpcErr.message?.includes("only the assigned practitioner or an owner")) {
+      return { ok: false, error: COMPLETION_NOT_ALLOWED_MESSAGE };
+    }
     // B6 / 0175's refusal. Checked FIRST so the current rule wins.
     if (rpcErr.message?.includes("has not started yet")) {
       return { ok: false, error: "This appointment hasn't started yet." };
