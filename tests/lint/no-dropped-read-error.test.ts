@@ -206,7 +206,17 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
     expect(recordGrowth(targetRecord(pr.base.sha), recordAt(pr.head.sha)), RECORD_GROWTH_FIX).toEqual([]);
   });
 
-  it("a PR whose base predates the record is measured against the first record on main, which main contains", () => {
+  // Needs real history. CI checks out full history, so it always runs there and fails loudly if history goes
+  // missing; a shallow local checkout without these commits skips it.
+  const historyPresent = [PRE_RECORD_MAIN_COMMIT, FIRST_MAIN_RECORD_COMMIT].every((sha) => {
+    try {
+      git("cat-file", "-e", `${sha}^{commit}`);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  it.runIf(historyPresent || process.env.CI === "true")("a PR whose base predates the record is measured against the first record on main, which main contains", () => {
     expect(hasRecord(PRE_RECORD_MAIN_COMMIT)).toBe(false);
     git("merge-base", "--is-ancestor", FIRST_MAIN_RECORD_COMMIT, "HEAD");
     expect(targetRecord(PRE_RECORD_MAIN_COMMIT)).toEqual(recordAt(FIRST_MAIN_RECORD_COMMIT));
