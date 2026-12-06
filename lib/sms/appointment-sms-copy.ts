@@ -144,8 +144,9 @@ const usableContact = (v: string | null | undefined) => {
 
 /**
  * Reply to HELP and INFO sent from a studio's own number (Sam's decisions 2 and 3, 6 Dec 2026): the studio's display name, the rates, how to
- * opt out, and the texting contact the studio's owner CONFIRMED (an email address or an E.164 phone number, 0429) or, without one, Hone
- * support said plainly. ALWAYS
+ * opt out, and the texting contact the studio's owner CONFIRMED (an email address or an E.164 phone number, 0429's studio_sms_identities,
+ * through lib/sms/help-reply-studio.ts) or, without one, Hone support said plainly. Never the post-care address or the owner's account
+ * address. ALWAYS
  * one GSM-7 segment: a contact that does not fit falls back to Hone support, and a name that still does not fit (or is not GSM-7) gives the
  * reply that names no studio. Never truncates a name or an address.
  */

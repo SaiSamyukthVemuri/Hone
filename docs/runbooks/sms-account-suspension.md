@@ -133,7 +133,7 @@ unless an operator sets `HONE_SMS_NON_PRODUCTION_SENDS=allow`. Its coverage of V
 
 ### 2d. Hone's shared number is listed as a platform number
 
-Before any studio moves off Hone's shared number, list the shared number and its Messaging Service once:
+Before any studio moves off Hone's shared number, list the shared number and its Messaging Service once. This is the launch gate in `docs/runbooks/sms-p0-activation.md` §2a, which also reads both back:
 
 ```bash
 read -rs HONE_OPS_DB_URL && export HONE_OPS_DB_URL

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 import { parseSmsPermissionFacts, smsSendVerdict } from "@/lib/sms/consent-ledger";
 
 // HON-93 / 0427.
@@ -207,21 +208,90 @@ describe("a STOP on Hone's shared number blocks the studio's own number", () => 
 
 describe("Hone's own sending identity can never become a studio sender (Privacy D.1 finding 1)", () => {
   // The list is append-only and these calls persist, so every run uses fresh synthetic identities (a re-run must not meet its own rows).
-  const fresh = () => `+1555${String(Math.floor(Math.random() * 9_000_000) + 1_000_000)}`;
+  // A seeded sender here also gets a 0229 campaign binding, which requires an exchange starting 2-9.
+  const fresh = () => randomNanpTestNumber("555");
   const PLATFORM = fresh();
   const PLATFORM_MG = "MG" + randomUUID().replace(/-/g, "");
-  const register = async (phone: string | null, mg: string | null) =>
-    String(
-      (await adminQuery(`select public.register_sms_platform_number($1, $2, 'ops-handle') as r`, [phone, mg])).rows[0]!.r,
-    );
+  type Registered = { result: string; added: string[] };
+  const registerFull = async (phone: string | null, mg: string | null) =>
+    (await adminQuery(`select public.register_sms_platform_number($1, $2, 'ops-handle') as r`, [phone, mg])).rows[0]!.r as Registered;
+  const register = async (phone: string | null, mg: string | null) => (await registerFull(phone, mg)).result;
+  const freshMg = () => "MG" + randomUUID().replace(/-/g, "");
+  const listed = async (phone: string | null, mg: string | null) =>
+    (
+      await adminQuery(
+        `select count(*)::int as n from public.sms_platform_numbers where phone_e164 = $1 or messaging_service_sid = $2`,
+        [phone, mg],
+      )
+    ).rows[0]!.n as number;
   const facts = async (studio: SeededStudio, phone: string) =>
     (await adminQuery(`select public.sms_send_permission_facts($1, $2) as f`, [studio.studioId, phone])).rows[0]!.f;
 
   it("registers once; a second registration is reported, not duplicated", async () => {
-    expect(await register(PLATFORM, PLATFORM_MG)).toBe("registered");
-    expect(await register(PLATFORM, null)).toBe("already_registered");
+    expect(await registerFull(PLATFORM, PLATFORM_MG)).toEqual({ result: "registered", added: ["phone", "messaging_service"] });
+    expect(await registerFull(PLATFORM, null)).toEqual({ result: "already_registered", added: [] });
     expect(await register(null, null)).toBe("invalid_input");
     expect(await register("not-a-number", null)).toBe("invalid_input");
+  });
+
+  // Codex P2 4818625813 on #1997: an OR test reported already_registered when EITHER identity was listed, so the other was never
+  // recorded and STOPs sent to it stopped counting as shared-sender STOPs. Every supplied identity not yet listed is appended.
+  describe("each supplied identity is listed, whatever the other's state", () => {
+    it("both new: both listed", async () => {
+      const [p, m] = [fresh(), freshMg()];
+      expect(await registerFull(p, m)).toEqual({ result: "registered", added: ["phone", "messaging_service"] });
+      expect(await listed(p, null)).toBe(1);
+      expect(await listed(null, m)).toBe(1);
+    });
+    it("new phone with a known service: the phone is added", async () => {
+      const m = freshMg();
+      await registerFull(null, m);
+      const p = fresh();
+      expect(await registerFull(p, m)).toEqual({ result: "registered", added: ["phone"] });
+      expect(await listed(p, null)).toBe(1);
+      expect(await listed(null, m)).toBe(1); // still exactly one row for the service: append-only, no duplicate
+    });
+    it("known phone with a new service: the service is added", async () => {
+      const p = fresh();
+      await registerFull(p, null);
+      const m = freshMg();
+      expect(await registerFull(p, m)).toEqual({ result: "registered", added: ["messaging_service"] });
+      expect(await listed(null, m)).toBe(1);
+      expect(await listed(p, null)).toBe(1);
+    });
+    it("both known (in separate rows or one): already_registered, nothing added", async () => {
+      const [p, m] = [fresh(), freshMg()];
+      await registerFull(p, null);
+      await registerFull(null, m);
+      expect(await registerFull(p, m)).toEqual({ result: "already_registered", added: [] });
+      const [p2, m2] = [fresh(), freshMg()];
+      await registerFull(p2, m2);
+      expect(await registerFull(p2, m2)).toEqual({ result: "already_registered", added: [] });
+    });
+    it("Privacy I.1: a studio claiming a listed Messaging Service id in the OTHER case is refused; the list holds one spelling", async () => {
+      const hex = randomUUID().replace(/-/g, "");
+      const upper = "MG" + hex.toUpperCase();
+      expect(await registerFull(null, upper)).toEqual({ result: "registered", added: ["messaging_service"] });
+      expect(
+        (await adminQuery(`select messaging_service_sid from public.sms_platform_numbers where lower(messaging_service_sid) = lower($1)`, [upper])).rows,
+      ).toEqual([{ messaging_service_sid: "MG" + hex.toLowerCase() }]);
+      expect(await registerFull(null, "MG" + hex.toLowerCase())).toEqual({ result: "already_registered", added: [] });
+      const s = await seedStudio("hon93-platform-mg-case");
+      studios.push(s);
+      await expect(seedSender(s, { ...ev(fresh()), msgSid: upper })).rejects.toMatchObject({ code: "23514" });
+      await expect(seedSender(s, { ...ev(fresh()), msgSid: "MG" + hex.toLowerCase() })).rejects.toMatchObject({ code: "23514" });
+      await expect(adminQuery(`insert into public.sms_platform_numbers (messaging_service_sid, actor) values ($1, 'x')`, ["MG" + hex.toUpperCase().slice(0, 31) + "A"])).rejects.toMatchObject({ code: "23514" });
+    });
+
+    it("a STOP to the newly added phone blocks every sender", async () => {
+      const m = freshMg();
+      await registerFull(null, m);
+      const p = fresh();
+      await registerFull(p, m);
+      const client = "+15555550487";
+      await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', $3)`, [p, client, `SM${randomUUID().replace(/-/g, "")}`]);
+      expect((await facts(A, client)).keywords).toEqual([expect.objectContaining({ sender: null, stop_stands: true })]);
+    });
   });
 
   it("a STOP to the platform number keeps blocking every sender even after a studio tries to take the number", async () => {
@@ -250,7 +320,7 @@ describe("Hone's own sending identity can never become a studio sender (Privacy 
   it("the list is append-only, private, and its writer is service_role only", async () => {
     expect(
       (await asRole("service_role", (q) => q(`select public.register_sms_platform_number($1, null, 'ops-handle') as r`, [fresh()]))).rows[0]!.r,
-    ).toBe("registered");
+    ).toEqual({ result: "registered", added: ["phone"] });
     await expect(adminQuery(`delete from public.sms_platform_numbers`)).rejects.toMatchObject({ code: "23514" });
     await expect(adminQuery(`update public.sms_platform_numbers set actor = 'x'`)).rejects.toMatchObject({ code: "23514" });
     for (const role of ["anon", "authenticated", "service_role"] as const) {

@@ -12,7 +12,6 @@ import {
   parseSmsPermissionFacts,
   purposeForSmsType,
   smsSendVerdict,
-  stopBlocks,
   type SmsConsentPurpose,
   type SmsPermissionFacts,
   type SmsVerdictReason,
@@ -54,6 +53,23 @@ export async function readSmsPermissionFacts(
 
 export type AppointmentSmsPermission = { ok: true; grace?: true } | { ok: false; reason: SmsVerdictReason | "permission_read_failed" };
 
+/**
+ * THE appointment-text verdict for one studio, purpose and sender, with that studio's legacy-consent grace decided here and only here.
+ * The send check and the START read-back both call it, so the reply to START can never disagree with what the send path will do
+ * (Codex P2 4818636602 on #1941: the read-back once omitted the grace).
+ */
+export function appointmentSendVerdict(
+  facts: SmsPermissionFacts,
+  input: { studioId: string; purpose: SmsConsentPurpose; sender: string | null; rowStopAt: string | null; now?: Date },
+) {
+  return smsSendVerdict(facts, {
+    purpose: input.purpose,
+    sender: input.sender,
+    rowStopAt: input.rowStopAt,
+    legacyGrace: legacyConsentGrace(process.env, input.studioId, input.now ?? new Date()),
+  });
+}
+
 /** The send-time check for one appointment SMS: consent for its purpose at this studio and phone, and no standing STOP. */
 export async function checkAppointmentSmsPermission(
   admin: SupabaseClient,
@@ -72,11 +88,11 @@ export async function checkAppointmentSmsPermission(
   const read = await readSmsPermissionFacts(admin, input.studioId, input.phone, input.rowStopAt ?? null);
   const verdict: AppointmentSmsPermission = !read.ok
     ? { ok: false, reason: "permission_read_failed" }
-    : smsSendVerdict(read.facts, {
+    : appointmentSendVerdict(read.facts, {
+        studioId: input.studioId,
         purpose,
         sender: input.sender === undefined ? null : input.sender,
         rowStopAt: input.rowStopAt ?? null,
-        legacyGrace: legacyConsentGrace(process.env, input.studioId, new Date()),
       });
   // Never silent, never a phone: a grace send is counted (one line per send), and every refusal says why.
   const line = { studioId: input.studioId, appointmentId: input.appointmentId ?? null, smsType: input.smsType, purpose, timestamp: new Date().toISOString() };
@@ -256,7 +272,8 @@ export async function readTextingResumes(
       }
       if (!sendsFromThisNumber.get(row.studio_id)) continue;
       for (const purpose of SMS_CONSENT_PURPOSES) {
-        if (smsSendVerdict(facts.facts, { purpose, sender, rowStopAt }).ok) resumes = true;
+        // The send path's own verdict, grace included, for this row's studio.
+        if (appointmentSendVerdict(facts.facts, { studioId: row.studio_id, purpose, sender, rowStopAt }).ok) resumes = true;
       }
     }
     return { ok: true, resumes, stillBlocked: unknownSenderStopStands(base.facts.keywords) || rowStampStands };

@@ -106,6 +106,13 @@ describe("the printed replies are the replies the route sends", () => {
     expect(start).toContain(`"${START_STILL_BLOCKED_REPLY}"`);
     expect(PUBLIC_SMS_HELP_LINE).toContain(`"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: "hello@glow.example" })}"`);
     expect(PUBLIC_SMS_HELP_LINE).toContain(`"${appointmentSmsHelpReply({ studioName: "Glow Studio", contact: null })}"`);
+    // HELP contact, option A (6 Dec 2026): a studio's contact appears only once its owner has confirmed a texting contact; the public
+    // copy says exactly that, never "published" (a published post-care address is never used).
+    expect(PUBLIC_SMS_HELP_LINE).toContain("how to opt out and the contact the studio confirmed for its texts (an email address or a phone number), for example");
+    // 0429: the owner may confirm an email OR a phone number, so the line names both.
+    expect(PUBLIC_SMS_HELP_LINE).not.toContain("texting contact email");
+    expect(PUBLIC_SMS_HELP_LINE).toContain("A studio that has not confirmed a texting contact points you to Hone's support address instead");
+    expect(PUBLIC_SMS_HELP_LINE).not.toMatch(/published/);
   });
   it("the route sends those same constants, imported, never a literal of its own", () => {
     const route = read("app/api/twilio/inbound-sms/route.ts");

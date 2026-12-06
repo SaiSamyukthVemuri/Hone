@@ -46,7 +46,7 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 | 10 | **Texting self-serve PR1**, consent per studio + phone + purpose, STOP/START keyed (sender number, phone) | **`0409`**, **`0410`** | **Migration first:** apply and verify `0409` then `0410` from the exact reviewed head, then merge and deploy. The deployed inbound route records every STOP and START through `record_sms_keyword` and answers 500 without it (Twilio retries), and every appointment SMS asks `sms_send_permission_facts`; deploying first stops all appointment SMS and fails STOP handling. On deploy, a consent recorded only on the client row (no phone, wording or version) is no longer sendable and needs a fresh opt-in; owner-recorded waitlist attestations (`0208`) likewise. Email is unaffected. | Pending-ness is derived below. Hosted apply is a separate operator approval. |
 | 11 | **HON-93, per-studio sender for every appointment and waitlist text** | **`0423`** | **Migration first:** after `0410` and the `0229` campaign binding, apply and verify `0423` (the approved-sender lookup, `service_role` only) from the exact reviewed head, then merge and deploy. Before it is applied the deployed send path cannot read a sender and sends NO SMS (no fallback to Hone's number). After it, a studio texts only from its own sender that is `active` with a `verified` campaign binding for the same number and Messaging Service; STOP and START are read for that number. Provision, register and bind a studio's number BEFORE turning its texts on: until then it sends nothing. | Pending. |
 | 12 | **HON-93, consent renewal read and practitioner-requested source** | **`0426`** | **Migration first:** after `0423`, apply and verify `0426` from the exact reviewed head, then merge and deploy. It redefines `sms_send_permission_facts` (adds `last_version` per consent) and replaces `record_sms_consent` with its 7-argument form carrying the consent source. | Pending. |
-| 13 | **HON-93, studio SMS pause and shared-number STOPs** | **`0427`** | **Migration first:** after `0426`, apply and verify `0427` from the exact reviewed head, then merge. It adds the operator pause (`set_studio_sms_pause`, `studio_sms_pause_state`, `service_role` only; history in `studio_sms_pause_events`), makes `resolve_approved_studio_sms_sender` return no sender for a paused studio, and makes `sms_send_permission_facts` report a STOP sent to a number that is no studio's own sender (Hone's shared number) as an unknown-sender STOP, which blocks every sender. Apply it BEFORE any studio moves from the shared number to its own, so earlier STOPs keep blocking. See `docs/runbooks/sms-account-suspension.md`. | Pending. |
+| 13 | **HON-93, studio SMS pause and shared-number STOPs** | **`0427`** | **Migration first:** after `0426`, apply and verify `0427` from the exact reviewed head, then merge. It adds the operator pause (`set_studio_sms_pause`, `studio_sms_pause_state`, `service_role` only; history in `studio_sms_pause_events`), makes `resolve_approved_studio_sms_sender` return no sender for a paused studio, and makes `sms_send_permission_facts` report a STOP sent to a number that is no studio's own sender (Hone's shared number) as an unknown-sender STOP, which blocks every sender. Apply it BEFORE any studio moves from the shared number to its own, so earlier STOPs keep blocking. Then pass the **launch gate (§2a)** before the first studio is provisioned. See `docs/runbooks/sms-account-suspension.md`. | Pending. |
 | 14 | **HON-93, owner number setup: consent record, confirmed texting identity and test-number result** | **`0429`** | **Migration first:** after `0427`, apply and verify `0429` from the exact reviewed head, then merge and deploy the picker. It adds the append-only owner-consent record and its writer, the studio's confirmed texting name and HELP contact that writer sets, and the short-lived record of a Twilio Verify result for the owner's test number (no code is stored), all `service_role` only. It redefines `sms_help_studio_for_number` so a HELP reply names the confirmed texting name and gives only a confirmed HELP contact. Deploying first makes the picker refuse every setup (the consent write and the verification record fail), which is the safe direction. | Pending. |
 
 **Whether a migration is still pending is DERIVED, never restated:** run `npm run migration:state` on the head. A unit's migration-first gate holds while it reads **MIGRATION-FIRST PENDING** for that unit's migration.
@@ -162,6 +162,35 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
   - **`TWILIO_WEBHOOK_BASE_URL`** = `https://hone.care`. Without it no delivery reports are requested: sends still work, but outcomes stop at `accepted` / `unknown`.
 - **`HONE_SMS_NON_PRODUCTION_SENDS` must be unset everywhere**, previews especially: they run against the production database.
 - **No Twilio Console change is needed.** The StatusCallback is set per message. `/api/twilio/message-status` verifies the signature with the existing Auth Token.
+
+## 2a. LAUNCH GATE: list Hone's shared number before the first studio is provisioned (operator, explicit approval)
+
+**After `0427` is applied and before the first studio is provisioned**, list Hone's shared number AND its Messaging Service in
+`sms_platform_numbers`. Until both are listed, a studio could claim, adopt or activate the shared number or service as its own sender,
+and a STOP sent to the shared number would not block every studio. Use E.164 exactly (`+` and country code, no spaces), copied from the
+Twilio Console, never typed from memory. This is a production write: it needs Sam's per-change authorization.
+
+1. Confirm `supabase/.temp/project-ref` names the production project.
+2. Register both identities in one call (the database URL is typed, never put on the command line):
+
+   ```bash
+   read -rs HONE_OPS_DB_URL && export HONE_OPS_DB_URL
+   node scripts/sms-platform-number.mjs --actor <your handle> --phone <the shared number, E.164> --service <its Messaging Service id>
+   unset HONE_OPS_DB_URL
+   ```
+
+   It prints the result and which identities it added, e.g. `{"result":"registered","added":["phone","messaging_service"]}`.
+   Expect `registered` with both in `added` the first time, or `already_registered` (nothing added) on a repeat. If only one of the
+   two was listed before, `added` names the other. Anything else, including `registered_held_by_studio`, stops here:
+   see `docs/runbooks/sms-account-suspension.md` §2d.
+3. Read both back, read-only:
+
+   ```bash
+   npx --yes supabase@2.102.0 db query --linked "select phone_e164, messaging_service_sid, actor, created_at from public.sms_platform_numbers order by id;"
+   ```
+
+   The number must equal the Twilio Console's shared number exactly, and the Messaging Service id must equal its `MG…` id exactly.
+   **If either is missing or differs, do not provision any studio.** The list is append-only: a wrong entry is reported, not edited.
 
 ## 3. Controlled live test (operator's own phone, explicit approval)
 

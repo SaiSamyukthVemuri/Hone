@@ -4,7 +4,7 @@ import { SMS_CONSENT_PURPOSES } from "./consent-ledger";
 import type { recordSmsConsent } from "./consent-ledger-store";
 import { generateSmsConsentRequestToken, SMS_CONSENT_REQUEST_TTL_DAYS, verifySmsConsentRequestToken } from "./consent-request-token";
 import { normalizePhoneForSms } from "./phone";
-import { readClientTextConsentState, type ClientTextConsentState } from "./client-consent-state";
+import { optOutConsentCannotUndo, readClientTextConsentState, type ClientTextConsentState } from "./client-consent-state";
 import { studioSmsDisplayName } from "./studio-display-name";
 
 // HON-93 (OPS decision, 6 Dec 2026): renewing text consent after the wording changed (v2 named Hone as the sender; v3 names the studio).
@@ -85,6 +85,10 @@ export async function issueSmsConsentRequest(
   if (!c) return { ok: false, error: "Client not found in your studio." };
   // Privacy addendum C.2 item 2: the SERVER enforces what the card shows. Only a client whose texts are paused for want of a current
   // agreement, with no standing STOP (a STOP outranks both states, so it yields null), may be sent "the wording has changed, agree again".
+  // A practitioner's withdrawal is terminal: no agreement lifts it, so there is nothing to request (Codex P2 4818625810).
+  if (optOutConsentCannotUndo(c)) {
+    return { ok: false, error: "This client's texts are not waiting for a renewed agreement, so there is nothing to request." };
+  }
   const state = args.state ?? ((c) => readClientTextConsentState(db as never, args.studio.id, c));
   const s = await state(c);
   if (s !== "needs_renewed_consent" && s !== "needs_fresh_consent") {

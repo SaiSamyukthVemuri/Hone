@@ -57,3 +57,37 @@ describe("the chart card", () => {
     expect(html("needs_renewed_consent", false)).toContain("Add an email address");
   });
 });
+
+// Codex P2 4818625810 on #1997: a PRACTITIONER's withdrawal (sms_opted_out_at with a non-Twilio source) is terminal for sending
+// (passesConsentGate), and the client's agreement never clears it. Offering "agree again" would promise texts that can never resume.
+describe("a practitioner's withdrawal offers no consent request", () => {
+  const renewal = { ...base, consentVersion: { appointment_reminders: "appointment_sms_consent_v2" } };
+  const read = (client: { sms_opted_out_at: string | null; sms_opt_out_source: string | null }, facts: SmsPermissionFacts) => {
+    const d = deps(facts);
+    const factsSpy = vi.fn(d.facts as (...a: unknown[]) => unknown);
+    return {
+      run: () => readClientTextConsentState({} as never, "s", { phone: "(604) 555-0123", ...client }, { ...d, facts: factsSpy as never }),
+      factsSpy,
+    };
+  };
+
+  it("practitioner-withdrawn, under renewal wording or with a row-only consent: nothing shown, and the facts are not even read", async () => {
+    for (const facts of [renewal, { ...base, purposes: [], unwordedConsent: true }]) {
+      for (const source of ["practitioner", "manual", null]) {
+        const r = read({ sms_opted_out_at: "2026-11-01T00:00:00Z", sms_opt_out_source: source }, facts);
+        expect(await r.run(), String(source)).toBeNull();
+        expect(r.factsSpy).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("a Twilio-STOP stamp is unchanged: still read, and a START after it leaves the renewal state", async () => {
+    const stamp = "2026-11-01T00:00:00Z";
+    const started = { ...renewal, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: "2026-11-02T00:00:00Z" }] };
+    const r = read({ sms_opted_out_at: stamp, sms_opt_out_source: "twilio_stop" }, started);
+    expect(await r.run()).toBe("needs_renewed_consent");
+    expect(r.factsSpy).toHaveBeenCalledOnce();
+    const stopped = { ...renewal, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: null }] };
+    expect(await read({ sms_opted_out_at: stamp, sms_opt_out_source: "twilio_stop" }, stopped).run()).toBeNull();
+  });
+});

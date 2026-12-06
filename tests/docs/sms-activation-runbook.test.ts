@@ -85,3 +85,28 @@ describe("the header states what is done", () => {
     expect(RUNBOOK).toMatch(/\*\*Pending:\*\*/);
   });
 });
+
+// HON-93 / 0427 LAUNCH GATE (OPS, 6 Dec 2026). Until Hone's shared number and its Messaging Service are listed in sms_platform_numbers,
+// a studio could claim the shared number, and a STOP sent to it would not block every studio. The gate must come before the first
+// studio is provisioned, list BOTH identities exactly, and read them back.
+describe("the launch gate lists Hone's shared number before the first studio is provisioned", () => {
+  const GATE = () => section(/^## 2a\. LAUNCH GATE/m);
+  it("is a section between the configuration check and the first live test", () => {
+    const at = RUNBOOK.search(/^## 2a\. LAUNCH GATE/m);
+    expect(at).toBeGreaterThan(RUNBOOK.search(/^## 2\. Configuration check/m));
+    expect(at).toBeLessThan(RUNBOOK.search(/^## 3\. Controlled live test/m));
+  });
+  it("registers the number AND the Messaging Service, exact E.164, with the script, before any provisioning", () => {
+    expect(GATE()).toMatch(/before the first studio is provisioned/i);
+    expect(GATE()).toContain("node scripts/sms-platform-number.mjs --actor <your handle> --phone <the shared number, E.164> --service <its Messaging Service id>");
+    expect(GATE()).toMatch(/E\.164 exactly/);
+  });
+  it("reads both back read-only and compares them exactly; a miss stops the launch", () => {
+    expect(GATE()).toContain("select phone_e164, messaging_service_sid, actor, created_at from public.sms_platform_numbers order by id;");
+    expect(GATE()).toContain("db query --linked");
+    expect(GATE()).toMatch(/do not provision any studio/i);
+  });
+  it("the 0427 order row points to the gate", () => {
+    expect(ORDER().split("\n").find((l) => l.includes("`0427`")) ?? "").toContain("§2a");
+  });
+});

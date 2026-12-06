@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 
 // HON-93 / 0429: the studio OWNER's number-setup consent. One writer (service_role only) that records only an active owner's acceptance
 // of both statements; an append-only table no API role can read or write; no phone number anywhere in it; deleted only with its studio.
@@ -250,7 +251,7 @@ describe("the confirmed texting name and HELP contact", () => {
 describe("0429 sms_help_studio_for_number (HELP) reads the confirmed identity", () => {
   const hex = () => randomUUID().replace(/-/g, "");
   async function activeSender(studio: SeededStudio): Promise<string> {
-    const phone = `+1555${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+    const phone = randomNanpTestNumber("555");
     await adminQuery(
       `insert into public.studio_sms_senders
          (studio_id, provider, status, country,
