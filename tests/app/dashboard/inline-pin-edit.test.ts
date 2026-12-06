@@ -4,10 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardQuickPin } from "@/app/(app)/dashboard/dashboard-quick-pin";
 
-const { add, edit } = vi.hoisted(() => ({ add: vi.fn(), edit: vi.fn() }));
+const { add, edit, remove } = vi.hoisted(() => ({ add: vi.fn(), edit: vi.fn(), remove: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/pinned-notes-actions", () => ({
   addClientPinnedNoteAction: add,
   editClientPinnedNoteAction: edit,
+  removeClientPinnedNoteAction: remove,
 }));
 
 const notes = [
@@ -53,10 +54,54 @@ function type(text: string) {
 describe("inline dashboard pinned notes", () => {
   it("shows every pin once and offers edit only to its author or the owner", () => {
     render(false);
-    expect([...host.querySelectorAll("li")].map(el => el.textContent?.replace(/Edit$/, ""))).toEqual(notes.map(n => n.text));
+    expect([...host.querySelectorAll("li")].map(el => el.textContent?.replace(/Edit(?:Delete)?$/, ""))).toEqual(notes.map(n => n.text));
     expect(host.querySelectorAll('button[aria-label^="Edit pinned note"]')).toHaveLength(1);
     render(true);
     expect(host.querySelectorAll('button[aria-label^="Edit pinned note"]')).toHaveLength(3);
+  });
+
+  it("only allows an owner to delete and removes the selected note after confirmation", async () => {
+    render(false);
+    expect(host.querySelectorAll('button[aria-label^="Delete pinned note"]')).toHaveLength(0);
+
+    render(true);
+    remove.mockResolvedValue({ ok: true });
+    act(() => button("Delete pinned note for Morgan: Winter travel").click());
+    expect(remove).not.toHaveBeenCalled();
+    act(() => button("Cancel").click());
+    expect(remove).not.toHaveBeenCalled();
+
+    act(() => button("Delete pinned note for Morgan: Winter travel").click());
+    await act(async () => button("Delete note").click());
+    const form = remove.mock.calls[0][0] as FormData;
+    expect([...form.entries()]).toEqual([["client_id", "client"], ["note_id", "mine"]]);
+    expect(host.textContent).not.toContain("Winter travel");
+    expect(host.textContent).toContain("Morning visits");
+  });
+
+  // The Add editor must stay the SAME component instance when the list crosses empty <-> non-empty, or a typed draft is lost.
+  it("keeps a new note's draft when the pinned list goes from empty to one note and back", () => {
+    render(true, []);
+    act(() => button("Add pinned note for Morgan").click());
+    const draft = type("Prefers mornings");
+    render(true, [notes[0]]);
+    expect(host.querySelector("textarea")).toBe(draft);
+    expect(draft.value).toBe("Prefers mornings");
+    render(true, []);
+    expect(host.querySelector("textarea")).toBe(draft);
+    expect(draft.value).toBe("Prefers mornings");
+  });
+
+  it("keeps a new note's draft when the owner deletes the last existing note", async () => {
+    render(true, [notes[0]]);
+    remove.mockResolvedValue({ ok: true });
+    act(() => button("Add pinned note for Morgan").click());
+    const draft = type("Prefers mornings");
+    act(() => button("Delete pinned note for Morgan: Winter travel").click());
+    await act(async () => button("Delete note").click());
+    expect(host.textContent).not.toContain("Winter travel");
+    expect(host.querySelector('textarea[aria-label="Pinned note for Morgan"]')).toBe(draft);
+    expect(draft.value).toBe("Prefers mornings");
   });
 
   it("uses the original text seen when opened even if another practitioner edits it while open", async () => {
@@ -94,7 +139,7 @@ describe("inline dashboard pinned notes", () => {
     type("Allergic to adhesive tape.");
     await act(async () => button("Save pinned note").click());
     expect(host.querySelector("textarea")).toBeNull();
-    expect([...host.querySelectorAll("li")].map(el => el.textContent?.replace(/Edit$/, ""))).toEqual(["Allergic to adhesive tape."]);
+    expect([...host.querySelectorAll("li")].map(el => el.textContent?.replace(/Edit(?:Delete)?$/, ""))).toEqual(["Allergic to adhesive tape."]);
     expect(host.textContent).toContain("Pinned");
   });
 
@@ -107,7 +152,7 @@ describe("inline dashboard pinned notes", () => {
     render(true, [{ id: "new-pin", text: "Allergic to adhesive tape.", created_by_practitioner_id: "practitioner" }]);
     expect(host.querySelectorAll("li")).toHaveLength(1);
     render(true, [{ id: "new-pin", text: "Changed elsewhere", created_by_practitioner_id: "practitioner" }]);
-    expect([...host.querySelectorAll("li")].map(el => el.textContent?.replace(/Edit$/, ""))).toEqual(["Changed elsewhere"]);
+    expect([...host.querySelectorAll("li")].map(el => el.textContent?.replace(/Edit(?:Delete)?$/, ""))).toEqual(["Changed elsewhere"]);
   });
 
   it("draws an edited pin from the action's result when no refreshed tree arrives, and keeps the editor open on failure", async () => {
