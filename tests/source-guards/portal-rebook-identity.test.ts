@@ -668,6 +668,18 @@ describe("P1-1. services come from the portal-authorized admin read", () => {
     expect(`.filter((s) => s.price_cents !== 0)`).not.toMatch(canonical);
   });
 
+  it("the loader also asks the canonical new-client admission reader", () => {
+    // The second authority: a portal booking is a NEW booking. One reader, not a
+    // private read of new_client_admission_mode that could skip set_at or the bridge.
+    const loader = queries.slice(
+      queries.indexOf("export async function getPortalBookableServices"),
+      queries.indexOf("export function pickPortalBookableService"),
+    );
+    expect(loader).toMatch(/getNewClientAdmissionMode\(\{\s*id:\s*studioId/);
+    expect(loader).toMatch(/newClientMayBook\(admission\)/);
+    expect(loader).not.toMatch(/new_client_admission_mode/);
+  });
+
   it("the menu, the validation and the duration all come from that one read", () => {
     // The action resolves a service ONLY through the shared loader + picker, so
     // a service the menu would not show is one the validator cannot find.

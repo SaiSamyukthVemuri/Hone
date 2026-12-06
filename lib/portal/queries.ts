@@ -6,6 +6,8 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { generateCancellationToken } from "@/lib/booking/tokens";
 import { isPubliclyBookable } from "@/lib/booking/readiness";
 import { isFreeConsultWaitlistOnlyReschedule } from "@/lib/booking/free-consult-reschedule-policy";
+import { isConsultationService } from "@/lib/booking/consultation";
+import { getNewClientAdmissionMode, newClientMayBook } from "@/lib/booking/new-client-admission";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { fetchAllRows } from "@/lib/export/paginate";
 
@@ -618,6 +620,15 @@ export type PortalBookableService = {
  * `studioId` (never a browser value), so the menu, the slot loaders and the
  * commit all lose that one service together. Every other service is unchanged.
  *
+ * TWO AUTHORITIES, EITHER ONE SUFFICES. The env list above is EMERG-01's own.
+ * A portal booking is also a NEW booking, so the studio's new-client admission
+ * mode (stored mode, set_at and the legacy env bridge, read by the canonical
+ * `getNewClientAdmissionMode`) decides it too: anything but `open` means the
+ * free consultation is not self-bookable here. (EMERG-01 keeps admission mode
+ * away from RESCHEDULING an already-confirmed appointment; this is not that.)
+ * The mode is read only when the menu holds a free consultation, and an
+ * unreadable mode returns null, never a menu that might offer one.
+ *
  * RETURNS NULL ON A READ FAILURE, never an empty array. "This studio offers
  * nothing" and "the query did not answer" are different facts, and only the
  * first one may ever be shown as an empty menu.
@@ -659,17 +670,36 @@ export async function getPortalBookableServices(
     return null;
   }
   const studioSlug = (studioRead.data.slug as string | null) ?? null;
-  return (data ?? [])
+  const rows = data ?? [];
+  const policyService = (s: (typeof rows)[number]) => ({
+    name: (s.name as string | null) ?? "",
+    modality: (s.modality as string | null) ?? null,
+    price_cents: (s.price_cents as number | null) ?? null,
+  });
+  const isFreeConsultation = (s: (typeof rows)[number]) => {
+    const service = policyService(s);
+    return service.price_cents === 0 && isConsultationService(service);
+  };
+  let admissionOpen = true;
+  if (rows.some(isFreeConsultation)) {
+    const admission = await getNewClientAdmissionMode({ id: studioId, slug: studioSlug });
+    if (!admission.ok) {
+      console.error(
+        JSON.stringify({
+          event: "portal_bookable_services_failed",
+          code: "admission_unreadable",
+          timestamp: new Date().toISOString(),
+        }),
+      );
+      return null;
+    }
+    admissionOpen = newClientMayBook(admission);
+  }
+  return rows
     .filter(
       (s) =>
-        !isFreeConsultWaitlistOnlyReschedule({
-          studioSlug,
-          service: {
-            name: (s.name as string | null) ?? "",
-            modality: (s.modality as string | null) ?? null,
-            price_cents: (s.price_cents as number | null) ?? null,
-          },
-        }),
+        !isFreeConsultWaitlistOnlyReschedule({ studioSlug, service: policyService(s) }) &&
+        !(isFreeConsultation(s) && !admissionOpen),
     )
     .map((s) => ({
     id: s.id as string,
