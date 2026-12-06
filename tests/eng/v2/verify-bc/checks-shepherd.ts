@@ -165,7 +165,9 @@ export function checkShepherd(runCli: RunCli, scen: Scenario[]) {
     // values
     if (rep.pr !== 800) R.values.add(sc.name, `pr ${rep.pr}`);
     if (rep.headSha !== sc.expectHead) R.values.add(sc.name, `headSha ${rep.headSha}, want ${sc.expectHead}`);
-    if (rep.production?.ref !== PRODUCTION_REF) R.values.add(sc.name, `production.ref ${rep.production?.ref}`);
+    // production.ref names the production branch the PR targets (either name across the rename), else null: never guessed.
+    const wantRef = sc.expectBaseRef === PRODUCTION_REF ? PRODUCTION_REF : null;
+    if ((rep.production?.ref ?? null) !== wantRef) R.values.add(sc.name, `production.ref ${rep.production?.ref}, want ${wantRef}`);
     if ((rep.production?.tip ?? null) !== sc.expectTip) R.values.add(sc.name, `production.tip ${rep.production?.tip}, want ${sc.expectTip}`);
     if ((rep.baseRef ?? null) !== sc.expectBaseRef) R.values.add(sc.name, `baseRef ${rep.baseRef}, want ${sc.expectBaseRef}`);
     if (rep.observedAt !== NOW) R.values.add(sc.name, `observedAt ${rep.observedAt}`);
