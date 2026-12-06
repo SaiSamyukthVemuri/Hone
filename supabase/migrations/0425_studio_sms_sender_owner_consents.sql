@@ -1,0 +1,357 @@
+-- 0425 HON-93: the studio OWNER's consent to setting up the studio's sending number (Sam, 6 Dec 2026, option B: a durable record).
+--
+-- WHAT. One append-only row each time a studio owner confirms number setup in the picker: the studio, the owner (auth user id), the
+-- time, the exact text of each statement shown and its version, the two choices as named fields, and whether it was a new number or a
+-- connected one. The picker claims nothing unless this row was written in the same server action, before any provider call.
+--
+-- WHAT IT IS NOT. Not a client's SMS consent: no shared table, type or command with 0409's sms_consent_events or 0410's STOP/START
+-- ledger (privacy review 2.1.4). No phone number of any kind is stored: not the studio's number and never the owner's test number
+-- (privacy review 2.1.5). It does not authorize registering the studio's business details with the carriers; that is a separate
+-- consent, not built here (privacy review 2.3 / 3.3).
+--
+-- ONE WRITER. record_studio_sms_sender_owner_consent, security definer, EXECUTE for service_role only. It re-derives that the user is an
+-- ACTIVE OWNER of the studio, as 0191's claim does, so a member who is not the owner cannot be recorded as consenting.
+--
+-- ACCESS. RLS forced, no policy, every table privilege revoked from every API role including service_role: nothing reads or writes the
+-- table except the writer. Deleted only with its studio (the 0409 guard pattern).
+--
+-- DEPENDS ON: public.studios, public.practitioners (0001 and later). No dependency on 0191, 0229, 0409, 0410 or 0423.
+
+begin;
+set local lock_timeout = '5s';
+
+-- ---------------------------------------------------------------------------
+-- 1. The table
+-- ---------------------------------------------------------------------------
+create table public.studio_sms_sender_owner_consents (
+  id                       uuid        primary key default gen_random_uuid(),
+  studio_id                uuid        not null references public.studios (id) on delete cascade,
+  -- The auth user who confirmed. No FK, so the evidence outlives a removed login.
+  owner_user_id            uuid        not null,
+  consented_at             timestamptz not null default pg_catalog.clock_timestamp(),
+  consent_version          text        not null check (consent_version ~ '^sms_sender_owner_consent_v[0-9]{1,4}$'),
+  -- The exact wording of each statement as shown.
+  text_test_text           text        not null check (char_length(text_test_text) between 1 and 2000),
+  text_clients_opt_in      text        not null check (char_length(text_clients_opt_in) between 1 and 2000),
+  -- The choices, named. A row is written only when both were accepted; they are stored so a later statement is never read as accepted.
+  accepted_test_text       boolean     not null check (accepted_test_text),
+  accepted_clients_opt_in  boolean     not null check (accepted_clients_opt_in),
+  action                   text        not null check (action in ('select', 'connect'))
+);
+
+create index studio_sms_sender_owner_consents_studio_idx
+  on public.studio_sms_sender_owner_consents (studio_id, consented_at desc);
+
+alter table public.studio_sms_sender_owner_consents enable row level security;
+alter table public.studio_sms_sender_owner_consents force row level security;
+
+revoke all on table public.studio_sms_sender_owner_consents from public;
+revoke all on table public.studio_sms_sender_owner_consents from anon;
+revoke all on table public.studio_sms_sender_owner_consents from authenticated;
+revoke all on table public.studio_sms_sender_owner_consents from service_role;
+
+comment on table public.studio_sms_sender_owner_consents is
+  'HON-93 (0425): append-only record of a studio owner confirming sending-number setup: studio, owner user id, time, exact wording and version of each statement, the two choices, and select/connect. No phone number. Written only by record_studio_sms_sender_owner_consent (service_role). Not client SMS consent. Deleted only with its studio.';
+
+-- ---------------------------------------------------------------------------
+-- 2. Append-only: the one allowed delete is the cascade from the studio row (its parent is already gone)
+-- ---------------------------------------------------------------------------
+create or replace function public.studio_sms_sender_owner_consents_guard()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if tg_op = 'DELETE'
+     and not exists (select 1 from public.studios s where s.id = old.studio_id) then
+    return old;
+  end if;
+  raise exception 'studio_sms_sender_owner_consents is append-only' using errcode = 'check_violation';
+end;
+$$;
+
+create trigger studio_sms_sender_owner_consents_row_guard
+  before update or delete on public.studio_sms_sender_owner_consents
+  for each row execute function public.studio_sms_sender_owner_consents_guard();
+create trigger studio_sms_sender_owner_consents_truncate_guard
+  before truncate on public.studio_sms_sender_owner_consents
+  for each statement execute function public.studio_sms_sender_owner_consents_guard();
+
+revoke all privileges on function public.studio_sms_sender_owner_consents_guard() from public, anon, authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- 3. The one writer
+-- ---------------------------------------------------------------------------
+create or replace function public.record_studio_sms_sender_owner_consent(
+  p_studio_id                uuid,
+  p_owner_user_id            uuid,
+  p_consent_version          text,
+  p_text_test_text           text,
+  p_text_clients_opt_in      text,
+  p_accepted_test_text       boolean,
+  p_accepted_clients_opt_in  boolean,
+  p_action                   text
+) returns table (result text, consent_id uuid)
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+set lock_timeout = '5s'
+as $$
+declare
+  v_id uuid;
+begin
+  if p_studio_id is null or p_owner_user_id is null
+     or p_consent_version is null or p_consent_version !~ '^sms_sender_owner_consent_v[0-9]{1,4}$'
+     or p_text_test_text is null or char_length(p_text_test_text) not between 1 and 2000
+     or p_text_clients_opt_in is null or char_length(p_text_clients_opt_in) not between 1 and 2000
+     or p_action is null or p_action not in ('select', 'connect') then
+    return query select 'invalid_input'::text, null::uuid;
+    return;
+  end if;
+  -- Both statements must be accepted; anything else is not a consent and is not recorded.
+  if p_accepted_test_text is distinct from true or p_accepted_clients_opt_in is distinct from true then
+    return query select 'not_accepted'::text, null::uuid;
+    return;
+  end if;
+  -- The consenting user must be an ACTIVE OWNER of this studio (as 0191's claim re-derives it).
+  if not exists (
+    select 1
+      from public.practitioners p
+     where p.studio_id = p_studio_id
+       and p.user_id   = p_owner_user_id
+       and p.active    = true
+       and p.role      = 'owner'
+  ) then
+    return query select 'not_owner'::text, null::uuid;
+    return;
+  end if;
+
+  insert into public.studio_sms_sender_owner_consents
+    (studio_id, owner_user_id, consent_version, text_test_text, text_clients_opt_in,
+     accepted_test_text, accepted_clients_opt_in, action)
+  values
+    (p_studio_id, p_owner_user_id, p_consent_version, p_text_test_text, p_text_clients_opt_in,
+     p_accepted_test_text, p_accepted_clients_opt_in, p_action)
+  returning id into v_id;
+
+  return query select 'recorded'::text, v_id;
+end;
+$$;
+
+revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) from public;
+revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) from anon;
+revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) from authenticated;
+revoke execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) from service_role;
+grant execute on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) to service_role;
+
+comment on function public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text) is
+  'HON-93 (0425): the only writer of studio_sms_sender_owner_consents. service_role only. Refuses unless both statements were accepted and the user is an active owner of the studio. Stores no phone number.';
+
+-- ---------------------------------------------------------------------------
+-- 3b. The owner's test number: a one-time code before any test text (Sam, 6 Dec)
+-- ---------------------------------------------------------------------------
+-- A SHORT-LIVED row per code sent. It holds the number and the code only as HMACs under SMS_PHONE_HASH_KEYS (computed by the app in
+-- their own domain, never the keyword ledger's), the key id, the owner, ten minutes of life, an attempt count and the verified/consumed
+-- stamps. Rows are purged an hour after they start (the window the per-studio and per-number limits count), by start itself.
+create table public.studio_sms_sender_test_verifications (
+  id             uuid primary key default gen_random_uuid(),
+  studio_id      uuid not null references public.studios (id) on delete cascade,
+  owner_user_id  uuid not null,
+  phone_hash     text not null check (phone_hash ~ '^[0-9a-f]{64}$'),
+  hash_key_id    text not null check (hash_key_id ~ '^[a-z0-9_-]{1,32}$'),
+  code_hash      text not null check (code_hash ~ '^[0-9a-f]{64}$'),
+  created_at     timestamptz not null default pg_catalog.clock_timestamp(),
+  expires_at     timestamptz not null,
+  attempts       integer not null default 0 check (attempts between 0 and 5),
+  verified_at    timestamptz,
+  consumed_at    timestamptz,
+  constraint studio_sms_sender_test_verifications_life check (expires_at > created_at and expires_at <= created_at + interval '10 minutes'),
+  constraint studio_sms_sender_test_verifications_order check (consumed_at is null or verified_at is not null)
+);
+
+create index if not exists studio_sms_sender_test_verifications_studio_idx
+  on public.studio_sms_sender_test_verifications (studio_id, created_at);
+create index if not exists studio_sms_sender_test_verifications_phone_idx
+  on public.studio_sms_sender_test_verifications (phone_hash, created_at);
+
+alter table public.studio_sms_sender_test_verifications enable row level security;
+alter table public.studio_sms_sender_test_verifications force row level security;
+
+revoke all on table public.studio_sms_sender_test_verifications from public;
+revoke all on table public.studio_sms_sender_test_verifications from anon;
+revoke all on table public.studio_sms_sender_test_verifications from authenticated;
+revoke all on table public.studio_sms_sender_test_verifications from service_role;
+
+comment on table public.studio_sms_sender_test_verifications is
+  'HON-93 (0425): short-lived one-time-code verifications of the number an owner types for the sender picker''s test text. The number and the code only as HMACs; purged an hour after start. Written only by start/check/consume_studio_sms_test_verification (service_role).';
+
+create or replace function public.start_studio_sms_test_verification(
+  p_studio_id      uuid,
+  p_owner_user_id  uuid,
+  p_phone_hash     text,
+  p_hash_key_id    text,
+  p_code_hash      text
+) returns table (result text, verification_id uuid)
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+set lock_timeout = '5s'
+as $$
+declare
+  v_id uuid;
+begin
+  if p_studio_id is null or p_owner_user_id is null
+     or p_phone_hash is null or p_phone_hash !~ '^[0-9a-f]{64}$'
+     or p_hash_key_id is null or p_hash_key_id !~ '^[a-z0-9_-]{1,32}$'
+     or p_code_hash is null or p_code_hash !~ '^[0-9a-f]{64}$' then
+    return query select 'invalid_input'::text, null::uuid;
+    return;
+  end if;
+  if not exists (
+    select 1 from public.practitioners p
+     where p.studio_id = p_studio_id and p.user_id = p_owner_user_id and p.active = true and p.role = 'owner'
+  ) then
+    return query select 'not_owner'::text, null::uuid;
+    return;
+  end if;
+  -- Serialise the counts: studio first, then number, always in that order.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('hone:sms-test-verification:studio:' || p_studio_id::text, 0));
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('hone:sms-test-verification:phone:' || p_phone_hash, 0));
+  delete from public.studio_sms_sender_test_verifications v
+   where v.created_at <= pg_catalog.clock_timestamp() - interval '1 hour';
+  if (select count(*) from public.studio_sms_sender_test_verifications v where v.studio_id = p_studio_id) >= 5 then
+    return query select 'rate_limited_studio'::text, null::uuid;
+    return;
+  end if;
+  if (select count(*) from public.studio_sms_sender_test_verifications v where v.phone_hash = p_phone_hash) >= 3 then
+    return query select 'rate_limited_number'::text, null::uuid;
+    return;
+  end if;
+  insert into public.studio_sms_sender_test_verifications (studio_id, owner_user_id, phone_hash, hash_key_id, code_hash, created_at, expires_at)
+  values (p_studio_id, p_owner_user_id, p_phone_hash, p_hash_key_id, p_code_hash,
+          pg_catalog.clock_timestamp(), pg_catalog.clock_timestamp() + interval '10 minutes')
+  returning id into v_id;
+  return query select 'started'::text, v_id;
+end;
+$$;
+
+create or replace function public.check_studio_sms_test_verification(
+  p_verification_id uuid,
+  p_studio_id       uuid,
+  p_owner_user_id   uuid,
+  p_phone_hash      text,
+  p_code_hash       text
+) returns table (result text)
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+set lock_timeout = '5s'
+as $$
+declare
+  v public.studio_sms_sender_test_verifications%rowtype;
+begin
+  select * into v from public.studio_sms_sender_test_verifications t
+   where t.id = p_verification_id and t.studio_id = p_studio_id and t.owner_user_id = p_owner_user_id
+   for update;
+  if not found then
+    return query select 'not_found'::text;
+    return;
+  end if;
+  if pg_catalog.clock_timestamp() >= v.expires_at then
+    return query select 'expired'::text;
+    return;
+  end if;
+  if v.attempts >= 5 then
+    return query select 'too_many_attempts'::text;
+    return;
+  end if;
+  update public.studio_sms_sender_test_verifications t set attempts = t.attempts + 1 where t.id = v.id;
+  if p_phone_hash is distinct from v.phone_hash or p_code_hash is distinct from v.code_hash then
+    return query select 'wrong_code'::text;
+    return;
+  end if;
+  update public.studio_sms_sender_test_verifications t set verified_at = pg_catalog.clock_timestamp() where t.id = v.id;
+  return query select 'verified'::text;
+end;
+$$;
+
+create or replace function public.consume_studio_sms_test_verification(
+  p_verification_id uuid,
+  p_studio_id       uuid,
+  p_owner_user_id   uuid,
+  p_phone_hash      text
+) returns table (result text)
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+set lock_timeout = '5s'
+as $$
+begin
+  -- Once only, for the same number, while unexpired, and only for a still-active owner.
+  update public.studio_sms_sender_test_verifications t
+     set consumed_at = pg_catalog.clock_timestamp()
+   where t.id = p_verification_id and t.studio_id = p_studio_id and t.owner_user_id = p_owner_user_id
+     and t.phone_hash = p_phone_hash and t.verified_at is not null and t.consumed_at is null
+     and pg_catalog.clock_timestamp() < t.expires_at
+     and exists (
+       select 1 from public.practitioners p
+        where p.studio_id = p_studio_id and p.user_id = p_owner_user_id and p.active = true and p.role = 'owner'
+     );
+  return query select case when found then 'consumed' else 'not_verified' end::text;
+end;
+$$;
+
+revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text, text) from public;
+revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text, text) from anon;
+revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text, text) from authenticated;
+revoke execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text, text) from service_role;
+grant execute on function public.start_studio_sms_test_verification(uuid, uuid, text, text, text) to service_role;
+revoke execute on function public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text) from public;
+revoke execute on function public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text) from anon;
+revoke execute on function public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text) from authenticated;
+revoke execute on function public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text) from service_role;
+grant execute on function public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text) to service_role;
+revoke execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) from public;
+revoke execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) from anon;
+revoke execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) from authenticated;
+revoke execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) from service_role;
+grant execute on function public.consume_studio_sms_test_verification(uuid, uuid, uuid, text) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 4. Self-check
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_role text;
+  v_fn constant text := 'public.record_studio_sms_sender_owner_consent(uuid, uuid, text, text, text, boolean, boolean, text)';
+  v_fn_v text;
+begin
+  foreach v_role in array array['anon', 'authenticated'] loop
+    if has_function_privilege(v_role, v_fn, 'execute') then
+      raise exception '0425 self-check: % can execute the owner-consent writer', v_role using errcode = 'check_violation';
+    end if;
+  end loop;
+  if not has_function_privilege('service_role', v_fn, 'execute') then
+    raise exception '0425 self-check: service_role cannot execute the owner-consent writer' using errcode = 'check_violation';
+  end if;
+  foreach v_role in array array['anon', 'authenticated', 'service_role'] loop
+    if has_table_privilege(v_role, 'public.studio_sms_sender_owner_consents', 'select, insert, update, delete, truncate, references, trigger') then
+      raise exception '0425 self-check: % holds a privilege on studio_sms_sender_owner_consents', v_role using errcode = 'check_violation';
+    end if;
+    if has_table_privilege(v_role, 'public.studio_sms_sender_test_verifications', 'select, insert, update, delete, truncate, references, trigger') then
+      raise exception '0425 self-check: % holds a privilege on studio_sms_sender_test_verifications', v_role using errcode = 'check_violation';
+    end if;
+  end loop;
+  foreach v_fn_v in array array[
+    'public.start_studio_sms_test_verification(uuid, uuid, text, text, text)',
+    'public.check_studio_sms_test_verification(uuid, uuid, uuid, text, text)',
+    'public.consume_studio_sms_test_verification(uuid, uuid, uuid, text)'
+  ] loop
+    if has_function_privilege('anon', v_fn_v, 'execute') or has_function_privilege('authenticated', v_fn_v, 'execute')
+       or not has_function_privilege('service_role', v_fn_v, 'execute') then
+      raise exception '0425 self-check: % is not service_role only', v_fn_v using errcode = 'check_violation';
+    end if;
+  end loop;
+end $$;
+
+commit;

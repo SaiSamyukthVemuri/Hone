@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { pickerSelect, type PickerContext } from "@/lib/sms/sender-picker";
+import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
+import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { InMemoryProvisioningStore } from "./helpers/in-memory-provisioning-store";
+import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
 
 // HON-93 (e) end to end on fakes: a number the owner picks becomes the studio's ONE sender, and the send path then
 //   - sends nothing while the sender is active but its campaign is not verified (0423 resolves no approved sender),
@@ -30,10 +33,33 @@ const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KE
 
 const ctx = (): PickerContext => ({
   actor: { role: "owner", userId: OWNER, studioId: STUDIO, studioName: "Willow" },
-  env: { TWILIO_WEBHOOK_BASE_URL: "https://twin.example.test", HONE_SMS_PROVISIONING_FAKE: "allow" },
+  env: PICKER_ENV,
   provider,
   store,
+  consents: new InMemoryOwnerConsentRecorder(),
+  testVerifications: verifications,
 });
+
+const PICKER_ENV = {
+  TWILIO_WEBHOOK_BASE_URL: "https://twin.example.test",
+  HONE_SMS_PROVISIONING_FAKE: "allow",
+  HONE_SMS_SENDER_COST_PAYER: "studio",
+  SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") }),
+  SMS_PHONE_HASH_ACTIVE_KEY: "k1",
+};
+const verifications = new InMemoryTestVerificationStore([{ userId: OWNER, studioId: STUDIO }]);
+
+/** A fresh code-verified test number (the picker spends one per setup). */
+async function verified(phone = "+14165559999"): Promise<string> {
+  verifications.advance(3601);
+  const bodies: string[] = [];
+  const sender = { sendCode: async ({ body }: { to: string; body: string }) => (bodies.push(body), { ok: true }) };
+  const started = await startOwnerTestVerification({ store: verifications, sender, env: PICKER_ENV, studioId: STUDIO, ownerUserId: OWNER, phone });
+  if (!started.ok) throw new Error(started.reason);
+  const code = /\b(\d{6})\b/.exec(bodies[0])![1];
+  await checkOwnerTestVerification({ store: verifications, env: PICKER_ENV, studioId: STUDIO, ownerUserId: OWNER, verificationId: started.verificationId, phone, code });
+  return started.verificationId;
+}
 
 /** 0423's answer for this studio: the live 0191 row, only when active AND its binding is verified. */
 function approvedRows(bindingVerified: boolean, extra: unknown[] = []) {
@@ -89,6 +115,7 @@ beforeEach(async () => {
     areaCode: "212",
     phoneNumber: CHOSEN,
     testDestination: "+14165559999",
+    testVerificationId: await verified(),
     consent: { testText: true, clientsOptIn: true },
   });
   expect(out).toMatchObject({ ok: true, result: "activated", phoneNumber: CHOSEN });
@@ -143,6 +170,7 @@ describe("one approved sender per studio", () => {
       areaCode: "212",
       phoneNumber: "+12125550456",
       testDestination: "+14165559999",
+      testVerificationId: await verified(),
       consent: { testText: true, clientsOptIn: true },
     });
     expect(again).toMatchObject({ ok: false, result: "refused", reason: "number_mismatch" });

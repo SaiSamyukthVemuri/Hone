@@ -4,15 +4,18 @@ import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createProvisioningStore } from "@/lib/sms/provisioning-store";
+import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
+import { checkOwnerTestVerification, createTestVerificationStore, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
 import { fakeSmsProvisioningProvider, twilioCampaignStatusReader, twilioProvisioningProvider } from "@/lib/sms/provider";
 import {
+  pickerCodeSender,
   pickerConnect,
   pickerProviderKind,
   pickerSearch,
   pickerSelect,
   type PickerContext,
 } from "@/lib/sms/sender-picker";
-import { pickerMessage, type PickerActionState } from "@/lib/sms/sender-picker-copy";
+import { pickerMessage, testCodeMessage, type PickerActionState, type TestCodeState } from "@/lib/sms/sender-picker-copy";
 import { syncStudioCampaignBinding } from "@/lib/sms/campaign-binding-sync";
 
 // HON-93 (e): the owner selects a new sending number or connects one the studio already holds. Owner-only here AND in the database
@@ -26,11 +29,14 @@ async function context(): Promise<PickerContext | PickerActionState> {
     return { ok: false, message: pickerMessage({ ok: false, reason: "not_owner" }) };
   }
   const kind = pickerProviderKind(process.env);
+  const admin = createAdminClient();
   return {
     actor: { role: practitioner.role, userId: practitioner.user_id, studioId: studio.id, studioName: studio.name },
     env: process.env,
     provider: kind === "live" ? twilioProvisioningProvider : kind === "fake" ? fakeSmsProvisioningProvider() : null,
-    store: createProvisioningStore(createAdminClient()),
+    store: createProvisioningStore(admin),
+    consents: createOwnerConsentRecorder(admin),
+    testVerifications: createTestVerificationStore(admin),
   };
 }
 
@@ -81,6 +87,7 @@ export async function selectSenderNumberAction(_prev: PickerActionState, form: F
     areaCode: text(form, "areaCode").trim() || null,
     phoneNumber: text(form, "phoneNumber"),
     testDestination: text(form, "testDestination"),
+    testVerificationId: text(form, "testVerificationId"),
     consent: consent(form),
   });
   if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);
@@ -96,9 +103,48 @@ export async function connectSenderNumberAction(_prev: PickerActionState, form: 
     phoneNumber: text(form, "phoneNumber"),
     messagingServiceSid: text(form, "messagingServiceSid"),
     testDestination: text(form, "testDestination"),
+    testVerificationId: text(form, "testVerificationId"),
     consent: consent(form),
   });
   if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);
   revalidatePath("/settings/integrations/text-messaging");
   return { ok: out.ok, message: pickerMessage(out) };
+}
+
+/**
+ * Sam, 6 Dec: text a one-time code to the number the owner typed, before any test text. Owner only; rate-limited per studio and per number
+ * in 0425; the number and the code are stored only as HMACs. With no approved code sender (pickerCodeSender), nothing is sent.
+ */
+export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeState> {
+  const ctx = await context();
+  if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
+  const sender = ctx.provider ? pickerCodeSender(ctx.env) : null;
+  if (!sender) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
+  const out = await startOwnerTestVerification({
+    store: ctx.testVerifications,
+    sender,
+    env: ctx.env,
+    studioId: ctx.actor.studioId,
+    ownerUserId: ctx.actor.userId,
+    phone: typeof phone === "string" ? phone : "",
+  });
+  if (!out.ok) return { ok: false, message: testCodeMessage(out) };
+  return { ok: true, message: testCodeMessage({ ok: true, step: "sent" }), verificationId: out.verificationId };
+}
+
+export async function checkTestNumberCodeAction(input: { verificationId: string; phone: string; code: string }): Promise<TestCodeState> {
+  const ctx = await context();
+  if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
+  const verificationId = typeof input?.verificationId === "string" ? input.verificationId : "";
+  const out = await checkOwnerTestVerification({
+    store: ctx.testVerifications,
+    env: ctx.env,
+    studioId: ctx.actor.studioId,
+    ownerUserId: ctx.actor.userId,
+    verificationId,
+    phone: typeof input?.phone === "string" ? input.phone : "",
+    code: typeof input?.code === "string" ? input.code : "",
+  });
+  if (!out.ok) return { ok: false, message: testCodeMessage(out) };
+  return { ok: true, message: testCodeMessage({ ok: true, step: "verified" }), verificationId, verified: true };
 }

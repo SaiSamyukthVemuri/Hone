@@ -1,0 +1,173 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+
+// HON-93 / 0425: the studio OWNER's number-setup consent. One writer (service_role only) that records only an active owner's acceptance
+// of both statements; an append-only table no API role can read or write; no phone number anywhere in it; deleted only with its studio.
+
+const V = "sms_sender_owner_consent_v2";
+const T1 = "Send one test text from this number to the mobile number I entered, which is my own. Message and data rates may apply.";
+const T2 = "My studio is the sender of these texts.";
+const FN = "public.record_studio_sms_sender_owner_consent($1, $2, $3, $4, $5, $6, $7, $8)";
+
+let S: SeededStudio;
+let other: SeededStudio;
+let staffUserId: string;
+
+const record = (studio: string, user: string, over: { a1?: boolean | null; a2?: boolean | null; action?: string; version?: string } = {}) =>
+  asRole("service_role", (q) =>
+    q(`select * from ${FN}`, [studio, user, over.version ?? V, T1, T2, over.a1 === undefined ? true : over.a1, over.a2 === undefined ? true : over.a2, over.action ?? "select"]),
+  ).then((r) => r.rows[0] as { result: string; consent_id: string | null });
+
+const rows = async (studio: string) =>
+  (await adminQuery(`select * from public.studio_sms_sender_owner_consents where studio_id = $1 order by consented_at`, [studio])).rows;
+
+beforeAll(async () => {
+  S = await seedStudio("hon93-owner-consent");
+  other = await seedStudio("hon93-owner-consent-other");
+  staffUserId = randomUUID();
+  await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [staffUserId, `staff-${staffUserId.slice(0, 8)}@harness.local`]);
+  await adminQuery(
+    `insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active) values ($1, $2, $3, 'Staff', $4, 'practitioner', true)`,
+    [randomUUID(), S.studioId, staffUserId, `staff-${staffUserId.slice(0, 8)}@harness.local`],
+  );
+});
+
+afterAll(async () => {
+  await adminQuery(`delete from public.studios where id = any($1::uuid[])`, [[S.studioId, other.studioId]]).catch(() => {});
+  await closePool();
+});
+
+describe("the one writer", () => {
+  it("records an active owner's acceptance of both statements, with the exact text, version, choices and action, and no phone", async () => {
+    const out = await record(S.studioId, S.userId);
+    expect(out.result).toBe("recorded");
+    const [row] = await rows(S.studioId);
+    expect(row).toMatchObject({
+      id: out.consent_id,
+      studio_id: S.studioId,
+      owner_user_id: S.userId,
+      consent_version: V,
+      text_test_text: T1,
+      text_clients_opt_in: T2,
+      accepted_test_text: true,
+      accepted_clients_opt_in: true,
+      action: "select",
+    });
+    expect(row.consented_at).toBeInstanceOf(Date);
+    expect(Object.keys(row).filter((k) => /phone|e164|destination/i.test(k))).toEqual([]);
+  });
+
+  it("refuses a member who is not the owner, and an owner of another studio", async () => {
+    expect((await record(S.studioId, staffUserId)).result).toBe("not_owner");
+    expect((await record(S.studioId, other.userId)).result).toBe("not_owner");
+  });
+
+  it("refuses unless both statements were accepted", async () => {
+    expect((await record(S.studioId, S.userId, { a1: false })).result).toBe("not_accepted");
+    expect((await record(S.studioId, S.userId, { a2: null })).result).toBe("not_accepted");
+  });
+
+  it("refuses malformed input", async () => {
+    expect((await record(S.studioId, S.userId, { action: "buy" })).result).toBe("invalid_input");
+    expect((await record(S.studioId, S.userId, { version: "v2" })).result).toBe("invalid_input");
+    expect(await rows(S.studioId)).toHaveLength(1);
+  });
+});
+
+describe("access", () => {
+  it("anon and authenticated cannot execute the writer; service_role can", async () => {
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select * from ${FN}`, [S.studioId, S.userId, V, T1, T2, true, true, "select"]))).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+
+  it("no API role can read or write the table, service_role included", async () => {
+    for (const role of ["anon", "authenticated", "service_role"] as const) {
+      await expect(asRole(role, (q) => q(`select 1 from public.studio_sms_sender_owner_consents`))).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        asRole(role, (q) => q(`insert into public.studio_sms_sender_owner_consents (studio_id, owner_user_id, consent_version, text_test_text, text_clients_opt_in, accepted_test_text, accepted_clients_opt_in, action) values ($1, $2, $3, 'a', 'b', true, true, 'select')`, [S.studioId, S.userId, V])),
+      ).rejects.toMatchObject({ code: "42501" });
+    }
+  });
+});
+
+describe("append-only", () => {
+  it("update, delete and truncate are refused while the studio exists", async () => {
+    await expect(adminQuery(`update public.studio_sms_sender_owner_consents set action = 'connect' where studio_id = $1`, [S.studioId])).rejects.toMatchObject({ code: "23514" });
+    await expect(adminQuery(`delete from public.studio_sms_sender_owner_consents where studio_id = $1`, [S.studioId])).rejects.toMatchObject({ code: "23514" });
+    await expect(adminQuery(`truncate public.studio_sms_sender_owner_consents`)).rejects.toMatchObject({ code: "23514" });
+    expect(await rows(S.studioId)).toHaveLength(1);
+  });
+
+  it("deleting the studio removes its consent rows (the one allowed delete)", async () => {
+    expect((await record(other.studioId, other.userId, { action: "connect" })).result).toBe("recorded");
+    await adminQuery(`delete from public.studios where id = $1`, [other.studioId]);
+    expect(await rows(other.studioId)).toEqual([]);
+  });
+});
+
+// 0425 (b): the owner's test-number one-time code. Hashes only; owner-checked; rate-limited per studio and per number; ten minutes;
+// attempts capped; consumed once for the same number; purged an hour after start; service_role only.
+describe("the test-number verification commands", () => {
+  const h = (c: string) => c.repeat(64);
+  const START = "public.start_studio_sms_test_verification($1, $2, $3, $4, $5)";
+  const CHECK = "public.check_studio_sms_test_verification($1, $2, $3, $4, $5)";
+  const CONSUME = "public.consume_studio_sms_test_verification($1, $2, $3, $4)";
+  const start = (studio: string, user: string, phone: string, code = h("c")) =>
+    asRole("service_role", (q) => q(`select * from ${START}`, [studio, user, phone, "k1", code])).then((r) => r.rows[0] as { result: string; verification_id: string | null });
+  const check = (id: string, studio: string, user: string, phone: string, code: string) =>
+    asRole("service_role", (q) => q(`select * from ${CHECK}`, [id, studio, user, phone, code])).then((r) => (r.rows[0] as { result: string }).result);
+  const consume = (id: string, studio: string, user: string, phone: string) =>
+    asRole("service_role", (q) => q(`select * from ${CONSUME}`, [id, studio, user, phone])).then((r) => (r.rows[0] as { result: string }).result);
+  const reset = () => adminQuery(`delete from public.studio_sms_sender_test_verifications where studio_id = any($1::uuid[])`, [[S.studioId, other.studioId]]);
+
+  it("start -> check -> consume once, for the same number only, and stores only hashes", async () => {
+    await reset();
+    const s = await start(S.studioId, S.userId, h("a"));
+    expect(s.result).toBe("started");
+    const [row] = (await adminQuery(`select * from public.studio_sms_sender_test_verifications where id = $1`, [s.verification_id])).rows;
+    expect(Object.keys(row).filter((k) => /phone|code/.test(k)).sort()).toEqual(["code_hash", "phone_hash"]);
+    expect(row.expires_at.getTime() - row.created_at.getTime()).toBe(600_000);
+    expect(await consume(s.verification_id!, S.studioId, S.userId, h("a"))).toBe("not_verified");
+    expect(await check(s.verification_id!, S.studioId, S.userId, h("a"), h("d"))).toBe("wrong_code");
+    expect(await check(s.verification_id!, S.studioId, S.userId, h("a"), h("c"))).toBe("verified");
+    expect(await consume(s.verification_id!, S.studioId, S.userId, h("b"))).toBe("not_verified");
+    expect(await consume(s.verification_id!, S.studioId, S.userId, h("a"))).toBe("consumed");
+    expect(await consume(s.verification_id!, S.studioId, S.userId, h("a"))).toBe("not_verified");
+  });
+
+  it("refuses a non-owner and bad input", async () => {
+    await reset();
+    expect((await start(S.studioId, staffUserId, h("a"))).result).toBe("not_owner");
+    expect((await start(other.studioId, S.userId, h("a"))).result).toBe("not_owner");
+    expect((await start(S.studioId, S.userId, "+14165559999")).result).toBe("invalid_input");
+  });
+
+  it("caps attempts, expires after ten minutes, and rate-limits per number (3) and per studio (5) in the hour", async () => {
+    await reset();
+    const s = await start(S.studioId, S.userId, h("a"));
+    for (let i = 0; i < 5; i += 1) expect(await check(s.verification_id!, S.studioId, S.userId, h("a"), h("d"))).toBe("wrong_code");
+    expect(await check(s.verification_id!, S.studioId, S.userId, h("a"), h("c"))).toBe("too_many_attempts");
+    await adminQuery(`update public.studio_sms_sender_test_verifications set created_at = created_at - interval '11 minutes', expires_at = expires_at - interval '11 minutes' where id = $1`, [s.verification_id]);
+    expect(await check(s.verification_id!, S.studioId, S.userId, h("a"), h("c"))).toBe("expired");
+    expect((await start(S.studioId, S.userId, h("a"))).result).toBe("started");
+    expect((await start(S.studioId, S.userId, h("a"))).result).toBe("started");
+    expect((await start(S.studioId, S.userId, h("a"))).result).toBe("rate_limited_number");
+    expect((await start(S.studioId, S.userId, h("b"))).result).toBe("started");
+    expect((await start(S.studioId, S.userId, h("e"))).result).toBe("started");
+    expect((await start(S.studioId, S.userId, h("f"))).result).toBe("rate_limited_studio");
+    // An hour on, start purges the old rows and the limits free up.
+    await adminQuery(`update public.studio_sms_sender_test_verifications set created_at = created_at - interval '61 minutes', expires_at = expires_at - interval '61 minutes' where studio_id = $1`, [S.studioId]);
+    expect((await start(S.studioId, S.userId, h("a"))).result).toBe("started");
+    expect((await adminQuery(`select count(*)::int as n from public.studio_sms_sender_test_verifications where studio_id = $1`, [S.studioId])).rows[0].n).toBe(1);
+  });
+
+  it("no API role reaches the table or the commands", async () => {
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select * from public.studio_sms_sender_test_verifications`))).rejects.toMatchObject({ code: "42501" });
+      await expect(asRole(role, (q) => q(`select * from ${START}`, [S.studioId, S.userId, h("a"), "k1", h("c")]))).rejects.toMatchObject({ code: "42501" });
+    }
+    await expect(asRole("service_role", (q) => q(`select * from public.studio_sms_sender_test_verifications`))).rejects.toMatchObject({ code: "42501" });
+  });
+});

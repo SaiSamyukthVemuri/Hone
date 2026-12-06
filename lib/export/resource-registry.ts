@@ -2121,6 +2121,20 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "What a provider check observed about a studio sender's Messaging Service and its US A2P campaign, one current row per sender, live since migration 0229. Studio-scoped and split like studio_sms_sender_registrations: whether the campaign was verified, and when it was checked, are studio-meaningful, while messaging_service_sid and campaign_sid are Hone's provider identifiers with no customer meaning. Decided column by column, not excluded. Revoked from every client role; read only through the service-role snapshot. No export surface ships in SMS-CAMPAIGN-BINDING-01.",
   },
+  studio_sms_sender_owner_consents: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "The studio owner's consent to setting up the studio's sending number, live since migration 0425: which owner confirmed, when, the exact wording and version of each statement, the two choices and select/connect. Studio-owned evidence, so PENDING rather than EXCLUDED; field-review-required because owner_user_id is the Supabase auth user identifier. It holds no phone number and no client data. Revoked from every client role and the service role; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
+  },
+  studio_sms_sender_test_verifications: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "One-time-code checks of the number an owner types for the sender picker's test text, live since migration 0425. Security material, not studio content: the number and the code only as keyed hashes, an attempt count and stamps, purged an hour after each start. Exporting it would hand out code hashes and serve no departing studio. Revoked from every client role and the service role; written only by three service-role commands.",
+  },
   studio_sms_sender_registrations: {
     kind: "pending",
     ticket: "TRUTH-01B",

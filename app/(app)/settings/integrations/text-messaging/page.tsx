@@ -12,6 +12,7 @@ import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
 import { SenderPicker } from "./SenderPicker";
 import { PickerUnavailableNotice } from "./SenderPickerSteps";
 import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
+import { senderPricing } from "@/lib/sms/sender-pricing";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
@@ -58,7 +59,7 @@ export default async function TextMessagingSetupPage() {
       </SettingsViewHeading>
       <SmsSenderStatusCard view={view} />
       {/* HON-93 (e): offered only while the studio has no live sender; 0191 keeps one per studio either way. */}
-      {visibility === "picker" ? <SenderPicker /> : <PickerUnavailableNotice visibility={visibility} />}
+      {visibility === "picker" ? <SenderPicker pricing={senderPricing(process.env)} /> : <PickerUnavailableNotice visibility={visibility} />}
     </section>
   );
 }

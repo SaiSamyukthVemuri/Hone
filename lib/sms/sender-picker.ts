@@ -1,4 +1,5 @@
 import "server-only";
+import { consumeOwnerTestVerification, type TestVerificationStore, type VerificationCodeSender } from "./test-phone-verification";
 import {
   provisionStudioSmsSender,
   searchAvailableSenderNumbers,
@@ -9,7 +10,9 @@ import {
 import { adoptExistingStudioSmsSender, type AdoptionOutcome } from "./adoption";
 import { SMS_STATUS_CALLBACK_PATH } from "./delivery-ledger";
 import { normalizePhoneForSms } from "./phone";
-import { PICKER_CONSENT_VERSION } from "./sender-picker-copy";
+import { PICKER_CONSENT_VERSION, PICKER_CONSENT_WORDING } from "./sender-picker-copy";
+import type { OwnerConsentRecorder } from "./owner-consent";
+import { senderPricing } from "./sender-pricing";
 import type { SmsProvisioningProvider } from "./provider/types";
 
 // HON-93 (e): the owner selects a new number or connects one the studio already holds.
@@ -43,6 +46,10 @@ export type PickerContext = {
   /** Resolves the provider the env allows, or null. Injected so tests never construct the live client. */
   provider: SmsProvisioningProvider | null;
   store: ProvisioningStore;
+  /** The durable owner-consent write (0425). Injected; a failed write refuses the claim. */
+  consents: OwnerConsentRecorder;
+  /** 0425's one-time-code verifications of the owner's test number. A setup must consume one for the number it will text. */
+  testVerifications: TestVerificationStore;
 };
 
 export { PICKER_CONSENT_VERSION, PICKER_CONSENT_WORDING } from "./sender-picker-copy";
@@ -51,6 +58,9 @@ export type PickerConsent = { testText: boolean; clientsOptIn: boolean };
 export type PickerRefusal =
   | "not_owner"
   | "consent_required"
+  | "consent_record_failed"
+  | "test_number_not_verified"
+  | "pricing_not_confirmed"
   | "not_available"
   | "webhook_base_missing"
   | "invalid_input";
@@ -85,6 +95,17 @@ export function pickerWebhookUrls(env: PickerEnv): { inbound: string; status: st
   return { inbound: `${origin}${INBOUND_SMS_PATH}`, status: `${origin}${SMS_STATUS_CALLBACK_PATH}` };
 }
 
+/**
+ * Who texts the owner's one-time code. NONE yet, in every mode, so the picker cannot complete anywhere (fail closed). The live sender waits
+ * on the sms-controls lane's outbound allowlist and fence and on the Twilio Verify vs Hone-sender decision; the fake provider has no
+ * channel a person could read a code from, and a code is never logged. A sender added here MUST pass the same controls as every other
+ * text (#1998): either go through the gated mobile-verification flow, or check studioMaySendSms before any provider call and fence with
+ * outboundSmsFence inside its live adapter, and be added to tests/source-guards/sms-verify-and-test-send-controls-guard.test.ts.
+ */
+export function pickerCodeSender(_env: PickerEnv): VerificationCodeSender | null {
+  return null;
+}
+
 function isCountry(value: string): value is SenderPickerCountry {
   return (SENDER_PICKER_COUNTRIES as readonly string[]).includes(value);
 }
@@ -102,22 +123,38 @@ function gate(ctx: PickerContext): PickerRefusal | null {
 }
 
 /**
- * Both confirmations, or nothing is claimed. The accepted consent is recorded as a structured event (studio, actor, wording version, time,
- * action) BEFORE the claim, with no phone number in it. A durable database record of it would need a migration; this is the log record.
+ * Before anything is claimed: who pays must be configured (Sam, 6 Dec), both confirmations must be ticked, and the owner's consent must be
+ * DURABLY recorded (0425). Any failure refuses here, before the claim and before any provider call. No phone number is recorded.
  */
-function consentGate(ctx: PickerContext, consent: PickerConsent | undefined, action: "select" | "connect"): PickerRefusal | null {
+async function preClaimGate(
+  ctx: PickerContext,
+  consent: PickerConsent | undefined,
+  action: "select" | "connect",
+  test: { destination: string; verificationId: string },
+): Promise<PickerRefusal | null> {
+  if (!senderPricing(ctx.env).payer) return "pricing_not_confirmed";
   if (!consent || consent.testText !== true || consent.clientsOptIn !== true) return "consent_required";
-  console.log(
-    JSON.stringify({
-      event: "sms_sender_owner_consent",
-      studioId: ctx.actor.studioId,
-      actorUserId: ctx.actor.userId,
-      version: PICKER_CONSENT_VERSION,
-      action,
-      timestamp: new Date().toISOString(),
-    }),
-  );
-  return null;
+  // Sam, 6 Dec: the number the test text goes to was proved by a one-time code, for this owner and studio, within ten minutes, and the
+  // proof is spent here. Before the consent record, so an unverified attempt leaves nothing behind.
+  const proved = await consumeOwnerTestVerification({
+    store: ctx.testVerifications,
+    env: ctx.env,
+    studioId: ctx.actor.studioId,
+    ownerUserId: ctx.actor.userId,
+    verificationId: test.verificationId,
+    phone: test.destination,
+  });
+  if (!proved.ok) return "test_number_not_verified";
+  const written = await ctx.consents.record({
+    studioId: ctx.actor.studioId,
+    ownerUserId: ctx.actor.userId,
+    version: PICKER_CONSENT_VERSION,
+    text: { testText: PICKER_CONSENT_WORDING.testText, clientsOptIn: PICKER_CONSENT_WORDING.clientsOptIn },
+    acceptedTestText: consent.testText,
+    acceptedClientsOptIn: consent.clientsOptIn,
+    action,
+  });
+  return written.ok ? null : "consent_record_failed";
 }
 
 /** Search numbers to choose from. Read-only at the provider: nothing is claimed, bought or held. */
@@ -135,7 +172,7 @@ export async function pickerSearch(
 /** Select one searched number: 0191's claim, then purchase, service, webhooks and a real test, then `active` only on proof. */
 export async function pickerSelect(
   ctx: PickerContext,
-  input: { country: string; areaCode: string | null; phoneNumber: string; testDestination: string; consent: PickerConsent },
+  input: { country: string; areaCode: string | null; phoneNumber: string; testDestination: string; testVerificationId: string; consent: PickerConsent },
 ): Promise<PickerSelectResult> {
   const refused = gate(ctx);
   if (refused) return { ok: false, result: "refused", reason: refused };
@@ -144,7 +181,7 @@ export async function pickerSelect(
   const country = input.country.trim().toUpperCase();
   const testDestination = normalizePhoneForSms(input.testDestination);
   if (!isCountry(country) || !testDestination) return { ok: false, result: "refused", reason: "invalid_input" };
-  const noConsent = consentGate(ctx, input.consent, "select");
+  const noConsent = await preClaimGate(ctx, input.consent, "select", { destination: testDestination, verificationId: input.testVerificationId });
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   return provisionStudioSmsSender({
     store: ctx.store,
@@ -165,7 +202,7 @@ export async function pickerSelect(
 /** Connect a number and Messaging Service the studio already holds. Proves ownership and membership; never buys, never reconfigures. */
 export async function pickerConnect(
   ctx: PickerContext,
-  input: { country: string; phoneNumber: string; messagingServiceSid: string; testDestination: string; consent: PickerConsent },
+  input: { country: string; phoneNumber: string; messagingServiceSid: string; testDestination: string; testVerificationId: string; consent: PickerConsent },
 ): Promise<PickerConnectResult> {
   const refused = gate(ctx);
   if (refused) return { ok: false, result: "refused", reason: refused };
@@ -178,7 +215,7 @@ export async function pickerConnect(
   if (!isCountry(country) || !phoneNumber || !testDestination || !MESSAGING_SERVICE_SID.test(service)) {
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
-  const noConsent = consentGate(ctx, input.consent, "connect");
+  const noConsent = await preClaimGate(ctx, input.consent, "connect", { destination: testDestination, verificationId: input.testVerificationId });
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
   return adoptExistingStudioSmsSender({
     store: ctx.store,

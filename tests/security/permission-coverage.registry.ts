@@ -351,6 +351,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     searchSenderNumbersAction: "owner?(context)",
     selectSenderNumberAction: "owner?(context)",
     connectSenderNumberAction: "owner?(context)",
+    sendTestNumberCodeAction: "owner?(context)",
+    checkTestNumberCodeAction: "owner?(context)",
   },
   "app/(app)/settings/studio/actions.ts": {
     setStudioManagedAppointmentsAction: "owner(self)",
@@ -767,6 +769,12 @@ export const RPC_NAMES: readonly string[] = [
   // HON-93 slice 3 (lib/sms/campaign-binding-sync.ts): service_role only, called with the cron's or the owner action's admin client.
   "get_live_studio_sms_sender_registration_state",
   "record_studio_sms_campaign_binding",
+  // HON-93 0425: the owner number-setup consent writer, service_role only, from lib/sms/owner-consent.ts.
+  "record_studio_sms_sender_owner_consent",
+  // HON-93 0425: the owner's test-number one-time code (start, check, consume), service_role only, from lib/sms/test-phone-verification.ts.
+  "start_studio_sms_test_verification",
+  "check_studio_sms_test_verification",
+  "consume_studio_sms_test_verification",
   "resolve_new_client_waitlist_invitation",
   "resolve_waitlist_invitation_followup",
   "resolve_waitlist_invitation_recipient_identity",

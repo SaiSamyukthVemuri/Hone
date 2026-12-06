@@ -10,6 +10,17 @@ const { createElement } = await import("react");
 const steps = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
 
 const html = (el: unknown) => renderToStaticMarkup(el as ReactNode);
+const PRICING = {
+  asOf: "2026-12-06",
+  lines: [
+    { item: "Number (Twilio US local long code)", amount: "$1.15/month" },
+    { item: "Brand registration", amount: "$4.50 one-time (Sole Proprietor or Low-Volume Standard); $46 one-time (Standard)" },
+    { item: "Campaign vetting", amount: "$15 one-time" },
+    { item: "Campaign", amount: "$1.50/month (Low-Volume Mixed) or $2/month (Sole Proprietor)" },
+  ],
+  note: "Carrier per-message fees are extra.",
+  payer: "the studio",
+};
 const CANDIDATE = { phoneNumber: "+12125550123", formatted: "(212) 555-0123", locality: "New York", region: "NY" };
 
 describe("choose", () => {
@@ -24,7 +35,7 @@ describe("choose", () => {
 });
 
 describe("confirm", () => {
-  const out = html(createElement(steps.PickerConfirm, { candidate: CANDIDATE, country: "US", areaCode: "212", pending: false }));
+  const out = html(createElement(steps.PickerConfirm, { candidate: CANDIDATE, country: "US", areaCode: "212", pending: false, pricing: PRICING }));
 
   it("names the exact number and carries it, the country and the area code to the server", () => {
     expect(out).toContain('data-picker-step="confirm"');
@@ -84,5 +95,43 @@ describe("already has a sender: one per studio", () => {
     expect(out).toContain('data-picker-step="already-has-sender"');
     expect(out).toMatch(/one sending number/i);
     expect(out).not.toContain("<form");
+  });
+});
+
+describe("costs before the owner confirms (Sam, 6 Dec)", () => {
+  const confirm = (pricing: typeof PRICING | (Omit<typeof PRICING, "payer"> & { payer: string | null })) =>
+    html(createElement(steps.PickerConfirm, { candidate: CANDIDATE, country: "US", areaCode: "212", pending: false, pricing }));
+
+  it("shows the exact number and each cost as its own line, the per-message note, the as-of date and who is charged", () => {
+    const out = confirm(PRICING);
+    expect(out).toContain("(212) 555-0123");
+    const lines = out.match(/<li[^>]*data-cost-line[^>]*>[\s\S]*?<\/li>/g) ?? [];
+    expect(lines).toHaveLength(4);
+    for (const [i, l] of PRICING.lines.entries()) {
+      expect(lines[i]).toContain(l.item);
+      expect(lines[i]).toContain(l.amount);
+    }
+    expect(out).toContain("Carrier per-message fees are extra.");
+    expect(out).toContain("2026-12-06");
+    expect(out).toContain("Charged to: the studio");
+    const button = out.match(/<button[^>]*type="submit"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+    expect(button).not.toMatch(/ disabled=""/);
+  });
+
+  it("with no payer configured: the confirm button is disabled and says 'Pricing not yet confirmed'", () => {
+    const out = confirm({ ...PRICING, payer: null });
+    const button = out.match(/<button[^>]*type="submit"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
+    expect(button).toMatch(/disabled=""/);
+    expect(button).toContain("Pricing not yet confirmed");
+    expect(out).not.toContain("Charged to:");
+    // the costs themselves still show
+    expect(out).toContain("$1.15/month");
+  });
+
+  it("the costs come from server config, not JSX literals", async () => {
+    const { readFileSync } = await import("node:fs");
+    for (const f of ["app/(app)/settings/integrations/text-messaging/SenderPickerSteps.tsx", "app/(app)/settings/integrations/text-messaging/SenderPicker.tsx"]) {
+      expect(readFileSync(f, "utf8"), f).not.toMatch(/\$\d/);
+    }
   });
 });

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import {
@@ -6,6 +7,7 @@ import {
   type PickerCandidate,
   type pickerVisibility,
 } from "@/lib/sms/sender-picker-copy";
+import type { SenderPricing } from "@/lib/sms/sender-pricing";
 
 // HON-93 (e): the picker's steps as plain components (no hooks), so each state's output is provable with react-dom/server. SenderPicker
 // owns the state and the actions; these only render. Steps: choose -> confirm (with the owner's two consents) -> done / error.
@@ -45,6 +47,41 @@ export function PickerConsentFields() {
   );
 }
 
+/** What setting up the number costs, one line per charge, from server config (lib/sms/sender-pricing.ts). Shown before confirming. */
+export function PickerCosts({ pricing }: { pricing: SenderPricing }) {
+  return (
+    <div data-picker-costs className="flex flex-col gap-1 text-sm">
+      <p className="font-medium">What this costs</p>
+      <ul className="flex flex-col gap-1">
+        {pricing.lines.map((l) => (
+          <li key={l.item} data-cost-line>
+            {l.item}: {l.amount}
+          </li>
+        ))}
+      </ul>
+      <p>{pricing.note}</p>
+      {pricing.payer ? <p>Charged to: {pricing.payer}</p> : null}
+      <p className="text-xs">Prices as of {pricing.asOf}.</p>
+    </div>
+  );
+}
+
+/** The final action. Disabled until who pays is configured; the server refuses (pricing_not_confirmed) either way. */
+export function PickerSubmit({ pricing, pending, label, busyLabel }: { pricing: SenderPricing; pending: boolean; label: string; busyLabel: string }) {
+  if (!pricing.payer) {
+    return (
+      <Button type="submit" variant="primary" disabled>
+        Pricing not yet confirmed
+      </Button>
+    );
+  }
+  return (
+    <Button type="submit" variant="primary" pending={pending} busyLabel={busyLabel}>
+      {label}
+    </Button>
+  );
+}
+
 export function PickerTestDestination() {
   return (
     <FieldLabel label="Your mobile number, for one test text" required hint="Only you receive this text. It confirms the number works.">
@@ -59,12 +96,17 @@ export function PickerConfirm({
   country,
   areaCode,
   pending,
+  pricing,
   onBack,
+  testNumber,
 }: {
+  /** The test-number step; the code-verified one in the app (TestNumberVerification). */
+  testNumber?: ReactNode;
   candidate: PickerCandidate;
   country: string;
   areaCode: string | null;
   pending: boolean;
+  pricing: SenderPricing;
   onBack?: () => void;
 }) {
   return (
@@ -77,13 +119,12 @@ export function PickerConfirm({
         {place(candidate) ? ` (${place(candidate)})` : ""} as this studio&apos;s sending number. Texts to clients start only once the
         carrier approves it.
       </p>
+      <PickerCosts pricing={pricing} />
       <PickerConsentFields />
-      <PickerTestDestination />
+      {testNumber ?? <PickerTestDestination />}
       <div className="flex flex-wrap gap-2">
         {onBack ? <Button onClick={onBack}>Choose another</Button> : null}
-        <Button type="submit" variant="primary" pending={pending} busyLabel="Setting up…">
-          Set up this number
-        </Button>
+        <PickerSubmit pricing={pricing} pending={pending} label="Set up this number" busyLabel="Setting up…" />
       </div>
     </div>
   );

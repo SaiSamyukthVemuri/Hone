@@ -1,9 +1,11 @@
 "use client";
 
+import { TestNumberVerification } from "./TestNumberVerification";
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { PICKER_IDLE, type PickerCandidate } from "@/lib/sms/sender-picker-copy";
+import type { SenderPricing } from "@/lib/sms/sender-pricing";
 import {
   connectSenderNumberAction,
   searchSenderNumbersAction,
@@ -13,8 +15,9 @@ import {
   PickerCandidates,
   PickerConfirm,
   PickerConsentFields,
+  PickerCosts,
   PickerResult,
-  PickerTestDestination,
+  PickerSubmit,
 } from "./SenderPickerSteps";
 
 // HON-93 (e): the owner chooses how the studio gets its ONE sending number: pick a new one (search -> choose -> confirm), or connect one
@@ -32,7 +35,7 @@ function CountrySelect() {
   );
 }
 
-export function SenderPicker() {
+export function SenderPicker({ pricing }: { pricing: SenderPricing }) {
   const [mode, setMode] = useState<"select" | "connect">("select");
   const [chosen, setChosen] = useState<PickerCandidate | null>(null);
   const [found, search, searching] = useActionState(searchSenderNumbersAction, PICKER_IDLE);
@@ -85,7 +88,9 @@ export function SenderPicker() {
             country={found.country ?? "US"}
             areaCode={found.areaCode ?? null}
             pending={selecting}
+            pricing={pricing}
             onBack={() => setChosen(null)}
+            testNumber={<TestNumberVerification />}
           />
           <PickerResult state={selected} />
         </form>
@@ -100,9 +105,10 @@ export function SenderPicker() {
           <FieldLabel label="Messaging service ID" required hint="Starts with MG. Hone support gives you this.">
             <input name="messagingServiceSid" required pattern="MG[0-9a-fA-F]{32}" className={fieldControlClass()} />
           </FieldLabel>
+          <PickerCosts pricing={pricing} />
           <PickerConsentFields />
-          <PickerTestDestination />
-          <Button type="submit" variant="primary" pending={connecting} busyLabel="Connecting…">Connect this number</Button>
+          <TestNumberVerification />
+          <PickerSubmit pricing={pricing} pending={connecting} label="Connect this number" busyLabel="Connecting…" />
           <PickerResult state={connected} />
         </form>
       ) : null}

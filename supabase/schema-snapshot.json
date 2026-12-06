@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 306,
-    "last": "0423_studio_sms_sender_for_send.sql",
-    "sha256": "15a6759b9cd50f0283c4b60637b74e75ec955e2d078550e71a78c2cc6b9c9a4b"
+    "count": 307,
+    "last": "0425_studio_sms_sender_owner_consents.sql",
+    "sha256": "31cd39a039eae4fd6dbcf1feccc21002135ade17b8c010eb40d028133de2f720"
   },
   "public": {
     "tables": [
@@ -133,8 +133,10 @@
       "studio_recurring_break_occurrences",
       "studio_recurring_break_rules",
       "studio_sms_sender_campaign_bindings",
+      "studio_sms_sender_owner_consents",
       "studio_sms_sender_registrations",
       "studio_sms_sender_stop_preflights",
+      "studio_sms_sender_test_verifications",
       "studio_sms_senders",
       "studio_timed_blocks",
       "studio_tracking_providers",
@@ -236,6 +238,7 @@
       "capture_treatment_reading_change",
       "card_counts_toward_capacity",
       "check_claimed_payment_method_cleanup_safety",
+      "check_studio_sms_test_verification",
       "claim_calendar_sync_op",
       "claim_conversion_delivery",
       "claim_email_provider_events",
@@ -298,6 +301,7 @@
       "complete_waitlist_profile_by_grant_v2",
       "confirm_visit_external_payment",
       "consume_payment_recovery_tokens_for_charge_attempt",
+      "consume_studio_sms_test_verification",
       "copy_session_setup",
       "correct_finalized_session",
       "count_competing_waitlist_invitations",
@@ -553,6 +557,7 @@
       "record_stripe_account_jurisdiction",
       "record_studio_export_audit_governed",
       "record_studio_sms_campaign_binding",
+      "record_studio_sms_sender_owner_consent",
       "record_studio_sms_sender_registration",
       "record_studio_sms_stop_preflight",
       "record_treatment_setup_group",
@@ -679,6 +684,7 @@
       "soft_delete_session_area",
       "soft_delete_session_block",
       "start_session",
+      "start_studio_sms_test_verification",
       "stop_waitlist_batch",
       "stripe_account_provisioning_payment_country",
       "studio_account_acceptable_for_jurisdiction",
@@ -691,6 +697,7 @@
       "studio_receptionists_membership_guard",
       "studio_sms_lease_window",
       "studio_sms_resource_recorded",
+      "studio_sms_sender_owner_consents_guard",
       "studio_sms_senders_server_timestamps",
       "studio_sms_senders_transition_guard",
       "studios_admission_mode_guard",
