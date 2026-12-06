@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import type { TeamSeats } from "@/lib/subscriptions/team-seats";
+import { FRONT_DESK_OFF_MESSAGE } from "@/lib/team-seats/errors";
 
 const deps = vi.hoisted(() => ({
   insert: vi.fn(),
@@ -71,7 +72,7 @@ afterEach(() => vi.unstubAllEnvs());
 describe("paid team invitations", () => {
   it("Solo shows the full-team state and has no receptionist invite control", () => {
     const html = renderToStaticMarkup(
-      createElement(InviteForm, { seats: solo, deskEnabled: true }),
+      createElement(InviteForm, { seats: solo }),
     );
     expect(html).toContain("No team seats");
     expect(html).not.toContain("<form");
@@ -80,32 +81,56 @@ describe("paid team invitations", () => {
     const html = renderToStaticMarkup(
       createElement(InviteForm, {
         seats: { ...studio, practitioner_used: 3 },
-        deskEnabled: true,
       }),
     );
     expect(html).toMatch(/<option[^>]+value="receptionist"[^>]*selected/);
     expect(html).toMatch(/<option[^>]+value="owner"[^>]*disabled/);
   });
-  it("supports the existing desk rollout switch and the one-receptionist limit", () => {
+  // HON-70 (Sam, 6 Dec 2026): receptionist invitations follow the studio's RECEPTIONIST ENTITLEMENT (receptionist_limit: 0390's live seat
+  // grants, the plan's included one and any an admin granted), never the Front Desk env flag HONE_RECEPTIONIST_DESK_ENABLED.
+  it("the receptionist entitlement decides, never the desk flag: offered with the flag off, greyed out when the one seat is used", () => {
+    vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
     expect(
-      renderToStaticMarkup(
-        createElement(InviteForm, { seats: studio, deskEnabled: false }),
-      ),
-    ).not.toContain('value="receptionist"');
+      renderToStaticMarkup(createElement(InviteForm, { seats: studio })),
+    ).toContain('value="receptionist"');
     expect(
       renderToStaticMarkup(
         createElement(InviteForm, {
           seats: { ...studio, receptionist_used: 1 },
-          deskEnabled: true,
         }),
       ),
     ).toMatch(/<option[^>]+value="receptionist"[^>]*disabled/);
+  });
+  it("with the desk flag off, a Studio with a receptionist entitlement is sent the invitation", async () => {
+    vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
+    expect(await submit("receptionist")).toMatchObject({ ok: true });
+    expect(deps.insert).toHaveBeenCalledWith(expect.objectContaining({ role: "receptionist" }));
+    expect(deps.send).toHaveBeenCalledOnce();
+  });
+  it("Solo with an admin-granted receptionist seat is offered and sent the invitation, with the desk flag off", async () => {
+    vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
+    const granted = { ...solo, receptionist_limit: 1 };
+    deps.seats.mockResolvedValue(granted);
+    expect(
+      renderToStaticMarkup(createElement(InviteForm, { seats: granted })),
+    ).toMatch(/<option[^>]+value="receptionist"[^>]*selected/);
+    expect(await submit("receptionist")).toMatchObject({ ok: true });
+    expect(deps.insert).toHaveBeenCalledWith(expect.objectContaining({ role: "receptionist" }));
+    expect(deps.send).toHaveBeenCalledOnce();
+  });
+  // The per-studio Front Desk rollout list (0390's trigger) stays the ACTIVATION control: an entitled studio that is not on it is refused by
+  // the database, and the owner is told why in plain words, never a generic failure.
+  it("an entitled studio that Front Desk is not switched on for is refused with a plain message and no email", async () => {
+    vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
+    deps.insert.mockResolvedValue({ error: { code: "P0001", message: "front_desk_not_enabled" } });
+    expect(await submit("receptionist")).toEqual({ ok: false, error: FRONT_DESK_OFF_MESSAGE });
+    expect(deps.send).not.toHaveBeenCalled();
   });
   it("keeps the existing invitation flow for studios outside subscription billing", async () => {
     deps.seats.mockResolvedValue(null);
     vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
     const html = renderToStaticMarkup(
-      createElement(InviteForm, { seats: null, deskEnabled: false }),
+      createElement(InviteForm, { seats: null }),
     );
     expect(html).toContain('value="receptionist"');
     expect(await submit("receptionist")).toMatchObject({ ok: true });

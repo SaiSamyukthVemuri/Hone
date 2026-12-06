@@ -25,16 +25,16 @@ export type ReceptionistInvites = "available" | "off" | "full" | "unknown";
 
 export function InviteForm({
   seats = null,
-  deskEnabled = false,
   receptionistInvites = "unknown",
 }: {
   seats?: TeamSeats | null;
-  deskEnabled?: boolean;
   receptionistInvites?: ReceptionistInvites;
 }) {
   const deskRefuses = receptionistInvites === "off" || receptionistInvites === "full";
   const canInvitePractitioner = !seats || hasTeamSeat(seats, "practitioner");
-  const showReceptionist = !seats || (seats.receptionist_limit > 0 && deskEnabled);
+  // HON-70 (Sam, 6 Dec 2026): the studio's receptionist ENTITLEMENT decides (receptionist_limit: 0390's live seat grants, the plan's included
+  // one and any an admin granted), never the Front Desk env flag (tests/app/settings/team-seat-limits.test.ts).
+  const showReceptionist = !seats || seats.receptionist_limit > 0;
   const canInviteReceptionist = showReceptionist && !deskRefuses && (!seats || hasTeamSeat(seats, "receptionist"));
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");

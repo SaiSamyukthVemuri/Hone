@@ -5,7 +5,6 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
-import { isDeskEnabled } from "@/lib/desk/flag";
 import { seatLimitMessage } from "@/lib/subscriptions/team-seats";
 import type { InvitationRole } from "@/lib/types/database";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
@@ -171,7 +170,10 @@ export async function invitePractitionerAction(
     } catch {
       return { ok: false, error: "Could not check the studio’s team seats. Try again." };
     }
-    if (seats && (seats.receptionist_limit === 0 || !isDeskEnabled())) {
+    // HON-70 (Sam, 6 Dec 2026): gated on the studio's receptionist ENTITLEMENT only (receptionist_limit: 0390's live seat grants, the plan's
+    // included one and any an admin granted), never the Front Desk env flag. The per-studio Front Desk switch stays the database's own
+    // activation check (0390's invitation trigger), answered below with FRONT_DESK_OFF_MESSAGE.
+    if (seats && seats.receptionist_limit === 0) {
       return { ok: false, error: "Receptionist invitations are unavailable for this studio." };
     }
     const { data: existingDesk, error: deskErr } = await supabase.from("studio_receptionists")

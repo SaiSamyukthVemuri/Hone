@@ -10,7 +10,6 @@ import type {
 } from "@/lib/types/database";
 import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
 import { PLANS } from "@/lib/subscriptions/plans";
-import { isDeskEnabled } from "@/lib/desk/flag";
 import { InviteForm } from "./InviteForm";
 import {
   removePractitionerAction,
@@ -118,7 +117,7 @@ export default async function TeamSettingsPage() {
             <p className="text-neutral-500">The owner counts as a practitioner. Pending invites reserve seats until accepted or revoked.</p>
           </div>
         )}
-        <InviteForm seats={seats} deskEnabled={isDeskEnabled()} receptionistInvites={receptionistInvites} />
+        <InviteForm seats={seats} receptionistInvites={receptionistInvites} />
       </section>
 
       <PendingInvitations invitations={invitations} />
