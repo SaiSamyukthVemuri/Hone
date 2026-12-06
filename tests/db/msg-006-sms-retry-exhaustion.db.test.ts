@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { randomBytes, randomInt } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -103,7 +104,33 @@ afterAll(async () => {
 
 type Fixture = { studioId: string; appointmentId: string; phone: string; window: { startIso: string; endIso: string } };
 
-/** A studio with SMS reminders on, a consenting client, and a confirmed appointment inside the window. */
+/**
+ * HON-93 / 0423: a studio texts only from its own APPROVED sender (active, with a verified campaign binding for that number and
+ * service); without one the send is a recorded skip before any provider call. Every fixture studio gets its own, unique per studio
+ * because 0191 keeps the number, its SID, the service SID and the claim key unique across studios.
+ */
+async function seedApprovedSender(studioId: string, practitionerId: string) {
+  const hex = () => randomBytes(16).toString("hex");
+  const number = `+1555${randomInt(2, 10)}${String(randomInt(0, 1_000_000)).padStart(6, "0")}`; // NANP: the exchange starts 2-9 (0229 check)
+  const serviceSid = `MG${hex()}`;
+  const sender = await adminQuery(
+    `insert into public.studio_sms_senders
+       (studio_id, provider, status, country, claimed_phone_number, phone_number, phone_number_sid,
+        messaging_service_sid, provisioning_claim_key, provisioning_claim_at,
+        provisioning_claim_by_practitioner_id, provisioning_lease_generation, provisioned_at, last_test_ok_at)
+     values ($1,'twilio','active','US',$2,$2,$3,$4,$5,now(),$6,1,now(),now())
+     returning id`,
+    [studioId, number, `PN${hex()}`, serviceSid, `hone-sms-${hex()}`, practitionerId],
+  );
+  await adminQuery(
+    `insert into public.studio_sms_sender_campaign_bindings
+       (studio_id, sender_id, phone_number, messaging_service_sid, campaign_sid, campaign_status, context, checked_at, verified_at)
+     values ($1,$2,$3,$4,$5,'verified','evidence',now(),now())`,
+    [studioId, sender.rows[0].id, number, serviceSid, `QE${hex()}`],
+  );
+}
+
+/** A studio with SMS reminders on, a consenting client, an approved sender, and a confirmed appointment inside the window. */
 async function fixture(label: string, phone: string): Promise<Fixture> {
   const s = await seedStudio(`msg006-${label}`);
   await adminQuery(
@@ -119,6 +146,7 @@ async function fixture(label: string, phone: string): Promise<Fixture> {
     `select public.record_sms_consent($1, $2, public.sms_normalized_phone($3), '{appointment_confirmations,appointment_reminders}', 'Text me appointment confirmations and reminders.', 'appointment_sms_consent_v2')`,
     [s.studioId, s.clientId, phone],
   );
+  await seedApprovedSender(s.studioId, s.practitionerId);
   const starts = new Date(Date.now() + 24 * 3_600_000);
   const ends = new Date(starts.getTime() + 3_600_000);
   const appt = await adminQuery(

@@ -79,7 +79,7 @@ try {
     const rows = (
       await client.query(
         `select id::text as id, phone_e164, hash_key_id, encode(phone_hash, 'hex') as phone_hash_hex
-           from public.sms_keyword_events where phone_e164 is not null order by id`,
+           from public.sms_keyword_events order by id`,
       )
     ).rows;
     const v = backfill.verifyBackfill(rows, prodEnv);

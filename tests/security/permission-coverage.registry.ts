@@ -989,7 +989,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   request_waitlist_withdrawal: "--sD",
   reschedule_appointment_v2: "--sD",
   resolve_payment_refund_review: "-u-D",
-  resolve_active_studio_sms_sender: "--sD",
   resolve_approved_studio_sms_sender: "--sD",
   resolve_new_client_waitlist_invitation: "--sD",
   resolve_waitlist_invitation_followup: "--sD",

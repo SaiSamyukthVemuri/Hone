@@ -159,7 +159,9 @@ describe("sms_send_permission_facts: stamp_explained", () => {
     expect((await facts(PHONE, await stopTime(NUM_B, OTHER_PHONE, "stop"))).stamp_explained).toBe(false);
   });
   it("a START at that time does not explain a stamp", async () => {
-    await adminQuery(`select public.record_sms_keyword($1, $2, 'start', 'SMstampexplained3')`, [NUM_A, "+15555550393"]);
+    // A START is recorded only against a standing STOP (0410), so the phone needs one first; the stamp is the START's own time.
+    await adminQuery(`select public.record_sms_keyword($1, $2, 'stop', 'SMstampexplained4')`, [NUM_A, "+15555550393"]);
+    await adminQuery(`select public.record_sms_keyword($1, $2, 'start', 'SMstampexplained5')`, [NUM_A, "+15555550393"]);
     const t = await stopTime(NUM_A, "+15555550393", "start");
     expect((await facts("+15555550393", t)).stamp_explained).toBe(false);
   });

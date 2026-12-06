@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
 import { ledgerPhoneArgs } from "./phone-hash";
+import { resolveStudioSmsSender } from "./studio-sender";
 import {
   SMS_CONSENT_PURPOSES,
   rowStopStands,
@@ -222,6 +223,10 @@ export async function readTextingResumes(
     }>;
     let resumes = false;
     let rowStampStands = false;
+    // Codex 4817536064 (HON-93): only a studio whose APPROVED sender is the number texted can be "back on" from this START. Another
+    // studio's consent read against this number would pass while that studio is still stopped on its own number. A sender that cannot be
+    // read fails the whole read-back closed (the caller then says nothing).
+    const sendsFromThisNumber = new Map<string, boolean>();
     for (const row of rows) {
       if (row.archived_at || !row.sms_consent_at) continue;
       if (row.sms_opted_out_at && row.sms_opt_out_source !== "twilio_stop") continue; // a practitioner's withdrawal
@@ -229,6 +234,13 @@ export async function readTextingResumes(
       const facts = await readSmsPermissionFacts(admin, row.studio_id, e164, rowStopAt);
       if (!facts.ok) return { ok: false };
       if (rowStopStands(facts.facts.keywords, sender, rowStopAt, null, facts.facts.stampExplained === true)) rowStampStands = true;
+      if (!sender) continue;
+      if (!sendsFromThisNumber.has(row.studio_id)) {
+        const resolved = await resolveStudioSmsSender(admin, row.studio_id);
+        if (!resolved.ok && resolved.reason !== "no_active_sender") return { ok: false };
+        sendsFromThisNumber.set(row.studio_id, resolved.ok && resolved.senderE164 === sender);
+      }
+      if (!sendsFromThisNumber.get(row.studio_id)) continue;
       for (const purpose of SMS_CONSENT_PURPOSES) {
         if (smsSendVerdict(facts.facts, { purpose, sender, rowStopAt }).ok) resumes = true;
       }
