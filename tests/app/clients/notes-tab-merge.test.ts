@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 // Chloe (via Sam, 6 Dec 2026): the client profile's Treatment and Notes tabs are ONE tab, "Notes". A presentation merge only: every
@@ -31,17 +32,21 @@ describe("the Notes tab holds what Treatment held", () => {
     expect(PAGE).toContain('if (!resolved.denied && resolved.tab === "notes" && sp.returnTo) q.set("returnTo", sp.returnTo);');
     expect(PAGE).toContain('const autoOpenCreatePlan = sp.create_plan === "1" && activeTab === "notes";');
   });
-  it("product links point at Notes directly (no redirect hop)", () => {
-    for (const f of [
-      "app/(app)/dashboard/page.tsx",
-      "app/(app)/clients/[id]/page.tsx",
-      "app/(app)/clients/[id]/clinical-notes/print/page.tsx",
-      "app/(app)/calendar/[id]/page.tsx",
-      "components/clinical-notes-summary.tsx",
-      "components/consultation-notes-card.tsx",
-      "components/treatment-plans-card.tsx",
-    ]) {
-      expect(readFileSync(f, "utf8"), f).not.toContain("tab=treatment");
-    }
+  // Repo-wide, not a list of files: a hand-picked list missed the session page's "Full notes" link (#2016, extended shard 3).
+  it("no producer in app/, components/ or lib/ emits the retired treatment tab (links, redirects, router pushes, emails)", () => {
+    const offenders: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, e.name);
+        if (e.isDirectory()) walk(full);
+        else if (/\.(ts|tsx|mjs|js)$/.test(e.name)) {
+          // Comments may name the legacy alias (that is documentation, not a producer); code may not.
+          const code = readFileSync(full, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/gm, "$1");
+          if (/tab=treatment\b/.test(code) || /["']tab["']\s*,\s*["']treatment["']/.test(code) || /\btab:\s*["']treatment["']/.test(code)) offenders.push(full);
+        }
+      }
+    };
+    for (const root of ["app", "components", "lib"]) walk(root);
+    expect(offenders).toEqual([]);
   });
 });

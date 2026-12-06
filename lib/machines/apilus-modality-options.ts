@@ -29,12 +29,15 @@ function familyOf(chosenModel: string | null | undefined): Family | null {
   return null;
 }
 
-/** The modalities to offer for `mode`, narrowed by the area's chosen machine, in Chloe's order, always keeping the stored value. */
+/**
+ * The modalities to offer for `mode`, narrowed by the area's chosen machine, in Chloe's order, always keeping the stored value
+ * when it belongs to this mode's family (a Thermolysis value left in the draft is never offered under Blend, or the reverse).
+ */
 export function selectableApilusModalities(mode: string, chosenModel: string | null | undefined, stored: string | null | undefined): string[] {
   if (mode !== "thermo" && mode !== "blend") return [];
   const all = APILUS_MODALITIES_BY_MODE[mode];
   const family = familyOf(chosenModel);
   const offered = family ? all.filter((v) => OFFERED[family][mode].includes(v)) : [...all];
   const keep = (stored ?? "").trim();
-  return keep && !offered.includes(keep) ? [...offered, keep] : offered;
+  return keep && all.includes(keep) && !offered.includes(keep) ? [...offered, keep] : offered;
 }

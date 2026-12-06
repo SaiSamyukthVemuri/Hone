@@ -52,6 +52,14 @@ describe("old readings are kept exactly", () => {
     // a value inside the set is not duplicated
     expect(selectableApilusModalities("thermo", "Dectro Junior 3G", "Thermoflash")).toEqual(["Thermoflash"]);
   });
+
+  // Browser capture (#2016): a Thermolysis value still in the draft surfaced as "Flash" in the BLEND list after switching mode.
+  // Only a value of the mode's own family is kept; the list was never cross-family before this change.
+  it("a value from the other family is never added (a Thermolysis draft value does not appear under Blend)", () => {
+    expect(selectableApilusModalities("blend", "Dectro xCell", "Thermoflash")).toEqual(["Picoblend", "Omniblend", "Multiblend", "Evolublend", "Synchroblend"]);
+    expect(selectableApilusModalities("blend", null, "Microflash")).not.toContain("Microflash");
+    expect(selectableApilusModalities("thermo", "Dectro Junior 3G", "Picoblend")).toEqual(["Thermoflash"]);
+  });
   it("Flash is the label of the stored Thermoflash value; nothing stored is renamed", () => {
     expect(apilusModalityLabel("Thermoflash")).toBe("Flash");
     expect(APILUS_MODALITIES_BY_MODE.thermo).toContain("Thermoflash");
