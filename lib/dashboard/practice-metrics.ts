@@ -112,6 +112,8 @@ export type ProcedureActionMetrics = {
     clientId: string;
     clientName: string;
     startedAt: string;
+    // HON-48 B1: the session's practitioner, so the Dashboard's "Mine" can keep only the viewer's own gaps.
+    practitionerId?: string | null;
   }>;
 };
 
@@ -150,6 +152,7 @@ export function summarizeProcedureCompleteness(
         clientId: r.clientId,
         clientName: r.clientName,
         startedAt: r.startedAt,
+        practitionerId: r.practitionerId ?? null,
       });
     }
     const missingAny =
