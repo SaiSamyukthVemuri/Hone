@@ -651,6 +651,20 @@ describe("P1-1. services come from the portal-authorized admin read", () => {
     expect(loader).toMatch(/if\s*\(error\)\s*\{[\s\S]*?return null;/);
   });
 
+  it("EMERG-01: the loader drops a waitlist-only free consultation through the canonical predicate", () => {
+    // One definition of the rule, shared with /reschedule, /manage and /cancel.
+    // A private re-derivation here could classify the same service differently.
+    const loader = queries.slice(
+      queries.indexOf("export async function getPortalBookableServices"),
+      queries.indexOf("export function pickPortalBookableService"),
+    );
+    const canonical = /!isFreeConsultWaitlistOnlyReschedule\(/;
+    expect(loader).toMatch(canonical);
+    expect(queries).toMatch(/from\s+["']@\/lib\/booking\/free-consult-reschedule-policy["']/);
+    // NEGATIVE CONTROL.
+    expect(`.filter((s) => s.price_cents !== 0)`).not.toMatch(canonical);
+  });
+
   it("the menu, the validation and the duration all come from that one read", () => {
     // The action resolves a service ONLY through the shared loader + picker, so
     // a service the menu would not show is one the validator cannot find.

@@ -5,6 +5,7 @@ import type { ClientPortalMessage } from "@/lib/types/database";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { generateCancellationToken } from "@/lib/booking/tokens";
 import { isPubliclyBookable } from "@/lib/booking/readiness";
+import { isFreeConsultWaitlistOnlyReschedule } from "@/lib/booking/free-consult-reschedule-policy";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { fetchAllRows } from "@/lib/export/paginate";
 
@@ -608,6 +609,15 @@ export type PortalBookableService = {
  * the practitioner arranged in Settings -> Services. A returning client should
  * not see a different menu from the one on /book/<slug>.
  *
+ * EMERG-01 APPLIES HERE TOO. A studio's free consultation, while its new-client
+ * intake is waitlisted, is cancel-only: the cancel page tells the client they
+ * "will need to join the waitlist before booking another free consultation".
+ * A portal session must not book it again, or cancel-then-rebook becomes the
+ * self-service move /reschedule already refuses. The decision is the canonical
+ * `isFreeConsultWaitlistOnlyReschedule`, fed the studio's own slug read here by
+ * `studioId` (never a browser value), so the menu, the slot loaders and the
+ * commit all lose that one service together. Every other service is unchanged.
+ *
  * RETURNS NULL ON A READ FAILURE, never an empty array. "This studio offers
  * nothing" and "the query did not answer" are different facts, and only the
  * first one may ever be shown as an empty menu.
@@ -616,13 +626,16 @@ export async function getPortalBookableServices(
   studioId: string,
 ): Promise<PortalBookableService[] | null> {
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("services")
-    .select("id, name, default_duration_minutes, pre_care_instructions, modality")
-    .eq("studio_id", studioId)
-    .eq("active", true)
-    .order("sort_order", { ascending: true })
-    .order("name");
+  const [{ data, error }, studioRead] = await Promise.all([
+    admin
+      .from("services")
+      .select("id, name, default_duration_minutes, pre_care_instructions, modality, price_cents")
+      .eq("studio_id", studioId)
+      .eq("active", true)
+      .order("sort_order", { ascending: true })
+      .order("name"),
+    admin.from("studios").select("slug").eq("id", studioId).maybeSingle(),
+  ]);
   if (error) {
     console.error(
       JSON.stringify({
@@ -633,7 +646,32 @@ export async function getPortalBookableServices(
     );
     return null;
   }
-  return (data ?? []).map((s) => ({
+  // The slug decides EMERG-01 below. An unread studio row is a failed read, not
+  // "no policy": answering a menu without it could offer a waitlist-only service.
+  if (studioRead.error || !studioRead.data) {
+    console.error(
+      JSON.stringify({
+        event: "portal_bookable_services_failed",
+        code: dbErrorCode(studioRead.error),
+        timestamp: new Date().toISOString(),
+      }),
+    );
+    return null;
+  }
+  const studioSlug = (studioRead.data.slug as string | null) ?? null;
+  return (data ?? [])
+    .filter(
+      (s) =>
+        !isFreeConsultWaitlistOnlyReschedule({
+          studioSlug,
+          service: {
+            name: (s.name as string | null) ?? "",
+            modality: (s.modality as string | null) ?? null,
+            price_cents: (s.price_cents as number | null) ?? null,
+          },
+        }),
+    )
+    .map((s) => ({
     id: s.id as string,
     name: ((s.name as string | null) ?? "").trim() || "Appointment",
     default_duration_minutes: s.default_duration_minutes as number,
