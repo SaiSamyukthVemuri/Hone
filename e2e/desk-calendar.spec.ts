@@ -157,7 +157,7 @@ type Device = "desktop" | "emulated-phone" | "emulated-ipad";
 type Gesture = "tap" | "mouse-drag" | "touch-drag" | "tap-0930-opening";
 const LONG_NAME = "Alexandria Catherine Rowan-Santiago";
 
-async function seedDeskWeek(opensAt?: "09:30") {
+async function seedDeskWeek(opensAt?: "09:30" | "09:45") {
   const studio = await seedE2eStudio();
   const member = await seedE2eMember(studio);
   const ownerId = await getOwnerPractitionerId(studio.studioId);
@@ -198,6 +198,35 @@ function captureDeskResponses(page: Page) {
     if (new URL(response.url()).pathname.startsWith("/desk")) sent.push(response.text().catch(() => ""));
   });
   return () => Promise.all(sent);
+}
+
+/** A short visit's card is drawn one row tall (to 10:43 for 10:15-10:30), but the start right after it stays the tap target: the browser's own
+ * hit test at the 10:30 cell's centre lands on that cell, and a tap there books 10:30 (Codex P2 4814453575). */
+async function tapRightAfterShortVisit(page: Page, testInfo: TestInfo, device: Device) {
+  const { studio, member, clientId, serviceId, date } = await seedDeskWeek("09:45");
+  await sql(`
+    insert into public.appointments (studio_id, practitioner_id, client_id, service_id, starts_at, ends_at, blocked_ends_at, duration_minutes,
+      buffer_minutes_snapshot, status)
+    select $1, $2, $3, $4, (($5::date + time '10:15') at time zone s.timezone), (($5::date + time '10:30') at time zone s.timezone),
+      (($5::date + time '10:30') at time zone s.timezone), 15, 0, 'confirmed'
+    from public.studios s where s.id = $1`, [studio.studioId, member.practitionerId, clientId, serviceId, date]);
+  await signInAsDesk(page, studio);
+  await page.goto(`/desk?view=day&date=${date}`);
+  const cell = page.getByRole("button", { name: `Find an opening with ${member.displayName} on ${date} from 10:30 AM`, exact: true });
+  await cell.scrollIntoViewIfNeeded();
+  await expect(cell).toBeVisible();
+  const card = page.locator(`[data-desk-column][data-practitioner-id="${member.practitionerId}"] button[data-desk-card]`);
+  await expect(card).toHaveCount(1);
+  const face = (await card.locator("[data-desk-card-face]").boundingBox())!;
+  const box = (await cell.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2;
+  expect(face.y + face.height, "the drawn card overhangs the 10:30 cell's centre").toBeGreaterThan(y);
+  expect(await page.evaluate(([px, py]) => (document.elementFromPoint(px, py)?.closest("[data-desk-start]") as HTMLElement | null)?.dataset.deskStart ?? null,
+    [x, y] as const), "the browser's hit test at the 10:30 cell's centre").toBe(String(10 * 60 + 30));
+  await page.screenshot({ path: testInfo.outputPath(`desk-short-visit-${device}.png`), fullPage: true });
+  if (device === "desktop") await page.mouse.click(x, y);
+  else await page.touchscreen.tap(x, y);
+  await expect(page.getByRole("dialog", { name: "Appointment booking" })).toContainText(`${member.displayName} · ${date} · 10:30`);
 }
 
 /** A long press then a drag with a finger, through Chromium's touch input (Playwright has no touch-drag API). */
@@ -396,6 +425,9 @@ test("desktop: tap a time cell, book, owner sees it", async ({ page, browser }, 
 test("desktop: drag a range with the mouse, book, owner sees it", async ({ page, browser }, testInfo) => {
   await deskJourney(page, browser, testInfo, "desktop", "mouse-drag");
 });
+test("desktop: click the start right after a short visit, under the visit's drawn card", async ({ page }, testInfo) => {
+  await tapRightAfterShortVisit(page, testInfo, "desktop");
+});
 test("desktop: a day opening at 9:30 offers 9:30, 10:30 and the start after a booking; book 10:30, owner sees it", async ({ page, browser }, testInfo) => {
   await deskJourney(page, browser, testInfo, "desktop", "tap-0930-opening");
 });
@@ -403,6 +435,9 @@ test.describe("emulated phone", () => {
   test.use({ ...EMULATED_PHONE });
   test("emulated phone: tap an hour cell, book, owner sees it", async ({ page, browser }, testInfo) => {
     await deskJourney(page, browser, testInfo, "emulated-phone", "tap");
+  });
+  test("emulated phone: tap an hour cell right after a short visit, under the visit's drawn card", async ({ page }, testInfo) => {
+    await tapRightAfterShortVisit(page, testInfo, "emulated-phone");
   });
   test("emulated phone: long-press and drag with a finger, book, owner sees it", async ({ page, browser, browserName }, testInfo) => {
     test.skip(browserName !== "chromium", "the finger drag is driven through Chromium's DevTools touch input");
@@ -417,6 +452,9 @@ test.describe("emulated iPad", () => {
   test.use({ ...EMULATED_IPAD });
   test("emulated iPad: tap an hour cell, book, owner sees it", async ({ page, browser }, testInfo) => {
     await deskJourney(page, browser, testInfo, "emulated-ipad", "tap");
+  });
+  test("emulated iPad: tap an hour cell right after a short visit, under the visit's drawn card", async ({ page }, testInfo) => {
+    await tapRightAfterShortVisit(page, testInfo, "emulated-ipad");
   });
   test("emulated iPad: long-press and drag with a finger, book, owner sees it", async ({ page, browser, browserName }, testInfo) => {
     test.skip(browserName !== "chromium", "the finger drag is driven through Chromium's DevTools touch input");
