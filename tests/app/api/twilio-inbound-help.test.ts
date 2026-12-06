@@ -42,7 +42,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       throw new Error("HELP must write nothing");
     };
     return {
-      rpc: write,
+      // The ONLY rpc HELP may call: 0426's read-only studio lookup (0191 revoked the senders table from service_role). Any other rpc is a write.
+      rpc: async (fn: string) => {
+        if (fn !== "studio_for_sms_sender_number") return write();
+        h.tables.push(`rpc:${fn}`);
+        return { data: studio.senders.length === 1 ? (studio.senders[0] as { studio_id: string }).studio_id : null, error: null };
+      },
       from(table: string) {
         h.tables.push(table);
         const chain = {
@@ -94,16 +99,16 @@ beforeEach(() => {
 
 describe("HELP and INFO are answered with the program description", () => {
   for (const word of ["HELP", "help", "  Help  ", "INFO", "info"]) {
-    it(`"${word.trim()}" to a studio's number names that studio, the rates, STOP and the studio's published contact`, async () => {
-      h.studio = { senders: [{ studio_id: "s1" }], row: { name: "Glow Studio", postcare_contact_email: "hello@glow.example" } };
+    it(`"${word.trim()}" to a studio's number names that studio, the rates, STOP and the studio's owner-confirmed texting contact (never the post-care address)`, async () => {
+      h.studio = { senders: [{ studio_id: "s1" }], row: { name: "Glow Studio", postcare_contact_email: "hello@glow.example", sms_help_contact_email: "texts@glow.example", sms_help_contact_confirmed_at: "2026-12-06T10:00:00Z" } };
       const res = await say(word);
       expect(res.status).toBe(200);
       const xml = await res.text();
       expect(xml).toBe(
         '<?xml version="1.0" encoding="UTF-8"?><Response><Message>Glow Studio appointment texts. Msg &amp; data rates may apply. ' +
-          "Reply STOP to opt out. Help: hello@glow.example</Message></Response>",
+          "Reply STOP to opt out. Help: texts@glow.example</Message></Response>",
       );
-      expect(h.tables).toEqual(["studio_sms_senders", "studios"]);
+      expect(h.tables).toEqual(["rpc:studio_for_sms_sender_number", "studios"]);
       expect(h.writes).toBe(0);
     });
     it(`"${word.trim()}" with no database still gets the reply that names no studio, with Hone support`, async () => {
@@ -121,7 +126,7 @@ describe("HELP and INFO are answered with the program description", () => {
     h.studio = { senders: [{ studio_id: "s1" }], row: { name: "Glow Studio" } };
     const res = await say("HELP");
     expect(res.status).toBe(200);
-    expect(h.tables.every((t) => t === "studio_sms_senders" || t === "studios")).toBe(true);
+    expect(h.tables.every((t) => t === "rpc:studio_for_sms_sender_number" || t === "studios")).toBe(true);
     expect(h.writes).toBe(0);
     expect(logged.join("\n")).not.toMatch(/HELP/);
     expect(logged.join("\n")).not.toContain("+16475551234");

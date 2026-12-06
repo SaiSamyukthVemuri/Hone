@@ -110,3 +110,52 @@ describe("0426 behaviour", () => {
     expect(Number(n.rows[0]!.n)).toBe(0);
   });
 });
+
+// Privacy addendum C.5: HELP names the studio through 0426's definer, because 0191 revoked studio_sms_senders from service_role.
+describe("0426 studio_for_sms_sender_number (HELP)", () => {
+  const LOOKUP = "public.studio_for_sms_sender_number(text)";
+  const hex = () => randomUUID().replace(/-/g, "");
+  async function sender(studio: SeededStudio, status: "active" | "selecting"): Promise<string> {
+    // Fully evidenced in both cases (the 0423 for-send test seeds "selecting" the same way), so only the status differs.
+    const phone = `+1555${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+    const complete = true;
+    await adminQuery(
+      `insert into public.studio_sms_senders
+         (studio_id, provider, status, country,
+          claimed_phone_number, phone_number, phone_number_sid, messaging_service_sid,
+          provisioning_claim_key, provisioning_claim_at, provisioning_claim_by_practitioner_id,
+          provisioning_lease_generation, provisioned_at, last_test_ok_at)
+       values ($1, 'twilio', $2, 'CA', $3,
+               case when $7 then $3 end, case when $7 then $4 end, $5,
+               $6, now(), $8, 1,
+               case when $7 then now() end, case when $7 then now() end)`,
+      [studio.studioId, status, phone, `PN${hex()}`, `MG${hex()}`, `hone-sms-${hex()}`, complete, studio.practitionerId],
+    );
+    return phone;
+  }
+  const lookup = (phone: string) =>
+    adminQuery(`select public.studio_for_sms_sender_number($1) as s`, [phone]).then((r) => r.rows[0]!.s as string | null);
+
+  it("is executable by service_role only, and service_role still cannot read the senders table itself", async () => {
+    for (const [role, allowed] of [["anon", false], ["authenticated", false], ["service_role", true]] as const) {
+      const r = await adminQuery(`select has_function_privilege($1, $2, 'execute') p`, [role, LOOKUP]);
+      expect(r.rows[0]!.p, role).toBe(allowed);
+    }
+    const t = await adminQuery(`select has_table_privilege('service_role', 'public.studio_sms_senders', 'select') p`);
+    expect(t.rows[0]!.p).toBe(false);
+  });
+
+  it("names the studio for its ACTIVE number; a non-active sender or an unknown number names none", async () => {
+    const other = await seedStudio("sms-help-0426-other");
+    const idle = await seedStudio("sms-help-0426-selecting");
+    try {
+      const active = await sender(other, "active");
+      expect(await lookup(active)).toBe(other.studioId);
+      expect(await lookup("+15550000000")).toBeNull();
+      const selecting = await sender(idle, "selecting");
+      expect(await lookup(selecting)).toBeNull();
+    } finally {
+      await adminQuery(`delete from public.studio_sms_senders where studio_id = any($1::uuid[])`, [[other.studioId, idle.studioId]]);
+    }
+  });
+});

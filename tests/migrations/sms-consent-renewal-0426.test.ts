@@ -87,6 +87,27 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     expect(s).toMatch(/to_regprocedure\('public\.record_sms_consent\(uuid, uuid, text, public\.sms_consent_purpose\[\], text, text\)'\) is not null/);
   });
 
+  it("HELP's studio lookup: a service_role-only definer that names the studio for exactly one ACTIVE sender number (Privacy C.5)", () => {
+    // 0191 revoked every privilege on studio_sms_senders from service_role, so the HELP route cannot read the table directly.
+    const s = sql();
+    const body = fnBody(s, "studio_for_sms_sender_number");
+    expect(body).toContain("p_phone_number text");
+    expect(body).toContain("returns uuid");
+    expect(body).toContain("security definer");
+    expect(body).toContain("set search_path = pg_catalog, pg_temp");
+    expect(body).toContain("from public.studio_sms_senders s");
+    expect(body).toContain("s.status = 'active'");
+    expect(body).toContain("s.phone_number = p_phone_number");
+    expect(body).toMatch(/having pg_catalog\.count\(\*\) = 1/);
+    expect(body).not.toMatch(/\b(insert|update|delete)\b/i);
+    const fn = "public.studio_for_sms_sender_number(text)";
+    for (const role of ["public", "anon", "authenticated", "service_role"]) expect(s, role).toContain(`revoke execute on function ${fn} from ${role};`);
+    expect(s).toContain(`grant execute on function ${fn} to service_role;`);
+    expect(s).not.toMatch(/grant execute on function public\.studio_for_sms_sender_number\(text\) to (anon|authenticated|public)/);
+    expect(s).toContain("'public.studio_for_sms_sender_number(text)'");
+    expect(down()).toContain(`drop function if exists ${fn};`);
+  });
+
   it("writes no rows (no top-level DML)", () => {
     const outside = sql().replace(/\$\$[\s\S]*?\$\$/g, "").replace(/\$down\$[\s\S]*?\$down\$/g, "");
     expect(outside).not.toMatch(/^\s*(insert|update|delete|truncate)\b/im);
