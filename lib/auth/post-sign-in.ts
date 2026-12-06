@@ -26,11 +26,12 @@ export async function resolvePostSignInDestination(
   let dest = next;
   let clearSelection = false;
   try {
-    const { data: rec } = await supabase.rpc(
+    const { data: rec, error: recError } = await supabase.rpc(
       "reconcile_my_pending_invitation",
     );
+    // A failed reconciliation read is not "nothing to reconcile", but it must not block sign-in either: it takes the default path, as before.
     const status =
-      rec && typeof rec === "object"
+      !recError && rec && typeof rec === "object"
         ? (rec as { status?: string; choose_studio?: boolean; role?: string })
         : null;
     if (status?.status === "acceptance_required") {
