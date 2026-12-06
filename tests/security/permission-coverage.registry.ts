@@ -571,6 +571,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/text-consent/[token]/actions.ts": {
     confirmTextConsentAction: "not_staff(token_link)+admin",
   },
+  // HON-93 / 0428: the client's own waitlist re-consent from a signed link (a Verify code, then the service_role record).
+  "app/waitlist-texts/[token]/actions.ts": {
+    requestWaitlistTextsCodeAction: "not_staff(token_link)+admin",
+    confirmWaitlistTextsAction: "not_staff(token_link)+admin",
+  },
   "app/manage/[token]/actions.ts": {
     fetchAppointmentForManageAction: "not_staff(token_link)+admin",
   },
@@ -627,6 +632,7 @@ export const RPC_NAMES: readonly string[] = [
   "archive_treatment_image",
   "begin_appointment_sms_message",
   "begin_waitlist_invitation_proof",
+  "begin_waitlist_sms_reconsent",
   "calendar_event_link_transition",
   "claim_calendar_sync_op",
   "discard_client_note_draft",
@@ -736,6 +742,7 @@ export const RPC_NAMES: readonly string[] = [
   "record_waitlist_invitation_followup",
   "record_waitlist_retention_failure",
   "record_waitlist_sms_consent_by_practitioner",
+  "record_waitlist_sms_reconsent",
   "receptionist_appointment_contact",
   "receptionist_book_opening",
   "receptionist_booking_options",
@@ -822,6 +829,8 @@ export const RPC_NAMES: readonly string[] = [
   "waitlist_invitation_booking_state",
   "waitlist_prospect_suppression_candidates",
   "waitlist_retention_health",
+  "waitlist_sms_reconsent_entry",
+  "waitlist_sms_reconsent_state",
   "waive_appointment_fee",
   "whole_session_copy_source_descriptor",
   "write_intake_revision",
@@ -977,6 +986,11 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_waitlist_invitation_followup: "--sD",
   record_waitlist_retention_failure: "--sD",
   record_waitlist_sms_consent_by_practitioner: "--sD",
+  // 0428: service_role only, security definer. The client's own re-consent page, the two waitlist send paths and the two waitlist emails.
+  begin_waitlist_sms_reconsent: "--sD",
+  record_waitlist_sms_reconsent: "--sD",
+  waitlist_sms_reconsent_entry: "--sD",
+  waitlist_sms_reconsent_state: "--sD",
   record_welcome_email_result: "--sD",
   redeem_and_book_waitlist_invitation: "--sD",
   redeem_new_client_waitlist_invitation_verified: "--sD",

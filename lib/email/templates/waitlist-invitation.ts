@@ -115,6 +115,7 @@
 import { sanitizeStudioDisplayName } from "@/lib/email/studio-identity";
 import { clientPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
 import { withReference } from "@/lib/email/subject-reference";
+import { waitlistSmsReconsentEmailLine } from "@/lib/waitlist/sms-reconsent-copy";
 
 export type WaitlistInvitationEmailInput = {
   /**
@@ -156,6 +157,8 @@ export type WaitlistInvitationEmailInput = {
    * invitation, which its event-only idempotency key requires.
    */
   invitationReference: string;
+  /** HON-93 / 0428: the waitlist re-consent link, only when this invitation's text was suppressed by a STOP the client can lift. */
+  textsReconsentUrl?: string | null;
 };
 
 export type WaitlistInvitationEmail = {
@@ -266,6 +269,9 @@ export function buildWaitlistInvitationEmail(
     `For your security, opening the link is not enough on its own. When you ` +
     `choose to book or decline, you will need to verify this email ` +
     `address.\n\n` +
+    (input.textsReconsentUrl
+      ? `${waitlistSmsReconsentEmailLine(studio || "the studio")}\n${input.textsReconsentUrl}\n\n`
+      : "") +
     `If you no longer want to hear about openings, reply to this email and ask ` +
     `to be taken off the list.\n\n` +
     `${footer}\n`;
@@ -304,7 +310,15 @@ export function buildWaitlistInvitationEmail(
         <tr><td style="padding:12px 0 24px 0; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.65; color:#6B6B6B;">
           For your security, opening the link is not enough on its own. When you choose to book or decline, you will need to verify this email address.
         </td></tr>
-        <tr><td style="padding:0 0 24px 0; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.65; color:#6B6B6B;">
+${
+          input.textsReconsentUrl
+            ? `        <tr><td style="padding:0 0 24px 0; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.65; color:#6B6B6B;">
+          ${escapeHtml(waitlistSmsReconsentEmailLine(studio || "the studio"))}
+          <a href="${escapeHtml(input.textsReconsentUrl)}" style="color:#6B6B6B; text-decoration:underline; word-break:break-all;">${escapeHtml(input.textsReconsentUrl)}</a>
+        </td></tr>
+`
+            : ""
+        }        <tr><td style="padding:0 0 24px 0; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.65; color:#6B6B6B;">
           If you no longer want to hear about openings, reply to this email and ask to be taken off the list.
         </td></tr>
         <tr><td style="padding-top:24px; border-top:1px solid #E5E2DA; font-family:-apple-system, system-ui, sans-serif; font-size:11px; letter-spacing:0.15em; text-transform:uppercase; color:#6B6B6B;">

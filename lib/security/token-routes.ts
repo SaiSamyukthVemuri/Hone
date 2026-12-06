@@ -1,3 +1,4 @@
+import { WAITLIST_TEXTS_RECONSENT_PATH } from "../waitlist/paths";  // relative: next.config.ts imports this file without the @/ alias
 // The single canonical registry of token-bearing public route families.
 //
 // F-PRIV-001. These six route families carry a REPLAYABLE BEARER CREDENTIAL as
@@ -39,6 +40,8 @@ export const TOKEN_ROUTE_PREFIXES = [
   "/invitation",
   // HON-93. A client's "may we text you?" link: possession shows the request and lets the holder agree for the number already on file.
   "/text-consent",
+  // HON-93 / 0428. A client's waitlist re-consent link: possession shows the request and can ask for a code to the number on the entry.
+  WAITLIST_TEXTS_RECONSENT_PATH,
 ] as const;
 
 export type TokenRoutePrefix = (typeof TOKEN_ROUTE_PREFIXES)[number];

@@ -131,7 +131,9 @@ describe("an authorization is required, and nothing else identifies the entry", 
     const start = runStartMobileVerification.length;
     const check = runCheckMobileVerification.length;
     expect(start).toBe(4); // authorization, resolver, headers, provider
-    expect(check).toBe(5); // authorization, code, resolver, headers, provider
+    // authorization, code, resolver, headers, provider, promote. HON-93 / 0428's `promote` receives only the server-resolved target
+    // ({ entryId, storedPhone }) after the provider approved; it adds no request-side phone.
+    expect(check).toBe(6);
     // COMMENT-STRIPPED. The property is about code, and these functions DISCUSS
     // phones at length -- "a row with no phone", "no number from the request reaches
     // it". Scanning raw source made this fail on its own explanatory prose, which is

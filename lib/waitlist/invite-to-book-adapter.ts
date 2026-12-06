@@ -9,6 +9,7 @@ import {
   type DeliveryStudio,
 } from "@/lib/waitlist/delivery/send";
 import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
+import { offerWaitlistReconsentLink } from "@/lib/waitlist/sms-reconsent";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { WAIT_INVITATION_TTL_HOURS } from "@/lib/waitlist/invitation-window";
 import { computeConsultationFit } from "@/lib/waitlist/send-time-fit";
@@ -375,10 +376,23 @@ export async function deliverInvitation(args: {
   expiresAt: Date;
 }): Promise<DeliveryAttempt> {
   try {
+    // HON-93 / 0428: the re-consent link, only when this invitation's text is held back by STOPs the client can lift. Bounded
+    // (WAITLIST_RECONSENT_OFFER_TIMEOUT_MS) and never throws; a slow or failed read is no link and the email goes as before.
+    let textsReconsentUrl: string | null = null;
+    try {
+      textsReconsentUrl = await offerWaitlistReconsentLink(
+        createAdminClient(),
+        { studioId: args.studio.id, invitationId: args.invitationId },
+        new Date(),
+      );
+    } catch {
+      textsReconsentUrl = null;
+    }
     const result = await sendWaitlistInvitationEmail({
       studio: args.studio,
       invitationId: args.invitationId,
       recipientEmail: args.recipientEmail,
+      textsReconsentUrl,
       // The token reaches the mail constructor only inside this URL.
       invitationUrl: invitationUrlFor(args.rawToken),
       issuedAt: args.issuedAt,

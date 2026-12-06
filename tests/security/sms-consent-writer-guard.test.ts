@@ -10,6 +10,8 @@ import { describe, expect, it } from "vitest";
 
 const ROOT = "app/(app)";
 const LEDGER_WRITERS = /\.rpc\(\s*["'](record_sms_consent|record_sms_keyword|record_sms_provider_stop)["']/;
+// 0428: the client's own waitlist re-consent record (and the attempt that precedes it). A third evidence writer, held to the same rules.
+const RECONSENT_WRITERS = /\.rpc\(\s*["'](record_waitlist_sms_reconsent|begin_waitlist_sms_reconsent)["']/;
 const EVIDENCE_WRITE = /\.(update|insert|upsert)\(\s*\{[^}]*\b(sms_consent_[a-z_]+|sms_opted_out_at|sms_opt_out_source)\b/;
 
 function files(dir: string): string[] {
@@ -29,6 +31,19 @@ describe("studio-session code writes no SMS consent or opt-out evidence", () => 
 
   it("no app/(app) module calls record_sms_consent or record_sms_keyword", () => {
     expect(sources.filter((s) => LEDGER_WRITERS.test(s.text)).map((s) => s.path)).toEqual([]);
+  });
+
+  it("no app/(app) module writes 0428 re-consent evidence, and only its store calls the writers", () => {
+    expect(sources.filter((s) => RECONSENT_WRITERS.test(s.text)).map((s) => s.path)).toEqual([]);
+    const callers = [...files("app"), ...files("lib")].filter((path) => RECONSENT_WRITERS.test(readFileSync(path, "utf8"))).sort();
+    expect(callers).toEqual(["lib/sms/waitlist-reconsent-store.ts"]);
+    const storeUsers = [...files("app"), ...files("lib")]
+      .filter((path) => /from "@\/lib\/sms\/waitlist-reconsent-store"/.test(readFileSync(path, "utf8")))
+      .filter((path) => /\b(beginReconsent|recordReconsent)\b/.test(readFileSync(path, "utf8")))
+      .sort();
+    // The client's own link only: the page logic, reached from the public app/waitlist-texts actions.
+    expect(storeUsers).toEqual(["lib/waitlist/sms-reconsent.ts"]);
+    expect(RECONSENT_WRITERS.test(`admin.rpc("record_waitlist_sms_reconsent", {})`)).toBe(true);
   });
 
   it("no app/(app) module updates or inserts sms_consent_* / sms_opted_out_at / sms_opt_out_source", () => {

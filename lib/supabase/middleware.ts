@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isAdmin } from "@/lib/admin";
 import { isDeskEnabled, isDeskPath } from "@/lib/desk/flag";
 import { RETURN_TO_COOKIE, RETURN_TO_COOKIE_MAX_AGE_SECONDS, returnToKeyFor } from "@/lib/auth/return-to";
+import { WAITLIST_TEXTS_RECONSENT_PATH } from "@/lib/waitlist/paths";
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -113,6 +114,9 @@ export async function updateSession(request: NextRequest) {
     // HON-93 /text-consent/<token>: a client agrees to their studio's texts from an emailed link, without an account. The page verifies
     // the signed token itself and shows nothing without it; registered in TOKEN_ROUTE_PREFIXES.
     pathname.startsWith("/text-consent/") ||
+    // HON-93 / 0428 /waitlist-texts/<token>: a client turns one studio's waitlist texts back on from an emailed link, without an account.
+    // The page verifies the signed token itself and shows nothing without it; registered in TOKEN_ROUTE_PREFIXES.
+    pathname.startsWith(`${WAITLIST_TEXTS_RECONSENT_PATH}/`) ||
     // Client portal lives in a separate auth realm: email magic
     // links + an httpOnly cookie session (client_portal_sessions,
     // migration 0052). The portal pages handle their own session

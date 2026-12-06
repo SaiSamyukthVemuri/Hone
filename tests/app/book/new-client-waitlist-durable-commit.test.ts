@@ -1311,6 +1311,8 @@ describe("SMS-04 — the join text is asked for once, and only for a new Yes", (
       "rpc:join_new_client_waitlist_with_phone_and_sms_answer",
       "rpc:claim_waitlist_join_ack_sms",
       "send:studio",
+      // HON-93 / 0428: the bounded re-consent link check runs before the client's acknowledgement is rendered (a Yes only).
+      "rpc:waitlist_sms_reconsent_entry",
       "send:client",
     ]);
   });

@@ -36,6 +36,7 @@ import {
 import { hashFingerprint } from "@/lib/portal/tokens";
 import { waitlistJoinReference } from "@/lib/email/waitlist-reference";
 import { sendWaitlistJoinAckSms } from "@/lib/waitlist/delivery/join-ack-sms";
+import { offerWaitlistReconsentLink } from "@/lib/waitlist/sms-reconsent";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import type { Studio } from "@/lib/types/database";
 import { failureCode } from "@/lib/logging/error-class";
@@ -222,12 +223,15 @@ async function sendClientAcknowledgement(
    * stay exactly as it is so an identical resubmission still collapses.
    */
   eventScope: string | null = null,
+  /** HON-93 / 0428: the waitlist re-consent link, or null (offerWaitlistReconsentLink decides; it never throws). */
+  textsReconsentUrl: string | null = null,
 ): Promise<void> {
   try {
     const clientEmail = buildNewClientWaitlistClientEmail({
       studioName: studio.name,
       name: submission.name,
       joinReference: waitlistJoinReference(eventScope, submission),
+      textsReconsentUrl,
     });
     const clientSend = await sendWaitlistEmailIdempotent({
       // CLIENT-facing: this goes to the visitor, who has never heard of Hone.
@@ -480,7 +484,11 @@ async function submitToDurableWaitlist(
       }
     }
 
-    await sendClientAcknowledgement(studio, submission, emailFingerprint, entryId);
+    // HON-93 / 0428: only a Yes on this entry can carry the re-consent link, and only when its text is held back by STOPs the client
+    // can lift. A bounded read; a slow or failed one is no link, and the acknowledgement goes regardless.
+    const textsReconsentUrl =
+      smsConsent && entryId ? await offerWaitlistReconsentLink(admin, { studioId: studio.id, entryId }, new Date()) : null;
+    await sendClientAcknowledgement(studio, submission, emailFingerprint, entryId, textsReconsentUrl);
 
     // The operator's replacement for the caveat the visitor used to see. It goes
     // no further than the log: returning it would reintroduce the oracle, because

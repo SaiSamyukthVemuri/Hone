@@ -173,6 +173,9 @@ export async function sendWaitlistInvitationEmail(args: {
    *  the copy is both stable across retries (which the event-only key requires)
    *  and still true when delivery is late. */
   expiresAt: Date;
+  /** HON-93 / 0428: the waitlist re-consent link, or null. Decided once, before this render; the one permitted retry reuses the
+   *  same payload, so the event-only key still covers it. */
+  textsReconsentUrl?: string | null;
   /** Injected for determinism in tests; defaults to now. */
   now?: Date;
   /** Test seam. Omitted in production, where the shared client is used. */
@@ -256,6 +259,7 @@ export async function sendWaitlistInvitationEmail(args: {
     // Per-invitation subject reference (the email subject sweep). Derived from
     // the invitation id, the same event this send is keyed on.
     invitationReference: emailWaitlistReference(args.invitationId),
+    textsReconsentUrl: args.textsReconsentUrl ?? null,
   });
 
   // THE SEND STAYS ON HONE'S PLATFORM IDENTITY — no `studioIdentity` below,

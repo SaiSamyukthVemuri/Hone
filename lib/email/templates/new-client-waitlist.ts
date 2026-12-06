@@ -84,6 +84,7 @@
 
 import { clientPreheader, studioPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
 import { withReference } from "@/lib/email/subject-reference";
+import { waitlistSmsReconsentEmailLine } from "@/lib/waitlist/sms-reconsent-copy";
 
 function escapeHtml(s: string): string {
   return s
@@ -197,6 +198,8 @@ export function buildNewClientWaitlistClientEmail(p: {
   name: string;
   /** Per-join label; same derivation and NULL rule as the studio notice above. */
   joinReference: string | null;
+  /** HON-93 / 0428: the waitlist re-consent link, only when this join's text was suppressed by a STOP the client can lift. */
+  textsReconsentUrl?: string | null;
 }): { subject: string; html: string; text: string } {
   // The wording is UNCHANGED (pinned by tests/app/book/new-client-waitlist-action.test.ts
   // and seen in real production inboxes; the feedback said the subject and
@@ -221,6 +224,7 @@ export function buildNewClientWaitlistClientEmail(p: {
     "",
     "You don't need to submit the waitlist form again.",
     "",
+    ...(p.textsReconsentUrl ? [waitlistSmsReconsentEmailLine(p.studioName), p.textsReconsentUrl, ""] : []),
     `${p.studioName} via Hone`,
   ].join("\n");
 
@@ -250,6 +254,13 @@ export function buildNewClientWaitlistClientEmail(p: {
         <tr><td style="padding:20px 0 24px 0; font-family:${SANS}; font-size:13px; line-height:1.65; color:#6B6B6B;">
           You don&rsquo;t need to submit the waitlist form again.
         </td></tr>` +
+    (p.textsReconsentUrl
+      ? `
+        <tr><td style="padding:0 0 24px 0; font-family:${SANS}; font-size:13px; line-height:1.65; color:#6B6B6B;">
+          ${escapeHtml(waitlistSmsReconsentEmailLine(p.studioName))}
+          <a href="${escapeHtml(p.textsReconsentUrl)}" style="color:#6B6B6B; text-decoration:underline; word-break:break-all;">${escapeHtml(p.textsReconsentUrl)}</a>
+        </td></tr>`
+      : "") +
     SHELL_CLOSE(`${studioH} via Hone`);
 
   const preheader = clientPreheader(p.studioName);

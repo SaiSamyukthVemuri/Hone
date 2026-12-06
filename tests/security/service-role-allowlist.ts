@@ -44,6 +44,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "confirmSmsConsentRequest(\n    createAdminClient(),",
   },
   {
+    path: "app/waitlist-texts/[token]/page.tsx",
+    purpose: "HON-93 / 0428 public page: show a client the request to turn one studio's waitlist texts back on, from a signed expiring link.",
+    why: "No session exists on this public page; the HMAC token (lib/sms/waitlist-reconsent-token.ts) names the studio and entry and binds the number. loadWaitlistReconsent reads that entry's number through the service_role-only 0428 reader, the studio's name, and 0428's state; it returns the name and the last four digits. No DML.",
+    scopeGuard: "loadWaitlistReconsent(db, readReconsentStudio(db), token, new Date())",
+  },
+  {
+    path: "app/waitlist-texts/[token]/actions.ts",
+    purpose: "HON-93 / 0428 public steps: send a Verify code on the client's request, then record their agreement once the code is approved.",
+    why: "No session exists; the signed token binds studio, entry and number, and every step is rate limited per token. The code goes through the shared Verify flow (IP and entry gates, allowlist, 0427 pause) after 0428's begin_waitlist_sms_reconsent; the only write is record_waitlist_sms_reconsent (service_role only), after the provider approved the code.",
+    scopeGuard: "limitTokenRoute({ routeClass: \"cancel_submit\", token, headers: h })",
+  },
+  {
     path: "lib/sms/legacy-grace-roster.ts",
     purpose: "HON-93 legacy-consent grace: show staff which of their studio's clients are still texted under an earlier row-only consent (Clients notice and list, chart badge).",
     why: "0410's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadStudioLegacyGraceRoster creates the admin client only when the server-resolved studio has a current grace, and passes it only to resolveStudioSmsSender and readSmsPermissionFacts for that studio id and the phones of clients the member already read through their own RLS-scoped client. It returns client ids, display names and the end date; never a phone. No table DML.",

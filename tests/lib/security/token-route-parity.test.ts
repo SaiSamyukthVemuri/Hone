@@ -67,6 +67,8 @@ describe("the registry is the single source for both consumers", () => {
       "/reschedule",
       // HON-93: a client's "may we text you?" renewal link.
       "/text-consent",
+      // HON-93 / 0428: a client's waitlist re-consent link.
+      "/waitlist-texts",
     ]);
   });
 });

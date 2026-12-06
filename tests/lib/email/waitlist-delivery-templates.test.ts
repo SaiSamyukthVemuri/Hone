@@ -424,7 +424,7 @@ describe("the templates cannot send, so these tests cannot either", () => {
         (m) => m[1],
       );
       expect(imports, `${rel} may only import pure siblings`).toEqual(
-        imports.filter((i) => i === "@/lib/email/studio-identity" || i === "@/lib/email/preheader" || i === "@/lib/email/subject-reference"),
+        imports.filter((i) => i === "@/lib/email/studio-identity" || i === "@/lib/email/preheader" || i === "@/lib/email/subject-reference" || i === "@/lib/waitlist/sms-reconsent-copy"),
       );
       expect(code, `${rel} must not read env`).not.toMatch(/process\.env/);
       expect(code, `${rel} must not reach a provider`).not.toMatch(
@@ -440,6 +440,11 @@ describe("the templates cannot send, so these tests cannot either", () => {
     expect(preheaderSrc).not.toMatch(/process\.env|Date\.now|new Date|Math\.random/);
     // So is the subject-reference sibling (the email subject sweep).
     expect(readFileSync(join(process.cwd(), "lib/email/subject-reference.ts"), "utf8")).not.toMatch(/^import\s/m);
+    // HON-93 / 0428: the re-consent copy (the email's one neutral line) is pure: no import, no clock, no environment.
+    const reconsentCopy = readFileSync(join(process.cwd(), "lib/waitlist/sms-reconsent-copy.ts"), "utf8");
+    expect(reconsentCopy).not.toMatch(/^import\s/m);
+    expect(reconsentCopy).not.toMatch(/Date\.now|new Date|Math\.random|crypto\.|process\.env/);
+
   });
 });
 

@@ -117,12 +117,12 @@ export async function sendWaitlistJoinAckSms(args: {
   // HON-93 / 0428: a verified re-consent at THIS studio may outrank the entry's own Twilio-STOP stamp, and SQL says which stamps it
   // outranks. Read only when the entry is stamped; a practitioner's withdrawal is never among them.
   const lift = args.reconsentLift ?? waitlistLiftReader(args.admin, { studioId: args.studio.id, entryId: args.entryId });
-  const allowlisted = studioMaySendSms(args.studio.id);
-  const ownStampLifted = allowlisted && Boolean(claim.target.smsOptedOutAt) && (await lift()).entryStampCleared;
+  const ownStampLifted =
+    Boolean(claim.target.smsOptedOutAt) && studioMaySendSms(args.studio.id) && (await lift()).entryStampCleared;
 
   // HON-93: a studio outside HONE_SMS_STUDIO_ALLOWLIST sends nothing on the shared sender; the claimed row is settled as skipped.
   const skip =
-    (allowlisted ? null : STUDIO_NOT_ALLOWLISTED) ??
+    (studioMaySendSms(args.studio.id) ? null : STUDIO_NOT_ALLOWLISTED) ??
     eligibilitySkip(ownStampLifted ? { ...claim.target, smsOptedOutAt: null } : claim.target) ??
     (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null);
   if (skip) {

@@ -302,13 +302,17 @@ describe("DETERMINISM — the idempotency key is a digest of these bytes", () =>
     // The imports are the neutral preheader (#828) and the subject reference shape, which import nothing
     // and reads no clock, random source or environment itself.
     const imports = [...code.matchAll(/^import\s[^;]*?from\s+"([^"]+)"/gm)].map((m) => m[1]);
-    expect(imports).toEqual(["@/lib/email/preheader", "@/lib/email/subject-reference"]);
+    expect(imports).toEqual(["@/lib/email/preheader", "@/lib/email/subject-reference", "@/lib/waitlist/sms-reconsent-copy"]);
     // The subject-reference sibling (the email subject sweep) is pure too.
     const reference = readFileSync(join(process.cwd(), "lib/email/subject-reference.ts"), "utf8");
     expect(reference).not.toMatch(/^import\s/m);
     const preheader = readFileSync(join(process.cwd(), "lib/email/preheader.ts"), "utf8");
     expect(preheader).not.toMatch(/^import\s/m);
     expect(preheader).not.toMatch(/Date\.now|new Date|Math\.random|crypto\.|process\.env/);
+    // HON-93 / 0428: the re-consent copy (the email's one neutral line) is pure: no import, no clock, no environment.
+    const reconsentCopy = readFileSync(join(process.cwd(), "lib/waitlist/sms-reconsent-copy.ts"), "utf8");
+    expect(reconsentCopy).not.toMatch(/^import\s/m);
+    expect(reconsentCopy).not.toMatch(/Date\.now|new Date|Math\.random|crypto\.|process\.env/);
   });
 
   it("different inputs still render different bytes", () => {
