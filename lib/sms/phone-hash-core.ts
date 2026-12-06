@@ -27,11 +27,15 @@ export const PHONE_HASH_DOMAIN = "hone:sms-keyword-ledger:v1:";
 const KEY_ID = /^[a-z0-9_-]{1,32}$/;
 const KEY_BYTES = 32;
 
+// The two SYNTHETIC keys the repository's tests use (tests/stubs/sms-hash-test-env.ts) are published, so they are no secret. A deployed
+// environment (Vercel production or preview) must never hold a ledger under one: refuse, fail closed, naming no value.
+const PUBLISHED_TEST_KEYS: ReadonlyArray<Buffer> = [Buffer.alloc(KEY_BYTES, 0x11), Buffer.alloc(KEY_BYTES, 0x22)];
+
 export type PhoneHashKeyring = {
   activeKeyId: string;
   keys: ReadonlyArray<{ id: string; key: Buffer }>;
 };
-export type KeyringRefusal = "keyring_missing" | "keyring_malformed" | "active_key_unknown";
+export type KeyringRefusal = "keyring_missing" | "keyring_malformed" | "active_key_unknown" | "test_key_refused";
 export type KeyringLoad = { ok: true; keyring: PhoneHashKeyring } | { ok: false; reason: KeyringRefusal };
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -57,6 +61,9 @@ export function loadPhoneHashKeyring(env: Env = process.env): KeyringLoad {
     keys.push({ id, key });
   }
   if (keys.length === 0) return { ok: false, reason: "keyring_malformed" };
+  if ((env.VERCEL_ENV === "production" || env.VERCEL_ENV === "preview") && keys.some((k) => PUBLISHED_TEST_KEYS.some((t) => t.equals(k.key)))) {
+    return { ok: false, reason: "test_key_refused" };
+  }
   if (!keys.some((k) => k.id === active)) return { ok: false, reason: "active_key_unknown" };
   return { ok: true, keyring: { activeKeyId: active, keys } };
 }

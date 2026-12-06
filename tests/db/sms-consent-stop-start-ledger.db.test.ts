@@ -19,7 +19,7 @@ const FNS = [
   "public.record_sms_keyword(text, text, text, text, jsonb, text, text[])",
   "public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])",
   "public.record_sms_provider_stop(text, text, jsonb, text, text[])",
-  "public.sms_stop_event_state(text, jsonb)",
+  "public.sms_stop_event_state(text, jsonb, text)",
 ];
 const LEDGER_TABLES = ["public.sms_consent_events", "public.sms_keyword_events", "public.sms_inbound_receipts"];
 const WORDING = "Text me appointment confirmations and reminders from Hone on behalf of Harness.\nMsg & data rates may apply.";

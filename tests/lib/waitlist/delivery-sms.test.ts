@@ -108,7 +108,7 @@ const send = () =>
     },
   });
 
-const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_WEBHOOK_BASE_URL"] as const;
+const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_WEBHOOK_BASE_URL"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
 let logs: string[] = [];
@@ -209,6 +209,8 @@ describe("eligibility is prospectMayReceiveSms's, and every 'no' is recorded wit
 
   it("a preview deployment is fenced and recorded as such", async () => {
     process.env.VERCEL_ENV = "preview";
+    // the published synthetic keys are refused on a deployment (HON-93)
+    process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
     expect(await send()).toEqual({ state: "skipped", reason: "non_production_deployment" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -234,6 +236,8 @@ describe("eligibility is prospectMayReceiveSms's, and every 'no' is recorded wit
 
   it("THE PRODUCTION FENCE: an eligible, unverified prospect on a preview is never texted", async () => {
     process.env.VERCEL_ENV = "preview";
+    // the published synthetic keys are refused on a deployment (HON-93)
+    process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
     h.claim = { data: [target({ mobile_verified_at: null })], error: null };
     expect(await send()).toEqual({ state: "skipped", reason: "non_production_deployment" });
     expect(fetchMock).not.toHaveBeenCalled();

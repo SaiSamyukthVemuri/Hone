@@ -152,6 +152,18 @@ describe("PROOF 1: key rotation preserves existing opt-outs", () => {
   });
 });
 
+describe("transition window: a plaintext STOP and a hashed START read as lifted exactly", () => {
+  it("the route passes the phone too, so a legacy plaintext STOP lifted by a hashed START is lifted=true", async () => {
+    await rolledBack(async (q) => {
+      await q(`insert into public.sms_keyword_events (sender_e164, phone_e164, kind, source, message_sid) values ($1, $2, 'stop', 'twilio_inbound', 'SMtr000001')`, [A, P]);
+      await rec(q, K1, A, P, "start", "SMtr000002");
+      const h = JSON.stringify(hashArgs(K1, P).p_phone_hashes);
+      expect((await q(`select public.sms_stop_event_state('SMtr000001', $1::jsonb, $2) as s`, [h, P])).rows[0].s.lifted).toBe(true);
+      expect((await q(`select public.sms_stop_event_state('SMtr000001', $1::jsonb, $2) as s`, [h, Q])).rows[0].s.lifted).toBe(false);
+    });
+  });
+});
+
 describe("PROOF 2: a missing or unlisted key stops sending and loses nothing", () => {
   it("a ledger row hashed under k1 and a keyring without k1 reads keyring_gap (the app then fails closed, however sendable the rest looks)", async () => {
     await rolledBack(async (q) => {

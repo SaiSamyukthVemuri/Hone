@@ -3,10 +3,12 @@
 // the verification pass that gates the (separate, later) contract migration that drops the plaintext column.
 //
 //   node scripts/sms-keyword-hash-backfill.mjs --self-check
-//   node scripts/sms-keyword-hash-backfill.mjs --db-url <url> --ran-by <name>            # dry run: counts only
-//   node scripts/sms-keyword-hash-backfill.mjs --db-url <url> --ran-by <name> --apply    # fills hashes, KEEPS the plaintext
-//   node scripts/sms-keyword-hash-backfill.mjs --db-url <url> --ran-by <name> --verify   # recompute every hash; prints the contract gate
+//   node scripts/sms-keyword-hash-backfill.mjs --ran-by <name>            # dry run: counts only
+//   node scripts/sms-keyword-hash-backfill.mjs --ran-by <name> --apply    # fills hashes, KEEPS the plaintext
+//   node scripts/sms-keyword-hash-backfill.mjs --ran-by <name> --verify   # recompute every hash; prints the contract gate
 //
+// The database URL is a credential: it comes ONLY from the environment variable HONE_BACKFILL_DB_URL, never an argument (an argument lands in
+// shell history and the process list). Set it for the one command (read -rs), then unset it; the script refuses a --db-url.
 // RUN ONLY with Sam's per-change authorization for the target database. The key comes from SMS_PHONE_HASH_KEYS / SMS_PHONE_HASH_ACTIVE_KEY in
 // the environment (never an argument, never printed). The plaintext numbers are read over the operator's own database connection: no database
 // function returns them. Output is COUNTS ONLY: never a number, a hash or a key. It hashes through lib/sms/phone-hash-core.ts, the module the
@@ -45,6 +47,11 @@ function fail(message) {
   process.exit(1);
 }
 
+// Before anything else, and without echoing the value: a credential on the command line is refused.
+if (argv.some((a) => a === "--db-url" || a.startsWith("--db-url="))) {
+  fail("refused: the database URL is never taken from the command line. Set HONE_BACKFILL_DB_URL in the environment for this one command (read -rs), then unset it.");
+}
+
 if (flag("--self-check")) {
   // Prints the hash of a fixed synthetic number so a test can compare it with the module the app imports.
   const r = core.ledgerPhoneArgs("+16475551234", process.env);
@@ -53,9 +60,9 @@ if (flag("--self-check")) {
   process.exit(0);
 }
 
-const dbUrl = value("--db-url") ?? process.env.HONE_BACKFILL_DB_URL;
+const dbUrl = process.env.HONE_BACKFILL_DB_URL;
 const ranBy = value("--ran-by");
-if (!dbUrl) fail("--db-url (or HONE_BACKFILL_DB_URL) is required");
+if (!dbUrl) fail("HONE_BACKFILL_DB_URL is required");
 if (!ranBy || ranBy.length > 80) fail("--ran-by <name> is required (1 to 80 characters): it is recorded with the run");
 const keyring = core.loadPhoneHashKeyring(process.env);
 if (!keyring.ok) fail(`no usable key: ${keyring.reason}`);

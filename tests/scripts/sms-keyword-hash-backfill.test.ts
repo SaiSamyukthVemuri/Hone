@@ -28,9 +28,23 @@ describe("scripts/sms-keyword-hash-backfill.mjs", () => {
     expect(message).toContain("keyring refused");
     expect(message).not.toContain(SMS_HASH_TEST_ENV.SMS_PHONE_HASH_KEYS);
   });
-  it("needs a database url and who is running it before it touches anything", () => {
-    for (const args of [[], ["--db-url", "postgres://x"], ["--ran-by", "someone"]]) {
+  it("needs a database url (from the environment) and who is running it before it touches anything", () => {
+    for (const args of [[], ["--ran-by", "someone"]]) {
       expect(() => run(args, SMS_HASH_TEST_ENV)).toThrow();
+    }
+  });
+  it("refuses a credential on the command line, in any spelling, before it reads anything, and never echoes it", () => {
+    for (const args of [["--db-url", "postgres://u:secretpw@h/db", "--ran-by", "x"], ["--db-url=postgres://u:secretpw@h/db", "--ran-by", "x"], ["--ran-by", "x", "--db-url"]]) {
+      let message = "";
+      try {
+        run(args, { ...SMS_HASH_TEST_ENV, HONE_BACKFILL_DB_URL: "postgres://u:envpw@127.0.0.1:1/db" });
+      } catch (e) {
+        message = String((e as { stderr?: string }).stderr ?? e);
+      }
+      expect(message).toContain("HONE_BACKFILL_DB_URL");
+      expect(message).toContain("refused");
+      expect(message).not.toContain("secretpw");
+      expect(message).not.toContain("envpw");
     }
   });
 });

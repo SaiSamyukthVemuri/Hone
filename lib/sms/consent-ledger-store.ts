@@ -153,7 +153,7 @@ export async function readStopEventState(
   const hashes = ledgerPhoneArgs(phone);
   if (!hashes.ok) return { ok: false };
   try {
-    const { data, error } = await admin.rpc("sms_stop_event_state", { p_message_sid: messageSid, p_phone_hashes: hashes.args.p_phone_hashes });
+    const { data, error } = await admin.rpc("sms_stop_event_state", { p_message_sid: messageSid, p_phone_hashes: hashes.args.p_phone_hashes, p_phone: phone });
     if (error) return { ok: false };
     if (data === null || data === undefined) return { ok: true, state: null };
     const d = data as Record<string, unknown>;

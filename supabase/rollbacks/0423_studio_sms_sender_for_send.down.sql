@@ -23,7 +23,7 @@ drop function if exists public.sms_keyword_backfill_counts();
 drop function if exists public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]);
 drop function if exists public.record_sms_keyword(text, text, text, text, jsonb, text, text[]);
 drop function if exists public.record_sms_provider_stop(text, text, jsonb, text, text[]);
-drop function if exists public.sms_stop_event_state(text, jsonb);
+drop function if exists public.sms_stop_event_state(text, jsonb, text);
 drop function if exists public.sms_phone_hash_set(jsonb);
 
 -- the backfill audit table and its guards

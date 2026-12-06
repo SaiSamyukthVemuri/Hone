@@ -85,3 +85,30 @@ describe("key rotation: hash under EVERY key, write under the active one", () =>
     expect(r.ok && r.args.p_phone_hashes.find((h) => h.key_id === "k2")?.hash).toBe(hmac(SMS_HASH_TEST_KEY_2, `${PHONE_HASH_DOMAIN}${P}`));
   });
 });
+
+describe("the published synthetic test keys never run in a deployed environment", () => {
+  for (const vercelEnv of ["production", "preview"]) {
+    it(`VERCEL_ENV=${vercelEnv}: either published test key refuses, naming no value`, () => {
+      for (const k of [SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2]) {
+        const r = loadPhoneHashKeyring({ ...env({ k1: k }, "k1"), VERCEL_ENV: vercelEnv });
+        expect(r).toEqual({ ok: false, reason: "test_key_refused" });
+        expect(JSON.stringify(r)).not.toContain(k);
+        expect(ledgerPhoneArgs(P, { ...env({ k1: k }, "k1"), VERCEL_ENV: vercelEnv }).ok).toBe(false);
+      }
+    });
+    it(`VERCEL_ENV=${vercelEnv}: a test key as a NON-active member of the ring refuses too`, () => {
+      const real = Buffer.alloc(32, 0x5a).toString("base64");
+      const r = loadPhoneHashKeyring({ ...env({ k1: SMS_HASH_TEST_KEY_1, k2: real }, "k2"), VERCEL_ENV: vercelEnv });
+      expect(r).toEqual({ ok: false, reason: "test_key_refused" });
+    });
+    it(`VERCEL_ENV=${vercelEnv}: a real key loads`, () => {
+      const real = Buffer.alloc(32, 0x5a).toString("base64");
+      expect(loadPhoneHashKeyring({ ...env({ k1: real }, "k1"), VERCEL_ENV: vercelEnv }).ok).toBe(true);
+    });
+  }
+  it("off a Vercel deployment (CI, local, development) the synthetic keys still load", () => {
+    for (const v of [undefined, "development"]) {
+      expect(loadPhoneHashKeyring({ ...env({ k1: SMS_HASH_TEST_KEY_1 }, "k1"), ...(v ? { VERCEL_ENV: v } : {}) }).ok).toBe(true);
+    }
+  });
+});

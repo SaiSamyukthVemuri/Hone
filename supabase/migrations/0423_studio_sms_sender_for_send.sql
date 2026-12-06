@@ -438,7 +438,8 @@ $$;
 -- under another) by the caller's hashes, which name the same phone under every key.
 create or replace function public.sms_stop_event_state(
   p_message_sid   text,
-  p_phone_hashes  jsonb default null
+  p_phone_hashes  jsonb default null,
+  p_phone         text default null
 ) returns jsonb
 language sql
 stable
@@ -452,8 +453,12 @@ as $$
               where k.kind = 'start' and k.sender_e164 = s.sender_e164 and k.seq > s.seq
                 and ((s.phone_e164 is not null and k.phone_e164 = s.phone_e164)
                      or (s.phone_hash is not null and k.hash_key_id = s.hash_key_id and k.phone_hash = s.phone_hash)
-                     or (exists (select 1 from public.sms_phone_hash_set(p_phone_hashes) a where a.h_key_id = s.hash_key_id and a.h_hash = s.phone_hash)
-                         and exists (select 1 from public.sms_phone_hash_set(p_phone_hashes) b where b.h_key_id = k.hash_key_id and b.h_hash = k.phone_hash)))))
+                     -- the caller's own phone (its hashes under every key, and, during the transition, its plaintext) names BOTH rows,
+                     -- so a plaintext STOP followed by a hashed START (or the reverse) reads as lifted exactly
+                     or ((exists (select 1 from public.sms_phone_hash_set(p_phone_hashes) a where a.h_key_id = s.hash_key_id and a.h_hash = s.phone_hash)
+                          or (s.phone_e164 is not null and s.phone_e164 = public.sms_normalized_phone(coalesce(p_phone, ''))))
+                         and (exists (select 1 from public.sms_phone_hash_set(p_phone_hashes) b where b.h_key_id = k.hash_key_id and b.h_hash = k.phone_hash)
+                              or (k.phone_e164 is not null and k.phone_e164 = public.sms_normalized_phone(coalesce(p_phone, ''))))))))
     from public.sms_keyword_events s
    where s.message_sid = p_message_sid and s.kind = 'stop';
 $$;
@@ -540,11 +545,11 @@ revoke execute on function public.record_sms_provider_stop(text, text, jsonb, te
 revoke execute on function public.record_sms_provider_stop(text, text, jsonb, text, text[]) from authenticated;
 revoke execute on function public.record_sms_provider_stop(text, text, jsonb, text, text[]) from service_role;
 grant execute on function public.record_sms_provider_stop(text, text, jsonb, text, text[]) to service_role;
-revoke execute on function public.sms_stop_event_state(text, jsonb) from public;
-revoke execute on function public.sms_stop_event_state(text, jsonb) from anon;
-revoke execute on function public.sms_stop_event_state(text, jsonb) from authenticated;
-revoke execute on function public.sms_stop_event_state(text, jsonb) from service_role;
-grant execute on function public.sms_stop_event_state(text, jsonb) to service_role;
+revoke execute on function public.sms_stop_event_state(text, jsonb, text) from public;
+revoke execute on function public.sms_stop_event_state(text, jsonb, text) from anon;
+revoke execute on function public.sms_stop_event_state(text, jsonb, text) from authenticated;
+revoke execute on function public.sms_stop_event_state(text, jsonb, text) from service_role;
+grant execute on function public.sms_stop_event_state(text, jsonb, text) to service_role;
 revoke execute on function public.sms_keyword_backfill_hashes(jsonb, text, text) from public;
 revoke execute on function public.sms_keyword_backfill_hashes(jsonb, text, text) from anon;
 revoke execute on function public.sms_keyword_backfill_hashes(jsonb, text, text) from authenticated;
@@ -562,7 +567,7 @@ comment on function public.record_sms_keyword(text, text, text, text, jsonb, tex
   'Records one inbound STOP or START for (sender, phone). With hashes the row is written hash-only under the active key and matched across all keys; refuses (raises) when the keyring does not cover the ledger. service_role only.';
 comment on function public.record_sms_provider_stop(text, text, jsonb, text, text[]) is
   'Records the provider''s own block (Twilio 21610) as a STOP on (sender, phone), idempotently; hash-only under the active key when hashes are passed. service_role only.';
-comment on function public.sms_stop_event_state(text, jsonb) is
+comment on function public.sms_stop_event_state(text, jsonb, text) is
   'For the STOP with this MessageSid: its time and whether a later START on the same sender lifted it, across keys when hashes are passed. service_role only.';
 comment on function public.sms_keyword_backfill_hashes(jsonb, text, text) is
   'ONE-TIME operator backfill: fills the hash and key id of ledger rows that have none, keeping the plaintext; records who ran it. Never overwrites a hash. service_role only.';
