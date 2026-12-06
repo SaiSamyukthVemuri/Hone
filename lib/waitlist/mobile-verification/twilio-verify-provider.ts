@@ -1,4 +1,5 @@
 import "server-only";
+import { outboundSmsFence } from "@/lib/sms/twilio";
 import { liveMobileVerificationArmed } from "./arming";
 import type {
   MobileVerificationProvider,
@@ -231,6 +232,9 @@ const CHECK_REJECTION_CODES = new Set<number>([60202]);
 
 export class TwilioVerifyProvider implements MobileVerificationProvider {
   async start(destination: VerificationDestination): Promise<VerificationStartOutcome> {
+    // HON-93: a challenge is a real text on Hone's one Twilio account, so it honours the same deployment fence as every other
+    // outbound SMS: a non-production deployment sends nothing unless an operator deliberately opened it.
+    if (!outboundSmsFence().allowed) return "unavailable";
     const config = readConfig();
     if (!config) return "unavailable";
 

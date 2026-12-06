@@ -1,5 +1,6 @@
 import "server-only";
 import { fenceProviderMutations } from "./provider/fenced";
+import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "./studio-allowlist";
 import { normalizePhoneForSms } from "./twilio";
 import {
   SEARCH_LIMITS,
@@ -253,7 +254,8 @@ export type ProvisionOutcome =
   | {
       ok: false;
       result: "refused";
-      reason: ClaimResult;
+      /** STUDIO_NOT_ALLOWLISTED: refused before the claim, so nothing was bought and no test text was sent. */
+      reason: ClaimResult | typeof STUDIO_NOT_ALLOWLISTED;
     }
   | {
       /**
@@ -379,6 +381,12 @@ export async function provisionStudioSmsSender(
   // or reaches the provider.
   if (!chosenNumber) {
     return { ok: false, result: "refused", reason: "invalid_input" };
+  }
+
+  // HON-93: the provisioning test text is an outbound SMS on Hone's one Twilio account, so the studio must be in the fail-closed
+  // HONE_SMS_STUDIO_ALLOWLIST (lib/sms/studio-allowlist.ts). Checked BEFORE the claim: a studio outside it buys nothing either.
+  if (!studioMaySendSms(input.studioId)) {
+    return { ok: false, result: "refused", reason: STUDIO_NOT_ALLOWLISTED };
   }
 
   const claim = await input.store.claim({

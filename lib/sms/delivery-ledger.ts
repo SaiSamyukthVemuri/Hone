@@ -55,6 +55,8 @@ export const SMS_SKIP_REASONS = [
   // HON-93 (0423): the studio has no APPROVED sender (active and A2P-verified), or it could not be read. No text; no fallback to Hone's number.
   "no_approved_sender",
   "sender_read_failed",
+  // HON-93: the studio is not in HONE_SMS_STUDIO_ALLOWLIST (lib/sms/studio-allowlist.ts), so nothing is sent on the shared sender.
+  "studio_not_allowlisted",
 ] as const;
 export type SmsSkipReason = (typeof SMS_SKIP_REASONS)[number];
 
