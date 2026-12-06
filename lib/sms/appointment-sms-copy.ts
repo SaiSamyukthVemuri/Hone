@@ -238,6 +238,6 @@ export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
 /** HELP / INFO, with one example of each reply a studio's number can send. */
 export const PUBLIC_SMS_HELP_LINE =
   `Reply ${PUBLIC_SMS_HELP_WORDS} and the studio's number replies with the studio's name, the rates, how to opt out and the studio's ` +
-  `contact email, for example: "${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: "hello@glow.example" })}" A studio ` +
-  `that has not published a contact email points you to Hone's support address instead: ` +
+  `confirmed texting contact email, for example: "${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: "hello@glow.example" })}" ` +
+  `A studio that hasn't confirmed a texting contact points you to Hone's support address instead: ` +
   `"${appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: null })}"`;
