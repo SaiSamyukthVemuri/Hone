@@ -8,6 +8,7 @@
 # When it runs, and what it costs:
 #   * adding the `merge-ready` label            -> runs on the current head
 #   * a new commit while `merge-ready` is on    -> runs again on the NEW head
+#   * a labelled draft marked ready for review  -> runs on the current head
 #   * any other label, a draft, an unlabelled push -> the job is skipped (0 min)
 # A result belongs to one commit: GitHub attaches a check run to the head SHA,
 # so a new commit has no `merge check` result until this job passes on it. The
@@ -21,7 +22,7 @@ name: merge check
 
 on:
   pull_request:
-    types: [labeled, synchronize, reopened]
+    types: [labeled, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
