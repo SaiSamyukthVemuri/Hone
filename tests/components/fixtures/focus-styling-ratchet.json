@@ -143,10 +143,6 @@
     "outlineNone": 1,
     "bareFocus": 0
   },
-  "app/(desk)/desk/DeskTimeGrid.tsx": {
-    "outlineNone": 0,
-    "bareFocus": 1
-  },
   "app/_components/WaitlistForm.tsx": {
     "outlineNone": 1,
     "bareFocus": 0

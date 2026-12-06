@@ -33,16 +33,12 @@ import { buildCalendarReturnParams } from "./calendar-return";
 // modules. Importing them from the "use client" DayColumn turned them
 // into client-reference proxies in this Server Component, so the rail's
 // `Array.from({ length: HOUR_END - HOUR_START })` produced 0 children
-// and the time labels never rendered. See calendar-constants.ts.
-import {
-  GRID_HEIGHT,
-  HOUR_END,
-  HOUR_START,
-  ROW_HEIGHT_PX,
-} from "./calendar-constants";
+// and the time labels never rendered. See calendar-constants.ts. The time
+// rail itself is the shared, server-safe CalendarTimeRail, which reads them
+// from lib/calendar/grid-geometry.
+import { CalendarTimeRail } from "@/components/calendar/time-grid";
 import {
   displayRecurringBreakLabel,
-  formatHourLabel,
   monthDayLabel,
   TIMED_BLOCK_LABEL,
   weekdayLabel,
@@ -565,25 +561,7 @@ export default async function CalendarPage({
                 rely on, so their top offsets are unchanged. z-30 keeps the rail
                 above day-column cards (z-5/6) + now-line (z-20) as columns
                 scroll under it. */}
-            <div
-              className="sticky left-0 z-30 border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
-              style={{ height: GRID_HEIGHT }}
-            >
-              {Array.from({ length: HOUR_END - HOUR_START }, (_, i) => HOUR_START + i).map(
-                (h) => (
-                  <div
-                    key={h}
-                    style={{
-                      top: (h - HOUR_START) * 2 * ROW_HEIGHT_PX,
-                      height: 2 * ROW_HEIGHT_PX,
-                    }}
-                    className="absolute inset-x-0 border-b border-neutral-200 px-2 pt-1 text-right text-[11px] font-semibold uppercase tracking-wider text-neutral-700 dark:border-neutral-800 dark:text-neutral-200"
-                  >
-                    {formatHourLabel(h)}
-                  </div>
-                ),
-              )}
-            </div>
+            <CalendarTimeRail className="sticky left-0 z-30 border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950" />
             {days.map((date, i) => (
               <DayColumn
                 key={date}
@@ -1050,25 +1028,7 @@ async function renderTeamDayView(opts: {
                 its corner cell's z-30 counts only inside that row; a z-30 rail
                 outranked the whole row and painted the hour scrolled under the
                 header (6 AM) over the corner cell (HON-48 follow-up). */}
-            <div
-              className="sticky left-0 z-[15] border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
-              style={{ height: GRID_HEIGHT }}
-            >
-              {Array.from({ length: HOUR_END - HOUR_START }, (_, i) => HOUR_START + i).map(
-                (h) => (
-                  <div
-                    key={h}
-                    style={{
-                      top: (h - HOUR_START) * 2 * ROW_HEIGHT_PX,
-                      height: 2 * ROW_HEIGHT_PX,
-                    }}
-                    className="absolute inset-x-0 border-b border-neutral-200 px-2 pt-1 text-right text-[11px] font-semibold uppercase tracking-wider text-neutral-700 dark:border-neutral-800 dark:text-neutral-200"
-                  >
-                    {formatHourLabel(h)}
-                  </div>
-                ),
-              )}
-            </div>
+            <CalendarTimeRail className="sticky left-0 z-[15] border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950" />
             {columns.map((c) => (
               <div
                 key={c.practitionerId ?? "unassigned"}

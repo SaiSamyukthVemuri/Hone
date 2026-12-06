@@ -3,7 +3,9 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeskCalendar } from "@/app/(desk)/desk/DeskCalendar";
-import { DeskTimeGrid, TOUCH_HOLD_MS, TOUCH_SLOP_PX } from "@/app/(desk)/desk/DeskTimeGrid";
+import { DeskTimeGrid } from "@/app/(desk)/desk/DeskTimeGrid";
+import { SLOT_TOUCH_HOLD_MS as TOUCH_HOLD_MS, SLOT_TOUCH_SLOP_PX as TOUCH_SLOP_PX } from "@/components/calendar/slot-selection";
+import { HOUR_START, ROW_HEIGHT_PX } from "@/lib/calendar/grid-geometry";
 import { bookDeskOpeningAction, findDeskOpeningsAction, searchDeskBookingClientsAction } from "@/app/(desk)/desk/booking-actions";
 import type { DeskScheduleRow } from "@/lib/desk/read";
 import type { DeskBookingOptions } from "@/lib/desk/booking";
@@ -82,13 +84,30 @@ describe("receptionist calendar interactions", () => {
     expect(card.querySelector("strong")?.className).not.toContain("truncate");
     expect(contact).not.toHaveBeenCalled();
   });
-  it("renders adjacent quarter-hour appointments at their occupied height, both using the full column", async () => {
+  it("places adjacent quarter-hour appointments as the owner Calendar does: one row tall at least, side by side", async () => {
     await render("day");
     const cards = buttons().filter(b => b.title.includes("Short visit"));
-    expect(cards.map(b => b.style.height)).toEqual(["15px","15px"]);
-    expect(cards[0].style.width).toBe(cards[1].style.width);
-    expect(cards[0].style.width).toContain("100%");
-    expect(parseInt(cards[1].style.top) - parseInt(cards[0].style.top)).toBe(15);
+    // The owner grid's placement (lib/calendar/grid-geometry): 1px a minute from HOUR_START, never shorter than a row less 2px.
+    const face = (b: HTMLElement) => b.querySelector<HTMLElement>("[data-desk-card-face]")!;
+    expect(cards.map(b => face(b).style.height)).toEqual([`${ROW_HEIGHT_PX - 2}px`, `${ROW_HEIGHT_PX - 2}px`]);
+    // Only the visit's real 15 minutes takes a press (the drawn face never does).
+    expect(cards.map(b => b.style.height)).toEqual(["15px", "15px"]);
+    expect(cards.map(b => parseInt(b.style.top))).toEqual([(10 - HOUR_START) * 60, (10 - HOUR_START) * 60 + 15]);
+    // Their drawn boxes overlap, so they share the column in two lanes, exactly like the owner's cards.
+    expect(cards.map(b => [b.style.left, b.style.right])).toEqual([["calc(0% + 4px)", "calc(50% + 4px)"], ["calc(50% + 4px)", "calc(0% + 4px)"]]);
+  });
+  it("draws through the owner Calendar's grid: its time rail, column frame, hour lines and today wash", async () => {
+    await render("day", [], { nowIso: date + "T12:00:00Z" });
+    const grid = el.querySelector('[aria-label="Appointment time grid"]')!;
+    expect(grid.querySelector("[data-calendar-time-rail]")?.textContent).toMatch(/^6 AM7 AM.*10 PM$/);
+    const columns = [...grid.querySelectorAll<HTMLElement>("[data-desk-column]")];
+    expect(columns.map(c => c.dataset.practitionerId)).toEqual([maya.id, chloe.id]);
+    for (const column of columns) {
+      expect(column.className).toContain("relative border-l border-neutral-300");
+      expect(column.querySelector(".bg-sky-200\\/60"), "today's wash").not.toBeNull();
+      expect(column.className).toContain("[-webkit-touch-callout:none]");
+      expect(column.className).toContain("select-none");
+    }
   });
   it("keeps old practitioners' appointments visible and limits booking cells to current practitioners", async () => {
     await render("day", [{ ...visit, practitionerId:"former", practitionerName:"Former practitioner" }]);
@@ -181,16 +200,28 @@ describe("receptionist calendar interactions", () => {
     }
   });
   describe("drag to book", () => {
-    // jsdom has no layout: every rectangle is at 0, so a pointer's clientY is its minute offset from the grid's first hour (9 AM).
+    // jsdom has no layout: every rectangle is at 0, so a clientY is its minute offset from the grid's first hour (HOUR_START, 6 AM).
+    const at = (hour: number, minute = 0) => (hour - HOUR_START) * 60 + minute;
     const pointer = (target: Element, type: string, init: { y: number; x?: number; pointerType: string; pointerId?: number }) => {
       const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: init.x ?? 5, clientY: init.y, button: 0 });
       Object.defineProperties(event, { pointerType: { value: init.pointerType }, pointerId: { value: init.pointerId ?? 1 } });
       act(() => { target.dispatchEvent(event); });
     };
+    // Plain touch events, as iOS Safari sends them (the desk's touch path listens to these, not to pointer events).
+    const touch = (target: Element, type: "touchstart" | "touchmove" | "touchend" | "touchcancel", y: number) => {
+      const point = { clientX: 5, clientY: y, identifier: 1, target };
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperties(event, {
+        touches: { value: type === "touchend" || type === "touchcancel" ? [] : [point] },
+        changedTouches: { value: [point] },
+      });
+      act(() => { target.dispatchEvent(event); });
+      return event;
+    };
     const withService = { ...booking, services: [{ id: "short", name: "Short", durationMinutes: 15 }, { id: "svc", name: "Long visit", durationMinutes: 45 }] };
-    const chloeCell = () => el.querySelector(`button[data-desk-slot][aria-label^="Find an opening with Chloe"]`)!;
     const chloeAt = (time: string) => el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from ${time}"]`)!;
     const panelText = () => el.querySelector('section[aria-label="Desk booking"]')?.textContent ?? "";
+    const selected = () => el.querySelector("[data-slot-selection]");
     beforeEach(() => {
       Element.prototype.setPointerCapture = vi.fn();
       Element.prototype.releasePointerCapture = vi.fn();
@@ -199,65 +230,81 @@ describe("receptionist calendar interactions", () => {
 
     it("books the dragged range with a mouse, choosing the service of that length", async () => {
       await render("day", [], { booking: withService });
-      const cell = el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 1:00 PM"]`)!;
-      pointer(cell, "pointerdown", { y: 240, pointerType: "mouse" });
-      pointer(cell, "pointermove", { y: 270, pointerType: "mouse" });
-      expect(el.querySelector(".bg-sky-200\\/70"), "the dragged range is drawn").not.toBeNull();
-      pointer(cell, "pointerup", { y: 270, pointerType: "mouse" });
+      const cell = chloeAt("1:00 PM");
+      pointer(cell, "pointerdown", { y: at(13), pointerType: "mouse" });
+      pointer(cell, "pointermove", { y: at(13, 30), pointerType: "mouse" });
+      expect(selected()?.textContent, "the dragged range is drawn").toBe("1:00 PM to 1:45 PM · 45 min");
+      pointer(cell, "pointerup", { y: at(13, 30), pointerType: "mouse" });
       expect(panelText()).toContain(`Chloe · ${date} · 13:00`);
       expect(el.querySelector<HTMLSelectElement>('section[aria-label="Desk booking"] select')?.value).toBe("svc");
     });
 
-    it("books the dragged range with a finger after a long press, and keeps a quick tap a tap", async () => {
+    it("books the dragged range with a finger after a long press, from the server start at or before the press", async () => {
       vi.useFakeTimers();
       await render("day", [], { booking: withService });
-      // Press the 1 PM cell at 1:15, hold, drag to 1:30: the range runs 1:00-1:45, 45 minutes, so the 45-minute service is chosen (a tap keeps "Short").
-      pointer(chloeAt("1:00 PM"), "pointerdown", { y: 255, pointerType: "touch" });
+      // Press the 1 PM cell at 1:15, hold, drag to 1:30: the range runs from the 1 PM start to 1:45, so the 45-minute service is chosen.
+      const cell = chloeAt("1:00 PM");
+      touch(cell, "touchstart", at(13, 15));
       act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS - 1); });
-      expect(el.querySelector(".bg-sky-200\\/70"), "no drag before the hold completes").toBeNull();
+      expect(selected(), "no drag before the hold completes").toBeNull();
       act(() => { vi.advanceTimersByTime(1); });
-      expect(el.querySelector(".bg-sky-200\\/70"), "the hold starts a drag").not.toBeNull();
-      // Taking capture from the pressed cell fires the cell's lostpointercapture, which bubbles to the column: that handoff must not end the drag.
-      pointer(chloeAt("1:00 PM"), "lostpointercapture", { y: 255, pointerType: "touch" });
-      expect(el.querySelector(".bg-sky-200\\/70"), "the drag survives the capture handoff").not.toBeNull();
-      pointer(chloeAt("1:00 PM"), "pointermove", { y: 270, pointerType: "touch" });
-      pointer(chloeAt("1:00 PM"), "pointerup", { y: 270, pointerType: "touch" });
-      act(() => (chloeAt("1:00 PM") as HTMLButtonElement).click()); // the browser's click after the lift must not book a second time
+      expect(selected()?.textContent, "the hold starts a drag on the cell's own start").toBe("1:00 PM to 1:15 PM · 15 min");
+      expect(touch(cell, "touchmove", at(13, 30)).defaultPrevented, "the drag, not the page, takes the finger").toBe(true);
+      expect(selected()?.textContent).toBe("1:00 PM to 1:45 PM · 45 min");
+      expect(touch(cell, "touchend", at(13, 30)).defaultPrevented, "no compatibility click after the drag").toBe(true);
+      act(() => (cell as HTMLButtonElement).click()); // a browser that clicks anyway must not book a second time
       expect(panelText()).toContain(`Chloe · ${date} · 13:00`);
       expect(el.querySelector<HTMLSelectElement>('section[aria-label="Desk booking"] select')?.value).toBe("svc");
-      // A quick tap later is still a tap: it books that hour with the default service.
+      // A quick tap later is still a tap: the hold never completes, and the cell's own click books that hour with the default service.
       act(() => { vi.advanceTimersByTime(1000); });
-      act(() => (el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 3:00 PM"]`) as HTMLButtonElement).click());
+      const three = chloeAt("3:00 PM");
+      touch(three, "touchstart", at(15));
+      touch(three, "touchend", at(15));
+      act(() => (three as HTMLButtonElement).click());
       expect(panelText()).toContain(`Chloe · ${date} · 15:00`);
       expect(el.querySelector<HTMLSelectElement>('section[aria-label="Desk booking"] select')?.value).toBe("short");
     });
 
-    it("lets a finger that moves before the hold scroll the page, and books nothing", async () => {
+    it("books the pressed start when a held finger lifts without moving", async () => {
       vi.useFakeTimers();
       await render("day", [], { booking: withService });
-      const touchmove = new Event("touchmove", { bubbles: true, cancelable: true });
-      pointer(chloeCell(), "pointerdown", { y: 240, pointerType: "touch" });
-      pointer(chloeCell(), "pointermove", { y: 240 + TOUCH_SLOP_PX + 5, pointerType: "touch" });
+      const cell = chloeAt("1:00 PM");
+      touch(cell, "touchstart", at(13, 20));
+      act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS); });
+      touch(cell, "touchend", at(13, 20));
+      act(() => (cell as HTMLButtonElement).click());
+      expect(panelText()).toContain(`Chloe · ${date} · 13:00`);
+      expect(el.querySelector<HTMLSelectElement>('section[aria-label="Desk booking"] select')?.value).toBe("short");
+    });
+
+    it("lets a finger that moves before the hold scroll the grid, and books nothing", async () => {
+      vi.useFakeTimers();
+      await render("day", [], { booking: withService });
+      const cell = chloeAt("1:00 PM");
+      touch(cell, "touchstart", at(13));
+      expect(touch(cell, "touchmove", at(13) + TOUCH_SLOP_PX + 5).defaultPrevented, "the grid keeps its scroll").toBe(false);
       act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS * 2); });
-      chloeCell().dispatchEvent(touchmove);
-      expect(touchmove.defaultPrevented, "the page keeps its scroll").toBe(false);
-      expect(el.querySelector(".bg-sky-200\\/70")).toBeNull();
-      pointer(chloeCell(), "pointerup", { y: 300, pointerType: "touch" });
+      expect(touch(cell, "touchmove", at(14)).defaultPrevented).toBe(false);
+      expect(selected()).toBeNull();
+      touch(cell, "touchend", at(14));
       expect(el.querySelector('section[aria-label="Desk booking"]')).toBeNull();
     });
 
-    it("takes the page's touch scroll only while a held drag is in progress", async () => {
+    it("takes the touch scroll only while a held drag is in progress, and never from a press on an appointment", async () => {
       vi.useFakeTimers();
-      await render("day", [], { booking: withService });
-      pointer(chloeCell(), "pointerdown", { y: 240, pointerType: "touch" });
+      await render("day", [{ ...visit, practitionerId: chloe.id, practitionerName: chloe.name }], { booking: withService });
+      const cell = chloeAt("1:00 PM");
+      touch(cell, "touchstart", at(13));
       act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS); });
-      const during = new Event("touchmove", { bubbles: true, cancelable: true });
-      chloeCell().dispatchEvent(during);
-      expect(during.defaultPrevented).toBe(true);
-      pointer(chloeCell(), "pointerup", { y: 240, pointerType: "touch" });
-      const after = new Event("touchmove", { bubbles: true, cancelable: true });
-      chloeCell().dispatchEvent(after);
-      expect(after.defaultPrevented).toBe(false);
+      expect(touch(cell, "touchmove", at(13)).defaultPrevented).toBe(true);
+      touch(cell, "touchend", at(13));
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(touch(cell, "touchmove", at(13)).defaultPrevented).toBe(false);
+      const card = el.querySelector("[data-desk-card]")!;
+      touch(card, "touchstart", at(10));
+      act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS * 2); });
+      expect(selected()).toBeNull();
+      expect(touch(card, "touchmove", at(11)).defaultPrevented).toBe(false);
     });
 
     describe("one booking per press, whichever events the browser sends", () => {
@@ -284,16 +331,16 @@ describe("receptionist calendar interactions", () => {
       });
 
       it("books a mouse click once: the press books it and the click that follows does not", async () => {
-        pointer(cell(), "pointerdown", { y: 240, pointerType: "mouse" });
-        pointer(cell(), "pointerup", { y: 240, pointerType: "mouse" });
+        pointer(cell(), "pointerdown", { y: at(13), pointerType: "mouse" });
+        pointer(cell(), "pointerup", { y: at(13), pointerType: "mouse" });
         click(cell(), "mouse");
         expect(onBook.mock.calls).toEqual([[date, chloe.id, "13:00"]]);
       });
 
       it("books a WebKit tap, whose click says mouse although no mouse press started", async () => {
         // iPhone/iPad WebKit: touch pointerdown/up, then compatibility mouse events, then a click with pointerType "mouse" and detail 1.
-        pointer(cell(), "pointerdown", { y: 240, pointerType: "touch" });
-        pointer(cell(), "pointerup", { y: 240, pointerType: "touch" });
+        pointer(cell(), "pointerdown", { y: at(13), pointerType: "touch" });
+        pointer(cell(), "pointerup", { y: at(13), pointerType: "touch" });
         click(cell(), "mouse");
         expect(onBook.mock.calls).toEqual([[date, chloe.id, "13:00"]]);
       });
@@ -305,8 +352,8 @@ describe("receptionist calendar interactions", () => {
           today: date, nowIso: date + "T12:00:00Z", timezone: booking.timezone, bookableIds: [chloe.id], onVisit: vi.fn(), onBook,
           openings: { status: "ready", starts: { [`${date}|${chloe.id}`]: [780] } }, columns: [{ date, person: { ...chloe, color: undefined }, heading: "Chloe", visits }],
         })));
-        pointer(cell(), "pointerdown", { y: 285, pointerType: "mouse" });
-        pointer(cell(), "pointerup", { y: 285, pointerType: "mouse" });
+        pointer(cell(), "pointerdown", { y: at(13, 45), pointerType: "mouse" });
+        pointer(cell(), "pointerup", { y: at(13, 45), pointerType: "mouse" });
         click(cell(), "mouse");
         expect(onBook.mock.calls).toEqual([[date, chloe.id, "13:00"]]);
         visits = [];
@@ -317,13 +364,88 @@ describe("receptionist calendar interactions", () => {
         click(cell(), "touch");
         expect(onBook).toHaveBeenCalledTimes(2);
       });
+
+      describe("server starts off the quarter hour (9:10, 10:10)", () => {
+        // The press resolves to the server-start cell that CONTAINS it, at its exact start: a press at 10:12 is in the 10:10 cell (the quarter
+        // before it, 10:00, would wrongly resolve to 9:10), and a press at 9:12 is in the 9:10 cell (its quarter, 9:00, has no start at all).
+        const offQuarter = (rows: DeskScheduleRow[] = []) => act(() => root.render(createElement(DeskTimeGrid, {
+          today: date, nowIso: date + "T12:00:00Z", timezone: booking.timezone, bookableIds: [chloe.id], onVisit: vi.fn(), onBook,
+          openings: { status: "ready", starts: { [`${date}|${chloe.id}`]: [550, 610] } },
+          columns: [{ date, person: { ...chloe, color: undefined }, heading: "Chloe", visits: rows }],
+        })));
+        const startCell = (time: string) => el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from ${time}"]`)!;
+
+        it("a mouse click books the start of the cell it pressed", async () => {
+          offQuarter();
+          for (const [time, y] of [["10:10 AM", at(10, 12)], ["9:10 AM", at(9, 12)]] as const) {
+            pointer(startCell(time), "pointerdown", { y, pointerType: "mouse" });
+            pointer(startCell(time), "pointerup", { y, pointerType: "mouse" });
+            click(startCell(time), "mouse");
+          }
+          expect(onBook.mock.calls).toEqual([[date, chloe.id, "10:10"], [date, chloe.id, "09:10"]]);
+        });
+
+        it("a mouse drag starts at the pressed cell's own start", async () => {
+          offQuarter();
+          pointer(startCell("10:10 AM"), "pointerdown", { y: at(10, 12), pointerType: "mouse" });
+          pointer(startCell("10:10 AM"), "pointermove", { y: at(10, 40), pointerType: "mouse" });
+          pointer(startCell("10:10 AM"), "pointerup", { y: at(10, 40), pointerType: "mouse" });
+          expect(onBook.mock.calls).toEqual([[date, chloe.id, "10:10", 35]]);
+        });
+
+        it("a held finger lifted in place books the start of the cell it pressed", async () => {
+          vi.useFakeTimers();
+          offQuarter();
+          for (const [time, y] of [["9:10 AM", at(9, 12)], ["10:10 AM", at(10, 12)]] as const) {
+            touch(startCell(time), "touchstart", y);
+            act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS); });
+            touch(startCell(time), "touchend", y);
+            act(() => { vi.advanceTimersByTime(1000); });
+          }
+          expect(onBook.mock.calls).toEqual([[date, chloe.id, "09:10"], [date, chloe.id, "10:10"]]);
+        });
+      });
+    });
+
+    describe("an appointment that starts before the grid's first hour", () => {
+      const grid = (rows: DeskScheduleRow[]) => act(() => root.render(createElement(DeskTimeGrid, {
+        today: date, nowIso: date + "T12:00:00Z", timezone: booking.timezone, bookableIds: [chloe.id], onVisit: vi.fn(), onBook: vi.fn(),
+        openings: { status: "ready", starts: {} }, columns: [{ date, person: { ...chloe, color: undefined }, heading: "Chloe", visits: rows }],
+      })));
+      const card = (name: string) => buttons().find(b => b.title.includes(name));
+      const early = { ...visit, practitionerId: chloe.id, practitionerName: chloe.name };
+
+      it("is drawn clipped to the visible day, from its first visible minute to its end", () => {
+        // 5:30-7:00 AM in Toronto: 6:00-7:00 is visible, so the card runs from the grid's top for that hour.
+        grid([{ ...early, appointmentId: "dawn", clientName: "Dawn Visit", startsAt: date + "T09:30:00Z", endsAt: date + "T11:00:00Z" }]);
+        const dawn = card("Dawn Visit");
+        expect(dawn, "the visit is not dropped").toBeDefined();
+        expect(dawn!.style.top).toBe("0px");
+        expect(dawn!.querySelector<HTMLElement>("[data-desk-card-face]")!.style.height).toBe(`${60 - 2}px`);
+    expect(dawn!.style.height, "the visible hour takes a press").toBe("60px");
+      });
+
+      it("draws an overnight visit's continuation into this day, clipped the same way", () => {
+        // 10:00 PM the evening before to 7:00 AM this day.
+        grid([{ ...early, appointmentId: "night", clientName: "Night Visit", startsAt: "2099-06-15T02:00:00Z", endsAt: date + "T11:00:00Z" }]);
+        const night = card("Night Visit");
+        expect(night, "the continuation is not dropped").toBeDefined();
+        expect(night!.style.top).toBe("0px");
+        expect(night!.querySelector<HTMLElement>("[data-desk-card-face]")!.style.height).toBe(`${60 - 2}px`);
+    expect(night!.style.height, "the visible hour takes a press").toBe("60px");
+      });
+
+      it("still draws nothing for a visit wholly outside the visible day", () => {
+        grid([{ ...early, appointmentId: "small-hours", clientName: "Small Hours", startsAt: date + "T07:00:00Z", endsAt: date + "T08:00:00Z" }]);
+        expect(card("Small Hours")).toBeUndefined();
+      });
     });
 
     it("refuses a drag that reaches into time already past", async () => {
       await render("day", [], { booking: withService, nowIso: date + "T15:20:00Z" }); // 11:20 in Toronto
-      const cell = el.querySelector(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 12:00 PM"]`)!;
-      pointer(cell, "pointerdown", { y: 180, pointerType: "mouse" });
-      pointer(cell, "pointerup", { y: 90, pointerType: "mouse" }); // up to 10:30, before now
+      const cell = chloeAt("12:00 PM");
+      pointer(cell, "pointerdown", { y: at(12), pointerType: "mouse" });
+      pointer(cell, "pointerup", { y: at(10, 30), pointerType: "mouse" }); // up to 10:30, before now
       expect(el.querySelector('section[aria-label="Desk booking"]')).toBeNull();
     });
   });
@@ -373,6 +495,57 @@ describe("receptionist calendar interactions", () => {
     await act(async () => card.click());
     expect(el.querySelector('dialog[aria-labelledby="desk-visit-title"]')).not.toBeNull();
     expect(el.querySelector('section[aria-label="Desk booking"]')).toBeNull();
+  });
+  it("keeps the start right after a short visit tappable: the card's drawn minimum height never takes a tap from the next cell", async () => {
+    // A day opening at 9:45: the server offers 10:30 and 10:45 right after a 10:15-10:30 visit. The owner grid draws that 15-minute card
+    // 28px tall (to 10:43), but only its real 15 minutes may take a press; the 10:30 cell under the rest must stay the tap target.
+    serveOpenings({ chloe: ["10:30", "10:45"] });
+    const short = { ...visit, appointmentId: "short", practitionerId: chloe.id, practitionerName: chloe.name, startsAt: date + "T14:15:00Z", endsAt: date + "T14:30:00Z" };
+    await render("day", [short], { booking: { ...booking, services: [{ id: "svc", name: "Electrolysis", durationMinutes: 15 }] } });
+    const column = el.querySelector<HTMLElement>(`[data-desk-column][data-practitioner-id="${chloe.id}"]`)!;
+    const card = column.querySelector<HTMLButtonElement>("button[data-desk-card]")!;
+    const ten30 = column.querySelector<HTMLButtonElement>(`button[data-desk-slot][aria-label="Find an opening with Chloe on ${date} from 10:30 AM"]`)!;
+    // jsdom has no hit testing, so model the browser's: the topmost (by z-index) target whose OWN box holds the point. A card's children must
+    // never take a press themselves (a child drawn below the card's box would otherwise still catch it).
+    for (const child of card.querySelectorAll("*")) expect(child.className, "a card child is never a press target").toContain("pointer-events-none");
+    const z = (node: Element) => Math.max(0, ...[...node.className.matchAll(/(?:^|\s)z-\[?(\d+)\]?(?=\s|$)/g)].map(m => Number(m[1])));
+    const hitAt = (y: number) => [...column.querySelectorAll<HTMLElement>("button[data-desk-slot], button[data-desk-card]")]
+      .filter(node => parseFloat(node.style.top) <= y && y < parseFloat(node.style.top) + parseFloat(node.style.height))
+      .sort((a, b) => z(b) - z(a))[0];
+    expect(column.querySelector<HTMLElement>("[data-desk-card-face]")?.style.height, "the card is still drawn one row tall").toBe(`${ROW_HEIGHT_PX - 2}px`);
+    const centre = (node: HTMLElement) => parseFloat(node.style.top) + parseFloat(node.style.height) / 2;
+    expect(hitAt(centre(ten30)), "the 10:30 cell's centre").toBe(ten30);
+    expect(hitAt(centre(card)), "the card's own time").toBe(card);
+    act(() => ten30.click());
+    expect(el.querySelector('section[aria-label="Desk booking"]')?.textContent).toContain(`Chloe · ${date} · 10:30`);
+    contact.mockResolvedValue({ ok: true, phone: "•••0100", email: "•••@ex…com" });
+    await act(async () => card.click());
+    expect(el.querySelector('dialog[aria-labelledby="desk-visit-title"]')).not.toBeNull();
+  });
+  it("books 10:30 from a finger at the 10:30 cell's centre, under a short visit's drawn card: a quick tap and a held lift", () => {
+    vi.useFakeTimers();
+    try {
+      type OnBook = (date: string, person: string, time: string, duration?: number) => void;
+      const onBook = vi.fn<OnBook>();
+      const short = { ...visit, appointmentId: "short", practitionerId: chloe.id, practitionerName: chloe.name, startsAt: date + "T14:15:00Z", endsAt: date + "T14:30:00Z" };
+      act(() => root.render(createElement(DeskTimeGrid, {
+        today: date, nowIso: date + "T12:00:00Z", timezone: booking.timezone, bookableIds: [chloe.id], onVisit: vi.fn(), onBook,
+        openings: { status: "ready", starts: { [`${date}|${chloe.id}`]: [585, 630, 645] } }, // 9:45, 10:30, 10:45
+        columns: [{ date, person: { ...chloe, color: undefined }, heading: "Chloe", visits: [short] }],
+      })));
+      const ten30 = el.querySelector<HTMLButtonElement>(`button[data-desk-slot][data-desk-start="630"]`)!;
+      const y = parseFloat(ten30.style.top) + parseFloat(ten30.style.height) / 2; // jsdom: the column's top is 0, so this is its clientY
+      const finger = (type: string) => {
+        const point = { clientX: 5, clientY: y, identifier: 1, target: ten30 };
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperties(event, { touches: { value: type === "touchend" ? [] : [point] }, changedTouches: { value: [point] } });
+        act(() => { ten30.dispatchEvent(event); });
+      };
+      finger("touchstart"); finger("touchend"); act(() => ten30.click()); // a quick tap: the browser's click books it
+      act(() => { vi.advanceTimersByTime(1000); });
+      finger("touchstart"); act(() => { vi.advanceTimersByTime(TOUCH_HOLD_MS); }); finger("touchend"); act(() => ten30.click()); // a held lift
+      expect(onBook.mock.calls).toEqual([[date, chloe.id, "10:30"], [date, chloe.id, "10:30"]]);
+    } finally { vi.useRealTimers(); }
   });
   it("offers two practitioners the same start, and each cell books its own practitioner, when the server offers both", async () => {
     // A capacity-ON studio: the server offers 10:00 to both, even though Maya already has a visit from 10:00 in her own column.

@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { compile } from "tailwindcss";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CalendarColumnFrame, CalendarTimeRail } from "@/components/calendar/time-grid";
+import { GRID_HEIGHT, HOUR_END, HOUR_START, ROW_HEIGHT_PX } from "@/app/(app)/calendar/calendar-constants";
 import { appointmentLanes, appointmentCollisionGroups, appointmentNeedsChooser, calendarCollisionGroups, calendarGroupNeedsChooser, chooserSummaryRows } from "@/lib/calendar/appointment-lanes";
 
 // PR B — calendar layout usability (layout-only; no booking logic). The calendar
@@ -14,6 +18,8 @@ function read(rel: string): string {
 }
 const PAGE = read("app/(app)/calendar/page.tsx");
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
+// The time rail moved, unchanged, into the shared grid (also drawn by the desk).
+const RAIL = read("components/calendar/time-grid.tsx");
 
 describe("A. desktop — calendar body scrolls internally (not the whole page)", () => {
   it("the grid scroll container is height-bounded + ONE clean vertical scroll (no horizontal)", () => {
@@ -41,8 +47,47 @@ describe("B. mobile — time rail stays visible while scrolling across days", ()
   it("the sticky rail still establishes the positioning context for absolute hour labels", () => {
     // sticky (a positioned value) preserves the containing block; the hour-label
     // top offsets are UNCHANGED (same row math as DayColumn).
-    expect(PAGE).toMatch(/top: \(h - HOUR_START\) \* 2 \* ROW_HEIGHT_PX/);
-    expect(PAGE).toMatch(/style=\{\{ height: GRID_HEIGHT \}\}/);
+    expect(RAIL).toMatch(/top: \(h - HOUR_START\) \* 2 \* ROW_HEIGHT_PX/);
+    expect(RAIL).toMatch(/style=\{\{ height: GRID_HEIGHT \}\}/);
+  });
+});
+
+describe("the shared time rail (components/calendar/time-grid)", () => {
+  it("is what the calendar page renders in BOTH Week and team Day, with each view's own sticky layer", () => {
+    expect(PAGE.match(/<CalendarTimeRail /g)).toHaveLength(2);
+    const week = PAGE.slice(PAGE.indexOf("grid grid-cols-[60px_repeat(7,_minmax(0,1fr))]"));
+    expect(week.indexOf('<CalendarTimeRail className="sticky left-0 z-30 ')).toBeGreaterThan(-1);
+    const team = PAGE.slice(PAGE.indexOf('<div className="grid" style={{ gridTemplateColumns: gridColumns }}>'));
+    expect(PAGE.indexOf('<div className="grid" style={{ gridTemplateColumns: gridColumns }}>')).toBeGreaterThan(-1);
+    expect(team.indexOf('<CalendarTimeRail className="sticky left-0 z-[15] ')).toBeGreaterThan(-1);
+    expect(team.indexOf("<CalendarTimeRail")).toBeLessThan(team.indexOf("<DayColumn"));
+  });
+  it("places each hour label at (h - HOUR_START) * 2 * ROW_HEIGHT_PX and is GRID_HEIGHT tall (rendered, not spelled)", () => {
+    const html = renderToStaticMarkup(createElement(CalendarTimeRail, { className: "sticky left-0" }));
+    const rail = html.match(/^<div data-calendar-time-rail="" class="sticky left-0" style="height:(\d+)px">/);
+    expect(Number(rail?.[1])).toBe(GRID_HEIGHT);
+    const labels = [...html.matchAll(/<div style="top:(\d+)(?:px)?;height:(\d+)px"[^>]*>([^<]+)<\/div>/g)];
+    expect(labels).toHaveLength(HOUR_END - HOUR_START);
+    labels.forEach(([, top, height], i) => {
+      expect(Number(top)).toBe(i * 2 * ROW_HEIGHT_PX);
+      expect(Number(height)).toBe(2 * ROW_HEIGHT_PX);
+    });
+    expect(labels[0][3]).toBe("6 AM");
+    expect(labels.at(-1)?.[3]).toBe("10 PM");
+  });
+});
+
+describe("the shared column frame (components/calendar/time-grid)", () => {
+  const frame = (isToday: boolean) => renderToStaticMarkup(createElement(CalendarColumnFrame, { isToday }));
+  it("every column is GRID_HEIGHT tall with the neutral-300 separator; only today's carries the sky wash", () => {
+    for (const isToday of [true, false]) {
+      const html = frame(isToday);
+      expect(html).toMatch(new RegExp(`^<div class="relative border-l border-neutral-300 dark:border-neutral-700" style="height:${GRID_HEIGHT}px">`));
+      expect(html.includes("bg-sky-200/60 dark:bg-sky-900/40")).toBe(isToday);
+    }
+  });
+  it("draws one hour or half-hour line per row", () => {
+    expect(frame(false).match(/absolute inset-x-0 border-b /g)).toHaveLength(GRID_HEIGHT / ROW_HEIGHT_PX);
   });
 });
 
