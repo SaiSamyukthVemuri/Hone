@@ -128,4 +128,23 @@ export function pruneRecorded(recorded, stale) {
   return Object.fromEntries(Object.entries(next).filter(([, sites]) => sites.length > 0));
 }
 
-export const readsPlugin = { rules: { "no-dropped-read-error": noDroppedReadError } };
+/**
+ * Each recorded site whose occurrence count in `proposed` exceeds its count in
+ * `target`. A pull request may only remove recorded sites: the lint trusts the
+ * record on the PR branch, so a record that grows would exempt the new read it
+ * arrived with.
+ */
+export function recordGrowth(target, proposed) {
+  const counts = (sites = []) => sites.reduce((m, s) => m.set(s, (m.get(s) ?? 0) + 1), new Map());
+  const growth = [];
+  for (const [file, sites] of Object.entries(proposed)) {
+    const before = counts(target[file]);
+    for (const [site, after] of counts(sites)) {
+      const was = before.get(site) ?? 0;
+      if (after > was) growth.push({ file, site, target: was, proposed: after });
+    }
+  }
+  return growth;
+}
+
+export const readsPlugin ={ rules: { "no-dropped-read-error": noDroppedReadError } };

@@ -1,13 +1,29 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { ESLint, RuleTester } from "eslint";
 import tsParser from "@typescript-eslint/parser";
 import { describe, expect, it } from "vitest";
-import { noDroppedReadError, pruneRecorded, readsPlugin } from "../../scripts/eslint/no-dropped-read-error.mjs";
+import { noDroppedReadError, pruneRecorded, readsPlugin, recordGrowth } from "../../scripts/eslint/no-dropped-read-error.mjs";
 
 const ROOT = path.resolve(__dirname, "../..");
 const BASELINE_PATH = path.join(ROOT, "scripts/eslint/no-dropped-read-error.baseline.json");
 const baseline: Record<string, string[]> = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
+
+const BASELINE_REL = "scripts/eslint/no-dropped-read-error.baseline.json";
+// The record as reviewed on #2002. It is the target only for a branch whose
+// target has no record yet; once #2002 merges, every target carries one.
+const REVIEWED_RECORD_COMMIT = "3bc1875847b2a0a109323d30dbb31a5d780e32b3";
+const RECORD_GROWTH_FIX =
+  "the read-error record gained a site its target branch does not record: destructure `error` and handle it instead of recording the read";
+const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
+const recordAt = (sha: string): Record<string, string[]> => JSON.parse(git("show", `${sha}:${BASELINE_REL}`));
+
+function targetRecord(baseSha: string, headSha: string): Record<string, string[]> {
+  if (git("ls-tree", "--name-only", baseSha, "--", BASELINE_REL).trim()) return recordAt(baseSha);
+  git("merge-base", "--is-ancestor", REVIEWED_RECORD_COMMIT, headSha);
+  return recordAt(REVIEWED_RECORD_COMMIT);
+}
 
 RuleTester.describe = describe;
 RuleTester.it = it;
@@ -162,6 +178,29 @@ describe("recorded sites only shrink, and a recorded site never covers a new one
     ];
     expect(ruleMessages(after), "no untouched site reads as new after pruning").toEqual([]);
   }, 60_000);
+
+  it("the record may lose sites but never gain one, counted per file, site and occurrence", () => {
+    const target = { "a.ts": ["f x", "f x", "g y"], "b.ts": ["h z"] };
+    expect(recordGrowth(target, { "a.ts": ["f x", "g y"] })).toEqual([]);
+    expect(recordGrowth(target, {})).toEqual([]);
+    expect(recordGrowth(target, { ...target, "a.ts": [...target["a.ts"], "f x"] })).toEqual([
+      { file: "a.ts", site: "f x", target: 2, proposed: 3 },
+    ]);
+    expect(recordGrowth(target, { ...target, "a.ts": ["f x", "f x", "g y", "k new"] })).toEqual([
+      { file: "a.ts", site: "k new", target: 0, proposed: 1 },
+    ]);
+    expect(recordGrowth(target, { "a.ts": ["f x", "f x"], "b.ts": ["h z"], "c.ts": ["h z"] })).toEqual([
+      { file: "c.ts", site: "h z", target: 0, proposed: 1 },
+    ]);
+  });
+
+  it("the PR's record does not grow past its target branch's record (pull_request runs only)", () => {
+    const eventPath = process.env.GITHUB_EVENT_PATH;
+    if (process.env.GITHUB_EVENT_NAME !== "pull_request" || !eventPath || !existsSync(eventPath)) return;
+    const pr = (JSON.parse(readFileSync(eventPath, "utf8")) as { pull_request: { base: { sha: string }; head: { sha: string } } })
+      .pull_request;
+    expect(recordGrowth(targetRecord(pr.base.sha, pr.head.sha), recordAt(pr.head.sha)), RECORD_GROWTH_FIX).toEqual([]);
+  });
 
   it("a file outside the record gets the rule as an error with no recorded sites", async () => {
     const config = await repoLint.calculateConfigForFile("lib/new-module.ts");
