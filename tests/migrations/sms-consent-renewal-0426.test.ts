@@ -87,24 +87,30 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     expect(s).toMatch(/to_regprocedure\('public\.record_sms_consent\(uuid, uuid, text, public\.sms_consent_purpose\[\], text, text\)'\) is not null/);
   });
 
-  it("HELP's studio lookup: a service_role-only definer that names the studio for exactly one ACTIVE sender number (Privacy C.5)", () => {
+  it("HELP's studio lookup (Privacy addenda C.5 and D): service_role only, names the studio for exactly one ACTIVE number, nothing else", () => {
     // 0191 revoked every privilege on studio_sms_senders from service_role, so the HELP route cannot read the table directly.
     const s = sql();
-    const body = fnBody(s, "studio_for_sms_sender_number");
+    const body = fnBody(s, "sms_help_studio_for_number");
     expect(body).toContain("p_phone_number text");
-    expect(body).toContain("returns uuid");
+    // ONLY the studio's name and, once #2012 redefines this body over studio_sms_identities, its display name and confirmed contact.
+    expect(body).toMatch(/returns table \(studio_name text, display_name text, help_contact text\)/);
+    expect(body).toContain("null::text as display_name");
+    expect(body).toContain("null::text as help_contact");
     expect(body).toContain("security definer");
     expect(body).toContain("set search_path = pg_catalog, pg_temp");
-    expect(body).toContain("from public.studio_sms_senders s");
     expect(body).toContain("s.status = 'active'");
     expect(body).toContain("s.phone_number = p_phone_number");
     expect(body).toMatch(/having pg_catalog\.count\(\*\) = 1/);
-    expect(body).not.toMatch(/\b(insert|update|delete)\b/i);
-    const fn = "public.studio_for_sms_sender_number(text)";
+    // NOT through the paused resolver: HELP keeps answering for a paused studio. No client data, no writes, no studio id returned.
+    expect(body).not.toContain("resolve_approved_studio_sms_sender");
+    expect(body).not.toMatch(/\bclients\b|\b(insert|update|delete)\b/i);
+    expect(body).not.toMatch(/returns[^\n]*studio_id/);
+    expect(s).not.toContain("studio_for_sms_sender_number");
+    const fn = "public.sms_help_studio_for_number(text)";
     for (const role of ["public", "anon", "authenticated", "service_role"]) expect(s, role).toContain(`revoke execute on function ${fn} from ${role};`);
     expect(s).toContain(`grant execute on function ${fn} to service_role;`);
-    expect(s).not.toMatch(/grant execute on function public\.studio_for_sms_sender_number\(text\) to (anon|authenticated|public)/);
-    expect(s).toContain("'public.studio_for_sms_sender_number(text)'");
+    expect(s).not.toMatch(/grant execute on function public\.sms_help_studio_for_number\(text\) to (anon|authenticated|public)/);
+    expect(s).toContain("'public.sms_help_studio_for_number(text)'");
     expect(down()).toContain(`drop function if exists ${fn};`);
   });
 

@@ -7,7 +7,7 @@ begin;
 set local lock_timeout = '5s';
 
 -- 0426 section 4: the HELP lookup (no other object depends on it).
-drop function if exists public.studio_for_sms_sender_number(text);
+drop function if exists public.sms_help_studio_for_number(text);
 
 do $down$
 begin
