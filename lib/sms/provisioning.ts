@@ -1,6 +1,7 @@
 import "server-only";
 import { fenceProviderMutations } from "./provider/fenced";
 import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "./studio-allowlist";
+import { STUDIO_SMS_PAUSED, studioSmsPaused } from "./studio-pause";
 import { normalizePhoneForSms } from "./twilio";
 import {
   SEARCH_LIMITS,
@@ -255,7 +256,7 @@ export type ProvisionOutcome =
       ok: false;
       result: "refused";
       /** STUDIO_NOT_ALLOWLISTED: refused before the claim, so nothing was bought and no test text was sent. */
-      reason: ClaimResult | typeof STUDIO_NOT_ALLOWLISTED;
+      reason: ClaimResult | typeof STUDIO_NOT_ALLOWLISTED | typeof STUDIO_SMS_PAUSED;
     }
   | {
       /**
@@ -387,6 +388,10 @@ export async function provisionStudioSmsSender(
   // HONE_SMS_STUDIO_ALLOWLIST (lib/sms/studio-allowlist.ts). Checked BEFORE the claim: a studio outside it buys nothing either.
   if (!studioMaySendSms(input.studioId)) {
     return { ok: false, result: "refused", reason: STUDIO_NOT_ALLOWLISTED };
+  }
+  // HON-93 / 0427: an operator-paused studio sends no test text, so it opens no claim (a failed read counts as paused).
+  if (await studioSmsPaused(input.studioId)) {
+    return { ok: false, result: "refused", reason: STUDIO_SMS_PAUSED };
   }
 
   const claim = await input.store.claim({

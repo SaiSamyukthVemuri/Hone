@@ -797,6 +797,7 @@ export const RPC_NAMES: readonly string[] = [
   "settle_sms_message",
   "settle_waitlist_batch_item",
   "setup_readings_for_block",
+  "studio_sms_pause_state",
   "show_studio_service",
   "sms_send_permission_facts",
   "sms_help_studio_for_number",
@@ -1030,6 +1031,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   settle_sms_message: "--sD",
   sms_send_permission_facts: "--sD",
   sms_stop_event_state: "--sD",
+  // 0427: service_role only, security definer. lib/sms/studio-pause.ts reads it before a Verify code or a provisioning test text.
+  studio_sms_pause_state: "--sD",
   settle_waitlist_batch_item: "--sD",
   setup_readings_for_block: "-u-I",
   show_studio_service: "-usD",

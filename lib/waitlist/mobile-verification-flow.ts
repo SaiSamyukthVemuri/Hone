@@ -10,6 +10,7 @@ import {
 } from "@/lib/waitlist/mobile-verification-server";
 import type { MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
 import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
+import { studioSmsPaused } from "@/lib/sms/studio-pause";
 
 // WAIT B2b-2 — the authorized flow around the B2b-1 state machine.
 //
@@ -281,6 +282,8 @@ export async function runStartMobileVerification(
   // must be in the fail-closed HONE_SMS_STUDIO_ALLOWLIST (lib/sms/studio-allowlist.ts). Refused through the same funnel, so a
   // studio outside the allowlist reads exactly like an unresolved authorization and reveals nothing about the capability.
   if (!studioMaySendSms(context.studioId)) return afterResolution(false);
+  // HON-93 / 0427: an operator-paused studio sends no Verify code either (a failed read counts as paused). Same coarse refusal.
+  if (await studioSmsPaused(context.studioId)) return afterResolution(false);
 
   // STAGE 2, on server-resolved ids only. No second IP budget is spent: one
   // request must not be charged twice for the same conceptual limit.
