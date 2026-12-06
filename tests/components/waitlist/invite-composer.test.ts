@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
-import type { ReactElement } from "react";
+import type { ComponentProps, ReactElement } from "react";
 import { isConsultationService } from "@/lib/booking/consultation";
 import { InviteComposer } from "@/components/waitlist/invite-composer";
 import {
@@ -48,21 +48,21 @@ const draft = (over: Partial<InviteDraft> = {}): InviteDraft => ({
 });
 const NOOP_ACTION = async (_formData: FormData) => {};
 const CUSTOM = "custom" as const;
-const compose = (
-  over: Partial<InviteDraft> = {},
-  capabilities: AdapterCapabilities | null = null,
-  action: InviteComposerAction | null = NOOP_ACTION,
-) =>
+const composeWith = (props: Partial<ComponentProps<typeof InviteComposer>>) =>
   render(
     createElement(InviteComposer, {
       entryId: ENTRY_ID,
       entryName: "Sarah",
-      draft: draft(over),
+      draft: draft(),
       services: SERVICES,
-      capabilities,
-      action,
+      ...props,
     }),
   );
+const compose = (
+  over: Partial<InviteDraft> = {},
+  capabilities: AdapterCapabilities | null = null,
+  action: InviteComposerAction | null = NOOP_ACTION,
+) => composeWith({ draft: draft(over), capabilities, action });
 function pillFor(html: string, testId: string): string {
   const at = html.indexOf(`data-testid="${testId}"`);
   if (at === -1) throw new Error(`no control rendered for "${testId}"`);
@@ -89,19 +89,17 @@ describe("the composer is one screen, not a wizard", () => {
       );
     }
   });
-  it("has no step rail, no step numbers and no review step", () => {
-    expect(html).not.toContain("composer-rail");
-    expect(html).not.toContain("composer-step");
-    expect(html).not.toContain("Review");
-  });
-  it("does not ask who, because the row already answered", () => {
-    expect(html).not.toContain("Who to invite");
-    expect(html).not.toContain("people chosen");
-  });
-  it("never offers Claim, Claim next or Reinvite", () => {
-    for (const forbidden of ["Claim", "Reinvite", "Send a new invitation"]) {
-      expect(html, `"${forbidden}" reached the composer`).not.toContain(forbidden);
-    }
+  it.each([
+    ["no step rail", "composer-rail"],
+    ["no step numbers", "composer-step"],
+    ["no review step", "Review"],
+    ["no who question, because the row already answered", "Who to invite"],
+    ["no chosen-people count", "people chosen"],
+    ["never Claim or Claim next", "Claim"],
+    ["never Reinvite", "Reinvite"],
+    ["never a new-invitation offer", "Send a new invitation"],
+  ])("renders %s", (_label, forbidden) => {
+    expect(html).not.toContain(forbidden);
   });
 });
 describe("the service selector", () => {
@@ -134,20 +132,17 @@ describe("the service selector", () => {
     expect(answers(backToPrompt).sendDisabled).toBe(true);
     expect(answers(backToPrompt).submitted.serviceId).toBeNull();
   });
-  it("with NO eligible services, the send is impossible", () => {
-    const none = render(
-      createElement(InviteComposer, {
-        entryId: ENTRY_ID,
-        entryName: "Sarah",
-        draft: draft({ serviceId: null }),
-        services: [],
-        capabilities: CONNECTED,
-        action: NOOP_ACTION,
-      }),
-    );
+  it.each([null, "svc-deleted"])("with NO eligible services and draft service %s, the send is impossible and a vanished service stays visible", (serviceId) => {
+    const none = composeWith({
+      draft: draft({ serviceId }),
+      services: [],
+      capabilities: CONNECTED,
+      action: NOOP_ACTION,
+    });
     expect(controlTag(none, "composer-send")).toContain('disabled=""');
     expect(none).toContain("Choose a service");
     expect(none).not.toContain("Any service");
+    expect(none.includes("Previously selected service is unavailable")).toBe(serviceId !== null);
   });
   it("takes its accessible name from the visible heading, once", () => {
     expect(controlTag(html, "composer-service")).toContain(
@@ -202,14 +197,12 @@ describe("allowed days", () => {
     expect(html).toContain("Weekdays");
     expect(html).toContain("Weekends");
   });
-  it("derives the checked preset from the value rather than a second field", () => {
-    expect(controlTag(compose(), "composer-days-every")).toContain('checked=""');
-    expect(
-      controlTag(compose({ allowedWeekdays: [1, 2, 3, 4, 5] }), "composer-days-weekdays"),
-    ).toContain('checked=""');
-    expect(
-      controlTag(compose({ allowedWeekdays: [0, 6] }), "composer-days-weekends"),
-    ).toContain('checked=""');
+  it.each([
+    ["every", {}],
+    ["weekdays", { allowedWeekdays: [1, 2, 3, 4, 5] }],
+    ["weekends", { allowedWeekdays: [0, 6] }],
+  ] as const)("derives the checked %s preset from the value rather than a second field", (preset, over) => {
+    expect(controlTag(compose(over), `composer-days-${preset}`)).toContain('checked=""');
   });
   it("renders the weekday toggles only for a custom set, Monday first", () => {
     expect(compose()).not.toContain('data-testid="composer-weekdays"');
@@ -231,29 +224,26 @@ describe("allowed days", () => {
   });
 });
 describe("invitation expiry — THE QUESTION IS GONE, NOT DEFAULTED", () => {
-  it("renders NO expiry selector — no preset radio for any former option", () => {
-    const html = compose();
+  const html = compose();
+  it("renders NO expiry selector, custom TTL control, field, section, label or help text", () => {
     for (const hours of [24, 48, 72, 168]) {
       expect(html, `a ${hours}h preset still renders`).not.toContain(
         `data-testid="composer-expiry-${hours}"`,
       );
     }
-    expect(html).not.toContain('data-testid="composer-expiry-custom"');
-  });
-  it("renders NO custom TTL control, and no field that could submit one", () => {
-    const html = compose();
-    expect(html).not.toContain('data-testid="composer-expiry-hours"');
-    expect(html).not.toContain('name="expires_in_hours"');
-    expect(html).not.toContain('name="expires_in_hours_custom"');
-  });
-  it("asks no expiry question at all — no section, label or help text", () => {
-    const html = compose();
-    expect(html).not.toContain("Invitation expires");
-    expect(html).not.toContain("composer-error-expiry");
+    for (const forbidden of [
+      'data-testid="composer-expiry-custom"',
+      'data-testid="composer-expiry-hours"',
+      'name="expires_in_hours"',
+      'name="expires_in_hours_custom"',
+      "Invitation expires",
+      "composer-error-expiry",
+    ]) {
+      expect(html).not.toContain(forbidden);
+    }
     expect(html.toLowerCase()).not.toMatch(/from \d+ hours? to \d+ days?/);
   });
   it("ANTI-VACUITY — compose() really produces the composer these greps search", () => {
-    const html = compose();
     expect(html).toContain('data-testid="composer-field-window"');
     expect(html).toContain('data-testid="composer-field-days"');
     expect(html).toContain("Booking window");
@@ -263,25 +253,9 @@ describe("invitation expiry — THE QUESTION IS GONE, NOT DEFAULTED", () => {
 });
 describe("two composers on one page cannot cross-reference each other", () => {
   it("namespaces every id per entry", () => {
-    const draftA: Partial<InviteDraft> = { serviceId: "svc-deleted" };
-    const a = render(
-    createElement(InviteComposer, {
-        entryId: "entry-A",
-        entryName: "Sarah",
-        draft: { ...emptyDraft(), ...draftA },
-        services: SERVICES,
-        capabilities: null,
-      }),
-    );
-    const b = render(
-    createElement(InviteComposer, {
-        entryId: "entry-B",
-        entryName: "Nadia",
-        draft: { ...emptyDraft(), ...draftA },
-        services: SERVICES,
-        capabilities: null,
-      }),
-    );
+    const shared = { ...emptyDraft(), serviceId: "svc-deleted" };
+    const a = composeWith({ entryId: "entry-A", draft: shared, capabilities: null });
+    const b = composeWith({ entryId: "entry-B", entryName: "Nadia", draft: shared, capabilities: null });
     const ids = (html: string) => [...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]);
     const idsA = ids(a);
     const idsB = ids(b);
@@ -300,15 +274,12 @@ describe("two composers on one page cannot cross-reference each other", () => {
         expect(own.has(ref), `reference "${ref}" escapes its own composer`).toBe(true);
       }
     }
-    const odd = render(
-    createElement(InviteComposer, {
-        entryId: "weird id/with:chars",
-        entryName: "X",
-        draft: emptyDraft(),
-        services: SERVICES,
-        capabilities: null,
-      }),
-    );
+    const odd = composeWith({
+      entryId: "weird id/with:chars",
+      entryName: "X",
+      draft: emptyDraft(),
+      capabilities: null,
+    });
     for (const id of ids(odd)) {
       expect(id, `"${id}" is not a usable HTML id`).toMatch(/^[A-Za-z][A-Za-z0-9_-]*$/);
     }
@@ -327,19 +298,15 @@ describe("every validation error is wired to the control it explains", () => {
       ...html.matchAll(/aria-(?:describedby|errormessage|labelledby)="([^"]+)"/g),
     ].flatMap((m) => m[1].split(/\s+/));
   }
-  it("1 — a service that vanished marks the select invalid and points at its error", () => {
-    const html = compose({ serviceId: "svc-deleted" }, CONNECTED);
-    const select = tagFor(html, "composer-service");
-    expect(select).toContain('aria-invalid="true"');
-    expect(select).toContain(`aria-describedby="${errId("service")}"`);
-    expect(html).toContain(`id="${errId("service")}"`);
-  });
-  it("2 — an out-of-range window points the window control at its error", () => {
-    const html = compose({ windowDays: 900 }, CONNECTED);
-    const input = tagFor(html, "composer-window-days");
-    expect(input).toContain('aria-invalid="true"');
-    expect(input).toContain(`aria-describedby="${errId("window")}"`);
-    expect(html).toContain(`id="${errId("window")}"`);
+  it.each([
+    ["a service that vanished", { serviceId: "svc-deleted" }, "composer-service", "service"],
+    ["an out-of-range window", { windowDays: 900 }, "composer-window-days", "window"],
+  ] as const)("%s marks its control invalid and points it at its error", (_n, over, testId, field) => {
+    const html = compose(over, CONNECTED);
+    const control = tagFor(html, testId);
+    expect(control).toContain('aria-invalid="true"');
+    expect(control).toContain(`aria-describedby="${errId(field)}"`);
+    expect(html).toContain(`id="${errId(field)}"`);
   });
   it("3 — an empty weekday set points the GROUP at its error, not seven buttons", () => {
     const html = compose({ allowedWeekdays: [] }, CONNECTED);
@@ -358,9 +325,6 @@ describe("every validation error is wired to the control it explains", () => {
     expect(html).not.toContain(errId("window"));
     expect(html).not.toContain(errId("expiry"));
     expect(html).not.toContain(errId("days"));
-    const broken = compose({ serviceId: "svc-deleted" }, CONNECTED);
-    expect(tagFor(broken, "composer-service")).toContain("aria-invalid");
-    expect(broken).toContain(`id="${errId("service")}"`);
   });
   it("5 — every aria reference resolves inside the same composer instance", () => {
     const cases: Array<Partial<InviteDraft>> = [
@@ -422,11 +386,6 @@ describe("the send control", () => {
     expect(controlTag(html, "composer-send")).toContain('disabled=""');
     expect(html).toContain("cannot apply a service or booking window");
   });
-  it("enables only once an adapter reports it can carry the scope", () => {
-    const html = compose({}, CONNECTED);
-    expect(controlTag(html, "composer-send")).not.toContain('disabled=""');
-    expect(controlTag(compose(), "composer-send")).toContain('disabled=""');
-  });
   it("is full width and comes before Cancel in the DOM", () => {
     const html = compose({}, CONNECTED);
     expect(controlTag(html, "composer-send")).toContain("w-full");
@@ -462,33 +421,19 @@ describe("the service list is the BOOKING surface's list", () => {
     { id: "svc-2", name: "Laser — full leg", modality: "laser" },
     { id: "svc-3", name: "New client consultation", modality: null },
   ];
-  function renderWith(
-    services: ReadonlyArray<{ id: string; name: string; modality: string | null }>,
-    draft = emptyDraft(),
-  ) {
-    return renderToStaticMarkup(
-      createElement(InviteComposer, {
-        entryId: "e1",
-        entryName: "Ada",
-        draft,
-        services,
-      }),
-    );
-  }
-  it("offers only services the predicate accepts", () => {
-    const html = renderWith(MIXED);
+  const renderWith = (draft = emptyDraft()) =>
+    composeWith({ entryId: "e1", entryName: "Ada", draft, services: MIXED });
+  it("offers only services isConsultationService accepts, service by service", () => {
+    const html = renderWith();
     expect(html).toContain("Electrolysis consultation");
     expect(html).not.toContain("Laser — full leg");
     expect(html).toContain("New client consultation");
-  });
-  it("agrees with isConsultationService, service by service", () => {
-    const html = renderWith(MIXED);
     for (const s of MIXED) {
       expect(html.includes(s.name), `${s.name}`).toBe(isConsultationService(s));
     }
   });
   it("a draft naming an EXCLUDED service is invalid, not silently 'any service'", () => {
-    const html = renderWith(MIXED, { ...emptyDraft(), serviceId: "svc-2" });
+    const html = renderWith({ ...emptyDraft(), serviceId: "svc-2" });
     expect(html).not.toContain("Laser — full leg");
     expect(html).toContain("composer-error-service");
   });
@@ -511,7 +456,6 @@ function formDataFrom(html: string): FormData {
     const name = attr(openTag, "name");
     if (!name || isDisabled(openTag)) continue;
     const options = [...sel[2].matchAll(/<option\b([^>]*)>/g)].map((m) => ({
-      tag: `<option${m[1]}>`,
       value: attr(`<option${m[1]}>`, "value") ?? "",
       disabled: isDisabled(`<option${m[1]}>`),
       selected: /\bselected(=""|\s|>|\/)/.test(`<option${m[1]}>`),
@@ -528,14 +472,11 @@ function submissionOf(html: string) {
   return result.submission;
 }
 describe("a real caller can bind this composer and receive the draft", () => {
-  it("A. accepts a binding, and carries it onto a real form", () => {
+  it("A/B. accepts a binding, carries it onto a real form, and offers exactly one submit control", () => {
     const html = compose({}, CONNECTED);
     expect(html).toContain("<form");
     expect(html).toContain("React form unexpectedly submitted");
     expect(compose({}, CONNECTED, null)).not.toContain("React form unexpectedly submitted");
-  });
-  it("B. offers exactly one submit control for the invitation", () => {
-    const html = compose({}, CONNECTED);
     const send = controlTag(html, "composer-send");
     expect(send).toContain('type="submit"');
     expect(send).not.toContain('disabled=""');
@@ -583,10 +524,6 @@ describe("a real caller can bind this composer and receive the draft", () => {
     const parsed = inviteSubmissionFromFormData(preset);
     expect(parsed.ok).toBe(true);
     if (parsed.ok) expect(parsed.submission.windowDays).toBe(14);
-  });
-  it("E. an invalid draft has no usable submit control", () => {
-    const vanished = compose({ serviceId: "svc-deleted" }, CONNECTED);
-    expect(controlTag(vanished, "composer-send")).toContain('disabled=""');
   });
   it("F. no binding and no capability each disable the send on their own", () => {
     expect(controlTag(compose({}, CONNECTED, null), "composer-send")).toContain('disabled=""');
@@ -637,17 +574,11 @@ describe("a real caller can bind this composer and receive the draft", () => {
       ).toBe(true);
     }
     expect(controlTag(html, "composer-cancel")).toContain('disabled=""');
-    const withCancel = render(
-      createElement(InviteComposer, {
-        entryId: ENTRY_ID,
-        entryName: "Sarah",
-        draft: draft({}),
-        services: SERVICES,
-        capabilities: CONNECTED,
-        action: NOOP_ACTION,
-        cancelAction: NOOP_ACTION,
-      }),
-    );
+    const withCancel = composeWith({
+      capabilities: CONNECTED,
+      action: NOOP_ACTION,
+      cancelAction: NOOP_ACTION,
+    });
     expect(controlTag(withCancel, "composer-cancel")).not.toContain('disabled=""');
   });
 });
@@ -747,15 +678,6 @@ describe("one live draft drives everything", () => {
     expect(submitted.allowedWeekdays).toEqual([1]);
     expect(visibleSummary).toContain("Mon");
   });
-  it("8. INITIAL INVALID: repairing it interactively enables Send, no refresh", () => {
-    const opened = initialComposerState(draft({ serviceId: "svc-deleted" }));
-    expect(answers(opened).sendDisabled).toBe(true);
-    const repaired = composerReducer(opened, { type: "service", serviceId: "svc-1" });
-    const after = answers(repaired);
-    expect(after.validation.ok).toBe(true);
-    expect(after.sendDisabled).toBe(false);
-    expect(after.submitted.serviceId).toBe("svc-1");
-  });
   it("9. CONFIRMATION: visible scope and submitted scope agree for EVERY mutation", () => {
     const scripts: ReadonlyArray<ReadonlyArray<ComposerEvent>> = [
       [],
@@ -815,7 +737,7 @@ describe("the composer resets when its target changes", () => {
   });
   const keyOf = (p: ReturnType<typeof props>) =>
     (InviteComposer(p) as unknown as { key: string | null }).key;
-  it("remounts for a different entry, so no draft can cross between people", () => {
+  it("remounts SYNCHRONOUSLY (a key, not an effect) for a different entry, so no draft can cross between people", () => {
     const personA = props("entry-A", { serviceId: "svc-1", windowDays: 7 });
     const personB = props("entry-B", { serviceId: "svc-2", windowDays: 30 });
     expect(keyOf(personA)).not.toBe(keyOf(personB));
@@ -841,63 +763,6 @@ describe("the composer resets when its target changes", () => {
       "identity must not depend on services, capabilities or the action",
     ).toBe(composerIdentity("entry-A", draft({ serviceId: "svc-1" })));
   });
-  it("the reset is SYNCHRONOUS — a key, not an effect", () => {
-    const el = InviteComposer(props("entry-A", {})) as unknown as { key: string | null };
-    expect(el.key).not.toBeNull();
-    expect(el.key).toBe(composerIdentity("entry-A", draft({})));
-  });
-});
-describe("a vanished service stays visibly wrong, and is repairable", () => {
-  const vanished = () => compose({ serviceId: "svc-deleted" }, CONNECTED);
-  it("never masquerades as Any service", () => {
-    const html = vanished();
-    expect(html).toContain('value="svc-deleted"');
-    expect(html).toContain("Previously selected service is unavailable");
-    expect(html).not.toMatch(/<option value=""[^>]*selected/);
-    expect(html).toContain('data-testid="composer-error-service"');
-    expect(controlTag(html, "composer-send")).toContain('disabled=""');
-  });
-  it("does not silently submit Any service in place of the dead id", () => {
-    expect(submissionOf(vanished()).serviceId).toBe("svc-deleted");
-    expect(submissionOf(vanished()).serviceId).not.toBeNull();
-  });
-  it("returning to the prompt clears the stale id WITHOUT becoming valid", () => {
-    const cleared = composerReducer(
-      initialComposerState(draft({ serviceId: "svc-deleted" })),
-      { type: "service", serviceId: null },
-    );
-    const html = view(cleared);
-    expect(html).not.toContain("Previously selected service is unavailable");
-    expect(html).not.toContain('data-testid="composer-service-stale"');
-    const after = answers(cleared);
-    expect(after.submitted.serviceId).toBeNull();
-    expect(after.validation.ok).toBe(false);
-    expect(after.sendDisabled).toBe(true);
-  });
-  it("choosing another real service repairs it too", () => {
-    const repaired = composerReducer(
-      initialComposerState(draft({ serviceId: "svc-deleted" })),
-      { type: "service", serviceId: "svc-2" },
-    );
-    const after = answers(repaired);
-    expect(after.validation.ok).toBe(true);
-    expect(after.submitted.serviceId).toBe("svc-2");
-  });
-  it("stays visible and repairable when no service is selectable", () => {
-    const html = render(
-      createElement(InviteComposer, {
-        entryId: ENTRY_ID,
-        entryName: "Sarah",
-        draft: draft({ serviceId: "svc-deleted" }),
-        services: [],
-        capabilities: CONNECTED,
-        action: NOOP_ACTION,
-      }),
-    );
-    expect(html).toContain("Previously selected service is unavailable");
-    expect(html).toContain("Choose a service");
-    expect(html).not.toContain("Any service");
-  });
 });
 describe("an unreadable weekday preset can never mean every day", () => {
   const withPreset = (value: string | null) => {
@@ -906,21 +771,12 @@ describe("an unreadable weekday preset can never mean every day", () => {
     else formData.set(COMPOSER_FIELD_NAMES.allowedDaysPreset, value);
     return inviteSubmissionFromFormData(formData);
   };
-  it("refuses a missing preset", () => {
-    const result = withPreset(null);
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.reason).toBe("unrecognised_allowed_days_preset");
-  });
-  it("refuses an unrecognised preset, however plausible", () => {
-    for (const junk of ["garbage", "EVERY", "every ", "weekday", "all", "", "__proto__", "toString"]) {
+  it("refuses a missing or unrecognised preset, however plausible", () => {
+    for (const junk of [null, "garbage", "EVERY", "every ", "weekday", "all", "", "__proto__", "toString"]) {
       const result = withPreset(junk);
       expect(result.ok, `"${junk}" must not be accepted`).toBe(false);
+      if (!result.ok) expect(result.reason).toBe("unrecognised_allowed_days_preset");
     }
-  });
-  it("only the literal `every` maps to null", () => {
-    const result = withPreset("every");
-    expect(result.ok).toBe(true);
-    if (result.ok) expect(result.submission.allowedWeekdays).toBeNull();
   });
   it("custom with zero boxes is [] and invalid — not null, not refused", () => {
     const formData = formDataFrom(compose({ serviceId: "svc-1" }, CONNECTED));
@@ -936,8 +792,9 @@ describe("an unreadable weekday preset can never mean every day", () => {
       ).toBe(false);
     }
   });
-  it("the recognised presets still map to their canonical sets", () => {
+  it("only the literal `every` maps to null; the recognised presets map to their canonical sets", () => {
     for (const [preset, expected] of [
+      ["every", null],
       ["weekdays", [1, 2, 3, 4, 5]],
       ["weekends", [0, 6]],
     ] as const) {
@@ -950,6 +807,11 @@ describe("an unreadable weekday preset can never mean every day", () => {
 describe("a stale service stays stale all the way to the payload", () => {
   const serviceValues = (html: string) =>
     formDataFrom(html).getAll(COMPOSER_FIELD_NAMES.serviceId);
+  const fromDeleted = (serviceId: string | null) =>
+    composerReducer(initialComposerState(draft({ serviceId: "svc-deleted" })), {
+      type: "service",
+      serviceId,
+    });
   it("the harness itself obeys successful-control rules", () => {
     const disabledSelected =
       '<select name="s"><option value="dead" disabled selected="">Gone</option>' +
@@ -964,20 +826,20 @@ describe("a stale service stays stale all the way to the payload", () => {
     expect(formDataFrom('<input type="hidden" name="h" value="v"/>').get("h")).toBe("v");
     expect(formDataFrom('<input name="d" value="v" disabled=""/>').getAll("d")).toEqual([]);
   });
-  it("CASE A: a vanished service serializes as the stale id, never as null", () => {
+  it("CASE A: a vanished service never masquerades as Any service and serializes as the stale id", () => {
     const html = compose({ serviceId: "svc-deleted" }, CONNECTED);
+    expect(html).toContain('value="svc-deleted"');
     expect(html).toContain("Previously selected service is unavailable");
+    expect(html).not.toMatch(/<option value=""[^>]*selected/);
+    expect(html).toContain('data-testid="composer-error-service"');
     expect(validateDraft(draft({ serviceId: "svc-deleted" }), CONTEXT).ok).toBe(false);
     expect(controlTag(html, "composer-send")).toContain('disabled=""');
     expect(serviceValues(html)).toEqual(["svc-deleted"]);
     expect(submissionOf(html).serviceId).toBe("svc-deleted");
     expect(submissionOf(html).serviceId).not.toBeNull();
   });
-  it("CASE B: returning to the prompt leaves nothing stale behind", () => {
-    const repaired = composerReducer(
-      initialComposerState(draft({ serviceId: "svc-deleted" })),
-      { type: "service", serviceId: null },
-    );
+  it("CASE B: returning to the prompt leaves nothing stale behind, WITHOUT becoming valid", () => {
+    const repaired = fromDeleted(null);
     const html = view(repaired);
     expect(html).not.toContain("Previously selected service is unavailable");
     expect(html).not.toContain('data-testid="composer-service-stale"');
@@ -987,29 +849,22 @@ describe("a stale service stays stale all the way to the payload", () => {
     expect(after.validation.ok).toBe(false);
     expect(after.sendDisabled).toBe(true);
   });
-  it("CASE C: choosing a real service repairs it and leaves nothing stale behind", () => {
-    const repaired = composerReducer(
-      initialComposerState(draft({ serviceId: "svc-deleted" })),
-      { type: "service", serviceId: "svc-2" },
-    );
+  it("CASE C: choosing a real service repairs it interactively, enables Send, and leaves nothing stale behind", () => {
+    expect(answers(initialComposerState(draft({ serviceId: "svc-deleted" }))).sendDisabled).toBe(true);
+    const repaired = fromDeleted("svc-2");
     const html = view(repaired);
     expect(html).not.toContain('data-testid="composer-service-stale"');
     expect(serviceValues(html)).toEqual(["svc-2"]);
     expect(submissionOf(html).serviceId).toBe("svc-2");
     expect(answers(repaired).visibleSummary).toContain("Laser consultation");
     expect(answers(repaired).validation.ok).toBe(true);
+    expect(answers(repaired).sendDisabled).toBe(false);
   });
   it("never emits two service values, in any of the three states", () => {
     for (const state of [
       initialComposerState(draft({ serviceId: "svc-deleted" })),
-      composerReducer(initialComposerState(draft({ serviceId: "svc-deleted" })), {
-        type: "service",
-        serviceId: null,
-      }),
-      composerReducer(initialComposerState(draft({ serviceId: "svc-deleted" })), {
-        type: "service",
-        serviceId: "svc-1",
-      }),
+      fromDeleted(null),
+      fromDeleted("svc-1"),
     ]) {
       expect(serviceValues(view(state))).toHaveLength(1);
     }

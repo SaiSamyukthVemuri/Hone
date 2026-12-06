@@ -55,19 +55,19 @@ vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
   const actual = await (orig() as Promise<Record<string, unknown>>);
   return {
     ...actual,
-    resolveInvitation: (...a: unknown[]) => resolveInvitation(...a),
-    beginRecipientProof: (...a: unknown[]) => beginRecipientProof(...a),
-    completeRecipientProof: (...a: unknown[]) => completeRecipientProof(...a),
-    declineInvitation: (...a: unknown[]) => declineInvitation(...a),
-    declineWithAnswers: (...a: unknown[]) => declineWithAnswers(...a),
-    requestWithdrawal: (...a: unknown[]) => requestWithdrawal(...a),
+    resolveInvitation,
+    beginRecipientProof,
+    completeRecipientProof,
+    declineInvitation,
+    declineWithAnswers,
+    requestWithdrawal,
   };
 });
 const fetchPublicSlotsAction = vi.fn();
 const publicBookAppointmentAction = vi.fn();
 vi.mock("@/app/book/[slug]/actions", () => ({
-  fetchPublicSlotsAction: (...a: unknown[]) => fetchPublicSlotsAction(...a),
-  publicBookAppointmentAction: (...a: unknown[]) => publicBookAppointmentAction(...a),
+  fetchPublicSlotsAction,
+  publicBookAppointmentAction,
 }));
 const fetchPublicSlotsForDates = vi.fn(
   async ({ dates }: { dates: readonly string[] }) => {
@@ -94,25 +94,28 @@ vi.mock("@/lib/rate-limit/public", () => ({
   RATE_LIMIT_MESSAGE: "rate limited",
 }));
 const entryFixture = { phone: "555 0100" as string | null };
-const studioFixture = {
+const BASE_STUDIO = {
   managed: false,
   timezone: "America/Toronto",
   horizonMonths: null as number | null,
   admissionMode: undefined as string | undefined,
   closedInvitedRule: "absent" as "applied" | "absent" | "error",
 };
-const serviceFixture = {
+const studioFixture = { ...BASE_STUDIO };
+const BASE_SERVICE = {
   name: "Consultation",
   modality: "consultation" as string | null,
   active: true as boolean | null,
 };
+const serviceFixture = { ...BASE_SERVICE };
 const bookingStateFixture: { rows: Array<Record<string, unknown>> } = { rows: [] };
 const identityRpcCalls: Array<{ fn: string; token: string; capability: string }> = [];
-const identityFixture = {
+const BASE_IDENTITY = {
   result: "resolved" as string,
   leakOnRefusal: false,
   transportError: false,
 };
+const identityFixture = { ...BASE_IDENTITY };
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
@@ -143,31 +146,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           : args?.p_raw_capability !== CAPABILITY
             ? "proof_invalid"
             : null;
-      return refusal
-        ? {
-            data: [
-              identityFixture.leakOnRefusal
-                ? {
-                    result: refusal,
-                    name: "Chloe",
-                    email: "chloe@example.test",
-                    phone: entryFixture.phone,
-                  }
-                : { result: refusal, name: null, email: null, phone: null },
-            ],
-            error: null,
-          }
-        : {
-            data: [
-              {
-                result: "resolved",
-                name: "Chloe",
-                email: "chloe@example.test",
-                phone: entryFixture.phone,
-              },
-            ],
-            error: null,
-          };
+      const identity = { name: "Chloe", email: "chloe@example.test", phone: entryFixture.phone };
+      const shown = !refusal || identityFixture.leakOnRefusal;
+      return {
+        data: [{ result: refusal ?? "resolved", ...(shown ? identity : { name: null, email: null, phone: null }) }],
+        error: null,
+      };
     },
     from: (table: string) => {
       if (table === "new_client_waitlist_entries") {
@@ -222,7 +206,7 @@ const {
   requestInvitationProofAction,
   submitInvitationProofAction,
 } = await import("@/app/invitation/[token]/actions");
-function liveResolve(weekdays: number[] | null = null) {
+function liveResolve(weekdays: number[] | null = null, startDate = "2026-10-01", endDate = "2026-10-31") {
   return {
     kind: "live",
     invitation: {
@@ -230,7 +214,7 @@ function liveResolve(weekdays: number[] | null = null) {
       expiresAt: "2026-10-31T12:00:00Z",
       recipientContactHash: "d".repeat(64),
       scope: {
-        serviceId: SERVICE, startDate: "2026-10-01", endDate: "2026-10-31",
+        serviceId: SERVICE, startDate, endDate,
         allowedWeekdays: weekdays,
       },
     },
@@ -251,7 +235,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 beforeEach(() => {
-  studioFixture.timezone = "America/Toronto";
   cookieJar.clear();
   cookiesReadonly.on = false;
   for (const m of [resolveInvitation, beginRecipientProof, completeRecipientProof,
@@ -260,21 +243,30 @@ beforeEach(() => {
   rateLimitCalls.length = 0;
   rateLimitAllows.allowed = true;
   identityRpcCalls.length = 0;
-  identityFixture.result = "resolved";
-  identityFixture.leakOnRefusal = false;
-  identityFixture.transportError = false;
+  Object.assign(identityFixture, BASE_IDENTITY);
   resolveInvitation.mockResolvedValue(liveResolve());
   fetchPublicSlotsAction.mockResolvedValue({ ok: true, slots: [] });
   entryFixture.phone = "555 0100";
-  studioFixture.timezone = "America/Toronto";
-  studioFixture.horizonMonths = null;
-  studioFixture.managed = false;
-  studioFixture.admissionMode = undefined;
-  studioFixture.closedInvitedRule = "absent";
-  serviceFixture.name = "Consultation";
-  serviceFixture.modality = "consultation";
-  serviceFixture.active = true;
+  Object.assign(studioFixture, BASE_STUDIO);
+  Object.assign(serviceFixture, BASE_SERVICE);
 });
+const SLOT = "2026-10-07T14:00:00.000Z";
+const COOKIE = "wl_proof_capability";
+const prove = (expiresAt?: string) => cookieJar.set(COOKIE, signedCapability(TOKEN, CAPABILITY, expiresAt));
+const booksOk = () =>
+  publicBookAppointmentAction.mockResolvedValue({
+    ok: true, appointmentId: "a1", manageUrl: "https://x/m", confirmationEmailStatus: "sent",
+  });
+const sentForm = () => publicBookAppointmentAction.mock.calls[0][0] as FormData;
+const submit = () => submitInvitationProofAction(TOKEN, CODE, { maskedContact: "c•••@e.test", expiresAt: "x" });
+const verified = (expiresAt = new Date(Date.now() + 600_000).toISOString()) =>
+  completeRecipientProof.mockResolvedValue({ kind: "verified", rawCapability: CAPABILITY, expiresAt });
+const challengeIssued = () =>
+  beginRecipientProof.mockResolvedValue({
+    kind: "challenge_issued", proofChallengeId: CHALLENGE_ID, rawChallenge: CODE,
+    expiresAt: "2026-10-07T12:20:00Z", deliveryContact: "chloe@example.test",
+    maskedContact: "c•••@example.test",
+  });
 describe("the invitation route clears the anonymous-visitor gate", () => {
   const MW = readFileSync(
     path.resolve(__dirname, "../../../lib/supabase/middleware.ts"),
@@ -293,57 +285,32 @@ describe("the invitation route clears the anonymous-visitor gate", () => {
   });
 });
 describe("the booking carries a phone, because the engine requires one", () => {
-  it("sends the entry's STORED phone", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    publicBookAppointmentAction.mockResolvedValue({
-      ok: true, appointmentId: "a1", manageUrl: "https://x/m", confirmationEmailStatus: "sent",
-    });
-    await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
+  it.each([
+    ["sends the entry's STORED phone", "555 0100", undefined, "555 0100"],
+    ["PREFERS THE STORED NUMBER over anything the client sends", "555 0100", "999 9999", "555 0100"],
+    ["uses a TYPED number only where the entry has none", null, "  416 555 0000  ", "416 555 0000"],
+  ])("%s", async (_l, stored, typed, sent) => {
+    entryFixture.phone = stored;
+    prove();
+    booksOk();
+    await bookInvitationSlotAction(TOKEN, SLOT, typed);
     expect(publicBookAppointmentAction).toHaveBeenCalledTimes(1);
-    const fd = publicBookAppointmentAction.mock.calls[0][0] as FormData;
-    expect(fd.get("phone")).toBe("555 0100");
-    expect(fd.get("client_type")).toBe("new");
+    expect(sentForm().get("phone")).toBe(sent);
   });
-  it("PREFERS THE STORED NUMBER over anything the client sends", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    publicBookAppointmentAction.mockResolvedValue({
-      ok: true, appointmentId: "a1", manageUrl: "https://x/m", confirmationEmailStatus: "sent",
-    });
-    await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z", "999 9999");
-    const fd = publicBookAppointmentAction.mock.calls[0][0] as FormData;
-    expect(fd.get("phone")).toBe("555 0100");
-    expect(fd.get("phone")).not.toBe("999 9999");
-  });
-  it("uses a TYPED number only where the entry has none", async () => {
+  it.each([
+    ["with no phone at all", undefined],
+    ["with a whitespace-only typed number", "   "],
+  ])("NEVER REACHES THE ENGINE %s", async (_l, typed) => {
     entryFixture.phone = null;
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    publicBookAppointmentAction.mockResolvedValue({
-      ok: true, appointmentId: "a1", manageUrl: "https://x/m", confirmationEmailStatus: "sent",
-    });
-    await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z", "  416 555 0000  ");
-    const fd = publicBookAppointmentAction.mock.calls[0][0] as FormData;
-    expect(fd.get("phone")).toBe("416 555 0000");
-  });
-  it("NEVER REACHES THE ENGINE with no phone at all", async () => {
-    entryFixture.phone = null;
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(publicBookAppointmentAction).not.toHaveBeenCalled();
-    expect(out.kind).toBe("offer");
-  });
-  it("a whitespace-only typed number is not a number", async () => {
-    entryFixture.phone = null;
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z", "   ");
+    prove();
+    const out = await bookInvitationSlotAction(TOKEN, SLOT, typed);
     expect(publicBookAppointmentAction).not.toHaveBeenCalled();
     expect(out.kind).toBe("offer");
   });
   it("THE OFFER ASKS FOR IT — phoneRequired is set only where none is stored", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
+    prove();
     entryFixture.phone = null;
-    const needs = await loadInvitationAction(TOKEN);
-    expect(needs.kind).toBe("offer");
-    expect((needs as { phoneRequired?: boolean }).phoneRequired).toBe(true);
+    expect(await loadInvitationAction(TOKEN)).toMatchObject({ kind: "offer", phoneRequired: true });
     entryFixture.phone = "555 0100";
     const hasIt = await loadInvitationAction(TOKEN);
     expect(hasIt.kind).toBe("offer");
@@ -351,34 +318,29 @@ describe("the booking carries a phone, because the engine requires one", () => {
   });
 });
 describe("recipient identity comes from the gated command, not the table", () => {
-  const bookable = () =>
-    publicBookAppointmentAction.mockResolvedValue({
-      ok: true, appointmentId: "a1", manageUrl: "https://x/m", confirmationEmailStatus: "sent",
-    });
-  const prove = () =>
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
   const identityCall = () =>
     identityRpcCalls.find((c) => c.fn === "resolve_waitlist_invitation_recipient_identity");
-  it("USES THE COMMAND, with this invitation's token and the CURRENT capability", async () => {
+  it("USES THE COMMAND with the CURRENT capability, and books the EXACT stored identity through the SHARED engine", async () => {
     prove();
-    bookable();
-    await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
+    booksOk();
+    const out = await bookInvitationSlotAction(TOKEN, SLOT);
     const call = identityCall();
     expect(call, "identity must be read through the 0192 command").toBeDefined();
     expect(call?.token).toBe(TOKEN);
     expect(call?.capability).toBe(CAPABILITY);
-  });
-  it("hands the booking action the EXACT stored identity", async () => {
-    prove();
-    bookable();
-    await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    const fd = publicBookAppointmentAction.mock.calls[0][0] as FormData;
+    expect(publicBookAppointmentAction).toHaveBeenCalledTimes(1);
+    const fd = sentForm();
     expect(fd.get("name")).toBe("Chloe");
     expect(fd.get("email")).toBe("chloe@example.test");
     expect(fd.get("phone")).toBe("555 0100");
+    expect(fd.get("client_type")).toBe("new");
+    expect(fd.get("invitation_token")).toBe(TOKEN);
+    expect(fd.get("invitation_capability")).toBe(CAPABILITY);
+    expect(out.kind).toBe("booked");
+    expect(cookieJar.has(COOKIE), "the capability is cleared once spent").toBe(false);
   });
   it("BEARER ONLY: it never even asks for an identity, and books nothing", async () => {
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
+    const out = await bookInvitationSlotAction(TOKEN, SLOT);
     expect(identityRpcCalls, "a bearer must not reach the identity command").toHaveLength(0);
     expect(publicBookAppointmentAction).not.toHaveBeenCalled();
     expect(out.kind).toBe("proof");
@@ -389,87 +351,60 @@ describe("recipient identity comes from the gated command, not the table", () =>
     expect(out.notice, `${why} — must explain the lapse`).toBe("proof_lapsed");
     expect(out.stage.kind, `${why} — proof must restart`).toBe("required");
     expect(
-      cookieJar.has("wl_proof_capability"),
+      cookieJar.has(COOKIE),
       `${why} — the dead capability must be dropped`,
     ).toBe(false);
     expect(publicBookAppointmentAction).not.toHaveBeenCalled();
   };
-  it("WRONG CAPABILITY: proof restarts and the booking engine is never reached", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, "e".repeat(64)));
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(identityCall()?.capability).toBe("e".repeat(64));
-    expectProofRecovery(out, "a wrong capability");
+  it.each([
+    ["a wrong capability", "e".repeat(64)],
+    ["another invitation's capability", "f".repeat(64)],
+  ])("%s restarts proof and the booking engine is never reached", async (why, capability) => {
+    cookieJar.set(COOKIE, signedCapability(TOKEN, capability));
+    const out = await bookInvitationSlotAction(TOKEN, SLOT);
+    expect(identityCall()?.capability).toBe(capability);
+    expectProofRecovery(out, why);
   });
-  it("CROSS-INVITATION: another invitation's capability restarts proof", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, "f".repeat(64)));
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expectProofRecovery(out, "another invitation's capability");
-  });
-  for (const refusal of ["proof_invalid", "proof_expired", "proof_required"]) {
-    it(`${refusal.toUpperCase()}: the cookie is cleared and proof restarts`, async () => {
-      prove();
-      bookable();
-      identityFixture.result = refusal;
-      const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-      expectProofRecovery(out, refusal);
-    });
-  }
-  it("ONLY `resolved` yields an identity — a refusal carrying fields is still a refusal", async () => {
+  it.each([
+    ["proof_invalid", false],
+    ["proof_expired", false],
+    ["proof_required", false],
+    ["proof_expired", true],
+  ])("%s (refusal carrying identity columns: %s): the cookie is cleared and proof restarts", async (refusal, leak) => {
     prove();
-    bookable();
-    identityFixture.result = "proof_expired";
-    identityFixture.leakOnRefusal = true;
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expectProofRecovery(out, "a refusal carrying identity columns");
+    booksOk();
+    identityFixture.result = refusal;
+    identityFixture.leakOnRefusal = leak;
+    expectProofRecovery(await bookInvitationSlotAction(TOKEN, SLOT), refusal);
   });
-  for (const other of ["not_live", "invalid_token", "invalid_input", "identity_unavailable"]) {
-    it(`${other}: fails closed WITHOUT claiming the proof lapsed`, async () => {
-      prove();
-      bookable();
-      identityFixture.result = other;
-      const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-      expect(publicBookAppointmentAction).not.toHaveBeenCalled();
-      expect(out.kind, `${other} must not be dressed up as a proof state`).toBe("error");
-      expect(
-        cookieJar.has("wl_proof_capability"),
-        `${other} says nothing about proof, so a live capability must survive`,
-      ).toBe(true);
-    });
-  }
-  it("a TRANSPORT failure is not a lapsed proof either", async () => {
+  it.each([
+    ...["not_live", "invalid_token", "invalid_input", "identity_unavailable"].map(
+      (result): [string, Partial<typeof identityFixture>, object] => [result, { result }, { kind: "error" }],
+    ),
+    ["a TRANSPORT failure (worth retrying)", { transportError: true }, { kind: "error", retryable: true }],
+  ])("%s fails closed WITHOUT claiming the proof lapsed", async (why, over, expected) => {
     prove();
-    bookable();
-    identityFixture.transportError = true;
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
+    booksOk();
+    Object.assign(identityFixture, over);
+    const out = await bookInvitationSlotAction(TOKEN, SLOT);
     expect(publicBookAppointmentAction).not.toHaveBeenCalled();
-    expect(out.kind).toBe("error");
-    if (out.kind !== "error") throw new Error("unreachable");
-    expect(out.retryable, "a transport failure IS worth retrying").toBe(true);
-    expect(cookieJar.has("wl_proof_capability")).toBe(true);
+    expect(out, `${why} must not be dressed up as a proof state`).toMatchObject(expected);
+    expect(
+      cookieJar.has(COOKIE),
+      `${why} says nothing about proof, so a live capability must survive`,
+    ).toBe(true);
   });
-  it("RELOAD with a still-signed cookie the DATABASE rejects does not render as proven", async () => {
+  it.each([
+    ["RELOAD with a still-signed cookie the DATABASE rejects does not render as proven", false],
+    ["and the RENDER recovery survives a phase that cannot write cookies", true],
+  ])("%s", async (_l, readonly) => {
     prove();
     identityFixture.result = "proof_invalid";
-    const out = await loadInvitationAction(TOKEN);
-    expect(out.kind, "a rejected capability must not paint a proven offer").toBe("proof");
-    if (out.kind !== "proof") throw new Error("unreachable");
-    expect(out.notice).toBe("proof_lapsed");
-    expect(out.stage.kind).toBe("required");
-    expect(cookieJar.has("wl_proof_capability")).toBe(false);
-  });
-  it("and the RENDER recovery survives a phase that cannot write cookies", async () => {
-    prove();
-    identityFixture.result = "proof_invalid";
-    cookiesReadonly.on = true;
-    try {
-      const out = await loadInvitationAction(TOKEN);
-      expect(out.kind).toBe("proof");
-      if (out.kind !== "proof") throw new Error("unreachable");
-      expect(out.notice).toBe("proof_lapsed");
-      expect(out.stage.kind).toBe("required");
-    } finally {
-      cookiesReadonly.on = false;
-    }
+    cookiesReadonly.on = readonly;
+    expect(await loadInvitationAction(TOKEN), "a rejected capability must not paint a proven offer").toMatchObject({
+      kind: "proof", notice: "proof_lapsed", stage: { kind: "required" },
+    });
+    expect(cookieJar.has(COOKIE), "the dead cookie is dropped wherever cookies can be written").toBe(readonly);
   });
   it("THE RENDER PATH is gated the same way — an unproven offer asks for nothing", async () => {
     await loadInvitationAction(TOKEN);
@@ -482,18 +417,13 @@ describe("recipient identity comes from the gated command, not the table", () =>
   });
 });
 describe("the link alone is not authorisation", () => {
-  it("cannot book without a proven capability, and never reaches the booking engine", async () => {
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(publicBookAppointmentAction).not.toHaveBeenCalled();
-    expect(out.kind).toBe("proof");
-  });
   it("cannot decline without a proven capability, and never reaches the command", async () => {
     const out = await declineInvitationAction(TOKEN);
     expect(declineInvitation).not.toHaveBeenCalled();
     expect(out.kind).toBe("proof");
   });
   it("with the decline-answers flag ON, a plain decline is refused even with a proven capability: no command, no mutation (a direct POST cannot reach it)", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
+    prove();
     declineInvitation.mockResolvedValue({ kind: "declined" });
     vi.stubEnv("WAITLIST_DECLINE_ANSWERS", "1");
     try {
@@ -505,90 +435,44 @@ describe("the link alone is not authorisation", () => {
     }
   });
   it("with the flag OFF a proven plain decline still goes through unchanged", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
+    prove();
     declineInvitation.mockResolvedValue({ kind: "declined" });
     delete process.env.WAITLIST_DECLINE_ANSWERS;
     const out = await declineInvitationAction(TOKEN);
     expect(declineInvitation).toHaveBeenCalledTimes(1);
     expect(out.kind).toBe("declined");
   });
-  it("books once a capability exists, through the SHARED booking engine", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    publicBookAppointmentAction.mockResolvedValue({
-      ok: true, appointmentId: "a1", manageUrl: "https://x/m", confirmationEmailStatus: "sent",
-    });
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(publicBookAppointmentAction).toHaveBeenCalledTimes(1);
-    const fd = publicBookAppointmentAction.mock.calls[0][0] as FormData;
-    expect(fd.get("invitation_token")).toBe(TOKEN);
-    expect(fd.get("invitation_capability")).toBe(CAPABILITY);
-    expect(fd.get("email")).toBe("chloe@example.test");
-    expect(fd.get("name")).toBe("Chloe");
-    expect(out.kind).toBe("booked");
-  });
-  it("clears the capability once it has been spent", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    publicBookAppointmentAction.mockResolvedValue({
-      ok: true, appointmentId: "a1", manageUrl: "https://x/m", confirmationEmailStatus: "sent",
-    });
-    await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(cookieJar.has("wl_proof_capability")).toBe(false);
-  });
 });
 describe("secrets never cross the action boundary", () => {
   it("a verified proof returns no capability, code or challenge id", async () => {
-    completeRecipientProof.mockResolvedValue({
-      kind: "verified", rawCapability: CAPABILITY, expiresAt: "2026-10-07T12:30:00Z",
-    });
-    const out = await submitInvitationProofAction(TOKEN, CODE, { maskedContact: "c•••@e.test", expiresAt: "x" });
-    const strings = allStrings(out);
+    verified("2026-10-07T12:30:00Z");
+    const strings = allStrings(await submit());
     expect(strings).not.toContain(CAPABILITY);
     expect(strings).not.toContain(CODE);
     expect(strings).not.toContain(CHALLENGE_ID);
-    expect(cookieJar.get("wl_proof_capability")).toBe(
+    expect(cookieJar.get(COOKIE)).toBe(
       signedCapability(TOKEN, CAPABILITY, "2026-10-07T12:30:00Z"),
     );
   });
   it("a requested code returns neither the code nor its challenge id", async () => {
-    beginRecipientProof.mockResolvedValue({
-      kind: "challenge_issued", proofChallengeId: CHALLENGE_ID, rawChallenge: CODE,
-      expiresAt: "2026-10-07T12:20:00Z", deliveryContact: "chloe@example.test",
-      maskedContact: "c•••@example.test",
-    });
-    const out = await requestInvitationProofAction(TOKEN);
-    const strings = allStrings(out);
+    challengeIssued();
+    const strings = allStrings(await requestInvitationProofAction(TOKEN));
     expect(strings).not.toContain(CODE);
     expect(strings).not.toContain(CHALLENGE_ID);
     expect(strings).not.toContain("chloe@example.test");
   });
-  it("REQUESTING A NEW CODE DROPS THE OLD COOKIE", async () => {
-    cookieJar.set(
-      "wl_proof_capability",
-      signedCapability(TOKEN, CAPABILITY, "2026-10-07T12:30:00Z"),
-    );
-    beginRecipientProof.mockResolvedValue({
-      kind: "challenge_issued", proofChallengeId: CHALLENGE_ID, rawChallenge: CODE,
-      expiresAt: "2026-10-07T12:20:00Z", deliveryContact: "chloe@example.test",
-      maskedContact: "c•••@example.test",
-    });
+  it.each([
+    ["REQUESTING A NEW CODE DROPS THE OLD COOKIE", challengeIssued, false],
+    ["NON-VACUITY — a failed begin leaves the cookie alone", () => beginRecipientProof.mockResolvedValue({ kind: "unavailable" }), true],
+  ])("%s", async (_l, begin, kept) => {
+    prove("2026-10-07T12:30:00Z");
+    begin();
     await requestInvitationProofAction(TOKEN);
-    expect(cookieJar.has("wl_proof_capability")).toBe(false);
-  });
-  it("NON-VACUITY — a failed begin leaves the cookie alone", async () => {
-    cookieJar.set(
-      "wl_proof_capability",
-      signedCapability(TOKEN, CAPABILITY, "2026-10-07T12:30:00Z"),
-    );
-    beginRecipientProof.mockResolvedValue({ kind: "unavailable" });
-    await requestInvitationProofAction(TOKEN);
-    expect(cookieJar.has("wl_proof_capability")).toBe(true);
+    expect(cookieJar.has(COOKIE)).toBe(kept);
   });
   it("PROOF SUBMISSION IS THROTTLED BEFORE THE FIRST DATABASE READ", async () => {
     rateLimitAllows.allowed = false;
-    const out = await submitInvitationProofAction(TOKEN, CODE, {
-      maskedContact: "c•••@example.test",
-      expiresAt: "2026-10-07T12:20:00Z",
-    });
+    const out = await submit();
     expect(rateLimitCalls).toContain("invitation-proof-submit");
     expect(resolveInvitation).not.toHaveBeenCalled();
     expect(completeRecipientProof).not.toHaveBeenCalled();
@@ -596,10 +480,7 @@ describe("secrets never cross the action boundary", () => {
   });
   it("NON-VACUITY — an allowed submission still reaches the command", async () => {
     completeRecipientProof.mockResolvedValue({ kind: "invalid", remainingAttempts: 4 });
-    await submitInvitationProofAction(TOKEN, CODE, {
-      maskedContact: "c•••@example.test",
-      expiresAt: "2026-10-07T12:20:00Z",
-    });
+    await submit();
     expect(rateLimitCalls).toContain("invitation-proof-submit");
     expect(completeRecipientProof).toHaveBeenCalledTimes(1);
   });
@@ -612,7 +493,7 @@ describe("secrets never cross the action boundary", () => {
 });
 describe("out-of-scope slots are never serialised", () => {
   beforeEach(() => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
+    prove();
     fetchPublicSlotsAction.mockResolvedValue({
       ok: true,
       slots: [
@@ -644,96 +525,86 @@ describe("terminal states are explicit", () => {
     ["declined", "declined"],
   ])("a %s invitation closes with reason %s", async (resolved, reason) => {
     resolveInvitation.mockResolvedValue({ kind: resolved });
-    const out = await loadInvitationAction(TOKEN);
-    expect(out.kind).toBe("closed");
-    if (out.kind !== "closed") throw new Error("unreachable");
-    expect(out.reason).toBe(reason);
+    expect(await loadInvitationAction(TOKEN)).toMatchObject({ kind: "closed", reason });
   });
   it("an unreadable link is an error, not a silent empty page", async () => {
     resolveInvitation.mockResolvedValue({ kind: "invalid_token" });
     expect((await loadInvitationAction(TOKEN)).kind).toBe("error");
   });
 });
-describe("P2-A — a refused booking says what happened", () => {
-  beforeEach(() => { cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY)); });
-  it("a CONSUMED invitation becomes terminal, not a live offer", async () => {
-    publicBookAppointmentAction.mockResolvedValue({
+describe("P2-A — a refused booking says what happened; a lapsed capability restarts proof, a bad slot does not", () => {
+  beforeEach(() => { prove(); });
+  it.each([
+    ["a CONSUMED invitation becomes terminal, not a live offer", null, {
       ok: false, code: "invitation_consumed",
       error: "Your invitation has been used, but we couldn't finish the booking.",
-    });
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(out.kind).toBe("closed");
-    if (out.kind !== "closed") throw new Error("unreachable");
-    expect(out.reason).toBe("consumed_without_booking");
-    expect(cookieJar.has("wl_proof_capability")).toBe(false);
-  });
-  it("a slot_taken refusal keeps the offer AND states the reason", async () => {
-    publicBookAppointmentAction.mockResolvedValue({ ok: false, code: "slot_taken", error: "x" });
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(out.kind).toBe("offer");
-    if (out.kind !== "offer") throw new Error("unreachable");
-    expect(out.refusal).toBe("slot_taken");
-    expect(cookieJar.has("wl_proof_capability")).toBe(true);
-  });
-  it("an unrecognised refusal is IN DOUBT, never a confident slot_taken", async () => {
-    publicBookAppointmentAction.mockResolvedValue({ ok: false, error: "boom" });
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    if (out.kind !== "offer") throw new Error("unreachable");
-    expect(out.refusal).toBe("unavailable");
-  });
-  it("a SUCCESSFUL booking carries no refusal", async () => {
-    publicBookAppointmentAction.mockResolvedValue({
-      ok: true, appointmentId: "a1", manageUrl: "https://x/m", confirmationEmailStatus: "sent",
-    });
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(out.kind).toBe("booked");
+    }, { kind: "closed", reason: "consumed_without_booking" }, false],
+    ["a slot_taken refusal keeps the offer AND states the reason", null, { ok: false, code: "slot_taken", error: "x" }, { kind: "offer", refusal: "slot_taken" }, true],
+    ["an unrecognised refusal is IN DOUBT, never a confident slot_taken", null, { ok: false, error: "boom" }, { kind: "offer", refusal: "unavailable" }, true],
+    ["an IN-SCOPE slot refused means the proof lapsed: clear and re-prove", null, { ok: false, code: "invitation_refused", error: "x" }, { kind: "proof", notice: "proof_lapsed" }, false],
+    ["an OUT-OF-SCOPE slot refused keeps the offer and the capability", [1], { ok: false, code: "invitation_refused", error: "x" }, { kind: "offer", refusal: "not_permitted" }, true],
+  ])("%s", async (_l, weekdays, refused, expected, capabilityKept) => {
+    resolveInvitation.mockResolvedValue(liveResolve(weekdays));
+    publicBookAppointmentAction.mockResolvedValue(refused);
+    expect(await bookInvitationSlotAction(TOKEN, SLOT)).toMatchObject(expected);
+    expect(cookieJar.has(COOKIE), "a dead capability must not survive; a live one must").toBe(capabilityKept);
   });
 });
-describe("P3-A — the render gate is the authority gate", () => {
-  it("an unsigned bare capability does not unlock the times", async () => {
-    cookieJar.set("wl_proof_capability", CAPABILITY);
-    const out = await loadInvitationAction(TOKEN);
-    expect(out.kind, "a bare value must not read as proven").toBe("proof");
+describe("P3-A — the render gate is the authority gate, and a lapsed capability stops reading as proven", () => {
+  const past = () => new Date(Date.now() - 60_000).toISOString();
+  it.each([
+    ["an unsigned bare capability", () => CAPABILITY],
+    ["a forged signature", () => `${CAPABILITY}.${"f".repeat(64)}`],
+    ["a capability signed for a DIFFERENT invitation", () => signedCapability("z".repeat(64), CAPABILITY)],
+    ["an EXPIRED capability", () => signedCapability(TOKEN, CAPABILITY, past())],
+    ["an edited expiry — the expiry is covered by the signature", () => {
+      const [cap, , sig] = signedCapability(TOKEN, CAPABILITY).split(".");
+      return `${cap}.${new Date(Date.now() + 9_000_000).toISOString()}.${sig}`;
+    }],
+    ["an unreadable expiry — treated as lapsed, not as permission", () => {
+      const bound = [createHash("sha256").update(TOKEN, "utf8").digest("hex"), CAPABILITY, "not-a-date"].join(".");
+      const sig = createHmac("sha256", process.env.APPOINTMENT_SIGNING_SECRET as string).update(bound).digest("hex");
+      return `${CAPABILITY}.not-a-date.${sig}`;
+    }],
+  ])("%s does not unlock the times", async (_l, cookie) => {
+    cookieJar.set(COOKIE, cookie());
+    expect((await loadInvitationAction(TOKEN)).kind, "it must not read as proven").toBe("proof");
   });
-  it("a forged signature does not unlock the times", async () => {
-    cookieJar.set("wl_proof_capability", `${CAPABILITY}.${"f".repeat(64)}`);
-    expect((await loadInvitationAction(TOKEN)).kind).toBe("proof");
-  });
-  it("a capability signed for a DIFFERENT invitation does not unlock this one", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability("z".repeat(64), CAPABILITY));
-    expect((await loadInvitationAction(TOKEN)).kind).toBe("proof");
-  });
-  it("the properly signed cookie this action writes does unlock them", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    expect((await loadInvitationAction(TOKEN)).kind).toBe("offer");
-  });
-  it("a forged cookie cannot book either", async () => {
-    cookieJar.set("wl_proof_capability", CAPABILITY);
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
+  it.each([
+    ["a forged cookie", () => CAPABILITY],
+    ["an expired capability", () => signedCapability(TOKEN, CAPABILITY, past())],
+  ])("%s cannot book either", async (_l, cookie) => {
+    cookieJar.set(COOKIE, cookie());
+    const out = await bookInvitationSlotAction(TOKEN, SLOT);
     expect(publicBookAppointmentAction).not.toHaveBeenCalled();
     expect(out.kind).toBe("proof");
+  });
+  it("the properly signed cookie this action writes does unlock them", async () => {
+    prove();
+    expect((await loadInvitationAction(TOKEN)).kind).toBe("offer");
+  });
+  it("stores the database's own expiry, not one invented here", async () => {
+    const dbExpiry = "2099-01-01T00:00:00.000Z";
+    verified(dbExpiry);
+    await submit();
+    expect(cookieJar.get(COOKIE)).toContain(String(Date.parse(dbExpiry)));
   });
 });
 describe("0325 — an answers command that says the invitation is not live says so neutrally, never 'proof lapsed'", () => {
   beforeEach(() => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
+    prove();
     vi.stubEnv("WAITLIST_DECLINE_ANSWERS", "1");
   });
   afterEach(() => vi.unstubAllEnvs());
   it.each(["not_live", "invalid_token"])("noTimesWorkAction: %s is a closed 'no longer active' screen, with the capability dropped", async (kind) => {
     declineWithAnswers.mockResolvedValue({ kind });
     const out = await noTimesWorkAction(TOKEN, "Mornings are impossible for me", "Thursday afternoons");
-    expect(out.kind).toBe("closed");
-    if (out.kind !== "closed") throw new Error("unreachable");
-    expect(out.reason).toBe("no_longer_active");
-    expect(cookieJar.has("wl_proof_capability")).toBe(false);
+    expect(out).toMatchObject({ kind: "closed", reason: "no_longer_active" });
+    expect(cookieJar.has(COOKIE)).toBe(false);
   });
   it("noLongerNeedAction: invalid_token is the same neutral closed screen", async () => {
     requestWithdrawal.mockResolvedValue({ kind: "invalid_token" });
-    const out = await noLongerNeedAction(TOKEN);
-    expect(out.kind).toBe("closed");
-    if (out.kind !== "closed") throw new Error("unreachable");
-    expect(out.reason).toBe("no_longer_active");
+    expect(await noLongerNeedAction(TOKEN)).toMatchObject({ kind: "closed", reason: "no_longer_active" });
   });
   it("a real proof problem is still the proof screen", async () => {
     declineWithAnswers.mockResolvedValue({ kind: "proof_expired" });
@@ -742,55 +613,21 @@ describe("0325 — an answers command that says the invitation is not live says 
   });
 });
 describe("P3-B — a failed decline says why", () => {
-  beforeEach(() => { cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY)); });
-  it.each(["proof_expired", "proof_invalid", "proof_required"])(
-    "a %s decline explains the lapse and drops the dead capability",
-    async (kind) => {
-      declineInvitation.mockResolvedValue({ kind });
-      const out = await declineInvitationAction(TOKEN);
-      expect(out.kind).toBe("proof");
-      if (out.kind !== "proof") throw new Error("unreachable");
-      expect(out.notice).toBe("proof_lapsed");
-      expect(cookieJar.has("wl_proof_capability")).toBe(false);
-    },
-  );
-  it("an in-doubt decline says so, and KEEPS the capability", async () => {
-    declineInvitation.mockResolvedValue({ kind: "unavailable" });
-    const out = await declineInvitationAction(TOKEN);
-    if (out.kind !== "proof") throw new Error("unreachable");
-    expect(out.notice).toBe("decline_unavailable");
-    expect(cookieJar.has("wl_proof_capability")).toBe(true);
+  beforeEach(() => { prove(); });
+  it.each<[string, string, object, boolean]>([
+    ...["proof_expired", "proof_invalid", "proof_required"].map(
+      (kind): [string, string, object, boolean] => [`a ${kind} decline explains the lapse and drops the dead capability`, kind, { kind: "proof", notice: "proof_lapsed" }, false],
+    ),
+    ["an in-doubt decline says so, and KEEPS the capability", "unavailable", { kind: "proof", notice: "decline_unavailable" }, true],
+  ])("%s", async (_l, kind, expected, kept) => {
+    declineInvitation.mockResolvedValue({ kind });
+    expect(await declineInvitationAction(TOKEN)).toMatchObject(expected);
+    expect(cookieJar.has(COOKIE)).toBe(kept);
   });
   it("a decline against a DEAD invitation shows the terminal state, not a notice", async () => {
     declineInvitation.mockResolvedValue({ kind: "not_live" });
     resolveInvitation.mockResolvedValue({ kind: "already_redeemed" });
-    const out = await declineInvitationAction(TOKEN);
-    expect(out.kind).toBe("closed");
-  });
-  it("a successful decline is still terminal", async () => {
-    declineInvitation.mockResolvedValue({ kind: "declined", entryId: ENTRY });
-    expect((await declineInvitationAction(TOKEN)).kind).toBe("declined");
-  });
-});
-describe("P2-A — a lapsed capability restarts proof; a bad slot does not", () => {
-  beforeEach(() => { cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY)); });
-  it("an IN-SCOPE slot refused means the proof lapsed: clear and re-prove", async () => {
-    resolveInvitation.mockResolvedValue(liveResolve(null));
-    publicBookAppointmentAction.mockResolvedValue({ ok: false, code: "invitation_refused", error: "x" });
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(out.kind).toBe("proof");
-    if (out.kind !== "proof") throw new Error("unreachable");
-    expect(out.notice).toBe("proof_lapsed");
-    expect(cookieJar.has("wl_proof_capability"), "a dead capability must not survive").toBe(false);
-  });
-  it("an OUT-OF-SCOPE slot refused keeps the offer and the capability", async () => {
-    resolveInvitation.mockResolvedValue(liveResolve([1]));
-    publicBookAppointmentAction.mockResolvedValue({ ok: false, code: "invitation_refused", error: "x" });
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(out.kind).toBe("offer");
-    if (out.kind !== "offer") throw new Error("unreachable");
-    expect(out.refusal).toBe("not_permitted");
-    expect(cookieJar.has("wl_proof_capability")).toBe(true);
+    expect((await declineInvitationAction(TOKEN)).kind).toBe("closed");
   });
 });
 function addDaysUtc(dateStr: string, days: number): string {
@@ -812,57 +649,39 @@ describe("P2-B — the whole authorised window is reachable", () => {
   const EXPECTED_SCAN_END = addDaysUtc(FROZEN_TODAY, HORIZON_MONTHS * DAYS_PER_HORIZON_MONTH);
   const EXPECTED_DAYS = daysInclusive(SCOPE_START, EXPECTED_SCAN_END);
   const RETIRED_CAP_DAYS = 21;
+  const askedDates = () => (fetchPublicSlotsForDates.mock.calls[0]![0] as { dates: string[] }).dates;
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(FROZEN_NOW);
     studioFixture.horizonMonths = HORIZON_MONTHS;
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
+    prove();
     fetchPublicSlotsAction.mockImplementation(async ({ date }: { date: string }) => ({
       ok: true,
       slots: [{ start: `${date}T14:00:00.000Z`, end: `${date}T14:45:00.000Z` }],
     }));
-  });
-  afterEach(() => {
-    vi.useRealTimers();
   });
   it("poses a scope that genuinely OUTRUNS the horizon", () => {
     expect(EXPECTED_SCAN_END < SCOPE_END).toBe(true);
     expect(EXPECTED_DAYS).toBeGreaterThan(RETIRED_CAP_DAYS);
     expect(EXPECTED_DAYS).toBeLessThan(daysInclusive(SCOPE_START, SCOPE_END));
   });
-  function longOffer(weekdays: number[] | null) {
-    const r = liveResolve(weekdays);
-    r.invitation.scope.startDate = SCOPE_START;
-    r.invitation.scope.endDate = SCOPE_END;
-    resolveInvitation.mockResolvedValue(r);
-  }
-  it("renders days far beyond the old 21-day cap", async () => {
+  const longOffer = (weekdays: number[] | null) =>
+    resolveInvitation.mockResolvedValue(liveResolve(weekdays, SCOPE_START, SCOPE_END));
+  it("renders far beyond the old 21-day cap, up to the final BOOKABLE day, and STOPS AT THE HORIZON without querying past it", async () => {
     longOffer(null);
     const out = await loadInvitationAction(TOKEN);
     if (out.kind !== "offer") throw new Error(`expected offer, got ${out.kind}`);
-    expect(out.days.length).toBeGreaterThan(RETIRED_CAP_DAYS);
-  });
-  it("reaches the final day the studio can actually be BOOKED on", async () => {
-    longOffer(null);
-    const out = await loadInvitationAction(TOKEN);
-    if (out.kind !== "offer") throw new Error("unreachable");
     const dates = out.days.map((d) => d.date);
     expect(dates.length).toBe(EXPECTED_DAYS);
     expect(dates.length).toBeGreaterThan(RETIRED_CAP_DAYS * 2);
     const last = dates[dates.length - 1]!;
     expect(last).toBe(EXPECTED_SCAN_END);
     expect(last < SCOPE_END).toBe(true);
-  });
-  it("STOPS AT THE HORIZON, and does not query past it", async () => {
-    longOffer(null);
-    await loadInvitationAction(TOKEN);
+    for (const d of dates) expect(d <= SCOPE_END).toBe(true);
     expect(fetchPublicSlotsForDates).toHaveBeenCalledTimes(1);
-    const asked = (fetchPublicSlotsForDates.mock.calls[0]![0] as { dates: string[] }).dates;
-    expect(asked.length).toBeGreaterThan(RETIRED_CAP_DAYS * 2);
+    const asked = askedDates();
     expect(asked).toContain(addDaysUtc(SCOPE_START, RETIRED_CAP_DAYS + 1));
     expect(asked[asked.length - 1]).toBe(EXPECTED_SCAN_END);
     expect(asked.length).toBe(EXPECTED_DAYS);
-    expect(EXPECTED_SCAN_END < SCOPE_END).toBe(true);
     for (const d of asked) expect(d <= EXPECTED_SCAN_END, d).toBe(true);
   });
   it("A THROTTLED READ IS AN ERROR, never an empty diary", async () => {
@@ -871,24 +690,12 @@ describe("P2-B — the whole authorised window is reachable", () => {
       error: "rate limited",
     } as never);
     longOffer(null);
-    const out = await loadInvitationAction(TOKEN);
-    expect(out.kind).not.toBe("offer");
+    expect((await loadInvitationAction(TOKEN)).kind).not.toBe("offer");
   });
   it("a FAR-FUTURE endDate cannot explode the scan", async () => {
-    const r = liveResolve(null);
-    r.invitation.scope.startDate = SCOPE_START;
-    r.invitation.scope.endDate = "9999-12-31";
-    resolveInvitation.mockResolvedValue(r);
-    const out = await loadInvitationAction(TOKEN);
-    expect(out.kind).toBe("offer");
-    const asked = (fetchPublicSlotsForDates.mock.calls[0]![0] as { dates: string[] }).dates;
-    expect(asked.length).toBeLessThan(400);
-  });
-  it("returns nothing after endDate", async () => {
-    longOffer(null);
-    const out = await loadInvitationAction(TOKEN);
-    if (out.kind !== "offer") throw new Error("unreachable");
-    for (const d of out.days) expect(d.date <= SCOPE_END).toBe(true);
+    resolveInvitation.mockResolvedValue(liveResolve(null, SCOPE_START, "9999-12-31"));
+    expect((await loadInvitationAction(TOKEN)).kind).toBe("offer");
+    expect(askedDates().length).toBeLessThan(400);
   });
   it("queries only the days the offer permits", async () => {
     longOffer([1]);
@@ -901,136 +708,61 @@ describe("P2-B — the whole authorised window is reachable", () => {
   });
 });
 describe("P2-D — the day filter resolves against the studio's zone", () => {
-  beforeEach(() => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
+  it.each([
+    ["a UTC+13 studio", "Pacific/Auckland", "01"],
+    ["a UTC-4 studio", "America/Toronto", "14"],
+  ])("renders Mondays for %s", async (_l, timeZone, hour) => {
+    prove();
+    resolveInvitation.mockResolvedValue(liveResolve([1]));
+    studioFixture.timezone = timeZone;
     fetchPublicSlotsAction.mockImplementation(async ({ date }: { date: string }) => ({
       ok: true,
-      slots: [{ start: `${date}T01:00:00.000Z`, end: `${date}T01:45:00.000Z` }],
+      slots: [{ start: `${date}T${hour}:00:00.000Z`, end: `${date}T${hour}:45:00.000Z` }],
     }));
-  });
-  it("renders Mondays for a UTC+13 studio", async () => {
-    studioFixture.timezone = "Pacific/Auckland";
-    const r = liveResolve([1]);
-    r.invitation.scope.startDate = "2026-10-01";
-    r.invitation.scope.endDate = "2026-10-31";
-    resolveInvitation.mockResolvedValue(r);
     const out = await loadInvitationAction(TOKEN);
     if (out.kind !== "offer") throw new Error(`expected offer, got ${out.kind}`);
-    expect(out.days.length, "a Mondays-only Auckland offer must not render empty").toBeGreaterThan(0);
+    expect(out.days.length, "a Mondays-only offer must not render empty").toBeGreaterThan(0);
     for (const d of out.days) {
-      const noonLocal = new Date(`${d.date}T01:00:00.000Z`);
-      expect(
-        noonLocal.toLocaleDateString("en-CA", { timeZone: "Pacific/Auckland", weekday: "short" }),
-      ).toContain("Mon");
+      const slotStart = new Date(`${d.date}T${hour}:00:00.000Z`);
+      expect(slotStart.toLocaleDateString("en-CA", { timeZone, weekday: "short" })).toContain("Mon");
     }
-  });
-  it("still renders Mondays for a UTC-4 studio", async () => {
-    studioFixture.timezone = "America/Toronto";
-    const r = liveResolve([1]);
-    r.invitation.scope.startDate = "2026-10-01";
-    r.invitation.scope.endDate = "2026-10-31";
-    resolveInvitation.mockResolvedValue(r);
-    fetchPublicSlotsAction.mockImplementation(async ({ date }: { date: string }) => ({
-      ok: true,
-      slots: [{ start: `${date}T14:00:00.000Z`, end: `${date}T14:45:00.000Z` }],
-    }));
-    const out = await loadInvitationAction(TOKEN);
-    if (out.kind !== "offer") throw new Error("unreachable");
-    expect(out.days.length).toBeGreaterThan(0);
-  });
-});
-describe("P3-A — a lapsed capability stops reading as proven", () => {
-  it("an EXPIRED capability does not unlock the times", async () => {
-    const past = new Date(Date.now() - 60_000).toISOString();
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY, past));
-    expect((await loadInvitationAction(TOKEN)).kind).toBe("proof");
-  });
-  it("an expired capability cannot book either", async () => {
-    const past = new Date(Date.now() - 60_000).toISOString();
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY, past));
-    const out = await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(publicBookAppointmentAction).not.toHaveBeenCalled();
-    expect(out.kind).toBe("proof");
-  });
-  it("a live capability still works", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    expect((await loadInvitationAction(TOKEN)).kind).toBe("offer");
-  });
-  it("the expiry is covered by the signature — editing it buys no time", async () => {
-    const live = new Date(Date.now() + 20 * 60_000).toISOString();
-    const future = new Date(Date.now() + 9_000_000).toISOString();
-    const [cap, , sig] = signedCapability(TOKEN, CAPABILITY, live).split(".");
-    cookieJar.set("wl_proof_capability", `${cap}.${future}.${sig}`);
-    expect((await loadInvitationAction(TOKEN)).kind).toBe("proof");
-  });
-  it("an unreadable expiry is treated as lapsed, not as permission", async () => {
-    const badMs = "not-a-date";
-    const bound = [createHash("sha256").update(TOKEN, "utf8").digest("hex"), CAPABILITY, badMs].join(".");
-    const sig = createHmac("sha256", process.env.APPOINTMENT_SIGNING_SECRET as string).update(bound).digest("hex");
-    cookieJar.set("wl_proof_capability", `${CAPABILITY}.${badMs}.${sig}`);
-    expect((await loadInvitationAction(TOKEN)).kind).toBe("proof");
-  });
-  it("stores the database's own expiry, not one invented here", async () => {
-    const dbExpiry = "2099-01-01T00:00:00.000Z";
-    completeRecipientProof.mockResolvedValue({
-      kind: "verified", rawCapability: CAPABILITY, expiresAt: dbExpiry,
-    });
-    await submitInvitationProofAction(TOKEN, CODE, { maskedContact: "c•••@e.test", expiresAt: "x" });
-    expect(cookieJar.get("wl_proof_capability")).toContain(String(Date.parse(dbExpiry)));
   });
 });
 describe("P3-B — proof is not claimed when it cannot be retained", () => {
   const REAL = process.env.APPOINTMENT_SIGNING_SECRET;
   afterEach(() => { process.env.APPOINTMENT_SIGNING_SECRET = REAL; });
-  it("says so instead of painting an unusable slot list", async () => {
+  it.each([
+    ["says so instead of painting an unusable slot list", false],
+    ["clears a cookie already in the jar rather than leaving a live-looking one", true],
+  ])("%s", async (_l, alreadyProven) => {
+    if (alreadyProven) prove();
     delete process.env.APPOINTMENT_SIGNING_SECRET;
-    completeRecipientProof.mockResolvedValue({
-      kind: "verified", rawCapability: CAPABILITY, expiresAt: new Date(Date.now() + 600_000).toISOString(),
+    verified();
+    expect(await submit(), "an unusable offer must not be rendered as proven").toMatchObject({
+      kind: "proof", notice: "proof_not_retained",
     });
-    const out = await submitInvitationProofAction(TOKEN, CODE, { maskedContact: "c•••@e.test", expiresAt: "x" });
-    expect(out.kind, "an unusable offer must not be rendered as proven").toBe("proof");
-    if (out.kind !== "proof") throw new Error("unreachable");
-    expect(out.notice).toBe("proof_not_retained");
-    expect(cookieJar.has("wl_proof_capability")).toBe(false);
-  });
-  it("clears a cookie already in the jar rather than leaving a live-looking one", async () => {
-    cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    delete process.env.APPOINTMENT_SIGNING_SECRET;
-    completeRecipientProof.mockResolvedValue({
-      kind: "verified", rawCapability: CAPABILITY, expiresAt: new Date(Date.now() + 600_000).toISOString(),
-    });
-    const out = await submitInvitationProofAction(TOKEN, CODE, { maskedContact: "c•••@e.test", expiresAt: "x" });
-    expect(out.kind).toBe("proof");
-    expect(cookieJar.has("wl_proof_capability"), "a stale cookie must not survive").toBe(false);
+    expect(cookieJar.has(COOKIE), "a stale cookie must not survive").toBe(false);
   });
   it("with the secret present, proof still lands normally", async () => {
-    completeRecipientProof.mockResolvedValue({
-      kind: "verified", rawCapability: CAPABILITY, expiresAt: new Date(Date.now() + 600_000).toISOString(),
-    });
-    const out = await submitInvitationProofAction(TOKEN, CODE, { maskedContact: "c•••@e.test", expiresAt: "x" });
-    expect(out.kind).toBe("offer");
+    verified();
+    expect((await submit()).kind).toBe("offer");
   });
 });
 describe("P2-A — an offer the booking path cannot accept is closed", () => {
-  const SLOT = "2026-10-07T14:00:00.000Z";
   const everyAction: Array<[string, () => Promise<InvitationViewState>]> = [
     ["load", () => loadInvitationAction(TOKEN)],
     ["request proof", () => requestInvitationProofAction(TOKEN)],
-    ["submit proof", () =>
-      submitInvitationProofAction(TOKEN, CODE, { maskedContact: "c•••@e.test", expiresAt: "x" })],
+    ["submit proof", submit],
     ["decline", () => declineInvitationAction(TOKEN)],
     ["book", () => bookInvitationSlotAction(TOKEN, SLOT)],
   ];
   describe("new-client admission is CLOSED", () => {
     beforeEach(() => {
       studioFixture.admissionMode = "closed";
-      cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
+      prove();
     });
     it.each(everyAction)("closes %s as admission_closed", async (_label, run) => {
-      const out = await run();
-      expect(out.kind).toBe("closed");
-      if (out.kind !== "closed") throw new Error("unreachable");
-      expect(out.reason).toBe("admission_closed");
+      expect(await run()).toMatchObject({ kind: "closed", reason: "admission_closed" });
     });
     it("lists NO times and never reaches the booking action or the proof email", async () => {
       const out = await loadInvitationAction(TOKEN);
@@ -1041,13 +773,13 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
       expect(publicBookAppointmentAction).not.toHaveBeenCalled();
       expect(beginRecipientProof).not.toHaveBeenCalled();
     });
-    it("an UNREADABLE mode fails closed with wording that does not claim the studio is closed", async () => {
-      studioFixture.admissionMode = "not-a-mode";
+    it.each([
+      ["an UNREADABLE mode", { admissionMode: "not-a-mode" }],
+      ["a marker failure other than 'absent'", { closedInvitedRule: "error" as const }],
+    ])("%s fails closed with wording that does not claim the studio is closed", async (_l, over) => {
+      Object.assign(studioFixture, over);
       for (const [, run] of everyAction) {
-        const out = await run();
-        expect(out.kind).toBe("closed");
-        if (out.kind !== "closed") throw new Error("unreachable");
-        expect(out.reason).toBe("admission_unreadable");
+        expect(await run()).toMatchObject({ kind: "closed", reason: "admission_unreadable" });
       }
       expect(publicBookAppointmentAction).not.toHaveBeenCalled();
     });
@@ -1057,25 +789,10 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
       expect(out.kind).not.toBe("closed");
       expect(out).toHaveProperty("days");
     });
-    it("a marker failure other than 'absent' fails closed with the non-asserting wording", async () => {
-      studioFixture.closedInvitedRule = "error";
-      for (const [, run] of everyAction) {
-        const out = await run();
-        if (out.kind !== "closed") throw new Error("unreachable");
-        expect(out.reason).toBe("admission_unreadable");
-      }
-      expect(publicBookAppointmentAction).not.toHaveBeenCalled();
-    });
-    it("the marker is never consulted for a studio that is not closed", async () => {
-      studioFixture.admissionMode = "waitlist";
-      studioFixture.closedInvitedRule = "error";
-      const out = await loadInvitationAction(TOKEN);
-      expect(out.kind).not.toBe("closed");
-    });
-    it.each(["waitlist", "open"])("%s admission leaves the offer open", async (mode) => {
+    it.each(["waitlist", "open"])("%s admission leaves the offer open, and never consults the marker", async (mode) => {
       studioFixture.admissionMode = mode;
-      const out = await loadInvitationAction(TOKEN);
-      expect(out.kind).not.toBe("closed");
+      studioFixture.closedInvitedRule = "error";
+      expect((await loadInvitationAction(TOKEN)).kind).not.toBe("closed");
     });
     it("a refusal at commit that the re-read cannot confirm as closed uses the non-asserting wording, never 'try again'", async () => {
       studioFixture.admissionMode = "waitlist";
@@ -1084,10 +801,7 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
         error: "This studio is not accepting new-client bookings right now.",
         code: "new_client_admission_closed",
       });
-      const out = await bookInvitationSlotAction(TOKEN, SLOT);
-      expect(out.kind).toBe("closed");
-      if (out.kind !== "closed") throw new Error("unreachable");
-      expect(out.reason).toBe("admission_unreadable");
+      expect(await bookInvitationSlotAction(TOKEN, SLOT)).toMatchObject({ kind: "closed", reason: "admission_unreadable" });
     });
     it("a commit-time refusal that re-reads as closed says closed", async () => {
       studioFixture.admissionMode = "waitlist";
@@ -1095,23 +809,17 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
         studioFixture.admissionMode = "closed";
         return { ok: false, error: "x", code: "new_client_admission_closed" };
       });
-      const out = await bookInvitationSlotAction(TOKEN, SLOT);
-      if (out.kind !== "closed") throw new Error("unreachable");
-      expect(out.reason).toBe("admission_closed");
+      expect(await bookInvitationSlotAction(TOKEN, SLOT)).toMatchObject({ kind: "closed", reason: "admission_closed" });
     });
   });
   describe("an ACTIVE, same-studio, NON-CONSULTATION service", () => {
     beforeEach(() => {
       serviceFixture.name = "Laser — full leg";
       serviceFixture.modality = "laser";
-      serviceFixture.active = true;
-      cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
+      prove();
     });
     it.each(everyAction)("closes %s as an unsupported offer", async (_label, run) => {
-      const out = await run();
-      expect(out.kind).toBe("closed");
-      if (out.kind !== "closed") throw new Error("unreachable");
-      expect(out.reason).toBe("unsupported_offer");
+      expect(await run()).toMatchObject({ kind: "closed", reason: "unsupported_offer" });
     });
     it("presents NO slots as bookable — the availability engine is never asked", async () => {
       const out = await loadInvitationAction(TOKEN);
@@ -1120,16 +828,12 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
       expect(fetchPublicSlotsForDates).not.toHaveBeenCalled();
       expect(fetchPublicSlotsAction).not.toHaveBeenCalled();
     });
-    it("writes NO appointment — the booking action is never reached", async () => {
+    it("writes NO appointment, sends NO proof code and declines nothing — no authority is called", async () => {
       await bookInvitationSlotAction(TOKEN, SLOT);
-      expect(publicBookAppointmentAction).not.toHaveBeenCalled();
-    });
-    it("sends NO proof code for an offer that can never be booked", async () => {
       await requestInvitationProofAction(TOKEN);
-      expect(beginRecipientProof).not.toHaveBeenCalled();
-    });
-    it("does not decline it either — the authority is never called", async () => {
       await declineInvitationAction(TOKEN);
+      expect(publicBookAppointmentAction).not.toHaveBeenCalled();
+      expect(beginRecipientProof).not.toHaveBeenCalled();
       expect(declineInvitation).not.toHaveBeenCalled();
     });
     it("SUBSTITUTES NOTHING — the service named is the one refused", async () => {
@@ -1137,62 +841,27 @@ describe("P2-A — an offer the booking path cannot accept is closed", () => {
       if (out.kind !== "closed") throw new Error("unreachable");
       expect(out.presentation?.serviceName).toBe("Laser — full leg");
     });
-    it("is NOT the retryable error state — retrying cannot help", async () => {
-      const out = await loadInvitationAction(TOKEN);
-      expect(out.kind).not.toBe("error");
-    });
-    it("does not claim the studio withdrew the offer", async () => {
-      const out = await loadInvitationAction(TOKEN);
-      if (out.kind !== "closed") throw new Error("unreachable");
-      expect(out.reason).not.toBe("revoked");
-    });
   });
   describe("a DEACTIVATED consultation service", () => {
-    beforeEach(() => {
-      serviceFixture.name = "Consultation";
-      serviceFixture.modality = "consultation";
-      serviceFixture.active = false;
-      cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    });
-    it("closes rather than offering times the booking path would refuse", async () => {
-      const out = await loadInvitationAction(TOKEN);
-      expect(out.kind).toBe("closed");
-      if (out.kind !== "closed") throw new Error("unreachable");
-      expect(out.reason).toBe("unsupported_offer");
+    it.each([
+      ["closes rather than offering times the booking path would refuse", false],
+      ["a NULL active column fails closed rather than reading as permission", null],
+    ])("%s", async (_l, active) => {
+      serviceFixture.active = active;
+      prove();
+      expect(await loadInvitationAction(TOKEN)).toMatchObject({ kind: "closed", reason: "unsupported_offer" });
       expect(fetchPublicSlotsForDates).not.toHaveBeenCalled();
-    });
-    it("a NULL active column fails closed rather than reading as permission", async () => {
-      serviceFixture.active = null;
-      const out = await loadInvitationAction(TOKEN);
-      expect(out.kind).toBe("closed");
     });
   });
   describe("POSITIVE CONTROLS — the eligible journey is untouched", () => {
-    beforeEach(() => {
-      cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
-    });
-    it("an explicit consultation modality still renders the offer", async () => {
-      serviceFixture.modality = "consultation";
-      serviceFixture.name = "First visit";
-      const out = await loadInvitationAction(TOKEN);
-      expect(out.kind).toBe("offer");
-    });
-    it("an unset modality named like a consultation still renders the offer", async () => {
-      serviceFixture.modality = null;
-      serviceFixture.name = "New Client Consultation";
-      const out = await loadInvitationAction(TOKEN);
-      expect(out.kind).toBe("offer");
-    });
-    it("an eligible booking still reaches the booking action", async () => {
-      publicBookAppointmentAction.mockResolvedValue({
-        ok: true, appointmentId: "a1", manageUrl: "https://x/m", confirmationEmailStatus: "sent",
-      });
-      const out = await bookInvitationSlotAction(TOKEN, SLOT);
-      expect(publicBookAppointmentAction).toHaveBeenCalled();
-      expect(out.kind).toBe("booked");
-    });
-    it("an eligible offer DOES walk the availability window", async () => {
-      await loadInvitationAction(TOKEN);
+    beforeEach(() => { prove(); });
+    it.each([
+      ["an explicit consultation modality", "consultation", "First visit"],
+      ["an unset modality named like a consultation", null, "New Client Consultation"],
+    ])("%s still renders the offer and walks the availability window", async (_l, modality, name) => {
+      serviceFixture.modality = modality;
+      serviceFixture.name = name;
+      expect((await loadInvitationAction(TOKEN)).kind).toBe("offer");
       expect(fetchPublicSlotsForDates).toHaveBeenCalled();
     });
   });
@@ -1204,9 +873,12 @@ describe("HON-7: reopening a spent invitation", () => {
     studio_id: STUDIO,
     service_id: SERVICE,
   };
-  const prove = () => cookieJar.set("wl_proof_capability", signedCapability(TOKEN, CAPABILITY));
+  const UNBOOKED_ROW = { state: "redeemed_unbooked", starts_at: null, studio_id: STUDIO, service_id: SERVICE };
+  const NO_LINK_ROW = { ...BOOKED_ROW, starts_at: null };
+  const CANCELLED_ROW = { ...BOOKED_ROW, state: "booked_cancelled", starts_at: null };
   const ALREADY_USED = { kind: "closed", reason: "already_used", presentation: null };
   const CONTACT = { kind: "closed", reason: "used_contact_studio", presentation: null };
+  const rowsAre = (rows: Array<Record<string, unknown>>) => { bookingStateFixture.rows = rows; };
   beforeEach(() => {
     resolveInvitation.mockResolvedValue({ kind: "already_redeemed" });
   });
@@ -1215,94 +887,59 @@ describe("HON-7: reopening a spent invitation", () => {
   });
   it("a PROVEN holder sees the booked service, date and time", async () => {
     prove();
-    bookingStateFixture.rows = [BOOKED_ROW];
-    const view = await loadInvitationAction(TOKEN);
-    expect(view.kind).toBe("booked");
-    if (view.kind === "booked") {
-      expect(view.startLabel).toBe("10:00 AM");
-      expect(view.dateLabel).toBe("2026-10-15");
-    }
+    rowsAre([BOOKED_ROW]);
+    expect(await loadInvitationAction(TOKEN)).toMatchObject({
+      kind: "booked", startLabel: "10:00 AM", dateLabel: "2026-10-15",
+    });
   });
   it.each([
     ["a live booking", [BOOKED_ROW]],
-    ["a booking with no link", [{ ...BOOKED_ROW, starts_at: null }]],
-    ["a cancelled appointment", [{ ...BOOKED_ROW, state: "booked_cancelled", starts_at: null }]],
-  ])("an UNPROVEN holder gets only the neutral 'already used' view, no detail: %s", async (_l, rows) => {
-    bookingStateFixture.rows = rows as Array<Record<string, unknown>>;
-    const view = await loadInvitationAction(TOKEN);
-    expect(view).toEqual(ALREADY_USED);
+    ["a booking with no link", [NO_LINK_ROW]],
+    ["a cancelled appointment", [CANCELLED_ROW]],
+    ["spent but not booked", [UNBOOKED_ROW]],
+    ["no answer (function missing or unreadable)", []],
+  ])("R5: an UNPROVEN holder gets the SAME neutral 'already used' sentence, no detail: %s", async (_l, rows) => {
+    rowsAre(rows);
+    expect(await loadInvitationAction(TOKEN)).toEqual(ALREADY_USED);
   });
   it.each([
-    ["a cancelled appointment", { ...BOOKED_ROW, state: "booked_cancelled", starts_at: null }],
-    ["no link (old path, or predates the link)", { ...BOOKED_ROW, starts_at: null }],
+    ["a cancelled appointment", CANCELLED_ROW],
+    ["no link (old path, or predates the link)", NO_LINK_ROW],
   ])("a PROVEN holder gets 'contact the studio', with no booked or appointment claim: %s", async (_l, row) => {
     prove();
-    bookingStateFixture.rows = [row];
+    rowsAre([row]);
     expect(await loadInvitationAction(TOKEN)).toEqual(CONTACT);
   });
   it.each([
-    ["spent but not booked", [{ state: "redeemed_unbooked", starts_at: null, studio_id: STUDIO, service_id: SERVICE }]],
+    ["spent but not booked", [UNBOOKED_ROW]],
     ["no answer (function missing or unreadable)", []],
   ])("a PROVEN holder keeps the honest 'couldn't confirm' screen when the entry is not converted: %s", async (_l, rows) => {
     prove();
-    bookingStateFixture.rows = rows as Array<Record<string, unknown>>;
+    rowsAre(rows);
     expect(await loadInvitationAction(TOKEN)).toMatchObject({ kind: "closed", reason: "booking_outcome_unknown" });
-  });
-  it.each([
-    ["spent but not booked", [{ state: "redeemed_unbooked", starts_at: null, studio_id: STUDIO, service_id: SERVICE }]],
-    ["no answer (function missing or unreadable)", []],
-    ["a live booking", [BOOKED_ROW]],
-  ])("R5: an UNPROVEN holder gets the SAME neutral sentence whether or not anything was booked: %s", async (_l, rows) => {
-    bookingStateFixture.rows = rows as Array<Record<string, unknown>>;
-    expect(await loadInvitationAction(TOKEN)).toEqual(ALREADY_USED);
   });
   it("a successful booking clears the capability, so the very next reload of the spent link is UNPROVEN", async () => {
     resolveInvitation.mockResolvedValue({ kind: "live", invitation: { studioId: STUDIO, scope: { serviceId: SERVICE } } });
     prove();
-    publicBookAppointmentAction.mockResolvedValue({
-      ok: true, appointmentId: "a1", manageUrl: "https://x/m", confirmationEmailStatus: "sent",
-    });
-    await bookInvitationSlotAction(TOKEN, "2026-10-07T14:00:00.000Z");
-    expect(cookieJar.has("wl_proof_capability")).toBe(false);
+    booksOk();
+    await bookInvitationSlotAction(TOKEN, SLOT);
+    expect(cookieJar.has(COOKIE)).toBe(false);
     resolveInvitation.mockResolvedValue({ kind: "already_redeemed" });
-    bookingStateFixture.rows = [BOOKED_ROW];
+    rowsAre([BOOKED_ROW]);
     expect(await loadInvitationAction(TOKEN)).toEqual(ALREADY_USED);
   });
   it("a proof older than its signed expiry is NOT proof: the reopen is the neutral view", async () => {
-    cookieJar.set(
-      "wl_proof_capability",
-      signedCapability(TOKEN, CAPABILITY, new Date(Date.now() - 1000).toISOString()),
-    );
-    bookingStateFixture.rows = [BOOKED_ROW];
+    prove(new Date(Date.now() - 1000).toISOString());
+    rowsAre([BOOKED_ROW]);
     expect(await loadInvitationAction(TOKEN)).toEqual(ALREADY_USED);
   });
   it("a proof inside its 30-minute window is proof", async () => {
-    cookieJar.set(
-      "wl_proof_capability",
-      signedCapability(TOKEN, CAPABILITY, new Date(Date.now() + 29 * 60_000).toISOString()),
-    );
-    bookingStateFixture.rows = [BOOKED_ROW];
+    prove(new Date(Date.now() + 29 * 60_000).toISOString());
+    rowsAre([BOOKED_ROW]);
     expect((await loadInvitationAction(TOKEN)).kind).toBe("booked");
   });
-  it("OLD (flag-OFF) PATH, appointment since CANCELLED: no link row exists, so nobody is ever told 'You're booked'", async () => {
-    delete process.env.WAITLIST_BOOKING_COMMAND;
-    bookingStateFixture.rows = [{ ...BOOKED_ROW, starts_at: null }];
-    const unproven = await loadInvitationAction(TOKEN);
-    expect(unproven).toEqual(ALREADY_USED);
-    prove();
-    const proven = await loadInvitationAction(TOKEN);
-    expect(proven).toEqual(CONTACT);
-    for (const v of [unproven, proven]) expect(v.kind).not.toBe("booked");
-  });
-  it("the flag does not matter: the old path's booking gets the same answers", async () => {
-    delete process.env.WAITLIST_BOOKING_COMMAND;
-    bookingStateFixture.rows = [{ ...BOOKED_ROW, starts_at: null }];
-    expect(await loadInvitationAction(TOKEN)).toEqual(ALREADY_USED);
-    prove();
-    expect(await loadInvitationAction(TOKEN)).toEqual(CONTACT);
-  });
   it("the other paths over a redeemed token behave as before, whatever the booking row says", async () => {
-    bookingStateFixture.rows = [BOOKED_ROW];
+    rowsAre([BOOKED_ROW]);
     prove();
     const asBefore = { kind: "closed", reason: "booking_outcome_unknown" };
     declineInvitation.mockResolvedValue({ kind: "not_live" });

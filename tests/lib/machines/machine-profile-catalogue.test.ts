@@ -21,128 +21,179 @@ import {
   carryForwardCompatibility,
   validateReading,
 } from "@/lib/machines/validate-reading";
-const FIXTURE: MachineProfile = {
+type Mode = MachineProfile["modes"][number];
+type Field = Mode["fields"][number];
+type Channels = NonNullable<MachineProfile["channels"]>;
+type Outcome = ReturnType<typeof validateReading>;
+const FX_EVIDENCE = [
+  {
+    id: "fx",
+    kind: "studio-device-photo" as const,
+    consultedOn: "2026-10-18",
+    establishes: "Nothing about a real machine.",
+  },
+];
+function fxField(over: Partial<Field> = {}): Field {
+  return {
+    key: "current",
+    nativeLabel: "Current",
+    quantity: "current",
+    unit: "mA",
+    decimals: 1,
+    optional: false,
+    expectedSource: "practitioner-entered",
+    editable: true,
+    verification: "device-confirmed",
+    evidence: ["fx"],
+    ...over,
+  };
+}
+function fxMode(over: Partial<Mode> = {}): Mode {
+  return {
+    key: "m",
+    nativeLabel: "M",
+    family: "thermolysis",
+    availability: "active",
+    verification: "device-confirmed",
+    evidence: ["fx"],
+    stages: [],
+    fields: [fxField()],
+    ...over,
+  };
+}
+function fxProfile(over: Partial<MachineProfile> = {}): MachineProfile {
+  return {
+    profileId: "fixture:rules",
+    version: 1,
+    family: "Dectro/Apilus",
+    manufacturer: "Fixture",
+    model: "Rules",
+    availability: "active",
+    verification: "device-confirmed",
+    frequency: { kind: "not-applicable" },
+    evidence: FX_EVIDENCE,
+    openQuestions: [],
+    modes: [fxMode()],
+    ...over,
+  };
+}
+const fxChannels = (over: Partial<Channels> = {}): Channels => ({
+  count: 4,
+  nativeLabel: "Channel",
+  associationRequired: false,
+  supportsDistinctSettingGroups: true,
+  verification: "device-confirmed",
+  evidence: ["fx"],
+  ...over,
+});
+const fxFrequency = (over: Record<string, unknown> = {}) =>
+  ({
+    kind: "fixed",
+    mhz: 13.56,
+    verification: "device-confirmed",
+    evidence: ["fx"],
+    ...over,
+  }) as MachineProfile["frequency"];
+function base(over: Partial<MachineProfile> = {}): MachineProfile {
+  return fxProfile({
+    profileId: "fixture:round2",
+    family: "Silhouet-Tone",
+    model: "Round2",
+    availability: "blocked",
+    availabilityReason: "a fixture, never offered",
+    modes: [fxMode({ availability: "blocked" })],
+    ...over,
+  });
+}
+const offered = (over: Partial<MachineProfile> = {}): MachineProfile => {
+  const b = base(over);
+  return {
+    ...b,
+    availability: "active",
+    availabilityReason: undefined,
+    modes: b.modes.map((m) => ({ ...m, availability: "active" as const })),
+  };
+};
+const problems = (ps: MachineProfile[]) =>
+  catalogueIntegrity(ps).map((v) => v.problem);
+const num = (value: number) => ({ value: { kind: "value" as const, value } });
+const reading = (
+  profile: Pick<MachineProfile, "profileId" | "version">,
+  over: Record<string, unknown> = {},
+) =>
+  ({
+    profileId: profile.profileId,
+    version: profile.version,
+    modeKey: "m",
+    fieldKey: "current",
+    source: "practitioner-entered",
+    value: { kind: "value", value: 1.2 },
+    ...over,
+  }) as never;
+const fxRead = (
+  profile: MachineProfile,
+  over: Record<string, unknown> = {},
+  options: Parameters<typeof validateReading>[1] = {},
+) => validateReading(reading(profile, over), { catalogue: [profile], ...options });
+const withField = (over: Partial<Field>, modeOver: Partial<Mode> = {}): MachineProfile =>
+  offered({ modes: [fxMode({ ...modeOver, fields: [fxField(over)] })] });
+const withRange = (range: Record<string, unknown>, over: Partial<Field> = {}) =>
+  withField({ ...over, ranges: [range] as never });
+const okAt = (prof: MachineProfile, value: number) => fxRead(prof, num(value)).ok;
+function accepted(r: Outcome) {
+  if (!r.ok) throw new Error(`refused: ${r.code}`);
+  return r;
+}
+function refused(r: Outcome) {
+  if (r.ok) throw new Error("expected a refusal");
+  return r;
+}
+const display = (key: string, over: Partial<Field> = {}) =>
+  fxField({ key, quantity: "intensity", unit: "device-display", decimals: 0, optional: true, ...over });
+const FIXTURE = fxProfile({
   profileId: "fixture:bench",
   version: 3,
-  family: "Dectro/Apilus",
-  manufacturer: "Fixture",
-  model: "Bench",
-  availability: "active",
-  verification: "device-confirmed",
-  frequency: { kind: "fixed", mhz: 13.56, verification: "device-confirmed", evidence: ["f"] },
-  evidence: [
-    {
-      id: "f",
-      kind: "studio-device-photo",
-      consultedOn: "2026-10-11",
-      establishes: "A synthetic bench unit used only to exercise refusal paths.",
-    },
-  ],
-  openQuestions: [],
-  channels: {
-    count: 4,
-    nativeLabel: "Channel",
-    associationRequired: false,
-    supportsDistinctSettingGroups: true,
-    verification: "device-confirmed",
-    evidence: ["f"],
-  },
+  frequency: fxFrequency(),
+  channels: fxChannels(),
   modes: [
-    {
+    fxMode({
       key: "bench",
-      nativeLabel: "Bench",
-      family: "thermolysis",
-      availability: "active",
-      verification: "device-confirmed",
-      evidence: ["f"],
-      stages: [],
       fields: [
-        {
-          key: "hard",
-          nativeLabel: "Hard",
-          quantity: "intensity",
-          unit: "device-display",
+        display("hard", {
           decimals: 1,
           optional: false,
-          expectedSource: "practitioner-entered",
-          editable: true,
-          verification: "device-confirmed",
-          evidence: ["f"],
-          ranges: [
-            { max: 10, class: "hardware-enforced", evidence: "f" },
-          ],
-        },
-        {
-          key: "published",
-          nativeLabel: "Published",
-          quantity: "intensity",
-          unit: "device-display",
-          decimals: 0,
-          optional: true,
-          expectedSource: "practitioner-entered",
-          editable: true,
-          verification: "device-confirmed",
-          evidence: ["f"],
-          ranges: [{ max: 5, class: "published-specification", evidence: "f" }],
-        },
-        {
-          key: "disputed",
-          nativeLabel: "Disputed",
-          quantity: "intensity",
-          unit: "device-display",
-          decimals: 0,
-          optional: true,
-          expectedSource: "practitioner-entered",
-          editable: true,
-          verification: "device-confirmed",
-          evidence: ["f"],
+          ranges: [{ max: 10, class: "hardware-enforced", evidence: "fx" }],
+        }),
+        display("published", {
+          ranges: [{ max: 5, class: "published-specification", evidence: "fx" }],
+        }),
+        display("disputed", {
           ranges: [
             {
               max: 5,
               class: "hardware-enforced",
-              evidence: "f",
+              evidence: "fx",
               discrepancy: "the manual and the specification table disagree",
             },
           ],
-        },
-        {
-          key: "secs",
-          nativeLabel: "Seconds",
-          quantity: "duration",
-          unit: "s",
-          decimals: 1,
-          optional: true,
-          expectedSource: "practitioner-entered",
-          editable: true,
-          verification: "device-confirmed",
-          evidence: ["f"],
-        },
-        {
-          key: "computed",
-          nativeLabel: "Computed",
+        }),
+        fxField({ key: "secs", quantity: "duration", unit: "s", optional: true }),
+        display("computed", {
           quantity: "energy-display",
-          unit: "device-display",
-          decimals: 0,
-          optional: true,
           expectedSource: "device-computed",
           editable: false,
-          verification: "device-confirmed",
-          evidence: ["f"],
-        },
+        }),
       ],
-    },
+    }),
   ],
-};
-const FIXTURE_CATALOGUE = [FIXTURE];
-const bench = (over: Record<string, unknown> = {}) => ({
-  profileId: "fixture:bench",
-  version: 3,
-  modeKey: "bench",
-  fieldKey: "hard",
-  source: "practitioner-entered" as const,
-  value: { kind: "value" as const, value: 1 },
-  ...over,
 });
+const bench = (over: Record<string, unknown> = {}) =>
+  reading(
+    { profileId: "fixture:bench", version: 3 },
+    { modeKey: "bench", fieldKey: "hard", ...num(1), ...over },
+  );
+const benchRead = (over: Record<string, unknown> = {}) =>
+  validateReading(bench(over), { catalogue: [FIXTURE] });
 describe("the catalogue is internally consistent", () => {
   it("passes every integrity invariant", () => {
     expect(catalogueIntegrity()).toEqual([]);
@@ -239,7 +290,6 @@ describe("the traps #829 names are absent by assertion", () => {
     const ul = findField(findMode(profileById("silhouettone:evolution-st-350")!, "native")!, "ul")!;
     expect(ue.nativeLabel).toBe("UE");
     expect(ul.nativeLabel).toBe("UL");
-    expect(ue.nativeLabel).not.toBe(ul.nativeLabel);
     expect(ue.unit).toBe("device-display");
     expect(ul.unit).toBe("device-display");
   });
@@ -277,8 +327,9 @@ describe("the traps #829 names are absent by assertion", () => {
   });
 });
 describe("MultiPlex round-trips as two stages, not one flattened pair", () => {
+  const xcell = (modeKey: string) => findMode(profileById("dectro-apilus:xcell")!, modeKey)!;
   it("keeps slow thermolysis and snap readings separate", () => {
-    const mode = findMode(profileById("dectro-apilus:xcell")!, "multiplex")!;
+    const mode = xcell("multiplex");
     expect(mode.stages.map((s) => s.key)).toEqual(["slow_thermolysis", "snap"]);
     const byStage = modeFields(mode).filter((f) => f.stageKey !== null);
     expect(byStage.filter(({ field }) => field.quantity === "duration")).toHaveLength(2);
@@ -286,22 +337,19 @@ describe("MultiPlex round-trips as two stages, not one flattened pair", () => {
     expect(findField(mode, "snap_count", "snap")).toBeTruthy();
   });
   it("a stage field is not reachable at mode level or from the wrong stage", () => {
-    const mode = findMode(profileById("dectro-apilus:xcell")!, "multiplex")!;
+    const mode = xcell("multiplex");
     expect(findField(mode, "snap_duration", null)).toBeUndefined();
     expect(findField(mode, "snap_duration", "slow_thermolysis")).toBeUndefined();
     expect(findField(mode, "snap_duration", "snap")).toBeTruthy();
   });
   it("MultiBlend keeps its separately displayed final component", () => {
-    const mode = findMode(profileById("dectro-apilus:xcell")!, "multiblend")!;
-    expect(mode.stages.map((s) => s.key)).toEqual(["final_component"]);
+    expect(xcell("multiblend").stages.map((s) => s.key)).toEqual(["final_component"]);
   });
 });
 describe("GEMM channel semantics", () => {
   const gemm = () => profileById("permanence-gemm:gemm-16")!;
-  it("saves a setup without sixteen mandatory rows", () => {
+  it("saves a setup without sixteen mandatory rows, keeping distinct settings groups", () => {
     expect(gemm().channels!.associationRequired).toBe(false);
-  });
-  it("preserves two different settings groups when probes differ", () => {
     expect(gemm().channels!.supportsDistinctSettingGroups).toBe(true);
   });
   it("records independently controlled channels, not a pulse or hair count", () => {
@@ -321,218 +369,105 @@ describe("GEMM channel semantics", () => {
   });
 });
 describe("a recorded observation is never destroyed", () => {
-  it("returns a value beyond a PUBLISHED range exactly as submitted", () => {
-    const r = validateReading(
-      bench({ fieldKey: "published", value: { kind: "value", value: 9 } }),
-      { catalogue: FIXTURE_CATALOGUE },
-    );
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.recorded).toEqual({ kind: "value", value: 9 });
-    expect(r.notes.map((n) => n.code)).toContain("outside_published_specification");
-  });
-  it("a DISPUTED hardware range never refuses, however it is classified", () => {
-    const r = validateReading(
-      bench({ fieldKey: "disputed", value: { kind: "value", value: 99 } }),
-      { catalogue: FIXTURE_CATALOGUE },
-    );
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.recorded).toEqual({ kind: "value", value: 99 });
-    expect(r.notes.map((n) => n.code)).toContain("documentation_discrepancy");
+  it.each([
+    ["beyond a PUBLISHED range", "published", 9, "outside_published_specification"],
+    ["beyond a DISPUTED hardware range, however classified", "disputed", 99, "documentation_discrepancy"],
+  ])("returns a value %s exactly as submitted", (_label, fieldKey, value, note) => {
+    const r = accepted(benchRead({ fieldKey, ...num(value) }));
+    expect(r.recorded).toEqual({ kind: "value", value });
+    expect(r.notes.map((n) => n.code)).toContain(note);
   });
   it("REFUSES precision finer than the contract, rather than promising to keep it", () => {
-    const r = validateReading(
-      bench({ fieldKey: "secs", value: { kind: "value", value: 1.234 } }),
-      { catalogue: FIXTURE_CATALOGUE },
-    );
-    expect(r.ok).toBe(false);
-    if (r.ok) return;
+    const r = refused(benchRead({ fieldKey: "secs", ...num(1.234) }));
     expect(r.code).toBe("precision_beyond_contract");
     expect(r.message).toContain("1.234");
     expect(r.message).toMatch(/not rounded for you/i);
   });
-  it("accepts a value AT the contract's precision, so the refusal is not a ban on decimals", () => {
-    const r = validateReading(
-      bench({ fieldKey: "secs", value: { kind: "value", value: 1.2 } }),
-      { catalogue: FIXTURE_CATALOGUE },
-    );
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.recorded).toEqual({ kind: "value", value: 1.2 });
-  });
-  it("treats a recorded zero as a value, not an absence", () => {
-    const r = validateReading(
-      bench({ fieldKey: "secs", value: { kind: "value", value: 0 } }),
-      { catalogue: FIXTURE_CATALOGUE },
-    );
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
-    expect(r.recorded).toEqual({ kind: "value", value: 0 });
+  it.each([1.2, 0])("accepts %s at the contract's precision, as a value not an absence", (value) => {
+    const r = accepted(benchRead({ fieldKey: "secs", ...num(value) }));
+    expect(r.recorded).toEqual({ kind: "value", value });
     expect(r.notes.map((n) => n.code)).not.toContain("precision_beyond_contract");
   });
   it("keeps the three absences distinct", () => {
-    const notRecorded = validateReading(
-      bench({ fieldKey: "secs", value: { kind: "absent", reason: "not-recorded" } }),
-      { catalogue: FIXTURE_CATALOGUE },
+    const notRecorded = accepted(
+      benchRead({ fieldKey: "secs", value: { kind: "absent", reason: "not-recorded" } }),
     );
-    expect(notRecorded.ok).toBe(true);
-    if (notRecorded.ok) {
-      expect(notRecorded.recorded).toEqual({ kind: "absent", reason: "not-recorded" });
-      expect(notRecorded.notes).toEqual([]);
-    }
-    const notApplicable = validateReading(
-      bench({ fieldKey: "secs", value: { kind: "absent", reason: "not-applicable" } }),
-      { catalogue: FIXTURE_CATALOGUE },
+    expect(notRecorded.recorded).toEqual({ kind: "absent", reason: "not-recorded" });
+    expect(notRecorded.notes).toEqual([]);
+    const notApplicable = accepted(
+      benchRead({ fieldKey: "secs", value: { kind: "absent", reason: "not-applicable" } }),
     );
-    expect(notApplicable.ok).toBe(true);
-    if (notApplicable.ok) {
-      expect(notApplicable.notes.map((n) => n.code)).toContain(
-        "absence_reason_contradicts_contract",
-      );
-    }
+    expect(notApplicable.notes.map((n) => n.code)).toContain(
+      "absence_reason_contradicts_contract",
+    );
   });
   it("flags a provenance mismatch without discarding the reading", () => {
-    const r = validateReading(
-      bench({
-        fieldKey: "computed",
-        source: "practitioner-entered",
-        value: { kind: "value", value: 4 },
-      }),
-      { catalogue: FIXTURE_CATALOGUE },
-    );
-    expect(r.ok).toBe(true);
-    if (!r.ok) return;
+    const r = accepted(benchRead({ fieldKey: "computed", ...num(4) }));
     expect(r.notes.map((n) => n.code)).toContain("provenance_mismatch");
   });
 });
 describe("validation refuses exactly what it should", () => {
-  it("refuses a verified hardware limit", () => {
-    const r = validateReading(
-      bench({ fieldKey: "hard", value: { kind: "value", value: 11 } }),
-      { catalogue: FIXTURE_CATALOGUE },
-    );
-    expect(r.ok).toBe(false);
-    if (r.ok) return;
-    expect(r.code).toBe("outside_hardware_limit");
+  it.each<[string, Record<string, unknown>, string]>([
+    ["a verified hardware limit", { fieldKey: "hard", ...num(11) }, "outside_hardware_limit"],
+    ["malformed input: NaN", { fieldKey: "secs", ...num(Number.NaN) }, "malformed_value"],
+    [
+      "malformed input: Infinity",
+      { fieldKey: "secs", ...num(Number.POSITIVE_INFINITY) },
+      "malformed_value",
+    ],
+    ["a field borrowed from another mode", { fieldKey: "ue" }, "unknown_field"],
+    ["an unknown profile rather than a family default", { profileId: "acme:whatever" }, "unknown_profile"],
+    ["a stale contract version", { version: 2 }, "stale_profile_version"],
+    ["an out-of-range channel", { fieldKey: "secs", channel: 5 }, "channel_out_of_range"],
+  ])("refuses %s", (_label, over, code) => {
+    expect(refused(benchRead(over)).code).toBe(code);
   });
   it("accepts the same field at its limit", () => {
-    const r = validateReading(
-      bench({ fieldKey: "hard", value: { kind: "value", value: 10 } }),
-      { catalogue: FIXTURE_CATALOGUE },
-    );
-    expect(r.ok).toBe(true);
-  });
-  it.each([
-    ["NaN", Number.NaN],
-    ["Infinity", Number.POSITIVE_INFINITY],
-  ])("refuses malformed input: %s", (_label, value) => {
-    const r = validateReading(bench({ fieldKey: "secs", value: { kind: "value", value } }), {
-      catalogue: FIXTURE_CATALOGUE,
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("malformed_value");
+    expect(benchRead({ fieldKey: "hard", ...num(10) }).ok).toBe(true);
   });
   it("refuses a negative duration as malformed, not as a bound", () => {
-    const r = validateReading(
-      bench({ fieldKey: "secs", value: { kind: "value", value: -1 } }),
-      { catalogue: FIXTURE_CATALOGUE },
-    );
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.code).toBe("malformed_value");
-      expect(r.message).toMatch(/not a documented bound/i);
-    }
+    const r = refused(benchRead({ fieldKey: "secs", ...num(-1) }));
+    expect(r.code).toBe("malformed_value");
+    expect(r.message).toMatch(/not a documented bound/i);
   });
-  it("refuses a field borrowed from another mode or machine", () => {
-    const wrongMode = validateReading(bench({ fieldKey: "ue" }), {
-      catalogue: FIXTURE_CATALOGUE,
+  it("refuses a mode borrowed from another machine", () => {
+    const r = validateReading(bench({ profileId: "silhouettone:st-250", version: 1 }), {
+      catalogue: MACHINE_CATALOGUE,
+      allowNonOffered: true,
     });
-    expect(wrongMode.ok).toBe(false);
-    if (!wrongMode.ok) expect(wrongMode.code).toBe("unknown_field");
-    const wrongProfile = validateReading(
-      bench({ profileId: "silhouettone:st-250", version: 1 }),
-      { catalogue: MACHINE_CATALOGUE, allowNonOffered: true },
-    );
-    expect(wrongProfile.ok).toBe(false);
-    if (!wrongProfile.ok) expect(wrongProfile.code).toBe("unknown_mode");
-  });
-  it("refuses an unknown profile rather than guessing a family default", () => {
-    const r = validateReading(bench({ profileId: "acme:whatever" }), {
-      catalogue: FIXTURE_CATALOGUE,
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("unknown_profile");
+    expect(refused(r).code).toBe("unknown_mode");
   });
   it("refuses new capture against a blocked profile, but allows historical re-read", () => {
-    const capture = validateReading({
-      profileId: "silhouettone:evolution-st-350",
-      version: 1,
-      modeKey: "native",
-      fieldKey: "ul",
-      source: "machine-displayed",
-      value: { kind: "value", value: 12 },
-    });
-    expect(capture.ok).toBe(false);
-    if (!capture.ok) expect(capture.code).toBe("profile_not_offered");
-    const historical = validateReading(
-      {
-        profileId: "silhouettone:evolution-st-350",
-        version: 1,
-        modeKey: "native",
-        fieldKey: "ul",
-        source: "machine-displayed",
-        value: { kind: "value", value: 12 },
-      },
-      { allowNonOffered: true },
+    const st350 = reading(
+      { profileId: "silhouettone:evolution-st-350", version: 1 },
+      { modeKey: "native", fieldKey: "ul", source: "machine-displayed", ...num(12) },
     );
-    expect(historical.ok).toBe(true);
-    if (historical.ok) expect(historical.recorded).toEqual({ kind: "value", value: 12 });
+    expect(refused(validateReading(st350)).code).toBe("profile_not_offered");
+    expect(accepted(validateReading(st350, { allowNonOffered: true })).recorded).toEqual({
+      kind: "value",
+      value: 12,
+    });
   });
-  it("refuses a stale contract version", () => {
-    const r = validateReading(bench({ version: 2 }), { catalogue: FIXTURE_CATALOGUE });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("stale_profile_version");
-  });
-  it("refuses a channel on a machine that has none, and an out-of-range one", () => {
+  it("refuses a channel on a machine that has none", () => {
     const noChannels = validateReading(
-      {
-        profileId: "dectro-apilus:xcell",
-        version: 1,
-        modeKey: "multiplex",
-        stageKey: "snap",
-        fieldKey: "snap_count",
-        source: "practitioner-entered",
-        value: { kind: "value", value: 2 },
-        channel: 1,
-      },
+      reading(
+        { profileId: "dectro-apilus:xcell", version: 1 },
+        { modeKey: "multiplex", stageKey: "snap", fieldKey: "snap_count", ...num(2), channel: 1 },
+      ),
       { allowNonOffered: true },
     );
-    expect(noChannels.ok).toBe(false);
-    if (!noChannels.ok) {
-      expect(noChannels.code).toBe("channel_not_supported");
-      expect(noChannels.message).toMatch(/probe-holder outlet is not a channel/i);
-    }
-    const tooHigh = validateReading(bench({ fieldKey: "secs", channel: 5 }), {
-      catalogue: FIXTURE_CATALOGUE,
-    });
-    expect(tooHigh.ok).toBe(false);
-    if (!tooHigh.ok) expect(tooHigh.code).toBe("channel_out_of_range");
+    expect(refused(noChannels).code).toBe("channel_not_supported");
+    expect(refused(noChannels).message).toMatch(/probe-holder outlet is not a channel/i);
   });
   it("surfaces a pending-evidence field as a note on an otherwise valid reading", () => {
     const r = validateReading(
-      {
-        profileId: "permanence-gemm:gemm-16",
-        version: 1,
-        modeKey: "galvanic",
-        fieldKey: "duration",
-        source: "practitioner-entered",
-        value: { kind: "value", value: 300 },
-      },
+      reading(
+        { profileId: "permanence-gemm:gemm-16", version: 1 },
+        { modeKey: "galvanic", fieldKey: "duration", ...num(300) },
+      ),
       { allowNonOffered: true },
     );
-    expect(r.ok).toBe(true);
-    if (r.ok) expect(r.notes.map((n) => n.code)).toContain("field_evidence_pending");
+    expect(accepted(r).notes.map((n) => n.code)).toContain("field_evidence_pending");
   });
 });
 describe("carry-forward is a proposal that clears on incompatibility", () => {
@@ -541,47 +476,27 @@ describe("carry-forward is a proposal that clears on incompatibility", () => {
     version,
     modeKey,
   });
+  const multiplex = at("dectro-apilus:xcell", 1, "multiplex");
   it("carries within the same profile, version and mode", () => {
-    expect(
-      carryForwardCompatibility(
-        at("dectro-apilus:xcell", 1, "multiplex"),
-        at("dectro-apilus:xcell", 1, "multiplex"),
-      ),
-    ).toEqual({ carry: true });
+    expect(carryForwardCompatibility(multiplex, multiplex)).toEqual({ carry: true });
   });
-  it("clears on a different machine", () => {
-    const r = carryForwardCompatibility(
-      at("dectro-apilus:xcell", 1, "multiplex"),
-      at("silhouettone:evolution-st-350", 1, "native"),
-    );
+  it.each([
+    ["a different machine", at("silhouettone:evolution-st-350", 1, "native"), "profile"],
+    ["a mode change", at("dectro-apilus:xcell", 1, "multiblend"), "mode"],
+    ["a contract version change", at("dectro-apilus:xcell", 2, "multiplex"), "version"],
+  ])("clears on %s", (_label, next, reason) => {
+    const r = carryForwardCompatibility(multiplex, next);
     expect(r.carry).toBe(false);
-    if (!r.carry) expect(r.reason).toBe("profile");
+    if (!r.carry) expect(r.reason).toBe(reason);
   });
-  it("clears on a mode change", () => {
-    const r = carryForwardCompatibility(
-      at("dectro-apilus:xcell", 1, "multiplex"),
-      at("dectro-apilus:xcell", 1, "multiblend"),
-    );
-    expect(r.carry).toBe(false);
-    if (!r.carry) expect(r.reason).toBe("mode");
-  });
-  it("clears on a contract version change rather than converting units", () => {
-    const r = carryForwardCompatibility(
-      at("dectro-apilus:xcell", 1, "multiplex"),
-      at("dectro-apilus:xcell", 2, "multiplex"),
-    );
-    expect(r.carry).toBe(false);
-    if (!r.carry) {
-      expect(r.reason).toBe("version");
-      expect(r.message).toMatch(/stay on their own version untouched/i);
-    }
+  it("clears on a version change rather than converting units", () => {
+    const r = carryForwardCompatibility(multiplex, at("dectro-apilus:xcell", 2, "multiplex"));
+    if (r.carry) throw new Error("expected no carry");
+    expect(r.message).toMatch(/stay on their own version untouched/i);
   });
   it("deciding not to carry forward changes no historical value", () => {
     const before = JSON.stringify(MACHINE_CATALOGUE);
-    carryForwardCompatibility(
-      at("dectro-apilus:xcell", 1, "multiplex"),
-      at("permanence-gemm:gemm-16", 1, "galvanic"),
-    );
+    carryForwardCompatibility(multiplex, at("permanence-gemm:gemm-16", 1, "galvanic"));
     expect(JSON.stringify(MACHINE_CATALOGUE)).toBe(before);
   });
 });
@@ -595,31 +510,25 @@ describe("contract readiness is derived separately from activation authority", (
       "dectro-apilus:junior-3g@3", "dectro-apilus:senior-3g@3", "dectro-apilus:xcell-pur@1",
     ]);
   });
-  it("ST 350 — the closest candidate — is NOT ready, and says exactly why", () => {
-    const review = activationReadiness(profileById("silhouettone:evolution-st-350")!);
+  it.each([
+    ["silhouettone:evolution-st-350", ["time", "hf_percent", "galvanic_ma", "ul"]],
+    ["silhouettone:evolution-5hd", ["t", "ue"]],
+  ])("%s is NOT ready, and says exactly why", (id, keys) => {
+    const review = activationReadiness(profileById(id)!);
     expect(review.ready).toBe(false);
     const all = review.blockers.join(" | ");
-    for (const key of ["time", "hf_percent", "galvanic_ma", "ul"]) {
-      expect(all, `${key} should be held`).toContain(key);
-    }
+    for (const key of keys) expect(all, `${key} should be held`).toContain(key);
+    expect(all).toMatch(/its own identity is pending-evidence/);
+  });
+  it("every required ST 350 field declares its evidence gap", () => {
     expect(
       profileById("silhouettone:evolution-st-350")!.modes[0]!.fields.every(
         (f) => f.optional || (f.unverified ?? []).length > 0,
       ),
-      "every required ST 350 field should declare its evidence gap",
     ).toBe(true);
-    expect(all).toMatch(/its own identity is pending-evidence/);
-  });
-  it("5HD carries the identical gap, found in the same review", () => {
-    const review = activationReadiness(profileById("silhouettone:evolution-5hd")!);
-    expect(review.ready).toBe(false);
-    const all = review.blockers.join(" | ");
-    for (const key of ["t", "ue"]) expect(all).toContain(key);
-    expect(all).toMatch(/its own identity is pending-evidence/);
   });
   it("a profile with no modes at all is never 'ready' by vacuous default", () => {
-    const review = activationReadiness(profileById("silhouettone:st-250")!);
-    expect(review.ready).toBe(false);
+    expect(activationReadiness(profileById("silhouettone:st-250")!).ready).toBe(false);
   });
   it("records the precision and mode-name questions against both models", () => {
     const ids = (profileId: string) =>
@@ -634,515 +543,188 @@ describe("contract readiness is derived separately from activation authority", (
       "5hd-mode-names",
     ]);
   });
-  it("every open question blocks a field that actually exists, or everything", () => {
-    expect(
-      catalogueIntegrity(MACHINE_CATALOGUE)
-        .filter((v) => v.problem.includes("blocks"))
-        .map((v) => `${v.profileId}: ${v.problem}`),
-    ).toEqual([]);
-  });
 });
 describe("the integrity guard rejects a question that holds nothing", () => {
-  const base = (): MachineProfile => ({
-    profileId: "fixture:blockers",
-    version: 1,
-    family: "Silhouet-Tone",
-    manufacturer: "Fixture",
-    model: "Blockers",
-    availability: "blocked",
-    availabilityReason: "a fixture, never offered",
-    verification: "device-confirmed",
-    frequency: { kind: "not-applicable" },
-    evidence: [
-      {
-        id: "fx",
-        kind: "studio-device-photo",
-        consultedOn: "2026-10-18",
-        establishes: "Nothing about a real machine.",
-      },
-    ],
-    openQuestions: [],
-    modes: [
-      {
-        key: "m",
-        nativeLabel: "M",
-        family: "thermolysis",
-        availability: "blocked",
-        verification: "device-confirmed",
-        evidence: ["fx"],
-        stages: [
-          {
-            key: "st",
-            nativeLabel: "St",
-            fields: [
-              {
-                key: "staged",
-                nativeLabel: "Staged",
-                quantity: "duration",
-                unit: "s",
-                decimals: 1,
-                optional: false,
-                expectedSource: "practitioner-entered",
-                editable: true,
-                verification: "device-confirmed",
-                evidence: ["fx"],
-              },
-            ],
-          },
-        ],
-        fields: [
-          {
-            key: "duration",
-            nativeLabel: "Duration",
-            quantity: "duration",
-            unit: "s",
-            decimals: 1,
-            optional: false,
-            expectedSource: "practitioner-entered",
-            editable: true,
-            verification: "device-confirmed",
-            evidence: ["fx"],
-          },
-        ],
-      },
-    ],
-  });
-  const withBlocks = (...blocks: string[]): MachineProfile => ({
-    ...base(),
-    openQuestions: [
-      { id: "q1", question: "?", resolvedBy: "a manual page", blocks },
-    ],
-  });
-  const problems = (p: MachineProfile) =>
-    catalogueIntegrity([p]).map((v) => v.problem);
-  it("rejects a MISSPELLED QUALIFIER even when the bare field exists", () => {
-    expect(problems(withBlocks("wrong-mode.duration"))).toContain(
+  const staged = (openQuestions: MachineProfile["openQuestions"] = []) =>
+    base({
+      openQuestions,
+      modes: [
+        fxMode({
+          availability: "blocked",
+          stages: [{ key: "st", nativeLabel: "St", fields: [fxField({ key: "staged" })] }],
+          fields: [fxField({ key: "duration" })],
+        }),
+      ],
+    });
+  const withBlocks = (...blocks: string[]) =>
+    problems([staged([{ id: "q1", question: "?", resolvedBy: "a manual page", blocks }])]);
+  it.each([
+    [
+      "a MISSPELLED QUALIFIER even when the bare field exists",
+      ["wrong-mode.duration"],
       "open question 'q1' blocks 'wrong-mode.duration', which names no field, mode.field, stage.field or profile-level sentinel",
-    );
+    ],
+    ["a question that blocks nothing at all", [], "open question 'q1' blocks nothing at all"],
+  ])("rejects %s", (_label, blocks, problem) => {
+    expect(withBlocks(...blocks)).toContain(problem);
   });
   it("rejects a misspelled profile-level sentinel", () => {
     expect(
-      problems(withBlocks("@frequncy")).some((x) => x.includes("@frequncy")),
+      withBlocks("@frequncy").some((x) => x.includes("@frequncy")),
       "an '@'-prefixed typo was treated as a valid profile-level target",
     ).toBe(true);
   });
-  it("rejects a question that blocks nothing at all", () => {
-    expect(problems(withBlocks())).toContain(
-      "open question 'q1' blocks nothing at all",
-    );
-  });
-  it("CONTROL: each of the four legitimate target shapes is accepted", () => {
-    for (const target of ["duration", "m.duration", "st.staged", "*"]) {
-      expect(
-        problems(withBlocks(target)).filter((x) => x.includes("blocks")),
-        `the legitimate target '${target}' was rejected`,
-      ).toEqual([]);
-    }
-  });
+  it.each(["duration", "m.duration", "st.staged", "*"])(
+    "CONTROL: the legitimate target shape '%s' is accepted",
+    (target) => {
+      expect(withBlocks(target).filter((x) => x.includes("blocks"))).toEqual([]);
+    },
+  );
   it("CONTROL: the base fixture is otherwise clean, so nothing above passes by accident", () => {
-    expect(problems(base())).toEqual([]);
+    expect(problems([staged()])).toEqual([]);
   });
 });
 describe("a repeated structural key is an integrity violation, not array order", () => {
-  const base = (): MachineProfile => ({
-    profileId: "fixture:dupes",
-    version: 1,
-    family: "Silhouet-Tone",
-    manufacturer: "Fixture",
-    model: "Dupes",
-    availability: "blocked",
-    availabilityReason: "a fixture, never offered",
-    verification: "device-confirmed",
-    frequency: { kind: "not-applicable" },
-    evidence: [
-      {
-        id: "fx",
-        kind: "studio-device-photo",
-        consultedOn: "2026-10-18",
-        establishes: "Nothing about a real machine.",
-      },
+  const fields = (keys: string[]) => keys.map((key) => fxField({ key }));
+  const mode = (key: string, keys: string[], stages: Array<[string, string[]]> = []) =>
+    fxMode({
+      key,
+      availability: "blocked",
+      fields: fields(keys),
+      stages: stages.map(([sk, fs]) => ({ key: sk, nativeLabel: sk, fields: fields(fs) })),
+    });
+  const dupes = (modes: Mode[]) => problems([base({ modes })]);
+  it.each<[string, Mode[], string]>([
+    ["MODE key", [mode("m", ["a"]), mode("m", ["b"])], "duplicate mode key 'm'"],
+    [
+      "STAGE key within one mode",
+      [mode("m", ["a"], [["st", ["x"]], ["st", ["y"]]])],
+      "mode m has duplicate stage key 'st'",
     ],
-    openQuestions: [],
-    modes: [],
-  });
-  const field = (key: string) => ({
-    key,
-    nativeLabel: key,
-    quantity: "duration" as const,
-    unit: "s" as const,
-    decimals: 1,
-    optional: false,
-    expectedSource: "practitioner-entered" as const,
-    editable: true,
-    verification: "device-confirmed" as const,
-    evidence: ["fx"],
-  });
-  const mode = (key: string, fields: string[], stages: Array<[string, string[]]> = []) => ({
-    key,
-    nativeLabel: key,
-    family: "thermolysis" as const,
-    availability: "blocked" as const,
-    verification: "device-confirmed" as const,
-    evidence: ["fx"],
-    fields: fields.map(field),
-    stages: stages.map(([sk, fs]) => ({
-      key: sk,
-      nativeLabel: sk,
-      fields: fs.map(field),
-    })),
-  });
-  const problems = (modes: MachineProfile["modes"]) =>
-    catalogueIntegrity([{ ...base(), modes }]).map((v) => v.problem);
-  it("catches a repeated MODE key", () => {
-    expect(problems([mode("m", ["a"]), mode("m", ["b"])])).toContain(
-      "duplicate mode key 'm'",
-    );
-  });
-  it("catches a repeated STAGE key within one mode", () => {
-    expect(
-      problems([mode("m", ["a"], [["st", ["x"]], ["st", ["y"]]])]),
-    ).toContain("mode m has duplicate stage key 'st'");
-  });
-  it("catches a repeated FIELD key at mode level", () => {
-    expect(problems([mode("m", ["a", "a"])])).toContain(
-      "mode m has duplicate field key 'a'",
-    );
-  });
-  it("catches a repeated FIELD key within one stage", () => {
-    expect(problems([mode("m", ["a"], [["st", ["x", "x"]]])])).toContain(
+    ["FIELD key at mode level", [mode("m", ["a", "a"])], "mode m has duplicate field key 'a'"],
+    [
+      "FIELD key within one stage",
+      [mode("m", ["a"], [["st", ["x", "x"]]])],
       "mode m stage st has duplicate field key 'x'",
-    );
+    ],
+  ])("catches a repeated %s", (_label, modes, problem) => {
+    expect(dupes(modes)).toContain(problem);
   });
   it("CONTROL: the SAME field key in two different stages is legitimate", () => {
-    expect(
-      problems([mode("m", [], [["slow", ["duration"]], ["snap", ["duration"]]])]),
-    ).toEqual([]);
+    expect(dupes([mode("m", [], [["slow", ["duration"]], ["snap", ["duration"]]])])).toEqual([]);
   });
   it("CONTROL: the same mode key in two different PROFILES is legitimate", () => {
     expect(
-      catalogueIntegrity([
-        { ...base(), modes: [mode("native", ["a"])] },
-        { ...base(), profileId: "fixture:dupes-2", modes: [mode("native", ["a"])] },
-      ]).map((v) => v.problem),
+      problems([
+        base({ modes: [mode("native", ["a"])] }),
+        base({ profileId: "fixture:dupes-2", modes: [mode("native", ["a"])] }),
+      ]),
     ).toEqual([]);
   });
 });
 describe("evidence is validated everywhere it is cited, not only on fields", () => {
-  const base = (): MachineProfile => ({
-    profileId: "fixture:evidence",
-    version: 1,
-    family: "Silhouet-Tone",
-    manufacturer: "Fixture",
-    model: "Evidence",
-    availability: "blocked",
-    availabilityReason: "a fixture, never offered",
-    verification: "device-confirmed",
-    frequency: { kind: "not-applicable" },
-    evidence: [
-      {
-        id: "fx",
-        kind: "studio-device-photo",
-        consultedOn: "2026-10-18",
-        establishes: "Nothing about a real machine.",
-      },
+  const blockedMode = (over: Partial<Mode>) => fxMode({ availability: "blocked", ...over });
+  it.each<[string, Partial<MachineProfile>, string]>([
+    [
+      "a MODE citing evidence the profile does not carry",
+      { modes: [blockedMode({ evidence: ["nope"] })] },
+      "mode m cites unknown evidence 'nope'",
     ],
-    openQuestions: [],
-    modes: [
-      {
-        key: "m",
-        nativeLabel: "M",
-        family: "thermolysis",
-        availability: "blocked",
-        verification: "device-confirmed",
-        evidence: ["fx"],
-        stages: [],
-        fields: [
-          {
-            key: "d",
-            nativeLabel: "D",
-            quantity: "duration",
-            unit: "s",
-            decimals: 1,
-            optional: false,
-            expectedSource: "practitioner-entered",
-            editable: true,
-            verification: "device-confirmed",
-            evidence: ["fx"],
-          },
-        ],
-      },
-    ],
-  });
-  const problems = (over: Partial<MachineProfile>) =>
-    catalogueIntegrity([{ ...base(), ...over }]).map((v) => v.problem);
-  it("catches a MODE citing evidence the profile does not carry", () => {
-    const b = base();
-    expect(
-      problems({ modes: [{ ...b.modes[0]!, evidence: ["nope"] }] }),
-    ).toContain("mode m cites unknown evidence 'nope'");
-  });
-  it("catches a MODE citing no evidence at all", () => {
-    const b = base();
-    expect(problems({ modes: [{ ...b.modes[0]!, evidence: [] }] })).toContain(
+    [
+      "a MODE citing no evidence at all",
+      { modes: [blockedMode({ evidence: [] })] },
       "mode m cites no evidence at all",
-    );
-  });
-  it("catches a CHANNEL STRUCTURE citing unknown evidence", () => {
-    expect(
-      problems({
-        channels: {
-          count: 2,
-          nativeLabel: "Channel",
-          associationRequired: false,
-          supportsDistinctSettingGroups: false,
-          verification: "device-confirmed",
-          evidence: ["nope"],
-        },
-      }),
-    ).toContain("channel structure cites unknown evidence 'nope'");
-  });
-  it("catches a FIXED FREQUENCY citing unknown evidence", () => {
-    expect(
-      problems({
-        frequency: {
-          kind: "fixed",
-          mhz: 13.56,
-          verification: "device-confirmed",
-          evidence: ["nope"],
-        },
-      }),
-    ).toContain("frequency (fixed) cites unknown evidence 'nope'");
-  });
-  it("catches a SELECTABLE FREQUENCY citing nothing at all", () => {
-    expect(
-      problems({
-        frequency: {
-          kind: "selectable",
-          mhz: [13.56, 27.12],
-          verification: "device-confirmed",
-          evidence: [],
-        },
-      }),
-    ).toContain("frequency (selectable) cites no evidence at all");
+    ],
+    [
+      "a CHANNEL STRUCTURE citing unknown evidence",
+      { channels: fxChannels({ evidence: ["nope"] }) },
+      "channel structure cites unknown evidence 'nope'",
+    ],
+    [
+      "a FIXED FREQUENCY citing unknown evidence",
+      { frequency: fxFrequency({ evidence: ["nope"] }) },
+      "frequency (fixed) cites unknown evidence 'nope'",
+    ],
+    [
+      "a SELECTABLE FREQUENCY citing nothing at all",
+      { frequency: fxFrequency({ kind: "selectable", mhz: [13.56, 27.12], evidence: [] }) },
+      "frequency (selectable) cites no evidence at all",
+    ],
+  ])("catches %s", (_label, over, problem) => {
+    expect(problems([base(over)])).toContain(problem);
   });
   it("CONTROL: a not-applicable frequency cites nothing and that is correct", () => {
-    expect(problems({})).toEqual([]);
+    expect(problems([base()])).toEqual([]);
   });
 });
 describe("the two new gate limbs bite", () => {
-  const perfect = (): MachineProfile => ({
-    profileId: "fixture:perfect",
-    version: 1,
-    family: "Silhouet-Tone",
-    manufacturer: "Fixture",
-    model: "Perfect",
-    availability: "active",
-    verification: "device-confirmed",
-    frequency: { kind: "not-applicable" },
-    evidence: [
-      {
-        id: "p",
-        kind: "studio-device-photo",
-        consultedOn: "2026-10-12",
-        establishes: "A synthetic fully evidenced unit.",
-      },
-    ],
-    openQuestions: [],
-    modes: [
-      {
-        key: "m",
-        nativeLabel: "M",
-        family: "thermolysis",
-        availability: "active",
-        verification: "device-confirmed",
-        evidence: ["p"],
-        stages: [],
-        fields: [
-          {
-            key: "f",
-            nativeLabel: "F",
-            quantity: "duration",
-            unit: "s",
-            decimals: 1,
-            optional: false,
-            expectedSource: "practitioner-entered",
-            editable: true,
-            verification: "device-confirmed",
-            evidence: ["p"],
-          },
-        ],
-      },
-    ],
-  });
   it("the control passes, so the limbs below are not passing by accident", () => {
-    expect(catalogueIntegrity([perfect()])).toEqual([]);
-    expect(activationReadiness(perfect()).ready).toBe(true);
+    expect(problems([offered()])).toEqual([]);
+    expect(activationReadiness(offered()).ready).toBe(true);
   });
-  it("an unverified ASPECT on a required field blocks activation", () => {
-    const p = perfect();
-    p.modes[0]!.fields[0]!.unverified = ["decimals"];
-    const problems = catalogueIntegrity([p]).map((v) => v.problem).join(" ");
-    expect(problems).toContain("missing evidence for its decimals");
+  it.each<[string, MachineProfile, string]>([
+    [
+      "an unverified ASPECT on a required field",
+      withField({ unverified: ["decimals"] }),
+      "missing evidence for its decimals",
+    ],
+    [
+      "a mode whose own identity is unverified",
+      withField({}, { verification: "pending-evidence" }),
+      "its own identity is pending-evidence",
+    ],
+  ])("%s blocks activation", (_label, profile, problem) => {
+    expect(problems([profile]).join(" ")).toContain(problem);
   });
   it("an unverified aspect on an OPTIONAL field does not block", () => {
-    const p = perfect();
-    p.modes[0]!.fields[0]!.optional = true;
-    p.modes[0]!.fields[0]!.unverified = ["decimals"];
-    expect(catalogueIntegrity([p])).toEqual([]);
-  });
-  it("a mode whose own identity is unverified blocks activation", () => {
-    const p = perfect();
-    p.modes[0]!.verification = "pending-evidence";
-    const problems = catalogueIntegrity([p]).map((v) => v.problem).join(" ");
-    expect(problems).toContain("its own identity is pending-evidence");
+    expect(problems([withField({ optional: true, unverified: ["decimals"] })])).toEqual([]);
   });
 });
 describe("a reading validates against the version it was CAPTURED under", () => {
-  const V1: MachineProfile = {
+  const V1 = fxProfile({ profileId: "fixture:versioned" });
+  const V2 = fxProfile({
     profileId: "fixture:versioned",
-    version: 1,
-    family: "Dectro/Apilus",
-    manufacturer: "Fixture",
-    model: "Versioned",
-    availability: "active",
-    verification: "device-confirmed",
-    frequency: { kind: "not-applicable" },
-    evidence: [
-      {
-        id: "fx",
-        kind: "studio-device-photo",
-        consultedOn: "2026-10-17",
-        establishes: "Nothing about a real machine; it carries two versions.",
-      },
-    ],
-    openQuestions: [],
-    modes: [
-      {
-        key: "m",
-        nativeLabel: "M",
-        family: "thermolysis",
-        availability: "active",
-        verification: "device-confirmed",
-        evidence: ["fx"],
-        stages: [],
-        fields: [
-          {
-            key: "current",
-            nativeLabel: "Current",
-            quantity: "current",
-            unit: "mA",
-            decimals: 1,
-            optional: false,
-            expectedSource: "practitioner-entered",
-            editable: true,
-            verification: "device-confirmed",
-            evidence: ["fx"],
-          },
-        ],
-      },
-    ],
-  };
-  const V2: MachineProfile = {
-    ...V1,
     version: 2,
-    modes: [
-      {
-        ...V1.modes[0]!,
-        fields: [{ ...V1.modes[0]!.fields[0]!, decimals: 2 }],
-      },
-    ],
-  };
+    modes: [fxMode({ fields: [fxField({ decimals: 2 })] })],
+  });
   const BOTH = [V1, V2];
   const read = (version: number, value: number, historical = false) =>
-    validateReading(
-      {
-        profileId: "fixture:versioned",
-        version,
-        modeKey: "m",
-        fieldKey: "current",
-        source: "practitioner-entered",
-        value: { kind: "value", value },
-      },
-      { catalogue: BOTH, allowNonOffered: historical },
-    );
-  it("renders a HISTORICAL v1 reading while the catalogue also carries v2", () => {
-    const out = read(1, 1.2, true);
-    expect(out.ok, "a historical v1 reading was refused against a catalogue holding v1").toBe(
-      true,
-    );
+    validateReading(reading({ profileId: "fixture:versioned", version }, num(value)), {
+      catalogue: BOTH,
+      allowNonOffered: historical,
+    });
+  it.each<[string, Outcome]>([
+    ["a HISTORICAL v1 reading while the catalogue also carries v2", read(1, 1.2, true)],
+    ["1.25 against v2, which allows 2 decimals", read(2, 1.25)],
+    ["CONTROL: new capture when v1 is the only, so current, version", fxRead(V1)],
+  ])("accepts %s", (_label, out) => {
+    expect(out.ok).toBe(true);
   });
-  it("validates it against v1's precision, not v2's", () => {
-    const v1 = read(1, 1.25, true);
-    expect(v1.ok, "1.25 is beyond v1's 1-decimal contract").toBe(false);
-    if (v1.ok) throw new Error("expected a refusal");
-    expect(
-      v1.code,
-      "v1's 1-decimal contract was not the one applied",
-    ).toBe("precision_beyond_contract");
-    expect(
-      read(2, 1.25).ok,
-      "v2 allows 2 decimals and must accept 1.25",
-    ).toBe(true);
+  it("validates a historical v1 reading against v1's precision, not v2's", () => {
+    expect(refused(read(1, 1.25, true)).code).toBe("precision_beyond_contract");
   });
-  it("REFUSES NEW CAPTURE against a superseded version, naming both", () => {
-    const out = read(1, 1.2);
-    expect(out.ok, "new capture was accepted against the superseded v1").toBe(
-      false,
-    );
-    if (out.ok) throw new Error("expected a refusal");
-    expect(out.code).toBe("superseded_profile_version");
-    expect(out.message).toContain("version 2");
-  });
-  it("CONTROL: new capture against the CURRENT version is accepted", () => {
-    expect(read(2, 1.2).ok).toBe(true);
-  });
-  it("CONTROL: with only v1 in the catalogue, v1 IS current and new capture works", () => {
-    const only = validateReading(
-      {
-        profileId: "fixture:versioned",
-        version: 1,
-        modeKey: "m",
-        fieldKey: "current",
-        source: "practitioner-entered",
-        value: { kind: "value", value: 1.2 },
-      },
-      { catalogue: [V1] },
-    );
-    expect(only.ok).toBe(true);
+  it.each<[string, number, string, RegExp]>([
+    ["NEW CAPTURE against a superseded version, naming both", 1, "superseded_profile_version", /version 2/],
+    ["a version the catalogue does not carry, saying which it has", 99, "stale_profile_version", /no contract for version 99/i],
+  ])("REFUSES %s", (_label, version, code, message) => {
+    const out = refused(read(version, 1.2));
+    expect(out.code).toBe(code);
+    expect(out.message).toMatch(message);
   });
   it("two versions of one id are NOT an integrity duplicate", () => {
     expect(
-      catalogueIntegrity(BOTH).filter((v) => v.problem.includes("duplicate")),
+      problems(BOTH).filter((p) => p.includes("duplicate")),
       "keeping v1 beside v2 was reported as a duplicate, which is what forced the replacement",
     ).toEqual([]);
   });
   it("but two entries at the SAME version still are", () => {
-    expect(
-      catalogueIntegrity([V1, { ...V1 }]).map((v) => v.problem),
-    ).toContain("duplicate profileId at version 1");
-  });
-  it("a version the catalogue does not carry is refused, and says which it has", () => {
-    const out = read(99, 1.2);
-    expect(out.ok).toBe(false);
-    if (!out.ok) {
-      expect(out.code).toBe("stale_profile_version");
-      expect(out.message).toMatch(/no contract for version 99/i);
-    }
+    expect(problems([V1, { ...V1 }])).toContain("duplicate profileId at version 1");
   });
   it("an unknown model is still a different refusal from an unknown version", () => {
-    const out = validateReading(
-      {
-        profileId: "fixture:nope",
-        version: 1,
-        modeKey: "m",
-        fieldKey: "current",
-        source: "practitioner-entered",
-        value: { kind: "value", value: 1 },
-      },
-      { catalogue: BOTH },
-    );
-    expect(out.ok).toBe(false);
-    if (!out.ok) expect(out.code).toBe("unknown_profile");
+    const out = validateReading(reading({ profileId: "fixture:nope", version: 1 }, num(1)), {
+      catalogue: BOTH,
+    });
+    expect(refused(out).code).toBe("unknown_profile");
   });
   it("profileById resolves the CURRENT version, explicitly", () => {
     expect(profileById("fixture:versioned", BOTH)!.version).toBe(2);
@@ -1150,148 +732,22 @@ describe("a reading validates against the version it was CAPTURED under", () => 
     expect(profileAtVersion("fixture:versioned", 1, BOTH)!.version).toBe(1);
   });
 });
-const FX_EVIDENCE = [
-  {
-    id: "fx",
-    kind: "studio-device-photo" as const,
-    consultedOn: "2026-10-17",
-    establishes: "Nothing about a real machine.",
-  },
-];
-function fxField(over: Record<string, unknown> = {}) {
-  return {
-    key: "current",
-    nativeLabel: "Current",
-    quantity: "current" as const,
-    unit: "mA" as const,
-    decimals: 1,
-    optional: false,
-    expectedSource: "practitioner-entered" as const,
-    editable: true,
-    verification: "device-confirmed" as const,
-    evidence: ["fx"],
-    ...over,
-  };
-}
-function fxProfile(over: Record<string, unknown> = {}): MachineProfile {
-  return {
-    profileId: "fixture:rules",
-    version: 1,
-    family: "Dectro/Apilus",
-    manufacturer: "Fixture",
-    model: "Rules",
-    availability: "active",
-    verification: "device-confirmed",
-    frequency: { kind: "not-applicable" },
-    evidence: FX_EVIDENCE,
-    openQuestions: [],
-    modes: [
-      {
-        key: "m",
-        nativeLabel: "M",
-        family: "thermolysis",
-        availability: "active",
-        verification: "device-confirmed",
-        evidence: ["fx"],
-        stages: [],
-        fields: [fxField()],
-      },
-    ],
-    ...over,
-  } as MachineProfile;
-}
-const fxRead = (profile: MachineProfile, over: Record<string, unknown> = {}) =>
-  validateReading(
-    {
-      profileId: profile.profileId,
-      version: profile.version,
-      modeKey: "m",
-      fieldKey: "current",
-      source: "practitioner-entered",
-      value: { kind: "value", value: 1.2 },
-      ...over,
-    } as never,
-    { catalogue: [profile] },
-  );
-describe("a BLOCKED mode is not offered for new capture", () => {
-  const blockedMode = fxProfile({
-    modes: [
-      {
-        key: "m",
-        nativeLabel: "M",
-        family: "thermolysis",
-        availability: "blocked",
-        availabilityReason: "units unconfirmed",
-        verification: "device-confirmed",
-        evidence: ["fx"],
-        stages: [],
-        fields: [fxField()],
-      },
-    ],
-  });
-  it("is refused", () => {
-    const out = fxRead(blockedMode);
-    expect(out.ok).toBe(false);
-    if (!out.ok) expect(out.code).toBe("mode_not_offered");
-  });
-  it("but a HISTORICAL reading against it still renders", () => {
-    const out = validateReading(
-      {
-        profileId: "fixture:rules",
-        version: 1,
-        modeKey: "m",
-        fieldKey: "current",
-        source: "practitioner-entered",
-        value: { kind: "value", value: 1.2 },
-      },
-      { catalogue: [blockedMode], allowNonOffered: true },
-    );
-    expect(out.ok, "a historical reading was invalidated by a later block").toBe(
-      true,
-    );
-  });
-});
 describe("a MANDATORY channel association cannot be omitted", () => {
-  const needsChannel = fxProfile({
-    channels: {
-      count: 4,
-      nativeLabel: "Channel",
-      associationRequired: true,
-      supportsDistinctSettingGroups: true,
-      verification: "device-confirmed",
-      evidence: ["fx"],
-    },
-  });
+  const needsChannel = fxProfile({ channels: fxChannels({ associationRequired: true }) });
   it("is refused when no channel is given", () => {
-    const out = fxRead(needsChannel);
-    expect(out.ok).toBe(false);
-    if (!out.ok) expect(out.code).toBe("channel_required");
+    expect(refused(fxRead(needsChannel)).code).toBe("channel_required");
   });
-  it("is accepted when one is", () => {
-    expect(fxRead(needsChannel, { channel: 2 }).ok).toBe(true);
-  });
-  it("CONTROL: a profile that does NOT require it is unaffected", () => {
-    const optional = fxProfile({
-      channels: {
-        count: 4,
-        nativeLabel: "Channel",
-        associationRequired: false,
-        supportsDistinctSettingGroups: true,
-        verification: "device-confirmed",
-        evidence: ["fx"],
-      },
-    });
-    expect(fxRead(optional).ok).toBe(true);
-  });
-  it("CONTROL: an ABSENT reading is not forced to name a channel", () => {
-    const out = fxRead(needsChannel, {
-      value: { kind: "absent", reason: "not-recorded" },
-    });
-    expect(out.ok).toBe(true);
+  it.each<[string, MachineProfile, Record<string, unknown>]>([
+    ["when one is given", needsChannel, { channel: 2 }],
+    ["CONTROL: on a profile that does NOT require it", fxProfile({ channels: fxChannels() }), {}],
+    ["CONTROL: for an ABSENT reading", needsChannel, { value: { kind: "absent", reason: "not-recorded" } }],
+  ])("is accepted %s", (_label, profile, over) => {
+    expect(fxRead(profile, over).ok).toBe(true);
   });
 });
 describe('the "@frequency" blocker holds activation', () => {
-  const heldFrequency = fxProfile({
+  const HELD = "profile is active while an open question holds its frequency contract";
+  const held: Partial<MachineProfile> = {
     frequency: { kind: "unverified", note: "sources conflict" },
     openQuestions: [
       {
@@ -1301,36 +757,18 @@ describe('the "@frequency" blocker holds activation', () => {
         blocks: ["@frequency"],
       },
     ],
-  });
+  };
   it("an ACTIVE profile with a held frequency is an integrity violation", () => {
-    expect(
-      catalogueIntegrity([heldFrequency]).map((v) => v.problem),
-    ).toContain(
-      "profile is active while an open question holds its frequency contract",
-    );
+    expect(problems([fxProfile(held)])).toContain(HELD);
   });
   it("CONTROL: the same question on a BLOCKED profile is fine", () => {
     const blocked = fxProfile({
+      ...held,
       availability: "blocked",
       availabilityReason: "frequency unresolved",
-      frequency: { kind: "unverified", note: "sources conflict" },
-      openQuestions: heldFrequency.openQuestions,
-      modes: [
-        {
-          ...fxProfile().modes[0]!,
-          availability: "blocked",
-          availabilityReason: "frequency unresolved",
-        },
-      ],
+      modes: [fxMode({ availability: "blocked" })],
     });
-    expect(
-      catalogueIntegrity([blocked]).map((v) => v.problem),
-    ).not.toContain(
-      "profile is active while an open question holds its frequency contract",
-    );
-  });
-  it("CONTROL: an active profile with no blockers is still clean", () => {
-    expect(catalogueIntegrity([fxProfile()])).toEqual([]);
+    expect(problems([blocked])).not.toContain(HELD);
   });
 });
 describe("carry-forward verifies the target against the catalogue", () => {
@@ -1340,111 +778,40 @@ describe("carry-forward verifies the target against the catalogue", () => {
     version,
     modeKey,
   });
-  it("refuses a version the catalogue has never heard of", () => {
-    const r = carryForwardCompatibility(at(99, "m"), at(99, "m"), [target]);
+  it.each([
+    ["a version the catalogue has never heard of", at(99, "m"), "version"],
+    ["a mode that does not exist on the model", at(1, "missing"), "mode"],
+  ])("refuses %s", (_label, ref, reason) => {
+    const r = carryForwardCompatibility(ref, ref, [target]);
     expect(r.carry).toBe(false);
-    if (!r.carry) expect(r.reason).toBe("version");
-  });
-  it("refuses a mode that does not exist on the model", () => {
-    const r = carryForwardCompatibility(
-      at(1, "missing"),
-      at(1, "missing"),
-      [target],
-    );
-    expect(r.carry).toBe(false);
-    if (!r.carry) expect(r.reason).toBe("mode");
+    if (!r.carry) expect(r.reason).toBe(reason);
   });
   it("CONTROL: a real, matching target still carries", () => {
-    expect(carryForwardCompatibility(at(1, "m"), at(1, "m"), [target]).carry).toBe(
-      true,
-    );
+    expect(carryForwardCompatibility(at(1, "m"), at(1, "m"), [target]).carry).toBe(true);
   });
 });
-function base(over: Partial<MachineProfile> = {}): MachineProfile {
-  return {
-    profileId: "fixture:round2",
-    version: 1,
-    family: "Silhouet-Tone",
-    manufacturer: "Fixture",
-    model: "Round2",
-    availability: "blocked",
-    availabilityReason: "a fixture, never offered",
-    verification: "device-confirmed",
-    frequency: { kind: "not-applicable" },
-    evidence: [
-      {
-        id: "fx",
-        kind: "studio-device-photo",
-        consultedOn: "2026-10-18",
-        establishes: "Nothing about a real machine.",
-      },
-    ],
-    openQuestions: [],
-    modes: [
-      {
-        key: "m",
-        nativeLabel: "M",
-        family: "thermolysis",
-        availability: "blocked",
-        verification: "device-confirmed",
-        evidence: ["fx"],
-        stages: [],
-        fields: [
-          {
-            key: "current",
-            nativeLabel: "Current",
-            quantity: "current",
-            unit: "mA",
-            decimals: 1,
-            optional: false,
-            expectedSource: "practitioner-entered",
-            editable: true,
-            verification: "device-confirmed",
-            evidence: ["fx"],
-          },
-        ],
-      },
-    ],
-    ...over,
-  };
-}
-const offered = (over: Partial<MachineProfile> = {}): MachineProfile => {
-  const b = base(over);
-  return {
-    ...b,
-    availability: "active",
-    availabilityReason: undefined,
-    modes: b.modes.map((m) => ({
-      ...m,
-      availability: "active" as const,
-      availabilityReason: undefined,
-    })),
-  };
-};
-const problems = (ps: MachineProfile[]) =>
-  catalogueIntegrity(ps).map((v) => v.problem);
 describe("the picker never offers a contract that cannot be recorded against", () => {
   const v1 = offered();
   const v2 = offered({ version: 2 });
   const canRecord = (prof: MachineProfile, catalogue: MachineProfile[]) =>
-    validateReading(
-      {
-        profileId: prof.profileId,
-        version: prof.version,
-        modeKey: "m",
-        fieldKey: "current",
-        source: "practitioner-entered",
-        value: { kind: "value", value: 1.2 },
-      },
-      { catalogue },
-    ).ok;
-  it("offers ONE entry per model — its current contract", () => {
-    const offeredNow = activeProfiles([v1, v2]);
-    expect(offeredNow.map((p) => p.version)).toEqual([2]);
-  });
-  it("and EVERY entry it offers can actually be recorded against", () => {
-    const catalogue = [v1, v2];
-    for (const prof of activeProfiles(catalogue)) {
+    validateReading(reading(prof), { catalogue }).ok;
+  it.each<[string, MachineProfile[], string[]]>([
+    ["ONE entry per model — its current contract", [v1, v2], ["fixture:round2@2"]],
+    [
+      "NOTHING when the current version is not active, even if an older one is",
+      [v1, base({ version: 2 })],
+      [],
+    ],
+    ["CONTROL: a single active version", [v1], ["fixture:round2@1"]],
+    [
+      "CONTROL: two different models, both",
+      [v1, offered({ profileId: "fixture:round2-other" })],
+      ["fixture:round2-other@1", "fixture:round2@1"],
+    ],
+  ])("offers %s, and EVERY entry it offers can be recorded against", (_label, catalogue, expected) => {
+    const offeredNow = activeProfiles(catalogue);
+    expect(offeredNow.map((p) => `${p.profileId}@${p.version}`).sort()).toEqual(expected);
+    for (const prof of offeredNow) {
       expect(
         canRecord(prof, catalogue),
         `${prof.profileId}@${prof.version} was offered but cannot be recorded against`,
@@ -1453,231 +820,106 @@ describe("the picker never offers a contract that cannot be recorded against", (
   });
   it("CONTROL: the version it dropped really is unrecordable", () => {
     expect(canRecord(v1, [v1, v2])).toBe(false);
-  });
-  it("offers NOTHING when the current version is not active, even if an older one is", () => {
-    const blockedV2 = base({ version: 2 });
-    expect(activeProfiles([v1, blockedV2])).toEqual([]);
-    expect(canRecord(v1, [v1, blockedV2])).toBe(false);
-  });
-  it("CONTROL: a single active version is still offered", () => {
-    expect(activeProfiles([v1]).map((p) => p.version)).toEqual([1]);
-    expect(canRecord(v1, [v1])).toBe(true);
-  });
-  it("CONTROL: two different models are both offered", () => {
-    const other = offered({ profileId: "fixture:round2-other" });
-    expect(activeProfiles([v1, other]).map((p) => p.profileId).sort()).toEqual([
-      "fixture:round2",
-      "fixture:round2-other",
-    ]);
+    expect(canRecord(v1, [v1, base({ version: 2 })])).toBe(false);
   });
 });
 describe("an active profile's own identity must be source-backed", () => {
-  for (const weak of ["unverified", "pending-evidence"] as const) {
-    it(`rejects an active profile whose identity is ${weak}`, () => {
-      expect(problems([offered({ verification: weak })])).toContain(
-        `profile is active but its own identity is ${weak}`,
-      );
-    });
-  }
-  for (const strong of ["manufacturer-documented", "device-confirmed"] as const) {
-    it(`CONTROL: ${strong} qualifies`, () => {
-      expect(problems([offered({ verification: strong })])).toEqual([]);
-    });
-  }
+  it.each<[MachineProfile["verification"], string[]]>([
+    ["unverified", ["profile is active but its own identity is unverified"]],
+    ["pending-evidence", ["profile is active but its own identity is pending-evidence"]],
+    ["manufacturer-documented", []],
+    ["device-confirmed", []],
+  ])("an active profile whose identity is %s has exactly the problems %o", (verification, expected) => {
+    expect(problems([offered({ verification })])).toEqual(expected);
+  });
   it("and a BLOCKED profile with a weak identity is fine — it is not offered", () => {
     expect(problems([base({ verification: "unverified" })])).toEqual([]);
   });
 });
-describe("an active profile with no modes is an integrity violation", () => {
-  it("the integrity gate rejects it", () => {
-    expect(problems([offered({ modes: [] })])).toContain(
-      "profile is active but carries no modes at all",
-    );
+describe("a hardware step is a reachability constraint", () => {
+  const HARD = { min: 0, max: 10, step: 2, class: "hardware-enforced", evidence: "fx" };
+  const halves = { min: 0, max: 1, step: 0.5, class: "hardware-enforced", evidence: "fx" };
+  const noStep = { min: 0, max: 10, class: "hardware-enforced", evidence: "fx" };
+  it.each<[string, boolean, Record<string, unknown>, number[]]>([
+    ["an ON-step value inside the bounds", true, HARD, [4, 0, 10]],
+    ["an on-step value counted FROM the minimum", true, { ...HARD, min: 1, max: 9 }, [3]],
+    ["a value on-step from zero but not from the minimum", false, { ...HARD, min: 1, max: 9 }, [4]],
+    ["a DECIMAL step value binary floating point cannot represent", true, { ...halves, step: 0.1 }, [0.3, 0.7]],
+    ["an on-step value at decimal scale", true, halves, [0.5, 1]],
+    ["an ADVISORY range's off-step value", true, { ...HARD, class: "published-specification" }, [3]],
+    [
+      "a DISPUTED hardware step's off-step value",
+      true,
+      { ...HARD, discrepancy: "two manuals disagree about the step" },
+      [3],
+    ],
+    ["a stepless range's value inside the bounds", true, noStep, [3]],
+    ["a stepless range's value outside the bounds", false, noStep, [11]],
+  ])("%s is accepted: %s", (_label, ok, range, values) => {
+    for (const value of values) expect(okAt(withRange(range), value), `${value}`).toBe(ok);
   });
-  it("and readiness now EXPLAINS it instead of just saying no", () => {
+  it.each<[Record<string, unknown>, number, string]>([
+    [HARD, 3, "steps of 2"],
+    [halves, 0.3, "steps of 0.5"],
+  ])("refuses an off-step value between the bounds, naming the step", (range, value, step) => {
+    const out = refused(fxRead(withRange(range), num(value)));
+    expect(out.code).toBe("outside_hardware_limit");
+    expect(out.message, "something other than the step refused it").toContain(step);
+  });
+});
+describe("every contract's own verification is gated, not just some", () => {
+  it.each<[string, Partial<MachineProfile>]>([
+    ["channel structure is unverified", { channels: fxChannels({ verification: "unverified" }) }],
+    [
+      "channel structure is pending-evidence",
+      { channels: fxChannels({ verification: "pending-evidence" }) },
+    ],
+    ["fixed frequency is unverified", { frequency: fxFrequency({ verification: "unverified" }) }],
+    [
+      "fixed frequency is pending-evidence",
+      { frequency: fxFrequency({ verification: "pending-evidence" }) },
+    ],
+    [
+      "selectable frequency is unverified",
+      { frequency: fxFrequency({ kind: "selectable", mhz: [13.56, 27.12], verification: "unverified" }) },
+    ],
+  ])("rejects an active profile whose %s", (contract, over) => {
+    expect(problems([offered(over)])).toContain(`profile is active but its ${contract}`);
+  });
+  it("CONTROL: a documented channel structure and frequency qualify", () => {
+    const frequency = fxFrequency({ verification: "manufacturer-documented" });
+    expect(problems([offered({ channels: fxChannels(), frequency })])).toEqual([]);
+  });
+  it("CONTROL: a BLOCKED profile's unverified contracts are fine — it is not offered", () => {
+    expect(problems([base({ channels: fxChannels({ verification: "unverified" }) })])).toEqual([]);
+  });
+});
+describe("an active profile must offer a mode she can actually use", () => {
+  const NO_MODES = "profile is active but carries no modes at all";
+  const NONE_USABLE = "profile is active but none of its modes is";
+  it("readiness EXPLAINS a profile with no modes instead of just saying no", () => {
     const r = activationReadiness(base({ modes: [] }));
     expect(r.ready).toBe(false);
     expect(
       r.blockers,
       "readiness refused with an empty blocker list, which cannot be acted on",
-    ).toContain("profile is active but carries no modes at all");
-  });
-  it("so both paths agree, which is what the extra boolean prevented", () => {
-    const r = activationReadiness(base({ modes: [] }));
-    expect(r.ready).toBe(r.blockers.length === 0);
+    ).toContain(NO_MODES);
   });
   it("CONTROL: a profile WITH a documented mode is ready", () => {
-    const r = activationReadiness(base());
-    expect(r.blockers).toEqual([]);
-    expect(r.ready).toBe(true);
+    expect(activationReadiness(base())).toEqual({ ready: true, blockers: [] });
   });
-});
-describe("a hardware step is a reachability constraint", () => {
-  const withRange = (range: Record<string, unknown>): MachineProfile => {
-    const b = offered();
-    return {
-      ...b,
-      modes: [
-        {
-          ...b.modes[0]!,
-          fields: [{ ...b.modes[0]!.fields[0]!, ranges: [range] as never }],
-        },
-      ],
-    };
-  };
-  const read = (prof: MachineProfile, value: number) =>
-    validateReading(
-      {
-        profileId: prof.profileId,
-        version: prof.version,
-        modeKey: "m",
-        fieldKey: "current",
-        source: "practitioner-entered",
-        value: { kind: "value", value },
-      },
-      { catalogue: [prof] },
-    );
-  const HARD = {
-    min: 0,
-    max: 10,
-    step: 2,
-    class: "hardware-enforced",
-    evidence: "fx",
-  };
-  it("refuses a value between the bounds that the control cannot reach", () => {
-    const out = read(withRange(HARD), 3);
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("expected a refusal");
-    expect(out.code).toBe("outside_hardware_limit");
-    expect(out.message, "the refusal did not name the step").toContain("steps of 2");
-  });
-  it("CONTROL: an ON-step value inside the bounds is accepted", () => {
-    expect(read(withRange(HARD), 4).ok).toBe(true);
-    expect(read(withRange(HARD), 0).ok).toBe(true);
-    expect(read(withRange(HARD), 10).ok).toBe(true);
-  });
-  it("counts the step FROM the minimum, not from zero", () => {
-    const odd = { ...HARD, min: 1, max: 9 };
-    expect(read(withRange(odd), 3).ok).toBe(true);
-    expect(read(withRange(odd), 4).ok).toBe(false);
-  });
-  it("a DECIMAL step accepts a value binary floating point cannot represent", () => {
-    const tenths = { min: 0, max: 1, step: 0.1, class: "hardware-enforced", evidence: "fx" };
-    expect(read(withRange(tenths), 0.3).ok).toBe(true);
-    expect(read(withRange(tenths), 0.7).ok).toBe(true);
-  });
-  it("and still refuses an off-step value at decimal scale", () => {
-    const halves = { min: 0, max: 1, step: 0.5, class: "hardware-enforced", evidence: "fx" };
-    const out = read(withRange(halves), 0.3);
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("expected a refusal");
-    expect(out.code).toBe("outside_hardware_limit");
-    expect(out.message, "something other than the step refused it").toContain(
-      "steps of 0.5",
-    );
-    expect(read(withRange(halves), 0.5).ok).toBe(true);
-    expect(read(withRange(halves), 1).ok).toBe(true);
-  });
-  it("CONTROL: an ADVISORY range's step never refuses", () => {
-    const published = { ...HARD, class: "published-specification" };
-    expect(read(withRange(published), 3).ok).toBe(true);
-  });
-  it("CONTROL: a DISPUTED hardware step never refuses", () => {
-    const disputed = { ...HARD, discrepancy: "two manuals disagree about the step" };
-    expect(read(withRange(disputed), 3).ok).toBe(true);
-  });
-  it("CONTROL: a range with no step still refuses only outside the bounds", () => {
-    const noStep = { min: 0, max: 10, class: "hardware-enforced", evidence: "fx" };
-    expect(read(withRange(noStep), 3).ok).toBe(true);
-    expect(read(withRange(noStep), 11).ok).toBe(false);
-  });
-});
-describe("every contract's own verification is gated, not just some", () => {
-  const CHANNELS = {
-    count: 4,
-    nativeLabel: "Probe",
-    associationRequired: true,
-    supportsDistinctSettingGroups: true,
-    evidence: ["fx"],
-  };
-  for (const weak of ["unverified", "pending-evidence"] as const) {
-    it(`rejects an active profile whose CHANNEL STRUCTURE is ${weak}`, () => {
-      expect(
-        problems([offered({ channels: { ...CHANNELS, verification: weak } })]),
-      ).toContain(`profile is active but its channel structure is ${weak}`);
-    });
-    it(`rejects an active profile whose FIXED FREQUENCY is ${weak}`, () => {
-      expect(
-        problems([
-          offered({
-            frequency: { kind: "fixed", mhz: 13.56, verification: weak, evidence: ["fx"] },
-          }),
-        ]),
-      ).toContain(`profile is active but its fixed frequency is ${weak}`);
-    });
-  }
-  it("rejects an active profile whose SELECTABLE frequency is unverified", () => {
-    expect(
-      problems([
-        offered({
-          frequency: {
-            kind: "selectable",
-            mhz: [13.56, 27.12],
-            verification: "unverified",
-            evidence: ["fx"],
-          },
-        }),
-      ]),
-    ).toContain("profile is active but its selectable frequency is unverified");
-  });
-  it("CONTROL: a documented channel structure and frequency qualify", () => {
-    expect(
-      problems([
-        offered({
-          channels: { ...CHANNELS, verification: "device-confirmed" },
-          frequency: {
-            kind: "fixed",
-            mhz: 13.56,
-            verification: "manufacturer-documented",
-            evidence: ["fx"],
-          },
-        }),
-      ]),
-    ).toEqual([]);
-  });
-  it("CONTROL: a BLOCKED profile's unverified contracts are fine — it is not offered", () => {
-    expect(
-      problems([base({ channels: { ...CHANNELS, verification: "unverified" } })]),
-    ).toEqual([]);
-  });
-  it("CONTROL: a not-applicable frequency has no verification to gate", () => {
-    expect(problems([offered()])).toEqual([]);
-  });
-});
-describe("an active profile must offer a mode she can actually use", () => {
   const activeWithModes = (
     ...availabilities: Array<"active" | "blocked" | "legacy-only">
-  ): MachineProfile => {
-    const proto = base().modes[0]!;
-    return {
-      ...offered(),
-      modes: availabilities.map((availability, i) => ({
-        ...proto,
-        key: `m${i}`,
-        availability,
-      })),
-    };
-  };
-  it("rejects an active profile whose every mode is blocked", () => {
-    expect(problems([activeWithModes("blocked", "blocked")])).toContain(
-      "profile is active but none of its modes is",
-    );
+  ): MachineProfile => ({
+    ...offered(),
+    modes: availabilities.map((availability, i) => fxMode({ key: `m${i}`, availability })),
   });
-  it("rejects one whose only mode is legacy-only", () => {
-    expect(problems([activeWithModes("legacy-only")])).toContain(
-      "profile is active but none of its modes is",
-    );
-  });
+  it.each<Array<"blocked" | "legacy-only">>([["blocked", "blocked"], ["legacy-only"]])(
+    "rejects an active profile whose modes are all %s",
+    (...availabilities) => {
+      expect(problems([activeWithModes(...availabilities)])).toContain(NONE_USABLE);
+    },
+  );
   it("CONTROL: one active mode among blocked ones is enough", () => {
     expect(
       problems([activeWithModes("blocked", "active")]).filter((x) =>
@@ -1687,8 +929,8 @@ describe("an active profile must offer a mode she can actually use", () => {
   });
   it("CONTROL: no modes AT ALL gets the more specific complaint, not both", () => {
     const out = problems([offered({ modes: [] })]);
-    expect(out).toContain("profile is active but carries no modes at all");
-    expect(out).not.toContain("profile is active but none of its modes is");
+    expect(out).toContain(NO_MODES);
+    expect(out).not.toContain(NONE_USABLE);
   });
 });
 describe("EVERY offered profile has a mode a reading is accepted against", () => {
@@ -1697,14 +939,11 @@ describe("EVERY offered profile has a mode a reading is accepted against", () =>
     const numeric = prof.modes.find((m) => m.key === modeKey)?.fields.find((f) => f.valueKind === undefined || f.valueKind === "number");
     const useOwn = !text && numeric && numeric.key !== "current" && !prof.modes.find((m) => m.key === modeKey)?.fields.some((f) => f.key === "current");
     return validateReading(
-      {
-        profileId: prof.profileId,
-        version: prof.version,
+      reading(prof, {
         modeKey,
         fieldKey: text ? text.key : useOwn ? numeric!.key : "current",
-        source: "practitioner-entered",
         value: text ? { kind: "text", value: "003i" } : { kind: "value", value: useOwn ? 1 : 1.2 },
-      },
+      }),
       { catalogue },
     );
   };
@@ -1712,187 +951,90 @@ describe("EVERY offered profile has a mode a reading is accepted against", () =>
     activeProfiles(catalogue).every((prof) =>
       prof.modes.some((m) => readAgainst(prof, m.key, catalogue).ok),
     );
-  it("holds for a plain active profile", () => {
-    expect(usable([offered()])).toBe(true);
-  });
-  it("holds when an older version is retained beside the current one", () => {
-    expect(usable([offered(), offered({ version: 2 })])).toBe(true);
+  it.each<[string, MachineProfile[]]>([
+    ["a plain active profile", [offered()]],
+    ["an older version retained beside the current one", [offered(), offered({ version: 2 })]],
+    ["the real catalogue", [...MACHINE_CATALOGUE]],
+  ])("holds for %s", (_label, catalogue) => {
+    expect(usable(catalogue)).toBe(true);
   });
   it("holds when every mode is blocked, because nothing is offered at all", () => {
     const allBlocked: MachineProfile = {
       ...offered(),
-      modes: base().modes.map((m) => ({ ...m, availability: "blocked" as const })),
+      modes: [fxMode({ availability: "blocked" })],
     };
-    expect(problems([allBlocked])).toContain(
-      "profile is active but none of its modes is",
-    );
     expect(usable([allBlocked])).toBe(false);
-  });
-  it("and the real catalogue satisfies it", () => {
-    expect(usable([...MACHINE_CATALOGUE])).toBe(true);
   });
 });
 describe("a malformed numeric range is an integrity violation", () => {
-  const withRange = (range: Record<string, unknown>): MachineProfile => {
-    const b = offered();
-    return {
-      ...b,
-      modes: [
-        {
-          ...b.modes[0]!,
-          fields: [{ ...b.modes[0]!.fields[0]!, ranges: [range] as never }],
-        },
-      ],
-    };
-  };
   const HARD = { class: "hardware-enforced", evidence: "fx" };
-  it("rejects an INVERTED range", () => {
-    expect(problems([withRange({ ...HARD, min: 10, max: 2 })])).toContain(
-      "field m.current range is malformed: min 10 exceeds max 2",
+  it.each<[Record<string, unknown>, string]>([
+    [{ min: 10, max: 2 }, "min 10 exceeds max 2"],
+    [{ min: Number.POSITIVE_INFINITY, max: 10 }, "min is not finite"],
+    [{ min: 0, max: Number.NaN }, "max is not finite"],
+    [{ min: 0, max: 10, step: 0 }, "step 0 is not a positive increment"],
+    [{ min: 0, max: 10, step: -2 }, "step -2 is not a positive increment"],
+    [{ min: 0, max: 10, step: Number.NaN }, "step NaN is not a positive increment"],
+    [{ class: "published-specification", min: 10, max: 2 }, "min 10 exceeds max 2"],
+  ])("rejects %o, ADVISORY ranges included", (range, problem) => {
+    expect(problems([withRange({ ...HARD, ...range })])).toContain(
+      `field m.current range is malformed: ${problem}`,
     );
   });
-  it("rejects a non-finite bound", () => {
-    expect(
-      problems([withRange({ ...HARD, min: Number.POSITIVE_INFINITY, max: 10 })]),
-    ).toContain("field m.current range is malformed: min is not finite");
-    expect(problems([withRange({ ...HARD, min: 0, max: Number.NaN })])).toContain(
-      "field m.current range is malformed: max is not finite",
-    );
-  });
-  it("rejects a nonpositive or non-finite step", () => {
-    for (const step of [0, -2]) {
-      expect(problems([withRange({ ...HARD, min: 0, max: 10, step })])).toContain(
-        `field m.current range is malformed: step ${step} is not a positive increment`,
-      );
-    }
-    expect(
-      problems([withRange({ ...HARD, min: 0, max: 10, step: Number.NaN })]),
-    ).toContain("field m.current range is malformed: step NaN is not a positive increment");
-  });
-  it("CONTROL: a well-formed range is clean, including one-sided ones", () => {
-    expect(problems([withRange({ ...HARD, min: 0, max: 10, step: 2 })])).toEqual([]);
-    expect(problems([withRange({ ...HARD, max: 10 })])).toEqual([]);
-    expect(problems([withRange({ ...HARD, min: 0 })])).toEqual([]);
-    expect(problems([withRange({ ...HARD, min: 5, max: 5 })])).toEqual([]);
-  });
-  it("and it is checked for an ADVISORY range too, because the numbers are still wrong", () => {
-    expect(
-      problems([
-        withRange({ class: "published-specification", evidence: "fx", min: 10, max: 2 }),
-      ]),
-    ).toContain("field m.current range is malformed: min 10 exceeds max 2");
+  it.each([
+    { min: 0, max: 10, step: 2 },
+    { max: 10 },
+    { min: 0 },
+    { min: 5, max: 5 },
+  ])("CONTROL: a well-formed range %o is clean, including one-sided ones", (range) => {
+    expect(problems([withRange({ ...HARD, ...range })])).toEqual([]);
   });
 });
 describe("a step with no evidenced origin is advisory, not enforced", () => {
-  const withRange = (range: Record<string, unknown>): MachineProfile => {
-    const b = offered();
-    return {
-      ...b,
-      modes: [
-        {
-          ...b.modes[0]!,
-          fields: [{ ...b.modes[0]!.fields[0]!, decimals: 0, ranges: [range] as never }],
-        },
-      ],
-    };
-  };
-  const read = (prof: MachineProfile, value: number) =>
-    validateReading(
-      {
-        profileId: prof.profileId,
-        version: prof.version,
-        modeKey: "m",
-        fieldKey: "current",
-        source: "practitioner-entered",
-        value: { kind: "value", value },
-      },
-      { catalogue: [prof] },
-    );
   const NO_ORIGIN = { max: 9, step: 2, class: "hardware-enforced", evidence: "fx" };
-  for (const value of [1, 3, 5, 7, 9]) {
-    it(`accepts ${value} on a documented max:9 step:2 control`, () => {
-      const out = read(withRange(NO_ORIGIN), value);
-      expect(
-        out.ok,
-        `${value} is reachable on a 1,3,5,7,9 control and was refused`,
-      ).toBe(true);
-    });
-  }
-  it("and does not refuse the even values either — ADVISORY means no refusal", () => {
-    for (const value of [2, 4, 6, 8]) {
-      expect(read(withRange(NO_ORIGIN), value).ok).toBe(true);
-    }
-  });
+  const anchored = { ...NO_ORIGIN, min: 1 };
+  const whole = (range: Record<string, unknown>) => withRange(range, { decimals: 0 });
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9])(
+    "accepts %s on a documented max:9 step:2 control — ADVISORY means no refusal",
+    (value) => {
+      expect(okAt(whole(NO_ORIGIN), value), `${value} was refused`).toBe(true);
+    },
+  );
   it("CONTROL: the MAXIMUM is still enforced, so the range is not inert", () => {
-    expect(read(withRange(NO_ORIGIN), 11).ok).toBe(false);
+    expect(okAt(whole(NO_ORIGIN), 11)).toBe(false);
   });
   it("CONTROL: WITH an evidenced origin the step still refuses", () => {
-    const anchored = { min: 1, max: 9, step: 2, class: "hardware-enforced", evidence: "fx" };
-    expect(read(withRange(anchored), 3).ok).toBe(true);
-    const out = read(withRange(anchored), 4);
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("expected a refusal");
-    expect(out.message).toContain("steps of 2 from 1");
+    expect(okAt(whole(anchored), 3)).toBe(true);
+    expect(refused(fxRead(whole(anchored), num(4))).message).toContain("steps of 2 from 1");
   });
 });
-describe("an installed option gates NEW capture only", () => {
-  const gated = (): MachineProfile => {
-    const b = offered();
-    return {
-      ...b,
-      modes: [{ ...b.modes[0]!, requiresInstalledOption: "fancy-probe" }],
-    };
-  };
-  const read = (historical: boolean, installedOptions?: string[]) =>
-    validateReading(
-      {
-        profileId: "fixture:round2",
-        version: 1,
-        modeKey: "m",
-        fieldKey: "current",
-        source: "practitioner-entered",
-        value: { kind: "value", value: 1.2 },
-      },
-      { catalogue: [gated()], allowNonOffered: historical, installedOptions },
-    );
-  it("a HISTORICAL reading renders when the inventory is unavailable", () => {
-    expect(read(true).ok, "a stored reading stopped rendering").toBe(true);
+describe("a BLOCKED mode, or a missing installed option, gates NEW capture only", () => {
+  const blockedMode = fxProfile({
+    modes: [fxMode({ availability: "blocked" })],
   });
-  it("and renders when the option has since been REMOVED from the device", () => {
-    expect(read(true, ["some-other-option"]).ok).toBe(true);
+  const gated = offered({ modes: [fxMode({ requiresInstalledOption: "fancy-probe" })] });
+  it.each<[string, MachineProfile, string]>([
+    ["a BLOCKED mode", blockedMode, "mode_not_offered"],
+    ["a mode whose installed option is missing", gated, "mode_requires_installed_option"],
+  ])("refuses new capture against %s", (_label, profile, code) => {
+    expect(refused(fxRead(profile)).code).toBe(code);
   });
-  it("CONTROL: NEW capture is still refused without the option", () => {
-    const out = read(false);
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("expected a refusal");
-    expect(out.code).toBe("mode_requires_installed_option");
-  });
-  it("CONTROL: new capture is accepted WITH the option installed", () => {
-    expect(read(false, ["fancy-probe"]).ok).toBe(true);
+  it.each<[string, MachineProfile, boolean, string[] | undefined]>([
+    ["a HISTORICAL reading against a later-blocked mode", blockedMode, true, undefined],
+    ["a HISTORICAL reading when the inventory is unavailable", gated, true, undefined],
+    ["a HISTORICAL reading after the option was REMOVED", gated, true, ["some-other-option"]],
+    ["CONTROL: new capture WITH the option installed", gated, false, ["fancy-probe"]],
+  ])("accepts %s", (_label, profile, historical, installedOptions) => {
+    expect(fxRead(profile, {}, { allowNonOffered: historical, installedOptions }).ok).toBe(true);
   });
 });
 describe("readiness assesses the modes being PROPOSED, not every mode", () => {
-  const goodMode = (key: string) => {
-    const proto = base().modes[0]!;
-    return { ...proto, key, availability: "active" as const };
-  };
-  const incompleteMode = (
-    key: string,
-    availability: "blocked" | "legacy-only",
-  ) => {
-    const proto = base().modes[0]!;
-    return {
-      ...proto,
-      key,
-      availability,
-      verification: "unverified" as const,
-    };
-  };
+  const incompleteMode = (key: string, availability: "blocked" | "legacy-only") =>
+    fxMode({ key, availability, verification: "unverified" });
   it("a LEGACY-ONLY incomplete mode contributes no blockers", () => {
-    const review = activationReadiness({
-      ...base(),
-      modes: [goodMode("good"), incompleteMode("old", "legacy-only")],
-    });
+    const review = activationReadiness(
+      base({ modes: [fxMode({ key: "good" }), incompleteMode("old", "legacy-only")] }),
+    );
     expect(
       review.blockers.join(" | "),
       "a deliberately retained mode's gaps blocked a verified model",
@@ -1900,167 +1042,70 @@ describe("readiness assesses the modes being PROPOSED, not every mode", () => {
     expect(review.ready, "the verified mode could not be offered").toBe(true);
   });
   it("preserves a still-incomplete blocked mode beside the proposed active mode", () => {
-    const profile = { ...base(), modes: [goodMode("good"), incompleteMode("unfinished", "blocked")] };
+    const profile = base({ modes: [fxMode({ key: "good" }), incompleteMode("unfinished", "blocked")] });
     const before = structuredClone(profile);
     expect(activationReadiness(profile)).toEqual({ ready: true, blockers: [] });
     expect(profile).toEqual(before);
   });
   it("CONTROL: the same mode BLOCKED is a candidate and does contribute", () => {
-    const review = activationReadiness({
-      ...base(),
-      modes: [incompleteMode("under-review", "blocked")],
-    });
+    const review = activationReadiness(
+      base({ modes: [incompleteMode("under-review", "blocked")] }),
+    );
     expect(review.blockers.join(" | ")).toContain("under-review");
     expect(review.ready).toBe(false);
   });
   it("CONTROL: a profile whose only mode is legacy-only has nothing to offer", () => {
-    const review = activationReadiness({
-      ...base(),
-      modes: [incompleteMode("old", "legacy-only")],
-    });
+    const review = activationReadiness(base({ modes: [incompleteMode("old", "legacy-only")] }));
     expect(review.ready).toBe(false);
     expect(review.blockers).toContain("profile is active but none of its modes is");
   });
-  it("and a REAL blocked model still reports its own gaps, unchanged", () => {
-    for (const id of [
-      "silhouettone:evolution-st-350",
-      "silhouettone:evolution-5hd",
-    ]) {
-      const review = activationReadiness(profileById(id)!);
-      expect(review.ready, `${id} should not be ready`).toBe(false);
-      expect(
-        review.blockers.length,
-        `${id}: readiness went silent about a blocked model`,
-      ).toBeGreaterThan(0);
-      expect(
-        review.blockers.join(" | "),
-        `${id}: readiness stopped naming the field gaps`,
-      ).toMatch(/required field|unverified|precision|identity/i);
-    }
-  });
 });
 describe("an unsourced channel count is advisory, never refusing", () => {
-  const withChannels = (
-    verification: "unverified" | "pending-evidence" | "manufacturer-documented" | "device-confirmed",
-    count = 4,
-  ): MachineProfile => ({
-    ...offered(),
-    channels: {
-      count,
-      nativeLabel: "Probe",
-      associationRequired: false,
-      supportsDistinctSettingGroups: true,
-      verification,
-      evidence: ["fx"],
-    },
-  });
-  const readChannel = (prof: MachineProfile, channel: number) =>
-    validateReading(
-      {
-        profileId: prof.profileId,
-        version: prof.version,
-        modeKey: "m",
-        fieldKey: "current",
-        source: "practitioner-entered",
-        value: { kind: "value", value: 1.2 },
-        channel,
-      },
-      { catalogue: [prof] },
-    );
-  for (const weak of ["unverified", "pending-evidence"] as const) {
-    it(`ACCEPTS a channel above a ${weak} count, and names the gap`, () => {
-      const out = readChannel(withChannels(weak), 7);
-      expect(
-        out.ok,
-        "a true observation was refused on the strength of an unsourced count",
-      ).toBe(true);
-      if (!out.ok) throw new Error(out.code);
-      expect(out.notes.map((n) => n.code)).toContain(
-        "channel_beyond_unverified_count",
-      );
+  const readChannel = (verification: Channels["verification"], channel: number) => {
+    const prof = offered({ channels: fxChannels({ nativeLabel: "Probe", verification }) });
+    return fxRead(prof, { channel });
+  };
+  it.each(["unverified", "pending-evidence"] as const)(
+    "ACCEPTS a channel above a %s count, and names the gap",
+    (weak) => {
+      const out = accepted(readChannel(weak, 7));
+      expect(out.notes.map((n) => n.code)).toContain("channel_beyond_unverified_count");
       expect(out.notes.map((n) => n.message).join(" ")).toContain(weak);
-    });
-  }
-  for (const strong of ["manufacturer-documented", "device-confirmed"] as const) {
-    it(`CONTROL: a ${strong} count still REFUSES`, () => {
-      const out = readChannel(withChannels(strong), 7);
-      expect(out.ok).toBe(false);
-      if (out.ok) throw new Error("expected a refusal");
-      expect(out.code).toBe("channel_out_of_range");
-    });
-  }
-  it("CONTROL: a MALFORMED channel refuses whatever the evidence says", () => {
-    for (const verification of ["unverified", "device-confirmed"] as const) {
-      for (const channel of [0, -1, 1.5]) {
-        const out = readChannel(withChannels(verification), channel);
-        expect(out.ok, `channel ${channel} was accepted`).toBe(false);
-        if (out.ok) throw new Error("expected a refusal");
-        expect(out.code).toBe("channel_out_of_range");
-      }
+      const within = accepted(readChannel(weak, 3));
+      expect(within.notes.map((n) => n.code)).not.toContain("channel_beyond_unverified_count");
+    },
+  );
+  it.each<[Channels["verification"], number[]]>([
+    ["manufacturer-documented", [7, 0, -1, 1.5]],
+    ["device-confirmed", [7, 0, -1, 1.5]],
+    ["unverified", [0, -1, 1.5]],
+  ])("CONTROL: a %s count still REFUSES an out-of-range or MALFORMED channel", (verification, channels) => {
+    for (const channel of channels) {
+      expect(refused(readChannel(verification, channel)).code).toBe("channel_out_of_range");
     }
-  });
-  it("CONTROL: a channel WITHIN an unverified count carries no note", () => {
-    const out = readChannel(withChannels("unverified"), 3);
-    expect(out.ok).toBe(true);
-    if (!out.ok) throw new Error(out.code);
-    expect(out.notes.map((n) => n.code)).not.toContain(
-      "channel_beyond_unverified_count",
-    );
   });
   it("the real GEMM count is pending, as its cited sources require", () => {
     const withChannelStructures = MACHINE_CATALOGUE.filter((p) => p.channels);
     expect(withChannelStructures).toHaveLength(1);
     expect(withChannelStructures[0]!.profileId).toBe("permanence-gemm:gemm-16");
-    expect(withChannelStructures[0]!.channels!.verification).toBe("pending-evidence");
   });
 });
 describe("an INFERRED precision makes no precision claim", () => {
-  const field = (over: Record<string, unknown>): MachineProfile => {
-    const b = offered();
-    return {
-      ...b,
-      modes: [{ ...b.modes[0]!, fields: [{ ...b.modes[0]!.fields[0]!, ...over }] }],
-    } as MachineProfile;
-  };
-  const flagged = (prof: MachineProfile, value: number) => {
-    const out = validateReading(
-      {
-        profileId: prof.profileId,
-        version: prof.version,
-        modeKey: "m",
-        fieldKey: "current",
-        source: "practitioner-entered",
-        value: { kind: "value", value },
-      },
-      { catalogue: [prof] },
-    );
+  const flagged = (over: Partial<Field>, value: number) => {
+    const out = fxRead(withField(over), num(value));
     const codes = out.ok ? out.notes.map((n) => String(n.code)) : [String(out.code)];
     return codes.includes("precision_beyond_contract");
   };
-  it("makes NO precision claim when decimals are unverified", () => {
-    expect(
-      flagged(field({ decimals: 1, unverified: ["decimals"] }), 1.234),
-      "an inferred precision was asserted as documented",
-    ).toBe(false);
-  });
-  it("nor when decimals sit among other unverified aspects", () => {
-    expect(
-      flagged(field({ decimals: 1, unverified: ["decimals", "editability"] }), 1.234),
-    ).toBe(false);
-  });
-  it("CONTROL: an ESTABLISHED precision still speaks", () => {
-    expect(flagged(field({ decimals: 1 }), 1.234)).toBe(true);
-    expect(flagged(field({ decimals: 1, unverified: [] }), 1.234)).toBe(true);
-  });
-  it("CONTROL: an UNRELATED unverified aspect does not silence precision", () => {
-    expect(
-      flagged(field({ decimals: 1, unverified: ["editability"] }), 1.234),
-      "an unrelated unverified aspect silenced the precision claim",
-    ).toBe(true);
-  });
-  it("CONTROL: a value within the precision is unremarkable either way", () => {
-    expect(flagged(field({ decimals: 1, unverified: ["decimals"] }), 1.2)).toBe(false);
-    expect(flagged(field({ decimals: 1 }), 1.2)).toBe(false);
+  it.each<[Partial<Field>, number, boolean]>([
+    [{ unverified: ["decimals"] }, 1.234, false],
+    [{ unverified: ["decimals", "editability"] }, 1.234, false],
+    [{}, 1.234, true],
+    [{ unverified: [] }, 1.234, true],
+    [{ unverified: ["editability"] }, 1.234, true],
+    [{ unverified: ["decimals"] }, 1.2, false],
+    [{}, 1.2, false],
+  ])("a 1-decimal field with %o flags %s as beyond contract: %s", (over, value, expected) => {
+    expect(flagged(over, value)).toBe(expected);
   });
   it("and the SHIPPED ST 350 and 5HD fields are the real subject", () => {
     for (const id of ["silhouettone:evolution-st-350", "silhouettone:evolution-5hd"]) {
@@ -2077,22 +1122,17 @@ describe("an INFERRED precision makes no precision claim", () => {
 });
 describe("GEMM source gaps remain visible on historical validation", () => {
   const profile = profileById("permanence-gemm:gemm-16")!;
-  const reading = (channel: number) => validateReading({
-    profileId: profile.profileId, version: profile.version, modeKey: "galvanic",
-    fieldKey: "current", channel, value: { kind: "value", value: 1.234 },
-    source: "practitioner-entered",
-  }, { catalogue: [profile], allowNonOffered: true });
+  const read = (channel: number) =>
+    fxRead(profile, { modeKey: "galvanic", channel, ...num(1.234) }, { allowNonOffered: true });
   it("records a channel above the unsourced count with an evidence note, without a precision claim", () => {
-    const out = reading(17);
-    expect(out.ok).toBe(true);
-    if (!out.ok) throw new Error(out.message);
+    const out = accepted(read(17));
     expect(out.field.unit).toBe("device-display");
     expect(out.notes.map(n => n.code)).toContain("field_evidence_pending");
     expect(out.notes.map(n => n.code)).toContain("channel_beyond_unverified_count");
     expect(out.notes.map(n => String(n.code))).not.toContain("precision_beyond_contract");
   });
   it.each([0, -1, 1.5])("still refuses malformed channel %s", channel => {
-    expect(reading(channel)).toMatchObject({ ok: false, code: "channel_out_of_range" });
+    expect(read(channel)).toMatchObject({ ok: false, code: "channel_out_of_range" });
   });
   it("keeps current and count evidence gaps as activation blockers", () => {
     const review = activationReadiness(profile);

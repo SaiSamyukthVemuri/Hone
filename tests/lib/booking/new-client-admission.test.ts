@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import path, { join } from "node:path";
+import { join } from "node:path";
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 const {
   resolveAdmission,
@@ -10,8 +10,7 @@ const {
   isNewClientAdmissionMode,
   newClientAdmissionRefusesOutright,
 } = await import("@/lib/booking/new-client-admission");
-const { NEW_CLIENT_WAITLIST_SLUGS_ENV, NEW_CLIENT_WAITLIST_DURABLE_SLUGS_ENV } =
-  await import("@/lib/booking/new-client-waitlist");
+const { NEW_CLIENT_WAITLIST_SLUGS_ENV } = await import("@/lib/booking/new-client-waitlist");
 const ORIGINAL = process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
 beforeEach(() => {
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
@@ -20,86 +19,85 @@ afterEach(() => {
   if (ORIGINAL === undefined) delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
   else process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = ORIGINAL;
 });
+const CHOSEN = "2026-09-30T12:00:00.000Z";
 const R = (
   storedMode: string | null,
   readFailed = false,
   slug = "willow",
-  setAt: string | null = "2026-09-30T12:00:00.000Z",
+  setAt: string | null = CHOSEN,
 ) => resolveAdmission({ storedMode, storedSetAt: setAt, readFailed, studioSlug: slug });
-const R_UNCHOSEN = (storedMode: string | null, slug = "willow") =>
-  R(storedMode, false, slug, null);
-describe("the stored mode is the authority", () => {
-  it.each(["open", "waitlist", "closed"] as const)("%s is returned as itself", (m) => {
-    expect(R(m)).toEqual({ ok: true, mode: m, source: "persisted" });
+type Mode = "open" | "waitlist" | "closed";
+const adm = (mode: Mode, source: "persisted" | "legacy_bridge" = "persisted") =>
+  ({ ok: true, mode, source }) as const;
+const UNKNOWN = { ok: false } as const;
+const BRIDGE_WAITLIST = adm("waitlist", "legacy_bridge");
+const BRIDGE_OPEN = adm("open", "legacy_bridge");
+type Case = [label: string, env: string | null, storedMode: string | null, readFailed: boolean, setAt: string | null, expected: unknown];
+describe("resolveAdmission: the stored mode and its audit stamp are the authority; the env bridge escalates ONLY", () => {
+  it.each<Case>([
+    ["open is returned as itself", null, "open", false, CHOSEN, adm("open")],
+    ["waitlist is returned as itself", null, "waitlist", false, CHOSEN, adm("waitlist")],
+    ["closed is returned as itself", null, "closed", false, CHOSEN, adm("closed")],
+    ["a value outside the closed set is UNKNOWN, never a guess", null, "paused", false, CHOSEN, UNKNOWN],
+    ["the closed set is case-sensitive", null, "OPEN", false, CHOSEN, UNKNOWN],
+    ["a failed read is unknown, not open", null, null, true, CHOSEN, UNKNOWN],
+    ["a failed read of a stored open is unknown, not open", null, "open", true, CHOSEN, UNKNOWN],
+    ["a listed studio with no stored value is WAITLIST", "willow", null, false, CHOSEN, BRIDGE_WAITLIST],
+    ["an unlisted studio with no stored value is OPEN", null, null, false, CHOSEN, BRIDGE_OPEN],
+    ["another studio's slug does not move THIS studio", "some-other-studio", "open", false, CHOSEN, adm("open")],
+    ["once the DB says waitlist, a listed slug leaves it waitlist", "willow", "waitlist", false, CHOSEN, adm("waitlist")],
+    ["A. open + set_at NULL + env ON -> WAITLIST / legacy_bridge", "willow", "open", false, null, BRIDGE_WAITLIST],
+    ["B. open + set_at NULL + env OFF -> OPEN / legacy_bridge", null, "open", false, null, BRIDGE_OPEN],
+    ["C. open + set_at NON-NULL + env ON -> OPEN / persisted (an owner who selects OPEN while listed BECOMES open; 0205: stamped from birth)", "willow", "open", false, CHOSEN, adm("open")],
+    ["E. closed + set_at NON-NULL + env ON -> CLOSED / persisted", "willow", "closed", false, CHOSEN, adm("closed")],
+    ["F. the column is missing before 0204, env ON -> WAITLIST / legacy_bridge", "willow", null, false, null, BRIDGE_WAITLIST],
+    ["F. the column is missing before 0204, env OFF -> OPEN / legacy_bridge", null, null, false, null, BRIDGE_OPEN],
+    ["the bridge stays ONE-WAY for an UNCHOSEN closed", "willow", "closed", false, null, adm("closed", "legacy_bridge")],
+    ["the bridge stays ONE-WAY for an UNCHOSEN waitlist", "willow", "waitlist", false, null, BRIDGE_WAITLIST],
+    ["G. a non-migration read failure of a stamped open -> UNKNOWN", "willow", "open", true, CHOSEN, UNKNOWN],
+    ["G. a non-migration read failure of a stamped waitlist -> UNKNOWN", "willow", "waitlist", true, CHOSEN, UNKNOWN],
+    ["G. a non-migration read failure of an unstamped row -> UNKNOWN", "willow", null, true, null, UNKNOWN],
+    ["a stale list naming the slug first cannot move a chosen OPEN", "willow,other", "open", false, CHOSEN, adm("open")],
+    ["a stale list naming the slug last cannot move a chosen OPEN", "other,willow", "open", false, CHOSEN, adm("open")],
+  ])("%s", (_label, env, storedMode, readFailed, setAt, expected) => {
+    if (env !== null) process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = env;
+    expect(R(storedMode, readFailed, "willow", setAt)).toEqual(expected);
   });
-  it("a value outside the closed set is UNKNOWN, never a guess", () => {
-    expect(R("paused")).toEqual({ ok: false });
-    expect(R("OPEN")).toEqual({ ok: false });
+  it("only the closed set is a mode", () => {
     expect(isNewClientAdmissionMode("paused")).toBe(false);
-  });
-});
-describe("UNKNOWN never becomes OPEN", () => {
-  it("a failed read is unknown, not open", () => {
-    expect(R(null, true)).toEqual({ ok: false });
-    expect(R("open", true)).toEqual({ ok: false });
-    expect(newClientMayBook(R(null, true))).toBe(false);
-    expect(newClientMayJoinWaitlist(R(null, true))).toBe(false);
-  });
-  it("a failed read is not CLOSED either - closure is a decision", () => {
-    const a = R(null, true);
-    expect(a.ok).toBe(false);
-    expect(JSON.stringify(a)).not.toMatch(/closed/);
-  });
-});
-describe("the transition bridge escalates ONLY", () => {
-  it("a listed studio with no stored value is WAITLIST", () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "willow";
-    expect(R(null)).toEqual({ ok: true, mode: "waitlist", source: "legacy_bridge" });
-  });
-  it("an unlisted studio with no stored value is OPEN", () => {
-    expect(R(null)).toEqual({ ok: true, mode: "open", source: "legacy_bridge" });
-  });
-  it("the env escalates a stored OPEN to waitlist", () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "willow";
-    expect(R_UNCHOSEN("open")).toEqual({
-      ok: true,
-      mode: "waitlist",
-      source: "legacy_bridge",
-    });
-  });
-  it("the env can NEVER de-escalate a stored waitlist or closed", () => {
-    expect(R("waitlist")).toEqual({ ok: true, mode: "waitlist", source: "persisted" });
-    expect(R("closed")).toEqual({ ok: true, mode: "closed", source: "persisted" });
-  });
-  it("another studio's slug does not move THIS studio", () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
-    expect(R("open")).toEqual({ ok: true, mode: "open", source: "persisted" });
-  });
-});
-describe("REGRESSION: removing a slug cannot quietly change the commitment", () => {
-  it("once the DB says waitlist, dropping the env leaves it waitlist", () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "willow";
-    expect(R("waitlist")).toEqual({ ok: true, mode: "waitlist", source: "persisted" });
-    delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
-    expect(R("waitlist")).toEqual({ ok: true, mode: "waitlist", source: "persisted" });
   });
   it("there is no separate durable flag to fall out of step with the mode", () => {
     const src = new URL("../../../lib/booking/new-client-admission.ts", import.meta.url);
     expect(src.pathname).toMatch(/new-client-admission\.ts$/);
   });
 });
-describe("the predicates say exactly what they mean", () => {
-  it("only OPEN may book", () => {
-    expect(newClientMayBook({ ok: true, mode: "open", source: "persisted" })).toBe(true);
-    expect(newClientMayBook({ ok: true, mode: "waitlist", source: "persisted" })).toBe(false);
-    expect(newClientMayBook({ ok: true, mode: "closed", source: "persisted" })).toBe(false);
-    expect(newClientMayBook({ ok: false })).toBe(false);
+describe("the four admission states cannot collapse into one boolean", () => {
+  it.each<[string, Parameters<typeof newClientMayBook>[0], boolean, boolean, boolean]>([
+    ["open", adm("open"), true, false, false],
+    ["waitlist", adm("waitlist"), false, true, false],
+    ["closed", adm("closed"), false, false, true],
+    ["unknown", UNKNOWN, false, false, true],
+  ])("%s: only OPEN may book, only WAITLIST may join, closed/unknown are refused outright", (_m, state, book, join, refuse) => {
+    expect(newClientMayBook(state)).toBe(book);
+    expect(newClientMayJoinWaitlist(state)).toBe(join);
+    expect(newClientAdmissionRefusesOutright(state)).toBe(refuse);
   });
-  it("only WAITLIST may join - CLOSED refuses the join as well as the booking", () => {
-    expect(newClientMayJoinWaitlist({ ok: true, mode: "waitlist", source: "persisted" })).toBe(true);
-    expect(newClientMayJoinWaitlist({ ok: true, mode: "open", source: "persisted" })).toBe(false);
-    expect(newClientMayJoinWaitlist({ ok: true, mode: "closed", source: "persisted" })).toBe(false);
-    expect(newClientMayJoinWaitlist({ ok: false })).toBe(false);
+  it("the public booking action refuses BEFORE it can authorise an invitation", () => {
+    const code = readFileSync(
+      join(process.cwd(), "app/book/[slug]/actions.ts"),
+      "utf8",
+    );
+    expect(code).toContain("newClientAdmissionRefusesOutright(admission)");
+    const refusal = code.indexOf("newClientAdmissionRefusesOutright(admission)");
+    const authorize = code.indexOf("await authorizeInvitationForBooking(");
+    expect(refusal).toBeGreaterThan(-1);
+    expect(authorize).toBeGreaterThan(-1);
+    expect(
+      refusal,
+      "the closed/unknown refusal must precede invitation authorisation",
+    ).toBeLessThan(authorize);
+    const guard = code.slice(refusal - 200, refusal + 40);
+    expect(guard).toContain('clientType === "new"');
   });
 });
 describe("P1: the reader actually reads, for an ANON public visitor", () => {
@@ -126,35 +124,20 @@ describe("P1: the reader actually reads, for an ANON public visitor", () => {
     const result = await mod.getNewClientAdmissionMode(STUDIO);
     return { result, calls };
   };
-  it("honours a stored OPEN on the public path", async () => {
-    const { result } = await withAdminRow({
-      new_client_admission_mode: "open",
-      new_client_admission_mode_set_at: "2026-09-30T12:00:00.000Z",
-    });
-    expect(result).toEqual({ ok: true, mode: "open", source: "persisted" });
+  const stored = (mode: Mode) => ({
+    new_client_admission_mode: mode,
+    new_client_admission_mode_set_at: CHOSEN,
   });
-  it("a stored WAITLIST wins even when the legacy env does NOT list the studio", async () => {
-    delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
-    const { result } = await withAdminRow({
-      new_client_admission_mode: "waitlist",
-      new_client_admission_mode_set_at: "2026-09-30T12:00:00.000Z",
-    });
-    expect(result).toEqual({ ok: true, mode: "waitlist", source: "persisted" });
-  });
-  it("a stored CLOSED wins even when the legacy env does NOT list the studio", async () => {
-    delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
-    const { result } = await withAdminRow({
-      new_client_admission_mode: "closed",
-      new_client_admission_mode_set_at: "2026-09-30T12:00:00.000Z",
-    });
-    expect(result).toEqual({ ok: true, mode: "closed", source: "persisted" });
+  it.each(["open", "waitlist", "closed"] as const)("a stored %s wins on the public path, even when the legacy env does NOT list the studio", async (m) => {
+    const { result } = await withAdminRow(stored(m));
+    expect(result).toEqual(adm(m));
   });
   it("a NON-column read failure is UNKNOWN, never a fallback", async () => {
     const { result } = await withAdminRow(null, {
       code: "57014",
       message: "canceling statement due to statement timeout",
     });
-    expect(result).toEqual({ ok: false });
+    expect(result).toEqual(UNKNOWN);
   });
   it("a pre-0204 MISSING COLUMN falls through to the bridge, not to unknown", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "willow";
@@ -162,33 +145,17 @@ describe("P1: the reader actually reads, for an ANON public visitor", () => {
       code: "42703",
       message: 'column studios.new_client_admission_mode does not exist',
     });
-    expect(result).toEqual({ ok: true, mode: "waitlist", source: "legacy_bridge" });
+    expect(result).toEqual(BRIDGE_WAITLIST);
   });
   it("NO ROW is unknown, not the bridge's default", async () => {
-    delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
     const { result } = await withAdminRow(null);
-    expect(result).toEqual({ ok: false });
+    expect(result).toEqual(UNKNOWN);
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "willow";
     const { result: listed } = await withAdminRow(null);
-    expect(listed).toEqual({ ok: false });
-  });
-  it("the bridge fallback is reserved for the EXPLICIT missing-column error", async () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "willow";
-    const { result: skew } = await withAdminRow(null, {
-      code: "42703",
-      message: "column studios.new_client_admission_mode does not exist",
-    });
-    expect(skew).toEqual({
-      ok: true,
-      mode: "waitlist",
-      source: "legacy_bridge",
-    });
+    expect(listed).toEqual(UNKNOWN);
   });
   it("reads ONE column, keyed by the SERVER-RESOLVED studio id", async () => {
-    const { calls } = await withAdminRow({
-      new_client_admission_mode: "open",
-      new_client_admission_mode_set_at: "2026-09-30T12:00:00.000Z",
-    });
+    const { calls } = await withAdminRow(stored("open"));
     expect(calls).toHaveLength(1);
     expect(calls[0].table).toBe("studios");
     expect(calls[0].cols).toBe(
@@ -196,165 +163,6 @@ describe("P1: the reader actually reads, for an ANON public visitor", () => {
     );
     expect(calls[0].key).toBe("id");
     expect(calls[0].val).toBe("studio-1");
-  });
-});
-describe("the four admission states cannot collapse into one boolean", () => {
-  const OPEN = { ok: true, mode: "open", source: "persisted" } as const;
-  const WAITLIST = { ok: true, mode: "waitlist", source: "persisted" } as const;
-  const CLOSED = { ok: true, mode: "closed", source: "persisted" } as const;
-  const UNKNOWN = { ok: false } as const;
-  it("newClientMayBook admits ONLY open", () => {
-    expect(newClientMayBook(OPEN)).toBe(true);
-    for (const state of [WAITLIST, CLOSED, UNKNOWN]) {
-      expect(newClientMayBook(state)).toBe(false);
-    }
-  });
-  it("newClientAdmissionRefusesOutright separates waitlist from closed/unknown", () => {
-    expect(newClientMayBook(WAITLIST)).toBe(newClientMayBook(CLOSED));
-    expect(newClientAdmissionRefusesOutright(WAITLIST)).toBe(false);
-    expect(newClientAdmissionRefusesOutright(CLOSED)).toBe(true);
-    expect(newClientAdmissionRefusesOutright(UNKNOWN)).toBe(true);
-    expect(newClientAdmissionRefusesOutright(OPEN)).toBe(false);
-  });
-  it("an UNREADABLE mode is refused outright, never treated as open", () => {
-    expect(newClientAdmissionRefusesOutright(UNKNOWN)).toBe(true);
-    expect(newClientMayBook(UNKNOWN)).toBe(false);
-    expect(newClientMayJoinWaitlist(UNKNOWN)).toBe(false);
-  });
-  it("the public booking action refuses BEFORE it can authorise an invitation", async () => {
-    const { readFileSync } = await import("node:fs");
-    const { join } = await import("node:path");
-    const code = readFileSync(
-      join(process.cwd(), "app/book/[slug]/actions.ts"),
-      "utf8",
-    );
-    expect(code).toContain("newClientAdmissionRefusesOutright(admission)");
-    const refusal = code.indexOf("newClientAdmissionRefusesOutright(admission)");
-    const authorize = code.indexOf("await authorizeInvitationForBooking(");
-    expect(refusal).toBeGreaterThan(-1);
-    expect(authorize).toBeGreaterThan(-1);
-    expect(
-      refusal,
-      "the closed/unknown refusal must precede invitation authorisation",
-    ).toBeLessThan(authorize);
-    const guard = code.slice(refusal - 200, refusal + 40);
-    expect(guard).toContain('clientType === "new"');
-  });
-});
-describe("the audit stamp decides whose choice this is", () => {
-  const CHOSEN = "2026-09-30T12:00:00.000Z";
-  const SLUG = "a-studio";
-  const gate = (on: boolean) => {
-    if (on) process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
-    else delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
-  };
-  it("A. open + set_at NULL + env ON -> WAITLIST / legacy_bridge", () => {
-    gate(true);
-    expect(R("open", false, SLUG, null)).toEqual({
-      ok: true,
-      mode: "waitlist",
-      source: "legacy_bridge",
-    });
-  });
-  it("B. open + set_at NULL + env OFF -> OPEN / legacy_bridge", () => {
-    gate(false);
-    expect(R("open", false, SLUG, null)).toEqual({
-      ok: true,
-      mode: "open",
-      source: "legacy_bridge",
-    });
-  });
-  it("C. open + set_at NON-NULL + env ON -> OPEN / persisted", () => {
-    gate(true);
-    expect(R("open", false, SLUG, CHOSEN)).toEqual({
-      ok: true,
-      mode: "open",
-      source: "persisted",
-    });
-  });
-  it.each([[true], [false]])(
-    "D. waitlist + set_at NON-NULL -> WAITLIST / persisted (env on=%s)",
-    (envOn) => {
-      gate(envOn);
-      expect(R("waitlist", false, SLUG, CHOSEN)).toEqual({
-        ok: true,
-        mode: "waitlist",
-        source: "persisted",
-      });
-    },
-  );
-  it.each([[true], [false]])(
-    "E. closed + set_at NON-NULL -> CLOSED / persisted (env on=%s)",
-    (envOn) => {
-      gate(envOn);
-      expect(R("closed", false, SLUG, CHOSEN)).toEqual({
-        ok: true,
-        mode: "closed",
-        source: "persisted",
-      });
-    },
-  );
-  it("F. the column is missing before 0204 -> the legacy behaviour, unchanged", () => {
-    gate(true);
-    expect(R(null, false, SLUG, null)).toEqual({
-      ok: true,
-      mode: "waitlist",
-      source: "legacy_bridge",
-    });
-    gate(false);
-    expect(R(null, false, SLUG, null)).toEqual({
-      ok: true,
-      mode: "open",
-      source: "legacy_bridge",
-    });
-  });
-  it("the bridge stays ONE-WAY for UNCHOSEN rows too", () => {
-    gate(true);
-    expect(R("closed", false, SLUG, null)).toEqual({
-      ok: true,
-      mode: "closed",
-      source: "legacy_bridge",
-    });
-    expect(R("waitlist", false, SLUG, null)).toEqual({
-      ok: true,
-      mode: "waitlist",
-      source: "legacy_bridge",
-    });
-  });
-  it("G. a non-migration read failure -> UNKNOWN, whatever the stamp says", () => {
-    gate(true);
-    expect(R("open", true, SLUG, CHOSEN)).toEqual({ ok: false });
-    expect(R("waitlist", true, SLUG, CHOSEN)).toEqual({ ok: false });
-    expect(R(null, true, SLUG, null)).toEqual({ ok: false });
-  });
-  it("an owner who selects OPEN while still listed BECOMES open", () => {
-    gate(true);
-    const before = R("open", false, SLUG, null);
-    const after = R("open", false, SLUG, CHOSEN);
-    expect(before).toEqual({ ok: true, mode: "waitlist", source: "legacy_bridge" });
-    expect(after).toEqual({ ok: true, mode: "open", source: "persisted" });
-    expect(newClientMayBook(after)).toBe(true);
-    expect(newClientMayBook(before)).toBe(false);
-  });
-  it("CLOSED then OPEN actually reopens booking, not the waitlist", () => {
-    gate(true);
-    const closed = R("closed", false, SLUG, CHOSEN);
-    const reopened = R("open", false, SLUG, CHOSEN);
-    expect(closed.ok && closed.mode).toBe("closed");
-    expect(reopened.ok && reopened.mode).toBe("open");
-    expect(newClientMayBook(reopened)).toBe(true);
-    expect(newClientMayJoinWaitlist(reopened)).toBe(false);
-  });
-  it("persisted OPEN is never returned to WAITLIST by a stale env slug", () => {
-    for (const stale of [SLUG, `${SLUG},other`, `other,${SLUG}`]) {
-      process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = stale;
-      const a = R("open", false, SLUG, CHOSEN);
-      expect(a, `stale list ${stale} must not move a chosen OPEN`).toEqual({
-        ok: true,
-        mode: "open",
-        source: "persisted",
-      });
-    }
   });
 });
 describe("the activation document matches what the source actually does", () => {
@@ -550,16 +358,8 @@ describe("the activation document matches what the source actually does", () => 
       "the env list cannot do it",
     );
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = LISTED;
-    expect(R("open", false, LISTED, STAMP)).toEqual({
-      ok: true,
-      mode: "open",
-      source: "persisted",
-    });
-    expect(R("open", false, LISTED, null)).toEqual({
-      ok: true,
-      mode: "waitlist",
-      source: "legacy_bridge",
-    });
+    expect(R("open", false, LISTED, STAMP)).toEqual(adm("open"));
+    expect(R("open", false, LISTED, null)).toEqual(BRIDGE_WAITLIST);
   });
   it("never claims an env slug overrides an explicit owner choice", () => {
     expect(DOC).toContain(
@@ -581,24 +381,5 @@ describe("the activation document matches what the source actually does", () => 
       "It does not touch existing-client, portal or rebook behaviour at any step",
     );
     expect(POLICY).toContain("studioSlug: string | null | undefined;");
-  });
-});
-describe("0205: a system-initialized studio is persisted from birth", () => {
-  const STAMP = "2026-10-01T09:00:00.000Z";
-  it("open + stamped -> OPEN / persisted, even with the legacy slug listed", () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "willow";
-    expect(R("open", false, "willow", STAMP)).toEqual({
-      ok: true,
-      mode: "open",
-      source: "persisted",
-    });
-  });
-  it("the same row WITHOUT the stamp falls to the bridge -- the before/after pair", () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "willow";
-    expect(R_UNCHOSEN("open", "willow")).toEqual({
-      ok: true,
-      mode: "waitlist",
-      source: "legacy_bridge",
-    });
   });
 });

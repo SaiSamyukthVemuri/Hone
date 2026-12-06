@@ -7,7 +7,6 @@ import {
   NAV_ENTRIES,
   NON_SEARCHABLE_ROUTES,
   NON_SEARCHABLE_RECORD_SECTIONS,
-  type NavEntry,
   type NavSearchContext,
 } from "@/lib/search/navigation-registry";
 import { resolveSettingsNav } from "@/lib/settings/nav";
@@ -44,20 +43,7 @@ function hrefs(query: string, ctx: NavSearchContext): string[] {
 function top(query: string, ctx: NavSearchContext): string | undefined {
   return titles(query, ctx)[0];
 }
-function asPageResult(entry: NavEntry): SearchResult {
-  return {
-    id: `page:${entry.id}`,
-    type: "page",
-    title: entry.title,
-    subtitle: entry.description,
-    href: entry.href,
-  };
-}
-function collectRoutes(): {
-  routes: Set<string>;
-  files: Map<string, string>;
-  authenticated: string[];
-} {
+function collectRoutes() {
   const routes = new Set<string>();
   const files = new Map<string, string>();
   const authenticated: string[] = [];
@@ -91,6 +77,33 @@ function collectRoutes(): {
 }
 const { routes: ROUTE_TABLE, files: ROUTE_FILES, authenticated: AUTH_ROUTES } =
   collectRoutes();
+const EXAMPLES: Array<[string, string, "owner" | "anyone" | null, boolean]> = [
+  ["payments", "Payments", "owner", true],
+  ["reminder", "Appointment reminders", "owner", true],
+  ["sms", "Appointment reminders", "owner", true],
+  ["consent", "Consent forms", "owner", true],
+  ["photo consent", "Consent forms", "owner", true],
+  ["availability", "Availability", "owner", true],
+  ["hours", "Availability", "owner", true],
+  ["buffer", "Time between appointments", "owner", true],
+  ["booking link", "Booking link", "owner", true],
+  ["services", "Services", "owner", true],
+  ["team", "Team", "owner", true],
+  ["data export", "Export your data", "owner", true],
+  ["google", "Google Calendar", null, true],
+  ["calendar sync", "Google Calendar", null, true],
+  ["privacy", "Privacy Policy", "anyone", true],
+  ["records", "Record Keeping", "anyone", true],
+  ["dashboard", "Dashboard", "anyone", false],
+  ["clients", "Clients", "anyone", false],
+  ["calendar", "Calendar", "anyone", false],
+  ["settings", "Settings", "anyone", false],
+  ["getting started", "Getting Started", "anyone", false],
+  ["profile", "Profile", "anyone", false],
+  ["notifications", "Notifications", "anyone", false],
+  ["sterile", "Sterile Items", "anyone", false],
+  ["disinfectant", "Disinfectants", "anyone", false],
+];
 function routeOf(href: string): string {
   return href.split("#")[0].split("?")[0];
 }
@@ -119,64 +132,26 @@ describe("permissions — search advertises only what the caller can already ope
       expect(leaked, `query "${probe}" leaked an owner-only entry`).toEqual([]);
     }
   });
-  it("the required owner-only examples are hidden from a practitioner and visible to an owner", () => {
-    const cases: Array<[string, string]> = [
-      ["payments", "Payments"],
-      ["reminder", "Appointment reminders"],
-      ["sms", "Appointment reminders"],
-      ["consent", "Consent forms"],
-      ["photo consent", "Consent forms"],
-      ["availability", "Availability"],
-      ["hours", "Availability"],
-      ["buffer", "Time between appointments"],
-      ["booking link", "Booking link"],
-      ["services", "Services"],
-      ["team", "Team"],
-      ["data export", "Export your data"],
-    ];
-    for (const [query, expected] of cases) {
+  it("owner-only examples are hidden from a practitioner and visible to an owner", () => {
+    for (const [query, expected, audience] of EXAMPLES) {
+      if (audience === null) continue;
       expect(titles(query, OWNER), `owner should find "${query}"`).toContain(
         expected,
       );
       expect(
-        titles(query, PRACTITIONER),
-        `practitioner must not be shown "${expected}" for "${query}"`,
-      ).not.toContain(expected);
-    }
-  });
-  it("practitioner-safe results stay visible to a practitioner", () => {
-    const cases: Array<[string, string]> = [
-      ["dashboard", "Dashboard"],
-      ["clients", "Clients"],
-      ["calendar", "Calendar"],
-      ["records", "Record Keeping"],
-      ["settings", "Settings"],
-      ["getting started", "Getting Started"],
-      ["profile", "Profile"],
-      ["notifications", "Notifications"],
-      ["sterile", "Sterile Items"],
-      ["disinfectant", "Disinfectants"],
-      ["privacy", "Privacy Policy"],
-    ];
-    for (const [query, expected] of cases) {
-      expect(
-        titles(query, PRACTITIONER),
-        `practitioner should find "${query}"`,
-      ).toContain(expected);
+        titles(query, PRACTITIONER).includes(expected),
+        `practitioner visibility of "${expected}" for "${query}"`,
+      ).toBe(audience === "anyone");
     }
   });
   it("an owner sees everything a practitioner sees (search never narrows)", () => {
     for (const probe of ["dashboard", "clients", "profile", "intake", "privacy"]) {
-      const practitionerIds = matchNavEntries(probe, PRACTITIONER).map(
-        (m) => m.entry.id,
-      );
       const ownerIds = new Set(
         matchNavEntries(probe, OWNER).map((m) => m.entry.id),
       );
-      for (const id of practitionerIds) {
-        const ownerHrefs = new Set(hrefs(probe, OWNER));
-        const entry = NAV_ENTRIES.find((e) => e.id === id)!;
-        expect(ownerIds.has(id) || ownerHrefs.has(entry.href)).toBe(true);
+      const ownerHrefs = new Set(hrefs(probe, OWNER));
+      for (const { entry } of matchNavEntries(probe, PRACTITIONER)) {
+        expect(ownerIds.has(entry.id) || ownerHrefs.has(entry.href)).toBe(true);
       }
     }
   });
@@ -194,14 +169,10 @@ describe("permissions — search advertises only what the caller can already ope
       ).toContain(entry.id);
     }
   });
-  it("a practitioner with Google Calendar off gets no Google result at all", () => {
+  it("google resolves only for the audiences that actually have the surface", () => {
     expect(titles("google", PRACTITIONER)).toEqual([]);
     expect(titles("calendar sync", PRACTITIONER)).toEqual([]);
-  });
-  it("google resolves for the audiences that actually have the surface", () => {
-    expect(top("google", OWNER)).toBe("Google Calendar");
     expect(hrefs("google", OWNER)).toContain("/settings/integrations/google-calendar");
-    expect(top("calendar sync", OWNER)).toBe("Google Calendar");
     const withFlag = { isOwner: false, googleCalendarEnabled: true };
     expect(hrefs("google", withFlag)).toEqual([
       "/settings/profile#google-calendar",
@@ -209,12 +180,10 @@ describe("permissions — search advertises only what the caller can already ope
   });
 });
 describe("href integrity — every registered destination is real", () => {
-  it("the route table was actually built (the test is not vacuous)", () => {
+  it("every registered href resolves to a page in the app router (the route table is not vacuous)", () => {
     expect(ROUTE_TABLE.size).toBeGreaterThan(30);
     expect(ROUTE_TABLE.has("/dashboard")).toBe(true);
     expect(ROUTE_TABLE.has("/settings/availability")).toBe(true);
-  });
-  it("every registered href resolves to a page in the app router", () => {
     for (const entry of NAV_ENTRIES) {
       const route = routeOf(entry.href);
       expect(
@@ -312,25 +281,8 @@ function relativeImportsOf(file: string): string[] {
 }
 describe("matching — the words Chloe actually types", () => {
   it("resolves the product brief's worked examples", () => {
-    const cases: Array<[string, string]> = [
-      ["reminder", "Appointment reminders"],
-      ["availability", "Availability"],
-      ["hours", "Availability"],
-      ["buffer", "Time between appointments"],
-      ["booking link", "Booking link"],
-      ["consent", "Consent forms"],
-      ["photo consent", "Consent forms"],
-      ["google", "Google Calendar"],
-      ["calendar sync", "Google Calendar"],
-      ["sms", "Appointment reminders"],
-      ["payments", "Payments"],
-      ["services", "Services"],
-      ["team", "Team"],
-      ["data export", "Export your data"],
-      ["privacy", "Privacy Policy"],
-      ["records", "Record Keeping"],
-    ];
-    for (const [query, expected] of cases) {
+    for (const [query, expected, , ranksFirst] of EXAMPLES) {
+      if (!ranksFirst) continue;
       expect(top(query, OWNER), `"${query}" should rank ${expected} first`).toBe(
         expected,
       );
@@ -338,11 +290,9 @@ describe("matching — the words Chloe actually types", () => {
   });
   it("finds a page by terminology absent from its title", () => {
     for (const [query, expected] of [
-      ["hours", "Availability"],
       ["lunch", "Repeating breaks"],
       ["vacation", "Blocked time"],
       ["day off", "Blocked time"],
-      ["buffer", "Time between appointments"],
       ["csv", "Import clients and history"],
       ["pixel", "Marketing & analytics"],
       ["waiver", "Consent forms"],
@@ -370,7 +320,6 @@ describe("matching — the words Chloe actually types", () => {
   });
   it("ranks an exact title above a page that merely mentions it", () => {
     expect(top("booking", OWNER)).toBe("Booking");
-    expect(top("booking link", OWNER)).toBe("Booking link");
     expect(top("calendar", OWNER)).toBe("Calendar");
     expect(top("calendar feed", OWNER)).toBe("Calendar feed");
   });
@@ -403,9 +352,16 @@ describe("matching — the words Chloe actually types", () => {
     const shortcuts = NAV_ENTRIES.filter((e) => e.defaultShortcut === true);
     expect(shortcuts).toHaveLength(6);
     expect(NAV_RESULT_CAP).toBeGreaterThanOrEqual(shortcuts.length);
-    expect(capResults(shortcuts.map(asPageResult))).toHaveLength(
-      shortcuts.length,
+    const results = shortcuts.map(
+      (entry): SearchResult => ({
+        id: `page:${entry.id}`,
+        type: "page",
+        title: entry.title,
+        subtitle: entry.description,
+        href: entry.href,
+      }),
     );
+    expect(capResults(results)).toHaveLength(shortcuts.length);
   });
   it("is deterministic — same query, same context, same order", () => {
     for (const query of ["settings", "calendar", "booking", "record", ""]) {
@@ -425,12 +381,10 @@ describe("matching — the words Chloe actually types", () => {
   });
 });
 describe("coverage tripwire — a new destination needs an explicit decision", () => {
-  it("collected the authenticated route set (the tripwire is not vacuous)", () => {
+  it("every authenticated static route is either registered or explicitly excluded (the tripwire is not vacuous)", () => {
     expect(AUTH_ROUTES.length).toBeGreaterThanOrEqual(20);
     expect(AUTH_ROUTES).toContain("/settings/availability");
     expect(AUTH_ROUTES).toContain("/admin");
-  });
-  it("every authenticated static route is either registered or explicitly excluded", () => {
     const registered = new Set(NAV_ENTRIES.map((e) => routeOf(e.href)));
     const excluded = new Set(NON_SEARCHABLE_ROUTES.map((r) => r.route));
     const undecided = AUTH_ROUTES.filter(
@@ -446,18 +400,12 @@ describe("coverage tripwire — a new destination needs an explicit decision", (
       ].join(" "),
     ).toEqual([]);
   });
-  it("every exclusion names a route that still exists, with a reason", () => {
+  it("every exclusion names a route that still exists, with a reason, and is not registered", () => {
+    const registered = new Set(NAV_ENTRIES.map((e) => routeOf(e.href)));
     for (const { route, reason } of NON_SEARCHABLE_ROUTES) {
       expect(ROUTE_TABLE.has(route), `${route} no longer exists`).toBe(true);
       expect(reason.length, route).toBeGreaterThan(30);
-    }
-  });
-  it("no route is both registered and excluded", () => {
-    const registered = new Set(NAV_ENTRIES.map((e) => routeOf(e.href)));
-    for (const { route } of NON_SEARCHABLE_ROUTES) {
-      expect(registered.has(route), `${route} is registered AND excluded`).toBe(
-        false,
-      );
+      expect(registered.has(route), `${route} is registered AND excluded`).toBe(false);
     }
   });
   it("withheld Records sections are named, exist, and stay unsearchable", () => {

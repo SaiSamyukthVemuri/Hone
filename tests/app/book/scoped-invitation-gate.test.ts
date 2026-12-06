@@ -17,7 +17,7 @@ const FROZEN_NOW = new Date("2026-10-01T12:00:00.000Z");
 const START_ISO = START.toISOString();
 const rpcCalls: string[] = [];
 const dbWrites: Array<{ table: string; op: string }> = [];
-const scenario = {
+const BASE_SCENARIO = {
   serviceModality: "consultation" as string | null,
   serviceName: "Consultation",
   serviceActive: true,
@@ -32,6 +32,7 @@ const scenario = {
   bookingError: null as { message: string } | null,
   suppressAppointmentId: false,
 };
+const scenario = { ...BASE_SCENARIO };
 function makeChain(table: string) {
   const chain: Record<string, unknown> = {};
   const self = () => chain as never;
@@ -112,33 +113,16 @@ const admin = {
         error: null,
       };
     }
-    if (
-      fn === "create_public_appointment" ||
-      (fn === "create_public_appointment_for_new_client" && args.p_entry_id == null)
-    ) {
+    if (fn === "create_public_appointment" || fn === "create_public_appointment_for_new_client") {
       if (scenario.bookingError) return { data: null, error: scenario.bookingError };
-      return {
-        data: [
-          {
-            result: scenario.bookingResult,
-            client_id: (args.p_client_id as string | null) ?? CLIENT_ID,
-            appointment_id:
-              scenario.bookingResult === "created" && !scenario.suppressAppointmentId
-                ? APPT_ID
-                : null,
-            created_at: new Date().toISOString(),
-          },
-        ],
-        error: null,
-      };
-    }
-    if (fn === "create_public_appointment_for_new_client" && args.p_entry_id != null) {
-      if (scenario.bookingError) return { data: null, error: scenario.bookingError };
+      const converting = fn === "create_public_appointment_for_new_client" && args.p_entry_id != null;
       const created = scenario.bookingResult === "created";
       return {
         data: [
           {
-            result: created ? "created_and_converted" : `appointment:${scenario.bookingResult}`,
+            result: !converting
+              ? scenario.bookingResult
+              : created ? "created_and_converted" : `appointment:${scenario.bookingResult}`,
             client_id: (args.p_client_id as string | null) ?? CLIENT_ID,
             appointment_id: created && !scenario.suppressAppointmentId ? APPT_ID : null,
             created_at: new Date().toISOString(),
@@ -249,322 +233,124 @@ beforeEach(() => {
   process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
   rpcCalls.length = 0;
   dbWrites.length = 0;
-  Object.assign(scenario, {
-    serviceModality: "consultation",
-    serviceName: "Consultation",
-    serviceActive: true,
-    resolveResult: "live",
-    studioIdOnInvitation: STUDIO_ID,
-    scopeServiceId: SERVICE_ID,
-    scopeStart: "2026-10-01",
-    scopeEnd: "2026-10-31",
-    scopeWeekdays: null,
-    redeemResult: "redeemed",
-    bookingResult: "created",
-    bookingError: null,
-    suppressAppointmentId: false,
-  });
+  Object.assign(scenario, BASE_SCENARIO);
 });
 afterEach(() => {
   vi.useRealTimers();
 });
-describe("scoped invitation — bearer possession is not authorisation", () => {
+const REDEEM = "redeem_new_client_waitlist_invitation_verified";
+const RESOLVE = "resolve_new_client_waitlist_invitation";
+const RETRYABLE = /choose another time|no longer available/i;
+const invited = (over: Record<string, string> = {}) =>
+  publicBookAppointmentAction(form({ invitation_token: TOKEN, invitation_capability: CAP, ...over }));
+const flagOff = () => {
+  process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
+};
+async function refusal(pending: ReturnType<typeof publicBookAppointmentAction>) {
+  const out = await pending;
+  if (out.ok) throw new Error("expected refusal");
+  return out;
+}
+async function consumedEvent(run: () => Promise<unknown>) {
+  const logged: string[] = [];
+  const spy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => {
+    logged.push(String(a[0]));
+  });
+  await run();
+  spy.mockRestore();
+  const line = logged.find((l) => l.includes("waitlist_invitation_consumed_without_booking"));
+  expect(line, "the consumed-without-booking event must be recorded").toBeTruthy();
+  return line as string;
+}
+const BINDING_REFUSALS: Array<[string, () => void, Record<string, string>?]> = [
+  ["an invitation issued by another studio", () => { scenario.studioIdOnInvitation = OTHER_STUDIO_ID; }],
+  ["a substituted email — a typed address is not identity", () => {}, { email: "someone.else@example.test" }],
+  ["a service the offer does not cover", () => { scenario.scopeServiceId = OTHER_SERVICE_ID; }],
+  ["a date outside the offered window", () => Object.assign(scenario, { scopeStart: "2026-11-01", scopeEnd: "2026-11-30" })],
+  ["a weekday outside the offer", () => { scenario.scopeWeekdays = [1]; }],
+  ...["already_redeemed", "declined", "released", "expired", "invalid_token"].map(
+    (code): [string, () => void] => [`a ${code} invitation`, () => { scenario.resolveResult = code; }],
+  ),
+];
+describe.each([
+  ["flag ON", () => {}],
+  ["flag OFF", flagOff],
+])("scoped invitation, waitlist %s — the flag controls admission, never an issued invitation", (_flag, setFlag) => {
+  beforeEach(() => setFlag());
   it("refuses a token with NO capability, and consumes nothing", async () => {
-    const out = await publicBookAppointmentAction(form({ invitation_token: TOKEN }));
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
+    const out = await refusal(publicBookAppointmentAction(form({ invitation_token: TOKEN })));
     expect(out.code).toBe("invitation_refused");
     expect(redeemed()).toBe(false);
     expect(booked()).toBe(false);
   });
-  it("refuses a capability with no token", async () => {
-    const out = await publicBookAppointmentAction(form({ invitation_capability: CAP }));
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("new_client_waitlist");
+  it.each(BINDING_REFUSALS)("refuses %s BEFORE anything is consumed", async (_l, mutate, over) => {
+    mutate();
+    expect((await refusal(invited(over))).code).toBe("invitation_refused");
     expect(redeemed()).toBe(false);
-  });
-  it("still refuses a new client presenting nothing (existing behaviour intact)", async () => {
-    const out = await publicBookAppointmentAction(form());
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("new_client_waitlist");
-    expect(rpcCalls).toEqual([]);
-  });
-});
-describe("scoped invitation — bindings refuse BEFORE anything is consumed", () => {
-  it("refuses an invitation issued by another studio", async () => {
-    scenario.studioIdOnInvitation = OTHER_STUDIO_ID;
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(redeemed()).toBe(false);
-  });
-  it("refuses a substituted email — a typed address is not identity", async () => {
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP, email: "someone.else@example.test" }),
-    );
-    expect(out.ok).toBe(false);
-    expect(redeemed()).toBe(false);
-  });
-  it("refuses a service the offer does not cover", async () => {
-    scenario.scopeServiceId = OTHER_SERVICE_ID;
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(redeemed()).toBe(false);
-  });
-  it("refuses a date outside the offered window", async () => {
-    scenario.scopeStart = "2026-11-01";
-    scenario.scopeEnd = "2026-11-30";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(redeemed()).toBe(false);
-  });
-  it("refuses a weekday outside the offer", async () => {
-    scenario.scopeWeekdays = [1];
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(redeemed()).toBe(false);
-  });
-  it.each(["already_redeemed", "declined", "released", "expired", "invalid_token"])(
-    "refuses a %s invitation",
-    async (code) => {
-      scenario.resolveResult = code;
-      const out = await publicBookAppointmentAction(
-        form({ invitation_token: TOKEN, invitation_capability: CAP }),
-      );
-      expect(out.ok).toBe(false);
-      expect(redeemed()).toBe(false);
-    },
-  );
-  it("gives every refusal the SAME message, so probing reveals nothing", async () => {
-    const messages = new Set<string>();
-    const cases: Array<() => void> = [
-      () => { scenario.studioIdOnInvitation = OTHER_STUDIO_ID; },
-      () => { scenario.scopeServiceId = OTHER_SERVICE_ID; },
-      () => { scenario.scopeWeekdays = [1]; },
-      () => { scenario.resolveResult = "expired"; },
-    ];
-    for (const mutate of cases) {
-      Object.assign(scenario, {
-        resolveResult: "live", studioIdOnInvitation: STUDIO_ID,
-        scopeServiceId: SERVICE_ID, scopeWeekdays: null,
-      });
-      mutate();
-      const out = await publicBookAppointmentAction(
-        form({ invitation_token: TOKEN, invitation_capability: CAP }),
-      );
-      if (out.ok) throw new Error("expected refusal");
-      messages.add(out.error);
-    }
-    expect(messages.size).toBe(1);
-  });
-});
-describe("scoped invitation — the authorised path", () => {
-  it("admits an in-scope invited recipient past the new-client gate", async () => {
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(true);
-    expect(redeemed()).toBe(true);
-    expect(booked()).toBe(true);
-  });
-  it("consumes the invitation BEFORE the appointment command", async () => {
-    await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    const redeemAt = rpcCalls.indexOf("redeem_new_client_waitlist_invitation_verified");
-    const bookAt = bookIndex();
-    expect(redeemAt).toBeGreaterThanOrEqual(0);
-    expect(bookAt).toBeGreaterThanOrEqual(0);
-    expect(redeemAt).toBeLessThan(bookAt);
-  });
-  it("resolves before it redeems, so scope is checked on a non-consuming read", async () => {
-    await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(rpcCalls.indexOf("resolve_new_client_waitlist_invitation")).toBeLessThan(
-      rpcCalls.indexOf("redeem_new_client_waitlist_invitation_verified"),
-    );
+    expect(booked()).toBe(false);
+    expect(dbWrites).toEqual([]);
   });
   it.each(["proof_required", "proof_expired", "proof_invalid", "not_live"])(
     "creates NO appointment when the locked redeem answers %s",
     async (code) => {
       scenario.redeemResult = code;
-      const out = await publicBookAppointmentAction(
-        form({ invitation_token: TOKEN, invitation_capability: CAP }),
-      );
-      expect(out.ok).toBe(false);
-      if (out.ok) throw new Error("unreachable");
-      expect(out.code).toBe("invitation_refused");
+      expect((await refusal(invited())).code).toBe("invitation_refused");
       expect(booked()).toBe(false);
     },
   );
-  it("creates no appointment when the redeem answers with an unknown code", async () => {
-    scenario.redeemResult = "surprise";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(booked()).toBe(false);
-  });
-});
-describe("P2-B — the flag controls admission, never an issued invitation", () => {
-  const flagOff = () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
-  };
-  it("PROOF 1 — flag ON + valid invitation: behaviour unchanged", async () => {
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
+  it("admits an in-scope invited recipient: resolved, then consumed EXACTLY ONCE, then booked", async () => {
+    const out = await invited();
     expect(out.ok).toBe(true);
-    expect(redeemed()).toBe(true);
-    expect(booked()).toBe(true);
+    expect(rpcCalls.filter((c) => c === REDEEM)).toHaveLength(1);
+    expect(rpcCalls.indexOf(RESOLVE)).toBeGreaterThanOrEqual(0);
+    expect(rpcCalls.indexOf(RESOLVE)).toBeLessThan(rpcCalls.indexOf(REDEEM));
+    expect(rpcCalls.indexOf(REDEEM)).toBeLessThan(bookIndex());
   });
-  it("PROOF 2 — flag OFF + valid in-scope invitation: still authorised, still consumed", async () => {
-    flagOff();
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(true);
-    expect(rpcCalls).toContain("resolve_new_client_waitlist_invitation");
-    expect(redeemed()).toBe(true);
-    expect(booked()).toBe(true);
-  });
-  it("PROOF 2 — consumed EXACTLY ONCE, and before the appointment", async () => {
-    flagOff();
-    await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    const redeems = rpcCalls.filter(
-      (c) => c === "redeem_new_client_waitlist_invitation_verified",
-    );
-    expect(redeems).toHaveLength(1);
-    expect(rpcCalls.indexOf("redeem_new_client_waitlist_invitation_verified")).toBeLessThan(
-      bookIndex(),
-    );
-  });
-  it("PROOF 2 — the RECIPIENT is still checked with the flag off", async () => {
-    flagOff();
-    const out = await publicBookAppointmentAction(
-      form({
-        invitation_token: TOKEN,
-        invitation_capability: CAP,
-        email: "someone.else@example.test",
-      }),
-    );
-    expect(out.ok).toBe(false);
-    expect(redeemed()).toBe(false);
-    expect(booked()).toBe(false);
-  });
-  it("PROOF 3 — flag OFF + OUT-OF-SCOPE slot: refused, no appointment", async () => {
-    flagOff();
-    scenario.scopeWeekdays = [1];
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("invitation_refused");
+  it("refuses a NON-CONSULTATION service even with a fully valid invitation, consuming nothing", async () => {
+    scenario.serviceModality = "laser";
+    scenario.serviceName = "Laser — full leg";
+    const out = await refusal(invited());
+    expect(out.error).toMatch(/must book a consultation/i);
     expect(redeemed()).toBe(false);
     expect(booked()).toBe(false);
     expect(dbWrites).toEqual([]);
   });
-  it("PROOF 3 — an out-of-window DATE is refused with the flag off too", async () => {
-    flagOff();
-    scenario.scopeStart = "2026-11-01";
-    scenario.scopeEnd = "2026-11-30";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
+});
+describe("scoped invitation — refusals, and the gate for callers without an invitation", () => {
+  it("creates no appointment when the redeem answers with an unknown code", async () => {
+    scenario.redeemResult = "surprise";
+    expect((await invited()).ok).toBe(false);
     expect(booked()).toBe(false);
   });
-  it("PROOF 3 — a service outside the offer is refused with the flag off too", async () => {
-    flagOff();
-    scenario.scopeServiceId = OTHER_SERVICE_ID;
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(booked()).toBe(false);
+  it("gives every refusal the SAME message, so probing reveals nothing", async () => {
+    const messages = new Set<string>();
+    for (const [, mutate] of BINDING_REFUSALS.filter(([, , over]) => !over)) {
+      Object.assign(scenario, BASE_SCENARIO);
+      mutate();
+      messages.add((await refusal(invited())).error);
+    }
+    expect(messages.size).toBe(1);
   });
-  it.each(["proof_required", "proof_expired", "proof_invalid", "not_live"])(
-    "PROOF 4 — flag OFF + a capability the locked redeem rejects (%s): refused, no appointment",
-    async (code) => {
-      flagOff();
-      scenario.redeemResult = code;
-      const out = await publicBookAppointmentAction(
-        form({ invitation_token: TOKEN, invitation_capability: CAP }),
-      );
-      expect(out.ok).toBe(false);
-      if (out.ok) throw new Error("unreachable");
-      expect(out.code).toBe("invitation_refused");
-      expect(booked()).toBe(false);
-    },
-  );
-  it("PROOF 4 — flag OFF + a STALE invitation is refused", async () => {
-    flagOff();
-    scenario.resolveResult = "expired";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
+  it.each([
+    ["ON", () => {}, "new_client_waitlist"],
+    ["OFF", flagOff, "invitation_refused"],
+  ])("a lone capability with the flag %s does not buy the ordinary path", async (_l, setFlag, code) => {
+    setFlag();
+    expect((await refusal(publicBookAppointmentAction(form({ invitation_capability: CAP })))).code).toBe(code);
     expect(redeemed()).toBe(false);
     expect(booked()).toBe(false);
   });
-  it("PROOF 5 — flag OFF + NO credentials: ordinary public booking, unchanged", async () => {
+  it("flag ON + NO credentials: the admission gate is unchanged", async () => {
+    expect((await refusal(publicBookAppointmentAction(form()))).code).toBe("new_client_waitlist");
+    expect(rpcCalls).toEqual([]);
+  });
+  it("flag OFF + NO credentials: ordinary public booking, unchanged", async () => {
     flagOff();
     const out = await publicBookAppointmentAction(form());
     expect(out.ok).toBe(true);
     expect(booked()).toBe(true);
-    expect(rpcCalls).not.toContain("resolve_new_client_waitlist_invitation");
+    expect(rpcCalls).not.toContain(RESOLVE);
     expect(redeemed()).toBe(false);
-  });
-  it("PROOF 6 — flag ON + NO credentials: the admission gate is unchanged", async () => {
-    const out = await publicBookAppointmentAction(form());
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("new_client_waitlist");
-    expect(rpcCalls).toEqual([]);
-  });
-  it("PROOF 7 — toggling the flag never converts an invitation booking into an ordinary one", async () => {
-    const runWith = async (enabled: boolean) => {
-      process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = enabled ? SLUG : "some-other-studio";
-      rpcCalls.length = 0;
-      const out = await publicBookAppointmentAction(
-        form({ invitation_token: TOKEN, invitation_capability: CAP }),
-      );
-      return { ok: out.ok, redeemed: redeemed(), booked: booked() };
-    };
-    const on = await runWith(true);
-    const off = await runWith(false);
-    expect(off).toEqual(on);
-    expect(off).toEqual({ ok: true, redeemed: true, booked: true });
-  });
-  it("PROOF 7 — a BEARER token alone still cannot book with the flag off", async () => {
-    flagOff();
-    const out = await publicBookAppointmentAction(form({ invitation_token: TOKEN }));
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("invitation_refused");
-    expect(redeemed()).toBe(false);
-    expect(booked()).toBe(false);
-  });
-  it("PROOF 7 — a lone capability does not buy the ordinary path with the flag off", async () => {
-    flagOff();
-    const out = await publicBookAppointmentAction(form({ invitation_capability: CAP }));
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("invitation_refused");
-    expect(booked()).toBe(false);
   });
   it("never claims the studio is closed to new clients when it is not", async () => {
     flagOff();
@@ -573,106 +359,57 @@ describe("P2-B — the flag controls admission, never an issued invitation", () 
       form({ invitation_capability: CAP }),
       form({ invitation_token: TOKEN, invitation_capability: CAP, email: "x@y.test" }),
     ]) {
-      const out = await publicBookAppointmentAction(fd);
-      if (out.ok) throw new Error("expected refusal");
-      expect(out.code).not.toBe("new_client_waitlist");
+      expect((await refusal(publicBookAppointmentAction(fd))).code).not.toBe("new_client_waitlist");
     }
   });
-  it("still returns the admission refusal for a bare new client at a waitlisted studio", async () => {
-    const out = await publicBookAppointmentAction(form());
-    if (out.ok) throw new Error("expected refusal");
-    expect(out.code).toBe("new_client_waitlist");
-  });
-});
-describe("scoped invitation — the gate is not weakened for anyone else", () => {
   it("leaves an EXISTING client's booking untouched with the flag on", async () => {
-    const out = await publicBookAppointmentAction(form({ client_type: "existing" }));
-    expect(rpcCalls).not.toContain("resolve_new_client_waitlist_invitation");
+    const out = await refusal(publicBookAppointmentAction(form({ client_type: "existing" })));
+    expect(rpcCalls).not.toContain(RESOLVE);
     expect(redeemed()).toBe(false);
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
     expect(out.code).not.toBe("new_client_waitlist");
   });
 });
 describe("P2-1 — the invitation is spent and the booking did not commit", () => {
-  const RETRYABLE = /choose another time|no longer available/i;
-  it("POSITIVE CONTROL: authorise + consume + created still succeeds", async () => {
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(true);
-    expect(redeemed()).toBe(true);
-    expect(booked()).toBe(true);
-  });
   it.each([
-    "time_unavailable",
-    "outside_availability",
-    "studio_closed",
-    "invalid_time",
-    "not_a_public_slot",
-    "outside_horizon",
-    "public_booking_unavailable",
-  ])("reports a consumed invitation, not a retryable slot, when booking answers %s", async (code) => {
-    scenario.bookingResult = code;
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
+    ...[
+      "time_unavailable",
+      "outside_availability",
+      "studio_closed",
+      "invalid_time",
+      "not_a_public_slot",
+      "outside_horizon",
+      "public_booking_unavailable",
+    ].map((code): [string, Partial<typeof scenario>] => [`booking answers ${code}`, { bookingResult: code }]),
+    ["created carries no appointment id", { suppressAppointmentId: true }],
+  ])("reports a consumed invitation, not a retryable slot, when %s", async (_l, over) => {
+    Object.assign(scenario, over);
+    const out = await refusal(invited());
     expect(redeemed()).toBe(true);
     expect(out.code).toBe("invitation_consumed");
     expect(out.error).not.toMatch(RETRYABLE);
-    expect(out.code).not.toBe("slot_taken");
   });
   it("a TRANSPORT failure is INDETERMINATE, not spent-with-no-booking", async () => {
     scenario.bookingError = { message: "connection reset" };
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
+    const out = await refusal(invited());
     expect(redeemed()).toBe(true);
     expect(out.code).toBe("invitation_booking_indeterminate");
-    expect(out.code).not.toBe("invitation_consumed");
     expect(out.error).not.toMatch(RETRYABLE);
   });
   it("records the consumed invitation id, and never the token or capability", async () => {
-    const logged: string[] = [];
-    const spy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => {
-      logged.push(String(a[0]));
-    });
     scenario.bookingResult = "time_unavailable";
-    await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    spy.mockRestore();
-    const line = logged.find((l) => l.includes("waitlist_invitation_consumed_without_booking"));
-    expect(line, "the consumed-without-booking event must be recorded").toBeTruthy();
-    const event = JSON.parse(line as string);
-    expect(event.invitationId).toBe("inv-1");
-    expect(event.code).toBe("time_unavailable");
+    const line = await consumedEvent(() => invited());
+    expect(JSON.parse(line)).toMatchObject({ invitationId: "inv-1", code: "time_unavailable" });
     expect(line).not.toContain(TOKEN);
     expect(line).not.toContain(CAP);
   });
-  it("does NOT claim a consumed invitation when the redeem never succeeded", async () => {
-    scenario.redeemResult = "proof_expired";
-    scenario.bookingResult = "time_unavailable";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("invitation_refused");
-    expect(booked()).toBe(false);
+  it("still records the consumed-without-booking event when created carries no id", async () => {
+    scenario.suppressAppointmentId = true;
+    expect(JSON.parse(await consumedEvent(() => invited())).invitationId).toBe("inv-1");
   });
   it("HON-7 R1a: a LOST RACE (the time is no longer free at the pre-command re-check) is coded slot_taken and spends nothing", async () => {
     (globalThis as { __noSlots?: boolean }).__noSlots = true;
     try {
-      const out = await publicBookAppointmentAction(
-        form({ invitation_token: TOKEN, invitation_capability: CAP }),
-      );
-      expect(out.ok).toBe(false);
-      if (out.ok) throw new Error("unreachable");
+      const out = await refusal(invited());
       expect(out.code).toBe("slot_taken");
       expect(out.error).toMatch(RETRYABLE);
       expect(redeemed()).toBe(false);
@@ -682,122 +419,38 @@ describe("P2-1 — the invitation is spent and the booking did not commit", () =
     }
   });
   it("leaves the ordinary non-invitation booking path untouched", async () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
+    flagOff();
     scenario.bookingResult = "time_unavailable";
-    const out = await publicBookAppointmentAction(form());
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
+    const out = await refusal(publicBookAppointmentAction(form()));
     expect(out.code).toBe("slot_taken");
     expect(out.error).toMatch(RETRYABLE);
   });
 });
-describe("P3-A — an internally inconsistent booking command still fails closed", () => {
-  it("reports the consumed invitation when created carries no appointment id", async () => {
-    scenario.suppressAppointmentId = true;
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(redeemed()).toBe(true);
-    expect(out.code).toBe("invitation_consumed");
-    expect(out.error).not.toMatch(/choose another time|no longer available/i);
-  });
-  it("still records the consumed-without-booking event in that case", async () => {
-    const logged: string[] = [];
-    const spy = vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => {
-      logged.push(String(a[0]));
-    });
-    scenario.suppressAppointmentId = true;
-    await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    spy.mockRestore();
-    const line = logged.find((l) => l.includes("waitlist_invitation_consumed_without_booking"));
-    expect(line, "the event must fire for created-without-id too").toBeTruthy();
-    expect(JSON.parse(line as string).invitationId).toBe("inv-1");
-  });
-});
 describe("P2-A — the documented recovery path is the one that exists", () => {
-  const SOURCES = [
-    "app/book/[slug]/actions.ts",
-    "lib/booking/waitlist-invitation.ts",
-  ];
-  it("never claims a consumed invitation can be reissued", async () => {
+  it("never claims a consumed invitation can be reissued, and names the real recovery path", async () => {
     const { readFileSync } = await import("node:fs");
-    for (const path of SOURCES) {
+    for (const path of ["app/book/[slug]/actions.ts", "lib/booking/waitlist-invitation.ts"]) {
       const src = readFileSync(path, "utf8");
-      expect(src, `${path} must not claim reissue`).not.toMatch(
-        /which an operator can reissue/i,
-      );
-      expect(src, `${path} must not claim reissue`).not.toMatch(
-        /find and reissue the offer/i,
-      );
+      expect(src, `${path} must not claim reissue`).not.toMatch(/which an operator can reissue/i);
+      expect(src, `${path} must not claim reissue`).not.toMatch(/find and reissue the offer/i);
     }
-  });
-  it("names the real recovery path where the consumed case is documented", async () => {
-    const { readFileSync } = await import("node:fs");
     const src = readFileSync("app/book/[slug]/actions.ts", "utf8");
     expect(src).toMatch(/already_redeemed/);
     expect(src).toMatch(/operator surface/i);
   });
 });
 describe("P2-A — an authorised invitation buys no service exemption", () => {
-  it("refuses a NON-CONSULTATION service even with a fully valid invitation", async () => {
-    scenario.serviceModality = "laser";
-    scenario.serviceName = "Laser — full leg";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.error).toMatch(/must book a consultation/i);
-    expect(booked()).toBe(false);
-  });
-  it("refuses it with the waitlist flag OFF too — the rule is not the flag's", async () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
-    scenario.serviceModality = "laser";
-    scenario.serviceName = "Laser — full leg";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    expect(booked()).toBe(false);
-  });
-  it("does NOT consume the invitation on that refusal", async () => {
-    scenario.serviceModality = "laser";
-    await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(redeemed()).toBe(false);
-    expect(dbWrites).toEqual([]);
-  });
   it("refuses a DEACTIVATED service, and consumes nothing", async () => {
     scenario.serviceActive = false;
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
+    const out = await refusal(invited());
     expect(out.error).toMatch(/no longer available/i);
     expect(redeemed()).toBe(false);
     expect(booked()).toBe(false);
   });
-  it("POSITIVE CONTROL — the eligible consultation journey still books", async () => {
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(true);
-    expect(redeemed()).toBe(true);
-    expect(booked()).toBe(true);
-  });
   it("POSITIVE CONTROL — an unset modality named like a consultation books", async () => {
     scenario.serviceModality = null;
     scenario.serviceName = "New Client Consultation";
-    const out = await publicBookAppointmentAction(
-      form({ invitation_token: TOKEN, invitation_capability: CAP }),
-    );
-    expect(out.ok).toBe(true);
+    expect((await invited()).ok).toBe(true);
     expect(booked()).toBe(true);
   });
 });
