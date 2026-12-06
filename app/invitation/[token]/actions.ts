@@ -22,7 +22,7 @@ import { after } from "next/server";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 import { studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
-import { studioSmsDisplayName } from "@/lib/sms/studio-display-name";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { TIMES_FEEDBACK_NOTE_MAX, waitlistTimesFeedbackEnabled } from "@/lib/waitlist/times-feedback";
 import { waitlistDeclineAnswersEnabled } from "@/lib/waitlist/decline-answers-gate";
@@ -476,8 +476,8 @@ async function loadStudioContext(
     },
     presentation: {
       studioName: studio.name as string,
-      // HON-93: the row is read with `*`, so the owner-confirmed short name rides along once #2012's column exists.
-      studioDisplayName: studioSmsDisplayName(studio),
+      // HON-93: the name the studio's texts carry (0429's owner-confirmed texting name, else the studio's name).
+      studioDisplayName: await resolveStudioSmsName(admin, { id: studioId, name: studio.name as string }),
       serviceName: service.name as string,
       serviceDurationMinutes: (service.default_duration_minutes as number) ?? 0,
       studioTimezone: studio.timezone as string,

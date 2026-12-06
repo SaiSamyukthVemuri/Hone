@@ -53,7 +53,7 @@ vi.mock("@/app/book/[slug]/PublicBookForm", async () => {
 });
 
 type Answer = { rows: unknown[] } | { fail: true };
-type Table = "studio" | "admission" | "services" | "availability";
+type Table = "studio" | "admission" | "services" | "availability" | "sms_identity";
 
 const OK = (rows: unknown[]): Answer => ({ rows });
 
@@ -95,6 +95,8 @@ function healthy(): Record<Table, Answer> {
     admission: OK([OPEN_ADMISSION]),
     services: OK([SERVICE]),
     availability: OK([OPEN_DAY]),
+    // HON-93: the opt-in box names the sender by the owner-confirmed texting name; none is confirmed here.
+    sms_identity: OK([]),
   };
 }
 
@@ -105,6 +107,7 @@ function tableFor(url: URL): Table | null {
   }
   if (url.pathname === "/rest/v1/services") return "services";
   if (url.pathname === "/rest/v1/studio_availability_default") return "availability";
+  if (url.pathname === "/rest/v1/studio_sms_identities") return "sms_identity";
   return null;
 }
 

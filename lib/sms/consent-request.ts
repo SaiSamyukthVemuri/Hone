@@ -5,7 +5,7 @@ import type { recordSmsConsent } from "./consent-ledger-store";
 import { generateSmsConsentRequestToken, SMS_CONSENT_REQUEST_TTL_DAYS, verifySmsConsentRequestToken } from "./consent-request-token";
 import { normalizePhoneForSms } from "./phone";
 import { optOutConsentCannotUndo, readClientTextConsentState, type ClientTextConsentState } from "./client-consent-state";
-import { studioSmsDisplayName } from "./studio-display-name";
+import { resolveStudioSmsName } from "./studio-display-name";
 
 // HON-93 (OPS decision, 6 Dec 2026): renewing text consent after the wording changed (v2 named Hone as the sender; v3 names the studio).
 //   * The PRACTITIONER requests: issueSmsConsentRequest emails the client a signed, expiring link. It writes nothing; it cannot record
@@ -99,7 +99,8 @@ export async function issueSmsConsentRequest(
   const phone = normalizePhoneForSms(c.phone);
   if (!phone) return { ok: false, error: "This client has no mobile number that can receive texts." };
   const token = generateSmsConsentRequestToken({ studioId: args.studio.id, clientId: c.id, phoneE164: phone, issuedAt: args.now });
-  const name = studioSmsDisplayName(args.studio);
+  // The name the client will see on the texts (Codex P2 4819041517): the owner-confirmed texting name, else the studio's name.
+  const name = await resolveStudioSmsName(db, args.studio);
   const message = smsConsentRequestEmail(name, `${getRequiredAppOrigin()}/text-consent/${token}`);
   const contact = (args.studio.postcare_contact_email ?? "").trim() || null;
   const sent = await args.send({ to: email, ...message, studioIdentity: { displayName: name, replyTo: contact } });
@@ -130,7 +131,8 @@ async function resolveRequest(db: Db, token: string, now: Date): Promise<Resolve
     ok: true,
     studioId: v.studioId,
     clientId: v.clientId,
-    studioDisplayName: studioSmsDisplayName(studio as StudioRow),
+    // The page shows, and the confirm records, the same name the texts carry.
+    studioDisplayName: await resolveStudioSmsName(db, { id: v.studioId, name: (studio as StudioRow).name }),
     maskedPhone: `ending in ${phone.slice(-4)}`,
     phone,
   };

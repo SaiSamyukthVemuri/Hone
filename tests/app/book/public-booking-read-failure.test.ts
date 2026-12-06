@@ -60,7 +60,7 @@ vi.mock("@/app/book/[slug]/PublicBookForm", async () => {
 });
 
 type Answer = { rows: unknown[] } | { fail: true };
-type Table = "studio" | "admission" | "services" | "availability";
+type Table = "studio" | "admission" | "services" | "availability" | "sms_identity";
 
 const OK = (rows: unknown[]): Answer => ({ rows });
 const FAIL: Answer = { fail: true };
@@ -103,6 +103,8 @@ function healthy(): Record<Table, Answer> {
     admission: OK([OPEN_ADMISSION]),
     services: OK([SERVICE]),
     availability: OK([OPEN_DAY]),
+    // HON-93: the opt-in box names the sender by the owner-confirmed texting name; none is confirmed here.
+    sms_identity: OK([]),
   };
 }
 
@@ -113,6 +115,7 @@ function tableFor(url: URL): Table | null {
   }
   if (url.pathname === "/rest/v1/services") return "services";
   if (url.pathname === "/rest/v1/studio_availability_default") return "availability";
+  if (url.pathname === "/rest/v1/studio_sms_identities") return "sms_identity";
   return null;
 }
 
@@ -196,7 +199,7 @@ describe("reads that COMPLETED may answer negatively", () => {
     expect(outcome.html).toContain('data-testid="public-book-form"');
     expect(outcome.html).toContain("Willow Studio");
     expect(outcome.html).not.toContain(UNAVAILABLE_PUBLIC_BOOKING_MESSAGE);
-    expect(new Set(reads)).toEqual(new Set(["studio", "admission", "services", "availability"]));
+    expect(new Set(reads)).toEqual(new Set(["studio", "admission", "services", "availability", "sms_identity"]));
   });
 
   it("a slug no studio has is a 404, and nothing else is read", async () => {

@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { studioSmsDisplayName } from "@/lib/sms/studio-display-name";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
@@ -106,6 +106,9 @@ export default async function PublicBookingPage({
   // actions each re-derive it from the server-resolved studio, so a stale tab
   // or forged post cannot act around it.
   const publicAdmission = await getNewClientAdmissionMode(studio);
+  // HON-93 (Codex P2 4819041517): the opt-in box names the sender exactly as its texts will: the owner-confirmed texting name, else
+  // the studio's name. The booking action records the wording with the same resolver.
+  const smsStudioName = await resolveStudioSmsName(admin, studio);
 
   const bookable = isPubliclyBookable({
     activeServicesCount: services.length,
@@ -172,7 +175,7 @@ export default async function PublicBookingPage({
             <PublicBookForm
               slug={studio.slug}
               studioName={studio.name}
-              smsStudioName={studioSmsDisplayName(studio)}
+              smsStudioName={smsStudioName}
               /* ADMISSION OUTRANKS STRUCTURAL READINESS, except for OPEN.
                  The form owns the truthful CLOSED / UNKNOWN / WAITLIST
                  surfaces, so it has to render for them even when the studio

@@ -77,7 +77,7 @@ describe("each page renders it only where the token resolved to a studio", () =>
   it("/invitation: only when the offer carries the studio's display name (never the rate-limit placeholder)", () => {
     const src = read("app/invitation/[token]/page.tsx");
     expect(src).toMatch(/studioDisplayNameOf\(initial\)/);
-    expect(read("app/invitation/[token]/actions.ts")).toMatch(/studioDisplayName: studioSmsDisplayName\(studio\)/);
+    expect(read("app/invitation/[token]/actions.ts")).toContain("studioDisplayName: await resolveStudioSmsName(admin, { id: studioId, name: studio.name as string }),");
   });
 });
 
@@ -95,9 +95,9 @@ describe("one name everywhere: the texts, the opt-in box and the stored wording 
     }
   });
   it("the booking page passes the display name to the box, and the action stores the wording with the same name", () => {
-    expect(read("app/book/[slug]/page.tsx")).toContain("smsStudioName={studioSmsDisplayName(studio)}");
+    expect(read("app/book/[slug]/page.tsx")).toContain("smsStudioName={smsStudioName}");
     expect(read("app/book/[slug]/PublicBookForm.tsx")).toContain("studioName={smsStudioName ?? studioName}");
-    expect(read("app/book/[slug]/actions.ts")).toContain("wordingText: appointmentSmsConsentWording(studioSmsDisplayName(studio)),");
+    expect(read("app/book/[slug]/actions.ts")).toContain("wordingText: appointmentSmsConsentWording(await resolveStudioSmsName(admin, studio)),");
   });
 });
 
