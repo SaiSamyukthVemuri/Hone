@@ -39,6 +39,9 @@ const INACTIVE_SERVICE = "77777777-7777-4777-8777-777777777777";
 const PRACTITIONER_ID = "88888888-8888-4888-8888-888888888888";
 const APPOINTMENT_ID = "99999999-9999-4999-8999-999999999999";
 const SLUG = "waitlisted-studio";
+const FREE_CONSULT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const PAID_CONSULT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const NAMED_FREE_CONSULT_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 // Ten days out, on a whole minute. Future (so the real past-time guard and the
 // real `filterFutureSlots` both pass it) and inside a 3-month horizon (so the
@@ -131,6 +134,36 @@ const SERVICE_ROWS = [
     modality: "electrolysis",
     default_duration_minutes: 45,
     active: false,
+  },
+  // EMERG-01. A free consultation, a paid one, and a free one recognised only by
+  // its NAME (modality unset), which is the shape a studio's front-door
+  // consultation can have.
+  {
+    id: FREE_CONSULT_ID,
+    studio_id: SESSION_STUDIO,
+    name: "Consultation",
+    modality: "consultation",
+    price_cents: 0,
+    default_duration_minutes: 30,
+    active: true,
+  },
+  {
+    id: PAID_CONSULT_ID,
+    studio_id: SESSION_STUDIO,
+    name: "Consultation",
+    modality: "consultation",
+    price_cents: 5_000,
+    default_duration_minutes: 30,
+    active: true,
+  },
+  {
+    id: NAMED_FREE_CONSULT_ID,
+    studio_id: SESSION_STUDIO,
+    name: "NEW CLIENT Consultation",
+    modality: null,
+    price_cents: 0,
+    default_duration_minutes: 30,
+    active: true,
   },
   {
     id: OTHER_STUDIO_SERVICE,
@@ -988,6 +1021,83 @@ describe("K. a WAIT-enabled studio still lets an authenticated returning client 
       "@/lib/booking/new-client-waitlist"
     );
     expect(isNewClientWaitlistEnabled(SLUG)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// EMERG-01 reaches the portal. A free consultation at a waitlisted studio is
+// the new-client front door; cancelling it "returns the slot to the queue",
+// and the cancel page tells the client they "will need to join the waitlist
+// before booking another free consultation". A portal session must not turn
+// cancel-then-rebook into the self-service move /reschedule already refuses.
+// ---------------------------------------------------------------------------
+
+describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable from the portal", () => {
+  it("refuses to book the free consultation, before any appointment command", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    if (out.ok) throw new Error("unreachable");
+    expect(out.code).toBe("service_unavailable");
+    expect(commits(), "no appointment command for a waitlist-only consultation").toHaveLength(0);
+  });
+
+  it("refuses the name-only free consultation the same way", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const out = await bookAnotherAppointmentAction(form({ serviceId: NAMED_FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    expect(commits()).toHaveLength(0);
+  });
+
+  it("offers no times and no next-available day for it", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const slots = await loadPortalRebookSlotsAction({
+      serviceId: FREE_CONSULT_ID,
+      date: START_ISO.slice(0, 10),
+    });
+    expect(slots.ok).toBe(false);
+    if (slots.ok) throw new Error("unreachable");
+    expect(slots.code).toBe("service_unavailable");
+    const next = await loadPortalRebookNextAvailableAction({
+      serviceId: FREE_CONSULT_ID,
+      fromDate: START_ISO.slice(0, 10),
+    });
+    expect(next.ok).toBe(false);
+    if (next.ok) throw new Error("unreachable");
+    expect(next.code).toBe("service_unavailable");
+  });
+
+  it("leaves it off the portal menu", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const { getPortalBookableServices } = await import("@/lib/portal/queries");
+    const ids = ((await getPortalBookableServices(SESSION_STUDIO)) ?? []).map((s) => s.id);
+    expect(ids).not.toContain(FREE_CONSULT_ID);
+    expect(ids).not.toContain(NAMED_FREE_CONSULT_ID);
+    // CONTROL: the rest of the menu is still there.
+    expect(ids).toEqual(expect.arrayContaining([SERVICE_ID, PAID_CONSULT_ID]));
+  });
+
+  it("CONTROL: an ordinary treatment still books at the same studio", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const out = await bookAnotherAppointmentAction(form());
+    expect(out.ok).toBe(true);
+    expect(commits()).toHaveLength(1);
+  });
+
+  it("CONTROL: a PAID consultation still books (the rule is free consultations only)", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    const out = await bookAnotherAppointmentAction(form({ serviceId: PAID_CONSULT_ID }));
+    expect(out.ok).toBe(true);
+    expect(commits()).toHaveLength(1);
+  });
+
+  it("CONTROL: the free consultation still books at a studio that is not waitlisted", async () => {
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(true);
+    expect(commits()).toHaveLength(1);
+    const { getPortalBookableServices } = await import("@/lib/portal/queries");
+    const ids = ((await getPortalBookableServices(SESSION_STUDIO)) ?? []).map((s) => s.id);
+    expect(ids).toContain(FREE_CONSULT_ID);
   });
 });
 
