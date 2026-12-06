@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_UNTIL_ENV } from "@/lib/sms/legacy-consent-grace";
 import { graceNoticeText, graceUntilFor, loadLegacyGraceRoster, readGraceSender, type GraceClientRow, type LegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
@@ -17,6 +17,12 @@ const NOW = new Date("2026-12-06T12:00:00Z");
 const ENV = { [LEGACY_GRACE_STUDIOS_ENV]: A, [LEGACY_GRACE_STARTED_ENV]: "2026-12-05", [LEGACY_GRACE_UNTIL_ENV]: "2027-01-31T08:00:00Z" };
 const SENDER = "+16045550100";
 const SENT = { ok: true as const, senderE164: SENDER };
+// Codex P2 4818895769: a studio off HONE_SMS_STUDIO_ALLOWLIST sends nothing; here a studio can be taken off it.
+const allow = vi.hoisted(() => ({ off: new Set<string>() }));
+vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/sms/studio-allowlist")>();
+  return { ...real, studioMaySendSms: (id: unknown) => typeof id === "string" && !allow.off.has(id) };
+});
 
 const row = (id: string, name: string, phone: string | null, extra: Partial<GraceClientRow> = {}): GraceClientRow => ({
   id,
@@ -210,6 +216,26 @@ describe("a studio whose sender does not resolve sends nothing, and the roster s
       expect(html).not.toMatch(/continue|earlier consent|until|data-grace-client|Request text consent|could not be checked/);
     });
   }
+
+  it("a studio off the SMS allowlist: the not-sending state even with its sender resolved, and nothing is read", async () => {
+    const calls: string[] = [];
+    const a = senderAdmin(ONE, NOT_PAUSED, calls);
+    allow.off = new Set([A]);
+    try {
+      const sender = await readGraceSender(a, A);
+      expect(sender).toEqual({ ok: false, paused: false });
+      const r = await loadLegacyGraceRoster({ admin: a, studioId: A, env: ENV, now: NOW, sender, clients: CLIENTS });
+      expect(r!.notSending).toBe("not_sending");
+      expect(r!.onGrace).toEqual([]);
+      expect(calls).not.toContain("sms_send_permission_facts");
+      expect(graceUntilFor(r, "c1")).toBeNull();
+      const html = renderToStaticMarkup(createElement(LegacyGraceNotice, { roster: r, timeZone: "America/Toronto" }) as ReactNode);
+      expect(html).toContain("Texts are not being sent from this studio right now.");
+      expect(html).not.toMatch(/continue|earlier consent|until/);
+    } finally {
+      allow.off = new Set();
+    }
+  });
 
   it("CONTROL: with the studio's own sender resolved, the same clients ARE on grace and badged", async () => {
     const a = senderAdmin(ONE, NOT_PAUSED);

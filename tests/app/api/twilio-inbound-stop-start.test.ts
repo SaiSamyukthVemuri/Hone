@@ -33,7 +33,15 @@ const h = vi.hoisted(() => ({
   purposesByStudio: {} as Record<string, string[]>,
   /** Each studio's APPROVED sender number (0423), or "fail" for an unreadable answer. Absent: no approved sender. */
   senders: {} as Record<string, string | "fail">,
+  /** Studios NOT named in HONE_SMS_STUDIO_ALLOWLIST (every other studio may send). */
+  notAllowlisted: new Set<string>(),
 }));
+
+// The pilot allowlist (lib/sms/studio-allowlist.ts) is proved on the real module elsewhere; here a studio can be taken off it.
+vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/sms/studio-allowlist")>();
+  return { ...real, studioMaySendSms: (id: unknown) => typeof id === "string" && !h.notAllowlisted.has(id) };
+});
 
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
@@ -136,6 +144,7 @@ const say = (Body: string, MessageSid = "SM1") =>
 
 beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
+  h.notAllowlisted = new Set();
   h.validSignature = true;
   h.keywordAnswer = "recorded";
   h.keywordError = false;
@@ -379,6 +388,22 @@ describe("START", () => {
     const xml = await (await say("START")).text();
     expect(xml).not.toContain(START_RESUMED_REPLY);
     expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+
+  // Codex P2 4818895769: a studio off HONE_SMS_STUDIO_ALLOWLIST has every send refused (studio_not_allowlisted), so START must not
+  // count it as resumed: the reply would promise texts that never come.
+  it("a studio off the SMS allowlist is not counted as resumed: the 'can't turn texts back on' line, never 'back on'", async () => {
+    h.keywordAnswer = "restored";
+    h.phoneRows = [consentingRow()];
+    h.keywords = [lifted];
+    h.purposesByStudio = { s1: ["appointment_reminders"] };
+    h.notAllowlisted = new Set(["s1"]);
+    const xml = await (await say("START")).text();
+    expect(xml).not.toContain(START_RESUMED_REPLY);
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+    // CONTROL: the same studio on the allowlist is back on.
+    h.notAllowlisted = new Set();
+    expect(await (await say("START")).text()).toContain(`<Message>${START_RESUMED_REPLY}</Message>`);
   });
 
   it("a studio with no approved sender is not counted either", async () => {

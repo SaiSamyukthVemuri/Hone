@@ -6,6 +6,7 @@ import { smsSendVerdict } from "./consent-ledger";
 import { readSmsPermissionFacts } from "./consent-ledger-store";
 import { legacyConsentGraceWindow } from "./legacy-consent-grace";
 import { normalizePhoneForSms } from "./phone";
+import { studioMaySendSms } from "./studio-allowlist";
 import { readStudioSmsPauseState } from "./studio-pause";
 import { resolveStudioSmsSender } from "./studio-sender";
 
@@ -43,10 +44,15 @@ export type LegacyGraceRoster = {
 
 const BATCH = 10;
 
-/** The studio's own approved sender, as the send path resolves it; when there is none, whether an operator pause is the reason. */
+/**
+ * The studio's own approved sender, as the send path resolves it, for a studio on the pilot allowlist; when there is none, whether an
+ * operator pause is the reason.
+ */
 export type GraceSender = { ok: true; senderE164: string } | { ok: false; paused: boolean };
 
 export async function readGraceSender(admin: SupabaseClient, studioId: string): Promise<GraceSender> {
+  // A studio off the pilot allowlist sends nothing at all (passesConsentGate's first check; Codex P2 4818895769).
+  if (!studioMaySendSms(studioId)) return { ok: false, paused: false };
   let resolved: Awaited<ReturnType<typeof resolveStudioSmsSender>> | null = null;
   try {
     resolved = await resolveStudioSmsSender(admin, studioId);

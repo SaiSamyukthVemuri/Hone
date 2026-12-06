@@ -16,6 +16,7 @@ import {
   type SmsPermissionFacts,
   type SmsVerdictReason,
 } from "./consent-ledger";
+import { studioMaySendSms } from "./studio-allowlist";
 
 // The database side of lib/sms/consent-ledger.ts: one reader and two writers, each a service_role-only definer (0409 / 0410). Never throws;
 // a failed or malformed read is `{ ok: false }` and every caller fails CLOSED (no SMS; email is a separate channel and is unaffected).
@@ -265,6 +266,9 @@ export async function readTextingResumes(
       if (!facts.ok) return { ok: false };
       if (rowStopStands(facts.facts.keywords, sender, rowStopAt, null, facts.facts.stampExplained === true)) rowStampStands = true;
       if (!sender) continue;
+      // The pilot allowlist, the same gate passesConsentGate applies to every appointment send: a studio off it sends nothing, so its
+      // consent never reads as resumed (Codex P2 4818895769).
+      if (!studioMaySendSms(row.studio_id)) continue;
       if (!sendsFromThisNumber.has(row.studio_id)) {
         const resolved = await resolveStudioSmsSender(admin, row.studio_id);
         if (!resolved.ok && resolved.reason !== "no_active_sender") return { ok: false };
