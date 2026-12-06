@@ -139,7 +139,7 @@
     "outlineNone": 3,
     "bareFocus": 0
   },
-  "app/(auth)/login/page.tsx": {
+  "app/(auth)/login/LoginForm.tsx": {
     "outlineNone": 1,
     "bareFocus": 0
   },
