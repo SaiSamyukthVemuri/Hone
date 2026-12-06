@@ -29,6 +29,14 @@ describe("the three env vars, fail closed", () => {
     expect(legacyConsentGrace(env(A, "2027-02-03T00:00:01Z"), A, NOW)).toBe(false);
   });
 
+  it("Sam's 6 Dec plan: a 56-day window (STARTED + 56 days) is accepted; a 61-day one is voided entirely", () => {
+    // STARTED 2026-12-05T00:00Z: + 56 days = 2027-01-30T00:00Z; + 61 days = 2027-02-04T00:00Z.
+    expect(legacyConsentGrace(env(A, "2027-01-30T00:00:00Z"), A, NOW)).toBe(true);
+    expect(legacyConsentGrace(env(A, "2027-02-04T00:00:00Z"), A, NOW)).toBe(false);
+    // Voided, not trimmed: the 61-day window grants nothing even on its first day.
+    expect(legacyConsentGrace(env(A, "2027-02-04T00:00:00Z"), A, new Date("2026-12-05T00:00:01Z"))).toBe(false);
+  });
+
   it("a listed studio before the end date has grace; an unlisted one does not", () => {
     expect(legacyConsentGrace(ON, A, NOW)).toBe(true);
     expect(legacyConsentGrace(ON, B, NOW)).toBe(false);

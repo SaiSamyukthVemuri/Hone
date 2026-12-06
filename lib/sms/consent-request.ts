@@ -4,7 +4,8 @@ import { SMS_CONSENT_PURPOSES } from "./consent-ledger";
 import type { recordSmsConsent } from "./consent-ledger-store";
 import { generateSmsConsentRequestToken, SMS_CONSENT_REQUEST_TTL_DAYS, verifySmsConsentRequestToken } from "./consent-request-token";
 import { normalizePhoneForSms } from "./phone";
-import { optOutConsentCannotUndo, readClientTextConsentState, type ClientTextConsentState } from "./client-consent-state";
+import { optOutConsentCannotUndo, readClientTextConsent, readClientTextConsentState, type ClientTextConsentState } from "./client-consent-state";
+import { formatGraceLastDay } from "./legacy-grace-format";
 import { studioSmsDisplayName } from "./studio-display-name";
 
 // HON-93 (OPS decision, 6 Dec 2026): renewing text consent after the wording changed (v2 named Hone as the sender; v3 names the studio).
@@ -22,20 +23,30 @@ type Chain = {
 };
 const q = (db: Db, table: string) => db.from(table) as Chain;
 
-type StudioRow = { id: string; name?: string | null; postcare_contact_email?: string | null; owner_email?: string | null };
+type StudioRow = {
+  id: string;
+  name?: string | null;
+  postcare_contact_email?: string | null;
+  owner_email?: string | null;
+  timezone?: string | null;
+  send_confirmation_sms?: boolean | null;
+  send_24h_sms_reminders?: boolean | null;
+  send_2h_sms_reminders?: boolean | null;
+};
 type ClientRow = {
   id: string;
   studio_id: string;
   email: string | null;
   phone: string | null;
   archived_at: string | null;
+  sms_consent_at?: string | null;
   sms_opted_out_at: string | null;
   sms_opt_out_source: string | null;
 };
 
 async function readClient(db: Db, studioId: string, clientId: string): Promise<ClientRow | null> {
   const { data, error } = await q(db, "clients")
-    .select("id, studio_id, email, phone, archived_at, sms_opted_out_at, sms_opt_out_source")
+    .select("id, studio_id, email, phone, archived_at, sms_consent_at, sms_opted_out_at, sms_opt_out_source")
     .eq("id", clientId)
     .eq("studio_id", studioId)
     .maybeSingle();
@@ -77,6 +88,8 @@ export async function issueSmsConsentRequest(
     clientId: string;
     now: Date;
     send: SendEmail;
+    /** The practitioner asking: recorded with each request sent (Sam, 6 Dec 2026: record the requester). */
+    requesterId?: string | null;
     /** The chart card's own check; injectable for tests only. */
     state?: (c: ClientRow) => Promise<ClientTextConsentState>;
   },
@@ -103,19 +116,54 @@ export async function issueSmsConsentRequest(
   const message = smsConsentRequestEmail(name, `${getRequiredAppOrigin()}/text-consent/${token}`);
   const contact = (args.studio.postcare_contact_email ?? "").trim() || null;
   const sent = await args.send({ to: email, ...message, studioIdentity: { displayName: name, replyTo: contact } });
-  return sent.ok ? { ok: true } : { ok: false, error: "The request email could not be sent. Please try again." };
+  if (!sent.ok) return { ok: false, error: "The request email could not be sent. Please try again." };
+  // Who asked, for each request sent: ids only, never the email address or the number.
+  console.log(
+    JSON.stringify({ event: "sms_consent_request_sent", studioId: args.studio.id, clientId: c.id, requesterId: args.requesterId ?? null, timestamp: args.now.toISOString() }),
+  );
+  return { ok: true };
 }
 
 export type LoadedSmsConsentRequest =
-  | { ok: true; studioId: string; clientId: string; studioDisplayName: string; maskedPhone: string }
+  | { ok: true; studioId: string; clientId: string; studioDisplayName: string; maskedPhone: string; graceLastDay: string | null }
   | { ok: false };
-type Resolved = { ok: true; studioId: string; clientId: string; studioDisplayName: string; maskedPhone: string; phone: string } | { ok: false };
+type Resolved =
+  | { ok: true; studioId: string; clientId: string; studioDisplayName: string; maskedPhone: string; phone: string; studio: StudioRow; client: ClientRow }
+  | { ok: false };
 
-/** Everything the confirm page needs (never the full number), for a valid link whose number is still on file. A dead link names no studio. */
-export async function loadSmsConsentRequest(db: Db, token: string, now: Date): Promise<LoadedSmsConsentRequest> {
+/** The studio's three switches as the send gate reads them: only a real true sends. */
+const gateStudio = (s: StudioRow) => ({
+  id: s.id,
+  send_confirmation_sms: s.send_confirmation_sms === true,
+  send_24h_sms_reminders: s.send_24h_sms_reminders === true,
+  send_2h_sms_reminders: s.send_2h_sms_reminders === true,
+});
+
+/** The grace end for this client right now, or null: the chart's whole-gate check (lib/sms/client-consent-state.ts). */
+type GraceReader = (studio: StudioRow, c: ClientRow) => Promise<Date | null>;
+
+/**
+ * Everything the confirm page needs (never the full number), for a valid link whose number is still on file. A dead link names no studio.
+ * While the client is on the legacy-consent grace AT THE MOMENT THE PAGE IS OPENED, it carries the grace's last day (Sam, 6 Dec 2026: the
+ * exact expiry is visible on every grace surface), checked through the same whole send gate as the chart, so a STOP, a pause or an ended
+ * grace shows no date.
+ */
+export async function loadSmsConsentRequest(
+  db: Db,
+  token: string,
+  now: Date,
+  grace: GraceReader = async (studio, c) => (await readClientTextConsent(db as never, gateStudio(studio), c)).graceUntil,
+): Promise<LoadedSmsConsentRequest> {
   const r = await resolveRequest(db, token, now);
   if (!r.ok) return { ok: false };
-  return { ok: true, studioId: r.studioId, clientId: r.clientId, studioDisplayName: r.studioDisplayName, maskedPhone: r.maskedPhone };
+  let graceUntil: Date | null = null;
+  try {
+    graceUntil = await grace(r.studio, r.client);
+  } catch {
+    graceUntil = null;
+  }
+  const graceLastDay = graceUntil ? formatGraceLastDay(graceUntil, r.studio.timezone || "UTC") : null;
+  return { ok: true, studioId: r.studioId, clientId: r.clientId, studioDisplayName: r.studioDisplayName, maskedPhone: r.maskedPhone, graceLastDay };
 }
 
 async function resolveRequest(db: Db, token: string, now: Date): Promise<Resolved> {
@@ -133,6 +181,8 @@ async function resolveRequest(db: Db, token: string, now: Date): Promise<Resolve
     studioDisplayName: studioSmsDisplayName(studio as StudioRow),
     maskedPhone: `ending in ${phone.slice(-4)}`,
     phone,
+    studio: studio as StudioRow,
+    client: c,
   };
 }
 

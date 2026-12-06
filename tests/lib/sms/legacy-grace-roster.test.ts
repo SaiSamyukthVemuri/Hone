@@ -240,7 +240,14 @@ describe("the printed grace date is the last day, said as 'through'", () => {
     expect(formatGraceLastDay(new Date("2027-02-08T08:00:00Z"), "America/Toronto")).toBe("February 7, 2027");
   });
   it("every printed surface says 'through', never 'until {date}'", () => {
-    for (const f of ["lib/sms/legacy-grace-roster.ts", "components/sms-legacy-grace.tsx", "app/(app)/clients/[id]/TextConsentRequestCard.tsx"]) {
+    for (const f of [
+      "lib/sms/legacy-grace-roster.ts",
+      "lib/sms/legacy-grace-format.ts",
+      "components/sms-legacy-grace.tsx",
+      "app/(app)/clients/[id]/TextConsentRequestCard.tsx",
+      "app/text-consent/[token]/page.tsx",
+      "lib/sms/consent-request.ts",
+    ]) {
       expect(readFileSync(f, "utf8"), f).not.toMatch(/until \$?\{(formatGrace|graceUntil)/);
     }
   });
