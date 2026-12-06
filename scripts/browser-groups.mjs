@@ -372,6 +372,8 @@ export const BROWSER_GROUPS = {
       // spec above; it uploads, so it SELF-SKIPS in CI (no storage-api).
       "fett-photo-labels.spec.ts",
       "fett-photo-privacy.spec.ts",
+      // HON-43 upload retry: a dropped upload stays selected and Retry stores it once (phone + desktop). Uploads, so it SELF-SKIPS without storage-api.
+      "fett-photo-upload-retry.spec.ts",
       // ID photo set/replace/remove on the client profile/Photos surface:
       // same group as thumbnail recovery, with the same real-storage
       // requirement (self-skips in CI without storage-api). Does not add to
