@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 306,
-    "last": "0420_front_desk_studio_control.sql",
-    "sha256": "256554ebf5d73d1a2c44a4487f037611d9b61374d6386f48bf0972c1960d47a5"
+    "count": 307,
+    "last": "0422_receptionist_mask_appointment_contact.sql",
+    "sha256": "8fcbb70c8c5afa444d925573d9f9efc8a7f683efceb9d5554dd38d26c3c887e3"
   },
   "public": {
     "tables": [

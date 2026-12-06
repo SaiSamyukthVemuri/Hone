@@ -6,7 +6,7 @@ export type DeskBookingOptions = {
   timezone: string;
   studioId: string;
   services: { id: string; name: string; durationMinutes: number }[];
-  practitioners: { id: string; name: string }[];
+  practitioners: { id: string; name: string; color?: string | null }[];
 };
 export type DeskBookingClient = { id: string; displayName: string; contactHint: string };
 export type DeskOpening = {
