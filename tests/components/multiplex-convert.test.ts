@@ -535,9 +535,14 @@ describe("HON-8 retest properties on a saved legacy area", () => {
   });
   it("IMMEDIATE Save while MultiPlex is still loading writes nothing (no switch, no ordinary edit); once loaded, Save at once switches it ONCE", async () => {
     panel.hold = true;
+    blockActions.updateTreatmentAreaWithEntryAction.mockResolvedValue({ ok: true, block: { id: "b1" } });
     await mount(BASE, READINGS);
+    // A dirty form, so an unheld Save would really write (an untouched form has nothing to save, which would make this test vacuous).
+    await typeNotes("typed, then Save at once");
     await choose("Multiplex");
     expect(panel.release, "the load is still pending").not.toBeNull();
+    expect(save().textContent).toBe("Loading MultiPlex…");
+    expect(save().disabled, "the button is held while MultiPlex loads").toBe(true);
     await press(save());
     expect(convert.convertAreaToMultiplexAction, "nothing converts while loading").not.toHaveBeenCalled();
     expect(blockActions.updateTreatmentAreaWithEntryAction, "and the legacy area is not saved under the old mode either").not.toHaveBeenCalled();
@@ -546,6 +551,7 @@ describe("HON-8 retest properties on a saved legacy area", () => {
     await press(save());
     expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
     expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].initialSetup, "no reading typed yet: an identity-only switch").toBeNull();
+    expect(convert.convertAreaToMultiplexAction.mock.calls[0]![0].shared.readings.comments).toBe("typed, then Save at once");
     expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
   });
   it("a FAILED MultiPlex load (explicit choice): Save is refused with the reason and writes nothing; picking MultiPlex again loads it and Save switches once, with the notes typed before", async () => {
