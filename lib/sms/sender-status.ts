@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { StudioSenderResolution } from "./studio-sender";
 
 // SMS SENDER STATUS — the first operator-visible surface for the 0191 lifecycle.
 //
@@ -228,7 +229,33 @@ export type SenderStatusView = {
  * That is not a placeholder — it is the true answer, and making it visible is
  * most of this slice's value.
  */
-export function presentSenderStatus(read: SenderRead): SenderStatusView {
+/**
+ * HON-93 slice 4: whether 0423 would send from this studio's active number. "approved" only when it resolves THIS number; "pending"
+ * when it resolves none (no verified campaign yet); "unknown" when the read failed or answered something else. Pure.
+ */
+export type SenderApproval = "approved" | "pending" | "unknown";
+
+export function senderApproval(resolution: StudioSenderResolution, phoneNumber: string | null): SenderApproval {
+  if (resolution.ok) return phoneNumber !== null && resolution.senderE164 === phoneNumber ? "approved" : "unknown";
+  return resolution.reason === "no_active_sender" ? "pending" : "unknown";
+}
+
+const ACTIVE_COPY: Record<SenderApproval, { headline: string; detail: string }> = {
+  approved: {
+    headline: "Sender approved",
+    detail: "This studio has its own number. It passed a send test and the carrier has approved it, so texts to clients leave from it.",
+  },
+  pending: {
+    headline: "Waiting for carrier approval",
+    detail: "This number passed a send test. Texts to clients start once the carrier approves it; until then this studio sends none.",
+  },
+  unknown: {
+    headline: "Number set up",
+    detail: "This number passed a send test. Its carrier approval could not be read just now, so Hone makes no claim that texts are going out.",
+  },
+};
+
+export function presentSenderStatus(read: SenderRead, approval: SenderApproval = "unknown"): SenderStatusView {
   // THE READ DID NOT ANSWER. Say exactly that and claim nothing about whether
   // a sender exists — see SenderRead above for why this branch is separate.
   if (!read.ok) {
@@ -309,8 +336,8 @@ export function presentSenderStatus(read: SenderRead): SenderStatusView {
       return {
         status: row.status,
         tone: "live",
-        headline: "Sender active",
-        detail: "This studio has its own number and it has passed a send test.",
+        headline: ACTIVE_COPY[approval].headline,
+        detail: ACTIVE_COPY[approval].detail,
         phoneNumber: row.phone_number,
         recovery: "none",
         errorCode: null,

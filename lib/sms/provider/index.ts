@@ -48,5 +48,5 @@ export function resolveProvisioningProvider(): SmsProvisioningProvider {
 }
 
 export { FakeSmsProvisioningProvider } from "./fake-provider";
-export { twilioProvisioningProvider } from "./twilio-provider";
+export { twilioCampaignStatusReader, twilioProvisioningProvider } from "./twilio-provider";
 export * from "./types";

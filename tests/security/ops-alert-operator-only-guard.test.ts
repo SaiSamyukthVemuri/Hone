@@ -91,6 +91,7 @@ const STAYS_STUDIO_READABLE = [
   "lib/email/notify-appointment-moved.ts::appointment_move_notification_failed",
   "lib/google-calendar/sync/reconcile-heartbeat.ts::DEAD_ROW_EVENT",
   "lib/notifications/practitioner-notifications.ts::input.event",
+  "lib/sms/campaign-binding-sync.ts::sms_campaign_binding_check_failed",
   "lib/waitlist/invite-to-book-adapter.ts::sms_send_failed",
 ];
 // Studio-scoped, not statically sensitive, with details built elsewhere: judged at run time by the writer. (A call that is

@@ -185,6 +185,19 @@ export type MessagingServiceConfig = {
 // The port
 // ---------------------------------------------------------------------------
 
+/** The provider's own answer about a Messaging Service's campaign. Unmapped on purpose. */
+export type CampaignReading = { campaignSid: string | null; status: string | null };
+
+/**
+ * READ-ONLY (HON-93 slice 3). The A2P campaign attached to a Messaging Service, as the provider reports it: its sid (null when the
+ * service has none) and its raw status string. Hone maps the status to 0229's vocabulary itself (lib/sms/campaign-binding-sync.ts), so an
+ * unknown provider status can never be read as approval here. Deliberately NOT a method of SmsProvisioningProvider: no provisioning
+ * attempt (and so no lease fence) ever needs it; the campaign check runs outside any claim.
+ */
+export interface CampaignStatusReader {
+  readCampaignStatus(input: { messagingServiceSid: string }): Promise<ProviderResult<{ campaign: CampaignReading }>>;
+}
+
 export type SearchNumbersInput = {
   /** ISO-3166 alpha-2, uppercase. */
   country: string;

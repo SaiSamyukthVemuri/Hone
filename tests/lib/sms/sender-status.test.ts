@@ -8,6 +8,7 @@ import {
   SENDER_STATUSES,
   presentSenderStatus,
   readOwnStudioSmsSender,
+  senderApproval,
   type SenderRead,
   type SenderStatus,
   type StudioSmsSenderState,
@@ -608,5 +609,52 @@ describe("the null branches claim only what the row proves", () => {
         mustBeNeutral(presentSenderStatus(ok(row({ status }))));
       }
     });
+  });
+});
+
+// HON-93 slice 4: an active sender is not an approved one. 0423 sends only from an active sender with a VERIFIED campaign binding, so
+// the card says "approved" only when 0423 resolves this exact number, "waiting for carrier approval" when it resolves none, and claims
+// neither when the approval read failed. "Sender active" is never shown: it read as "texts are going out" while none were.
+describe("approved, not merely active", () => {
+  const active = ok(row({ status: "active", phone_number: "+15555550123", last_test_ok_at: "2026-09-20T00:00:00Z" }));
+
+  it("approval is derived from 0423's answer for this exact number", () => {
+    expect(senderApproval({ ok: true, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" }, "+15555550123")).toBe("approved");
+    expect(senderApproval({ ok: false, reason: "no_active_sender" }, "+15555550123")).toBe("pending");
+    expect(senderApproval({ ok: true, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550999" }, "+15555550123")).toBe("unknown");
+    expect(senderApproval({ ok: false, reason: "read_failed" }, "+15555550123")).toBe("unknown");
+    expect(senderApproval({ ok: false, reason: "ambiguous_active_sender" }, "+15555550123")).toBe("unknown");
+  });
+
+  it("approved: says so", () => {
+    const view = presentSenderStatus(active, "approved");
+    expect(view.tone).toBe("live");
+    expect(view.headline).toBe("Sender approved");
+  });
+
+  it("campaign pending: 'waiting for carrier approval', and says no texts go out yet", () => {
+    const view = presentSenderStatus(active, "pending");
+    expect(view.tone).toBe("live"); // still the studio's one number: no second picker
+    expect(view.headline).toBe("Waiting for carrier approval");
+    expect(view.detail).toMatch(/sends none/i);
+  });
+
+  it("approval unread, or not passed at all: claims neither active nor approved", () => {
+    for (const view of [presentSenderStatus(active, "unknown"), presentSenderStatus(active)]) {
+      expect(view.headline).not.toMatch(/active|approved/i);
+      expect(view.detail).toMatch(/could not be read/i);
+    }
+  });
+
+  it("no surface says 'Sender active' any more", () => {
+    for (const f of ["lib/sms/sender-status.ts", "app/(app)/settings/integrations/SmsSenderStatusCard.tsx"]) {
+      expect(readFileSync(path.join(process.cwd(), f), "utf8"), f).not.toContain("Sender active");
+    }
+  });
+
+  it("the setup page reads approval through 0423 and passes it to the card", () => {
+    const page = readFileSync(path.join(process.cwd(), "app/(app)/settings/integrations/text-messaging/page.tsx"), "utf8");
+    expect(page).toMatch(/resolveStudioSmsSender\(createAdminClient\(\), studio\.id\)/);
+    expect(page).toMatch(/presentSenderStatus\(smsRead, approval\)/);
   });
 });

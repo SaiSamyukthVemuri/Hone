@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 import { classifyAssociation } from "./association";
 import { asMessagingServiceSid } from "./types";
 import {
+  type CampaignReading,
+  type CampaignStatusReader,
   claimFriendlyName,
   providerError,
   type AvailableNumberCandidate,
@@ -69,6 +71,9 @@ export function fakeMessagingServiceSid(claimKey: string): string {
  * owns a number -- and reconciliation is the only thing that resolves it.
  */
 export type FakeProviderScript = {
+  /** HON-93 slice 3: each Messaging Service's campaign, keyed by its MG sid. Absent means no campaign. */
+  campaigns?: Record<string, CampaignReading>;
+  campaignReadFails?: ProviderErrorCode;
   searchFails?: ProviderErrorCode;
   availabilityFails?: ProviderErrorCode;
   lookupFails?: ProviderErrorCode;
@@ -149,7 +154,7 @@ const RETRYABLE: ReadonlySet<ProviderErrorCode> = new Set<ProviderErrorCode>([
   "provider_rate_limited",
 ]);
 
-export class FakeSmsProvisioningProvider implements SmsProvisioningProvider {
+export class FakeSmsProvisioningProvider implements SmsProvisioningProvider, CampaignStatusReader {
   readonly name = "fake" as const;
 
   /** Resources this provider "owns", keyed by claim key -- Twilio's FriendlyName. */
@@ -162,6 +167,7 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider {
     lookup: 0,
     ownedLookup: 0,
     serviceConfigRead: 0,
+    campaignRead: 0,
     servicePages: 0,
     createService: 0,
     purchase: 0,
@@ -354,6 +360,15 @@ export class FakeSmsProvisioningProvider implements SmsProvisioningProvider {
   }
 
   /** WILLOW ADOPTION. Read-only: the service's current webhook configuration. */
+  async readCampaignStatus(input: {
+    messagingServiceSid: string;
+  }): Promise<ProviderResult<{ campaign: CampaignReading }>> {
+    this.calls.campaignRead += 1;
+    if (this.script.campaignReadFails) return this.fail(this.script.campaignReadFails);
+    // A service with no scripted campaign has none: the fake never invents approval.
+    return { ok: true, campaign: this.script.campaigns?.[input.messagingServiceSid] ?? { campaignSid: null, status: null } };
+  }
+
   async readMessagingServiceConfig(input: {
     messagingServiceSid: string;
   }): Promise<ProviderResult<{ config: MessagingServiceConfig }>> {

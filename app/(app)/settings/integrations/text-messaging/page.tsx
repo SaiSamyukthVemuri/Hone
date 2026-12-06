@@ -1,5 +1,7 @@
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin-server";
+import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { PendingLink } from "@/components/pending-link";
 import {
   OwnerOnlyNotice,
@@ -13,6 +15,7 @@ import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
+  senderApproval,
 } from "@/lib/sms/sender-status";
 
 // Integrations > Text-message setup. Owner-only. The status card is a READ through the CALLER'S OWN session client, deliberately: 0191's
@@ -30,7 +33,13 @@ export default async function TextMessagingSetupPage() {
     readOwnStudioSmsSender(supabase, studio.id),
   );
 
-  const view = presentSenderStatus(smsRead);
+  // HON-93 slice 4: "approved" is 0423's answer, which only the service role may ask (it joins the service-only campaign bindings). It is
+  // asked for THIS owner's own studio id, after the owner check above, and only the derived approved/pending/unknown reaches the page.
+  const approval =
+    smsRead.ok && smsRead.sender?.status === "active"
+      ? senderApproval(await resolveStudioSmsSender(createAdminClient(), studio.id), smsRead.sender.phone_number)
+      : "unknown";
+  const view = presentSenderStatus(smsRead, approval);
   const visibility = pickerVisibility(view.tone);
 
   return (

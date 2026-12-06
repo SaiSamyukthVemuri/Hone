@@ -24,7 +24,7 @@ const TONE_CLASSES: Record<SenderStatusView["tone"], string> = {
 
 // The state is carried by the HEADLINE and the sentence beneath it, never by
 // colour alone — the border is reinforcement. A practitioner who cannot
-// distinguish amber from emerald still reads "Sender active" or "Setup did not
+// distinguish amber from emerald still reads "Sender approved" or "Setup did not
 // finish", which is the whole status.
 const TONE_LABEL: Record<SenderStatusView["tone"], string> = {
   none: "Not configured",

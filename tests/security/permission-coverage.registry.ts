@@ -492,6 +492,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/cron/sweep-note-drafts/route.ts": {
     GET: "not_staff(cron)+admin",
   },
+  "app/api/cron/sms-campaign-binding-sync/route.ts": {
+    GET: "not_staff(cron)+admin",
+  },
   "app/api/cron/stuck-fee-sweep/route.ts": {
     GET: "not_staff(cron)+admin",
   },
@@ -761,6 +764,9 @@ export const RPC_NAMES: readonly string[] = [
   "reschedule_appointment_v2",
   "resolve_payment_refund_review",
   "resolve_approved_studio_sms_sender",
+  // HON-93 slice 3 (lib/sms/campaign-binding-sync.ts): service_role only, called with the cron's or the owner action's admin client.
+  "get_live_studio_sms_sender_registration_state",
+  "record_studio_sms_campaign_binding",
   "resolve_new_client_waitlist_invitation",
   "resolve_waitlist_invitation_followup",
   "resolve_waitlist_invitation_recipient_identity",

@@ -115,8 +115,13 @@ describe("authority is the database's, not this module's", () => {
   it("the page passes the request-scoped session client", () => {
     const page = codeOnly(read(PAGE));
     expect(page).toContain("readOwnStudioSmsSender");
-    expect(page).toMatch(/createClient\(\)/);
-    expect(page).not.toContain("createAdminClient");
+    expect(page).toMatch(/createClient\(\)\.then\(\(supabase\) =>\s*readOwnStudioSmsSender\(supabase, studio\.id\)/);
+    // HON-93 slice 4: the ONE service-role use is 0423's approved-sender verdict (service_role only), for this owner's own studio, after
+    // the owner check. The sender row the card shows still comes only through the session client above.
+    expect(page.match(/createAdminClient\(/g) ?? []).toHaveLength(1);
+    expect(page).toMatch(/resolveStudioSmsSender\(createAdminClient\(\), studio\.id\)/);
+    expect(page.indexOf("createAdminClient()")).toBeGreaterThan(page.indexOf('practitioner.role !== "owner"'));
+    expect(page).not.toMatch(/createAdminClient\(\)\s*\.(from|rpc)\(/);
   });
 
   it("the page stays owner-only", () => {

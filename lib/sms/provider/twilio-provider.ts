@@ -11,6 +11,8 @@ import {
   claimFriendlyName,
   providerError,
   type AvailableNumberCandidate,
+  type CampaignReading,
+  type CampaignStatusReader,
   type ClaimedResources,
   type MessagingServiceConfig,
   type OwnedNumberFacts,
@@ -711,5 +713,32 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
       // second message. Parsed fail-closed: anything that is not E.164 becomes
       // null, and null is never read as "the number we asked for".
       return { ok: true, messageSid: sid, sentFrom: asE164(rec?.from) };
+  },
+};
+
+/** HON-93 slice 3: the live campaign read, outside the provisioning port (see CampaignStatusReader). */
+export const twilioCampaignStatusReader: CampaignStatusReader = {
+  // READ-ONLY (HON-93 slice 3). GET Services/{MG}/Compliance/Usa2p lists the US A2P campaign on the service: Twilio allows one. An empty
+  // list is "no campaign". More than one is an answer Hone will not interpret, so it is unparseable and the caller writes nothing.
+  async readCampaignStatus(input: {
+    messagingServiceSid: string;
+  }): Promise<ProviderResult<{ campaign: CampaignReading }>> {
+    const creds = readCredentials();
+    if (!creds) return providerError("provider_not_configured", false);
+
+    const res = await request(
+      creds,
+      `${MESSAGING_BASE}/Services/${encodeURIComponent(input.messagingServiceSid)}/Compliance/Usa2p`,
+      { method: "GET" },
+    );
+    if (!res.ok) return res;
+    if (res.status !== 200) return httpError(res.status);
+
+    const list = asArray(asRecord(res.json)?.compliance);
+    if (!list || list.length > 1) return providerError("provider_response_unparseable", false);
+    if (list.length === 0) return { ok: true, campaign: { campaignSid: null, status: null } };
+    const row = asRecord(list[0]);
+    if (!row) return providerError("provider_response_unparseable", false);
+    return { ok: true, campaign: { campaignSid: asString(row.sid), status: asString(row.campaign_status) } };
   },
 };
