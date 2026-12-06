@@ -788,6 +788,7 @@ async function sendWithLedgerRow(args: {
     to: args.to,
     body: args.body,
     messagingServiceSid: args.sender.messagingServiceSid,
+    from: args.sender.senderE164,
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
   });
   // 21610: the provider already blocks this pair; Hone records it as a STOP on this studio's number.

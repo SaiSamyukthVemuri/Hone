@@ -164,13 +164,13 @@ export async function sendWaitlistInvitationSms(args: {
   });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
 
-  let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid });
+  let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164 });
   if (!result.ok && result.attempt === "refused" && result.retryable) {
     // Definitely not sent, and worth one more try: nothing can be duplicated.
     await (args.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(
       WAITLIST_SMS_RETRY_DELAY_MS,
     );
-    result = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid });
+    result = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164 });
   }
   // 21610: the provider already blocks this pair; Hone records it as a STOP on this sender (lib/sms/consent-ledger-store.ts).
   await noteProviderOptOut(args.admin, to, result, sender.senderE164);

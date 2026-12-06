@@ -48,8 +48,9 @@ afterEach(() => {
 });
 
 const SERVICE = `MG${"2".repeat(32)}`;
-const send = (statusCallbackUrl?: string | null, messagingServiceSid: string = SERVICE) =>
-  sendSmsSafely({ to: "+16475550123", body: "hello", statusCallbackUrl, messagingServiceSid });
+const STUDIO_NUMBER = "+15550002222";
+const send = (statusCallbackUrl?: string | null, messagingServiceSid: string = SERVICE, from: string = STUDIO_NUMBER) =>
+  sendSmsSafely({ to: "+16475550123", body: "hello", statusCallbackUrl, messagingServiceSid, from });
 
 const sentForm = () => new URLSearchParams(String(fetchMock.mock.calls[0]![1]!.body));
 
@@ -117,11 +118,23 @@ describe("configuration gaps make no request", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("sends through the studio's Messaging Service only, ignoring the environment's", async () => {
+  // HON-93: the studio's approved NUMBER is named, not left to the service's sender pool. Without From, Twilio picks any number in
+  // the pool, and STOP scoping and the 21610 recorder (both keyed on the studio number) would then describe a number the text did not
+  // leave from. With From, Twilio refuses a number outside the named service's pool. The environment's number is never the From.
+  it("sends through the studio's Messaging Service AND names the studio's approved number, ignoring the environment's", async () => {
     process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`;
     await send();
     expect(sentForm().get("MessagingServiceSid")).toBe(SERVICE);
-    expect(sentForm().has("From")).toBe(false);
+    expect(sentForm().get("From")).toBe(STUDIO_NUMBER);
+    expect(sentForm().get("From")).not.toBe(process.env.TWILIO_FROM_NUMBER);
+  });
+
+  it("a missing or malformed studio number makes no request (no pool choice, no environment number)", async () => {
+    for (const from of ["", "   ", "15550002222", "+0123", "not-a-number"]) {
+      expect(await send(undefined, SERVICE, from)).toMatchObject({ ok: false, error: "twilio_missing_sender", attempt: "none" });
+    }
+    expect(await sendSmsSafely({ to: "+16475550123", body: "hello", messagingServiceSid: SERVICE } as unknown as Parameters<typeof sendSmsSafely>[0])).toMatchObject({ ok: false, error: "twilio_missing_sender", attempt: "none" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 

@@ -6,7 +6,7 @@ import {
 } from "@/lib/waitlist/delivery/join-ack-sms";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
-import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
+import { permissionRpc, TEST_STUDIO_SENDER } from "@/tests/lib/sms/helpers/permission-facts";
 
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
@@ -168,6 +168,9 @@ describe("a claimed join is texted once", () => {
     expect(form().get("Body")).toBe(buildWaitlistJoinAckSms({ studioName: "Willow" }));
     expect(form().get("To")).toBe("+16045550199");
     expect(form().get("StatusCallback")).toBe(`https://hone.care/api/twilio/message-status?m=${ROW}`);
+    // HON-93: the studio's approved number is named, so the service's sender pool cannot choose another one.
+    expect(form().get("MessagingServiceSid")).toBe(TEST_STUDIO_SENDER.messaging_service_sid);
+    expect(form().get("From")).toBe(TEST_STUDIO_SENDER.phone_number);
     expect(settled()).toEqual([
       expect.objectContaining({ p_message_id: ROW, p_outcome: "accepted", p_provider_message_sid: SID }),
     ]);

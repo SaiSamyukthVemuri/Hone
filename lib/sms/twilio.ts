@@ -68,6 +68,12 @@ type SendSmsParams = {
    */
   messagingServiceSid: string;
   /**
+   * The studio's own APPROVED number (E.164), sent as `From` beside the service. Named rather than left
+   * to the service's sender pool: STOP/START and the 21610 recorder are keyed on this number, and Twilio
+   * refuses a From that is not in the named service's pool. Required, with no platform-wide fallback.
+   */
+  from: string;
+  /**
    * Absolute URL Twilio should POST this message's delivery-status callbacks
    * to (lib/sms/delivery-ledger.ts builds it). Omitted, Twilio reports nothing.
    */
@@ -76,6 +82,7 @@ type SendSmsParams = {
 
 const TWILIO_API_BASE = "https://api.twilio.com/2010-04-01";
 const TWILIO_SEND_TIMEOUT_MS = 15_000;
+const SENDER_E164 = /^\+[1-9][0-9]{7,14}$/;
 
 // A message SID is the provider's identity for the message; it is checked for
 // shape before Hone records it anywhere.
@@ -138,8 +145,9 @@ function providerErrorCodeOf(parsed: unknown): number | undefined {
  *     either returns ok:false with retryable:false. The caller's job
  *     is to surface this once on startup (settings → launch) rather
  *     than blow up booking.
- *   - Sends from the studio's own approved Messaging Service
- *     (params.messagingServiceSid). There is NO fallback to a Hone-wide
+ *   - Sends from the studio's own approved Messaging Service AND names its
+ *     approved number as From (params.messagingServiceSid, params.from), so
+ *     the service's sender pool never picks another number. There is NO fallback to a Hone-wide
  *     service or number (HON-93): a missing sender returns ok:false.
  *   - `statusCallbackUrl`, when given, becomes Twilio's StatusCallback,
  *     so delivery reports reach /api/twilio/message-status.
@@ -186,10 +194,21 @@ export async function sendSmsSafely(
     };
   }
 
+  const from = params.from;
+  if (typeof from !== "string" || !SENDER_E164.test(from)) {
+    return {
+      ok: false,
+      error: "twilio_missing_sender",
+      retryable: false,
+      attempt: "none",
+    };
+  }
+
   const formBody = new URLSearchParams();
   formBody.set("To", params.to);
   formBody.set("Body", params.body);
   formBody.set("MessagingServiceSid", messagingServiceSid);
+  formBody.set("From", from);
   if (params.statusCallbackUrl) {
     formBody.set("StatusCallback", params.statusCallbackUrl);
   }

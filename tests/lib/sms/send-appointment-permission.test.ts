@@ -189,13 +189,13 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("the text goes through the studio's own Messaging Service, not the environment's", async () => {
+  it("the text goes through the studio's own Messaging Service and leaves from the studio's approved number, not the environment's", async () => {
     process.env.TWILIO_MESSAGING_SERVICE_SID = `MG${"9".repeat(32)}`;
     const { client } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] });
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: true, messageSid: SID });
     const form = new URLSearchParams(String(fetchMock.mock.calls[0]![1]!.body));
     expect(form.get("MessagingServiceSid")).toBe(`MG${"7".repeat(32)}`);
-    expect(form.has("From")).toBe(false);
+    expect(form.get("From")).toBe(SENDER);
   });
 
   it("a STOP on ANOTHER studio's number does not block this studio's number when SQL says it explains the phone-wide row stamp; an unknown-sender STOP does", async () => {
