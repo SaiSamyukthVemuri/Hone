@@ -315,6 +315,13 @@ export default function PrivacyPolicyPage() {
           your reply. A studio without an approved number sends no texts.
         </li>
         <li>
+          <strong>When a studio owner sets up the number:</strong> Twilio
+          Verify texts a code to the number the owner enters for the test
+          text. We keep only a keyed one-way hash of that number and whether
+          it was confirmed, never the number or the code. That record is
+          deleted an hour after it starts, and at the latest within a day.
+        </li>
+        <li>
           <strong>Your choice:</strong> opting in is optional. Consent you gave
           earlier stays under the wording it was given under; newer wording
           applies only to consents given from now on. We keep your mobile
