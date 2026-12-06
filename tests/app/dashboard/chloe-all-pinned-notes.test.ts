@@ -23,7 +23,7 @@ describe("A — every pinned note reaches the roster", () => {
     expect(DASH).toMatch(/whitespace-pre-wrap/);
   });
   it("keeps the amber Pinned semantic", () => {
-    expect(DASH).toMatch(/text-amber-800/);
+    expect(DASH).toMatch(/text-amber-900/);
     expect(DASH).toMatch(/Pinned/);
   });
   it("wraps rather than overflowing sideways on a phone", () => {

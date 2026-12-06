@@ -214,19 +214,15 @@ test.describe("preparing a future day — 390px phone", () => {
       const fontSize = await toggle.evaluate(
         (el) => getComputedStyle(el).fontSize,
       );
-      expect(fontSize, "toggle typography should stay quiet").toBe("11px");
+      expect(fontSize, "toggle typography should stay quiet").toBe("12px");
     });
     await test.step("14b. and it still opens and closes under a thumb", async () => {
       const toggle = page.getByTestId("dashboard-memory-toggle").first();
-      await expect(page.getByTestId("dashboard-memory-full").first()).toBeVisible({
-        timeout: T,
-      });
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await toggle.tap();
+      await expect(page.getByTestId("dashboard-memory-full").first()).toBeVisible({ timeout: T });
       await toggle.tap();
       await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(0);
-      await toggle.tap();
-      await expect(page.getByTestId("dashboard-memory-full").first()).toBeVisible({
-        timeout: T,
-      });
     });
     await test.step("15. no horizontal overflow at 390px", async () => {
       const overflow = await page.evaluate(
@@ -346,6 +342,7 @@ test.describe("the full treatment is not in the page payload (each row loads its
         SENTINELS.probeLot,
         { timeout: T },
       );
+      await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(1);
       const html = await page.getByTestId("dashboard-memory-full").first().innerHTML();
       expect(
         html.includes("SENTINELLOT-OTHER-ROW"),
@@ -439,9 +436,10 @@ test.describe("a rejected disclosure fails to its own line", () => {
     await test.step("27. the NEIGHBOURING row is still usable once transport recovers", async () => {
       await page.unroute("**/dashboard/prep-memory**");
       const toggleB = page.getByTestId("dashboard-memory-toggle").nth(1);
-      await expect(page.getByTestId("dashboard-memory-unavailable")).toHaveCount(2);
-      await closeLastVisitDetails(toggleB);
+      await expect(page.getByTestId("dashboard-memory-unavailable")).toHaveCount(1);
+      await expect(toggleB).toHaveAttribute("aria-expanded", "false");
       await ensureLastVisitDetailsOpen(toggleB);
+      await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(2);
       await expect(page.getByTestId("dashboard-memory-full").nth(1)).toContainText(
         "SENTINELLOT-ROW-B",
         { timeout: T },

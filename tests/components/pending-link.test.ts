@@ -121,6 +121,7 @@ describe("the dashboard is wired to it, and nothing else was swept up", () => {
     "today-next-action",
     "today-chart",
     "today-rebook",
+    "today-open-client",
     "today-consultation-notes",
     "today-review-intake",
   ];

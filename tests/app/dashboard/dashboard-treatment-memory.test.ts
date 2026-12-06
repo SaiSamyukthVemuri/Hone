@@ -79,8 +79,8 @@ describe("the disclosure is accessible and calm by default", () => {
     expect(MEMORY_UI).toMatch(/aria-controls=\{regionId\}/);
     expect(MEMORY_UI).toMatch(/id=\{regionId\}/);
   });
-  it("starts OPEN (practitioner feedback, 26 Nov): the last visit's details are on the card with no click; the button only hides", () => {
-    expect(MEMORY_UI).toMatch(/const \[open, setOpen\] = useState\(true\)/);
+  it("starts collapsed", () => {
+    expect(MEMORY_UI).toMatch(/const \[open, setOpen\] = useState\(false\)/);
     expect(MEMORY_UI).toMatch(/\{open && \(/);
   });
   it("the toggle names the client, so repeated rows are distinguishable", () => {

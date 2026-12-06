@@ -26,8 +26,8 @@ test.describe("D1 — the Treatment Memory disclosure stays on the Dashboard", (
     expect(dashboardPath(page)).toBe("/dashboard");
     const toggle = page.getByTestId("dashboard-memory-toggle").first();
     await expect(toggle).toBeVisible({ timeout: T });
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByTestId("dashboard-memory-full").first()).toBeVisible({ timeout: T });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("dashboard-memory-full")).toHaveCount(0);
     await ensureLastVisitDetailsOpen(toggle);
     const full = page.getByTestId("dashboard-memory-full").first();
     await expect(full).toBeVisible({ timeout: T });
@@ -81,7 +81,7 @@ test.describe("D1 — the Treatment Memory disclosure stays on the Dashboard", (
     expect(dashboardPath(page)).toBe("/dashboard");
     await page.reload();
     await expect(row.getByText(message, { exact: true })).toBeVisible({ timeout: T });
-    await expect(row.getByTestId("dashboard-memory-toggle")).toHaveAttribute("aria-expanded", "true");
+    await expect(row.getByTestId("dashboard-memory-toggle")).toHaveAttribute("aria-expanded", "false");
   });
   test("the STANDALONE appointment-prep card keeps its full-chart navigation", async ({
     page,

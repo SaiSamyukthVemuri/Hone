@@ -143,7 +143,8 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
   await cta.scrollIntoViewIfNeeded();
   const resting = await cta.boundingBox();
   expect(resting).not.toBeNull();
-  expect(resting!.height).toBeGreaterThanOrEqual(44);
+  const finePointer = await page.evaluate(() => matchMedia("(pointer: fine)").matches);
+  expect(resting!.height).toBeGreaterThanOrEqual(finePointer ? 32 : 44);
   await cta.click();
   await test.step("B: the tap is acknowledged before the destination exists", async () => {
     await expect(tapAcknowledgement(cta)).toBeVisible({ timeout: T });

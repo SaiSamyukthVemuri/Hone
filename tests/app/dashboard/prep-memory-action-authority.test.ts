@@ -112,9 +112,9 @@ describe("the client boundary carries only the visible projection", () => {
       ["compactSummary", "hasTreatment", "remember", "rememberSource", "unavailable"].sort(),
     );
   });
-  it("the details load once on mount (open by default), never on hover or intersection", () => {
+  it("the details load on request, never on hover or intersection", () => {
     expect(COMPONENT).not.toMatch(/onMouseEnter|onFocus=\{.*load|IntersectionObserver/);
-    expect(COMPONENT).toMatch(/useEffect\(\(\) => \{\s*if \(showable && open\) void load\(\);/);
+    expect(COMPONENT).toMatch(/if \(next\) void load\(\);/);
     expect(COMPONENT).toMatch(/function toggle\(\)/);
     expect(COMPONENT).toMatch(/if \(\(result !== null && result\.status !== \"unavailable\"\) \|\| inflight\.current\) return;/);
   });
@@ -169,7 +169,7 @@ describe("the read is a GET fetch, NOT a server action (a pinned-note save must 
   it("the in-flight read is cancelled on unmount and never started twice", () => {
     expect(CODE_ONLY).toMatch(/new AbortController\(\)/);
     expect(CODE_ONLY).toMatch(/signal: controller\.signal/);
-    expect(CODE_ONLY).toMatch(/return \(\) => \{\s*inflight\.current\?\.abort\(\);/);
+    expect(CODE_ONLY).toMatch(/useEffect\(\(\) => \(\) => \{\s*inflight\.current\?\.abort\(\);/);
   });
   it("404 reads as none, any other failure as unavailable, and a malformed body is unavailable", () => {
     expect(CODE_ONLY).toMatch(/response\.status === 404\) return \{ status: "none" \}/);
