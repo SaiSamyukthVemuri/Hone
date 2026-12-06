@@ -1477,6 +1477,7 @@ function AppointmentRow({
           ) : null}
           rebookHref={rebookHref}
           chartHref={chartHref}
+          clientHref={appt.client ? `/clients/${appt.client_id}` : undefined}
           nextAction={nextAction.href !== chartHref || nextAction.label === "Finish visit" ? nextAction : null}
           consultation={{
             href: `/clients/${appt.client_id}?tab=treatment`,
