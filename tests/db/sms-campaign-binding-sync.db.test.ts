@@ -89,7 +89,7 @@ describe("0429 studio_sms_campaign_sweep_batch", () => {
     }
   });
 
-  it("returns studios with an active sender, never-checked first, then least recently checked", async () => {
+  it("hands out the least recently ATTEMPTED first (never attempted first), stamps each, and never touches a binding", async () => {
     const fresh = await seedStudio("hon93-sync-batch");
     try {
       await adminQuery(
@@ -100,12 +100,32 @@ describe("0429 studio_sms_campaign_sweep_batch", () => {
          values ($1,'twilio','active','US',$2,$2,$3,$4,$5,now(),$6,1,now(),now())`,
         [fresh.studioId, "+15555550412", "PN" + "6".repeat(32), "MG" + "6".repeat(32), "hone-sms-" + "6".repeat(32), fresh.practitionerId],
       );
-      const all = await batch(500);
-      expect(all).toContain(S.studioId);
-      // The never-checked studio comes before the one checked above.
-      expect(all.indexOf(fresh.studioId)).toBeLessThan(all.indexOf(S.studioId));
+      // Isolate from other suites' senders: every other active studio was "attempted" in the future, S two days ago, fresh never.
+      await adminQuery(
+        `insert into public.studio_sms_campaign_sweep_attempts (studio_id, attempted_at)
+         select distinct s.studio_id, now() + interval '1 day' from public.studio_sms_senders s
+          where s.status = 'active' and s.studio_id <> all($1::uuid[])
+         on conflict (studio_id) do update set attempted_at = excluded.attempted_at`,
+        [[S.studioId, fresh.studioId]],
+      );
+      await adminQuery(
+        `insert into public.studio_sms_campaign_sweep_attempts (studio_id, attempted_at) values ($1, now() - interval '2 days')
+         on conflict (studio_id) do update set attempted_at = excluded.attempted_at`,
+        [S.studioId],
+      );
+      await adminQuery(`delete from public.studio_sms_campaign_sweep_attempts where studio_id = $1`, [fresh.studioId]);
+      const bindingsBefore = (await adminQuery(`select count(*)::int n from public.studio_sms_sender_campaign_bindings`)).rows[0].n;
+
+      expect(await batch(1)).toEqual([fresh.studioId]); // never attempted
+      expect(await batch(1)).toEqual([S.studioId]); // oldest attempt
+      expect(await batch(1)).toEqual([fresh.studioId]); // both now stamped; fresh's stamp is older
+      const stamps = await adminQuery(`select studio_id from public.studio_sms_campaign_sweep_attempts where studio_id = any($1::uuid[]) and attempted_at > now() - interval '1 hour'`, [[S.studioId, fresh.studioId]]);
+      expect(stamps.rows).toHaveLength(2);
+      expect((await adminQuery(`select count(*)::int n from public.studio_sms_sender_campaign_bindings`)).rows[0].n).toBe(bindingsBefore);
       expect(await batch(0)).toEqual([]);
+      await expect(asRole("service_role", (q) => q(`select * from public.studio_sms_campaign_sweep_attempts`))).rejects.toMatchObject({ code: "42501" });
     } finally {
+      await adminQuery(`delete from public.studio_sms_campaign_sweep_attempts`).catch(() => {});
       await adminQuery(`delete from public.studio_sms_senders where studio_id = $1`, [fresh.studioId]).catch(() => {});
       await adminQuery(`delete from public.studios where id = $1`, [fresh.studioId]).catch(() => {});
     }

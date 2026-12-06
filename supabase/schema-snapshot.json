@@ -3,7 +3,7 @@
   "migrations": {
     "count": 309,
     "last": "0429_studio_sms_sender_owner_consents.sql",
-    "sha256": "614c5a4ca44db4164e5b987d2d142c1562e5aa505277b9473ac07a4e74465b2e"
+    "sha256": "a211bd0b0a8b871ae55853eaf3c63a51d2c1896a636cd8e20fc9e79538c2ebb1"
   },
   "public": {
     "tables": [
@@ -133,6 +133,7 @@
       "studio_receptionists",
       "studio_recurring_break_occurrences",
       "studio_recurring_break_rules",
+      "studio_sms_campaign_sweep_attempts",
       "studio_sms_identities",
       "studio_sms_pause_events",
       "studio_sms_sender_campaign_bindings",

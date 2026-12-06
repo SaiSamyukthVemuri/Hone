@@ -277,39 +277,45 @@ describe("the sweep", () => {
     expect(calls).toEqual([["studio_sms_campaign_sweep_batch", { p_limit: 200 }]]);
   });
 
-  it("takes the least recently checked first (never checked first, ties by studio id), so 450 senders are all checked in three runs", async () => {
+  it("rotates by last ATTEMPT (never attempted first, ties by studio id): 250 permanently failing and 200 healthy senders are all attempted in three runs", async () => {
+    // Models 0429's studio_sms_campaign_sweep_batch: it stamps an attempt on every studio it hands out, whatever the check then does.
     const ids = Array.from({ length: 450 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+    const failing = new Set(ids.filter((_, i) => i % 9 < 5).slice(0, 250));
+    expect(failing.size).toBe(250);
     const mg = (i: number) => `MG${i.toString(16).padStart(32, "0")}`;
-    const checked = new Map<string, number>();
+    const attempted = new Map<string, number>();
     let clock = 0;
     const seen = new Set<string>();
+    const recorded = new Set<string>();
     const admin = {
       rpc(fn: string, a: Record<string, unknown> = {}) {
         if (fn === "studio_sms_campaign_sweep_batch") {
           const order = [...ids].sort((x, y) => {
-            const cx = checked.get(x), cy = checked.get(y);
-            if (cx === undefined && cy !== undefined) return -1;
-            if (cy === undefined && cx !== undefined) return 1;
-            if (cx !== undefined && cy !== undefined && cx !== cy) return cx - cy;
+            const ax = attempted.get(x), ay = attempted.get(y);
+            if (ax === undefined && ay !== undefined) return -1;
+            if (ay === undefined && ax !== undefined) return 1;
+            if (ax !== undefined && ay !== undefined && ax !== ay) return ax - ay;
             return x < y ? -1 : x > y ? 1 : 0;
           });
-          return Promise.resolve({ data: order.slice(0, Number(a.p_limit)).map((studio_id) => ({ studio_id })), error: null });
+          const picked = order.slice(0, Number(a.p_limit));
+          clock += 1;
+          for (const id of picked) attempted.set(id, clock);
+          return Promise.resolve({ data: picked.map((studio_id) => ({ studio_id })), error: null });
         }
         if (fn === "get_live_studio_sms_sender_registration_state") {
           const i = ids.indexOf(String(a.p_studio_id));
           seen.add(ids[i]);
-          const at = checked.get(ids[i]);
           return Promise.resolve({
             data: {
               senders: [{ id: `s-${i}`, studio_id: ids[i], status: "active", phone_number: `+1212555${String(1000 + i).padStart(4, "0")}`, messaging_service_sid: mg(i) }],
               registrations: [],
-              campaign_bindings: at === undefined ? [] : [{ sender_id: `s-${i}`, checked_at: `t${at}` }],
+              campaign_bindings: [],
             },
             error: null,
           });
         }
         if (fn === "record_studio_sms_campaign_binding") {
-          checked.set(String(a.p_studio_id), ++clock);
+          recorded.add(String(a.p_studio_id));
           return Promise.resolve({ data: [{ result: "recorded", binding_id: "b" }], error: null });
         }
         return Promise.resolve({ data: null, error: { code: "XX000" } });
@@ -318,13 +324,20 @@ describe("the sweep", () => {
         throw new Error(`no direct table read (${t})`);
       },
     } as unknown as SupabaseClient;
-    const many = new FakeSmsProvisioningProvider({ campaigns: Object.fromEntries(ids.map((_, i) => [mg(i), { campaignSid: QE, status: "VERIFIED" }])) });
+    // A failing studio's campaign answer is one 0229 would not accept: that check fails and writes nothing, every run.
+    const many = new FakeSmsProvisioningProvider({
+      campaigns: Object.fromEntries(
+        ids.map((id, i) => [mg(i), failing.has(id) ? { campaignSid: "QE-unreadable", status: "VERIFIED" } : { campaignSid: QE, status: "VERIFIED" }]),
+      ),
+    });
     const runs = [];
     for (let r = 0; r < 3; r++) runs.push(await syncCampaignBindings({ admin, provider: many }));
     expect(runs.map((x) => x.checked)).toEqual([200, 200, 200]);
-    expect(runs.every((x) => x.recorded === 200 && x.failed === 0)).toBe(true);
+    expect(runs.reduce((n, x) => n + x.failed, 0)).toBeGreaterThanOrEqual(250);
     expect(seen.size).toBe(450);
-    expect(checked.size).toBe(450);
+    expect([...ids].filter((id) => !failing.has(id)).every((id) => recorded.has(id))).toBe(true);
+    // A failed check still writes nothing, so it never records a status (and never `verified`).
+    expect([...failing].some((id) => recorded.has(id))).toBe(false);
   });
 });
 

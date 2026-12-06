@@ -2151,6 +2151,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The studio owner's consent to setting up the studio's sending number, live since migration 0429: which owner confirmed, when, the exact wording and version of each statement, the two choices, select/connect, and the texting name and HELP contact confirmed with it. Studio-owned evidence, so PENDING rather than EXCLUDED; field-review-required because owner_user_id is the Supabase auth user identifier. It holds no client data and never the owner's test number; the HELP contact may be the studio's own phone number. Revoked from every client role and the service role; written only by record_studio_sms_sender_owner_consent. No export surface ships yet.",
   },
+  studio_sms_campaign_sweep_attempts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "When the daily carrier-campaign check last attempted each studio, live since migration 0429: a rotation stamp so every studio is checked in turn, never evidence of approval. Platform bookkeeping, not studio content. Revoked from every client role and the service role; written only by studio_sms_campaign_sweep_batch.",
+  },
   studio_sms_sender_test_verifications: {
     kind: "excluded",
     category: "security",

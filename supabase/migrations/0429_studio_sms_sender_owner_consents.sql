@@ -466,29 +466,54 @@ grant execute on function public.sms_help_studio_for_number(text) to service_rol
 -- ---------------------------------------------------------------------------
 -- 3d. The campaign sweep's studio list (lib/sms/campaign-binding-sync.ts, the daily cron)
 -- ---------------------------------------------------------------------------
--- 0191 revoked every privilege on studio_sms_senders from service_role, so the sweep cannot read the table. This definer returns only
--- the studio ids that hold an ACTIVE sender, least recently checked first (never-checked first, ties by studio id), so a bounded run
--- reaches every sender over successive runs. No number, no sid, no status. service_role only. Reads; writes nothing.
+-- 0191 revoked every privilege on studio_sms_senders from service_role, so the sweep cannot read the table. This definer hands out the
+-- studio ids that hold an ACTIVE sender, LEAST RECENTLY ATTEMPTED first (never attempted first, ties by studio id), and stamps an attempt
+-- on each one it hands out, whatever the check then does. A studio whose check keeps failing therefore rotates to the back like any
+-- other, and a bounded run cannot be starved by failures. The attempt is only a rotation stamp: approval still comes only from
+-- record_studio_sms_campaign_binding after a real successful check, and this function never touches a binding. 0229's applied bindings
+-- table is not altered; the attempt stamps live in 0429's own table. No number, no sid, no status leaves it. service_role only.
+create table public.studio_sms_campaign_sweep_attempts (
+  studio_id     uuid        primary key references public.studios (id) on delete cascade,
+  attempted_at  timestamptz not null
+);
+
+alter table public.studio_sms_campaign_sweep_attempts enable row level security;
+alter table public.studio_sms_campaign_sweep_attempts force row level security;
+
+revoke all on table public.studio_sms_campaign_sweep_attempts from public;
+revoke all on table public.studio_sms_campaign_sweep_attempts from anon;
+revoke all on table public.studio_sms_campaign_sweep_attempts from authenticated;
+revoke all on table public.studio_sms_campaign_sweep_attempts from service_role;
+
+comment on table public.studio_sms_campaign_sweep_attempts is
+  'HON-93 (0429): when the daily campaign-binding sweep last handed out each studio, success or failure, so the sweep rotates through every studio. A rotation stamp only, never evidence of approval. Written only by studio_sms_campaign_sweep_batch; no role reads or writes it directly.';
+
 create or replace function public.studio_sms_campaign_sweep_batch(
   p_limit integer
 )
 returns table (studio_id uuid)
 language sql
-stable
+volatile
 security definer
 set search_path = pg_catalog, pg_temp
 as $$
-  select s.studio_id
-    from public.studio_sms_senders s
-    left join public.studio_sms_sender_campaign_bindings b on b.sender_id = s.id
-   where s.status = 'active'
-   group by s.studio_id
-   order by min(b.checked_at) asc nulls first, s.studio_id asc
-   limit least(greatest(coalesce(p_limit, 0), 0), 500);
+  with picked as (
+    select s.studio_id
+      from public.studio_sms_senders s
+      left join public.studio_sms_campaign_sweep_attempts a on a.studio_id = s.studio_id
+     where s.status = 'active'
+     group by s.studio_id, a.attempted_at
+     order by a.attempted_at asc nulls first, s.studio_id asc
+     limit least(greatest(coalesce(p_limit, 0), 0), 500)
+  )
+  insert into public.studio_sms_campaign_sweep_attempts as t (studio_id, attempted_at)
+  select p.studio_id, pg_catalog.clock_timestamp() from picked p
+  on conflict (studio_id) do update set attempted_at = excluded.attempted_at
+  returning t.studio_id;
 $$;
 
 comment on function public.studio_sms_campaign_sweep_batch(integer) is
-  'HON-93 (0429): the studios with an active SMS sender, least recently campaign-checked first (never-checked first, ties by studio id), at most p_limit (capped at 500). Studio ids only. For the daily campaign-binding sweep; service_role only.';
+  'HON-93 (0429): hands out up to p_limit (capped at 500) studios with an active SMS sender, least recently attempted first (never attempted first, ties by studio id), stamping an attempt on each. Studio ids only; never touches a campaign binding. For the daily campaign-binding sweep; service_role only.';
 
 revoke execute on function public.studio_sms_campaign_sweep_batch(integer) from public;
 revoke execute on function public.studio_sms_campaign_sweep_batch(integer) from anon;
@@ -520,6 +545,9 @@ begin
     if has_table_privilege(v_role, 'public.studio_sms_identities', 'insert, update, delete, truncate, references, trigger')
        or (v_role <> 'service_role' and has_table_privilege(v_role, 'public.studio_sms_identities', 'select')) then
       raise exception '0429 self-check: % holds a privilege on studio_sms_identities', v_role using errcode = 'check_violation';
+    end if;
+    if has_table_privilege(v_role, 'public.studio_sms_campaign_sweep_attempts', 'select, insert, update, delete, truncate, references, trigger') then
+      raise exception '0429 self-check: % holds a privilege on studio_sms_campaign_sweep_attempts', v_role using errcode = 'check_violation';
     end if;
     if has_table_privilege(v_role, 'public.studio_sms_sender_test_verifications', 'select, insert, update, delete, truncate, references, trigger') then
       raise exception '0429 self-check: % holds a privilege on studio_sms_sender_test_verifications', v_role using errcode = 'check_violation';

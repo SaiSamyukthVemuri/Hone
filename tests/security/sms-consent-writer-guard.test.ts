@@ -158,25 +158,42 @@ describe("the owner number-setup consent has one writer of its own", () => {
     expect(start).toBeGreaterThan(code.indexOf("create table public.studio_sms_identities"));
   });
 
-  it("0429: the campaign sweep lists studios through one narrow definer (0191 revoked the senders table from service_role)", () => {
+  it("0429: the campaign sweep takes studios through one narrow definer that stamps an attempt on each, oldest attempt first", () => {
+    // Its own attempt table: RLS forced, every privilege revoked, written only by the batch.
+    const t = code.indexOf("create table public.studio_sms_campaign_sweep_attempts");
+    expect(t).toBeGreaterThan(-1);
+    const table = code.slice(t, code.indexOf(");", t));
+    expect(table).toMatch(/studio_id\s+uuid\s+primary key references public\.studios \(id\) on delete cascade/);
+    expect(table).toMatch(/attempted_at\s+timestamptz\s+not null/);
+    expect(code).toMatch(/alter table public\.studio_sms_campaign_sweep_attempts enable row level security/);
+    expect(code).toMatch(/alter table public\.studio_sms_campaign_sweep_attempts force row level security/);
+    for (const role of ["public", "anon", "authenticated", "service_role"]) {
+      expect(code).toMatch(new RegExp(`revoke all on table public\\.studio_sms_campaign_sweep_attempts from ${role};`));
+    }
+    // 0229's applied bindings table is not altered.
+    expect(code).not.toMatch(/alter table public\.studio_sms_sender_campaign_bindings/);
     const start = code.indexOf("create or replace function public.studio_sms_campaign_sweep_batch(");
-    expect(start).toBeGreaterThan(-1);
+    expect(start).toBeGreaterThan(t);
     const body = code.slice(start, code.indexOf("$$;", code.indexOf("as $$", start)));
     expect(body).toMatch(/returns table \(studio_id uuid\)/);
     expect(body).toMatch(/security definer/);
     expect(body).toMatch(/set search_path = pg_catalog, pg_temp/);
     expect(body).toMatch(/s\.status = 'active'/);
-    // Least recently checked first, never-checked first, ties by studio id: every sender is reached.
-    expect(body).toMatch(/order by min\(b\.checked_at\) asc nulls first, s\.studio_id asc/);
+    expect(body).toMatch(/order by a\.attempted_at asc nulls first, s\.studio_id asc/);
     expect(body).toMatch(/limit least\(greatest\(coalesce\(p_limit, 0\), 0\), 500\)/);
-    // It returns studio ids only: no number, no sid, no status.
+    expect(body).toMatch(/insert into public\.studio_sms_campaign_sweep_attempts/);
+    expect(body).toMatch(/on conflict \(studio_id\) do update set attempted_at = excluded\.attempted_at/);
+    // Studio ids only, and it never touches a binding: approval stays with record_studio_sms_campaign_binding after a real check.
     const select = body.slice(body.indexOf("as $$"));
-    expect(select).not.toMatch(/phone_number|messaging_service_sid|phone_number_sid/);
+    expect(select).not.toMatch(/phone_number|messaging_service_sid|phone_number_sid|campaign_bindings|campaign_status/);
     for (const role of ["public", "anon", "authenticated", "service_role"]) {
       expect(code).toMatch(new RegExp(`revoke execute on function public\\.studio_sms_campaign_sweep_batch\\(integer\\) from ${role};`));
     }
     const down = readFileSync("supabase/rollbacks/0429_studio_sms_sender_owner_consents.down.sql", "utf8");
-    expect(down).toContain("drop function if exists public.studio_sms_campaign_sweep_batch(integer);");
+    expect(down.indexOf("drop function if exists public.studio_sms_campaign_sweep_batch(integer);")).toBeGreaterThan(-1);
+    expect(down.indexOf("drop function if exists public.studio_sms_campaign_sweep_batch(integer);")).toBeLessThan(
+      down.indexOf("drop table if exists public.studio_sms_campaign_sweep_attempts;"),
+    );
     const sweep = readFileSync("lib/sms/campaign-binding-sync.ts", "utf8");
     expect(sweep).toContain('args.admin.rpc("studio_sms_campaign_sweep_batch", { p_limit: SWEEP_LIMIT })');
     expect(sweep).not.toMatch(/\.from\(\s*["']studio_sms_senders["']/);
