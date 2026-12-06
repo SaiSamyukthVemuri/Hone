@@ -66,11 +66,20 @@ export async function readClientTextConsent(
     if (!read.ok) return none;
     const v = smsSendVerdict(read.facts, { purpose: "appointment_reminders", sender: sender.senderE164, rowStopAt });
     const state = !v.ok && (v.reason === "needs_renewed_consent" || v.reason === "needs_fresh_consent") ? v.reason : null;
-    const gateClient = { phone: client.phone, sms_consent_at: client.sms_consent_at ?? null, sms_opted_out_at: client.sms_opted_out_at ?? null, sms_opt_out_source: client.sms_opt_out_source ?? null };
     const onGrace =
       !client.archived_at &&
       APPOINTMENT_SMS_TYPES.some((smsType) => {
-        if (!passesConsentGate({ studio, client: gateClient, smsType }).ok) return false;
+        const gate = passesConsentGate({
+          studio,
+          client: {
+            phone: client.phone,
+            sms_consent_at: client.sms_consent_at ?? null,
+            sms_opted_out_at: client.sms_opted_out_at ?? null,
+            sms_opt_out_source: client.sms_opt_out_source ?? null,
+          },
+          smsType,
+        });
+        if (!gate.ok) return false;
         const send = appointmentSendVerdict(read.facts, { studioId, purpose: purposeForSmsType(smsType), sender: sender.senderE164, rowStopAt, now });
         return send.ok && send.grace === true;
       });
