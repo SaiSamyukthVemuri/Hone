@@ -158,7 +158,7 @@ import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { profileNameLines } from "@/lib/clients/profile-name";
-import { formatGraceDate, graceUntilFor, loadStudioLegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
+import { formatGraceLastDay, graceUntilFor, loadStudioLegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
 import { LegacyGraceBadge } from "@/components/sms-legacy-grace";
 import { loadClientTextConsentState } from "@/lib/sms/client-consent-state";
 import { TextConsentRequestCard } from "./TextConsentRequestCard";
@@ -490,7 +490,7 @@ export default async function ClientCheatSheetPage({
     // Nothing is read unless the studio has a current grace.
     loadStudioLegacyGraceRoster(studio.id, async () => [client]),
     // HON-93: texts paused for want of a current agreement (renewal, or wording never recorded) -> "Request text consent". Read-only.
-    loadClientTextConsentState(studio.id, client),
+    loadClientTextConsentState(studio, client),
   ]);
   const graceUntil = graceUntilFor(graceRoster, client.id);
 
@@ -1425,7 +1425,7 @@ export default async function ClientCheatSheetPage({
           <TextConsentRequestCard
             clientId={client.id}
             state={textConsent.state}
-            graceUntilLabel={textConsent.graceUntil ? formatGraceDate(textConsent.graceUntil, studio.timezone) : null}
+            graceUntilLabel={textConsent.graceUntil ? formatGraceLastDay(textConsent.graceUntil, studio.timezone) : null}
             clientHasEmail={!!client.email && client.email.length > 0}
           />
 

@@ -19,7 +19,7 @@ export function TextConsentRequestCard({
   clientId: string;
   state: keyof typeof STATE_TEXT | null;
   clientHasEmail: boolean;
-  /** Set while the studio's legacy-consent grace keeps this client's reminders going: texts are NOT paused until that date. */
+  /** The grace's last day, while the legacy-consent grace keeps this client's appointment texts going: texts are NOT paused through it. */
   graceUntilLabel?: string | null;
 }) {
   // A server action attached directly to the form (tests/source-guards/form-actions-stay-server-actions.test.ts).
@@ -29,7 +29,7 @@ export function TextConsentRequestCard({
     <section id="text-consent" data-testid="text-consent-request" className="rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
       {graceUntilLabel ? (
         <>
-          <p className="font-medium">Texts continue until {graceUntilLabel} under this client&rsquo;s earlier consent.</p>
+          <p className="font-medium">Appointment texts continue through {graceUntilLabel} under this client&rsquo;s earlier consent.</p>
           <p className="mt-1 text-neutral-600 dark:text-neutral-400">After that, appointment messages go by email until the client agrees.</p>
         </>
       ) : (

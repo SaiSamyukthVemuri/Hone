@@ -7,8 +7,9 @@ import { LEGACY_GRACE_STARTED_ENV, LEGACY_GRACE_STUDIOS_ENV, LEGACY_GRACE_UNTIL_
 import type { SmsType } from "@/lib/types/database";
 
 // HON-93 release pack §1e problem 1: during the legacy-consent grace the chart card said "Texts paused" while reminders were in fact
-// being sent. The chart now reads the grace through the SAME appointmentSendVerdict the send path uses, so it says texts continue
-// exactly when the whole send gate would pass, and never otherwise.
+// being sent. The chart now runs the WHOLE send gate: passesConsentGate for each appointment text (allowlist, the studio's switch for
+// that text, the row's withdrawal and consent, the phone), the send path's own appointmentSendVerdict, and the reminder cron's archived
+// skip (MSG-ARCH-01). It says texts continue exactly when one appointment text would pass, and never otherwise (Privacy addendum O.1).
 
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const allow = vi.hoisted(() => ({ listed: true }));
@@ -20,6 +21,7 @@ const PHONE = "+16475551234";
 const SENDER = "+16045550100";
 const STUDIO_MG = `MG${"a".repeat(32)}`;
 const NOW = Date.now();
+const ROW_STOP_AT = new Date(NOW - 2 * 3_600_000).toISOString();
 const iso = (ms: number) => new Date(ms).toISOString();
 const UNTIL = iso(NOW + 86_400_000);
 
@@ -56,6 +58,8 @@ const KEYWORDS: Record<string, Kw[]> = {
   none: [],
   stop_on_sender: [{ sender: SENDER, last_stop_at: iso(NOW - 3_600_000), last_start_at: null }],
   stop_unknown_sender: [{ sender: null, last_stop_at: iso(NOW - 3_600_000), last_start_at: null }],
+  // A STOP to this sender that a later START to it lifted: the ledger allows texts again.
+  stop_then_start: [{ sender: SENDER, last_stop_at: ROW_STOP_AT, last_start_at: iso(NOW - 3_600_000) }],
 };
 
 const clearGrace = () => {
@@ -72,18 +76,46 @@ afterEach(() => {
   process.env = { ...saved };
 });
 
-const CLIENT = { phone: PHONE, sms_consent_at: "2026-01-01T00:00:00.000Z", sms_opted_out_at: null, sms_opt_out_source: null };
-const wholeGate = async (db: SupabaseClient, smsType: SmsType) =>
-  passesConsentGate({
-    studio: { id: STUDIO, send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true },
-    client: CLIENT,
-    smsType,
-  }).ok && (await checkAppointmentSmsPermission(db, { studioId: STUDIO, phone: PHONE, smsType, sender: SENDER, rowStopAt: null })).ok;
+type Client = {
+  phone: string;
+  sms_consent_at: string | null;
+  sms_opted_out_at: string | null;
+  sms_opt_out_source: "twilio_stop" | null;
+  archived_at: string | null;
+};
+const CLIENT: Client = { phone: PHONE, sms_consent_at: "2026-01-01T00:00:00.000Z", sms_opted_out_at: null, sms_opt_out_source: null, archived_at: null };
+type Studio = { id: string; send_confirmation_sms: boolean; send_24h_sms_reminders: boolean; send_2h_sms_reminders: boolean };
+const STUDIO_ROW: Studio = { id: STUDIO, send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true };
+const SWITCHES: Record<string, Partial<Studio>> = {
+  all_on: {},
+  all_off: { send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false },
+  only_2h: { send_confirmation_sms: false, send_24h_sms_reminders: false },
+};
+const ROWS: Record<string, Partial<Client>> = {
+  consented: {},
+  no_row_consent: { sms_consent_at: null }, // another client on the same phone may hold the studio's facts
+  archived: { archived_at: "2026-11-01T00:00:00.000Z" },
+  // The row's Twilio-STOP stamp: the gate hands it to the ledger only with its source, where a later START lifts it.
+  twilio_stop_stamp: { sms_opted_out_at: ROW_STOP_AT, sms_opt_out_source: "twilio_stop" },
+};
+/** The whole gate for one appointment text: the cron's archived skip, passesConsentGate, then the permission check. */
+const wholeGate = async (db: SupabaseClient, studio: Studio, client: Client, smsType: SmsType) =>
+  !client.archived_at &&
+  passesConsentGate({ studio, client, smsType }).ok &&
+  (
+    await checkAppointmentSmsPermission(db, {
+      studioId: STUDIO,
+      phone: PHONE,
+      smsType,
+      sender: SENDER,
+      rowStopAt: client.sms_opt_out_source === "twilio_stop" ? client.sms_opted_out_at : null,
+    })
+  ).ok;
 
 describe("the chart's grace state", () => {
   it("grace active: the chart says texts continue until the grace end, and still offers a consent request", async () => {
     Object.assign(process.env, GRACE_STATES.active);
-    const r = await readClientTextConsent(admin(), STUDIO, CLIENT);
+    const r = await readClientTextConsent(admin(), STUDIO_ROW, CLIENT);
     expect(r.state).toBe("needs_fresh_consent");
     expect(r.graceUntil?.toISOString()).toBe(UNTIL);
   });
@@ -91,35 +123,55 @@ describe("the chart's grace state", () => {
   for (const state of ["expired", "not_started", "over_cap", "other_studio", "absent"] as const) {
     it(`grace ${state}: unchanged, texts paused and no grace date`, async () => {
       Object.assign(process.env, GRACE_STATES[state]);
-      expect(await readClientTextConsent(admin(), STUDIO, CLIENT)).toEqual({ state: "needs_fresh_consent", graceUntil: null });
+      expect(await readClientTextConsent(admin(), STUDIO_ROW, CLIENT)).toEqual({ state: "needs_fresh_consent", graceUntil: null });
     });
   }
 
   it("grace active but a STOP stands, the studio is off the allowlist, or has no sender: no grace date", async () => {
     Object.assign(process.env, GRACE_STATES.active);
-    expect((await readClientTextConsent(admin({ keywords: KEYWORDS.stop_on_sender }), STUDIO, CLIENT)).graceUntil).toBeNull();
-    expect((await readClientTextConsent(admin({ keywords: KEYWORDS.stop_unknown_sender }), STUDIO, CLIENT)).graceUntil).toBeNull();
-    expect((await readClientTextConsent(admin({ senderOk: false }), STUDIO, CLIENT)).graceUntil).toBeNull();
+    expect((await readClientTextConsent(admin({ keywords: KEYWORDS.stop_on_sender }), STUDIO_ROW, CLIENT)).graceUntil).toBeNull();
+    expect((await readClientTextConsent(admin({ keywords: KEYWORDS.stop_unknown_sender }), STUDIO_ROW, CLIENT)).graceUntil).toBeNull();
+    expect((await readClientTextConsent(admin({ senderOk: false }), STUDIO_ROW, CLIENT)).graceUntil).toBeNull();
     allow.listed = false;
-    expect((await readClientTextConsent(admin(), STUDIO, CLIENT)).graceUntil).toBeNull();
+    expect((await readClientTextConsent(admin(), STUDIO_ROW, CLIENT)).graceUntil).toBeNull();
   });
 
-  it("PARITY with the WHOLE send gate: the chart says texts continue exactly when a reminder would pass the gate", async () => {
+  it("grace active but every switch is off, the row has no consent of its own, or the client is archived: no grace date", async () => {
+    Object.assign(process.env, GRACE_STATES.active);
+    expect((await readClientTextConsent(admin(), { ...STUDIO_ROW, ...SWITCHES.all_off }, CLIENT)).graceUntil).toBeNull();
+    expect((await readClientTextConsent(admin(), STUDIO_ROW, { ...CLIENT, ...ROWS.no_row_consent })).graceUntil).toBeNull();
+    expect((await readClientTextConsent(admin(), STUDIO_ROW, { ...CLIENT, ...ROWS.archived })).graceUntil).toBeNull();
+    // One switch on is enough: that text is still sent.
+    expect((await readClientTextConsent(admin(), { ...STUDIO_ROW, ...SWITCHES.only_2h }, CLIENT)).graceUntil?.toISOString()).toBe(UNTIL);
+  });
+
+  it("PARITY with the WHOLE send gate: the chart says texts continue exactly when an appointment text would pass the gate", async () => {
     let continues = 0;
+    let combos = 0;
     for (const listed of [true, false]) {
       for (const [g, env] of Object.entries(GRACE_STATES)) {
         for (const [k, keywords] of Object.entries(KEYWORDS)) {
-          clearGrace();
-          Object.assign(process.env, env);
-          allow.listed = listed;
-          const chart = await readClientTextConsent(admin({ keywords }), STUDIO, CLIENT);
-          const sends = (await Promise.all((["confirmation", "reminder_24h", "reminder_2h"] as const).map((t) => wholeGate(admin({ keywords }), t)))).some(Boolean);
-          expect(chart.graceUntil !== null, `${g} ${k} listed=${listed}`).toBe(sends);
-          if (chart.graceUntil) continues += 1;
+          for (const [sw, switches] of Object.entries(SWITCHES)) {
+            for (const [rw, row] of Object.entries(ROWS)) {
+              clearGrace();
+              Object.assign(process.env, env);
+              allow.listed = listed;
+              const studio = { ...STUDIO_ROW, ...switches };
+              const client = { ...CLIENT, ...row };
+              const chart = await readClientTextConsent(admin({ keywords }), studio, client);
+              const sends = (await Promise.all((["confirmation", "reminder_24h", "reminder_2h"] as const).map((t) => wholeGate(admin({ keywords }), studio, client, t)))).some(Boolean);
+              expect(chart.graceUntil !== null, `${g} ${k} ${sw} ${rw} listed=${listed}`).toBe(sends);
+              if (chart.graceUntil) continues += 1;
+              combos += 1;
+            }
+          }
         }
       }
     }
-    expect(continues).toBe(1); // non-vacuous: exactly the active, listed, unstopped case
+    expect(combos).toBe(2 * 6 * 4 * 3 * 4);
+    // Non-vacuous: exactly active + listed + a switch on (all_on, only_2h), not archived and consented, with either no STOP at all, or a
+    // STOP a later START lifted (with or without the row's Twilio-STOP stamp). A row stamp with no ledger START stays blocked.
+    expect(continues).toBe(6);
   });
 });
 
