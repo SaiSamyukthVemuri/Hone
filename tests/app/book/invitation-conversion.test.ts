@@ -20,12 +20,12 @@ const START_ISO = START.toISOString();
 type RpcCall = { fn: string; args: Record<string, unknown> };
 const rpcCalls: RpcCall[] = [];
 const logLines: string[] = [];
-const queue = {
+const freshQueue = () => ({
   status: "invited" as "invited" | "converted",
   convertedClientId: null as string | null,
-  convertedAt: null as string | null,
   invitationRedeemed: false,
-};
+});
+const queue = freshQueue();
 function recordConversion(args: Record<string, unknown>): string {
   const studioId = args.p_studio_id;
   const entryId = args.p_entry_id;
@@ -40,75 +40,38 @@ function recordConversion(args: Record<string, unknown>): string {
   if (queue.status !== "invited") return "not_invited";
   queue.status = "converted";
   queue.convertedClientId = clientId as string;
-  queue.convertedAt = new Date().toISOString();
   return "converted";
 }
-const scenario = {
-  clientPath: "new" as "new" | "existing" | "unique_race",
+const defaults = () => ({
+  clientPath: "new" as "new" | "existing",
   redeemResult: "redeemed" as string,
-  bookingResult: "created" as string,
   waitlistResult: "created_and_converted" as string,
   bookingError: null as { message: string; code?: string } | null,
   suppressAppointmentId: false,
-  conversionError: null as { message: string; code?: string } | null,
-  conversionThrows: false,
-  conversionResult: null as string | null,
   adminFactoryThrows: false,
   existingPreferred: null as string | null,
   commandClient: null as null | { id: string; name: string },
   clientsById: {} as Record<string, { name: string; preferred_name: string | null }>,
-};
+});
+const scenario = defaults();
 const loaderReads: string[] = [];
 const notifications: Array<{ body: string; clientId: string | null }> = [];
 function makeChain(table: string) {
   const chain: Record<string, unknown> = {};
   const self = () => chain as never;
-  let inserted = false;
   let archivedFiltered = false;
   let byId: string | null = null;
-  const result = () => {
-    if (table === "services") return { count: 3, data: [], error: null };
-    if (table === "studio_availability_default") {
-      return {
-        data: [
-          { is_open: true, open_time: "09:00", close_time: "17:00" },
-          { is_open: true, open_time: "09:00", close_time: "17:00" },
-        ],
-        error: null,
-      };
-    }
-    return { data: null, error: null, count: 0 };
-  };
-  const existingRow = {
-    id: EXISTING_CLIENT_ID,
-    preferred_name: scenario.existingPreferred,
-    name: "Chloe",
-    email: INVITED_EMAIL,
-    phone: null,
-    sms_consent_at: null,
-    sms_opted_out_at: null,
-  };
   Object.assign(chain, {
     select: self,
     eq: (col: string, val: unknown) => {
       if (col === "id" && typeof val === "string") byId = val;
       return chain as never;
     },
-    not: self,
-    in: self,
-    order: self,
-    limit: self,
     is: () => {
       archivedFiltered = true;
       return chain as never;
     },
-    insert: () => {
-      inserted = true;
-      return chain;
-    },
-    update: () => chain,
-    delete: () => chain,
-    upsert: () => chain,
+    insert: self,
     maybeSingle: async () => {
       if (table === "services") {
         return {
@@ -123,55 +86,37 @@ function makeChain(table: string) {
           error: null,
         };
       }
-      if (table === "clients") {
-        if (byId !== null) {
-          loaderReads.push(byId);
-          const row = scenario.clientsById[byId];
-          return { data: row ?? null, error: null };
-        }
-        if (archivedFiltered) {
-          return scenario.clientPath === "existing"
-            ? { data: existingRow, error: null }
-            : { data: null, error: null };
-        }
-        return scenario.clientPath === "unique_race"
-          ? {
-              data: {
-                id: RACE_WINNER_ID,
-                name: "Chloe",
-                phone: null,
-                sms_consent_at: null,
-                sms_opted_out_at: null,
-                archived_at: null,
-              },
-              error: null,
-            }
-          : { data: null, error: null };
+      if (table !== "clients") return { data: null, error: null };
+      if (byId !== null) {
+        loaderReads.push(byId);
+        return { data: scenario.clientsById[byId] ?? null, error: null };
       }
-      return { data: null, error: null };
+      if (!archivedFiltered || scenario.clientPath !== "existing") return { data: null, error: null };
+      const existingRow = {
+        id: EXISTING_CLIENT_ID,
+        preferred_name: scenario.existingPreferred,
+        name: "Chloe",
+        email: INVITED_EMAIL,
+        phone: null,
+      };
+      return { data: existingRow, error: null };
     },
-    single: async () => {
-      if (table === "clients" && inserted) {
-        if (scenario.clientPath === "unique_race") {
-          return { data: null, error: { code: "23505", message: "duplicate key" } };
-        }
-        return {
-          data: {
-            id: NEW_CLIENT_ID,
-            name: "Chloe",
-            email: INVITED_EMAIL,
-            phone: null,
-            sms_consent_at: null,
-            sms_opted_out_at: null,
-          },
-          error: null,
-        };
-      }
-      return { data: null, error: null };
-    },
-    then: (resolve: (v: unknown) => unknown) => Promise.resolve(result()).then(resolve),
+    then: (resolve: (v: unknown) => unknown) => Promise.resolve({ data: null, error: null, count: 0 }).then(resolve),
   });
   return chain;
+}
+function bookingRow(result: string, args: Record<string, unknown>, booked: boolean) {
+  return {
+    result,
+    client_id: scenario.commandClient?.id ?? (args.p_client_id as string | null) ?? NEW_CLIENT_ID,
+    ...(scenario.commandClient ? { client_name: scenario.commandClient.name } : {}),
+    appointment_id: booked && !scenario.suppressAppointmentId ? APPT_ID : null,
+    created_at: booked ? new Date().toISOString() : null,
+    starts_at: booked ? START_ISO : null,
+    ends_at: booked ? new Date(START.getTime() + 45 * 60_000).toISOString() : null,
+    duration_minutes: booked ? 45 : null,
+    practitioner_id: null,
+  };
 }
 const admin = {
   from: (table: string) => makeChain(table),
@@ -199,87 +144,29 @@ const admin = {
     if (fn === "redeem_new_client_waitlist_invitation_verified") {
       if (scenario.redeemResult === "redeemed") queue.invitationRedeemed = true;
       return {
-        data: [
-          {
-            result: scenario.redeemResult,
-            studio_id: STUDIO_ID,
-            entry_id: ENTRY_ID,
-          },
-        ],
+        data: [{ result: scenario.redeemResult, studio_id: STUDIO_ID, entry_id: ENTRY_ID }],
         error: null,
       };
     }
-    if (
-      fn === "create_public_appointment" ||
-      (fn === "create_public_appointment_for_new_client" && args.p_entry_id == null)
-    ) {
-      if (scenario.bookingError) return { data: null, error: scenario.bookingError };
-      return {
-        data: [
-          {
-            result: scenario.bookingResult,
-            client_id: scenario.commandClient?.id ?? (args.p_client_id as string | null) ?? NEW_CLIENT_ID,
-            ...(scenario.commandClient ? { client_name: scenario.commandClient.name } : {}),
-            appointment_id:
-              scenario.bookingResult === "created" && !scenario.suppressAppointmentId
-                ? APPT_ID
-                : null,
-            created_at: new Date().toISOString(),
-            starts_at: START_ISO,
-            ends_at: new Date(START.getTime() + 45 * 60_000).toISOString(),
-            duration_minutes: 45,
-            practitioner_id: null,
-          },
-        ],
-        error: null,
-      };
+    if (fn !== "create_public_appointment" && fn !== "create_public_appointment_for_new_client") {
+      return { data: null, error: null };
     }
-    if (fn === "create_public_appointment_for_new_client" && args.p_entry_id != null) {
-      if (scenario.bookingError) return { data: null, error: scenario.bookingError };
-      const empty = {
-        client_id: scenario.commandClient?.id ?? (args.p_client_id as string | null) ?? NEW_CLIENT_ID,
-        ...(scenario.commandClient ? { client_name: scenario.commandClient.name } : {}),
-        appointment_id: null,
-        created_at: null,
-        starts_at: null,
-        ends_at: null,
-        duration_minutes: null,
-        practitioner_id: null,
-      };
-      if (scenario.waitlistResult !== "created_and_converted") {
-        return { data: [{ result: scenario.waitlistResult, ...empty }], error: null };
-      }
-      const conv = recordConversion({
-        ...args,
-        p_client_id: (args.p_client_id as string | null) ?? NEW_CLIENT_ID,
-      });
-      if (conv !== "converted") {
-        return { data: [{ result: `conversion:${conv}`, ...empty }], error: null };
-      }
-      return {
-        data: [
-          {
-            result: "created_and_converted",
-            client_id: scenario.commandClient?.id ?? (args.p_client_id as string | null) ?? NEW_CLIENT_ID,
-            ...(scenario.commandClient ? { client_name: scenario.commandClient.name } : {}),
-            appointment_id: scenario.suppressAppointmentId ? null : APPT_ID,
-            created_at: new Date().toISOString(),
-            starts_at: START_ISO,
-            ends_at: new Date(START.getTime() + 45 * 60_000).toISOString(),
-            duration_minutes: 45,
-            practitioner_id: null,
-          },
-        ],
-        error: null,
-      };
+    if (scenario.bookingError) return { data: null, error: scenario.bookingError };
+    if (fn === "create_public_appointment" || args.p_entry_id == null) {
+      return { data: [bookingRow("created", args, true)], error: null };
     }
-    if (fn === "record_new_client_waitlist_conversion") {
-      if (scenario.conversionThrows) throw new TypeError("conversion round trip exploded");
-      if (scenario.conversionError) return { data: null, error: scenario.conversionError };
-      if (scenario.conversionResult) return { data: scenario.conversionResult, error: null };
-      return { data: recordConversion(args), error: null };
+    if (scenario.waitlistResult !== "created_and_converted") {
+      return { data: [bookingRow(scenario.waitlistResult, args, false)], error: null };
     }
-    return { data: null, error: null };
+    const conv = recordConversion({
+      ...args,
+      p_client_id: (args.p_client_id as string | null) ?? NEW_CLIENT_ID,
+    });
+    const row =
+      conv === "converted"
+        ? bookingRow("created_and_converted", args, true)
+        : bookingRow(`conversion:${conv}`, args, false);
+    return { data: [row], error: null };
   },
 };
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
@@ -315,8 +202,6 @@ vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/rate-limit/public", () => ({
   limitPublicBooking: async () => ({ allowed: true }),
-  limitPublicSlots: async () => ({ allowed: true }),
-  RATE_LIMIT_MESSAGE: "rate limited",
 }));
 vi.mock("@/lib/app-origin", () => ({
   getRequiredAppOrigin: () => "https://studio.example.test",
@@ -326,13 +211,8 @@ vi.mock("@/lib/booking/queries", () => ({
     id: STUDIO_ID,
     slug: SLUG,
     name: "Waitlisted Studio",
-    owner_email: "owner@studio.test",
     timezone: "America/Toronto",
-    default_appointment_duration_minutes: 45,
-    buffer_minutes: 0,
     public_booking_horizon_months: 6,
-    send_confirmation_emails: false,
-    show_treatment_time_to_clients: false,
     notify_practitioner_on_new_booking: false,
   }),
 }));
@@ -340,15 +220,12 @@ vi.mock("@/lib/booking/slots", () => ({
   getAvailableSlots: async () => [
     { start: START_ISO, end: new Date(START.getTime() + 45 * 60_000).toISOString() },
   ],
-  filterFutureSlots: (s: unknown[]) => s,
 }));
 vi.mock("@/lib/booking/readiness", () => ({
   isPubliclyBookable: () => true,
-  UNAVAILABLE_PUBLIC_BOOKING_MESSAGE: "unavailable",
 }));
 vi.mock("@/lib/booking/horizon", () => ({
   isWithinPublicBookingHorizon: () => true,
-  horizonRangeInStudioTz: () => ({ min: "2020-01-01", max: "2030-01-01" }),
   maxPublicBookingHorizonDays: () => 400,
 }));
 vi.mock("@/lib/intake/queries", () => ({
@@ -357,16 +234,8 @@ vi.mock("@/lib/intake/queries", () => ({
     url: "https://studio.example.test/intake/abc",
   }),
 }));
-vi.mock("@/lib/treatment-time/queries", () => ({
-  buildTreatmentTimeLine: () => null,
-  getTreatmentTimeContextForEmail: async () => ({ sessionCount: 0, totalMinutes: 0 }),
-}));
-vi.mock("@/lib/email/send-appointment", () => ({
-  sendBookingConfirmationToClient: async () => ({ ok: true }),
-  sendBookingNotificationToPractitioner: async () => ({ ok: true }),
-  recordEmailAttempt: async () => {},
-  logEmailFailure: () => {},
-}));
+vi.mock("@/lib/treatment-time/queries", () => ({}));
+vi.mock("@/lib/email/send-appointment", () => ({}));
 vi.mock("@/lib/sms/send-appointment", () => ({
   sendBookingConfirmationSmsToClient: async () => ({ ok: false, skipped: true }),
 }));
@@ -387,10 +256,7 @@ function form(over: Record<string, string> = {}) {
   fd.set("email", INVITED_EMAIL);
   fd.set("phone", "+15550111");
   fd.set("client_type", "new");
-  for (const [k, v] of Object.entries(over)) {
-    if (v === "") fd.delete(k);
-    else fd.set(k, v);
-  }
+  for (const [k, v] of Object.entries(over)) fd.set(k, v);
   return fd;
 }
 const invited = () => form({ invitation_token: TOKEN, invitation_capability: CAP });
@@ -406,33 +272,34 @@ const ordinaryBookings = () =>
       (c.fn === "create_public_appointment_for_new_client" && c.args.p_entry_id == null),
   );
 const indexOfCall = (fn: string) => rpcCalls.findIndex((c) => c.fn === fn);
+function expectNoSecretLogged(label: string) {
+  for (const secret of [TOKEN, CAP, INVITED_EMAIL, INVITED_HASH]) {
+    expect(logLines.join("\n"), `${label} logged a secret`).not.toContain(secret);
+  }
+}
+function expectBookedOnceWithoutRetry(label: string) {
+  expect(atomicBookings()).toHaveLength(1);
+  expect(ordinaryBookings()).toHaveLength(0);
+  expect(conversions()).toHaveLength(0);
+  for (const fn of [
+    "redeem_new_client_waitlist_invitation_verified",
+    "issue_scoped_new_client_waitlist_invitation",
+    "release_new_client_waitlist_entry",
+  ]) {
+    expect(
+      rpcCalls.filter((c) => c.fn === fn).length,
+      `${fn} was driven again after ${label}`,
+    ).toBeLessThanOrEqual(fn.startsWith("redeem") ? 1 : 0);
+  }
+}
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(FROZEN_NOW);
   process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
   rpcCalls.length = 0;
   logLines.length = 0;
-  Object.assign(queue, {
-    status: "invited",
-    convertedClientId: null,
-    convertedAt: null,
-    invitationRedeemed: false,
-  });
-  Object.assign(scenario, {
-    clientPath: "new",
-    redeemResult: "redeemed",
-    bookingResult: "created",
-    waitlistResult: "created_and_converted",
-    bookingError: null,
-    suppressAppointmentId: false,
-    conversionError: null,
-    conversionThrows: false,
-    conversionResult: null,
-    adminFactoryThrows: false,
-    existingPreferred: null,
-    commandClient: null,
-    clientsById: {},
-  });
+  Object.assign(queue, freshQueue());
+  Object.assign(scenario, defaults());
   loaderReads.length = 0;
   notifications.length = 0;
   vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
@@ -443,36 +310,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 describe("A — a successful invitation booking converts the entry, atomically", () => {
-  it("JOURNEY — invited, redeemed, booked and converted by ONE command", async () => {
-    const res = await publicBookAppointmentAction(invited());
-    expect(res.ok).toBe(true);
-    expect(queue.status).toBe("converted");
-    expect(queue.convertedClientId).toBe(NEW_CLIENT_ID);
-  });
-  it("calls 0195 EXACTLY ONCE, and never the ordinary command beside it", async () => {
-    await publicBookAppointmentAction(invited());
-    expect(atomicBookings()).toHaveLength(1);
-    expect(ordinaryBookings()).toHaveLength(0);
-  });
-  it("there is NO second conversion writer", async () => {
-    await publicBookAppointmentAction(invited());
-    expect(conversions()).toHaveLength(0);
-  });
-  it("passes authoritative studio, entry, client, service and time", async () => {
-    await publicBookAppointmentAction(invited());
-    const call = atomicBookings()[0];
-    expect(call.args.p_studio_id).toBe(STUDIO_ID);
-    expect(call.args.p_client_id).toBeNull();
-    expect(call.args.p_client_email).toBe(INVITED_EMAIL);
-    expect(call.args.p_service_id).toBe(SERVICE_ID);
-    expect(call.args.p_starts_at).toBe(START_ISO);
-    expect(call.args.p_entry_id).toBe(ENTRY_ID);
-    expect(call.args.p_entry_id).not.toBe(INVITATION_ID);
-    expect(call.args.p_entry_id).not.toBe(NEW_CLIENT_ID);
-  });
-  it("ignores an entry id smuggled through the browser payload", async () => {
+  it("JOURNEY — redeemed, then booked and converted by ONE call to 0195 with authoritative ids, ignoring smuggled ones", async () => {
     const forged = "ffffffff-ffff-4fff-8fff-ffffffffffff";
-    await publicBookAppointmentAction(
+    const res = await publicBookAppointmentAction(
       form({
         invitation_token: TOKEN,
         invitation_capability: CAP,
@@ -481,16 +321,20 @@ describe("A — a successful invitation booking converts the entry, atomically",
         studio_id: forged,
       }),
     );
-    const call = atomicBookings()[0];
-    expect(call.args.p_entry_id).toBe(ENTRY_ID);
-    expect(call.args.p_studio_id).toBe(STUDIO_ID);
-  });
-  it("redeems BEFORE it books, and books once", async () => {
-    await publicBookAppointmentAction(invited());
+    expect(res.ok).toBe(true);
+    expect(queue.status).toBe("converted");
+    expect(queue.convertedClientId).toBe(NEW_CLIENT_ID);
+    expectBookedOnceWithoutRetry("the journey");
     const redeem = indexOfCall("redeem_new_client_waitlist_invitation_verified");
-    const book = indexOfCall("create_public_appointment_for_new_client");
     expect(redeem).toBeGreaterThan(-1);
-    expect(book).toBeGreaterThan(redeem);
+    expect(indexOfCall("create_public_appointment_for_new_client")).toBeGreaterThan(redeem);
+    const call = atomicBookings()[0];
+    expect(call.args.p_studio_id).toBe(STUDIO_ID);
+    expect(call.args.p_client_id).toBeNull();
+    expect(call.args.p_client_email).toBe(INVITED_EMAIL);
+    expect(call.args.p_service_id).toBe(SERVICE_ID);
+    expect(call.args.p_starts_at).toBe(START_ISO);
+    expect(call.args.p_entry_id).toBe(ENTRY_ID);
   });
 });
 describe("B — 0195 refusals are refusals, and nothing is retried", () => {
@@ -504,95 +348,85 @@ describe("B — 0195 refusals are refusals, and nothing is retried", () => {
     "entry_not_found",
     "client_not_found",
     "invalid_input",
+    "conversion:not_redeemed",
   ];
-  for (const refusal of INVITATION_REFUSALS) {
-    it(`${refusal} is never rendered as a booking`, async () => {
-      scenario.waitlistResult = refusal;
-      const res = await publicBookAppointmentAction(invited());
-      expect(res.ok, `${refusal} read as success`).toBe(false);
-      expect(atomicBookings()).toHaveLength(1);
-      expect(ordinaryBookings()).toHaveLength(0);
-      expect(conversions()).toHaveLength(0);
-      for (const fn of [
-        "redeem_new_client_waitlist_invitation_verified",
-        "issue_scoped_new_client_waitlist_invitation",
-        "release_new_client_waitlist_entry",
-      ]) {
-        expect(
-          rpcCalls.filter((c) => c.fn === fn).length,
-          `${fn} was driven again after ${refusal}`,
-        ).toBeLessThanOrEqual(fn.startsWith("redeem") ? 1 : 0);
-      }
-      expect(queue.status).toBe("invited");
-    });
-  }
-  it("an UNRECOGNISED result fails closed rather than being waved through", async () => {
-    for (const unknown of ["newly_invented_refusal", "created", "", "converted"]) {
-      rpcCalls.length = 0;
-      Object.assign(queue, { status: "invited", invitationRedeemed: false });
-      scenario.waitlistResult = unknown;
-      const res = await publicBookAppointmentAction(invited());
-      expect(res.ok, `${JSON.stringify(unknown)} read as success`).toBe(false);
-      expect(queue.status).toBe("invited");
-    }
-  });
-  it("a CONVERSION refusal takes the appointment with it", async () => {
-    scenario.waitlistResult = "conversion:not_redeemed";
+  it.each(INVITATION_REFUSALS)("%s is never rendered as a booking, and stays consumed-without-booking", async (refusal) => {
+    scenario.waitlistResult = refusal;
     const res = await publicBookAppointmentAction(invited());
-    expect(res.ok).toBe(false);
+    if (res.ok) throw new Error(`${refusal} read as success`);
+    expect(res.code, refusal).toBe("invitation_consumed");
+    expectBookedOnceWithoutRetry(refusal);
     expect(queue.status).toBe("invited");
-    expect(conversions()).toHaveLength(0);
+    const joined = logLines.join("\n");
+    expect(joined).toContain("waitlist_invitation_consumed_without_booking");
+    expect(joined).toContain(INVITATION_ID);
+    expectNoSecretLogged(refusal);
   });
-  it("a transport failure is not turned into a definite booking", async () => {
-    scenario.bookingError = { message: "connection reset", code: "PGRST000" };
+  it.each(["newly_invented_refusal", "created", "", "converted"])("an UNRECOGNISED result %j fails closed rather than being waved through", async (unknown) => {
+    scenario.waitlistResult = unknown;
+    const res = await publicBookAppointmentAction(invited());
+    expect(res.ok, `${JSON.stringify(unknown)} read as success`).toBe(false);
+    expect(queue.status).toBe("invited");
+  });
+  it("`created_and_converted` with no appointment id fails closed", async () => {
+    scenario.suppressAppointmentId = true;
     const res = await publicBookAppointmentAction(invited());
     expect(res.ok).toBe(false);
-    expect(atomicBookings()).toHaveLength(1);
-    expect(ordinaryBookings()).toHaveLength(0);
   });
+});
+describe("A — a transport failure on the atomic path is INDETERMINATE", () => {
+  it.each([{ message: "connection reset", code: "PGRST000" }, { message: "connection reset" }])(
+    "%o is attempted once, never falls back, and is never reported, logged or worded as either outcome",
+    async (bookingError) => {
+      scenario.bookingError = bookingError;
+      const out = await publicBookAppointmentAction(invited());
+      if (out.ok) throw new Error("unreachable");
+      expect(out.code).toBe("invitation_booking_indeterminate");
+      expectBookedOnceWithoutRetry("a transport failure");
+      const joined = logLines.join("\n");
+      expect(joined).toContain("waitlist_invitation_booking_outcome_indeterminate");
+      expect(joined).not.toContain("waitlist_invitation_consumed_without_booking");
+      expect(joined).toContain("verify_appointment_exists_before_manual_booking");
+      expectNoSecretLogged("a transport failure");
+      const copy = out.error.toLowerCase();
+      for (const forbidden of [
+        "nothing is booked",
+        "book the time for you",
+        "rebook",
+        "try another time",
+        "choose another time",
+        "try again",
+      ]) {
+        expect(copy, `indeterminate copy must not say "${forbidden}"`).not.toContain(forbidden);
+      }
+      expect(copy).toContain("couldn't confirm");
+      expect(copy).toContain("contact the studio");
+    },
+  );
 });
 describe("G/H — the atomic command is reachable ONLY by a proven invitation", () => {
-  it("an ordinary visitor never reaches 0195", async () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
-    const res = await publicBookAppointmentAction(form());
-    expect(res.ok).toBe(true);
-    expect(ordinaryBookings()).toHaveLength(1);
-    expect(atomicBookings()).toHaveLength(0);
-    expect(conversions()).toHaveLength(0);
-  });
-  it("a token WITHOUT a capability cannot reach 0195", async () => {
-    const res = await publicBookAppointmentAction(form({ invitation_token: TOKEN }));
-    expect(res.ok).toBe(false);
-    expect(atomicBookings()).toHaveLength(0);
-    expect(ordinaryBookings()).toHaveLength(0);
-    expect(queue.status).toBe("invited");
-  });
-  it("a refused redemption cannot reach 0195", async () => {
-    scenario.redeemResult = "already_redeemed";
-    const res = await publicBookAppointmentAction(invited());
-    expect(res.ok).toBe(false);
-    expect(atomicBookings()).toHaveLength(0);
-    expect(ordinaryBookings()).toHaveLength(0);
-    expect(queue.status).toBe("invited");
-  });
-});
-describe("the OUTER post-commit guard is still load-bearing", () => {
-  it("a throw the command binding cannot see never un-books a durable booking", async () => {
+  it("an ordinary visitor never reaches 0195, issues ZERO conversions, and a post-commit throw never un-books it", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
     scenario.adminFactoryThrows = true;
-    const out = await publicBookAppointmentAction(form());
-    expect(out.ok, "a post-commit throw flipped a durable booking to a failure").toBe(true);
+    const res = await publicBookAppointmentAction(form());
+    expect(res.ok, "a post-commit throw flipped a durable booking to a failure").toBe(true);
+    expect(ordinaryBookings()).toHaveLength(1);
     expect(indexOfCall("create_public_appointment_for_new_client")).toBeGreaterThanOrEqual(0);
-  });
-});
-describe("D — ordinary public booking is untouched", () => {
-  it("a non-invitation booking issues ZERO conversions", async () => {
-    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
-    const out = await publicBookAppointmentAction(form());
-    expect(out.ok).toBe(true);
+    expect(atomicBookings()).toHaveLength(0);
     expect(conversions()).toHaveLength(0);
     expect(queue.status).toBe("invited");
-    expect(indexOfCall("create_public_appointment_for_new_client")).toBeGreaterThanOrEqual(0);
+  });
+  const UNPROVEN: ReadonlyArray<[string, Record<string, string>, string]> = [
+    ["a token WITHOUT a capability", { invitation_token: TOKEN }, "redeemed"],
+    ["a refused redemption", { invitation_token: TOKEN, invitation_capability: CAP }, "already_redeemed"],
+  ];
+  it.each(UNPROVEN)("%s cannot reach 0195", async (_label, over, redeemResult) => {
+    scenario.redeemResult = redeemResult;
+    const res = await publicBookAppointmentAction(form(over));
+    expect(res.ok).toBe(false);
+    expect(atomicBookings()).toHaveLength(0);
+    expect(ordinaryBookings()).toHaveLength(0);
+    expect(queue.status).toBe("invited");
   });
   it("an EXISTING client booking without an invitation issues ZERO conversions", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = "some-other-studio";
@@ -601,73 +435,6 @@ describe("D — ordinary public booking is untouched", () => {
     expect(out.ok).toBe(false);
     expect(indexOfCall("create_public_appointment")).toBe(-1);
     expect(conversions()).toHaveLength(0);
-  });
-});
-describe("E — a spent invitation whose booking failed leaves the entry alone", () => {
-  it("a refused 0195 leaves the entry invited and records no conversion", async () => {
-    scenario.waitlistResult = "scope_weekday_not_allowed";
-    const res = await publicBookAppointmentAction(invited());
-    expect(res.ok).toBe(false);
-    expect(queue.status).toBe("invited");
-    expect(conversions()).toHaveLength(0);
-  });
-  it("the existing invitation_consumed recovery behaviour is intact", async () => {
-    scenario.waitlistResult = "scope_date_out_of_range";
-    const res = await publicBookAppointmentAction(invited());
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.code).toBe("invitation_consumed");
-    const joined = logLines.join("\n");
-    expect(joined).toContain(INVITATION_ID);
-    expect(joined).not.toContain(TOKEN);
-    expect(joined).not.toContain(CAP);
-    expect(joined).not.toContain(INVITED_EMAIL);
-  });
-  it("`created_and_converted` with no appointment id fails closed", async () => {
-    scenario.suppressAppointmentId = true;
-    const res = await publicBookAppointmentAction(invited());
-    expect(res.ok).toBe(false);
-  });
-});
-describe("F — booked-but-unconverted is now unreachable, not merely logged", () => {
-  it("there is no post-commit conversion left to fail", async () => {
-    await publicBookAppointmentAction(invited());
-    expect(conversions()).toHaveLength(0);
-    expect(queue.status).toBe("converted");
-  });
-  it("success and conversion are the SAME answer, never two", async () => {
-    for (const result of ["created_and_converted", "not_redeemed", "recipient_mismatch"]) {
-      rpcCalls.length = 0;
-      Object.assign(queue, { status: "invited", invitationRedeemed: true, convertedClientId: null });
-      scenario.waitlistResult = result;
-      const res = await publicBookAppointmentAction(invited());
-      expect(queue.status === "converted", `${result}`).toBe(res.ok);
-    }
-  });
-  it("no secret ever reaches the log", async () => {
-    scenario.waitlistResult = "recipient_mismatch";
-    await publicBookAppointmentAction(invited());
-    const joined = logLines.join("\n");
-    expect(joined).not.toContain(TOKEN);
-    expect(joined).not.toContain(CAP);
-    expect(joined).not.toContain(INVITED_EMAIL);
-    expect(joined).not.toContain(INVITED_HASH);
-  });
-});
-describe("G — every client resolution path converts the client it actually booked", () => {
-  it.each([
-    ["a brand new client the command creates", "new" as const, NEW_CLIENT_ID],
-    ["an already-active client under the invited address", "existing" as const, EXISTING_CLIENT_ID],
-  ])("%s", async (_label, path, expectedClientId) => {
-    scenario.clientPath = path;
-    const out = await publicBookAppointmentAction(invited());
-    expect(out.ok).toBe(true);
-    const booked = atomicBookings()[0];
-    expect(queue.convertedClientId).toBe(expectedClientId);
-    expect(booked?.args.p_client_id).toBe(path === "existing" ? expectedClientId : null);
-    expect(conversions()).toHaveLength(0);
-  });
-  it("the two branches really do resolve to different clients", () => {
-    expect(new Set([NEW_CLIENT_ID, EXISTING_CLIENT_ID]).size).toBe(2);
   });
   it("a SELF-DECLARED existing client never reaches an invitation booking", async () => {
     scenario.clientPath = "existing";
@@ -682,130 +449,28 @@ describe("G — every client resolution path converts the client it actually boo
   });
 });
 describe("the fixture enforces 0192's preconditions (so the controls above can bite)", () => {
-  it("refuses a conversion on an entry with no redeemed invitation", () => {
-    queue.invitationRedeemed = false;
-    expect(
-      recordConversion({
-        p_studio_id: STUDIO_ID,
-        p_entry_id: ENTRY_ID,
-        p_client_id: NEW_CLIENT_ID,
-      }),
-    ).toBe("not_redeemed");
-    expect(queue.status).toBe("invited");
-  });
-  it("refuses a second conversion rather than re-stamping", () => {
+  const conv = (clientId: string, entryId: string | null = ENTRY_ID) =>
+    recordConversion({ p_studio_id: STUDIO_ID, p_entry_id: entryId, p_client_id: clientId });
+  it("refuses an unredeemed entry, a foreign client, a null argument and a second conversion", () => {
+    expect(conv(NEW_CLIENT_ID)).toBe("not_redeemed");
     queue.invitationRedeemed = true;
-    expect(
-      recordConversion({
-        p_studio_id: STUDIO_ID,
-        p_entry_id: ENTRY_ID,
-        p_client_id: NEW_CLIENT_ID,
-      }),
-    ).toBe("converted");
-    expect(
-      recordConversion({
-        p_studio_id: STUDIO_ID,
-        p_entry_id: ENTRY_ID,
-        p_client_id: EXISTING_CLIENT_ID,
-      }),
-    ).toBe("not_invited");
+    expect(conv("99999999-9999-4999-8999-999999999999")).toBe("client_not_found");
+    expect(conv(NEW_CLIENT_ID, null)).toBe("invalid_input");
+    expect(queue.status).toBe("invited");
+    expect(conv(NEW_CLIENT_ID)).toBe("converted");
+    expect(conv(EXISTING_CLIENT_ID)).toBe("not_invited");
     expect(queue.convertedClientId, "the first client wins").toBe(NEW_CLIENT_ID);
-  });
-  it("refuses a client that is not the studio's, and a null argument", () => {
-    queue.invitationRedeemed = true;
-    expect(
-      recordConversion({
-        p_studio_id: STUDIO_ID,
-        p_entry_id: ENTRY_ID,
-        p_client_id: "99999999-9999-4999-8999-999999999999",
-      }),
-    ).toBe("client_not_found");
-    expect(
-      recordConversion({ p_studio_id: STUDIO_ID, p_entry_id: null, p_client_id: NEW_CLIENT_ID }),
-    ).toBe("invalid_input");
-    expect(queue.status).toBe("invited");
-  });
-});
-describe("A — a transport failure on the atomic path is INDETERMINATE", () => {
-  it("is never reported as consumed-without-booking", async () => {
-    scenario.bookingError = { message: "connection reset", code: "PGRST000" };
-    const out = await publicBookAppointmentAction(invited());
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.code).toBe("invitation_booking_indeterminate");
-    expect(out.code).not.toBe("invitation_consumed");
-  });
-  it("attempts the booking exactly ONCE and never falls back", async () => {
-    scenario.bookingError = { message: "connection reset" };
-    await publicBookAppointmentAction(invited());
-    expect(atomicBookings()).toHaveLength(1);
-    expect(ordinaryBookings()).toHaveLength(0);
-    expect(conversions()).toHaveLength(0);
-    for (const fn of [
-      "issue_scoped_new_client_waitlist_invitation",
-      "release_new_client_waitlist_entry",
-    ]) {
-      expect(rpcCalls.filter((c) => c.fn === fn)).toHaveLength(0);
-    }
-    expect(
-      rpcCalls.filter((c) => c.fn === "redeem_new_client_waitlist_invitation_verified").length,
-    ).toBeLessThanOrEqual(1);
-  });
-  it("logs an INDETERMINATE event, not a consumed-without-booking one", async () => {
-    scenario.bookingError = { message: "connection reset" };
-    await publicBookAppointmentAction(invited());
-    const joined = logLines.join("\n");
-    expect(joined).toContain("waitlist_invitation_booking_outcome_indeterminate");
-    expect(joined).not.toContain("waitlist_invitation_consumed_without_booking");
-    expect(joined).toContain("verify_appointment_exists_before_manual_booking");
-    expect(joined).not.toContain(TOKEN);
-    expect(joined).not.toContain(CAP);
-    expect(joined).not.toContain(INVITED_EMAIL);
-    expect(joined).not.toContain(INVITED_HASH);
-  });
-  it("F — the copy claims NEITHER outcome and never advises rebooking", async () => {
-    scenario.bookingError = { message: "connection reset" };
-    const out = await publicBookAppointmentAction(invited());
-    if (out.ok) throw new Error("unreachable");
-    const copy = out.error.toLowerCase();
-    for (const forbidden of [
-      "nothing is booked",
-      "book the time for you",
-      "rebook",
-      "try another time",
-      "choose another time",
-      "try again",
-    ]) {
-      expect(copy, `indeterminate copy must not say "${forbidden}"`).not.toContain(forbidden);
-    }
-    expect(copy).toContain("couldn't confirm");
-    expect(copy).toContain("contact the studio");
-  });
-});
-describe("B — a DETERMINISTIC refusal still means no booking exists", () => {
-  it("keeps consumed-without-booking, and cannot become indeterminate", async () => {
-    for (const refusal of ["scope_weekday_not_allowed", "not_redeemed", "recipient_mismatch"]) {
-      rpcCalls.length = 0;
-      logLines.length = 0;
-      Object.assign(queue, { status: "invited", invitationRedeemed: false });
-      scenario.bookingError = null;
-      scenario.waitlistResult = refusal;
-      const out = await publicBookAppointmentAction(invited());
-      expect(out.ok).toBe(false);
-      if (out.ok) throw new Error("unreachable");
-      expect(out.code, refusal).toBe("invitation_consumed");
-      expect(out.code).not.toBe("invitation_booking_indeterminate");
-      expect(logLines.join("\n")).toContain("waitlist_invitation_consumed_without_booking");
-    }
   });
 });
 describe("the practitioner notification names the client by display name (invitation booking of an existing client)", () => {
-  const ADOPTED_ID = RACE_WINNER_ID;
   it("uses the preferred name from the lookup row, with NO extra client read, when the command reports the same client", async () => {
     scenario.clientPath = "existing";
     scenario.existingPreferred = "Lookup Pref";
     const res = await publicBookAppointmentAction(invited());
     expect(res.ok, res.ok ? "" : res.error).toBe(true);
+    expect(queue.convertedClientId).toBe(EXISTING_CLIENT_ID);
+    expect(atomicBookings()[0]?.args.p_client_id).toBe(EXISTING_CLIENT_ID);
+    expect(conversions()).toHaveLength(0);
     expect(notifications).toHaveLength(1);
     expect(notifications[0].body).toMatch(/^Lookup Pref booked /);
     expect(loaderReads).toEqual([]);
@@ -813,13 +478,13 @@ describe("the practitioner notification names the client by display name (invita
   it("an ADOPTED row (the command reports a different client id and name): the lookup row's preferred name is NOT used; the loader reads the command's id", async () => {
     scenario.clientPath = "existing";
     scenario.existingPreferred = "Lookup Pref";
-    scenario.commandClient = { id: ADOPTED_ID, name: "Adopted Stored" };
-    scenario.clientsById = { [ADOPTED_ID]: { name: "Adopted Stored", preferred_name: "Adopted Pref" } };
+    scenario.commandClient = { id: RACE_WINNER_ID, name: "Adopted Stored" };
+    scenario.clientsById = { [RACE_WINNER_ID]: { name: "Adopted Stored", preferred_name: "Adopted Pref" } };
     const res = await publicBookAppointmentAction(invited());
     expect(res.ok, res.ok ? "" : res.error).toBe(true);
     expect(notifications).toHaveLength(1);
     expect(notifications[0].body).toMatch(/^Adopted Pref booked /);
     expect(notifications[0].body).not.toContain("Lookup Pref");
-    expect(loaderReads).toEqual([ADOPTED_ID]);
+    expect(loaderReads).toEqual([RACE_WINNER_ID]);
   });
 });
