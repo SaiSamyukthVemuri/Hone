@@ -85,7 +85,12 @@ describe("new rows are written hash-only", () => {
       const call = () => q(`select public.record_sms_provider_stop($1, $2, $3::jsonb, $4, $5::text[]) as r`, [A, P, JSON.stringify(a.p_phone_hashes), a.p_active_key_id, a.p_key_ids]);
       expect((await call()).rows[0].r).toBe("recorded");
       expect((await call()).rows[0].r).toBe("already_stopped");
-      const rows = (await q(`select phone_e164 from public.sms_keyword_events where source = 'provider_21610'`)).rows;
+      // Scoped to THIS sender and phone (by plaintext or by its K1 hash): other suites' committed 21610 rows share the table.
+      const rows = (await q(
+        `select phone_e164 from public.sms_keyword_events
+          where source = 'provider_21610' and sender_e164 = $1 and (phone_e164 = $2 or (hash_key_id = $3 and phone_hash = decode($4, 'hex')))`,
+        [A, P, a.p_active_key_id, a.p_phone_hashes.find((h) => h.key_id === a.p_active_key_id)!.hash],
+      )).rows;
       expect(rows).toEqual([{ phone_e164: null }]);
     });
   });
