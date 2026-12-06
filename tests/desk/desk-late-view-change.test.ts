@@ -40,7 +40,7 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); el.remove(); vi.unstubAllGlobals(); });
 
 function render(date: string, view: "day" | "week" | "month") {
-  act(() => root.render(createElement(DeskCalendar, { studioId: "studio", today: "2099-01-01", date, view, timezone: booking.timezone, booking, rows: [visit(date)] })));
+  act(() => root.render(createElement(DeskCalendar, { studioId: "studio", today: "2099-01-01", nowIso: "2099-01-01T12:00:00Z", date, view, timezone: booking.timezone, booking, rows: [visit(date)] })));
 }
 const panel = () => el.querySelector<HTMLElement>('section[aria-label="Desk booking"]')!;
 function setNative(control: HTMLInputElement | HTMLSelectElement, value: string) {
@@ -49,7 +49,7 @@ function setNative(control: HTMLInputElement | HTMLSelectElement, value: string)
   control.dispatchEvent(new Event(control instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
 }
 function openPanelAndType() {
-  const open = Array.from(panel().querySelectorAll("button")).find(b => b.textContent === "Find an opening")!;
+  const open = Array.from(el.querySelectorAll("button")).find(b => b.textContent === "Find time")!;
   act(() => open.click());
   const time = Array.from(panel().querySelectorAll("select")).find(s => Array.from(s.options).some(o => o.text === "Noon onward"))!;
   const from = panel().querySelector<HTMLInputElement>('input[type="date"]')!;
@@ -61,8 +61,8 @@ function openPanelAndType() {
 describe("a late view or date change", () => {
   it("keeps the open booking panel mounted and what was typed into it", () => {
     render(WEEK, "week");
-    const section = panel();
     const { time, from } = openPanelAndType();
+    const section = panel();
     expect(time.value).toBe("pm");
     expect(from.value).toBe("2099-06-20");
 
@@ -92,6 +92,6 @@ describe("a late view or date change", () => {
     expect(panel().textContent).toContain("Search availability");
     const otherDay = Array.from(el.querySelectorAll<HTMLButtonElement>("button[aria-pressed]")).find(b => b.getAttribute("aria-pressed") === "false" && /July 8, 2099/.test(b.getAttribute("aria-label") ?? ""))!;
     act(() => otherDay.click());
-    expect(panel().textContent).not.toContain("Search availability");
+    expect(panel()).toBeNull();
   });
 });

@@ -13,10 +13,15 @@ beforeEach(() => {
 });
 
 describe("opening the receptionist appointment contact", () => {
-  it("requests the selected appointment and returns only its contacts", async () => {
-    rpc.mockResolvedValue({ data: [{ email: " client@example.test ", phone: null, name: "excluded", note: "excluded" }], error: null });
-    expect(await getDeskAppointmentContactAction({ studioId, appointmentId })).toEqual({ ok: true, email: "client@example.test", phone: null });
+  it("requests the selected appointment and returns only its masked contact hints", async () => {
+    rpc.mockResolvedValue({ data: [{ email: "•••@ex…est", phone: "•••0188", name: "excluded", note: "excluded" }], error: null });
+    expect(await getDeskAppointmentContactAction({ studioId, appointmentId })).toEqual({ ok: true, email: "•••@ex…est", phone: "•••0188" });
     expect(rpc).toHaveBeenCalledExactlyOnceWith("receptionist_appointment_contact", { p_studio_id: studioId, p_appointment_id: appointmentId });
+  });
+
+  it("drops raw contacts if the database is still on the previous migration", async () => {
+    rpc.mockResolvedValue({ data: [{ email: "client@example.test", phone: "4165550188" }], error: null });
+    expect(await getDeskAppointmentContactAction({ studioId, appointmentId })).toEqual({ ok: true, email: null, phone: null });
   });
 
   it("requires the guard, the correct studio and a valid appointment", async () => {

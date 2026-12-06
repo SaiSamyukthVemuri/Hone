@@ -171,7 +171,11 @@ describe("13. calendar today contrast", () => {
   });
 
   it("today's column wash is stronger than the old 50/70 tint", () => {
-    expect(DAY_COLUMN).toMatch(/bg-sky-200\/60 dark:bg-sky-900\/40/);
+    // The column frame (today wash included) moved, unchanged, into the shared grid that DayColumn renders through.
+    const FRAME = read("components/calendar/time-grid.tsx");
+    expect(DAY_COLUMN).toMatch(/<CalendarColumnFrame\b/);
+    expect(FRAME).toMatch(/bg-sky-200\/60 dark:bg-sky-900\/40/);
+    expect(FRAME).not.toMatch(/bg-sky-50\/70/);
     expect(DAY_COLUMN).not.toMatch(/bg-sky-50\/70/);
   });
 });

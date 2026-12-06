@@ -71,12 +71,9 @@ export function weekRangeLabel(startStr: string, endStr: string): string {
   return `${sMonth} ${sD} – ${eD}, ${eY}`;
 }
 
-// Hour-of-day → "8 AM" / "12 PM" / "1 PM". Used by the left time rail.
-export function formatHourLabel(hour24: number): string {
-  const period = hour24 >= 12 ? "PM" : "AM";
-  const h12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-  return `${h12} ${period}`;
-}
+// Hour-of-day → "8 AM" / "12 PM" / "1 PM". Used by the left time rail (shared
+// with the desk grid, so it lives with the grid geometry).
+export { formatHourLabel } from "@/lib/calendar/grid-geometry";
 
 // Block / break display labels. These live here (not DayColumn.tsx) so the
 // server-rendered month view (MonthView + calendar/page.tsx renderMonthView)

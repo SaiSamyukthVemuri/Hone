@@ -15,7 +15,7 @@ const T = 60_000;
 async function openBookingForMember(page: Page, f: DeskFixture) {
   await page.goto(`/desk?view=month&date=${f.date}`);
   await expect(page.getByRole("button", { name: /Ari Rowan/ })).toBeVisible({ timeout: T });
-  await page.getByRole("button", { name: "Find an opening", exact: true }).first().click();
+  await page.getByRole("button", { name: "Find time", exact: true }).first().click();
   const book = page.getByRole("region", { name: "Desk booking" });
   await book.getByRole("combobox", { name: "Service", exact: true }).selectOption(f.serviceId);
   await book.getByRole("combobox", { name: "Time of day", exact: true }).selectOption({ label: "Noon onward" });

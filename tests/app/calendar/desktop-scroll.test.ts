@@ -11,6 +11,8 @@ function read(rel: string): string {
 }
 const PAGE = read("app/(app)/calendar/page.tsx");
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
+// The time rail moved, unchanged, into the shared grid (also drawn by the desk).
+const RAIL = read("components/calendar/time-grid.tsx");
 
 describe("desktop week body: one clean vertical scroll, no horizontal machinery", () => {
   it("the container is height-bounded + vertical-scroll only (no overflow-x)", () => {
@@ -35,8 +37,9 @@ describe("sticky header + time rail preserved (predictable)", () => {
     expect(PAGE).toMatch(/sticky left-0 z-30 border-r[^"]*bg-neutral-50/);
   });
   it("the rail still establishes the positioning context for absolute hour labels", () => {
-    expect(PAGE).toMatch(/top: \(h - HOUR_START\) \* 2 \* ROW_HEIGHT_PX/);
-    expect(PAGE).toMatch(/style=\{\{ height: GRID_HEIGHT \}\}/);
+    expect(RAIL).toMatch(/top: \(h - HOUR_START\) \* 2 \* ROW_HEIGHT_PX/);
+    expect(RAIL).toMatch(/style=\{\{ height: GRID_HEIGHT \}\}/);
+    expect(PAGE).toMatch(/<CalendarTimeRail className="sticky left-0 z-30 border-r border-neutral-200 bg-white/);
   });
 });
 

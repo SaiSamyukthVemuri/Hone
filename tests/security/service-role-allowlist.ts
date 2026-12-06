@@ -403,6 +403,24 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAdmin",
   },
   {
+    path: "app/admin/front-desk/page.tsx",
+    purpose: "Operator-only Front Desk control page: reads one studio's switch and seat grants (with the grant reasons) and the studio NAMES for the picker.",
+    why: "No practitioner session; the switch and seat tables have no client grant at all, and the page is cross-studio by nature. Gated by the platform-admin check on the page (and the layout); it shows names only, never an id, owner email, client or clinical data. Grant reasons are shown to platform admins only.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/rollouts/studio-front-desk.ts",
+    purpose: "Operator-only reads for Hone Admin -> Studios -> [Studio] -> Front Desk (0420): one studio's name, switch and seat numbers, the shared front_desk key, and that studio's Front Desk audit rows.",
+    why: "The rollout, seat and audit tables have no client grant, and the reads are cross-studio by nature. Every caller is a platform-admin page that has already run requirePlatformAdmin; the history read is scoped to the one studio and keeps only the admin's email, a time and numbers, never a grant reason, receptionist or client.",
+    scopeGuard: 'eq("studio_id", studioId)',
+  },
+  {
+    path: "lib/team-seats/summary.ts",
+    purpose: "The studio owner's own front desk entitlement summary: switch on or off and seat numbers, no reasons.",
+    why: "The summary command is a service-role-only database function that re-verifies the active OWNER of the studio in the database, so a forged studio or practitioner id gets not_authorized and never another studio's numbers. The only callers run after the server has resolved the owner.",
+    scopeGuard: "p_owner_practitioner_id",
+  },
+  {
     path: "app/admin/rollouts/page.tsx",
     purpose: "Operator-only rollout control page: reads the platform rollout mode and pilot studio NAMES, and operator display labels.",
     why: "No practitioner session; the platform tables have no client grant at all, and pilot studios are cross-studio by nature. Gated by the platform-admin check on the page (and the layout); it shows names only, never an id, owner email or clinical data.",
@@ -415,10 +433,10 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_actor_user_id",
   },
   {
-    path: "lib/team-seats/front-desk-rollout.ts",
-    purpose: "The Team page's per-request read of whether Front Desk is switched on for the owner's own studio, to decide whether to offer a receptionist invitation.",
-    why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the page derived from the signed-in owner. It is read-only, never cached, and decides only what to offer: the database guard still refuses the invitation itself.",
-    scopeGuard: "platform_rollout_enabled_for",
+    path: "lib/rollouts/front-desk-switch.ts",
+    purpose: "The /no-access page's one read of whether Front Desk is switched on for any of a signed-in receptionist's OWN studios, which tells a receptionist refused for want of a seat from one whose studio has Front Desk off.",
+    why: "A receptionist's session cannot read the switch: the platform rollout tables have no client grant and platform_rollout_enabled_for is service-role only. The studio ids come only from the caller's own receptionist rows read through row security (receptionistRefusal in lib/desk/entry.ts), never from a URL, cookie or form; it answers one boolean per studio and nothing else, is never cached, and a failed read is null.",
+    scopeGuard: "ownStudioIds",
   },
   {
     path: "lib/rollouts/charting-rollout.ts",

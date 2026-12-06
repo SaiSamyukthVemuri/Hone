@@ -10,7 +10,9 @@ vi.mock("@/app/(app)/settings/team/actions", () => ({ invitePractitionerAction: 
 const { InviteForm } = await import("@/app/(app)/settings/team/InviteForm");
 
 type Props = Parameters<typeof InviteForm>[0];
-const render = (props: Props) => renderToStaticMarkup(createElement(InviteForm, props));
+// These cases are the per-studio state, so the platform desk (HONE_RECEPTIONIST_DESK_ENABLED, passed by the page as deskEnabled) is on.
+// With it off the role is not offered at all: tests/app/settings/team-desk-flag-copy.test.ts.
+const render = (props: Props) => renderToStaticMarkup(createElement(InviteForm, { deskEnabled: true, ...props }));
 const receptionistOption = (html: string) => html.match(/<option[^>]*value="receptionist"[^>]*>[^<]*<\/option>/)?.[0] ?? null;
 
 describe("InviteForm: the receptionist role follows the studio's Front Desk state", () => {

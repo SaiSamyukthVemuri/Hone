@@ -19,6 +19,7 @@ type BookingContext = {
   visiblePractitionerIds?: readonly string[];
   initialPractitionerId?: string;
   initialStartTime?: string;
+  initialDuration?: number;
   onBooked?: (date: string, practitionerId: string) => void;
 };
 
@@ -26,9 +27,10 @@ type DeskBookingProps = BookingContext & {
   studioId: string;
   options?: DeskBookingOptions;
   initiallyOpen?: boolean;
+  onDismiss?: (message?: string) => void;
 };
 
-export function DeskBooking({ studioId, options: suppliedOptions, initiallyOpen, ...context }: DeskBookingProps) {
+export function DeskBooking({ studioId, options: suppliedOptions, initiallyOpen, onDismiss, ...context }: DeskBookingProps) {
   const scopedOptions = suppliedOptions?.studioId === studioId ? suppliedOptions : null;
   const [options, setOptions] = useState<DeskBookingOptions | null>(initiallyOpen ? scopedOptions : null);
   const [loading, startLoading] = useTransition();
@@ -53,6 +55,7 @@ export function DeskBooking({ studioId, options: suppliedOptions, initiallyOpen,
   function close(message = "") {
     setOptions(null);
     setNotice(message);
+    onDismiss?.(message);
     requestAnimationFrame(() => panel.current?.querySelector("button")?.focus());
   }
 
@@ -60,21 +63,23 @@ export function DeskBooking({ studioId, options: suppliedOptions, initiallyOpen,
     <section ref={panel} aria-label="Desk booking" className="space-y-3">
       {!options && <Button type="button" variant="primary" pending={loading} disabled={context.visiblePractitionerIds?.length === 0}
         onClick={start}>Find an opening</Button>}
+      {!options && onDismiss && <Button type="button" variant="quiet" onClick={() => onDismiss()}>Close</Button>}
       {notice && <p role="status" className="text-sm">{notice}</p>}
       {options && <DeskBookingForm {...context} options={options} onClose={close} />}
     </section>
   );
 }
 
-function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds, initialPractitionerId, initialStartTime, onBooked }:
+function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds, initialPractitionerId, initialStartTime, initialDuration, onBooked }:
   BookingContext & { options: DeskBookingOptions; onClose: (message?: string) => void }) {
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
   const today = todayInTz(options.timezone);
   const selectedDate = initialDate && initialDate > today ? initialDate : today;
   const staff = options.practitioners.filter(p => !visiblePractitionerIds || visiblePractitionerIds.includes(p.id));
-  const [serviceId, setServiceId] = useState(options.services[0]?.id ?? "");
+  const [serviceId, setServiceId] = useState(options.services.find(s => s.durationMinutes === initialDuration)?.id ?? options.services[0]?.id ?? "");
   const [person, setPerson] = useState(staff.find(p => p.id === initialPractitionerId)?.id ?? (staff.length === 1 ? staff[0].id : ""));
+  const [exact, setExact] = useState(Boolean(initialStartTime && initialPractitionerId && initialDate === selectedDate));
   const [timeWindow, setTimeWindow] = useState("any");
   const [earliest, setEarliest] = useState(initialStartTime ?? "00:00");
   const [from, setFrom] = useState(selectedDate);
@@ -126,7 +131,11 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
           latestEnd: timeWindow === "am" ? "12:00" : null,
         });
         if (!result.ok) setError(result.error);
-        else {
+        else if (exact) {
+          const matches = result.openings.filter(time => time.date === from && time.localTime === earliest && time.practitionerId === person);
+          if (matches.length === 1) setOpening(matches[0]);
+          else setError("The selected time is unavailable for this service. Choose another service or find a different time.");
+        } else {
           setTimes(result.openings);
           setLimited(Boolean(result.limited));
         }
@@ -181,7 +190,7 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
   return (
     <fieldset disabled={pending} aria-busy={pending} className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2">
-        <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">{opening ? "Book appointment" : "Find an opening"}</h2>
+        <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">{opening || exact ? "Book appointment" : "Find an opening"}</h2>
         <Button type="button" size="sm" variant="quiet" onClick={() => onClose()}>Close</Button>
       </div>
       {!opening && <>
@@ -190,6 +199,11 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
             <FieldLabel label="Service"><select required className={fieldControlClass()} value={serviceId} onChange={e => { clearTimes(); setServiceId(e.target.value); }}>
               {options.services.map(s => <option key={s.id} value={s.id}>{s.name} · {s.durationMinutes} min</option>)}
             </select></FieldLabel>
+            {exact ? <>
+              <p className="text-sm sm:col-span-2">{staff.find(p => p.id === person)?.name} · {from} · {earliest} · {options.timezone}</p>
+              <Button type="submit" variant="primary" pending={pending}>Check selected time</Button>
+              <Button type="button" variant="quiet" onClick={() => { clearTimes(); setExact(false); }}>Find a different time</Button>
+            </> : <>
             <FieldLabel label="Practitioner"><select className={fieldControlClass()} value={person} onChange={e => { clearTimes(); setPerson(e.target.value); }}>
               {staff.length > 1 && <option value="">Any visible practitioner</option>}
               {staff.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -218,6 +232,7 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
               min={timeWindow === "pm" ? "12:00" : undefined} max={timeWindow === "am" ? "11:59" : undefined}
               onChange={event => { clearTimes(); setEarliest(event.target.value); }} /></FieldLabel>
             <Button type="submit" variant="primary" disabled={!staff.length} pending={pending} className="sm:justify-self-start">Search availability</Button>
+            </>}
           </form>}
         {times && <div className="space-y-2">
           <h3 className="text-sm font-semibold">First opening per practitioner</h3>
