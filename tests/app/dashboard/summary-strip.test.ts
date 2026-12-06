@@ -124,6 +124,7 @@ describe("Needs attention shows ONE count, in its heading, from the model the ow
     studioTimezone: "America/Toronto",
     unpaidAll: false,
     unpaidHrefs: { all: "?unpaid=all", recent: "?" },
+    practitionerId: null,
   });
   const render = async (el: { props: unknown }) => {
     const child = (el.props as { children: { type: (p: unknown) => Promise<unknown>; props: unknown } }).children;
