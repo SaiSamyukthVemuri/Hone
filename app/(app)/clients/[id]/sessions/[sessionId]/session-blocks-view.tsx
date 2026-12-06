@@ -33,6 +33,7 @@ import { BlockSetupForm } from "./block-setup-form";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
 import { finishCarriedSplit, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
 import { pendingMultiplexConversions, type ConvertClaim } from "@/lib/machines/multiplex-convert";
+import { EARLIER_READINGS_TITLE, EARLIER_READINGS_UNAVAILABLE, earlierReadingGroups, type EarlierReadings } from "@/lib/machines/multiplex-earlier-readings";
 import { SimplifiedEntryForm } from "./simplified-entry-form";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { RemoveAreaButton } from "@/components/remove-area-button";
@@ -118,6 +119,8 @@ type Props = {
   convertClaims?: ReadonlyArray<ConvertClaim>;
   /** False when the conversion record could not be read: then no recovery banner is shown (never a look-alike guess). */
   convertClaimsOk?: boolean;
+  /** HON-8 (option A): what each switched-from area recorded, keyed by the MultiPlex area that replaced it. Shown read-only on that area. `ok: false`: the read failed. */
+  earlierReadings?: { ok: boolean; byNewId: Record<string, EarlierReadings> };
   // PR #279 (Chloe charting feedback): latest lot/batch per probe (probe_key) from the
   // studio's session blocks, auto-populated per selected probe (never auto-confirmed).
   probeLotSuggestions?: ProbeLotSuggestions;
@@ -143,6 +146,7 @@ export function SessionBlocksView({
   multiplexOffer = null,
   convertClaims = [],
   convertClaimsOk = false,
+  earlierReadings = { ok: true, byNewId: {} },
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
@@ -156,6 +160,9 @@ export function SessionBlocksView({
   const [adding, setAdding] = useState(false);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
   const pendingConversions = pendingMultiplexConversions(blocks, convertClaims, convertClaimsOk);
+  // A MultiPlex area a FINISHED switch made (its earlier area is no longer live): the only areas whose earlier readings are looked up.
+  const stillPending = new Set(pendingConversions.values());
+  const switchedTarget = (id: string) => convertClaimsOk && convertClaims.some((c) => c.newId === id) && !stillPending.has(id);
 
   // The fast-start param is a ONE-SHOT instruction ("open the editor for the
   // area I just created"), not durable page state. Consume it here with a
@@ -191,6 +198,8 @@ export function SessionBlocksView({
           multiplexConvertOffer={multiplexOffer}
           pendingTwinId={pendingConversions.get(block.id) ?? null}
           pendingTwin={blocks.find((b) => b.id === pendingConversions.get(block.id)) ?? null}
+          earlier={switchedTarget(block.id) ? (earlierReadings.byNewId[block.id] ?? null) : null}
+          earlierUnavailable={switchedTarget(block.id) && !earlierReadings.ok}
         />
       ))}
 
@@ -263,7 +272,12 @@ function BlockSection({
   multiplexConvertOffer = null,
   pendingTwinId = null,
   pendingTwin = null,
+  earlier = null,
+  earlierUnavailable = false,
 }: {
+  /** HON-8 (option A): the earlier area this MultiPlex area replaced, as recorded. Read-only; rendered whether or not the area is being edited. */
+  earlier?: EarlierReadings | null;
+  earlierUnavailable?: boolean;
   /** HON-8: the MultiPlex look-alike of this legacy area (an interrupted switch, or a second area on purpose): the area offers to finish or keep both. */
   pendingTwinId?: string | null;
   /** The twin itself: the finish panel lists what the twin ACTUALLY holds as carried (a finish copies nothing into it). */
@@ -624,6 +638,39 @@ function BlockSection({
             </button>
           )}
         </>
+      )}
+      {(earlier || earlierUnavailable) && <EarlierReadingsSection blockId={block.id} earlier={earlier} />}
+    </section>
+  );
+}
+
+/**
+ * HON-8 (Sam, 6 Dec, option A): the earlier area's machine readings and EVERY prior pass, exactly as recorded, under the MultiPlex area that replaced it. READ-ONLY by
+ * construction: text only, no control of any kind. Outside the edit/view switch, so it stays while the area is reopened for editing.
+ */
+function EarlierReadingsSection({ blockId, earlier }: { blockId: string; earlier: EarlierReadings | null }) {
+  const groups = earlier ? earlierReadingGroups(earlier) : [];
+  return (
+    <section data-testid={`earlier-readings-${blockId}`} aria-label={EARLIER_READINGS_TITLE} className="flex flex-col gap-3 rounded-md border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900">
+      <h4 className="text-sm font-semibold">{EARLIER_READINGS_TITLE}</h4>
+      {!earlier ? (
+        <p className="text-sm text-amber-700 dark:text-amber-400">{EARLIER_READINGS_UNAVAILABLE}</p>
+      ) : groups.length === 0 ? (
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">No readings were recorded on the earlier area.</p>
+      ) : (
+        groups.map((g) => (
+          <div key={g.title} className="flex flex-col gap-1">
+            <h5 className="text-sm font-medium">{g.title}</h5>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm text-neutral-700 dark:text-neutral-300">
+              {g.rows.map((r, i) => (
+                <div key={`${r.label}-${i}`} className="contents">
+                  <dt className="text-neutral-500 dark:text-neutral-400">{r.label}</dt>
+                  <dd>{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))
       )}
     </section>
   );
