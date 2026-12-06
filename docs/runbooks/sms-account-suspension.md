@@ -83,6 +83,8 @@ The pause does **not** cover:
 
 For those, remove the studio from the allowlist (2b).
 
+**Known gap:** the Verify start and the provisioning test text do not read the pause state yet. They will once the allowlist change (#1998) and this change meet. Until then, use the allowlist for those two.
+
 ### 2b. Narrow the allowlist (needs a redeploy)
 
 `HONE_SMS_STUDIO_ALLOWLIST` (`lib/sms/studio-allowlist.ts`) is a strict, comma-separated list of studio UUIDs. It is fail-closed:
