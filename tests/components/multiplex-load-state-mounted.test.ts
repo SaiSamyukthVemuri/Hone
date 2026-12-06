@@ -1,10 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { multiplexPill as multiplexPillOf, ensureThermolysis, chooseMultiplex, modeButton } from "./helpers/multiplex-modality";
-
-// THE HOST'S MULTIPLEX LOAD STATE, mounted. The real BlockSetupForm and the real Save visit control; the machine panel is a stand-in the test drives
-// by hand (it settles, applies, refuses and unmounts exactly when told), so every transition and every Save/Save visit outcome is reached on purpose.
-// The REAL panel's own sequences (Choose machine adoption, route-less retry) are in xcell-mode-control-mounted.test.ts.
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -46,20 +42,17 @@ vi.mock("@/components/machines/machine-first-setup-connected", async () => {
     },
   };
 });
-
 const { createElement, act, StrictMode } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingVisitSaveProvider, VisitSaveControl } = await import("@/components/charting-visit-save");
 const { ChartingVisitDraftProvider } = await import("@/components/charting-visit-draft");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const create = blockActions.createTreatmentAreaWithEntryAction;
 const FAILED = "MultiPlex could not be loaded, so nothing was saved. Pick MultiPlex again, or choose another mode.";
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; create.mockReset(); panel.props = null; });
-
 async function mount(opts: { strict?: boolean } = {}) {
   create.mockResolvedValue({ ok: true, blockId: "new-b1" });
   host = document.body.appendChild(document.createElement("div"));
@@ -91,18 +84,15 @@ async function typeNote(text = "an edited note") {
 const noteValue = () => host!.querySelector<HTMLTextAreaElement>('[data-testid="additional-notes"]')!.value;
 const saveVisit = () => act(async () => void host!.querySelector<HTMLButtonElement>('[data-testid="visit-save-button"]')!.click());
 const visitStatus = () => host!.querySelector('[data-testid^="visit-save-result-"]')?.getAttribute("data-status");
-
 describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
   it("off -> loading: the click mints a token, the panel is handed it, Save is held and says so", async () => {
     await mount();
     expect(token()).toBeNull();
     await clickPill();
-    // token 1 is minted by pressing Thermolysis (any mode press invalidates the load state); the MultiPlex choice under it is token 2
     expect(token()).toBe(2);
     expect(saveButton().disabled).toBe(true);
     expect(saveButton().textContent).toContain("Loading MultiPlex");
   });
-
   it("loading -> ready: settled ok then applied; the hold lifts and the area saves", async () => {
     await mount();
     await typeNote();
@@ -114,7 +104,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     await act(async () => { saveButton().click(); });
     expect(create).toHaveBeenCalledTimes(1);
   });
-
   it("a double open (the pill clicked again while loading) keeps the SAME token and does not restart", async () => {
     await mount();
     await clickPill();
@@ -122,7 +111,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     await clickPill();
     expect(token()).toBe(first);
   });
-
   it("legacy mode while loading -> off: the late answer for the old token is dropped and Save is open", async () => {
     await mount();
     await clickPill();
@@ -133,7 +121,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     expect(saveButton().disabled).toBe(false);
     expect(alertText()).toBeNull();
   });
-
   it("REJOIN UNDER A NEW TOKEN: loading t1, a legacy mode, MultiPlex again (t2): the load that was running answers t2, and t1's own answer is ignored", async () => {
     await mount();
     await clickPill();
@@ -148,17 +135,14 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     await outcome("applied");
     expect(saveButton().disabled).toBe(false);
   });
-
   it("an undo (MultiPlex pressed again once it is ready) -> off with a new token", async () => {
     await mount();
     await clickPill();
     await settle("ok");
     await outcome("applied");
-    // the stand-in reports no chosen device, so the form does not show MultiPlex as selected: pressing the pill selects again (re-select -> loading)
     await clickPill();
     expect(token()).toBe(3);
   });
-
   for (const reason of ["error", "no_route"] as const) {
     it(`loading -> failed (${reason}): Save refuses with the plain message, nothing is sent, the PILL stays, the draft is kept, and a click retries`, async () => {
       await mount();
@@ -180,7 +164,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
       expect(noteValue()).toBe("typed before the failure");
     });
   }
-
   it("loading -> failed (not applied: the choice was refused, frozen or gated): same refusal, retryable", async () => {
     await mount();
     await typeNote("kept");
@@ -194,7 +177,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     await clickPill();
     expect(token()).toBe(3);
   });
-
   it("APPLY REFUSED BEFORE THE LOAD ANSWERS (a gated panel reports the refusal first): failed, and the later answer cannot reopen it", async () => {
     await mount();
     await clickPill();
@@ -204,7 +186,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     expect(create).not.toHaveBeenCalled();
     expect(alertText()).toBe(FAILED);
   });
-
   it("PANEL-ONLY UNMOUNT mid-load: loading ends in failed (retryable), it never waits forever; the draft is kept", async () => {
     await mount();
     await typeNote("still here");
@@ -217,7 +198,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     expect(create).not.toHaveBeenCalled();
     expect(alertText()).toBe(FAILED);
     expect(noteValue()).toBe("still here");
-    // and it is retryable once the panel is back
     await act(async () => { panel.show(); });
     await clickPill();
     expect(token()).toBe(3);
@@ -225,7 +205,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     await outcome("applied");
     expect(saveButton().disabled).toBe(false);
   });
-
   it("A SAME-COMMIT REMOUNT (unmount and mount back to back, as StrictMode's double effect does) is not an absence: the load keeps holding", async () => {
     const { flushSync } = await import("react-dom");
     await mount();
@@ -238,7 +217,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     expect(saveButton().disabled, "still loading, not failed").toBe(true);
     expect(alertText()).toBeNull();
   });
-
   it("STRICTMODE: the effect cleanup + setup pair does not report the panel gone; the load keeps holding and then completes", async () => {
     await mount({ strict: true });
     await clickPill();
@@ -249,7 +227,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     await outcome("applied");
     expect(saveButton().disabled).toBe(false);
   });
-
   it("an identity written while a load is in flight: that load must not apply after it (failed, Save refuses)", async () => {
     await mount();
     await clickPill();
@@ -261,7 +238,6 @@ describe("MultiPlex load state: transitions, mounted (stand-in panel)", () => {
     // (in this test the written id equals the routed unit, which is the saved-as-MultiPlex state: the pill is then the saved choice, not a retry)
   });
 });
-
 describe("Save and Save visit read ONE state: the same outcome in every state", () => {
   type St = "off" | "loading" | "failed" | "ready";
   async function reach(st: St) {
@@ -295,7 +271,6 @@ describe("Save and Save visit read ONE state: the same outcome in every state", 
       if (st === "failed") expect(alertText()).toBe(FAILED);
     });
   }
-
   it("the section line belongs to the token it was left for: a new click clears it without any hand-clearing", async () => {
     await reach("loading");
     await saveVisit();

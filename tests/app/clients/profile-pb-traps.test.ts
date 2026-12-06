@@ -1,10 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 const read = (p: string) => readFileSync(p, "utf8");
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
-
-/** The JSX of one tab block, from its opening condition to the next tab block. */
 function tabBlock(open: string): string {
   const i = PAGE.indexOf(open);
   expect(i, open).toBeGreaterThan(-1);
@@ -12,7 +9,6 @@ function tabBlock(open: string): string {
   const next = rest.search(/\n      \{activeTab === "/);
   return PAGE.slice(i, next === -1 ? undefined : i + open.length + next);
 }
-
 describe("Billing is owner-only on the server (card, authorization, pricing)", () => {
   it("every card-on-file / authorization / pricing control sits inside the owner Billing block", () => {
     const billing = tabBlock('{activeTab === "billing" && isOwner && (');
@@ -31,7 +27,6 @@ describe("Billing is owner-only on the server (card, authorization, pricing)", (
     const at = PAGE.indexOf("resolveProfileTab(sp.tab");
     expect(at).toBeGreaterThan(-1);
     expect(PAGE).toMatch(/if \(resolved\.denied \|\| isLegacyProfileTab\(sp\.tab\)\) \{/);
-    // the redirect precedes the data window and every read wave
     expect(PAGE.indexOf("redirect(`/clients/")).toBeLessThan(PAGE.indexOf('startPerfSpan("client-profile.domain")'));
     expect(PAGE.indexOf("redirect(`/clients/")).toBeLessThan(PAGE.indexOf("getClientById("));
   });
@@ -47,7 +42,6 @@ describe("Billing is owner-only on the server (card, authorization, pricing)", (
     }
   });
 });
-
 describe("old links redirect, and nothing scrolls", () => {
   it("the redirect target has no fragment and keeps create_plan/returnTo only for Treatment", () => {
     const i = PAGE.indexOf("if (resolved.denied || isLegacyProfileTab(sp.tab)) {");
@@ -60,7 +54,6 @@ describe("old links redirect, and nothing scrolls", () => {
     expect(PAGE).toMatch(/const autoOpenCreatePlan = sp\.create_plan === "1" && activeTab === "treatment";/);
   });
 });
-
 describe("opening a profile writes nothing", () => {
   it("the page issues no insert, update, delete, upsert or rpc", () => {
     expect(PAGE).not.toMatch(/\.(insert|update|delete|upsert|rpc)\(/);
@@ -72,7 +65,6 @@ describe("opening a profile writes nothing", () => {
     }
   });
 });
-
 describe("per-tab loading (PERF2) covers every tab that reads", () => {
   it("the deferred-read contract names each reading tab, and Photos reads nothing", () => {
     const i = PAGE.indexOf("requireLoadedForTab(activeTab, {");
@@ -88,7 +80,6 @@ describe("per-tab loading (PERF2) covers every tab that reads", () => {
     expect(PAGE).toMatch(/isMessages\s*\?\s*getRecentPortalAccessEvents\(/);
   });
 });
-
 describe("the header is initials only (independent of the held identification photo)", () => {
   it("no portrait read or component remains in the page", () => {
     expect(PAGE).not.toMatch(/ClientPortrait|signedClientPortraitUrl|clientPortraitEnabled|portrait_image_id|0275/);

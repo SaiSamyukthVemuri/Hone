@@ -8,12 +8,6 @@ import type { AppointmentWithPractitionerColor } from "@/lib/booking/queries";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { formatTimeForStudio } from "@/lib/booking/tz";
-
-// Mobile calendar redesign: a separate single-day timeline replaces the
-// sideways-scrollable 7-day week grid on small screens; desktop week/month is
-// unchanged. Behavior is structural (client components + router); these lock the
-// shape + the reuse invariants (no new booking/block action, no divergent query,
-// studio tz + 12h/24h preserved).
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -21,7 +15,6 @@ const PAGE = read("app/(app)/calendar/page.tsx");
 const MOBILE = read("app/(app)/calendar/CalendarMobileDayView.tsx");
 const TIMELINE = read("app/(app)/calendar/MobileDayTimeline.tsx");
 const MONTHVIEW = read("app/(app)/calendar/MonthView.tsx");
-
 describe("mobile renders a single day, not the 7-day week grid", () => {
   it("mounts the mobile day view; desktop grid is now md-only", () => {
     expect(PAGE).toMatch(/<CalendarMobileDayView/);
@@ -34,10 +27,7 @@ describe("mobile renders a single day, not the 7-day week grid", () => {
   });
   it("has NO horizontal week-grid panning: the day timeline scrolls vertically; only the compact date strip scrolls horizontally", () => {
     expect(MOBILE).toMatch(/overflow-y-auto overscroll-contain/);
-    // The day timeline itself never pans horizontally.
     expect(TIMELINE).not.toMatch(/overflow-x|min-w-\[840px\]|grid-cols-\[60px_repeat\(7/);
-    // The old 7-day horizontal week grid is gone from mobile; the ONLY horizontal
-    // scroll is the compact weekday/date navigation strip (not a grid).
     expect(MOBILE).not.toMatch(/min-w-\[840px\]|grid-cols-\[60px_repeat\(7/);
     expect(MOBILE).toMatch(/ref=\{stripRef\}[\s\S]*overflow-x-auto/);
   });
@@ -47,7 +37,6 @@ describe("mobile renders a single day, not the 7-day week grid", () => {
     expect(PAGE).toMatch(/timedBlocks: timedBlocksByDate\.get\(date\)/);
   });
 });
-
 describe("mobile navigation: today / prev day / next day / week strip", () => {
   it("exposes Today, previous-day and next-day controls", () => {
     expect(MOBILE).toMatch(/onClick=\{goToday\}/);
@@ -64,7 +53,6 @@ describe("mobile navigation: today / prev day / next day / week strip", () => {
     expect(PAGE).toMatch(/const initialSelectedDate =/);
   });
 });
-
 describe("mobile timeline: labels, now-line, timezone + 12h/24h", () => {
   it("renders hour labels via formatHourLabel", () => {
     expect(TIMELINE).toMatch(/formatHourLabel\(h\)/);
@@ -85,7 +73,6 @@ describe("mobile timeline: labels, now-line, timezone + 12h/24h", () => {
     expect(formatTimeForStudio(d, tz, "24h")).not.toMatch(/AM|PM/i);
   });
 });
-
 describe("mobile cards + create flow reuse existing paths (no new server actions)", () => {
   it("appointment card links to the existing detail page with returnTo", () => {
     expect(TIMELINE).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}`\}/);
@@ -113,7 +100,6 @@ describe("mobile cards + create flow reuse existing paths (no new server actions
     }
   });
 });
-
 describe("month view tapping a date preserves the EXACT date (not the week start)", () => {
   it("day cell navigates with ?day=<exact date>, so the tapped day is not snapped to week start", () => {
     expect(MONTHVIEW).toContain("view=month&month=${firstOfMonthString(cellDate)}&day=${cellDate}");
@@ -129,7 +115,6 @@ describe("month view tapping a date preserves the EXACT date (not the week start
     expect(MONTHVIEW).toMatch(/border-t-2 border-t-sky-500/);
   });
 });
-
 describe("mobile + chooser (Book / Block) and block-time reuse", () => {
   it("the + opens the reused DragActionChooser (not QuickBook directly)", () => {
     expect(MOBILE).toMatch(/import \{ DragActionChooser/);
@@ -141,7 +126,6 @@ describe("mobile + chooser (Book / Block) and block-time reuse", () => {
     expect(MOBILE).toMatch(/onBlock=\{/);
     expect(MOBILE).toMatch(/<QuickBlockDrawer/);
     expect(MOBILE).toMatch(/import \{ QuickBlockDrawer/);
-    // Block create reuses the desktop drawer/action — no server action in this file.
     expect(MOBILE).not.toMatch(/"use server"|createCalendarTimedBlockAction|updateTimedBlockAction/);
   });
   it("block-time create prefills the selected day + a start/end range", () => {
@@ -150,7 +134,6 @@ describe("mobile + chooser (Book / Block) and block-time reuse", () => {
     expect(MOBILE).toMatch(/endLocal: minutesToHHMM/);
   });
 });
-
 describe("mobile date strip: today survives selection, appt dots, scroll + a11y", () => {
   it("today keeps a high-contrast ring even when it is the selected pill", () => {
     expect(MOBILE).toMatch(/d\.isToday[\s\S]*ring-2 ring-inset ring-sky-500/);
@@ -166,7 +149,6 @@ describe("mobile date strip: today survives selection, appt dots, scroll + a11y"
     expect(MOBILE).toMatch(/min-h-\[44px\]/);
   });
 });
-
 describe("safety: desktop untouched surfaces + no payment/email/SMS", () => {
   it("desktop still renders the week grid (DayColumn) and month path", () => {
     expect(PAGE).toMatch(/<DayColumn/);
@@ -178,8 +160,6 @@ describe("safety: desktop untouched surfaces + no payment/email/SMS", () => {
     }
   });
 });
-
-
 describe("overlap chooser reuses exact authorized calendar identities", () => {
   const appointments = Array.from({ length: 5 }, (_, i) => ({
     id: `appointment-${i}`, starts_at: "2030-03-01T20:00:00Z", ends_at: "2030-03-01T20:30:00Z",
@@ -233,8 +213,6 @@ describe("overlap chooser reuses exact authorized calendar identities", () => {
     expect(query).toContain("practitioners!appointments_practitioner_same_studio_fk(id, color, display_name)");
   });
 });
-
-
 describe("adjacent appointment and timed-block hit targets", () => {
   const appointment = {
     id: "same-id", starts_at: "2030-03-01T18:00:00Z", ends_at: "2030-03-01T18:15:00Z",

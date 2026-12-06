@@ -4,11 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { buildStatement, type StatementCardRow } from "@/lib/finance/statement";
 import { STATEMENT_MONTH_NOTICE, STATEMENT_NO_TOTAL, STATEMENT_UNNAMED_PRACTITIONER } from "@/lib/finance/statement-copy";
-
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
-
-// HON-64 Slice A review findings, pinned by rendering the real view with synthetic data.
 const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   appointmentId: "a1",
   chargeReason: "session_payment",
@@ -24,7 +21,6 @@ const row = (over: Partial<StatementCardRow>): StatementCardRow => ({
   ...over,
 });
 const fmt = (c: number) => `$${Math.trunc(c / 100)}.${String(c % 100).padStart(2, "0")} CAD`;
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: Record<string, unknown>) => createElement("a", { href: String(href), ...rest }, children as never),
@@ -34,16 +30,8 @@ import { studioVisitStatus } from "@/lib/finance/statement-methods";
 import { STATEMENT_FRAMING } from "@/lib/finance/statement-copy";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import type { SupabaseClient } from "@supabase/supabase-js";
-
-// The Studio tab, restyled to the approved reference. PRESENTATION ONLY: every figure, sentence and rule is unchanged; these pin what the new layout adds
-// (the sage summary card, the method bar, the breakdown behind a disclosure, the paged latest-first visit table) and that none of it can disagree with the
-// totals. Synthetic records only.
-
-// The tabs stay visible when the Studio read fails, and a row is not "Paid" when what was collected is below the price the visit was settled against, or
-// when nothing was collected. Synthetic records only.
 const cash = (cents: number) => ({ kind: "collected_cash" as const, cents });
 const card = (cents: number) => ({ kind: "collected_card_session" as const, cents });
-
 describe("studioVisitStatus: derived from the money lines and the price the visit was settled against", () => {
   it("$50 cash against a $100 quote is NOT Paid: it says Payment not confirmed, with the existing reason, and no amount owed", () => {
     expect(studioVisitStatus([cash(5000)], 10000)).toEqual({ label: "Payment not confirmed", tone: "warning", reason: "Part settled; the rest is not confirmed" });
@@ -73,7 +61,6 @@ describe("studioVisitStatus: derived from the money lines and the price the visi
     expect(studioVisitStatus([{ kind: "unresolved", cents: null }], 10000).label).toBe("Unresolved");
   });
 });
-
 async function renderFix(over: { settlementQuotes?: Record<string, number>; settle?: { appointmentId: string; method: string; amountCents: number; currency: string }[]; card?: StatementCardRow[]; view?: Record<string, unknown>; tabs?: unknown }) {
   const { StatementView } = await import("@/app/(app)/financials/statement/statement-view");
   const statement = buildStatement({
@@ -93,13 +80,12 @@ async function renderFix(over: { settlementQuotes?: Record<string, number>; sett
     }),
   );
 }
-
 describe("the row pill in the rendered table", () => {
   it("$50 cash against a $100 settled quote reads Payment not confirmed with the part-settled reason, never Paid", async () => {
     const out = await renderFix({ settle: [{ appointmentId: "v1", method: "paid_cash", amountCents: 5000, currency: "cad" }], settlementQuotes: { v1: 10000 } });
     expect(out).toMatch(/>Payment not confirmed<\/span><span[^>]*>Part settled; the rest is not confirmed<\/span>/);
     expect(out).not.toMatch(/>Paid<\/span>/);
-    expect(out).toMatch(/text-right[^"]*"[^>]*>\$50\.00 CAD</); // the amount shown is still what was collected, not a balance
+    expect(out).toMatch(/text-right[^"]*"[^>]*>\$50\.00 CAD</);
     expect(out).not.toMatch(/\bowed?\b|\bdue\b/i);
   });
   it("the same $50 with no quote reads Payment recorded; an exact $100 of $100 reads Paid; a $0 cash settlement is never Paid", async () => {
@@ -116,7 +102,6 @@ describe("the row pill in the rendered table", () => {
     expect(summary(await renderFix({ settle: s, settlementQuotes: { v1: 10000 } }))).toBe(summary(await renderFix({ settle: s })));
   });
 });
-
 describe("a failed Studio read keeps the tabs", () => {
   const tabs = createElement("nav", { "aria-label": "Statements" }, "TABS-STUB");
   it.each(["read_failed", "too_many_appointments", "currency_unknown", "month_out_of_range"])("%s: the error message AND the tabs are rendered", async (reason) => {
@@ -134,7 +119,6 @@ describe("a failed Studio read keeps the tabs", () => {
     expect(src).toMatch(/tabs=\{<StatementsTabs active="studio" month=\{month\} \/>\}/);
   });
 });
-
 describe("the loader carries the settled quote, and only a clean one", () => {
   type Result = { data: unknown[] | null; error: unknown };
   const okr = (data: unknown[]): Result => ({ data, error: null });
@@ -163,10 +147,7 @@ describe("the loader carries the settled quote, and only a clean one", () => {
     expect(withQ.statement).toEqual(without.statement);
   });
 });
-
-// Fidelity pass against the approved reference (heading, explanatory text placement, service, links, dash). Synthetic records only.
 const withInfo = { visitInfo: { v1: { clientName: "Client v1", clientId: "client-1", serviceName: "Service", minutes: 30 } } };
-
 describe("heading and the explanatory text", () => {
   it("a breadcrumb and the title 'Monthly statements'; the month lives in the picker and the card, not the title", async () => {
     const out = await renderFix({ view: withInfo });
@@ -185,7 +166,6 @@ describe("heading and the explanatory text", () => {
     expect(out.indexOf(STATEMENT_FRAMING)).toBeGreaterThan(visitsAt);
   });
 });
-
 describe("the visit row", () => {
   it("shows the service with its minutes, and the client as a link to their statement for the month", async () => {
     const out = await renderFix({ view: withInfo, settle: [{ appointmentId: "v1", method: "paid_cash", amountCents: 5000, currency: "cad" }] });
@@ -202,7 +182,7 @@ describe("the visit row", () => {
     const out = await renderFix({ view: withInfo, settle: [{ appointmentId: "v1", method: "still_owes", amountCents: 0, currency: "cad" }] });
     expect(out).toMatch(/<span aria-hidden="true">—<\/span><span class="sr-only">no amount<\/span>/);
     const table = out.slice(out.indexOf('aria-labelledby="stmt-visits"'));
-    expect(table.slice(0, table.indexOf("</summary>")).match(/no amount/g)?.length).toBe(1); // the one copy is the sr-only text asserted above
+    expect(table.slice(0, table.indexOf("</summary>")).match(/no amount/g)?.length).toBe(1);
   });
   it("no row carries 'Marked still owing (a note, not an amount)' under a pill that already says it", async () => {
     const out = await renderFix({ view: withInfo, settle: [{ appointmentId: "v1", method: "still_owes", amountCents: 0, currency: "cad" }] });
@@ -210,7 +190,6 @@ describe("the visit row", () => {
     expect(visits).not.toContain("a note, not an amount");
   });
 });
-
 describe("visitMinutes and the loader", () => {
   it("whole minutes between start and end; absent when missing, unreadable, or not after the start", async () => {
     const { visitMinutes } = await import("@/lib/finance/statement-read");
@@ -242,7 +221,6 @@ describe("visitMinutes and the loader", () => {
     expect(calls[0]).toContain("client_id");
   });
 });
-
 describe("small fidelity items", () => {
   it("at the latest month the next arrow is drawn DISABLED: not a link, hidden from assistive technology; earlier months still link to it", async () => {
     const out = await renderFix({ view: withInfo });
@@ -260,7 +238,6 @@ describe("small fidelity items", () => {
     expect(src).toMatch(/className="bg-surface min-\[1140px\]:-mx-\[45px\]"/);
   });
 });
-
 describe("an unresolved money line wins over everything else in the pill", () => {
   const unresolved = { kind: "unresolved" as const, cents: null };
   const UNRESOLVED = { label: "Unresolved", tone: "warning", reason: "A payment or refund is unresolved" };

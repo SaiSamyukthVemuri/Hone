@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
-
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { SaveStatus } = await import("@/components/sessions/save-status");
-
 const html = (state: Parameters<typeof SaveStatus>[0]["state"], onRetry?: () => void) =>
   renderToStaticMarkup(createElement(SaveStatus, { state, onRetry }));
-
 describe("SaveStatus", () => {
   it("shows each state as a polite status", () => {
     const cases: Array<[Parameters<typeof html>[0], string]> = [
@@ -26,7 +23,6 @@ describe("SaveStatus", () => {
     expect(html({ status: "saved" }, () => undefined)).not.toContain("Try again");
     const out = html({ status: "failed", message: "Check the connection." }, () => undefined);
     expect(out).toContain("Try again");
-    // the form renders the error in its own alert; repeating it here made one message match twice
     expect(out).not.toContain("Check the connection.");
   });
   it("uses no pronouns", () => {

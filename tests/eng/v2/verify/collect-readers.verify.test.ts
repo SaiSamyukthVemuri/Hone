@@ -1,6 +1,5 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- transport requests and raw answers are untyped on purpose */
 import { describe, expect, it } from "vitest";
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { PR_KEY_QUERY } from "../../../../scripts/eng/v2/contract/pr-key.mjs";
@@ -26,25 +25,16 @@ import { BLOB_CI, BLOB_CLASSIFY, NAME, OWNER, PROD_BLOBS, SPEC_QUERIES, selectio
 import { canon, clone, deepFreeze, isDeepFrozen, noThrow } from "./support/deep";
 import { H810, P0, PROD_REF_FULL, PRODUCTION_REF, REAL, RUN_810, TARGET_REPO_ID, WORKFLOW_ID, golden, rawCompareFor } from "./support/world";
 import { budgetGuard } from "./support/budgets";
-
-// ===========================================================================
-// INDEPENDENT VERIFIER — SPEC-05A §5.1 readers (f75ca255). Every expected route,
-// query and variable set is built here from §5.1's table and §1/§2.2/§4.1/§4.3's
-// query text; GraphQL documents are compared as order-insensitive selection trees.
-// ===========================================================================
-
 const PREFIX = `repos/${OWNER}/${NAME}/`;
 const spy = (answer: (req: any) => any = () => ({ ok: false, reason: "read_failed", detail: "spy" })) => {
   const calls: any[] = [];
   const readers = createReaders({ request: (req: any) => (calls.push(req), answer(req)), policy: POLICY });
   return { readers, calls };
 };
-
 describe("§5.1 readers: the reader set and the policy", () => {
   it("the policy carries the spec's production ref, target repository and workflow", () => {
     expect(POLICY).toMatchObject({ owner: OWNER, name: NAME, repoId: TARGET_REPO_ID, productionRefs: [PRODUCTION_REF, "main"], workflowId: WORKFLOW_ID });
   });
-
   it("createReaders returns exactly the eleven §5.1 readers, frozen", () => {
     const { readers } = spy();
     expect(Object.keys(readers).sort()).toEqual(
@@ -64,7 +54,6 @@ describe("§5.1 readers: the reader set and the policy", () => {
     );
     expect(Object.isFrozen(readers)).toBe(true);
   });
-
   it("each GraphQL document asks exactly the spec's fields, connection sizes, filter and alias", () => {
     expect(selection(PR_KEY_QUERY)).toBe(SPEC_QUERIES.key);
     expect(selection(PR_CONTEXT_QUERY)).toBe(SPEC_QUERIES.context);
@@ -72,7 +61,6 @@ describe("§5.1 readers: the reader set and the policy", () => {
     expect(selection(ROLLUP_QUERY)).toBe(SPEC_QUERIES.rollup);
   });
 });
-
 describe("§2.2 as amended at 4b0662a2 (R-AUTOBASE): the widened PR-context document", () => {
   const itemTypes = (doc: string) => {
     const m = /itemTypes\s*:\s*\[([^\]]*)\]/.exec(doc);
@@ -93,7 +81,6 @@ describe("§2.2 as amended at 4b0662a2 (R-AUTOBASE): the widened PR-context docu
     expect(/totalCount/.test(PR_CONTEXT_QUERY.split("associatedPullRequests")[0])).toBe(false);
   });
 });
-
 describe("§5.1 readers: exactly one request, on the table's route, for the values given", () => {
   const H = H810;
   const cases: Array<[string, any[], (req: any) => string]> = [
@@ -127,7 +114,6 @@ describe("§5.1 readers: exactly one request, on the table's route, for the valu
     });
   }
 });
-
 describe("§5.1 readers: typed scalars only — anything else is refused before any request", () => {
   const H = H810;
   const bad: Array<[string, any[]]> = [
@@ -167,7 +153,6 @@ describe("§5.1 readers: typed scalars only — anything else is refused before 
     });
   }
 });
-
 describe("§5.1 readers: a transport failure passes through unchanged", () => {
   const failures = [
     { ok: false, reason: "read_failed", detail: "run-jobs: gh: Resource not accessible by personal access token (HTTP 403)" },
@@ -194,11 +179,9 @@ describe("§5.1 readers: a transport failure passes through unchanged", () => {
         expect(readers[name](...args)).toEqual(f);
       });
 });
-
 describe("§5.1 readers: each returns its parser's result for the request it made", () => {
   const ok = (body: any) => () => ({ ok: true, body });
   const W = golden();
-
   it("real answers parse: the key, the compare, the runs, the jobs, the blobs, reviews and rollup", () => {
     expect(spy(ok(REAL.prKey("pr-800-open-draft.json"))).readers.readPrKey(800).ok).toBe(true);
     expect(spy(ok(rawCompareFor(W))).readers.readCompare(P0, H810).ok).toBe(true);
@@ -210,7 +193,6 @@ describe("§5.1 readers: each returns its parser's result for the request it mad
     expect(spy(ok(REAL.builder("rollup-810.json"))).readers.readCommitRollup(H810).ok).toBe(true);
     expect(spy(ok(REAL.verify("activity-branch-creation-year.json"))).readers.readActivity("branch_creation", PRODUCTION_REF).ok).toBe(true);
   });
-
   it("an answer for another request is malformed: base, number, branch, type, run, commit, path", () => {
     const cmp = rawCompareFor(W);
     cmp.base_commit.sha = "1".repeat(40);
@@ -233,7 +215,6 @@ describe("§5.1 readers: each returns its parser's result for the request it mad
     }
   });
 });
-
 describe("§5.1 parseFileBlob(raw, { path })", () => {
   const ci = () => REAL.verify("blob-ci.yml-6cdd830b.json");
   it("a real contents answer gives { path, sha }, frozen", () => {
@@ -271,10 +252,7 @@ describe("§5.1 parseFileBlob(raw, { path })", () => {
     expect(parseFileBlob(deepFreeze(clone(raw)), { path: BLOB_CI })).toEqual(parseFileBlob(raw, { path: BLOB_CI }));
   });
 });
-
 describe("§5.1 readers: the policy every route is built from", () => {
-  // README 'Parameters': "Each value comes from the coherent key (K0.headRef) or from fixed policy (productionRef),
-  // never from a caller." §5.3 step 0 (18d541a5) pins collect's policy; §5.1 (14522609) pins the readers' too.
   const CALLS: Array<(r: any) => unknown> = [
     (r) => r.readBranchRules(PRODUCTION_REF),
     (r) => r.readActivity("force_push", PRODUCTION_REF),
@@ -293,21 +271,16 @@ describe("§5.1 readers: the policy every route is built from", () => {
     return seen.map((q) => canon({ rest: q.rest, graphql: q.graphql ? selection(q.graphql) : undefined, variables: q.variables }));
   };
   const V1 = () => requestsWith({ policy: POLICY });
-
   it("V1's policy, or no policy, builds every route for V1's owner, repository, production ref and workflow", () => {
     expect(V1().length).toBe(CALLS.length);
     expect(requestsWith({})).toEqual(V1());
   });
-
-  // 14522609 §5.1: "`policy` may be omitted; if given, it must equal V1's fixed policy (§2, §3) exactly, or
-  // construction fails — readers are never built for another repository, production ref or workflow".
   it("an equal copy of V1's policy, fields reordered or frozen, builds the same eleven readers", () => {
     for (const policy of [Object.fromEntries(Object.entries(POLICY).reverse()), Object.freeze({ ...POLICY })]) {
       expect(Object.keys(createReaders({ request: () => ({ ok: false, reason: "read_failed", detail: "spy" }), policy })).length).toBe(11);
       expect(requestsWith({ policy })).toEqual(V1());
     }
   });
-
   it("the reads cannot be pointed elsewhere after construction: a policy whose production ref changes later is not re-read", () => {
     let reads = 0;
     const shifting: any = { ...POLICY };
@@ -317,7 +290,6 @@ describe("§5.1 readers: the policy every route is built from", () => {
     expect(seen.filter((q) => q.includes("elsewhere"))).toEqual([]);
     expect(seen).toEqual(again);
   });
-
   const OTHER: Array<[string, unknown]> = [
     ["another owner", { ...POLICY, owner: "someone-else" }],
     ["another repository name", { ...POLICY, name: "Other" }],
@@ -348,5 +320,4 @@ describe("§5.1 readers: the policy every route is built from", () => {
       expect(seen).toEqual([]);
     });
 });
-
 budgetGuard("collect-readers.verify.test.ts");

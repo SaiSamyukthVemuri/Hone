@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { invitationExpiryLabel } from "@/lib/waitlist/invitation-deadline";
 import { openUntil } from "@/lib/waitlist/invitation-offer";
-
 describe("invitation deadline in the studio's timezone", () => {
   it.each([
     ["2026-11-20T13:30:00Z", "America/Toronto", "November 20, 2026", "8:30 AM", "EST"],
@@ -24,7 +23,6 @@ describe("invitation deadline in the studio's timezone", () => {
     expect(openUntil(iso, zone)).toEqual({ inviteOpenUntil: label });
     expect(instant.getTime()).toBe(before);
   });
-
   it.each([undefined, null, "", "  ", "not/a-zone"])(
     "labels the fallback honestly for timezone %s", (zone) => {
       const label = invitationExpiryLabel(new Date("2026-11-20T13:30:00Z"), zone);
@@ -33,7 +31,6 @@ describe("invitation deadline in the studio's timezone", () => {
       expect(label).not.toContain("studio time");
     },
   );
-
   it("does not inherit the runtime's timezone", () => {
     const previous = process.env.TZ;
     try {
@@ -46,7 +43,6 @@ describe("invitation deadline in the studio's timezone", () => {
       else process.env.TZ = previous;
     }
   });
-
   it("omits an unreadable stored expiry on the page", () => {
     expect(openUntil("not a date", "America/Toronto")).toEqual({});
   });

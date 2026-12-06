@@ -1,40 +1,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-
-// ===========================================================================
-// SENTRY-FETCH-01 — A SERVER ACTION'S PROMISE IS NEVER DISCARDED.
-//
-// Invoking a Server Action from the browser is a POST. When that request is
-// lost in transit, the browser rejects the invocation with its own
-// `TypeError: Failed to fetch`, and Next passes the rejection to the caller
-// unchanged. A caller that DISCARDS the promise (`void action()`, or a bare
-// `action();` statement) turns that into an unhandled rejection, which Sentry
-// records as an unhandled crash with no Hone frame in its stack.
-//
-// Measured against the local production build with the transport failed on
-// purpose, every UNHANDLED Dashboard "TypeError: Failed to fetch" traced to one
-// of the six fire-and-forget onboarding writes, the only discarded Server
-// Action calls in the app. They now attach a rejection handler
-// (lib/reliability/server-action-transport.ts).
-//
-// WHAT THIS PROVES: no module under app/, components/ or lib/ discards the
-// promise of a call to a function it imports from a "use server" module.
-//
-// WHAT THIS DOES NOT ATTEMPT, DELIBERATELY: it does not interpret promise
-// chains (`action().then(onlyFulfilled)` still loses the rejection), aliases
-// (`const go = action; void go()`), or actions arriving as props. Those need a
-// type-aware interpreter, and a tripwire that grows one fails on its own
-// machinery (see section-label-adoption.test.ts). It also does not judge an
-// AWAITED call: whether a lost write may be absorbed is the caller's decision,
-// and money writes deliberately let it reach the boundary.
-// ===========================================================================
-
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const ROOTS = ["app", "components", "lib"];
-
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
@@ -44,7 +13,6 @@ function sourceFiles(dir: string): string[] {
   }
   return out;
 }
-
 const parsed = new Map<string, ts.SourceFile>();
 function parse(file: string): ts.SourceFile {
   let sf = parsed.get(file);
@@ -54,7 +22,6 @@ function parse(file: string): ts.SourceFile {
   }
   return sf;
 }
-
 function hasDirective(sf: ts.SourceFile, directive: string): boolean {
   for (const statement of sf.statements) {
     if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) {
@@ -64,7 +31,6 @@ function hasDirective(sf: ts.SourceFile, directive: string): boolean {
   }
   return false;
 }
-
 function resolveImport(fromFile: string, specifier: string): string | null {
   let base: string;
   if (specifier.startsWith("@/")) base = path.join(REPO_ROOT, specifier.slice(2));
@@ -76,8 +42,6 @@ function resolveImport(fromFile: string, specifier: string): string | null {
   }
   return null;
 }
-
-/** Local names bound to VALUE imports from a "use server" module. */
 function serverActionBindings(file: string, sf: ts.SourceFile): Set<string> {
   const names = new Set<string>();
   for (const statement of sf.statements) {
@@ -95,8 +59,6 @@ function serverActionBindings(file: string, sf: ts.SourceFile): Set<string> {
   }
   return names;
 }
-
-/** Calls to `actions` whose promise nobody receives: a bare statement or `void`. */
 function discardedCalls(
   sf: ts.SourceFile,
   actions: ReadonlySet<string>,
@@ -120,9 +82,7 @@ function discardedCalls(
   visit(sf);
   return found;
 }
-
 const FILES = ROOTS.flatMap((root) => sourceFiles(path.join(REPO_ROOT, root)));
-
 function scan() {
   const bindingsByFile = new Map<string, Set<string>>();
   const violations: string[] = [];
@@ -137,16 +97,12 @@ function scan() {
   }
   return { bindingsByFile, violations };
 }
-
 describe("SENTRY-FETCH-01 — Server Action promises are never discarded", () => {
   const { bindingsByFile, violations } = scan();
-
   it("no module discards the promise of a Server Action call", () => {
     expect(violations).toEqual([]);
   });
-
   it("the scan actually reaches the call sites it protects (anti-vacuity)", () => {
-    // Import resolution must see through both spellings the app uses.
     expect(
       [...(bindingsByFile.get("app/(app)/dashboard/onboarding/OnboardingSurface.tsx") ?? [])].sort(),
     ).toEqual(["completeOnboardingAction", "dismissOnboardingAction", "reopenOnboardingAction"]);
@@ -157,10 +113,8 @@ describe("SENTRY-FETCH-01 — Server Action promises are never discarded", () =>
       "skipPaymentsAction",
     ]);
     expect(bindingsByFile.get("app/(app)/GlobalSearch.tsx")).toEqual(new Set(["globalSearchAction"]));
-    // And it covers the corpus, not a handful of files.
     expect(bindingsByFile.size).toBeGreaterThan(40);
   });
-
   it("the detector flags exactly the discarding spellings (anti-vacuity)", () => {
     const sample = ts.createSourceFile(
       "sample.tsx",

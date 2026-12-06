@@ -3,12 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PostcarePreviewModal } from "@/app/(app)/settings/studio/PostcareEditingHelpers";
 import { POSTCARE_PREVIEW_REFERENCE, buildPostcareEmail, postcareOpening } from "@/lib/email/templates/postcare";
-
-// The owner's postcare preview must show the subject the client actually
-// receives (with the placeholder reference, since a preview has no booking). #859 changed the sent subject to a minimum-necessary one; the
-// preview kept the old treatment-revealing wording (Willow peer review of
-// #1049, F1), so the owner was shown a subject no client ever gets.
-
 function previewText(studioName: string): string {
   const html = renderToStaticMarkup(
     createElement(PostcarePreviewModal, {
@@ -25,7 +19,6 @@ function previewText(studioName: string): string {
   );
   return html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, " ").trim();
 }
-
 function sentSubject(studioName: string): string {
   return buildPostcareEmail({
     bookingReference: POSTCARE_PREVIEW_REFERENCE,
@@ -42,7 +35,6 @@ function sentSubject(studioName: string): string {
     reviewUrl: null,
   }).subject;
 }
-
 describe("postcare preview subject matches the sent subject", () => {
   it("shows exactly the subject the sender uses", () => {
     expect(previewText("Studio Synthetica")).toContain(`Subject: ${sentSubject("Studio Synthetica")}`);
@@ -54,10 +46,6 @@ describe("postcare preview subject matches the sent subject", () => {
     expect(previewText("")).toContain(`Subject: ${sentSubject("your studio")}`);
   });
 });
-
-// HIPAA-READY-01 (#828), PREVIEW RULE: the email now opens without the client's
-// name or the visit date. The settings preview restated the old opening by hand
-// ("Hi (client first name), Thanks for coming in..."), the same drift as F1.
 describe("postcare preview opening matches the sent opening", () => {
   it("shows the email's own opening line", () => {
     const sentBody = buildPostcareEmail({
@@ -73,12 +61,6 @@ describe("postcare preview opening matches the sent opening", () => {
     expect(previewText("Studio Synthetica")).not.toMatch(/client first name|\bHi\b/i);
   });
 });
-
-// Codex P2 4354990824 on #1049: the opening was built from the practitioner
-// line ("<practitioner> at <studio>"), so it named the practitioner in the
-// preview window and differed from the settings preview, which only knows the
-// studio. The opening names the studio alone; the practitioner stays in the
-// "contact ... directly" line further down.
 describe("postcare opening names the studio only", () => {
   const sent = () =>
     buildPostcareEmail({

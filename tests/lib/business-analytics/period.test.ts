@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-
 import {
   MAX_CUSTOM_DAYS,
   bucketKeyFor,
@@ -13,13 +12,10 @@ import {
   statementsClaim,
   windowInstants,
 } from "@/lib/business-analytics/period";
-
-// Business → Analytics. Synthetic dates only. Pure: no clock, no database.
 const ok = (r: ReturnType<typeof resolvePeriod>) => {
   if (!r.ok) throw new Error(`expected ok, got ${r.error}`);
   return r.period;
 };
-
 describe("real local dates", () => {
   it("accepts real dates only", () => {
     expect(isRealLocalDate("2026-11-19")).toBe(true);
@@ -32,7 +28,6 @@ describe("real local dates", () => {
     expect(daysBetween("2027-02-28", "2027-03-01")).toBe(1);
   });
 });
-
 describe("month to date", () => {
   it("compares the same number of elapsed days of the previous month", () => {
     const p = ok(resolvePeriod({ kind: "month_to_date", today: "2026-11-19" }));
@@ -57,7 +52,6 @@ describe("month to date", () => {
     expect([p.current.days, p.comparison.days, p.comparison.startLocal]).toEqual([1, 1, "2026-11-01"]);
   });
 });
-
 describe("previous month", () => {
   it("is the whole previous month against the whole month before it, across a year boundary", () => {
     const p = ok(resolvePeriod({ kind: "previous_month", today: "2026-01-15" }));
@@ -67,7 +61,6 @@ describe("previous month", () => {
     expect(p.notes.join(" ")).toContain("different numbers of days");
   });
 });
-
 describe("year to date", () => {
   it("compares the same dates of the previous year", () => {
     const p = ok(resolvePeriod({ kind: "year_to_date", today: "2026-11-19" }));
@@ -83,7 +76,6 @@ describe("year to date", () => {
     expect(sameDateInYear("2028-02-29", 2027)).toEqual({ date: "2027-02-28", clamped: true });
   });
 });
-
 describe("custom", () => {
   const today = "2026-11-19";
   it("default comparison is the same number of days immediately before", () => {
@@ -106,9 +98,9 @@ describe("custom", () => {
     expect(e({ from: "2026-11-05", to: "2026-11-04" })).toBe("from_after_to");
     expect(e({ to: "2026-11-20" })).toBe("future_date");
     expect(e({ customComparison: "weekly" })).toBe("invalid_comparison");
-    expect(e({ from: "2025-11-18", to: "2026-11-19" })).toBe("range_too_long"); // 367 days
+    expect(e({ from: "2025-11-18", to: "2026-11-19" })).toBe("range_too_long");
     expect(MAX_CUSTOM_DAYS).toBe(366);
-    expect(e({ from: "2025-11-19", to: "2026-11-19" })).toBe("ok"); // 366 days inclusive is the limit
+    expect(e({ from: "2025-11-19", to: "2026-11-19" })).toBe("ok");
   });
   it("accepts exactly 366 days", () => {
     expect(resolvePeriod({ kind: "custom", today: "2028-12-31", from: "2028-01-01", to: "2028-12-31" }).ok).toBe(true);
@@ -118,7 +110,6 @@ describe("custom", () => {
     expect(resolvePeriod({ kind: "month_to_date", today: "2026-02-30" })).toEqual({ ok: false, error: "invalid_date" });
   });
 });
-
 describe("labels", () => {
   it("prints ranges in fixed English words", () => {
     expect(rangeLabel({ startLocal: "2026-11-19", lastLocal: "2026-11-19" })).toBe("19 Nov 2026");
@@ -126,7 +117,6 @@ describe("labels", () => {
     expect(rangeLabel({ startLocal: "2026-01-01", lastLocal: "2026-11-19" })).toBe("1 Jan–19 Nov 2026");
   });
 });
-
 describe("DST day windows (studio time zone)", () => {
   const tz = "America/Toronto";
   const hours = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 3_600_000;
@@ -148,7 +138,6 @@ describe("DST day windows (studio time zone)", () => {
     expect("2026-11-02T05:00:00.000Z" < w.endUtc).toBe(false);
   });
 });
-
 describe("chart buckets", () => {
   it("uses one bucket per day up to 62 days, covering the window with no gap or overlap", () => {
     const p = ok(resolvePeriod({ kind: "month_to_date", today: "2026-11-19" }));
@@ -170,7 +159,6 @@ describe("chart buckets", () => {
     expect(bucketKeyFor("2025-12-31", p.current)).toBeNull();
   });
 });
-
 describe("what may be claimed about Statements (whole-month detection)", () => {
   const claim = (kind: string, today: string, from?: string, to?: string) => statementsClaim(ok(resolvePeriod({ kind, today, from, to })).current);
   it("previous month is one whole month: may say it matches that Statements month", () => {
@@ -180,7 +168,6 @@ describe("what may be claimed about Statements (whole-month detection)", () => {
     expect(claim("month_to_date", "2026-11-19")).toEqual({ kind: "same_rules_same_dates", months: ["2026-11"] });
   });
   it("a month to date on the last day of the month covers every date of the month, so it may claim a whole month", () => {
-    // 30 Nov is today: the window ends at 30 Nov inclusive, which is every date of November.
     expect(claim("month_to_date", "2026-11-30")).toEqual({ kind: "one_whole_month", month: "2026-11" });
   });
   it("year to date is not whole months; two whole months are a sum of months", () => {

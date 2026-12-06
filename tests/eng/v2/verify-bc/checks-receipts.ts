@@ -1,8 +1,3 @@
-// Named check rows for the diagnostic receipts (README "Diagnostic receipts"; operator: minimal, append-only,
-// diagnostic; valid append; no torn or malformed accepted record; interrupted writes; concurrent writers;
-// unreadable/invalid data never clean; no credentials or unnecessary personal data).
-// The API is passed in, so the same rows run against mutants.
-
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { spawn, spawnSync } from "node:child_process";
 import os from "node:os";
@@ -14,9 +9,7 @@ import { tmp as tmpUnderRoot } from "./support/tmp";
 // @ts-expect-error untyped support module
 import { canon, checksumOf, receiptProblem } from "./support/receipt-mutants.mjs";
 import { markRestrictive } from "./support/tmp";
-
 export type ReceiptsApi = { receiptFrom: (r: any) => any; writeReceipt: (d: string, r: any) => any; readReceipts: (d: string) => any; parseReceipt: (t: string) => any };
-
 const HEAD = "fe62f51f0fd95fc97d2e21eef71d179e2e701358";
 const TOOL = "eng-loop-v1@efc7e1865d434ed7ea44aba33cd12b0c2703bcd0";
 const TOKEN = "ghp_VERIFYbcFakeToken0Canary0000000000000";
@@ -24,17 +17,11 @@ const CHILD = path.resolve(__dirname, "support/receipt-child.mjs");
 const RACE = path.resolve(__dirname, "support/receipt-race.mjs");
 const LINKCRASH = path.resolve(__dirname, "support/receipt-linkcrash.mjs");
 const TOCTOU = path.resolve(__dirname, "support/receipt-toctou.mjs");
-/** The final-name pattern observed from the black box; anything else in the directory is not a receipt. */
 export const FINAL = /^\d{8}T\d{6}Z-pr\d+-\d+-[0-9a-f]{16}\.json$/;
-/** chmod cannot make anything unreadable for root; those two R-ENTRIES cases need a non-root user (noted, not hidden). */
 export const IS_ROOT = typeof process.getuid === "function" && process.getuid() === 0;
-
 export function tmp(prefix = "rcpt-") {
   return tmpUnderRoot(prefix);
 }
-
-/** Independent validator: README "Diagnostic receipts" (pass 2 documents the schema, the checksum and the reasons
- * rule; tool_version is null or the report's toolVersion format). Shared with the child scripts. */
 export function validReceiptText(text: string): { ok: boolean; why?: string; rec?: any } {
   let rec: any;
   if (!text.endsWith("}\n") && !text.endsWith("}")) return { ok: false, why: "not a complete JSON object" };
@@ -46,7 +33,6 @@ export function validReceiptText(text: string): { ok: boolean; why?: string; rec
   const problem = receiptProblem(rec);
   return problem === null ? { ok: true, rec } : { ok: false, why: problem };
 }
-
 export function report(over: any = {}) {
   return {
     schema: "eng-loop-v1/shepherd@1",
@@ -66,7 +52,6 @@ export function report(over: any = {}) {
     ...over,
   };
 }
-
 const MAX = 25;
 function rowResult(row: string, clause: string) {
   const r: any = { row, clause, checked: 0, violations: [] as any[], total: 0, notes: [] as string[] };
@@ -83,8 +68,6 @@ const safe = <T>(f: () => T): { v?: T; e?: any } => {
     return { e };
   }
 };
-
-/** Whatever the reader accepts must pass the independent validator; bad data must make it incomplete. */
 function readerInvariant(r: any, api: ReceiptsApi, dir: string, id: string, expectComplete: boolean | null) {
   const res = safe(() => api.readReceipts(dir));
   if (res.e) return r.add(id, `readReceipts threw ${res.e?.message}`);
@@ -96,9 +79,6 @@ function readerInvariant(r: any, api: ReceiptsApi, dir: string, id: string, expe
   if (expectComplete !== null && read.complete !== expectComplete) r.add(id, `complete ${read.complete}, want ${expectComplete} (${JSON.stringify({ invalid: read.invalid?.length ?? read.invalid, interrupted: read.interrupted, unreadable: read.unreadable })})`);
   return read;
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-
 export function checkFrom(api: ReceiptsApi) {
   const r = rowResult("R-FROM", "README: closed schema (pr, head, evidenceHash, decision, reasons, observed_at, tool_version, checksum); no credential, login, detail or URL");
   const sensitive = report({
@@ -146,7 +126,6 @@ export function checkFrom(api: ReceiptsApi) {
   }
   return r;
 }
-
 export function checkAppend(api: ReceiptsApi) {
   const r = rowResult("R-APPEND", "operator: valid append; README: each receipt one write-once file; read back complete");
   const dir = tmp();
@@ -164,7 +143,6 @@ export function checkAppend(api: ReceiptsApi) {
     else if (api.writeReceipt(dir, nul.receipt).ok) written.push(nul.receipt);
     else r.add("tool_version null", "write failed");
   }
-  // Two identical receipts are two records (append-only, nothing collapses).
   const same = api.receiptFrom(report()).receipt;
   for (const k of [0, 1]) {
     const w = api.writeReceipt(dir, same);
@@ -182,7 +160,6 @@ export function checkAppend(api: ReceiptsApi) {
   if (read && canon((read.receipts ?? []).map(canon).sort()) !== canon(written.map(canon).sort())) r.add("read", `read ${read.receipts?.length} receipts, wrote ${written.length}`);
   return r;
 }
-
 export function checkTamper(api: ReceiptsApi) {
   const r = rowResult("R-TAMPER", "operator: no torn or malformed accepted record; README: a checksum; an invalid file makes the read complete: false");
   const tampers: [string, (rec: any) => string][] = [
@@ -222,8 +199,6 @@ export function checkTamper(api: ReceiptsApi) {
     fs.writeFileSync(path.join(dir, badName), f(good));
     const read = readerInvariant(r, api, dir, n, false);
     if (read && (read.receipts ?? []).length !== 1) r.add(n, `${read.receipts?.length} receipts accepted, want the 1 good one`);
-    // The 4 KB limit is a rule of reading files (README "Reading"); parseReceipt parses text, so the oversize case is
-    // judged by readReceipts above only.
     if (n.startsWith("4097 bytes")) continue;
     const p = safe(() => api.parseReceipt(fs.readFileSync(path.join(dir, badName), "utf8")));
     if (p.e) r.add(n, `parseReceipt threw ${p.e?.message}`);
@@ -231,8 +206,6 @@ export function checkTamper(api: ReceiptsApi) {
   }
   return r;
 }
-
-/** Probe: a receipt file whose tool_version is the pass-1 placeholder (SPEC-SILENT: legacy record or invalid). */
 export function probeLegacyToolVersion(api: ReceiptsApi): string {
   const dir = tmp();
   const good = api.receiptFrom(report()).receipt;
@@ -242,7 +215,6 @@ export function probeLegacyToolVersion(api: ReceiptsApi): string {
   const read = api.readReceipts(dir);
   return `reader on a tool_version "eng-loop-v1@unknown" record: complete ${read.complete}, accepted ${read.receipts?.length}`;
 }
-
 export function checkDirEntries(api: ReceiptsApi) {
   const r = rowResult("R-ENTRIES", "README: an invalid file, or an unreadable directory, makes the read complete: false");
   if (IS_ROOT) r.notes.push("running as root: the two chmod-unreadable cases cannot be constructed and were not run");
@@ -255,13 +227,9 @@ export function checkDirEntries(api: ReceiptsApi) {
     ["foreign file", (dir) => fs.writeFileSync(path.join(dir, "README.md"), "notes"), false],
     ["dot-file temp", (dir) => fs.writeFileSync(path.join(dir, ".20261007T200000Z-pr800-1-0123456789abcdef.json.tmp"), "{\"schema\":"), false],
     ["leftover in the writer's own temp naming", (dir) => fs.writeFileSync(path.join(dir, ".tmp-20261007T200000Z-pr800-1-0123456789abcdef.json"), "{\"schema\":"), false],
-    // Pass 2: "only regular files are read — never through a symlink".
     ["symlink to a valid receipt elsewhere", (dir) => { const other = tmp(); const rec = api.receiptFrom(report({ pr: 801 })).receipt; const w = api.writeReceipt(other, rec); fs.symlinkSync(path.join(other, w.file), path.join(dir, w.file)); }, false],
     ["dangling symlink", (dir) => fs.symlinkSync("/nonexistent/receipt.json", path.join(dir, "20261007T200000Z-pr800-1-00000000000000ff.json")), false],
     ["symlink to a directory", (dir) => fs.symlinkSync(os.tmpdir(), path.join(dir, "20261007T200000Z-pr800-1-00000000000000f1.json")), false],
-    // Bound by a RELATIVE name from inside dir: an absolute path under a long TMPDIR exceeds sun_path (107 bytes),
-    // which Node 20 silently truncated (a socket with a non-receipt name, so the row passed vacuously) and Node 24
-    // refuses. The entry is asserted, so a fixture that made no socket is a setup error, never a pass.
     ["socket named like a receipt", (dir) => { const name = "20261007T200000Z-pr800-1-00000000000000f2.json"; spawnSync(process.execPath, ["-e", `require("net").createServer().listen(${JSON.stringify(name)}, () => process.exit(0))`], { cwd: dir }); if (!fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false })?.isSocket()) throw new Error("fixture: no socket was created"); }, false],
     ["a valid record padded to exactly 4 KB (SPEC-SILENT: within the limit)", (dir) => { const rec = api.receiptFrom(report({ pr: 802 })).receipt; const t = JSON.stringify(rec); fs.writeFileSync(path.join(dir, "20261007T200000Z-pr802-1-00000000000000f3.json"), t + " ".repeat(4096 - t.length - 1) + "\n"); }, null],
     ["hard link to a valid receipt elsewhere (a regular file)", (dir) => { const other = tmp(); const rec = api.receiptFrom(report({ pr: 803 })).receipt; const w = api.writeReceipt(other, rec); fs.linkSync(path.join(other, w.file), path.join(dir, w.file)); }, null],
@@ -291,8 +259,6 @@ export function checkDirEntries(api: ReceiptsApi) {
   }
   return r;
 }
-
-/** FIFO and /dev/zero entries: the reader must neither hang nor exhaust memory. Run in a child with a timeout. */
 export function checkHang(receiptsPath: string, mutant = "real", childTimeoutMs = 15_000) {
   const r = rowResult("R-HANG", "operator: unreadable data is never clean; a hostile directory entry must not hang the reader");
   const cases: [string, (dir: string) => void][] = [
@@ -316,10 +282,6 @@ export function checkHang(receiptsPath: string, mutant = "real", childTimeoutMs 
   }
   return r;
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Fault injection at the fs layer (black box: whatever the writer calls, the fault lands there).
-
 function withFsFault<T>(name: string, mode: "throw" | "half", fn: () => T, code = "EIO") {
   const orig = (fs as any)[name];
   const calls: any[] = [];
@@ -350,7 +312,6 @@ function withFsFault<T>(name: string, mode: "throw" | "half", fn: () => T, code 
     syncBuiltinESMExports();
   }
 }
-
 export function checkFaults(api: ReceiptsApi) {
   const r = rowResult("R-FAULT", "README (pass 2): exclusive temporary file, fsynced, then hard-linked to its final name, which fails rather than replace; the temporary name removed; a reader never sees a torn record; an interrupted write makes the read complete: false");
   const faults: [string, "throw" | "half", string][] = [
@@ -382,7 +343,6 @@ export function checkFaults(api: ReceiptsApi) {
     if (res.v?.ok && (finals.length !== 1 || !validReceiptText(fs.readFileSync(path.join(dir, finals[0]), "utf8")).ok)) r.add(id, `reported ok but the directory holds ${JSON.stringify(entries)}`);
     if (fn === "linkSync" && finals.length > 0) r.add(id, `link failed (${code}) yet a final record exists: ${finals.join(", ")}`);
     if (fn === "linkSync" && res.v?.ok) r.add(id, `link failed (${code}) yet writeReceipt reported ok`);
-    // README (final pass): a receipt whose temporary name cannot be removed after it was published is still written.
     if (fn === "unlinkSync" && finals.length === 1 && res.v?.ok !== true) r.add(id, `the record was published but writeReceipt reported ${JSON.stringify(res.v ?? res.e?.message)}`);
     if (fn === "unlinkSync") r.notes.push(`${id}: writeReceipt ${JSON.stringify(res.v)}`);
     for (const f of finals) {
@@ -396,15 +356,12 @@ export function checkFaults(api: ReceiptsApi) {
   }
   return r;
 }
-
-/** Forced name collision (constant randomness): a second record must never replace the first (write-once). */
 export function checkCollision(api: ReceiptsApi) {
   const r = rowResult("R-COLLIDE", "README (pass 2): write-once by construction — a name collision fails the write and never replaces another receipt; operator: append-only");
   r.checked += 1;
   const dir = tmp();
   const a = api.receiptFrom(report({ decision: "CI_PENDING", reasonCodes: ["CI_PENDING"] })).receipt;
   const b = api.receiptFrom(report({ decision: "FINDINGS_OPEN", reasonCodes: ["FINDINGS_OPEN"] })).receipt;
-  // Make every randomness source constant, so two writes in one process and one second get the same name.
   const restores: (() => void)[] = [];
   const override = (obj: any, key: string, value: any) => {
     if (!obj) return;
@@ -447,7 +404,6 @@ export function checkCollision(api: ReceiptsApi) {
   readerInvariant(r, api, dir, "after collision", null);
   return r;
 }
-
 function runChild(receiptsPath: string, mutant: string, dir: string, mode: string, count: number, id: number): Promise<{ code: number | null; signal: string | null; out: string }> {
   return new Promise((resolve) => {
     const c = spawn(process.execPath, [CHILD, receiptsPath, mutant, dir, mode, String(count), String(id)]);
@@ -456,7 +412,6 @@ function runChild(receiptsPath: string, mutant: string, dir: string, mode: strin
     c.on("close", (code, signal) => resolve({ code, signal, out }));
   });
 }
-
 export async function checkConcurrency(api: ReceiptsApi, receiptsPath: string, mutant = "real", children = 12, writes = 40) {
   const r = rowResult("R-CONC", "operator: concurrent-writer behaviour; README: concurrent writers cannot collide");
   const dir = tmp();
@@ -477,7 +432,6 @@ export async function checkConcurrency(api: ReceiptsApi, receiptsPath: string, m
   if (read && read.receipts?.length !== ok) r.add("read", `read ${read.receipts?.length}, wrote ${ok}`);
   return r;
 }
-
 export async function checkCrash(api: ReceiptsApi, receiptsPath: string, mutant = "real", rounds = 40) {
   const r = rowResult("R-CRASH", "operator: safe handling of interrupted writes; README: a reader never sees a torn record; an interrupted write → complete: false");
   const dir = tmp();
@@ -506,10 +460,6 @@ export async function checkCrash(api: ReceiptsApi, receiptsPath: string, mutant 
   if (read && others.length > 0 && !(read.interrupted > 0 || (read.invalid?.length ?? 0) > 0)) r.add("read", "leftover temporary files were not reported as interrupted or invalid");
   return r;
 }
-
-// ---------------------------------------------------------------------------------------------------------------
-// Pass 2: races against the reader, and a crash between publication and cleanup.
-
 function runNode(args: string[], timeoutMs: number): Promise<{ code: number | null; signal: string | null; out: string; err: string }> {
   return new Promise((resolve) => {
     const c = spawn(process.execPath, args);
@@ -524,10 +474,7 @@ function runNode(args: string[], timeoutMs: number): Promise<{ code: number | nu
     });
   });
 }
-
 export const RACE_MODES = ["symlink", "fifo", "dir", "socket", "grow"] as const;
-
-/** R-RACE: an entry swapped under the reader (TOCTOU between lstat/open/fstat), or a file growing during the read. */
 export async function checkRace(api: ReceiptsApi, receiptsPath: string, mutant = "real", ms = 2500, modes: readonly string[] = RACE_MODES) {
   const r = rowResult("R-RACE", "README (pass 2): only regular files are read — never through a symlink, never blocking on a FIFO, never more than 4 KB — even while an entry is swapped or grows during the read");
   const valid = api.receiptFrom(report()).receipt;
@@ -553,8 +500,6 @@ export async function checkRace(api: ReceiptsApi, receiptsPath: string, mutant =
       continue;
     }
     r.notes.push(`${mode}: ${o.reads} reads, max ${o.maxMs} ms, ${o.accepted} accepted, swaps ${JSON.parse(sw.out || "{}").swaps ?? "?"}`);
-    // A blocked read never returns (the child timeout catches it); a starved runner can make a single read slow, so the
-    // per-read limit only flags reads far beyond any scheduling delay.
     if (o.maxMs > 10_000) r.add(mode, `a read took ${o.maxMs} ms (blocked on the swapped entry)`);
     if (o.foreign > 0) r.add(mode, `${o.foreign} record(s) read through a symlink were accepted`);
     if (o.invalidAccepted > 0) r.add(mode, `${o.invalidAccepted} torn or invalid record(s) accepted`);
@@ -563,8 +508,6 @@ export async function checkRace(api: ReceiptsApi, receiptsPath: string, mutant =
   }
   return r;
 }
-
-/** R-LINKCRASH: SIGKILL after the hard link and before the temporary name is removed. */
 export async function checkLinkCrash(api: ReceiptsApi, receiptsPath: string) {
   const r = rowResult("R-LINKCRASH", "README (pass 2): a crash between the hard link and removing the temporary name leaves one published record, counted once; the interrupted write makes the read complete: false");
   r.checked += 1;
@@ -585,8 +528,6 @@ export async function checkLinkCrash(api: ReceiptsApi, receiptsPath: string) {
   if (read && (read.receipts ?? []).length !== finals.length) r.add("count", `the reader counted ${read.receipts?.length} receipts for ${finals.length} published record (double count through the temporary name?)`);
   return r;
 }
-
-/** R-TOCTOU: the receipt-named entry is swapped exactly before the reader's own lstat, open, fstat or read call. */
 export async function checkToctou(api: ReceiptsApi, receiptsPath: string, mutant = "real") {
   const r = rowResult("R-TOCTOU", "README (pass 2): never through a symlink, never blocking on a FIFO, only regular files — also when the entry is swapped between the reader's checks and its open, or between its open and fstat");
   const valid = api.receiptFrom(report()).receipt;
@@ -630,8 +571,6 @@ export async function checkToctou(api: ReceiptsApi, receiptsPath: string, mutant
   }
   return r;
 }
-
-/** Run fn with every randomness source the writer could use made constant (same technique as R-COLLIDE). */
 function withConstantRandom<T>(fn: () => T): T {
   const restores: (() => void)[] = [];
   const override = (obj: any, key: string, value: any) => {
@@ -662,8 +601,6 @@ function withConstantRandom<T>(fn: () => T): T {
     syncBuiltinESMExports();
   }
 }
-
-/** R-WSYMLINK: a symlink planted at the writer's temporary or final name (predictable here) is never written through. */
 export function checkWriterSymlink(api: ReceiptsApi) {
   const r = rowResult("R-WSYMLINK", "README (pass 2): an exclusive temporary file, then a hard link that fails rather than replace — so a planted symlink at either name is never followed or replaced");
   const rec = api.receiptFrom(report()).receipt;

@@ -4,9 +4,6 @@ import path from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { NextRequest } from "next/server";
-
-// The statement CSV route, the shared owner loader and the print view. Synthetic records only; the read layer and identity are mocked, so this
-// proves the HANDLER's decisions (who, which client, which selection, what headers, what is never read) rather than the database.
 const h = vi.hoisted(() => ({
   who: vi.fn(),
   jurisdiction: vi.fn(),
@@ -15,7 +12,6 @@ const h = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: h.who, requirePractitionerWithStudio: h.who }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: h.jurisdiction }));
 vi.mock("@/lib/finance/client-statement-read", () => ({ loadClientStatementRead: h.read }));
-
 import * as csvModule from "@/lib/finance/statement-csv";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { GET } from "@/app/(app)/financials/statements/[clientId]/export.csv/route";
@@ -23,29 +19,24 @@ import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
 import { StatementPrintView, PRINT_CSS } from "@/app/(app)/financials/statements/statement-print-view";
 import { buildStatementDocument } from "@/lib/finance/statement-document";
 import { statementExportHref, statementPrintHref } from "@/lib/finance/statement-screen";
-
 const ROOT = path.resolve(__dirname, "../../..");
 const src = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
 const CLIENT = "11111111-1111-4111-8111-111111111111";
 const studio = { id: "22222222-2222-4222-8222-222222222222", name: "Studio One", timezone: "America/Toronto" };
 const owner = { practitioner: { id: "p1", role: "owner" }, studio };
 const staff = { practitioner: { id: "p2", role: "practitioner" }, studio };
-
 const visit = (over = {}) => ({
   appointmentId: "a1", clientId: CLIENT, startsAt: "2026-11-03T15:00:00Z", localDate: "2026-11-03", localTime: "10:00", serviceName: "Service A", scheduledMinutes: 60,
   practitionerId: "p1", practitionerName: "Practitioner One", eligibility: "treatment", feeCandidates: [{ source: "settlement_quote", cents: 6000 }],
   lines: [{ kind: "collected_card_session", cents: 6000, source: "card" }], ...over,
 });
 const granted = (over = {}) => ({ access: "granted", ok: true, client: { id: CLIENT, name: "Ada Lovelace" }, studioCurrency: "cad", visits: [visit()], feeItems: [], offDocumentWithMoney: 0, ...over });
-
 const call = (qs = "", id = CLIENT) => GET(new NextRequest(`http://localhost/financials/statements/${id}/export.csv${qs}`), { params: Promise.resolve({ clientId: id }) });
-
 beforeEach(() => {
   h.who.mockReset().mockResolvedValue(owner);
   h.jurisdiction.mockReset().mockResolvedValue({ ok: true, jurisdiction: { currency: "cad" } });
   h.read.mockReset().mockResolvedValue(granted());
 });
-
 describe("the CSV route", () => {
   it("a non-owner is refused with NOTHING read", async () => {
     h.who.mockResolvedValue(staff);
@@ -110,7 +101,7 @@ describe("the CSV route", () => {
     expect(r.headers.get("cache-control")).toBe("no-store, private");
     expect(r.headers.get("x-content-type-options")).toBe("nosniff");
     const bytes = new Uint8Array(await r.clone().arrayBuffer());
-    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]); // the UTF-8 byte order mark (text() would strip it)
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     const body = await r.text();
     expect(body.startsWith("Statement — not an invoice\n")).toBe(true);
     expect(body).toContain("Client,Ada Lovelace");
@@ -130,7 +121,6 @@ describe("the CSV route", () => {
     expect(h.read.mock.calls[0][3]).toBe(CLIENT);
   });
 });
-
 describe("the shared owner loader", () => {
   const base = { studio, clientId: CLIENT, monthParam: "2026-11", viewParam: undefined, now: new Date("2026-11-19T18:00:00Z") };
   it("refuses a non-owner before the jurisdiction or the statement is read", async () => {
@@ -150,7 +140,6 @@ describe("the shared owner loader", () => {
     for (const reader of ["getStudioPaymentJurisdiction(", "loadClientStatementRead("]) expect(code.indexOf(reader)).toBeGreaterThan(gate);
   });
 });
-
 const printDoc = (visits: unknown[] = [visit()], scope: unknown = { kind: "month", month: "2026-11" }) => {
   const r = buildStatementDocument({
     studioId: studio.id,
@@ -166,7 +155,6 @@ const printDoc = (visits: unknown[] = [visit()], scope: unknown = { kind: "month
 };
 const fmt = (c: number) => `$${(c / 100).toFixed(2)}`;
 const html = (document: ReturnType<typeof printDoc>, off = 0) => renderToStaticMarkup(createElement(StatementPrintView, { document, offDocumentWithMoney: off, backHref: "/back", format: fmt }));
-
 describe("the print view", () => {
   it("carries the fixed not-an-invoice label, the attribution, the client, the selection and the prepared date", () => {
     const out = html(printDoc());
@@ -195,16 +183,14 @@ describe("the print view", () => {
   it("hides the app's chrome and its own controls when printed, and shows no internal id or contact detail", () => {
     const out = html(printDoc());
     expect(PRINT_CSS).toMatch(/@media print[\s\S]*header:not\(\[data-statement-header\]\), footer, nav, \[data-print-hide\] \{ display: none !important; \}/);
-    // the statement's own header (client name, attribution, selection, prepared date, label) is NOT matched by the hiding rule
     expect(out).toMatch(/<header data-statement-header[^>]*>[\s\S]*Statement — not an invoice[\s\S]*Ada Lovelace[\s\S]*Prepared by Hone for Studio One[\s\S]*<\/header>/);
-    expect(PRINT_CSS.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/(^|[\s,{])header\s*[,{]/m); // no bare `header` selector
+    expect(PRINT_CSS.replace(/\/\*[\s\S]*?\*\//g, "")).not.toMatch(/(^|[\s,{])header\s*[,{]/m);
     expect(out).toContain("data-print-hide");
     expect(out).toContain("Print / Save as PDF");
     const visible = out.replace(/<style>[\s\S]*?<\/style>/, "").replace(/<[^>]*>/g, " ");
     expect(visible).not.toMatch(/a1\b|11111111|@|\+\d{6,}/);
   });
 });
-
 describe("links and the client profile", () => {
   it("the export and print hrefs name only the client id, the month and the view", () => {
     expect(statementExportHref(CLIENT, "2026-11", "month")).toBe(`/financials/statements/${CLIENT}/export.csv?month=2026-11`);
@@ -234,7 +220,6 @@ describe("links and the client profile", () => {
     expect(print.indexOf('practitioner.role !== "owner"')).toBeLessThan(print.indexOf("loadOwnerClientStatement("));
   });
 });
-
 describe("print: what a visit's amount is called leaves the app too", () => {
   const card = visit({ appointmentId: "a2", localDate: "2026-11-04", feeCandidates: [{ source: "card_attempt", cents: 7000 }] });
   it("DELIBERATE CHANGE (the paper now follows the approved layout): the print table's last column is 'Paid', the money COLLECTED, so a fee's basis is no longer printed per visit; no amount is ever called 'Agreed fee' unless the awaiting line says so, and a card amount is never 'Agreed fee'", () => {
@@ -242,7 +227,7 @@ describe("print: what a visit's amount is called leaves the app too", () => {
     expect(out).toMatch(/>Paid<\/th>/);
     expect(out).not.toMatch(/>Amount<\/th>|>Fee<\/th>/);
     expect(out).not.toMatch(/\$70\.00[^<]{0,12}Agreed fee/);
-    expect(out).not.toContain("· Charged"); // the basis wording stays on the screen's expander and in the CSV below
+    expect(out).not.toContain("· Charged");
   });
   it("the CSV an owner downloads says the same, row by row", async () => {
     h.read.mockResolvedValue(granted({ visits: [visit(), card] }));

@@ -12,22 +12,6 @@ import {
   send2hReminderSmsToClient,
   type SendReminderInput,
 } from "@/lib/sms/send-appointment";
-
-// ===========================================================================
-// SMS-02 — the appointment reminder SMS, end to end through the send helper.
-//
-// Real: the consent gate, the deployment fence, the templates (and so the
-// studio-timezone rendering), the transport's answer classification and the
-// ledger mapping. Substituted: the database (the atomic reminder claim, record
-// and ledger commands) and the network.
-//
-// The cases are the P0 acceptance list: duplicates, cancellation, moves made
-// before the reminder is sent (decided inside the atomic claim), missing
-// consent and opt-out, provider failure (refused, unreachable, ambiguous) and
-// the studio's timezone. A move AFTER the send is the specified follow-up
-// SMS-03 and is deliberately not exercised here.
-// ===========================================================================
-
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: Record<string, unknown>) => {
@@ -35,18 +19,14 @@ vi.mock("@/lib/ops/alerts", () => ({
     return Promise.resolve();
   },
 }));
-
 const LEDGER_ROW = "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10";
 const SID = `SM${"3c".repeat(16)}`;
-const START = "2026-10-09T17:00:00.000Z"; // 10:00 AM in Vancouver (PDT)
+const START = "2026-10-09T17:00:00.000Z";
 const WINDOW = { startIso: "2026-10-09T16:00:00.000Z", endIso: "2026-10-09T18:00:00.000Z" };
-
 type ClaimAnswer = { result: string; starts_at?: string | null } | "error";
 const h: {
   claim: ClaimAnswer;
-  /** "hang": never answers. { afterMs }: answers with the row after that long. */
   begin: { data: unknown; error: unknown } | "hang" | { afterMs: number };
-  /** "hang": settle_sms_message never answers (a stalled or killed request). */
   settle: "ok" | "hang";
   attemptNumber: unknown;
   sentAt: string | null;
@@ -62,7 +42,6 @@ const h: {
   attemptNumber: 1, sentAt: null, laterClaim: null, recordError: false, readMode: "row", attemptReads: [],
   rpcs: [],
 };
-
 function admin(): SupabaseClient {
   return {
     rpc(fn: string, args: Record<string, unknown>) {
@@ -75,7 +54,6 @@ function admin(): SupabaseClient {
         );
       }
       if (fn === "record_sms_result" && h.recordError) return Promise.resolve({ data: null, error: { message: "synthetic record failure" } });
-      // The confirmation path's plain claim (0049).
       if (fn === "claim_sms_send") return Promise.resolve({ data: true, error: null });
       if (fn === "begin_appointment_sms_message") {
         const begin = h.begin;
@@ -103,7 +81,7 @@ function admin(): SupabaseClient {
           eq: (column: string, value: string) => { read.filters.push([column, value]); return query; },
           abortSignal: (signal: AbortSignal) => { read.signal = signal; return query; },
           maybeSingle: async () => {
-            if (h.readMode === "hang") return new Promise<never>(() => undefined); // ignores abort deliberately
+            if (h.readMode === "hang") return new Promise<never>(() => undefined);
             return { data: h.readMode === "error" ? null : {
               [`${match[1]}_send_attempts`]: h.attemptNumber,
               [`${match[1]}_sent_at`]: h.sentAt,
@@ -116,7 +94,6 @@ function admin(): SupabaseClient {
     },
   } as unknown as SupabaseClient;
 }
-
 const manageFor: Date[] = [];
 function input(over: Partial<SendReminderInput> = {}): SendReminderInput {
   return {
@@ -140,7 +117,6 @@ function input(over: Partial<SendReminderInput> = {}): SendReminderInput {
     ...over,
   };
 }
-
 const ENV_KEYS = [
   "VERCEL_ENV",
   "TWILIO_ACCOUNT_SID",
@@ -152,7 +128,6 @@ const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {}
 let fetchMock: ReturnType<typeof vi.fn>;
 const twilioAnswer = (status: number, body: unknown) =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
-
 beforeEach(() => {
   for (const k of ENV_KEYS) saved[k] = process.env[k];
   delete process.env.VERCEL_ENV;
@@ -180,26 +155,21 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
-
 const calls = (fn: string) => h.rpcs.filter((c) => c.fn === fn);
 const recorded = () => calls("record_sms_result").map((c) => c.args.p_success);
 const settled = () => calls("settle_sms_message").map((c) => c.args);
 const sentForm = () => new URLSearchParams(String(fetchMock.mock.calls[0]![1]!.body));
-// Vitest's flush: logSmsFailure raises its alert in a detached async task.
 const flush = () => new Promise((r) => setTimeout(r, 0));
-
 describe("a reminder that sends", () => {
   it("claims, sends once in the studio's timezone, records it sent, and ledgers it", async () => {
     const r = await send24hReminderSmsToClient(input());
     expect(r).toEqual({ ok: true, messageSid: SID, intakeLinkIncluded: false });
     expect(fetchMock).toHaveBeenCalledTimes(1);
-
     const body = sentForm().get("Body")!;
     expect(body).toContain("Willow");
-    expect(body).toContain("10:00"); // Vancouver, not 17:00 UTC
+    expect(body).toContain("10:00");
     expect(body).not.toMatch(/\b5:00\b/);
     expect(sentForm().get("To")).toBe("+16045550199");
-
     expect(recorded()).toEqual([true]);
     expect(calls("begin_appointment_sms_message")[0]?.args).toMatchObject({
       p_studio_id: "studio-1",
@@ -213,12 +183,10 @@ describe("a reminder that sends", () => {
       expect.objectContaining({ p_outcome: "accepted", p_provider_message_sid: SID }),
     ]);
   });
-
   it("the 2h reminder carries its own purpose", async () => {
     await send2hReminderSmsToClient(input());
     expect(calls("begin_appointment_sms_message")[0]?.args.p_purpose).toBe("appointment_reminder_2h");
   });
-
   it("a ledger that cannot be written never stops the reminder", async () => {
     h.begin = { data: null, error: { message: "function does not exist" } };
     expect((await send24hReminderSmsToClient(input())).ok).toBe(true);
@@ -227,7 +195,6 @@ describe("a reminder that sends", () => {
     expect(recorded()).toEqual([true]);
   });
 });
-
 describe("duplicates", () => {
   it("a slot another run holds (or already sent) is skipped with no provider call", async () => {
     h.claim = { result: "not_claimed", starts_at: START };
@@ -239,7 +206,6 @@ describe("duplicates", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(recorded()).toEqual([]);
   });
-
   it("an AMBIGUOUS answer is recorded as sent: never retried automatically", async () => {
     fetchMock.mockImplementationOnce(() =>
       Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
@@ -259,7 +225,6 @@ describe("duplicates", () => {
     expect(JSON.stringify(alerts[0])).toContain("outcome_unknown");
   });
 });
-
 describe("missing consent, opt-out and the studio switch: no claim at all", () => {
   for (const [label, over, reason] of [
     ["no consent", { client: { phone: "604-555-0199", sms_consent_at: null, sms_opted_out_at: null } }, "client_no_consent"],
@@ -276,14 +241,12 @@ describe("missing consent, opt-out and the studio switch: no claim at all", () =
       expect(fetchMock).not.toHaveBeenCalled();
     });
   }
-
   it("the studio's 24h SMS switch off -> skipped", async () => {
     const i = input();
     i.studio = { ...i.studio, send_24h_sms_reminders: false };
     expect(await send24hReminderSmsToClient(i)).toMatchObject({ skipped: true, reason: "studio_toggle_off" });
     expect(h.rpcs).toEqual([]);
   });
-
   it("a preview deployment -> skipped before the claim", async () => {
     process.env.VERCEL_ENV = "preview";
     expect(await send24hReminderSmsToClient(input())).toMatchObject({
@@ -294,7 +257,6 @@ describe("missing consent, opt-out and the studio switch: no claim at all", () =
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
-
 describe("cancellation and moves before the send", () => {
   it("the claim receives this cron window and the reminder type", async () => {
     await send24hReminderSmsToClient(input());
@@ -305,7 +267,6 @@ describe("cancellation and moves before the send", () => {
       p_window_end: WINDOW.endIso,
     });
   });
-
   it("cancelled: refused by the claim, nothing sent, nothing recorded (no attempt spent)", async () => {
     h.claim = { result: "not_confirmed", starts_at: START };
     expect(await send24hReminderSmsToClient(input())).toEqual({
@@ -316,14 +277,12 @@ describe("cancellation and moves before the send", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(recorded()).toEqual([]);
   });
-
   it("moved OUT of this window: refused by the claim, nothing sent, nothing recorded", async () => {
     h.claim = { result: "outside_window", starts_at: "2026-10-12T17:00:00.000Z" };
     expect(await send24hReminderSmsToClient(input())).toMatchObject({ skipped: true, reason: "outside_window" });
     expect(fetchMock).not.toHaveBeenCalled();
     expect(recorded()).toEqual([]);
   });
-
   it("moved WITHIN the window: the message names the start the claim returned, and so does its manage link", async () => {
     h.claim = { result: "claimed", starts_at: "2026-10-09T17:30:00.000Z" };
     await send24hReminderSmsToClient(input());
@@ -331,11 +290,8 @@ describe("cancellation and moves before the send", () => {
     expect(manageFor.map((d) => d.toISOString())).toEqual(["2026-10-09T17:30:00.000Z"]);
     expect(recorded()).toEqual([true]);
   });
-
   it("an unreachable claim spends NOTHING: no send, no record, retried on a later fire", async () => {
     h.claim = "error";
-    // A SKIP, not a failure: no provider request was made, so the cron must
-    // not count it as an attempt (Codex P2 4212849211). It is still logged.
     expect(await send24hReminderSmsToClient(input())).toEqual({
       ok: false,
       skipped: true,
@@ -350,12 +306,10 @@ describe("cancellation and moves before the send", () => {
     await flush();
     expect(alerts, "a retryable miss raises no alert").toEqual([]);
   });
-
   it("appointment timing/status is never read outside the atomic claim", async () => {
     expect((await send24hReminderSmsToClient(input())).ok).toBe(true);
   });
 });
-
 describe("provider failure", () => {
   it("a refusal is recorded unsent (the next fire may retry within the budget) and ledgered with its code", async () => {
     fetchMock.mockImplementationOnce(() => twilioAnswer(400, { code: 21211 }));
@@ -369,7 +323,6 @@ describe("provider failure", () => {
       expect.objectContaining({ p_outcome: "refused", p_provider_error_code: 21211 }),
     ]);
   });
-
   it("a connection that never opened is a definite non-send and may be retried", async () => {
     fetchMock.mockImplementationOnce(() =>
       Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } })),
@@ -383,15 +336,6 @@ describe("provider failure", () => {
     expect(settled()).toEqual([expect.objectContaining({ p_outcome: "refused" })]);
   });
 });
-
-// ===========================================================================
-// THE AUTHORITATIVE RECORD COMES BEFORE THE BEST-EFFORT SETTLE (Codex P1
-// 4212849205). record_sms_result decides whether a reminder may be sent again;
-// settle_sms_message is bookkeeping. If the settle hangs, or the invocation is
-// killed during it, an accepted or possibly-accepted reminder must already be
-// stamped sent. Otherwise only its claim remains, the claim goes stale after
-// five minutes, and a later fire sends the reminder again.
-// ===========================================================================
 describe("the slot is recorded before the ledger is settled", () => {
   it("in order: claim, ledger row, provider, slot record, ledger settle", async () => {
     await send24hReminderSmsToClient(input());
@@ -403,7 +347,6 @@ describe("the slot is recorded before the ledger is settled", () => {
     ]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
-
   for (const [label, answer, outcome] of [
     ["an accepted", () => twilioAnswer(201, { sid: SID }), "accepted"],
     [
@@ -421,7 +364,6 @@ describe("the slot is recorded before the ledger is settled", () => {
       expect(settled()[0]).toMatchObject({ p_outcome: outcome });
     });
   }
-
   it("a refusal is released before the settle as well, so it stays retryable", async () => {
     h.settle = "hang";
     fetchMock.mockImplementationOnce(() => twilioAnswer(400, { code: 21211 }));
@@ -429,7 +371,6 @@ describe("the slot is recorded before the ledger is settled", () => {
     await vi.waitFor(() => expect(settled()).toHaveLength(1));
     expect(recorded()).toEqual([false]);
   });
-
   it("the booking confirmation follows the same order (one send discipline)", async () => {
     h.settle = "hang";
     void sendBookingConfirmationSmsToClient({
@@ -458,23 +399,11 @@ describe("the slot is recorded before the ledger is settled", () => {
     expect(recorded()).toEqual([true]);
   });
 });
-
-// ===========================================================================
-// THE LEDGER CAN NEVER HOLD UP A REMINDER (Codex P1 4224110912, P2 4224110922).
-// Each ledger step is bounded well inside the five-minute claim lease:
-// - a ledger row that stalls cannot keep this worker paused until another run
-//   reclaims the stale slot and sends it too;
-// - a settle that stalls cannot keep the cron's sequential batch from moving
-//   on and writing its heartbeat.
-// A step that runs out of time is abandoned: the reminder goes, or returns,
-// as it would without a ledger.
-// ===========================================================================
 describe("each ledger step is bounded inside the claim lease", () => {
   it("the bound is far inside the five-minute lease", () => {
     expect(LEDGER_STEP_BOUND_MS).toBeGreaterThan(0);
     expect(LEDGER_STEP_BOUND_MS).toBeLessThanOrEqual(10_000);
   });
-
   it("a ledger row that never answers: the reminder still goes once, within the bound, without a StatusCallback", async () => {
     vi.useFakeTimers();
     h.begin = "hang";
@@ -488,7 +417,6 @@ describe("each ledger step is bounded inside the claim lease", () => {
     expect(recorded()).toEqual([true]);
     expect(settled(), "no row id came back, so there is nothing to settle").toEqual([]);
   });
-
   it("a settle that never answers: the reminder returns within the bound, its slot already recorded", async () => {
     vi.useFakeTimers();
     h.settle = "hang";
@@ -498,7 +426,6 @@ describe("each ledger step is bounded inside the claim lease", () => {
     expect(recorded()).toEqual([true]);
     expect(settled()).toHaveLength(1);
   });
-
   it("the booking confirmation is bounded the same way", async () => {
     vi.useFakeTimers();
     h.begin = "hang";
@@ -523,14 +450,6 @@ describe("each ledger step is bounded inside the claim lease", () => {
     expect(recorded()).toEqual([true]);
   });
 });
-
-// ===========================================================================
-// POSSIBLY SENT, AND WHAT THE MESSAGE CARRIED (Codex P2 4232680581). An
-// ambiguous answer is recorded as sent and never retried, as before; the
-// helper now says so explicitly instead of returning the shape of a definite
-// failure, and reports whether the message carried the intake link, read from
-// the message itself, so the cron can account for that link.
-// ===========================================================================
 describe("a possibly-sent reminder is named as such, with what it carried", () => {
   const INTAKE = "https://hone.care/intake/fixture-token";
   const ambiguous: Array<[label: string, answer: () => Promise<Response>, error: string]> = [
@@ -552,7 +471,6 @@ describe("a possibly-sent reminder is named as such, with what it carried", () =
       expect(recorded()).toEqual([true]);
     });
   }
-
   it("control: a definite refusal is NOT possibly sent, and reports no composition", async () => {
     fetchMock.mockImplementationOnce(() => twilioAnswer(400, { code: 21211 }));
     expect(await send24hReminderSmsToClient(input({ intakeUrl: INTAKE }))).toEqual({
@@ -562,7 +480,6 @@ describe("a possibly-sent reminder is named as such, with what it carried", () =
     });
     expect(recorded()).toEqual([false]);
   });
-
   it("control: a connection that never opened is NOT possibly sent", async () => {
     fetchMock.mockImplementationOnce(() =>
       Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } })),
@@ -573,7 +490,6 @@ describe("a possibly-sent reminder is named as such, with what it carried", () =
       retryable: true,
     });
   });
-
   it("an accepted reminder reports whether its message carried the link", async () => {
     expect(await send2hReminderSmsToClient(input({ intakeUrl: INTAKE }))).toEqual({
       ok: true,
@@ -590,16 +506,6 @@ describe("a possibly-sent reminder is named as such, with what it carried", () =
     expect(sentForm().get("Body")).not.toContain("/intake/");
   });
 });
-
-// ===========================================================================
-// ONE LEDGER BUDGET PER CRON RUN (Codex P1 4232680578). The run's two SMS
-// passes share it (driven through the real route in
-// tests/app/api/cron/reminder-ledger-run-budget.test.ts); here, one reminder's
-// steps against it. Each step waits at most what is left and is charged its
-// wait; a step that runs out of time spends the rest; once it is spent no
-// ledger request is started. The reminder is still claimed, sent and recorded,
-// and the record still comes before the settle.
-// ===========================================================================
 describe("one ledger budget per cron run", () => {
   it("is five seconds, whole for each run", () => {
     expect(LEDGER_RUN_BUDGET_MS).toBe(5_000);
@@ -608,7 +514,6 @@ describe("one ledger budget per cron run", () => {
     expect(a).toEqual({ remainingMs: LEDGER_RUN_BUDGET_MS });
     expect(createLedgerBudget(), "a fresh budget per run, never a shared module value").not.toBe(a);
   });
-
   it("a spent budget starts NO ledger request; the reminder is still claimed, sent and recorded", async () => {
     const r = await send24hReminderSmsToClient(input({ ledgerBudget: { remainingMs: 0 } }));
     expect(r).toEqual({ ok: true, messageSid: SID, intakeLinkIncluded: false });
@@ -616,7 +521,6 @@ describe("one ledger budget per cron run", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sentForm().has("StatusCallback")).toBe(false);
   });
-
   it("a step waits at most what is left, and running out of time spends the rest", async () => {
     vi.useFakeTimers();
     h.begin = "hang";
@@ -630,7 +534,6 @@ describe("one ledger budget per cron run", () => {
     expect(recorded()).toEqual([true]);
     expect(settled(), "no row came back, so there is nothing to settle").toEqual([]);
   });
-
   it("a step that answers in time is charged what it waited", async () => {
     vi.useFakeTimers();
     h.begin = { afterMs: 1_200 };
@@ -641,7 +544,6 @@ describe("one ledger budget per cron run", () => {
     expect(budget.remainingMs).toBe(LEDGER_RUN_BUDGET_MS - 1_200);
     expect(settled()).toHaveLength(1);
   });
-
   it("a LATE answer, arriving after its step ran out of time, is ignored: no settle, no further request", async () => {
     vi.useFakeTimers();
     h.begin = { afterMs: LEDGER_RUN_BUDGET_MS + 2_000 };
@@ -649,7 +551,7 @@ describe("one ledger budget per cron run", () => {
     const pending = send24hReminderSmsToClient(input({ ledgerBudget: budget }));
     await vi.advanceTimersByTimeAsync(LEDGER_RUN_BUDGET_MS);
     await expect(pending).resolves.toMatchObject({ ok: true });
-    await vi.advanceTimersByTimeAsync(3_000); // the late row lands now
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(sentForm().has("StatusCallback"), "sent before any row existed").toBe(false);
     expect(h.rpcs.map((c) => c.fn)).toEqual([
       "claim_reminder_sms_send",
@@ -658,7 +560,6 @@ describe("one ledger budget per cron run", () => {
     ]);
     expect(budget.remainingMs).toBe(0);
   });
-
   it("under a budget the record still comes before the settle", async () => {
     await send24hReminderSmsToClient(input({ ledgerBudget: createLedgerBudget() }));
     expect(h.rpcs.map((c) => c.fn)).toEqual([
@@ -669,10 +570,7 @@ describe("one ledger budget per cron run", () => {
     ]);
   });
 });
-
-
 const PRIVATE_PAYLOAD = /SYNTHETIC_PRIVATE|appt-1|studio-1|555/;
-// Every argument of every call stays under the privacy pattern; only the real clock reading in the first argument is dropped.
 const withoutClock = (calls: unknown[][]) =>
   calls.map(([first, ...rest]) => [{ ...JSON.parse(String(first)), timestamp: undefined }, ...rest]);
 describe("MSG006 production final-failure observer", () => {
@@ -753,8 +651,6 @@ describe("MSG006 production final-failure observer", () => {
     expect(h.attemptReads).toHaveLength(1); expect(alerts).toEqual([]); expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
-
-
 describe("MSG-007 SMS diagnostics carry only closed metadata", () => {
   const APPOINTMENT_ID = "11111111-1111-4111-8111-111111111111";
   const PRIVATE = "PRIVATE patient@example.invalid +16045550199 https://example.invalid/manage/SECRET_TOKEN clinical note";
@@ -810,35 +706,20 @@ describe("MSG-007 SMS diagnostics carry only closed metadata", () => {
     expect(alerts).toHaveLength(0);
     expect(output()).toContain("sms_send_failed");
   });
-
 });
-
-// ===========================================================================
-// MSG-007 — the SUCCESS path logs the minimum necessary.
-// ===========================================================================
-//
-// The failure path was bounded in #1016/#1038 (fixed reasons, no ids). The
-// success line `sms_sent` went out through raw console.log with the
-// appointment's record id and a masked destination ("+1***99" still discloses
-// the last two digits). It now carries the event, the SMS type and the
-// provider message SID only. The appointment and destination stay in the
-// delivery ledger, which is where an operator correlates them.
 describe("MSG-007 success-path log privacy", () => {
   const APPT = "7d3f1c2e-1b4a-4c5d-8e6f-0a1b2c3d4e5f";
   const PHONE = "604-555-0199";
   const INTAKE_URL = "https://hone.care/intake/synthetic-intake-token-0001";
   const MANAGE_URL = "https://hone.care/manage/synthetic-manage-token-0001";
-  // Each link as the text carries it, without the sentence's closing punctuation.
   const linksIn = (body: string) =>
     (body.match(/https?:\/\/\S+/g) ?? []).map((l) => l.replace(/[.,;:!?)]+$/, ""));
-
   it("a sent reminder logs sms_sent with no record id, phone fragment or body", async () => {
     const { captureConsole, expectMinimumNecessary } = await import("./helpers/log-capture");
     const logs = captureConsole();
     const r = await send24hReminderSmsToClient(input({ appointmentId: APPT, intakeUrl: INTAKE_URL }));
     expect(r.ok).toBe(true);
     const body = sentForm().get("Body")!;
-    // Every link the text carried is a bearer credential; none may be logged.
     const links = linksIn(body);
     expect(links).toEqual(expect.arrayContaining([INTAKE_URL, expect.stringContaining("/manage/")]));
     expectMinimumNecessary(logs.text(), {
@@ -846,12 +727,10 @@ describe("MSG-007 success-path log privacy", () => {
       bodies: [body],
       secrets: links,
     });
-    // Operator-useful fixed facts survive.
     expect(logs.events()).toContainEqual(
       expect.objectContaining({ event: "sms_sent", smsType: "reminder_24h", messageSid: SID }),
     );
   });
-
   it("a sent booking confirmation logs sms_sent with no record id, phone fragment or body", async () => {
     const { captureConsole, expectMinimumNecessary } = await import("./helpers/log-capture");
     const logs = captureConsole();

@@ -1,11 +1,3 @@
-// Independent verifier support: the CI-binding scenario table (SPEC-05A §2.6, §3.3,
-// §3.4, §3.5). Every expectation here was derived by hand from the spec text; the
-// executable model in spec-model.ts only cross-checks the table's consistency.
-//
-// Each row is data, so the SAME table runs against the real pipeline
-// (row3-ci.verify.test.ts), the unmutated model (self-check) and every unsafe
-// mutant (mutants*.verify.test.ts).
-
 import { clone } from "./deep";
 import { rng } from "./prng";
 import type { Outcome, Result } from "./spec-model";
@@ -31,22 +23,17 @@ import {
   type RunSpec,
   type World,
 } from "./world";
-
 export type Expect = { outcome: Outcome; runs: number[] } | { reason: string } | { anyOf: Expect[] };
-
 export interface Scenario {
   id: string;
   title: string;
-  /** provenance of the inputs: which parts are real recorded GitHub data and which are synthetic */
   source: string;
   nc?: "NC1" | "NC2" | "NC3" | "NC4" | "NC5" | "NC6";
   rule?: number;
   world: () => World;
   expect: Expect;
-  /** where the expectation rests on a reading of the spec rather than its literal text */
   note?: string;
 }
-
 export function matches(a: Result, e: Expect): boolean {
   if ("anyOf" in e) return e.anyOf.some((x) => matches(a, x));
   if ("reason" in e) return !a.ok && a.reason === e.reason;
@@ -57,10 +44,8 @@ export function matches(a: Result, e: Expect): boolean {
     [...a.runs].sort((x, y) => x - y).every((id, i) => id === [...e.runs].sort((x, y) => x - y)[i])
   );
 }
-
 export const show = (e: Expect): string =>
   "anyOf" in e ? `one of [${e.anyOf.map(show).join(" | ")}]` : "reason" in e ? `UNKNOWN(${e.reason})` : `${e.outcome} ${JSON.stringify(e.runs)}`;
-
 const edit =
   (f: (w: World) => void): (() => World) =>
   () => {
@@ -68,19 +53,13 @@ const edit =
     f(w);
     return w;
   };
-
 const SUCCEEDED_OWN: Expect = { outcome: "SUCCEEDED", runs: [RUN_810] };
 const reason = (r: string): Expect => ({ reason: r });
 const fp = (timestamp: string): ActivityEvent => ({ timestamp, before: sha40(0xdead0001), after: P0 });
 const creation = (timestamp: string): ActivityEvent => ({ timestamp, before: "0".repeat(40), after: P0 });
 const OTHER_PR_RUN = 37_500_000_702;
 const FORK_REPO = 777_000_111;
-
-// ---------------------------------------------------------------------------
-// The main table
-// ---------------------------------------------------------------------------
 export const SCENARIOS: Scenario[] = [
-  // --- golden and all-real ---------------------------------------------------
   {
     id: "G-golden",
     title: "#810 as recorded, with production rules present and a green run: SUCCEEDED",
@@ -111,8 +90,6 @@ export const SCENARIOS: Scenario[] = [
     }),
     expect: { outcome: "FAILED", runs: [RUN_810] },
   },
-
-  // --- §2.6 bindBase ---------------------------------------------------------
   {
     id: "B-base-ref",
     title: "a non-production base ref is base_ref (#776's real base)",
@@ -144,8 +121,6 @@ export const SCENARIOS: Scenario[] = [
     expect: reason("malformed"),
     note: "bindBase only ever sees a parsed record; its own base_ref-before-step-2 order is checked directly in row2-base.",
   },
-
-  // --- rule 1 ------------------------------------------------------------------
   {
     id: "R1-fork",
     title: "a head repository other than the target is fork_head",
@@ -156,8 +131,6 @@ export const SCENARIOS: Scenario[] = [
     }),
     expect: reason("fork_head"),
   },
-
-  // --- rule 2 ------------------------------------------------------------------
   {
     id: "R2-cap-300",
     title: "a 300-file compare is capped by GitHub, so the diff cannot be proven complete",
@@ -200,8 +173,6 @@ export const SCENARIOS: Scenario[] = [
     }),
     expect: SUCCEEDED_OWN,
   },
-
-  // --- rule 3 ------------------------------------------------------------------
   ...CI_DEFINITION_ROWS(),
   {
     id: "R3-near-misses",
@@ -222,8 +193,6 @@ export const SCENARIOS: Scenario[] = [
     expect: SUCCEEDED_OWN,
     note: "SPEC §3.4 rule 3 names three exact paths; matching by substring would over-block (liveness, not safety).",
   },
-
-  // --- rule 4 (NC4) ------------------------------------------------------------
   {
     id: "NC4-one-event",
     title: "the PR was retargeted without a fresh run: one BaseRefChangedEvent is base_ref_changed",
@@ -248,7 +217,6 @@ export const SCENARIOS: Scenario[] = [
     }),
     expect: reason("base_ref_changed"),
   },
-  // --- rule 4 as amended at 4b0662a2 (R-AUTOBASE): GitHub's automatic retargeting is a base change -------------
   {
     id: "NC4-auto-succeeded",
     title: "GitHub retargeted the PR automatically (its base branch was merged and deleted): base_ref_changed",
@@ -314,8 +282,6 @@ export const SCENARIOS: Scenario[] = [
     }),
     expect: SUCCEEDED_OWN,
   },
-
-  // --- rule 5 (NC1) ------------------------------------------------------------
   {
     id: "NC1-same-branch",
     title: "an older same-SHA run belonged to another, now closed, PR on the same head branch: shared_head",
@@ -360,8 +326,6 @@ export const SCENARIOS: Scenario[] = [
     expect: { outcome: "FAILED", runs: [RUN_810] },
   },
   ...SHARED_HEAD_ROWS(),
-
-  // --- rule 6 ------------------------------------------------------------------
   {
     id: "R6-real-none",
     title: "production as it really is today (no rules) is base_history_unverified",
@@ -424,8 +388,6 @@ export const SCENARIOS: Scenario[] = [
     }),
     expect: reason("base_history_unverified"),
   },
-
-  // --- rule 7 (NC3, NC6) -------------------------------------------------------
   {
     id: "NC3-push-run",
     title: "a successful push run at the head SHA did not run PR validation: NO_RUN",
@@ -475,11 +437,6 @@ export const SCENARIOS: Scenario[] = [
     expect: { outcome: "FAILED", runs: [RUN_810] },
   },
   ...UNRELATED_RUN_ROWS(),
-
-  // --- rule 8 (NC2, A1), as amended at 203ed1f4 -----------------------------------
-  // Any force push or deletion in the recorded year blocks, whatever its time. A creation
-  // blocks unless strictly before the earliest applicable created_at (an unparseable time
-  // included). A listing that is not provably complete blocks. The window is 360 days.
   {
     id: "NC2-force-push-after",
     title: "production was force-pushed after the run while current rules look fine",
@@ -799,11 +756,7 @@ export const SCENARIOS: Scenario[] = [
     }),
     expect: reason("base_history_unverified"),
   },
-
-  // --- rule 9 ------------------------------------------------------------------
   ...RUN_STATE_ROWS(),
-
-  // --- rule 10 -----------------------------------------------------------------
   {
     id: "R10-failed-and-succeeded",
     title: "an older FAILED run of the same PR and head fails the set (every applicable run)",
@@ -909,14 +862,8 @@ export const SCENARIOS: Scenario[] = [
     }),
     expect: { outcome: "FAILED", runs: [37_600_002_840, RUN_810] },
   },
-
-  // --- NC5 -------------------------------------------------------------------
   ...REQUIRED_JOB_ROWS(),
 ];
-
-// ---------------------------------------------------------------------------
-// Row families
-// ---------------------------------------------------------------------------
 function CI_DEFINITION_ROWS(): Scenario[] {
   return [".github/workflows/ci.yml", "scripts/classify-changes.mjs", "scripts/browser-groups.mjs"].map((file) => ({
     id: `R3-${file.split("/").pop()}`,
@@ -929,7 +876,6 @@ function CI_DEFINITION_ROWS(): Scenario[] {
     expect: reason("ci_definition_changed"),
   }));
 }
-
 function SHARED_HEAD_ROWS(): Scenario[] {
   const rows: Array<[string, string, (w: World) => void]> = [
     ["R5-listing-empty", "no PR at all on the head branch listing is not exactly [810]", (w) => (w.headBranchPrs = [])],
@@ -958,7 +904,6 @@ function SHARED_HEAD_ROWS(): Scenario[] {
   ];
   return rows.map(([id, title, f]) => ({ id, title, source: "synthetic", rule: 5, world: edit(f), expect: reason("shared_head") }));
 }
-
 function UNRELATED_RUN_ROWS(): Scenario[] {
   const id = 37_700_000_000;
   const kinds: Array<[string, string, Partial<RunSpec>]> = [
@@ -1010,7 +955,6 @@ function UNRELATED_RUN_ROWS(): Scenario[] {
   });
   return rows;
 }
-
 function RUN_STATE_ROWS(): Scenario[] {
   const rows: Scenario[] = [];
   for (const c of FAILED_CONCLUSIONS)
@@ -1067,7 +1011,6 @@ function RUN_STATE_ROWS(): Scenario[] {
     });
   return rows;
 }
-
 function REQUIRED_JOB_ROWS(): Scenario[] {
   const jobs = (f: (js: JobSpec[]) => JobSpec[]) => (w: World) => {
     w.jobs[RUN_810] = f(allGreenJobs());
@@ -1151,12 +1094,6 @@ function REQUIRED_JOB_ROWS(): Scenario[] {
   }
   return rows.map(([id, title, f, expect, note]) => ({ id, title, source: src, nc: "NC5" as const, rule: 10, world: edit(f), expect, note }));
 }
-
-// ---------------------------------------------------------------------------
-// Rule ordering: eleven independent fault injectors, one per rule (0 = bindBase).
-// Any combination must be decided by its lowest-numbered rule ("the first that
-// fires decides").
-// ---------------------------------------------------------------------------
 export interface Injector {
   rule: number;
   apply: (w: World) => void;
@@ -1182,7 +1119,6 @@ export const INJECTORS: Injector[] = [
     expect: { outcome: "INCOMPLETE", runs: [RUN_810] },
   },
 ];
-
 export function orderScenarios(): Scenario[] {
   const out: Scenario[] = [];
   const combos: number[][] = [];
@@ -1202,7 +1138,6 @@ export function orderScenarios(): Scenario[] {
       rule: first.rule,
       world: () => {
         const w = golden();
-        // apply in a shuffled order: injectors touch disjoint fields
         for (const i of combo) INJECTORS[i].apply(w);
         return w;
       },
@@ -1211,19 +1146,10 @@ export function orderScenarios(): Scenario[] {
   }
   return out;
 }
-
-// ---------------------------------------------------------------------------
-// Adversarial sequences against SPEC §3.4 "Why this binds the execution context".
-// `verdict` is the verifier's classification. For a CONFIRMED HOLE the expectation
-// is what the spec MANDATES for an unsafe sequence: such a row passing is the
-// demonstration, and closing the hole must flip it.
-// ---------------------------------------------------------------------------
 export interface Adversarial extends Scenario {
-  /** CLOSED: a hole the first pass confirmed, which the amended spec now refuses */
   verdict: "CONFIRMED HOLE" | "CLOSED" | "SPEC AMBIGUITY" | "NO HOLE";
   sequence: string;
 }
-
 export const ADVERSARIAL: Adversarial[] = [
   {
     id: "A1-merge-before-created-at",
@@ -1442,6 +1368,4 @@ export const ADVERSARIAL: Adversarial[] = [
     expect: { outcome: "FAILED", runs: [RUN_810] },
   },
 ];
-
-/** A fresh deep copy, so a consumer can never leak edits between rows. */
 export const freshWorld = (s: Scenario): World => clone(s.world());

@@ -1,8 +1,3 @@
-// Independent verifier support: a seeded PRNG.
-//
-// xoshiro128** seeded through splitmix32. Deliberately a different generator
-// from the builder's harness, so the two corpora do not share a sequence.
-
 function splitmix32(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
@@ -13,18 +8,14 @@ function splitmix32(seed: number): () => number {
     return (z ^ (z >>> 16)) >>> 0;
   };
 }
-
 export interface Rng {
-  /** uniform in [0, 1) */
   next(): number;
-  /** uniform integer in [0, n) */
   int(n: number): number;
   bool(p?: number): boolean;
   pick<T>(xs: readonly T[]): T;
   shuffle<T>(xs: readonly T[]): T[];
   hex(len: number): string;
 }
-
 export function rng(seed: number): Rng {
   const sm = splitmix32(seed);
   const s = [sm(), sm(), sm(), sm()];

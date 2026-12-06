@@ -1,8 +1,4 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the properties drive functions under test with untyped values on purpose */
-// Independent verifier support: row-1 properties as functions of the
-// implementation, returning a list of violations. The real functions must give
-// an empty list; every unsafe mutant must give a non-empty one.
-
 import {
   OverRead,
   genPlan,
@@ -16,18 +12,12 @@ import {
 import { canon, clone, deepFreeze, noThrow, permuteKeys } from "./deep";
 import { NINE, genRaw, oracleKey, rawKey } from "./key-oracle";
 import { rng } from "./prng";
-
 type Parse = (raw: unknown, p: { expectedNumber: number }) => any;
 type KeysEqual = (a: any, b: any) => boolean;
-
-const MAX = 25; // keep failure output readable
+const MAX = 25;
 const push = (v: string[], s: string) => {
   if (v.length < MAX) v.push(s);
 };
-
-// ---------------------------------------------------------------------------
-// parsePrKey over the verifier's own generative corpus
-// ---------------------------------------------------------------------------
 export function keyCorpusViolations(parse: Parse, opts: { n?: number; seed?: number } = {}): string[] {
   const { n = 4000, seed = 0x5a5eed } = opts;
   const r = rng(seed);
@@ -66,8 +56,6 @@ export function keyCorpusViolations(parse: Parse, opts: { n?: number; seed?: num
   }
   return v;
 }
-
-/** Purity: the same answer twice, and a deep-frozen copy, give the same result without throwing. */
 export function keyPurityViolations(parse: Parse, opts: { n?: number; seed?: number } = {}): string[] {
   const { n = 600, seed = 0xf00d } = opts;
   const r = rng(seed);
@@ -87,12 +75,6 @@ export function keyPurityViolations(parse: Parse, opts: { n?: number; seed?: num
   }
   return v;
 }
-
-// ---------------------------------------------------------------------------
-// keysEqual: reflexive, symmetric, transitive, structural, and agreeing with
-// nine-field equality (PR-SNAPSHOT-01 §2 "Equality is structural over all nine
-// fields; null equals only null").
-// ---------------------------------------------------------------------------
 export function keysEqualViolations(keysEqual: KeysEqual, parse: Parse, opts: { seed?: number } = {}): string[] {
   const r = rng(opts.seed ?? 0xe0a1);
   const v: string[] = [];
@@ -116,13 +98,11 @@ export function keysEqualViolations(keysEqual: KeysEqual, parse: Parse, opts: { 
     if (ab !== keysEqual(b, a)) push(v, "symmetry fails");
     if (ab !== modelEq(a, b)) push(v, `disagrees with nine-field equality: ${canon(a)} vs ${canon(b)} gave ${ab}`);
   }
-  // transitivity over equal classes: three independent parses of one answer
   for (let i = 0; i < 40; i++) {
     const x = valid[i];
     const [a, b, c] = [x, x, x].map((y) => keyOf({ raw: permuteKeys(clone(y.raw), r), n: y.n }));
     if (keysEqual(a, b) && keysEqual(b, c) && !keysEqual(a, c)) push(v, "transitivity fails");
   }
-  // every single field matters, including isDraft (§15) and null-vs-value
   const base = {
     number: 800,
     state: "OPEN" as const,
@@ -152,7 +132,6 @@ export function keysEqualViolations(keysEqual: KeysEqual, parse: Parse, opts: { 
     if (!k1) push(v, `variant ${label} did not parse`);
     else if (keysEqual(k0, k1) || keysEqual(k1, k0)) push(v, `a change of ${label} alone is not a key change`);
   }
-  // null equals only null: two terminal keys that differ only by a deleted head repository
   const closed = { ...base, state: "CLOSED" as any, baseTip: null };
   const withRepo = parse(rawKey(closed), { expectedNumber: 800 }).key;
   const noRepo = parse(rawKey({ ...closed, headRepoId: null }), { expectedNumber: 800 }).key;
@@ -160,12 +139,6 @@ export function keysEqualViolations(keysEqual: KeysEqual, parse: Parse, opts: { 
   else if (keysEqual(withRepo, noRepo)) push(v, "a null headRepoId equals a non-null one");
   return v;
 }
-
-// ---------------------------------------------------------------------------
-// isPrKey (SPEC-05A §1, amended): true exactly for a value parsePrKey could return
-// as a key — the nine fields and nothing else; OPEN: positive headRepoId and a
-// 40-hex baseSha; terminal: baseSha null and headRepoId null or positive.
-// ---------------------------------------------------------------------------
 export function isPrKeyViolations(isPrKey: (k: unknown) => boolean, parse: Parse, opts: { n?: number; seed?: number } = {}): string[] {
   const { n = 1500, seed = 0x15c0 } = opts;
   const r = rng(seed);
@@ -236,10 +209,6 @@ export function isPrKeyViolations(isPrKey: (k: unknown) => boolean, parse: Parse
   if (open < 50 || terminal < 50) push(v, `corpus too thin: ${open} open, ${terminal} terminal keys`);
   return v;
 }
-
-// ---------------------------------------------------------------------------
-// collectCoherent against the pass-boundary model, over random scripts
-// ---------------------------------------------------------------------------
 export function keyPool(parse: Parse): any[][] {
   const base = {
     number: 800,
@@ -267,7 +236,6 @@ export function keyPool(parse: Parse): any[][] {
   ];
   return variants.map((over) => {
     const raw = rawKey({ ...base, ...over });
-    // three structurally equal, distinct objects per group
     return [0, 1, 2].map(() => {
       const r = parse(clone(raw), { expectedNumber: 800 });
       if (!r.ok) throw new Error(`key pool raw did not parse: ${r.reason}`);
@@ -275,9 +243,7 @@ export function keyPool(parse: Parse): any[][] {
     });
   });
 }
-
 type Collect = (a: { readKey: () => any; readBody: (k: any) => any }) => any;
-
 export function coherenceViolations(collect: Collect, parse: Parse, opts: { n?: number; seed?: number } = {}): string[] {
   const { n = 1500, seed = 0xc0de } = opts;
   const r = rng(seed);
@@ -308,7 +274,6 @@ export function coherenceViolations(collect: Collect, parse: Parse, opts: { n?: 
     if (s.log.keyCalls < reads.keyCallsMin || s.log.keyCalls > reads.keyCallsMax)
       push(v, `${tag}: readKey called ${s.log.keyCalls}x, required ${reads.keyCallsMin}..${reads.keyCallsMax}`);
     if (s.log.bodyCalls !== reads.bodyCalls) push(v, `${tag}: readBody called ${s.log.bodyCalls}x, required ${reads.bodyCalls}`);
-    // every body read is bound to its own pass's K0, never to a stale or later key
     const k0s = plan.filter((p) => p.k0.kind === "key" && p.k0.key.state === "OPEN").map((p) => (p.k0 as any).key);
     s.log.bodyKeys.forEach((k, j) => {
       if (!modelEq(k, k0s[j])) push(v, `${tag}: body read ${j} was given a key other than its pass's K0`);
@@ -316,25 +281,18 @@ export function coherenceViolations(collect: Collect, parse: Parse, opts: { n?: 
   }
   return v;
 }
-
 function describePlan(plan: PassPlan[]): string {
   const k = (s?: any) =>
     !s ? "-" : s.kind === "key" ? `${s.key.state[0]}${s.key.isDraft ? "d" : ""}:${s.key.headSha.slice(0, 2)}${s.key.baseSha?.slice(0, 2) ?? "nn"}` : s.kind;
   const b = (s?: any) => (!s ? "" : s.kind === "body" ? "+B" : `+B!${s.kind === "throw" ? "throw" : s.reason}`);
   return plan.map((p) => `[${k(p.k0)}${b(p.body)}..${k(p.k1)}]`).join(" ");
 }
-
-// ---------------------------------------------------------------------------
-// confirmPass against the model: no retry; a key change is pr_key_moved before
-// any evidence rule; the evidence rule is the consumer's (sameEvidence) alone.
-// ---------------------------------------------------------------------------
 type Confirm = (a: {
   first: { key: any; body: unknown };
   readKey: () => any;
   readBody: (k: any) => any;
   sameEvidence: (a: unknown, b: unknown) => boolean;
 }) => any;
-
 export function confirmViolations(confirm: Confirm, parse: Parse, opts: { n?: number; seed?: number } = {}): string[] {
   const { n = 1500, seed = 0xc0f1 } = opts;
   const r = rng(seed);
@@ -344,7 +302,6 @@ export function confirmViolations(confirm: Confirm, parse: Parse, opts: { n?: nu
     const firstKey = r.pick(r.pick(pool));
     const first = { key: firstKey, body: firstKey.state === "OPEN" ? { reviews: r.int(3) } : null };
     const sameGroup = pool.find((g) => g.includes(firstKey))!;
-    // K0': usually the first key (a fresh equal object), sometimes another key
     const k0Key = r.bool(0.7) ? r.pick(sameGroup) : r.pick(r.pick(pool));
     const keyMoved = !modelEq(k0Key, firstKey);
     const plan: PassPlan = { k0: r.bool(0.06) && !keyMoved ? { kind: "fail", reason: r.pick(["read_failed", "malformed"] as const) } : { kind: "key", key: k0Key } };
@@ -360,8 +317,6 @@ export function confirmViolations(confirm: Confirm, parse: Parse, opts: { n?: nu
           ? { kind: "fail", reason: "read_failed" }
           : { kind: "key", key: r.bool(0.75) ? r.pick(groupOfK0) : r.pick(r.pick(pool)) };
     }
-    // The consumer's evidence rule, sometimes deliberately disagreeing with plain
-    // equality (open passes only: a terminal pass's evidence is its key, §7).
     const mode = firstKey.state === "OPEN" ? r.pick(["equal", "always", "never"] as const) : "equal";
     const same = (a: unknown, b: unknown) => (mode === "equal" ? canon(a) === canon(b) : mode === "always");
     const want = modelConfirm(first, plan, same);

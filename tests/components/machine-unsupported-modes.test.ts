@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { unsupportedModes } from "@/lib/machines/unsupported-modes";
 import type { StudioDevice } from "@/lib/machines/selection";
-
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { MachineFirstSetupPanel } = await import("@/components/machines/machine-first-setup-panel");
-
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
 const device = (profileId: string): StudioDevice => ({
   deviceId: "d1", studioId: SCOPE.studioId, profileId, profileVersion: 3, displayName: "Unit 1", installedOptions: [], retiredAt: null,
@@ -14,7 +12,6 @@ const device = (profileId: string): StudioDevice => ({
 const render = (profileId: string) =>
   renderToStaticMarkup(createElement(MachineFirstSetupPanel, { scope: SCOPE, devices: [device(profileId)], initialDeviceId: "d1", catalogue: MACHINE_CATALOGUE }));
 const v3 = (id: string) => MACHINE_CATALOGUE.find((p) => p.profileId === id && p.version === 3)!;
-
 describe("uncertain modes are shown as unsupported, with the reason, and cannot be charted", () => {
   it("Junior: Thermolysis and OmniBlend are listed unsupported with the profile's own reason", () => {
     const u = unsupportedModes(v3("dectro-apilus:junior-3g"));

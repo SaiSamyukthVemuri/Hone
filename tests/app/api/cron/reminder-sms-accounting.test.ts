@@ -1,28 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-// ===========================================================================
-// SMS-02 — the reminder cron's SMS ACCOUNTING, driven through the real route
-// and the real send helper (Codex P2 4212849211).
-//
-// The route's stated semantics: `attempted` / `succeeded` / `failed` count
-// actual provider requests, and anything that never reached Twilio is
-// `skipped`. A reminder claim that cannot be reached (a database outage) makes
-// no provider request and spends no attempt, so it must land in `skipped`,
-// but must not publish a healthy heartbeat while claim authority is unavailable. A real provider refusal is still
-// an attempt that failed.
-//
-// Substituted: the database client, cron auth, the heartbeat writer, ops
-// alerts and the network. Real: the route's passes, the consent gate, the
-// fence, the reminder claim wrapper and the transport's classification.
-// ===========================================================================
-
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
   const state = {
     claim: "error" as "error" | "claimed",
-    /** How many settle_sms_message calls never answer, starting with the first. */
     settleHangs: 0,
-    /** How many appointments the 24h SMS window returns (1 or 2). */
     appointments: 1,
     rpcs: [] as string[],
     heartbeat: [] as Array<Record<string, unknown>>,
@@ -42,7 +23,6 @@ const h = vi.hoisted(() => {
       send_confirmation_sms: false,
       send_24h_sms_reminders: true,
       send_2h_sms_reminders: true,
-      // Off, so the pass makes no intake read: this file is about accounting.
       send_intake_reminders: false,
     },
     client: {
@@ -54,13 +34,10 @@ const h = vi.hoisted(() => {
     },
     practitioner: null,
   };
-
   type Filter = [op: string, column: string, value: unknown];
   function query(table: string) {
     const filters: Filter[] = [];
     const answer = () => {
-      // Only the 24h SMS window has a row; every email window and the 2h SMS
-      // window are empty.
       const sms24 = filters.some(([op, c]) => op === "is" && c === "sms_reminder_24h_sent_at");
       const rows = [APPT, { ...APPT, id: "00000000-0000-4000-8000-000000000002" }].slice(0, state.appointments);
       return { data: table === "appointments" && sms24 ? rows : [], error: null };
@@ -73,13 +50,11 @@ const h = vi.hoisted(() => {
         return b;
       };
     }
-    // The pass's cheap "still confirmed?" pre-filter.
     b.maybeSingle = () => Promise.resolve({ data: APPT, error: null });
     b.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
       Promise.resolve(answer()).then(resolve, reject);
     return b;
   }
-
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string) => {
@@ -106,8 +81,6 @@ const h = vi.hoisted(() => {
   };
   return { state, admin };
 });
-
-
 vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/cron/reminder-scan-coordinator")>();
   return { ...actual, createUpstashReminderScanCoordinator: () => ({
@@ -130,14 +103,11 @@ vi.mock("@/lib/ops/alerts", () => ({
   },
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
-
 import { GET } from "@/app/api/cron/appointment-reminders/route";
 import { LEDGER_STEP_BOUND_MS } from "@/lib/sms/send-appointment";
-
 const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
-
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-08T17:00:00.000Z"));
@@ -169,14 +139,12 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
-
 async function run() {
   const res = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
   expect(res.status).toBe(200);
   const body = (await res.json()) as Record<string, Record<string, number>>;
   return { sms24: body.sms_reminder_24h!, heartbeat: h.state.heartbeat[0]! };
 }
-
 describe("the reminder cron counts provider requests, not database misses", () => {
   it("a reminder claim outage aborts without an attempt, provider call or healthy heartbeat", async () => {
     h.state.claim = "error";
@@ -187,7 +155,6 @@ describe("the reminder cron counts provider requests, not database misses", () =
     expect(h.state.heartbeat).toEqual([]);
     expect(h.state.alerts).toEqual([expect.objectContaining({ event: "cron_route_failed" })]);
   });
-
   it("control: a claimed reminder that Twilio accepts is one attempt that succeeded", async () => {
     h.state.claim = "claimed";
     const { sms24, heartbeat } = await run();
@@ -195,7 +162,6 @@ describe("the reminder cron counts provider requests, not database misses", () =
     expect(sms24).toEqual({ attempted: 1, succeeded: 1, failed: 0, skipped: 0, intakeCtaIncluded: 0 });
     expect(heartbeat).toMatchObject({ smsAttempted: 1, smsSucceeded: 1, smsFailed: 0 });
   });
-
   it("control: a real provider refusal is still an attempt that failed", async () => {
     h.state.claim = "claimed";
     fetchMock.mockImplementationOnce(() =>
@@ -207,7 +173,6 @@ describe("the reminder cron counts provider requests, not database misses", () =
     expect(heartbeat).toMatchObject({ smsAttempted: 1, smsFailed: 1 });
   });
 });
-
 describe("a stalled ledger settle cannot stall the reminder batch (Codex P2 4224110922)", () => {
   it("the first reminder's settle never answers; the second is still sent and the heartbeat written", async () => {
     vi.useFakeTimers();

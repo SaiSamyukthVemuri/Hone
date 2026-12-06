@@ -1,19 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { adminQuery, purgeAppointmentAudit, seedStudio, type SeededStudio } from "./harness";
-
-// Reusable synthetic payment eligibility fixture for the quick-checkout DB
-// integration tests (Stage B–I). TEST-ONLY: it seeds the complete real
-// eligibility chain via privileged SQL against the disposable local Supabase, so
-// the REAL getSessionPaymentEligibility resolver + the real dashboard state loader
-// can be exercised without mocking. Nothing here is imported by production code.
-//
-// Every scenario is fully studio-scoped and uses fresh UUIDs (seedStudio already
-// randomises ids + emails), so scenarios are parallel-safe. Synthetic Stripe
-// identifiers are obviously test-only (acct_test_e2e_* / cus_* / pm_* / seti_*).
-// No real card number, secret, PHI, or authorization content is stored.
-
-const AMOUNT_MINOR = 22500; // synthetic chargeable amount ($225.00)
-
+const AMOUNT_MINOR = 22500;
 export type PaymentScenario = {
   runId: string;
   studioId: string;
@@ -23,46 +10,29 @@ export type PaymentScenario = {
   appointmentId: string;
   sessionId?: string;
   expectedAmountMinor: number;
-  // Set ONLY when opts.bookedService seeded a real services row and stamped it
-  // on the appointment. Left null by default so every pre-existing assertion
-  // (which relies on the no-service / price_paid_cents fallback) is unchanged.
   serviceId: string | null;
   serviceName: string | null;
   servicePriceCents: number | null;
 };
-
 export type SeedOptions = {
   label?: string;
-  // Lifecycle
   appointmentStatus?: "confirmed" | "completed" | "cancelled" | "no_show";
   withSession?: boolean;
   sessionStarted?: boolean;
-  // Payment method
   withCard?: boolean;
   cardStatus?: "active" | "removed";
   cardLivemode?: boolean;
-  cardPointerStale?: boolean; // point the card at a superseded signature
-  // Authorization
+  cardPointerStale?: boolean;
   withTemplate?: boolean;
   withSignature?: boolean;
-  signatureCurrent?: boolean; // false → signed an older template_version
-  // Connect
+  signatureCurrent?: boolean;
   connect?: "enabled" | "disabled" | "incomplete" | "missing_account";
   connectLivemode?: boolean;
-  // Attempt
   attempt?: "none" | "ready" | "pending_stripe" | "succeeded" | "failed" | "receipt_failed" | "refunded";
-  // Booked service (Chloe checkout-default regression). OMITTED BY DEFAULT: the
-  // historical fixture deliberately books NO service, which is exactly why no
-  // test ever exercised the booked-service default-amount path and why the
-  // migration-0151 PostgREST embed break shipped unnoticed. Supply this to seed
-  // a real public.services row and stamp appointments.service_id.
   bookedService?: { name: string; priceCents: number | null; durationMinutes?: number };
-  // Client-specific price rows (public.client_pricing), matched by service NAME.
   clientPricing?: Array<{ serviceName: string; priceCents: number; effectiveFrom: string; notes?: string }>;
 };
-
 const runToken = () => randomUUID().replace(/-/g, "").slice(0, 12);
-
 type Ids = {
   runId: string;
   studio: SeededStudio;
@@ -71,10 +41,9 @@ type Ids = {
   paymentMethodId: string;
   setupIntentId: string;
 };
-
 async function seedConnect(ids: Ids, opts: SeedOptions): Promise<void> {
   const mode = opts.connect ?? "enabled";
-  if (mode === "missing_account") return; // no settings row at all
+  if (mode === "missing_account") return;
   const status =
     mode === "enabled" ? "enabled" : mode === "incomplete" ? "pending" : "restricted";
   await adminQuery(
@@ -85,7 +54,6 @@ async function seedConnect(ids: Ids, opts: SeedOptions): Promise<void> {
     [ids.studio.studioId, ids.accountId, status, opts.connectLivemode ?? false],
   );
 }
-
 async function seedCustomer(ids: Ids, opts: SeedOptions): Promise<void> {
   if ((opts.connect ?? "enabled") === "missing_account") return;
   await adminQuery(
@@ -101,14 +69,12 @@ async function seedCustomer(ids: Ids, opts: SeedOptions): Promise<void> {
     ],
   );
 }
-
-// Returns { templateId, currentVersion, currentSignatureId, oldSignatureId }.
 async function seedAuthorization(
   ids: Ids,
   opts: SeedOptions,
 ): Promise<{ templateId: string | null; currentSignatureId: string | null; oldSignatureId: string | null }> {
   if (opts.withTemplate === false) return { templateId: null, currentSignatureId: null, oldSignatureId: null };
-  const currentVersion = 2; // the live template is at v2
+  const currentVersion = 2;
   const t = await adminQuery(
     `insert into public.consent_form_templates
        (studio_id, title, body, form_type, version, status, is_live)
@@ -130,14 +96,11 @@ async function seedAuthorization(
     );
     return r.rows[0].id;
   };
-  // Always seed an OLD-version signature (for the stale/superseded variants),
-  // and a CURRENT one unless signatureCurrent === false.
   const oldSignatureId = await insertSig(currentVersion - 1);
   const currentSignatureId =
     opts.signatureCurrent === false ? null : await insertSig(currentVersion);
   return { templateId, currentSignatureId, oldSignatureId };
 }
-
 async function seedCard(
   ids: Ids,
   opts: SeedOptions,
@@ -164,12 +127,10 @@ async function seedCard(
       ids.setupIntentId,
       opts.cardStatus ?? "active",
       pointer,
-      // removed_columns_check: a 'removed' card requires removed_at.
       opts.cardStatus === "removed" ? new Date().toISOString() : null,
     ],
   );
 }
-
 async function seedBookedService(
   ids: Ids,
   opts: SeedOptions,
@@ -192,7 +153,6 @@ async function seedBookedService(
     priceCents: opts.bookedService.priceCents,
   };
 }
-
 async function seedClientPricing(ids: Ids, opts: SeedOptions): Promise<void> {
   for (const row of opts.clientPricing ?? []) {
     await adminQuery(
@@ -210,7 +170,6 @@ async function seedClientPricing(ids: Ids, opts: SeedOptions): Promise<void> {
     );
   }
 }
-
 async function seedAppointmentAndSession(
   ids: Ids,
   opts: SeedOptions,
@@ -252,7 +211,6 @@ async function seedAppointmentAndSession(
   );
   return { appointmentId, sessionId: sess.rows[0].id };
 }
-
 async function seedAttempt(
   ids: Ids,
   sessionId: string | undefined,
@@ -290,8 +248,6 @@ async function seedAttempt(
     ],
   );
 }
-
-// The factory. Default options seed the fully-eligible scenario.
 export async function seedQuickCheckoutScenario(
   opts: SeedOptions = {},
 ): Promise<PaymentScenario> {
@@ -327,7 +283,6 @@ export async function seedQuickCheckoutScenario(
     servicePriceCents: service?.priceCents ?? null,
   };
 }
-
 export function seedEligibleQuickCheckoutScenario(
   opts: SeedOptions = {},
 ): Promise<PaymentScenario> {
@@ -345,8 +300,6 @@ export function seedEligibleQuickCheckoutScenario(
     ...opts,
   });
 }
-
-// Non-PHI clinical baseline for before/after comparison in the browser E2E.
 export type ClinicalIntegritySnapshot = {
   exists: boolean;
   started: boolean;
@@ -355,7 +308,6 @@ export type ClinicalIntegritySnapshot = {
   consultationNoteCount: number;
   skinHairNoteCount: number;
 };
-
 export async function readClinicalIntegritySnapshot(
   sessionId: string,
 ): Promise<ClinicalIntegritySnapshot> {
@@ -389,8 +341,6 @@ export async function readClinicalIntegritySnapshot(
     skinHairNoteCount,
   };
 }
-
-// Payment-state readers (test-safe columns only).
 export async function getSessionPaymentAttempts(sessionId: string): Promise<
   Array<{ status: string; refund_status: string | null; receipt_status: string | null; amount_cents: number }>
 > {
@@ -403,19 +353,8 @@ export async function getSessionPaymentAttempts(sessionId: string): Promise<
   );
   return r.rows;
 }
-
-// Foreign-key-safe, run-scoped cleanup. Deletes ONLY this scenario's rows, in
-// child→parent order (client_stripe_customers + client_payment_methods RESTRICT
-// the client/settings deletes, so the studio cascade alone can't remove them).
-// The final `delete studios` cascades clients + practitioners. Never truncates.
 export async function cleanupPaymentScenario(studioId: string): Promise<void> {
-  // B5/0174: the audit trail must go before its appointments and its studio —
-  // appointment_audit is append-only (no runtime DELETE) and its studio FK is
-  // RESTRICT. Owner-only harness fixture; ships in no migration.
   await purgeAppointmentAudit(studioId);
-  // 0393: the split-payments ledger is append-only (a guard refuses DELETE) and points at attempts and appointments, so fixture teardown removes it first
-  // with triggers off for this one transaction. Test harness only; no runtime path can do this. A multi-statement query cannot take parameters, so the
-  // id (always a generated uuid) is checked and inlined.
   if (!/^[0-9a-f-]{36}$/.test(studioId)) throw new Error("cleanupPaymentScenario: studio id is not a uuid");
   await adminQuery(
     `set local session_replication_role = replica;

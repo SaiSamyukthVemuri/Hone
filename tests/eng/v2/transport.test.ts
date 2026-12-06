@@ -4,7 +4,6 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { TOKEN_ENV, createPrimitive } from "../../../scripts/eng/v2/adapter/internal/github/primitive.mjs";
@@ -15,21 +14,8 @@ import { BLOB_PATHS, POLICY, createReaders } from "../../../scripts/eng/v2/adapt
 // @ts-expect-error - .mjs utility ships without type declarations
 import { gitBlobSha, loadLocalCi, tablePinnedTo } from "../../../scripts/eng/v2/adapter/local-ci.mjs";
 import { fakeGitHub } from "./support/fake-github";
-
-// ===========================================================================
-// ENG-LOOP V1 05A: the transport (CAP-01 §4) and the dedicated credential.
-//
-//   * no dedicated token -> no request at all, and the operator's session is
-//     never a fallback;
-//   * the child environment is built from nothing: an empty config dir and
-//     home, the dedicated token, and no inherited credential;
-//   * the token is never an argument, a result, a detail or a statistic;
-//   * every reader refuses an out-of-type parameter before any request.
-// ===========================================================================
-
 const DEDICATED = "github_pat_DEDICATEDdedicatedDEDICATED0123456789";
 const OPERATOR = "gho_OPERATORsessionOPERATOR0123456789abcd";
-
 function fakeSpawn(result: Partial<{ status: number; stdout: string; stderr: string; error: any; signal: string }>) {
   const calls: Array<{ cmd: string; args: string[]; opts: any }> = [];
   const spawn = (cmd: string, args: string[], opts: any) => {
@@ -38,7 +24,6 @@ function fakeSpawn(result: Partial<{ status: number; stdout: string; stderr: str
   };
   return { spawn, calls };
 }
-
 const homes: string[] = [];
 const deps = (extra: any = {}) => ({
   makeHome: () => {
@@ -49,7 +34,6 @@ const deps = (extra: any = {}) => ({
   removeHome: () => undefined,
   ...extra,
 });
-
 describe("primitive: the dedicated credential", () => {
   it("without the dedicated token it makes no request at all, even when the operator's session is present", () => {
     const { spawn, calls } = fakeSpawn({});
@@ -60,7 +44,6 @@ describe("primitive: the dedicated credential", () => {
     expect(createPrimitive(deps({ env: { [TOKEN_ENV]: "   " }, spawn }))).toMatchObject({ ok: false });
     expect(createPrimitive(deps({ env: undefined, spawn }))).toMatchObject({ ok: false });
   });
-
   it("the child environment is built from nothing: fresh empty config and home, the dedicated token, no inherited credential", () => {
     const { spawn, calls } = fakeSpawn({ stdout: "[]" });
     const env = {
@@ -86,7 +69,6 @@ describe("primitive: the dedicated credential", () => {
     expect(JSON.stringify(childEnv)).not.toContain(OPERATOR);
     expect(childEnv.PATH).toBe(env.PATH);
   });
-
   it.skipIf(spawnSync("gh", ["--version"]).status !== 0)(
     "live gh: the child environment without its token sees no stored session (gh auth status fails)",
     () => {
@@ -105,7 +87,6 @@ describe("primitive: the dedicated credential", () => {
       }
     },
   );
-
   it("the token is never an argument, a result, a detail or a statistic — an echo of it is redacted", () => {
     const { spawn, calls } = fakeSpawn({ status: 1, stdout: "", stderr: `gh: token ${DEDICATED} and ghp_abcdefghijklmnopqrstuvwxyz0123 rejected (HTTP 401)\nmore` });
     const p = createPrimitive(deps({ env: { PATH: "/usr/bin", [TOKEN_ENV]: DEDICATED }, spawn }));
@@ -116,14 +97,12 @@ describe("primitive: the dedicated credential", () => {
     expect(JSON.stringify(p.stats())).not.toContain(DEDICATED);
   });
 });
-
 describe("primitive: the token never leaves, even when GitHub echoes it", () => {
   const make = (result: any) => {
     const f = fakeSpawn(result);
     const p = createPrimitive(deps({ env: { PATH: "/usr/bin", [TOKEN_ENV]: DEDICATED }, spawn: f.spawn }));
     return { p, calls: f.calls };
   };
-
   it("a successful answer that echoes the token — a token pasted into a comment, say — comes back redacted", () => {
     const body = { comments: [{ body: `oops ${DEDICATED} pasted`, other: "ghp_abcdefghijklmnopqrstuvwxyz0123" }] };
     const r = make({ stdout: JSON.stringify(body) }).p.request({ label: "review-evidence", rest: "r" });
@@ -132,13 +111,11 @@ describe("primitive: the token never leaves, even when GitHub echoes it", () => 
     expect(r.body.comments[0].body).toBe("oops [redacted] pasted");
     expect(r.body.comments[0].other).toBe("[redacted]");
   });
-
   it("a token-shaped label is redacted in the statistics as well as in the detail", () => {
     const { p } = make({ status: 1, stderr: "gh: boom\n" });
     p.request({ label: `x-${DEDICATED}`, rest: "r" });
     expect(JSON.stringify(p.stats())).not.toContain(DEDICATED);
   });
-
   it("a request that is neither exactly REST nor exactly GraphQL is refused before anything is spawned", () => {
     const { p, calls } = make({ stdout: "{}" });
     const bad: any[] = [
@@ -165,7 +142,6 @@ describe("primitive: the token never leaves, even when GitHub echoes it", () => 
     expect(calls).toHaveLength(0);
   });
 });
-
 describe("primitive: one request, one closed result", () => {
   const make = (result: any) => {
     const f = fakeSpawn(result);
@@ -173,7 +149,6 @@ describe("primitive: one request, one closed result", () => {
     const p = createPrimitive(deps({ env: { PATH: "/usr/bin", [TOKEN_ENV]: DEDICATED }, spawn: f.spawn, now: () => (t += 7) }));
     return { p, calls: f.calls };
   };
-
   it("REST is a GET with fixed headers; GraphQL sends numbers typed and strings as strings", () => {
     const { p, calls } = make({ stdout: "{}" });
     p.request({ label: "compare", rest: "repos/o/r/compare/a...b" });
@@ -192,7 +167,6 @@ describe("primitive: one request, one closed result", () => {
     expect(calls[1].args).toEqual(["api", "graphql", "-f", "query=query($n:Int!){x}", "-f", "owner=o", "-f", "name=r", "-F", "n=810", "-f", "h=abc"]);
     expect(calls[1].opts).toMatchObject({ timeout: 30000, killSignal: "SIGKILL", stdio: ["ignore", "pipe", "pipe"] });
   });
-
   it("exit 0 with JSON is the body; non-zero is read_failed with gh's first stderr line; non-JSON is malformed; a timeout is read_failed", () => {
     expect(make({ stdout: '{"a":1}' }).p.request({ label: "x", rest: "r" })).toEqual({ ok: true, body: { a: 1 } });
     expect(make({ status: 1, stdout: '{"message":"Not Found"}', stderr: "gh: Not Found (HTTP 404)\n" }).p.request({ label: "run-jobs", rest: "r" })).toEqual({
@@ -211,7 +185,6 @@ describe("primitive: one request, one closed result", () => {
       reason: "read_failed",
     });
   });
-
   it("every request is counted and timed; a closed transport refuses; close removes the temporary home", () => {
     const removed: string[] = [];
     const f = fakeSpawn({ stdout: "{}" });
@@ -230,14 +203,12 @@ describe("primitive: one request, one closed result", () => {
     expect(f.calls).toHaveLength(2);
   });
 });
-
 describe("readers: typed scalars only, refused before any request", () => {
   const H = "a".repeat(40);
   const readersWithLog = () => {
     const gh = fakeGitHub({});
     return { r: createReaders({ request: gh.request }), log: gh.log };
   };
-
   it("every reader refuses an out-of-type parameter without making a request", () => {
     const { r, log } = readersWithLog();
     const refusals = [
@@ -264,7 +235,6 @@ describe("readers: typed scalars only, refused before any request", () => {
     for (const res of refusals) expect(res).toMatchObject({ ok: false, reason: "malformed" });
     expect(log).toHaveLength(0);
   });
-
   it("a head branch is URL-encoded into the pulls query, so '&' or '#' cannot add a parameter", () => {
     const { r, log } = readersWithLog();
     r.readHeadBranchPrs("feat/a&state=open#x");
@@ -272,14 +242,12 @@ describe("readers: typed scalars only, refused before any request", () => {
       "repos/SaiSamyukthVemuri/Hone/pulls?head=SaiSamyukthVemuri%3Afeat%2Fa%26state%3Dopen%23x&state=all&per_page=100",
     );
   });
-
   it("a transport failure passes through unchanged; a non-result is read_failed", () => {
     const failing = createReaders({ request: () => ({ ok: false, reason: "read_failed", detail: "pr-key: gh: Bad credentials (HTTP 401)" }) });
     expect(failing.readPrKey(800)).toEqual({ ok: false, reason: "read_failed", detail: "pr-key: gh: Bad credentials (HTTP 401)" });
     const odd = createReaders({ request: () => undefined as any });
     expect(odd.readPrKey(800)).toMatchObject({ ok: false, reason: "read_failed" });
   });
-
   it("any policy but V1's fixed one is refused at construction; V1's own, or none, is accepted", () => {
     const request = () => ({ ok: true as const, body: [] });
     expect(() => createReaders({ request })).not.toThrow();
@@ -288,7 +256,6 @@ describe("readers: typed scalars only, refused before any request", () => {
       expect(() => createReaders({ request, policy: { ...POLICY, ...over } }), JSON.stringify(over)).toThrow(/V1's fixed policy/);
     }
   });
-
   it("an unsafe production ref in the policy is refused at construction", () => {
     const request = () => ({ ok: true as const, body: [] });
     for (const productionRef of ["main?x=1", "a/../b", "", "main#frag"]) {
@@ -296,20 +263,17 @@ describe("readers: typed scalars only, refused before any request", () => {
     }
   });
 });
-
 describe("local CI definition: the classifier the shepherd executes is hashed as git hashes it", () => {
   it("gitBlobSha matches git's own blob ids", () => {
     expect(gitBlobSha(Buffer.from(""))).toBe("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391");
     expect(gitBlobSha(Buffer.from("hello\n"))).toBe("ce013625030ba8dba906f756967f9e9ca394464a");
   });
-
   it("this checkout's ci.yml pins the required-job table; one missing job name unpins it", () => {
     const local = loadLocalCi();
     expect(local.tablePinned).toBe(true);
     for (const p of BLOB_PATHS) expect(local.blobs[p]).toMatch(/^[0-9a-f]{40}$/);
     expect(tablePinnedTo("jobs:\n  a:\n    name: changed-path detection\n")).toBe(false);
   });
-
   it("the blobs come from the bytes on disk", () => {
     const reads: string[] = [];
     const local = loadLocalCi({

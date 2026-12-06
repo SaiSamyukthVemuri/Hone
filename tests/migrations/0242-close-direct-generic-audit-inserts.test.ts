@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { exportedResources } from "@/lib/export/resource-registry";
-
 const sql = readFileSync("supabase/migrations/0242_close_direct_generic_audit_inserts.sql", "utf8");
 const code = sql.replace(/^\s*--.*$/gm, "");
 const helper = readFileSync("lib/audit/governed-writes.ts", "utf8");
 const clients = readFileSync("app/(app)/clients/[id]/actions.ts", "utf8");
 const exporter = readFileSync("app/(app)/settings/data/actions.ts", "utf8");
-
 describe("0242 closes direct generic audit forgery without expanding authority", () => {
   it("the three user action writers use a typed server-only helper, without a generic transport", () => {
     expect(helper).toContain('import "server-only"');
@@ -30,13 +28,11 @@ describe("0242 closes direct generic audit forgery without expanding authority",
     expect(exporter).toContain("Could not record the export audit entry. Try again.");
   });
 });
-
 describe("0242 atomic governed service commands", () => {
   it("pins the operation-specific SQL metadata map to the actual export registry", () => {
     const raw = sql.match(/\$registry\$([\s\S]*?)\$registry\$/)?.[1];
     expect(raw).toBeDefined();
     const registry = Object.fromEntries(exportedResources().map(({ resource, disposition }) => [resource, disposition.file]));
-    // 0242 is frozen history: every entry it carries is still the registry's file for that resource.
     for (const [resource, file] of Object.entries(JSON.parse(raw!))) expect(registry[resource], resource).toBe(file);
   });
   it("0325 replaces the map with 0242's plus exactly waitlist_decline_answers, and the registry never outruns it", () => {
@@ -46,7 +42,6 @@ describe("0242 atomic governed service commands", () => {
     expect(next).toBeDefined();
     expect(JSON.parse(next!)).toEqual({ ...JSON.parse(raw!), waitlist_decline_answers: "waitlist-decline-answers.csv" });
     const registry = Object.fromEntries(exportedResources().map(({ resource, disposition }) => [resource, disposition.file]));
-    // 0325's map is frozen history too: it must still be the registry's file for each resource it names.
     for (const [resource, file] of Object.entries(JSON.parse(next!))) expect(registry[resource], resource).toBe(file);
   });
   it("0386 adds exactly treatment_setup_readings to 0325's map, and the registry never outruns the newer map", () => {
@@ -55,8 +50,6 @@ describe("0242 atomic governed service commands", () => {
     const before = JSON.parse(earlier.match(/\$registry\$([\s\S]*?)\$registry\$/)![1]);
     const after = JSON.parse(later.match(/\$registry\$([\s\S]*?)\$registry\$/)![1]);
     expect(after).toEqual({ ...before, treatment_setup_readings: "treatment_setup_readings.csv" });
-    // Every exported resource must be in the LATEST map (otherwise a production export would fail its audit step); the newest-map agreement is
-    // pinned by tests/lib/export/decline-answers-name-agreement.test.ts.
     const registry = Object.fromEntries(exportedResources().map(({ resource, disposition }) => [resource, disposition.file]));
     for (const [resource, file] of Object.entries(registry)) expect(after[resource], resource).toBe(file);
   });

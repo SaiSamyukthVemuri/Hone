@@ -4,17 +4,14 @@ import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { formatPhoneForDisplay, telHref } from "@/lib/waitlist/reply-contact-pure";
-
 vi.mock("@/app/(app)/settings/waitlist/follow-up-actions", () => ({
   eraseAnswersAction: vi.fn(),
   keepWithdrawalAction: vi.fn(),
   linkAppointmentAction: vi.fn(),
   markHandledAction: vi.fn(),
 }));
-
 const { DeclineFollowUpSection, OWNER_ANSWER_LABELS } = await import("@/components/waitlist/decline-follow-up-section");
 const { emptyOutboxCounts } = await import("@/lib/waitlist/decline-status-lines");
-
 const F = "11111111-1111-4111-8111-111111111111";
 const row = (o: Record<string, unknown> = {}) =>
   ({
@@ -33,7 +30,6 @@ const at = (html: string, needle: string) => {
   expect(i, `${needle} is rendered`).toBeGreaterThan(-1);
   return i;
 };
-
 describe("the response card's order", () => {
   it("name, More actions, email row, phone row, the response, Details, then the actions", () => {
     const html = render([row()]);
@@ -57,7 +53,6 @@ describe("the response card's order", () => {
     expect(phone.indexOf(">Call<")).toBeLessThan(phone.indexOf(">Copy<"));
   });
 });
-
 describe("alignment", () => {
   it("every contact action has the same minimum width and a centred label, so the columns line up", () => {
     const html = render([row()]);
@@ -77,7 +72,6 @@ describe("alignment", () => {
     expect(html).toMatch(/<dl class="mt-1" data-testid="response-answers"/);
   });
 });
-
 describe("labels", () => {
   it("the owner reads exactly 'Why these times don't work' and 'Preferred availability'", () => {
     expect(OWNER_ANSWER_LABELS).toEqual({ why: "Why these times don't work", better: "Preferred availability" });
@@ -96,7 +90,6 @@ describe("labels", () => {
     expect(render([row({ status: "removed", closedAt: "2026-11-09T11:00:00Z" })])).toContain("Removed from the waitlist.");
   });
 });
-
 describe("Details", () => {
   it("is a native disclosure, collapsed by default, holding the delivery and retention lines", () => {
     const html = render([row()]);
@@ -113,7 +106,6 @@ describe("Details", () => {
     expect(outside).not.toContain("Bell:");
   });
 });
-
 describe("actions: one primary, the rest secondary, none moved into a disclosure", () => {
   it("Book now is the only primary control; Mark handled is secondary", () => {
     const html = render([row()]);
@@ -127,7 +119,6 @@ describe("actions: one primary, the rest secondary, none moved into a disclosure
     expect(html).toContain("Keep on the waitlist");
   });
 });
-
 describe("contact variants and the phone format", () => {
   it("long email wraps rather than overflows", () => {
     const html = render([row()], { kind: "entry", email: `${"a".repeat(70)}@${"b".repeat(40)}.example.test`, phone: null });
@@ -154,7 +145,6 @@ describe("contact variants and the phone format", () => {
     expect(contact).not.toContain('type="submit"');
   });
 });
-
 describe("each handling control is wired to its OWN action, with the response's id", () => {
   const src = readFileSync(join(process.cwd(), "components/waitlist/decline-follow-up-section.tsx"), "utf8");
   const form = (action: string, label: string) =>

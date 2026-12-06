@@ -2,18 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/financials/statements", useSearchParams: () => new URLSearchParams() }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: Record<string, unknown>) => createElement("a", { href: String(href), ...rest }, children as never),
   useLinkStatus: () => ({ pending: false }),
 }));
-
 import { ClientsView } from "@/app/(app)/financials/statements/clients-view";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
-
-// The Clients tab, restyled to the approved layout: the same chrome as the Studio tab, a spacious grid, green client links, the visit count in words, and the
-// amount with its payment status beneath. Presentation only: every figure and every status sentence is the directory's own. Synthetic records only.
 const row = (over = {}) => ({ clientId: "c1", name: "Ada Lovelace", visitCount: 2, paidCents: 123456, awaitingCount: 0, unconfirmedFeeCount: 0, ...over });
 const reconciliation = { clientsSpendCents: 0, offDocumentCollectedCents: 0, studioCollectedCents: 0, offDocumentWithMoney: 0, reconciled: true };
 const dir = (rows = [row()]) => ({
@@ -27,7 +22,6 @@ const render = (rows = [row()]) =>
       format: (c: number) => formatStatementMoney(c, "cad"), directory: dir(rows), finder: { state: "ok", clients: [], lastVisits: null },
     }),
   );
-
 describe("the Clients tab matches the Studio tab's chrome and the approved grid", () => {
   it("breadcrumb and the title 'Clients this month' (the Studio tab keeps 'Monthly statements')", () => {
     const out = render();
@@ -48,9 +42,9 @@ describe("the Clients tab matches the Studio tab's chrome and the approved grid"
     const out = render([row({ paidCents: 123456 }), row({ clientId: "c2", name: "Grace Hopper", paidCents: 5000, awaitingCount: 1 })]);
     expect(out).toMatch(/<span class="block font-medium text-fg">\$1,234\.56<\/span><span class="block text-xs text-fg-muted">All confirmed<\/span>/);
     expect(out).toMatch(/\$50\.00<\/span><span class="block text-xs text-fg-muted">1 visit awaiting payment confirmation<\/span>/);
-    expect(out).not.toContain("Payment status"); // the column is gone; the words moved under the amount
+    expect(out).not.toContain("Payment status");
     const list = out.slice(out.indexOf("<tbody"), out.indexOf("</table>"));
-    expect(list).not.toContain("CAD"); // no currency suffix on a row, as on the Studio tab (CAD stays in the footnote totals line)
+    expect(list).not.toContain("CAD");
   });
   it("the reference draws no column heads: they are visually hidden (sr-only) but stay for assistive technology; one row per client", () => {
     const out = render([row(), row({ clientId: "c2", name: "Grace Hopper" })]);
@@ -61,11 +55,10 @@ describe("the Clients tab matches the Studio tab's chrome and the approved grid"
   });
   it("the page keeps its content area on the white ground, no tint (source guard) and formats money with thousands separators", () => {
     const src = readFileSync("app/(app)/financials/statements/page.tsx", "utf8");
-    expect(src).toContain('<div className="bg-surface min-[1140px]:-mx-[45px]">'); // the same breakout width as the Studio tab
+    expect(src).toContain('<div className="bg-surface min-[1140px]:-mx-[45px]">');
     expect(src).toContain("formatStatementMoney(c, currency)");
   });
 });
-
 describe("Find a client on the Studio tab", () => {
   const studioView = async (finder: unknown) => {
     const { StatementView } = await import("@/app/(app)/financials/statement/statement-view");
@@ -98,7 +91,6 @@ describe("Find a client on the Studio tab", () => {
     expect(src).toMatch(/<ClientFinder[^>]*monthVisits=\{null\}[^>]*showMonthCount=\{false\}/);
   });
 });
-
 describe("each client row has a real document action", () => {
   it("'Statement' opens that client's statement for the month (where Print and Export already work), styled as the reference's row button; there is no Invoice wording", () => {
     const out = render([row(), row({ clientId: "c2", name: "Grace Hopper" })]);
@@ -111,7 +103,6 @@ describe("each client row has a real document action", () => {
     expect(out).not.toMatch(/Invoice/);
   });
 });
-
 describe("the shared finder loader keeps its size cap and its states", () => {
   const load = async (clients: { id: string; name: string; preferredName: string | null; archived: boolean }[], over: Record<string, unknown> = {}) => {
     vi.resetModules();
@@ -146,7 +137,6 @@ describe("the shared finder loader keeps its size cap and its states", () => {
     expect(over.lastVisits).not.toHaveBeenCalled();
   });
 });
-
 describe("the Clients tab header and footnote follow the reference without dropping the explanation", () => {
   it("the header is the month then 'N clients with visits'; no tinted summary strip above the table", () => {
     const out = render([row(), row({ clientId: "c2", name: "Grace Hopper" })]);
@@ -167,7 +157,6 @@ describe("the Clients tab header and footnote follow the reference without dropp
     const { finderOptionLine } = await import("@/lib/finance/statement-screen");
     expect(finderOptionLine({ monthLabel: "November 2026", monthVisitCount: null, sameNameAsAnother: false, lastVisit: undefined, lastVisitsLoaded: false, showMonthCount: false })).toBe("");
     expect(finderOptionLine({ monthLabel: "November 2026", monthVisitCount: null, sameNameAsAnother: true, lastVisit: undefined, lastVisitsLoaded: false, showMonthCount: false })).toBe("Same name as another client");
-    // unchanged where counts are loaded: an unreadable month still says so on the Clients tab
     expect(finderOptionLine({ monthLabel: "November 2026", monthVisitCount: null, sameNameAsAnother: false, lastVisit: undefined, lastVisitsLoaded: false })).toBe("Visit count for November 2026 unavailable");
   });
 });

@@ -1,15 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-// Phase B2.4 — the DESTINATION-AWARE event-scope upgrade server action
-// (behavioral, mocked deps) plus source pins for the callback route + settings
-// card. The requested scope now DERIVES from the connection's chosen destination:
-// dedicated -> calendar.app.created, existing_owned -> calendar.events.owned.
-// Broad `calendar.events` (the old EVENT_WRITE_SCOPE) was REMOVED — it is
-// requested nowhere. The exact bound scope is carried on the OAuth state so the
-// callback can reject a destination/scope that changed.
-
 const jar = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
 vi.mock("next/headers", () => ({ cookies: vi.fn(async () => jar) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -45,7 +36,6 @@ vi.mock("@/lib/google-calendar/connection", () => ({
   beginDedicatedProvisioningAttempt: vi.fn(),
   markDedicatedProvisioningAmbiguous: vi.fn(),
 }));
-
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createOAuthState } from "@/lib/google-calendar/state";
 import { buildAuthorizationUrl } from "@/lib/google-calendar/oauth";
@@ -55,10 +45,7 @@ import {
   CALENDAR_EVENTS_OWNED_SCOPE,
 } from "@/lib/google-calendar/destination-scopes";
 import { startGoogleCalendarEventScopeUpgradeAction } from "@/app/(app)/settings/profile/google-calendar-actions";
-
-// Broad `calendar.events` — the prefix trap. It must NEVER be requested.
 const EVENTS_BROAD = "https://www.googleapis.com/auth/calendar.events";
-
 const mockCtx = (
   over: { connEnabled?: boolean; outboundEnabled?: boolean; active?: boolean; role?: string } = {},
 ) => {
@@ -71,7 +58,6 @@ const mockCtx = (
     },
   } as unknown as Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>);
 };
-
 const conn = (over: Record<string, unknown> = {}) =>
   ({
     connectionStatus: "connected",
@@ -79,14 +65,12 @@ const conn = (over: Record<string, unknown> = {}) =>
     destinationMode: "existing_owned",
     ...over,
   }) as unknown as Awaited<ReturnType<typeof getOwnConnectionMetadata>>;
-
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(createOAuthState).mockResolvedValue({ ok: true, state: "st", nonce: "no", codeChallenge: "cc" });
   vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn());
 });
 afterEach(() => vi.restoreAllMocks());
-
 describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived scope", () => {
   it("existing_owned requests ONLY calendar.events.owned (never broad calendar.events)", async () => {
     mockCtx();
@@ -99,7 +83,6 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
     expect(args.forceConsent).toBe(true);
     expect(jar.set).toHaveBeenCalledWith(expect.objectContaining({ sameSite: "lax", httpOnly: true }));
   });
-
   it("dedicated_app_created requests ONLY calendar.app.created (never broad calendar.events)", async () => {
     mockCtx();
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ destinationMode: "dedicated_app_created" }));
@@ -109,7 +92,6 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
     expect(args.scopes).toEqual([CALENDAR_APP_CREATED_SCOPE]);
     expect(args.scopes).not.toContain(EVENTS_BROAD);
   });
-
   it("BINDS destination.mode + the EXACT required scope onto the OAuth state (existing_owned)", async () => {
     mockCtx();
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ destinationMode: "existing_owned" }));
@@ -120,7 +102,6 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
       }),
     );
   });
-
   it("BINDS destination.mode + the EXACT required scope onto the OAuth state (dedicated)", async () => {
     mockCtx();
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ destinationMode: "dedicated_app_created" }));
@@ -131,7 +112,6 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
       }),
     );
   });
-
   it("rejects when NO destination has been chosen yet (mode null) — scope has nothing to derive from", async () => {
     mockCtx();
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ destinationMode: null }));
@@ -140,7 +120,6 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
     expect(buildAuthorizationUrl).not.toHaveBeenCalled();
     expect(createOAuthState).not.toHaveBeenCalled();
   });
-
   it("rejects an unknown/tampered destination mode (fail-closed)", async () => {
     mockCtx();
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ destinationMode: "something_else" }));
@@ -148,21 +127,18 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
     expect(r.ok).toBe(false);
     expect(buildAuthorizationUrl).not.toHaveBeenCalled();
   });
-
   it("rejects when the outbound sync flag is ON (never entangle scope + enablement)", async () => {
     mockCtx({ outboundEnabled: true });
     const r = await startGoogleCalendarEventScopeUpgradeAction();
     expect(r.ok).toBe(false);
     expect(buildAuthorizationUrl).not.toHaveBeenCalled();
   });
-
   it("rejects when the connection flag is OFF", async () => {
     mockCtx({ connEnabled: false });
     const r = await startGoogleCalendarEventScopeUpgradeAction();
     expect(r.ok).toBe(false);
     expect(buildAuthorizationUrl).not.toHaveBeenCalled();
   });
-
   it("rejects a non-owner practitioner (owner-only destination management)", async () => {
     mockCtx({ role: "member" });
     const r = await startGoogleCalendarEventScopeUpgradeAction();
@@ -170,7 +146,6 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
     if (!r.ok) expect(r.error).toMatch(/owner/i);
     expect(buildAuthorizationUrl).not.toHaveBeenCalled();
   });
-
   it("rejects when there is no existing connection to upgrade", async () => {
     mockCtx();
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(null);
@@ -179,11 +154,6 @@ describe("startGoogleCalendarEventScopeUpgradeAction — destination-derived sco
     expect(buildAuthorizationUrl).not.toHaveBeenCalled();
   });
 });
-
-// ---------------------------------------------------------------------------
-// Source pins — the callback route + settings card invariants the Vitest node
-// env can't exercise directly (updated to the B2.4 destination contract).
-// ---------------------------------------------------------------------------
 describe("callback route — source pins for the B2.4 destination guards", () => {
   const src = readFileSync(
     join(process.cwd(), "app/api/google-calendar/oauth/callback/route.ts"),
@@ -211,7 +181,6 @@ describe("callback route — source pins for the B2.4 destination guards", () =>
     expect(src).not.toMatch(/calendar_sync_outbox|calendar_event_links|events\.(insert|patch|delete)/);
   });
 });
-
 describe("settings card — B2.4 destination-driven UX source pins", () => {
   const src = readFileSync(
     join(process.cwd(), "app/(app)/settings/profile/GoogleCalendarCard.tsx"),

@@ -2,9 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { RESOLVED_CLEAR_CAP, resolvedStudioDismissalKeys } from "@/lib/dashboard/needs-attention-visibility";
 import type { NeedsAttention } from "@/lib/dashboard/needs-attention-model";
-
-// Privacy AP2 (#1357): a studio reminder's dismissal is cleared when the reminder resolves, so the same state returning later shows again.
-
 const needs = (over: Partial<NeedsAttention> = {}, studioIds: string[] = []): NeedsAttention =>
   ({
     clients: [],
@@ -19,7 +16,6 @@ const needs = (over: Partial<NeedsAttention> = {}, studioIds: string[] = []): Ne
     ...over,
   }) as unknown as NeedsAttention;
 const d = (itemKey: string, instanceToken = "x") => ({ itemKey, instanceToken });
-
 describe("resolvedStudioDismissalKeys", () => {
   it("a dismissed studio reminder that is no longer live is cleared", () => {
     expect(resolvedStudioDismissalKeys(needs(), [d("payment_setup:studio", "no_connect")])).toEqual(["payment_setup:studio"]);
@@ -43,9 +39,7 @@ describe("resolvedStudioDismissalKeys", () => {
   it("Codex P2: with 51+ expiring supplies the read was cut, so a supply dismissal beyond the cap is NOT cleared (other studio keys still are)", () => {
     const live = Array.from({ length: 50 }, (_, i) => `supply_expiry:s${String(i).padStart(2, "0")}`);
     const dismissals = [d("supply_expiry:s50", "2026-12-01"), d("supply_expiry:s00", "2026-12-01"), d("payment_setup:studio", "no_connect")];
-    // The 51st supply is beyond the cap; it is missing from the live list but has not resolved.
     expect(resolvedStudioDismissalKeys(needs({}, live), dismissals, { suppliesMayBeCapped: true })).toEqual(["payment_setup:studio"]);
-    // NEGATIVE CONTROL: with a complete supply list the same missing supply IS provably resolved.
     expect(resolvedStudioDismissalKeys(needs({}, live), dismissals, { suppliesMayBeCapped: false })).toEqual(["payment_setup:studio", "supply_expiry:s50"]);
   });
   it("the page passes the cap signal from the supplies read and the read exports its limit", () => {
@@ -61,7 +55,6 @@ describe("resolvedStudioDismissalKeys", () => {
     expect(out).toEqual([...out].sort());
   });
 });
-
 describe("the clear path is wired, owner-and-gate scoped, and touches nothing else", () => {
   const STACK = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
   const STORE = readFileSync("lib/dashboard/attention-dismissal-store.ts", "utf8");
@@ -82,7 +75,6 @@ describe("the clear path is wired, owner-and-gate scoped, and touches nothing el
     expect(fn).not.toMatch(/\.from\(|payment|balance|charge|settlement|studios|memberships/i);
   });
 });
-
 describe("0298 header and registry wording (Privacy ET-1, ET-4)", () => {
   it("the migration header no longer calls the columns opaque", () => {
     expect(readFileSync("supabase/migrations/0298_dashboard_attention_dismissals.sql", "utf8")).not.toContain("opaque");

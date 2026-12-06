@@ -12,22 +12,12 @@ import {
 } from "@/lib/calendar/practitioner-identity";
 import { PRACTITIONER_COLORS } from "@/lib/practitioner-colors";
 import type { AppointmentWithPractitionerColor } from "@/lib/booking/queries";
-
-// HON-48: the team calendar names each appointment's practitioner beside a
-// swatch in that practitioner's configured color. The card fill stays
-// service-colored, the name is always printed (color is never the only cue),
-// and appointment status (incl. no-show) stays distinguishable. Display only:
-// no new query, so which appointments a viewer sees is unchanged (HON-44).
-
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
 const MOBILE = read("app/(app)/calendar/CalendarMobileDayView.tsx");
 const HELPER = read("lib/calendar/practitioner-identity.ts");
-
-// A synthetic five-practitioner, part-time roster in America/Los_Angeles: one
-// appointment each, an hour apart, so every card renders on its own.
 const TZ = "America/Los_Angeles";
 const ROSTER = [
   { color: "rose", display_name: "Synthetic Practitioner A" },
@@ -36,7 +26,6 @@ const ROSTER = [
   { color: "indigo", display_name: "Synthetic Practitioner D" },
   { color: "not-a-token", display_name: "Synthetic Practitioner E" },
 ];
-// 2030-03-01 is PST (UTC-8): 18:00Z = 10:00 local.
 const appointments = ROSTER.map((p, i) => ({
   id: `synthetic-appointment-${i}`,
   starts_at: `2030-03-01T${18 + i}:00:00Z`,
@@ -47,7 +36,6 @@ const appointments = ROSTER.map((p, i) => ({
   service: null,
   practitioner: { id: `synthetic-practitioner-${i}`, ...p },
 } as unknown as AppointmentWithPractitionerColor));
-
 function renderDay(showPractitioner?: boolean): string {
   return renderToStaticMarkup(createElement(MobileDayTimeline, {
     date: "2030-03-01", appts: appointments, timedBlocks: [], recurringBreaks: [],
@@ -56,9 +44,7 @@ function renderDay(showPractitioner?: boolean): string {
     ...(showPractitioner === undefined ? {} : { showPractitioner }),
   }));
 }
-
 const bg = (token: string) => PRACTITIONER_COLORS.find((c) => c.token === token)!.bg;
-
 describe("calendarPractitionerIdentity", () => {
   it("returns the trimmed name and the configured color's swatch", () => {
     expect(calendarPractitionerIdentity({ color: "teal", display_name: "  Name  " }))
@@ -79,7 +65,6 @@ describe("calendarPractitionerIdentity", () => {
     expect(HELPER).not.toMatch(/supabase|createClient|from\(/);
   });
 });
-
 describe("mobile team day: five practitioners, each named in their color", () => {
   it("renders every practitioner's name and configured swatch on their own card", () => {
     const html = renderDay(true);
@@ -88,7 +73,6 @@ describe("mobile team day: five practitioners, each named in their color", () =>
     for (const token of ["rose", "amber", "emerald", "indigo"]) {
       expect(html).toContain(bg(token));
     }
-    // the unknown token resolves to neutral rather than breaking the card
     expect(html).toContain(bg("neutral"));
   });
   it("keeps studio-local times and the no-show status distinguishable", () => {
@@ -108,17 +92,13 @@ describe("mobile team day: five practitioners, each named in their color", () =>
     expect(MOBILE).toContain("showPractitioner={practitionerCapacityEnabled}");
   });
 });
-
 describe("desktop week card and preview", () => {
   it("the week card gates identity on the team calendar and keeps the service fill", () => {
     expect(DAYCOL).toMatch(
-      // HON-48: a team day column names its practitioner in the header bar,
-      // so its cards drop the in-card tag; the week card keeps it.
       /practitionerCapacityEnabled\s*&&\s*!teamColumn\s*\?\s*calendarPractitionerIdentity\(a\.practitioner\)\s*:\s*null/,
     );
     expect(DAYCOL).toMatch(/<PractitionerTag\s+identity=\{practitionerIdentity\}/);
     expect(DAYCOL).toContain("${appointmentCardClasses(a.service)}");
-    // The one-line card's swatch has its name in the hover title.
     expect(DAYCOL).toMatch(/practitionerIdentity\?\.name,/);
     expect(DAYCOL).toContain("title={[...titleParts, statusTag].filter(Boolean).join(\" · \")}");
   });
@@ -133,16 +113,11 @@ describe("desktop week card and preview", () => {
     expect(html).toContain("No-show");
   });
 });
-
-// Codex P2 on #1064: a separate practitioner row clipped short cards and pushed
-// the service row out of view. Short cards now carry the swatch + name on the
-// time row instead; the separate row appears only when every row fits.
 describe("short cards: the practitioner fits without displacing details", () => {
   const desktop = (h: number, serviceRow: boolean) =>
     practitionerRowFits(h, { bodyLinePx: CARD_LINE_PX.desktopBody, serviceRow });
   const mobile = (h: number, serviceRow: boolean) =>
     practitionerRowFits(h, { bodyLinePx: CARD_LINE_PX.mobileBody, serviceRow });
-
   it("no separate row on a 45-minute desktop card (43px) or a 30-minute mobile card (44px)", () => {
     expect(desktop(43, true)).toBe(false);
     expect(desktop(43, false)).toBe(false);
@@ -158,7 +133,6 @@ describe("short cards: the practitioner fits without displacing details", () => 
     expect(mobile(48, false)).toBe(true);
     expect(mobile(61, true)).toBe(true);
   });
-
   const card = (minutes: number) => ({
     id: `synthetic-short-${minutes}`,
     starts_at: "2030-03-01T18:00:00Z",
@@ -180,7 +154,6 @@ describe("short cards: the practitioner fits without displacing details", () => 
     client: html.indexOf("Synthetic short client"),
     service: html.indexOf("Synthetic service"),
   });
-
   it("a 30-minute mobile card names the practitioner on the time row, after the client", () => {
     const html = renderOne(30);
     expect(html.match(/data-practitioner-tag=""/g)).toHaveLength(1);

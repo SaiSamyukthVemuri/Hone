@@ -1,53 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-// ===========================================================================
-// HON-10 (DASH-NOTE-02): the "previous relevant note" must be a PREVIOUS note.
-// ===========================================================================
-//
-// Two selections feed it, and each showed the wrong thing in a way the existing
-// suites could not see, because every fixture put the prior history strictly
-// before an unbounded read:
-//
-//   1. The dashboard Today roster ("Before today" Remember line). The read had
-//      no boundary at all: no appointment, no time. A visit's OWN session (the
-//      one created when it was started), or any session after it, was a
-//      candidate, so the line could quote this visit's note back as the one
-//      from last time. The sibling prep loader on the same page already keys
-//      every request by appointment and excludes it.
-//
-//   2. The same read is `LIMIT 400` over the WHOLE roster, newest first. A full
-//      window cuts the oldest history of exactly the clients with the longest
-//      records, and a client with nothing inside it was rendered as having no
-//      history. A truncated read proves nothing about what it cut off.
-//
-//   3. The chart page's "From last visit" read ignored its error (`{ data }`
-//      only), so a failed read rendered as no note, and ordered by started_at
-//      alone, which is not a total order.
-//
-// Synthetic data only.
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
-
 import { createClient } from "@/lib/supabase/server";
 import { getBeforeTodayPreviews } from "@/lib/dashboard/before-today-previews";
-
 afterEach(() => vi.clearAllMocks());
-
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
-
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "aaaaaaaa-0000-0000-0000-00000000000a";
 const OTHER = "bbbbbbbb-0000-0000-0000-00000000000b";
 const APPT = "cccccccc-0000-0000-0000-00000000000c";
 const APPT_2 = "dddddddd-0000-0000-0000-00000000000d";
-// The visit being prepared for starts at 15:00Z.
 const STARTS_AT = "2026-10-20T15:00:00.000Z";
 const YESTERDAY = "2026-10-19T15:00:00.000Z";
-
 type Row = Record<string, unknown>;
-
 function session(id: string, clientId: string, startedAt: string, over: Row = {}): Row {
   return {
     id,
@@ -63,7 +29,6 @@ function session(id: string, clientId: string, startedAt: string, over: Row = {}
     ...over,
   };
 }
-
 function block(id: string, sessionId: string, cautionNote: string | null): Row {
   return {
     id,
@@ -88,9 +53,6 @@ function block(id: string, sessionId: string, cautionNote: string | null): Row {
     electrolysis_entries: [],
   };
 }
-
-// A PostgREST stand-in that honours `.limit(n)` on the sessions read, because
-// truncation is the whole subject of one case.
 function fakeSupabase(tables: Record<string, Row[]>) {
   return {
     from(table: string) {
@@ -110,7 +72,6 @@ function fakeSupabase(tables: Record<string, Row[]>) {
     },
   };
 }
-
 function use(tables: Record<string, Row[]>) {
   vi.mocked(createClient).mockResolvedValue(
     fakeSupabase({
@@ -123,11 +84,7 @@ function use(tables: Record<string, Row[]>) {
     }) as unknown as Awaited<ReturnType<typeof createClient>>,
   );
 }
-
 const VISIT = { clientId: CLIENT, appointmentId: APPT, startsAt: STARTS_AT };
-
-// The third argument is the roster's visits. On the unrepaired loader it is
-// ignored, which is the defect: the cases below fail by assertion, not by type.
 const previewFor = (visits: ReadonlyArray<typeof VISIT>) =>
   (getBeforeTodayPreviews as unknown as (
     s: string,
@@ -138,7 +95,6 @@ const previewFor = (visits: ReadonlyArray<typeof VISIT>) =>
     [...new Set(visits.map((v) => v.clientId))],
     visits,
   );
-
 describe("1 — the dashboard preview is the note BEFORE this visit", () => {
   it("this visit's own session (linked by appointment, started a little early) is not the previous note", async () => {
     use({
@@ -156,7 +112,6 @@ describe("1 — the dashboard preview is the note BEFORE this visit", () => {
     expect(p?.nextVisitNote).toBe("PRIOR plan");
     expect(p?.cautionNote).toMatch(/PRIOR caution/);
   });
-
   it("a session that starts after the visit's start is not a previous note", async () => {
     use({
       sessions: [
@@ -169,7 +124,6 @@ describe("1 — the dashboard preview is the note BEFORE this visit", () => {
     expect(JSON.stringify(p)).not.toMatch(/LATER/);
     expect(p?.nextVisitNote).toBe("PRIOR plan");
   });
-
   it("control: an unlinked session earlier the same day IS previous, and so is the prior day's when nothing else exists", async () => {
     use({
       sessions: [
@@ -181,7 +135,6 @@ describe("1 — the dashboard preview is the note BEFORE this visit", () => {
     const p = (await previewFor([VISIT])).get(APPT);
     expect(p?.nextVisitNote).toBe("EARLIER TODAY plan");
   });
-
   it("two bookings the same day: each visit is answered on its own, and the second sees the first visit as history", async () => {
     use({
       sessions: [
@@ -198,14 +151,11 @@ describe("1 — the dashboard preview is the note BEFORE this visit", () => {
       session_blocks: [block("b-prior", "prior", null)],
     });
     const m = await previewFor([VISIT, { clientId: CLIENT, appointmentId: APPT_2, startsAt: "2026-10-20T18:00:00.000Z" }]);
-    // The first visit never sees itself or the later visit.
     expect(JSON.stringify(m.get(APPT))).not.toMatch(/FIRST VISIT|SECOND VISIT/);
     expect(m.get(APPT)?.nextVisitNote).toBe("PRIOR plan");
-    // The second visit sees the first visit's note (core-memory-loop), never its own.
     expect(m.get(APPT_2)?.nextVisitNote).toBe("FIRST VISIT plan");
     expect(JSON.stringify(m.get(APPT_2))).not.toMatch(/SECOND VISIT/);
   });
-
   it("another client's visit never bounds this client's history", async () => {
     use({
       sessions: [session("prior", CLIENT, YESTERDAY, { next_session_note: "PRIOR plan" })],
@@ -217,29 +167,24 @@ describe("1 — the dashboard preview is the note BEFORE this visit", () => {
     expect(p?.nextVisitNote).toBe("PRIOR plan");
   });
 });
-
 describe("2 — a full 400-row window is not proof that a client has no history", () => {
   const filler = (n: number): Row[] =>
     Array.from({ length: n }, (_, i) =>
       session(`f-${i}`, OTHER, new Date(Date.parse("2026-10-18T00:00:00.000Z") - i * 3_600_000).toISOString()),
     );
   const oldNote = session("old", CLIENT, "2025-01-01T10:00:00.000Z", { next_session_note: "OLD plan" });
-
   it("a client whose only history was cut off by the cap is unavailable, not 'no history'", async () => {
-    // 400 newer rows fill the cap; CLIENT's one real session is row 401.
     use({ sessions: [...filler(400), oldNote], session_blocks: [block("b-old", "old", "OLD caution")] });
     const p = (await previewFor([VISIT])).get(APPT);
     expect(p?.unavailable).toBe(true);
     expect(p?.hasHistory).toBe(false);
   });
-
   it("control: one row under the cap, the same client genuinely has no history in the window", async () => {
     use({ sessions: filler(399), session_blocks: [] });
     const p = (await previewFor([VISIT])).get(APPT);
     expect(p?.unavailable).toBe(false);
     expect(p?.hasHistory).toBe(false);
   });
-
   it("control: a full window still serves a client whose newest note is inside it", async () => {
     use({
       sessions: [session("recent", CLIENT, YESTERDAY, { next_session_note: "RECENT plan" }), ...filler(399)],
@@ -250,7 +195,6 @@ describe("2 — a full 400-row window is not proof that a client has no history"
     expect(p?.nextVisitNote).toBe("RECENT plan");
   });
 });
-
 describe("3a — the loader behind the chart page 'From last visit'", () => {
   type Call = [string, ...unknown[]];
   function stub(result: { data: unknown; error: { code?: string } | null } | "throw") {
@@ -262,7 +206,6 @@ describe("3a — the loader behind the chart page 'From last visit'", () => {
         return b;
       };
     }
-    // The read ends at `.limit(n)` and is awaited: a few rows, not one.
     b.limit = async (...a: unknown[]) => {
       calls.push(["limit", ...a]);
       if (result === "throw") throw new Error("socket closed");
@@ -272,7 +215,6 @@ describe("3a — the loader behind the chart page 'From last visit'", () => {
     return calls;
   }
   const input = { studioId: STUDIO, clientId: CLIENT, before: STARTS_AT };
-
   it("a failed read is unavailable, not 'no note', and logs the code only", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     stub({ data: null, error: { code: "57014" } });
@@ -283,7 +225,6 @@ describe("3a — the loader behind the chart page 'From last visit'", () => {
     expect(line).not.toContain(CLIENT);
     log.mockRestore();
   });
-
   it("a rejected read is unavailable too", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     stub("throw");
@@ -291,7 +232,6 @@ describe("3a — the loader behind the chart page 'From last visit'", () => {
     expect((await loadPreviousVisitNote(input)).unavailable).toBe(true);
     log.mockRestore();
   });
-
   it("no earlier note is an answer, not a failure; the note is trimmed", async () => {
     const { loadPreviousVisitNote } = await import("@/lib/sessions/previous-visit-note");
     stub({ data: [], error: null });
@@ -299,7 +239,6 @@ describe("3a — the loader behind the chart page 'From last visit'", () => {
     stub({ data: [{ id: "s", started_at: YESTERDAY, next_session_note: "  PRIOR plan \n" }], error: null });
     expect(await loadPreviousVisitNote(input)).toEqual({ note: "PRIOR plan", unavailable: false, session: { id: "s", startedAt: YESTERDAY } });
   });
-
   it("is scoped to this studio and client, live and non-void, strictly earlier, ordered started_at then id", async () => {
     const { loadPreviousVisitNote } = await import("@/lib/sessions/previous-visit-note");
     const calls = stub({ data: [], error: null });
@@ -316,11 +255,7 @@ describe("3a — the loader behind the chart page 'From last visit'", () => {
     ]);
   });
 });
-
 describe("3b — HON-10 F4: a blank amended note does not hide the real one before it", () => {
-  // 0120's amendment RPC stores `p->>'next_session_note'` untrimmed, so an
-  // amended note can be "" or whitespace-only. The old read took the newest
-  // NON-NULL note, trimmed it, and rendered nothing, hiding an older real note.
   const row = (id: string, at: string, note: string | null) => ({ id, started_at: at, next_session_note: note });
   const input = { studioId: STUDIO, clientId: CLIENT, before: STARTS_AT };
   function stubRows(rows: unknown[]) {
@@ -329,7 +264,6 @@ describe("3b — HON-10 F4: a blank amended note does not hide the real one befo
     b.limit = async () => ({ data: rows, error: null });
     vi.mocked(createClient).mockResolvedValue(b as unknown as Awaited<ReturnType<typeof createClient>>);
   }
-
   it("a whitespace-only newest note is skipped; the older real note is shown", async () => {
     stubRows([row("new", YESTERDAY, "   \n "), row("old", "2026-10-10T10:00:00.000Z", "REAL plan")]);
     const { loadPreviousVisitNote } = await import("@/lib/sessions/previous-visit-note");
@@ -356,7 +290,6 @@ describe("3b — HON-10 F4: a blank amended note does not hide the real one befo
     expect(await loadPreviousVisitNote(input)).toEqual({ note: null, unavailable: true, session: null });
   });
 });
-
 describe("3c — HON-10 F3: the visits argument cannot be dropped", () => {
   it("the dashboard call passes the roster's visits as the third argument", () => {
     expect(read("app/(app)/dashboard/page.tsx")).toMatch(
@@ -369,7 +302,6 @@ describe("3c — HON-10 F3: the visits argument cannot be dropped", () => {
     );
   });
 });
-
 describe("3 — the chart page 'From last visit' read", () => {
   const PAGE = read("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx");
   const LOADER_PATH = "lib/sessions/previous-visit-note.ts";
@@ -380,12 +312,10 @@ describe("3 — the chart page 'From last visit' read", () => {
       return "";
     }
   };
-
   it("never discards the read's error: the page no longer takes `data` alone, and the loader reports unavailable", () => {
     expect(PAGE).not.toMatch(/const \{ data: previousWithNote \}/);
     expect(loaderSource()).toMatch(/unavailable/);
   });
-
   it("orders by started_at THEN id, the shared recency rule, so a tie has one answer", () => {
     const src = `${PAGE}\n${loaderSource()}`;
     expect(src).toMatch(
@@ -393,7 +323,6 @@ describe("3 — the chart page 'From last visit' read", () => {
     );
   });
 });
-
 describe("HON-10 identity: the note names the visit it was written on", () => {
   const row = (id: string | null, at: string | null, note: string | null) => ({ id, started_at: at, next_session_note: note });
   function stubRows(rows: unknown[]) {

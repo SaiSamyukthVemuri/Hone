@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 const fixture = vi.hoisted(() => ({ fail: "", empty: false, studios: [] as unknown[] }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/supabase/queries", () => ({ getSessionBlockAreasByBlockIds: async () => new Map() }));
@@ -35,11 +34,8 @@ vi.mock("@/lib/supabase/server", () => ({
     return query;
   } }),
 }));
-
 import { getPracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
-
 beforeEach(() => { fixture.fail = ""; fixture.empty = false; fixture.studios = []; });
-
 describe("DAT-002 metrics read failure is unknown, never zero activity", () => {
   it.each([
     "appointments", "payments", "completed", "linked_sessions", "charted_blocks",
@@ -51,7 +47,6 @@ describe("DAT-002 metrics read failure is unknown, never zero activity", () => {
     expect((result as Error).message).toMatch(/^Failed to load (practice metrics|procedure records)$/);
     expect(fixture.studios.every((id) => id === "studio-A")).toBe(true);
   });
-
   it("returns genuine zero counts only after successful empty reads", async () => {
     fixture.empty = true;
     const metrics = await getPracticeDashboardMetrics("studio-A", "America/Toronto", "week", { viewerIsOwner: true });
@@ -61,7 +56,6 @@ describe("DAT-002 metrics read failure is unknown, never zero activity", () => {
     expect(fixture.studios.length).toBeGreaterThan(0);
     expect(fixture.studios.every((id) => id === "studio-A")).toBe(true);
   });
-
   it("retains actual charting facts when every read succeeds", async () => {
     const metrics = await getPracticeDashboardMetrics("studio-A", "America/Toronto", "week", { viewerIsOwner: true });
     expect(metrics.chartedWithin24h).toEqual({ completedCount: 1, chartedWithin24hCount: 1 });

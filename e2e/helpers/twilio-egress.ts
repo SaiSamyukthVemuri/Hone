@@ -1,12 +1,6 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from "node:fs";
 import { E2E_TWILIO_EGRESS_FAKE } from "./twilio-egress-config";
 import { E2E_WEB_SERVER_ENV } from "./local-env";
-
-// TWILIO-EGRESS-FAKE (MSG-006). Reads what the lane's server tried to send to
-// Twilio, as recorded by e2e/helpers/twilio-egress-fake.cjs. The record file is
-// append-only and outlives a run, so a reader takes a MARK (the file's length)
-// before acting and reads only what was appended after it.
-
 export type TwilioEgressRecord = {
   t: string;
   pid: number;
@@ -18,13 +12,10 @@ export type TwilioEgressRecord = {
   toLast4?: string | null;
   bodyBytes?: number;
 };
-
 export type TwilioEgressMark = { offset: number };
-
 function logPath(): string {
   return E2E_WEB_SERVER_ENV.HONE_E2E_TWILIO_EGRESS_LOG;
 }
-
 export function markTwilioEgress(): TwilioEgressMark {
   if (!existsSync(logPath())) return { offset: 0 };
   const fd = openSync(logPath(), "r");
@@ -34,8 +25,6 @@ export function markTwilioEgress(): TwilioEgressMark {
     closeSync(fd);
   }
 }
-
-/** Every complete record appended since `mark`. */
 export function readTwilioEgress(mark: TwilioEgressMark): TwilioEgressRecord[] {
   if (!existsSync(logPath())) return [];
   const fd = openSync(logPath(), "r");
@@ -55,11 +44,6 @@ export function readTwilioEgress(mark: TwilioEgressMark): TwilioEgressRecord[] {
     .filter(Boolean)
     .map((line) => JSON.parse(line) as TwilioEgressRecord);
 }
-
-/**
- * globalSetup refuses a lane whose server would start without the fake: every
- * spec that reaches an SMS send would then contact the real Twilio API.
- */
 export function assertTwilioEgressFakeWired(serverEnv: Record<string, string> | undefined): void {
   if (
     (serverEnv?.NODE_OPTIONS ?? "").includes(E2E_TWILIO_EGRESS_FAKE) &&

@@ -1,10 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-
-// Manual late-cancel / no-show fee card: WHAT IT PRINTS, through react-dom/server on the real component
-// (output, not a source grep). Synthetic data, fake actions, no Stripe. Pins: the owner copy and amount on the
-// confirm button, the charge history (amount, type, status, time, refund), the unclear / pending / failed /
-// needs-action states, and that NO charge or retry control is offered while an attempt is in flight or unclear.
-
 const calls: string[] = [];
 vi.mock("@/app/(app)/calendar/[id]/manual-fee-actions", () => {
   const f = (name: string) => async () => { calls.push(name); return { ok: false as const, error: "not called" }; };
@@ -17,18 +11,15 @@ vi.mock("@/app/(app)/calendar/[id]/manual-fee-actions", () => {
     closeDeclinedFeeAttemptAction: f("close"),
   };
 });
-// SSR renders the real timestamp component empty (it fills in on the client), so print the ISO value to pin WHICH time is shown.
 vi.mock("@/components/formatted-date-time", async () => {
   const react = await import("react");
   return { FormattedDateTime: (p: { iso: string | null }) => react.createElement("time", { "data-iso": p.iso ?? "" }, p.iso ?? "") };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
-
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { ManualFeeChargeCard } = await import("@/app/(app)/calendar/[id]/ManualFeeChargeCard");
 const { projectFeeEligibility } = await import("@/lib/billing/manual-fee-card-view");
-
 const CARD = { id: "pm-1", brand: "visa", last4: "4242", exp_month: 1, exp_year: 2030, status: "active" };
 function attempt(over: Record<string, unknown> = {}) {
   return {
@@ -57,7 +48,6 @@ function render(attempts: unknown[], mode: "eligible" | "blocked" = "blocked", i
   const noShow = mode === "eligible" ? eligible(attempts) : blocked(attempts);
   const lateCancel = blocked(attempts.filter((a) => (a as { charge_type: string }).charge_type === "late_cancel"));
   const of = (e: object, type: string) => ({ ...e, existingAttempts: attempts.filter((a) => (a as { charge_type: string }).charge_type === type) });
-  // The page projects on the server (F1): the client component only ever sees the projection.
   const props = {
     appointmentId: "appt-1",
     lateCancel: projectFeeEligibility(of(lateCancel, "late_cancel") as never, new Date(), isOwner),
@@ -65,9 +55,7 @@ function render(attempts: unknown[], mode: "eligible" | "blocked" = "blocked", i
   };
   return renderToStaticMarkup(createElement(ManualFeeChargeCard as never, props as never));
 }
-// The card opens on "late_cancel"; these helpers use a late_cancel attempt so its panel is the one shown.
 const LC = { charge_type: "late_cancel" };
-
 describe("ready: the owner is told what will be charged, and the button shows amount and type", () => {
   const html = render([attempt({ ...LC })]);
   it("owner copy names the saved fixed amount and the type", () => {
@@ -79,7 +67,6 @@ describe("ready: the owner is told what will be charged, and the button shows am
     expect(html).toContain("Charge late cancellation fee ($50.00 CAD)");
   });
 });
-
 describe("states that must NOT offer a charge or a retry", () => {
   const noControls = (html: string) => {
     expect(html).not.toContain("Charge late cancellation fee");
@@ -121,7 +108,6 @@ describe("states that must NOT offer a charge or a retry", () => {
     expect(html).toContain("Charge failed.");
   });
 });
-
 describe("E1: Close declined attempt is offered only where it can apply", () => {
   const declined = { ...LC, status: "failed", failure_code: "card_declined", stripe_payment_intent_id: "pi_x" };
   it("a failed attempt holding a PaymentIntent that is not yet proven canceled: unclear panel WITH the close control, and still no charge control", () => {
@@ -147,10 +133,8 @@ describe("E1: Close declined attempt is offered only where it can apply", () => 
     expect(render([attempt({ ...LC, status: "weird", stripe_payment_intent_id: "pi_x" })])).not.toContain("fee-close-declined");
   });
 });
-
 describe("E1: after Close declined attempt and a refresh, the replacement fee can be prepared", () => {
   const PREPARE = "Prepare manual fee charge";
-  // The late-cancel tab (the one the card opens on) with eligibility as the server computes it AFTER the refresh.
   const renderLate = (attempts: unknown[], mode: "eligible" | "blocked", isOwner = true) => {
     const late = attempts.filter((a) => (a as { charge_type: string }).charge_type === "late_cancel");
     const base = mode === "eligible" ? { ...eligible(late), appointment: { ...eligible(late).appointment, status: "cancelled" } } : blocked(late);
@@ -196,12 +180,9 @@ describe("E1: after Close declined attempt and a refresh, the replacement fee ca
     expect(renderLate([attempt({ ...LC, status: "succeeded", charged_at: "2026-11-01T10:05:00.000Z" })], "eligible")).not.toContain(PREPARE);
   });
 });
-
 describe("C1: a fee of the OTHER type that holds the appointment means the card never offers Prepare", () => {
   const PREPARE = "Prepare manual fee charge";
   const ONE_FEE = "Only one manual fee can be taken per appointment";
-  // The card opens on late_cancel. Eligibility for that tab is (wrongly) YES with no late_cancel attempts; the other type's
-  // attempts reach the card only through the no_show projection. The card must not trust the eligibility flag alone.
   const renderWithOther = (other: Record<string, unknown>, lateEligible = true) => {
     const noShowRow = attempt({ charge_type: "no_show", ...other });
     const late = lateEligible ? { ...eligible([]), appointment: { ...eligible([]).appointment, status: "cancelled" } } : blocked([]);
@@ -240,7 +221,6 @@ describe("C1: a fee of the OTHER type that holds the appointment means the card 
     expect(renderWithOther({ status: "cancelled", cancelled_at: "2026-11-01T10:01:00.000Z" })).toContain(PREPARE);
   });
 });
-
 describe("charge history lists every attempt: amount, type, status, time, refund", () => {
   const rows = [
     attempt({ id: "a", ...LC, status: "succeeded", amount_cents: 5000, charged_at: "2026-11-02T10:00:00.000Z", refund_status: "succeeded", refund_amount_cents: 5000, stripe_refund_status: "succeeded", refunded_at: "2026-11-03T09:00:00.000Z" }),
@@ -255,7 +235,7 @@ describe("charge history lists every attempt: amount, type, status, time, refund
     expect(html).toContain("No-show fee");
   });
   it("each row has a truthful status label and the refund line only where there is one", () => {
-    expect(html).toContain("2026-11-01T10:00:00.000Z"); // every row shows when the attempt was made
+    expect(html).toContain("2026-11-01T10:00:00.000Z");
     expect(html).toContain("Charged");
     expect(html).toContain("Charge failed");
     expect(html).toContain("Cancelled before charging");
@@ -269,7 +249,6 @@ describe("charge history lists every attempt: amount, type, status, time, refund
     expect(failedRow).not.toContain("fee-history-refund");
   });
 });
-
 describe("refund status on a charged fee (shared R1 logic)", () => {
   const charged = (over: Record<string, unknown>) => render([attempt({ ...LC, status: "succeeded", charged_at: "2026-11-02T10:00:00.000Z", ...over })]);
   it("a never-refunded charge offers the refund button", () => {
@@ -292,13 +271,11 @@ describe("refund status on a charged fee (shared R1 logic)", () => {
     expect(html).not.toContain("Refund charge");
   });
 });
-
 describe("the card never calls an action while rendering", () => {
   it("rendering fires no charge, refund or prepare", () => {
     expect(calls).toEqual([]);
   });
 });
-
 describe("F3: 'nothing was taken' only where the provider fact supports it", () => {
   const cancelled = { status: "failed", failure_code: "requires_action_canceled", stripe_status: "canceled" };
   it("a requires_action cancel WITH the PaymentIntent and no capture says nothing was taken", () => {
@@ -321,7 +298,6 @@ describe("F3: 'nothing was taken' only where the provider fact supports it", () 
     expect(html).not.toContain("no money moved");
   });
 });
-
 describe("F1: the client receives no provider identifier", () => {
   const rich = attempt({
     ...LC, status: "succeeded", stripe_payment_intent_id: "pi_SECRET1", stripe_charge_id: "ch_SECRET2", charged_at: "2026-11-01T10:05:00.000Z",
@@ -331,7 +307,6 @@ describe("F1: the client receives no provider identifier", () => {
     const e = projectFeeEligibility({ ...eligible([rich]), existingAttempts: [rich] } as never, new Date(), true);
     const json = JSON.stringify(e);
     expect(json).not.toMatch(/stripe_/i);
-    // N1: a failed row carrying stored provider facts projects no stripe_* key either.
     const failed = attempt({ ...LC, status: "failed", failure_code: "requires_action_canceled", stripe_payment_intent_id: "pi_SECRET4", stripe_status: "canceled", stripe_charge_id: null });
     const fj = JSON.stringify(projectFeeEligibility({ ...eligible([failed]), existingAttempts: [failed] } as never, new Date(), true));
     expect(fj).not.toMatch(/stripe_/i);
@@ -345,7 +320,6 @@ describe("F1: the client receives no provider identifier", () => {
     expect(html).toContain("Refunded");
   });
 });
-
 describe("F2: a non-owner is never shown the Refund button", () => {
   const refundable = attempt({ ...LC, status: "succeeded", amount_cents: 5000, charged_at: "2026-11-01T10:05:00.000Z" });
   it("owner sees Refund charge; a non-owner projection does not", () => {

@@ -9,18 +9,11 @@ import {
 // @ts-expect-error - .mjs utility ships without type declarations
 import { loadOpenWikiIgnore } from "../../scripts/openwiki/paths.mjs";
 import { cleanupTmp, createFixture, git, isolateGitConfig, restoreGitConfig, write } from "./helpers";
-
-// WIKI-AUTO-01. The wiki documents the SOURCE HEAD: the newest first-parent
-// production commit whose own change touched a source path. Wiki-only and
-// .openwikiignore'd commits after it must never move it.
-
 beforeAll(isolateGitConfig);
 afterAll(restoreGitConfig);
 afterEach(cleanupTmp);
-
 const head = (fx: ReturnType<typeof createFixture>) =>
   discoverSourceHead(fx.work, git(fx.work, ["rev-parse", "HEAD"]), loadOpenWikiIgnore(fx.work));
-
 describe("discoverSourceHead", () => {
   it("skips a generated-only commit", () => {
     const fx = createFixture();
@@ -28,7 +21,6 @@ describe("discoverSourceHead", () => {
     expect(found.sourceHead).toBe(fx.source1);
     expect(found.skippedCommits).toEqual([fx.wiki1]);
   });
-
   it("skips .openwikiignore'd and authored-wiki commits, and stops at a real source change", () => {
     const fx = createFixture();
     const source2 = fx.commit({ "lib/feature.ts": "export const feature = 2;\n" }, "source: change");
@@ -37,7 +29,6 @@ describe("discoverSourceHead", () => {
     fx.commit({ "openwiki/INSTRUCTIONS.md": "# Instructions\n\nRevised.\n" }, "authored wiki input");
     expect(head(fx).sourceHead).toBe(source2);
   });
-
   it("follows the first parent: a merged wiki-only branch is not a source change", () => {
     const fx = createFixture();
     git(fx.work, ["switch", "--quiet", "-c", "openwiki/nightly-x"]);
@@ -46,7 +37,6 @@ describe("discoverSourceHead", () => {
     git(fx.work, ["merge", "--quiet", "--no-ff", "-m", "Merge wiki", "openwiki/nightly-x"]);
     expect(head(fx).sourceHead).toBe(fx.source1);
   });
-
   it("a merge whose first-parent diff touches source IS the source head", () => {
     const fx = createFixture();
     git(fx.work, ["switch", "--quiet", "-c", "feature"]);
@@ -55,14 +45,12 @@ describe("discoverSourceHead", () => {
     git(fx.work, ["merge", "--quiet", "--no-ff", "-m", "Merge feature", "feature"]);
     expect(head(fx).sourceHead).toBe(git(fx.work, ["rev-parse", "HEAD"]));
   });
-
   it("a move from source into openwiki/ still counts its source side", () => {
     const fx = createFixture();
     git(fx.work, ["mv", "lib/feature.ts", "openwiki/feature.ts"]);
     git(fx.work, ["commit", "--quiet", "-m", "move"]);
     expect(head(fx).sourceHead).toBe(git(fx.work, ["rev-parse", "HEAD"]));
   });
-
   it("refuses an unbounded walk instead of guessing, and says how far it looked (a count, not a SHA)", () => {
     const fx = createFixture();
     const tip = git(fx.work, ["rev-parse", "HEAD"]);
@@ -71,30 +59,25 @@ describe("discoverSourceHead", () => {
     );
   });
 });
-
 describe("assessLiveness", () => {
   const assess = (fx: ReturnType<typeof createFixture>, lastUpdate: unknown) => {
     const tip = git(fx.work, ["rev-parse", "HEAD"]);
     return assessLiveness(fx.work, { tip, sourceHead: head(fx).sourceHead, lastUpdate });
   };
   const valid = (value: unknown) => ({ state: "present-valid", value });
-
   it("live when gitHead is the source head", () => {
     const fx = createFixture();
     expect(assess(fx, valid({ status: "complete", gitHead: fx.source1 }))).toEqual({ state: "live", gitHead: fx.source1 });
   });
-
   it("live when gitHead was recorded after the last source change", () => {
     const fx = createFixture();
     expect(assess(fx, valid({ status: "complete", gitHead: fx.wiki1 }))).toEqual({ state: "live", gitHead: fx.wiki1, note: "recorded-after-source-change" });
   });
-
   it("stale once source changes after gitHead", () => {
     const fx = createFixture();
     fx.commit({ "lib/feature.ts": "export const feature = 3;\n" }, "source: change");
     expect(assess(fx, valid({ status: "complete", gitHead: fx.source1 })).state).toBe("stale");
   });
-
   it.each([
     ["missing metadata", { state: "absent" }, "missing"],
     ["malformed metadata, which is NOT missing metadata", { state: "present-invalid" }, "malformed"],
@@ -107,7 +90,6 @@ describe("assessLiveness", () => {
     expect(assess(fx, lastUpdate)).toMatchObject({ state: "invalid", problem });
   });
 });
-
 describe("committed state: existence is read from the tree, never from parsing", () => {
   const commitForced = (fx: ReturnType<typeof createFixture>, files: Record<string, string>) => {
     for (const [file, content] of Object.entries(files)) write(fx.work, file, content);
@@ -115,7 +97,6 @@ describe("committed state: existence is read from the tree, never from parsing",
     git(fx.work, ["commit", "--quiet", "-m", "state"]);
     return git(fx.work, ["rev-parse", "HEAD"]);
   };
-
   it("absent, present-valid and present-invalid are three states", () => {
     const fx = createFixture();
     const tip = commitForced(fx, { "state/valid.json": JSON.stringify({ a: 1 }), "state/broken.json": "{ not json", "state/dir.json/x": "{}" });
@@ -124,7 +105,6 @@ describe("committed state: existence is read from the tree, never from parsing",
     expect(readCommittedState(fx.work, tip, "state/broken.json")).toEqual({ state: "present-invalid" });
     expect(readCommittedState(fx.work, tip, "state/dir.json")).toEqual({ state: "present-invalid" });
   });
-
   it("existence ignores content entirely, and only the exact path counts", () => {
     const fx = createFixture();
     const tip = commitForced(fx, { "openwiki/.run.json": "{ not json", "openwiki/.run.json.example": "{}" });
@@ -132,7 +112,6 @@ describe("committed state: existence is read from the tree, never from parsing",
     expect(committedPathExists(fx.work, tip, "openwiki/.run")).toBe(false);
     expect(committedPathExists(fx.work, fx.wiki1, "openwiki/.run.json")).toBe(false);
   });
-
   it("a git failure is a failure, never 'absent'", () => {
     const fx = createFixture();
     expect(() => committedPathExists(fx.work, "f".repeat(40), "openwiki/.run.json")).toThrow();

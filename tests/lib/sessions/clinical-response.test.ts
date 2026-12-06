@@ -7,11 +7,6 @@ import {
   numbingStatusLabel,
   toleranceLabel,
 } from "@/lib/sessions/clinical-response";
-
-// PR #279 (Chloe real-charting feedback): numbing vocabulary + label-based
-// tolerance. Stored shapes are unchanged (tolerance_rating stays a 1-5 smallint;
-// numbing_status is a small allowlist + NULL), so legacy records map cleanly.
-
 describe("numbing vocabulary (item 1)", () => {
   it("allows exactly none/used (NULL = Not recorded)", () => {
     expect([...NUMBING_STATUSES]).toEqual(["none", "used"]);
@@ -34,7 +29,6 @@ describe("numbing vocabulary (item 1)", () => {
     ]);
   });
 });
-
 describe("tolerance labels (item 6) — labels over raw 1-5, storage unchanged", () => {
   it("offers five labeled options mapped to the stored 1-5 (best -> hardest)", () => {
     expect(TOLERANCE_OPTIONS.map((o) => o.value)).toEqual([5, 4, 3, 2, 1]);

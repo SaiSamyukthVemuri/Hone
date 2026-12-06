@@ -1,55 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
-// ===========================================================================
-// The browser lane's server environment: what is armed unconditionally, and
-// what must stay behind a switch.
-//
-// WHY THIS FILE EXISTS. `webServer.env` REPLACES `process.env` for the Next
-// server a browser run drives, so `E2E_WEB_SERVER_ENV` is the only place a
-// server-visible variable can come from. Some entries there are armed for
-// every run on purpose — the fake Resend transport, the route-fault marker —
-// each with a module-level guard that refuses to exist in a deployed runtime.
-// Others must be forwarded ONLY when the outer process asks, because arming
-// them for the whole lane would destroy the regression value of the ordinary
-// run.
-//
-// `HONE_SYNTHETIC_MACHINE_PROFILE` is firmly in the second group. Every real
-// machine model is evidence-gated and blocked, so the ordinary extended run is
-// itself the proof that no real model is ever offered. Arming the synthetic
-// profile lane-wide would delete that proof. This file is the guard that keeps
-// the spread conditional, asserted on the actual exported object.
-// ===========================================================================
-
 const LOCAL_ENV_PATH = path.resolve(__dirname, "../../e2e/helpers/local-env.ts");
 const SRC = readFileSync(LOCAL_ENV_PATH, "utf8");
-
-/** Comment-stripped, because the prose here legitimately discusses the flag. */
 const CODE = SRC.split("\n")
   .filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l))
   .join("\n");
-
-// local-env.ts runs `refuseHostedOverrides()` AT MODULE SCOPE and throws if any
-// of these point off the local stack. That guard is the e2e lane's safety model
-// and must not be weakened — but it means merely IMPORTING the module depends on
-// the ambient environment, and CI's validate lane carries a hosted
-// NEXT_PUBLIC_SUPABASE_URL. A first version of this file imported under the
-// inherited environment: 13/13 locally, 9 failures in CI on
-// "e2e refuses to run: NEXT_PUBLIC_SUPABASE_URL points away from the local
-// Supabase stack".
-//
-// So every load below pins the whole guarded set to local values first. The
-// test then measures its OWN inputs rather than whatever the runner happens to
-// export, which is what makes the result mean the same thing everywhere.
-/** The URL names refuseHostedOverrides iterates by string, invisible to a regex. */
 const GUARD_NAMES = [
   "NEXT_PUBLIC_SUPABASE_URL",
   "SUPABASE_DB_URL",
   "HONE_LOCAL_DB_URL",
   "E2E_SUPABASE_URL",
 ] as const;
-
 const LOCAL_GUARD_ENV: Record<string, string> = {
   NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
   SUPABASE_DB_URL: "postgresql://postgres:postgres@127.0.0.1:54322/postgres",
@@ -58,8 +20,6 @@ const LOCAL_GUARD_ENV: Record<string, string> = {
   STRIPE_SECRET_KEY: "",
   STRIPE_ALLOW_LIVE_MODE: "",
 };
-
-/** Load a fresh copy of the module under a given environment. */
 async function envUnder(
   vars: Record<string, string | undefined>,
 ): Promise<Record<string, string>> {
@@ -69,21 +29,16 @@ async function envUnder(
     if (v === undefined) vi.stubEnv(k, "");
     else vi.stubEnv(k, v);
   }
-  // `vi.stubEnv(k, "")` leaves an empty string rather than deleting, which is
-  // still falsy for an `=== "1"` test, so it models "not set" correctly here.
   const mod = await import("@/e2e/helpers/local-env");
   return mod.E2E_WEB_SERVER_ENV;
 }
-
 beforeEach(() => {
   vi.resetModules();
 });
-
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
 });
-
 describe("the synthetic machine profile is forwarded only on request", () => {
   it("is ABSENT from the server env when the outer process does not ask", async () => {
     const env = await envUnder({ HONE_SYNTHETIC_MACHINE_PROFILE: undefined });
@@ -92,38 +47,25 @@ describe("the synthetic machine profile is forwarded only on request", () => {
       "the ordinary browser run must stay gate-closed",
     ).toBe(false);
   });
-
   it("is PRESENT when the outer process sets exactly '1'", async () => {
     const env = await envUnder({ HONE_SYNTHETIC_MACHINE_PROFILE: "1" });
     expect(env.HONE_SYNTHETIC_MACHINE_PROFILE).toBe("1");
   });
-
   it.each(["0", "true", "yes", " 1", "1 ", "01"])(
     "stays absent for a near-miss value: %s",
     async (value) => {
-      // The server-side gate requires exactly "1". If this forward were looser
-      // than the gate, a run could believe it was gate-open and silently not
-      // be — the confusing failure this pins shut.
       const env = await envUnder({ HONE_SYNTHETIC_MACHINE_PROFILE: value });
       expect("HONE_SYNTHETIC_MACHINE_PROFILE" in env).toBe(false);
     },
   );
-
   it("forwards NOTHING else when asked for the synthetic profile", async () => {
-    // A conditional spread that accidentally carried a sibling would arm two
-    // things from one switch.
     const off = await envUnder({ HONE_SYNTHETIC_MACHINE_PROFILE: undefined });
     const on = await envUnder({ HONE_SYNTHETIC_MACHINE_PROFILE: "1" });
     const added = Object.keys(on).filter((k) => !(k in off));
     expect(added).toEqual(["HONE_SYNTHETIC_MACHINE_PROFILE"]);
   });
 });
-
 describe("the module-scope guard still refuses a hostile environment", () => {
-  // Found by this file failing in CI and not locally. The guard is why the
-  // loads above pin a local environment, so it is worth proving it still bites
-  // rather than only working around it: if it ever stopped throwing, the
-  // workaround above would hide that from every test in this file.
   it.each([
     ["NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co"],
     ["SUPABASE_DB_URL", "postgresql://u:p@db.example.supabase.co:5432/postgres"],
@@ -137,7 +79,6 @@ describe("the module-scope guard still refuses a hostile environment", () => {
       /e2e refuses to run/,
     );
   });
-
   it("refuses a live Stripe key", async () => {
     vi.resetModules();
     for (const [k, v] of Object.entries(LOCAL_GUARD_ENV)) vi.stubEnv(k, v);
@@ -146,13 +87,7 @@ describe("the module-scope guard still refuses a hostile environment", () => {
       /live Stripe key/,
     );
   });
-
   it("refuses STRIPE_ALLOW_LIVE_MODE=true", async () => {
-    // Codex found this gap at 9c6fbbe5 and it was real: the priming above
-    // CLEARS this variable before every import, so without this case a
-    // regression that stopped the guard rejecting it would leave every test in
-    // the file green. That is precisely the blindfold the other cases exist to
-    // prevent, and I had claimed coverage I did not have.
     vi.resetModules();
     for (const [k, v] of Object.entries(LOCAL_GUARD_ENV)) vi.stubEnv(k, v);
     vi.stubEnv("STRIPE_ALLOW_LIVE_MODE", "true");
@@ -160,11 +95,7 @@ describe("the module-scope guard still refuses a hostile environment", () => {
       /STRIPE_ALLOW_LIVE_MODE/,
     );
   });
-
   it("covers every condition refuseHostedOverrides actually guards", () => {
-    // A census rather than a list maintained by memory: every `process.env.X`
-    // the guard reads must appear in a refusal case above. This is what would
-    // have caught the STRIPE_ALLOW_LIVE_MODE omission without Codex.
     const guard = /function refuseHostedOverrides\([\s\S]*?\n}/.exec(SRC);
     expect(guard, "refuseHostedOverrides must exist to be censused").not.toBeNull();
     const guarded = new Set<string>(
@@ -186,19 +117,7 @@ describe("the module-scope guard still refuses a hostile environment", () => {
     ).toEqual([]);
   });
 });
-
 describe("the forwarded flag actually OPENS the gate in the e2e server", () => {
-  // THE TEST THAT WAS MISSING, and whose absence let a dead gate report green.
-  //
-  // Forwarding the flag and the server honouring it are two different claims.
-  // Everything above proves only the first. The gate is read in the Next server
-  // process, where `next start` sets NODE_ENV=production
-  // (node_modules/next/dist/bin/next: `NODE_ENV || defaultEnv`), and the old
-  // gate refused that value before reading the flag at all — so the browser
-  // spec's gate-open half could never execute, and silently proved nothing.
-  //
-  // This composes the REAL exported env with next's real NODE_ENV behaviour and
-  // asks the REAL gate. It is the join that neither side's own tests could see.
   async function gateUnderServerEnv(outerFlag: string | undefined) {
     vi.resetModules();
     for (const [k, v] of Object.entries(LOCAL_GUARD_ENV)) vi.stubEnv(k, v);
@@ -207,30 +126,21 @@ describe("the forwarded flag actually OPENS the gate in the e2e server", () => {
     const { syntheticProfileEnabled } = await import(
       "@/lib/machines/synthetic-profile"
     );
-    // What the server process actually sees: webServer.env, plus the NODE_ENV
-    // next assigns itself for `start`.
     return syntheticProfileEnabled({
       ...E2E_WEB_SERVER_ENV,
       NODE_ENV: "production",
     } as unknown as NodeJS.ProcessEnv);
   }
-
   it("OPENS when the outer process asks, despite next forcing NODE_ENV=production", async () => {
     expect(await gateUnderServerEnv("1")).toBe(true);
   });
-
   it("stays CLOSED in an ordinary run, which is the regression proof", async () => {
     expect(await gateUnderServerEnv(undefined)).toBe(false);
   });
-
   it("stays CLOSED for a near-miss flag value", async () => {
     expect(await gateUnderServerEnv("true")).toBe(false);
   });
-
   it("the e2e server env points at a LOCAL stack, which the gate requires", async () => {
-    // The gate's second lock. If this lane ever pointed at a hosted Supabase
-    // the gate would close and the half above would silently stop running, so
-    // pin the reason rather than leave it implicit.
     vi.resetModules();
     for (const [k, v] of Object.entries(LOCAL_GUARD_ENV)) vi.stubEnv(k, v);
     const { E2E_WEB_SERVER_ENV } = await import("@/e2e/helpers/local-env");
@@ -239,22 +149,13 @@ describe("the forwarded flag actually OPENS the gate in the e2e server", () => {
     );
   });
 });
-
 describe("the source keeps the precedent and the unconditional markers", () => {
   it("matches the precedent it was modelled on", () => {
-    // HONE_PERF_TIMING is the established pattern for exactly this problem and
-    // must keep its own conditional shape; if it is ever made unconditional,
-    // the reasoning this file cites has moved and should be re-read.
     expect(CODE).toMatch(
       /\.\.\.\(process\.env\.HONE_PERF_TIMING === "1" \? \{ HONE_PERF_TIMING: "1" \} : \{\}\),/,
     );
   });
-
   it("keeps the deliberately unconditional markers unconditional", () => {
-    // The two entries that ARE armed for every run, each with a module-level
-    // guard that refuses a deployed runtime. Listed so that "make it
-    // conditional" and "make it unconditional" are both visible decisions
-    // rather than silent drift in either direction.
     expect(CODE).toMatch(/^\s*HONE_E2E_FAKE_RESEND: "1",$/m);
     expect(CODE).toMatch(/^\s*HONE_E2E_ROUTE_FAULT: "1",$/m);
   });

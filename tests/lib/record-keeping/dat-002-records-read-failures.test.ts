@@ -1,14 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// DAT-002 follow-up (Privacy PEER-1087 N1): the /records and /records/print
-// loaders discarded the `error` of their reads, so a failed read rendered as
-// "no records" — on a printed compliance log, an empty log. Each now refuses
-// with a fixed message (the #981 pattern), which the route error boundary
-// renders as "could not load". Every read of every loader is failed in turn,
-// against a fixture where all of them run. Synthetic ids only.
-
 const state = vi.hoisted(() => ({ fail: null as string | null, calls: new Map<string, number>() }));
-
 const ROWS: Record<string, unknown[]> = {
   record_keeping_sterile_items: [{ id: "item-1", lot_number: "LOT-1", date_purchased: "2026-10-01" }],
   record_keeping_disinfectants: [{ id: "dis-1", date_prepared: "2026-10-01" }],
@@ -27,7 +18,6 @@ const ROWS: Record<string, unknown[]> = {
   ],
   practitioners: [{ id: "prac-1", display_name: "Practitioner A", email: "prac@example.test" }],
 };
-
 function fakeClient() {
   const builder = (table: string) => {
     const n = (state.calls.get(table) ?? 0) + 1;
@@ -49,21 +39,17 @@ function fakeClient() {
   };
   return { from: (table: string) => builder(table) };
 }
-
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
-
 const {
   getSterileItemRecords,
   getDisinfectantRecords,
   getExposureIncidentRecords,
   getLotTraceability,
 } = await import("@/lib/record-keeping/queries");
-
 beforeEach(() => {
   state.fail = null;
   state.calls = new Map();
 });
-
 async function readsOf(load: () => Promise<unknown>) {
   state.calls = new Map();
   await load();
@@ -71,7 +57,6 @@ async function readsOf(load: () => Promise<unknown>) {
   state.calls = new Map();
   return reads;
 }
-
 const LOADERS = [
   {
     name: "sterile item records",
@@ -98,7 +83,6 @@ const LOADERS = [
     reads: ["record_keeping_sterile_items#1", "session_blocks#1", "practitioners#1"],
   },
 ];
-
 describe("DAT-002 follow-up: /records loaders refuse a failed read", () => {
   for (const loader of LOADERS) {
     it(`${loader.name}: the fixture runs every read and returns records`, async () => {
@@ -108,7 +92,6 @@ describe("DAT-002 follow-up: /records loaders refuse a failed read", () => {
       expect(value).not.toBeNull();
       expect(JSON.stringify(value)).not.toBe("[]");
     });
-
     for (const read of loader.reads) {
       it(`${loader.name}: a failed ${read} refuses with a fixed message, not an empty result`, async () => {
         state.fail = read;

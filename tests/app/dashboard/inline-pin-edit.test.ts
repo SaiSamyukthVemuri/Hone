@@ -3,13 +3,11 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardQuickPin } from "@/app/(app)/dashboard/dashboard-quick-pin";
-
 const { add, edit } = vi.hoisted(() => ({ add: vi.fn(), edit: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/pinned-notes-actions", () => ({
   addClientPinnedNoteAction: add,
   editClientPinnedNoteAction: edit,
 }));
-
 const notes = [
   { id: "mine", text: "Winter travel", created_by_practitioner_id: "practitioner" },
   { id: "theirs", text: "Morning visits", created_by_practitioner_id: "alex" },
@@ -27,19 +25,16 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
-
 function render(isOwner: boolean, pinnedNotes = notes) {
   act(() => root.render(createElement(DashboardQuickPin, {
     clientId: "client", clientName: "Morgan", viewer: { isOwner, practitionerId: "practitioner" }, pinnedNotes,
   })));
 }
-
 function button(label: string) {
   const target = [...host.querySelectorAll("button")].find(el => (el.getAttribute("aria-label") ?? el.textContent) === label);
   if (!target) throw new Error(`Missing button ${label}`);
   return target;
 }
-
 function type(text: string) {
   const field = host.querySelector("textarea")!;
   const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
@@ -49,7 +44,6 @@ function type(text: string) {
   });
   return field;
 }
-
 describe("inline dashboard pinned notes", () => {
   it("shows every pin once and offers edit only to its author or the owner", () => {
     render(false);
@@ -58,7 +52,6 @@ describe("inline dashboard pinned notes", () => {
     render(true);
     expect(host.querySelectorAll('button[aria-label^="Edit pinned note"]')).toHaveLength(3);
   });
-
   it("uses the original text seen when opened even if another practitioner edits it while open", async () => {
     render(false);
     act(() => button("Edit pinned note for Morgan: Winter travel").click());
@@ -76,7 +69,6 @@ describe("inline dashboard pinned notes", () => {
     act(() => button("Cancel").click());
     expect(host.textContent).toContain("Newer note from another device");
   });
-
   it("saves a new pin through the existing add action without any edit metadata", async () => {
     render(false);
     act(() => button("Add pinned note for Morgan").click());
@@ -86,7 +78,6 @@ describe("inline dashboard pinned notes", () => {
     expect(edit).not.toHaveBeenCalled();
     expect(host.querySelector("textarea")).toBeNull();
   });
-  // The refreshed page tree after a save can arrive late or never; the saved note must not depend on it.
   it("draws a newly saved pin from the action's result when no refreshed tree ever arrives", async () => {
     render(true, []);
     add.mockResolvedValue({ id: "new-pin", text: "Allergic to adhesive tape.", created_by_practitioner_id: "practitioner" });
@@ -97,7 +88,6 @@ describe("inline dashboard pinned notes", () => {
     expect([...host.querySelectorAll("li")].map(el => el.textContent?.replace(/Edit$/, ""))).toEqual(["Allergic to adhesive tape."]);
     expect(host.textContent).toContain("Pinned");
   });
-
   it("then shows the pin once, not twice, when the refreshed tree carries it", async () => {
     render(true, []);
     add.mockResolvedValue({ id: "new-pin", text: "Allergic to adhesive tape.", created_by_practitioner_id: "practitioner" });
@@ -109,7 +99,6 @@ describe("inline dashboard pinned notes", () => {
     render(true, [{ id: "new-pin", text: "Changed elsewhere", created_by_practitioner_id: "practitioner" }]);
     expect([...host.querySelectorAll("li")].map(el => el.textContent?.replace(/Edit$/, ""))).toEqual(["Changed elsewhere"]);
   });
-
   it("draws an edited pin from the action's result when no refreshed tree arrives, and keeps the editor open on failure", async () => {
     render(false);
     edit.mockRejectedValueOnce(new Error("conflict"));

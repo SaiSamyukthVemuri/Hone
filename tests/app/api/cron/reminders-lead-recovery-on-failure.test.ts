@@ -1,12 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// LEAD-ALERT-01 (Codex P2 4254097611): when reminder processing FAILS, the
-// route still answers 500 with cron_route_failed exactly as before -- and the
-// bounded lead-alert recovery still runs, so an unrelated reminders failure
-// cannot stop lead retries.
-
 const h = vi.hoisted(() => ({ alerts: [] as Array<Record<string, unknown>>, recoveries: 0, order: [] as string[] }));
-
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
@@ -28,15 +21,12 @@ vi.mock("@/lib/platform-leads/alert-delivery", () => ({
     return { ran: true, summary: { ok: true, drained: true, attempted: 1, accepted: 1, failed: 0, expired: 0, retryScheduled: 0, other: 0, blocked: null, blockedAlerts: 0 } };
   },
 }));
-
 import { GET } from "@/app/api/cron/appointment-reminders/route";
-
 beforeEach(() => {
   h.alerts.length = 0;
   h.recoveries = 0;
   h.order.length = 0;
 });
-
 describe("reminders fail; lead recovery still runs", () => {
   it("answers 500 with cron_route_failed as before, THEN runs the bounded lead recovery", async () => {
     const res = await GET(new Request("https://hone.example/api/cron/appointment-reminders"));

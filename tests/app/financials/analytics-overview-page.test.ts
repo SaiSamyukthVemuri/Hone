@@ -1,10 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 vi.mock("server-only", () => ({}));
-
 const calls = vi.hoisted(() => ({ jurisdiction: 0, load: 0, role: "owner", result: null as unknown }));
-
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ practitioner: { role: calls.role }, studio: { id: "studio-1", timezone: "America/Toronto" } }),
 }));
@@ -20,12 +17,9 @@ vi.mock("@/lib/business-analytics/server/overview-read", () => ({
     return calls.result ?? { access: "granted", ok: false, reason: "read_failed", notices: [] };
   },
 }));
-
 import AnalyticsOverviewPage from "@/app/(app)/financials/analytics/page";
 import { STATEMENTS_OWNER_ONLY } from "@/lib/finance/statement-screen";
-
 beforeEach(() => Object.assign(calls, { jurisdiction: 0, load: 0, role: "owner", result: null }));
-
 describe("the Overview page: owner gate before any read", () => {
   it("every role but owner sees the owner-only sentence and NO read is made", async () => {
     for (const role of ["practitioner", "assistant", "admin", "", "OWNER"]) {
@@ -42,7 +36,6 @@ describe("the Overview page: owner gate before any read", () => {
     expect(JSON.stringify(tree)).toContain("Nothing is shown rather than a partial figure");
   });
 });
-
 describe("dates that were not accepted keep the controls, so the range can be corrected", () => {
   it("shows the header, the controls with what was submitted, and the reason beside them, not an error that replaces the screen", async () => {
     calls.result = {
@@ -62,10 +55,9 @@ describe("dates that were not accepted keep the controls, so the range can be co
     expect(html).toContain("The dates were not accepted (range reversed).");
     expect(html).toContain("Ada Example");
     expect(html).not.toContain("could not be read right now");
-    expect(html).not.toMatch(/data-figure=/); // no figure is drawn without a period
+    expect(html).not.toMatch(/data-figure=/);
   });
 });
-
 describe("the corrected-dates form echoes only a plain date", () => {
   const render = async (from: string, to: string) => {
     calls.result = {

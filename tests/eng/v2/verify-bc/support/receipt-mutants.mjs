@@ -1,27 +1,19 @@
-// Unsafe receipt-layer mutants, built by wrapping the real receipts.mjs exports (never by reading them).
-
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-
 export function canon(v) {
   if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
   if (v && typeof v === "object") return "{" + Object.keys(v).sort().map((k) => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
   return JSON.stringify(v);
 }
-/** The checksum as observed from the black box: sha256 of the canonical JSON of every other field. */
 export function checksumOf(rec) {
   const { checksum, ...rest } = rec;
   void checksum;
   return crypto.createHash("sha256").update(canon(rest)).digest("hex");
 }
-
 const DECISIONS = ["NOT_OPEN", "DRAFT_HOLD", "NEEDS_REFRESH", "CI_FAILED", "EXTERNAL_BLOCKED", "CI_NOT_STARTED", "CI_INCOMPLETE", "CI_PENDING", "EXTERNAL_PENDING", "REVIEW_MISSING", "FINDINGS_OPEN", "CANDIDATE_READY_FOR_HUMAN_REVIEW", "UNKNOWN"];
 const REASONS = ["read_failed", "malformed", "pr_key_moved", "unstable_snapshot", "ci_candidate_listing_too_large", "review_evidence_too_large", "external_contexts_too_large", "unrecognized_ci_status", "unrecognized_ci_conclusion", "unrecognized_context_state", "base_ref", "base_ref_changed", "shared_head", "base_history_unverified", "fork_head", "diff_too_large", "ci_definition_changed", "ci_definition_mismatch"];
 const KEYS = JSON.stringify(["checksum", "decision", "evidenceHash", "head", "observed_at", "pr", "reasons", "schema", "tool_version"]);
-
-/** Independent receipt validator, from README "Diagnostic receipts" (pass 2: schema, checksum and reasons rule are
- * documented; tool_version is null or the report's toolVersion format). */
 export function receiptProblem(rec) {
   if (!rec || typeof rec !== "object" || Array.isArray(rec)) return "not an object";
   if (JSON.stringify(Object.keys(rec).sort()) !== KEYS) return `keys ${Object.keys(rec).sort()}`;
@@ -36,12 +28,9 @@ export function receiptProblem(rec) {
   if (rec.checksum !== checksumOf(rec)) return "checksum";
   return null;
 }
-
-/** The publication name observed from the black box: <observed_at compact>-pr<pr>-<pid>-<16 hex>.json */
 function finalName(rec) {
   return `${String(rec.observed_at).replace(/[-:]/g, "").replace(/\.\d+/, "")}-pr${rec.pr}-${process.pid}-${crypto.randomBytes(8).toString("hex")}.json`;
 }
-
 export const RECEIPT_MUTANTS = {
   "R-M1 accepts a tampered checksum": (real) => ({
     ...real,
@@ -108,7 +97,6 @@ export const RECEIPT_MUTANTS = {
       return { ok: true, receipt: { ...rec, checksum: checksumOf(rec) } };
     },
   }),
-  // Pass 2 mutants (README "Diagnostic receipts" at 738a4537).
   "R-M7 overwriting publish (rename instead of an exclusive link)": (real) => ({
     ...real,
     writeReceipt: (dir, rec) => {
@@ -238,7 +226,6 @@ export const RECEIPT_MUTANTS = {
     },
   }),
 };
-
 export async function receiptsApi(receiptsModulePath, mutant) {
   const m = await import(receiptsModulePath);
   const real = { receiptFrom: m.receiptFrom, writeReceipt: m.writeReceipt, readReceipts: m.readReceipts, parseReceipt: m.parseReceipt };

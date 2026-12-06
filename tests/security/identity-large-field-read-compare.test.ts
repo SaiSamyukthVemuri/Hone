@@ -1,13 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
-// Privacy R1 (#1328), closed by 0281: a long field has no URL condition, so the compare happens INSIDE the database in one
-// statement (update_client_profile_if_unchanged). The action must not read-then-write and must not build a conditional
-// UPDATE chain any more. Source pin.
 const src = readFileSync(join(process.cwd(), "app/(app)/clients/[id]/actions.ts"), "utf8");
 const fn = src.slice(src.indexOf("export async function updateClientAction"), src.indexOf("export async function archiveClientAction"));
-
 describe("updateClientAction saves through the atomic database function", () => {
   it("sends the patch and the loaded values to update_client_profile_if_unchanged in one call", () => {
     expect(fn).toContain('supabase.rpc("update_client_profile_if_unchanged"');

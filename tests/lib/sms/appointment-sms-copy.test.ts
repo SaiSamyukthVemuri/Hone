@@ -14,10 +14,8 @@ import {
 } from "@/lib/sms/appointment-sms-copy";
 import { GSM7_SEGMENT_UNITS, gsm7Units } from "@/lib/sms/gsm7";
 import { isHelpKeyword, isStopKeyword } from "@/lib/sms/twilio";
-
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const disclosure = APPOINTMENT_SMS_CONSENT_DISCLOSURE.join(" ");
-
 describe("the opt-in disclosure carries every required element", () => {
   it("names Hone and the studio (server-resolved name) in the label", () => {
     expect(appointmentSmsConsentLabel("Glow Studio")).toBe(
@@ -37,7 +35,6 @@ describe("the opt-in disclosure carries every required element", () => {
     expect(APPOINTMENT_SMS_CONSENT_V1.label).toBe("Text me appointment confirmations and reminders.");
   });
 });
-
 describe("the waitlist notice beside the stored v2 question", () => {
   const n = WAITLIST_SMS_NOTICE_LINES.join(" ");
   it("names Hone and the studio, frequency, rates, HELP/STOP, per-studio scope and not-a-condition", () => {
@@ -55,7 +52,6 @@ describe("the waitlist notice beside the stored v2 question", () => {
     expect(read("lib/waitlist/prospect-sms-consent.ts")).toContain('SMS_JOIN_CONSENT_TEXT_VERSION = "waitlist_sms_operational_v2"');
   });
 });
-
 describe("auto-replies", () => {
   it("HELP reply is GSM-7 and one segment", () => {
     const u = gsm7Units(APPOINTMENT_SMS_HELP_REPLY);
@@ -71,7 +67,6 @@ describe("auto-replies", () => {
     expect(isStopKeyword("HELP")).toBe(false);
   });
 });
-
 describe("one source: the form, the route and the evidence page use it", () => {
   it("the booking form renders the shared consent component with the server studio name", () => {
     const form = read("app/book/[slug]/PublicBookForm.tsx");
@@ -105,7 +100,6 @@ describe("one source: the form, the route and the evidence page use it", () => {
     }
   });
 });
-
 describe("public wording stays true (STOP scope, who is texted, who operates Hone)", () => {
   const files = ["app/sms-consent/page.tsx", "app/sms-terms/page.tsx", "app/privacy/page.tsx", "app/terms/page.tsx"];
   const flat = (p: string) => read(p).replace(/&rsquo;/g, "'").replace(/\s+/g, " ").replace(/\{" "\}/g, " ");
@@ -139,7 +133,6 @@ describe("public wording stays true (STOP scope, who is texted, who operates Hon
     for (const f of ["app/privacy/page.tsx", "app/terms/page.tsx"]) expect(read(f), f).toContain("Hone Care, Inc.");
   });
 });
-
 describe("the read-only copies are renderable from a SERVER page (no event handler in preview)", () => {
   for (const f of ["components/sms/AppointmentSmsConsent.tsx", "components/sms/WaitlistSmsConsentFieldset.tsx"]) {
     it(`${f}: the preview branch carries no onChange`, () => {
@@ -148,12 +141,10 @@ describe("the read-only copies are renderable from a SERVER page (no event handl
       const dc = src.indexOf("defaultChecked: false", start);
       expect(start, f).toBeGreaterThan(-1);
       expect(dc, f).toBeGreaterThan(start);
-      // Everything from the spread's opening to the preview object's end must carry no handler.
       expect(src.slice(start, src.indexOf("}", dc)), f).not.toMatch(/onChange/);
     });
   }
 });
-
 describe("the evidence page's screenshots", () => {
   it("every screenshot the page references exists under public/ as a real PNG, with the right dimensions", () => {
     const page = read("app/sms-consent/page.tsx");
@@ -170,7 +161,6 @@ describe("the evidence page's screenshots", () => {
     expect(read("middleware.ts")).toMatch(/\.\*\\\\\.\(\?:svg\|png/);
   });
 });
-
 describe("preview renders carry no function-valued prop on any host element (the server-render rule)", () => {
   type El = { type: unknown; props?: Record<string, unknown> } | string | number | null | undefined | boolean | El[];
   function offenders(node: El, out: string[] = []): string[] {
@@ -178,7 +168,6 @@ describe("preview renders carry no function-valued prop on any host element (the
     if (!node || typeof node !== "object") return out;
     const { type, props = {} } = node as { type: unknown; props?: Record<string, unknown> };
     if (typeof type === "function") {
-      // A component element: expand it so its host output is checked too.
       try { offenders((type as (p: unknown) => El)(props), out); } catch { /* a component needing a runtime is not expanded */ }
       return out;
     }

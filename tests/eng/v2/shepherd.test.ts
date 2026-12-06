@@ -4,7 +4,6 @@ import { spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-
 // prettier-ignore
 // @ts-expect-error - .mjs utility ships without type declarations
 import { detectToolVersion, runShepherdCli } from "../../../scripts/eng/v2/cli-shepherd.mjs";
@@ -21,16 +20,6 @@ import { readReceipts } from "../../../scripts/eng/v2/receipts.mjs";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { classify } from "../../../scripts/classify-changes.mjs";
 import { BASE_800, HEAD_800, RUN_800, fakeGhSpawn, load, routes800 } from "./support/fake-github";
-
-// ===========================================================================
-// ENG-LOOP V1 05C: the shepherd command.
-//   * JSON mode writes only JSON to stdout, usage and internal errors included;
-//   * every field the directive requires is present;
-//   * exit codes: 0 candidate (advisory), 4 not a candidate, 3 UNKNOWN, 2 usage;
-//   * no GitHub mutation: every request is a GET or a GraphQL query;
-//   * the dedicated token never reaches stdout, stderr or a receipt.
-// ===========================================================================
-
 const ROOT = path.resolve(__dirname, "..", "..", "..");
 const TOKEN = "github_pat_SHEPHERDtestTOKENshepherd0123456789";
 const TOOL = `eng-loop-v1@${"d".repeat(40)}`;
@@ -57,12 +46,10 @@ const REQUIRED_FIELDS = [
   "nextAction",
   "humanMergeRequired",
 ];
-
 function sink() {
   let text = "";
   return { write: (s: string) => void (text += s), text: () => text };
 }
-
 function inProcess(argv: string[], routes = routes800(), env: any = { PATH: process.env.PATH, HONE_ENG_READ_TOKEN: TOKEN }) {
   const dir = mkdtempSync(path.join(tmpdir(), "hone-shepherd-test-"));
   const out = sink();
@@ -85,7 +72,6 @@ function inProcess(argv: string[], routes = routes800(), env: any = { PATH: proc
     rmSync(dir, { recursive: true, force: true });
   }
 }
-
 describe("shepherd: #800 end to end through the real primitive (recorded answers, fake gh)", () => {
   it("JSON mode prints one JSON report with every required field, and exits 4 for DRAFT_HOLD", () => {
     const r = inProcess(["shepherd", "800", "--json"]);
@@ -114,7 +100,6 @@ describe("shepherd: #800 end to end through the real primitive (recorded answers
     ]);
     expect(r.stderr).toBe("");
   });
-
   it("performs no GitHub mutation: every request is a REST GET or a GraphQL query", () => {
     const r = inProcess(["shepherd", "800", "--json"]);
     expect(r.calls).toHaveLength(30);
@@ -127,7 +112,6 @@ describe("shepherd: #800 end to end through the real primitive (recorded answers
       }
     }
   });
-
   it("the dedicated token reaches only the child's environment — never stdout, stderr or a receipt", () => {
     const r = inProcess(["shepherd", "800", "--json"]);
     expect(r.stdout).not.toContain(TOKEN);
@@ -135,7 +119,6 @@ describe("shepherd: #800 end to end through the real primitive (recorded answers
     expect(JSON.stringify(r.receipts)).not.toContain(TOKEN);
     expect(r.calls.every((c: any) => !c.args.join(" ").includes(TOKEN) && c.env.GH_TOKEN === TOKEN)).toBe(true);
   });
-
   it("writes one valid diagnostic receipt with exactly the closed fields", () => {
     const r = inProcess(["shepherd", "800", "--json"]);
     expect(r.receipts.complete).toBe(true);
@@ -155,7 +138,6 @@ describe("shepherd: #800 end to end through the real primitive (recorded answers
     );
     expect(inProcess(["shepherd", "800", "--json", "--no-receipt"]).receipts.receipts).toHaveLength(0);
   });
-
   it("text mode prints the same facts for a person, the receipt state included, and says a human merges", () => {
     const r = inProcess(["shepherd", "800"]);
     expect(r.code).toBe(EXIT.NOT_CANDIDATE);
@@ -167,7 +149,6 @@ describe("shepherd: #800 end to end through the real primitive (recorded answers
     expect(r.stdout).toContain("a human authorizes it");
     expect(() => JSON.parse(r.stdout)).toThrow();
   });
-
   it("synthetic clean #800 — marked ready, its one open thread resolved by the human resolver — is a candidate: exit 0, still a human's merge", () => {
     const routes = routes800();
     const keyRoute = `pr-key {"n":800,"name":"Hone","owner":"SaiSamyukthVemuri"}`;
@@ -193,7 +174,6 @@ describe("shepherd: #800 end to end through the real primitive (recorded answers
     });
     expect(r.receipts.receipts[0]).toMatchObject({ decision: "CANDIDATE_READY_FOR_HUMAN_REVIEW" });
   });
-
   it("a read failure is UNKNOWN (exit 3), names the endpoint, and is never green", () => {
     const routes = routes800();
     delete routes[`repos/SaiSamyukthVemuri/Hone/actions/workflows/289443461/runs?head_sha=${HEAD_800}&event=pull_request&per_page=100`];
@@ -205,7 +185,6 @@ describe("shepherd: #800 end to end through the real primitive (recorded answers
     expect(report.instrumentation.failedRequests).toBe(1);
   });
 });
-
 describe("shepherd: the injected clock dates the evidence and never times the requests", () => {
   it("a clock that reads as an ISO string still yields a finite latency and that observation time", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-shepherd-clock-"));
@@ -231,7 +210,6 @@ describe("shepherd: the injected clock dates the evidence and never times the re
     }
   });
 });
-
 describe("shepherd: text mode escapes every value, and the injected timer is the one that times requests", () => {
   it("a base branch named with a bidirectional override or a control character prints escaped", () => {
     const routes = routes800();
@@ -245,7 +223,6 @@ describe("shepherd: text mode escapes every value, and the injected timer is the
     expect(r.stdout).not.toMatch(/[\u202e\u2066\u001b]/);
     expect(r.stdout).toContain("feat/\\u{202e}evil\\u{2066}x\\u{001b}[31m");
   });
-
   it("the documented timer option is called for each request", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-shepherd-timer-"));
     try {
@@ -267,7 +244,6 @@ describe("shepherd: text mode escapes every value, and the injected timer is the
       rmSync(dir, { recursive: true, force: true });
     }
   });
-
   it("an argv that is not a list of strings is a usage error, not an exception", () => {
     for (const argv of [undefined, null, "shepherd 800", ["shepherd", 800]]) {
       const err = sink();
@@ -276,7 +252,6 @@ describe("shepherd: text mode escapes every value, and the injected timer is the
     }
   });
 });
-
 describe("shepherd: the tool version is established or null, never a placeholder", () => {
   it("no git, or a HEAD that is not a SHA, gives null; a clean or dirty checkout gives its SHA", () => {
     const sha = "e".repeat(40);
@@ -288,14 +263,12 @@ describe("shepherd: the tool version is established or null, never a placeholder
     );
   });
 });
-
 describe("shepherd: exit codes and usage", () => {
   it("only CANDIDATE_READY_FOR_HUMAN_REVIEW exits 0; UNKNOWN exits 3; every other decision exits 4", () => {
     for (const d of DECISIONS) {
       expect(exitCodeFor(d), d).toBe(d === "CANDIDATE_READY_FOR_HUMAN_REVIEW" ? 0 : d === "UNKNOWN" ? 3 : 4);
     }
   });
-
   it("a usage error exits 2; in JSON mode stdout is one full report — every required field, UNKNOWN, never a second shape", () => {
     for (const argv of [["shepherd"], ["shepherd", "abc"], ["shepherd", "0"], ["shepherd", "810", "extra"], ["shepherd", "810", "--bogus"]]) {
       const json = inProcess([...argv, "--json"]);
@@ -319,7 +292,6 @@ describe("shepherd: exit codes and usage", () => {
       expect(text.stderr).toContain("usage:");
     }
   });
-
   it("a receipt that cannot be written is reported on stderr and changes neither the decision nor the exit code", () => {
     const blocked = mkdtempSync(path.join(tmpdir(), "hone-shepherd-blocked-"));
     try {
@@ -346,11 +318,7 @@ describe("shepherd: exit codes and usage", () => {
     }
   });
 });
-
 describe("shepherd: a module that cannot load is still one report (Codex P2 on #817, comment 4218801301)", () => {
-  // The bug: cli.mjs awaited import("./v2/cli-shepherd.mjs") outside any guard, and that module statically
-  // imports the checkout's classifier through local-ci.mjs. A classifier that cannot load (a PR under review
-  // leaving it invalid) gave exit 1, a Node stack trace and ZERO stdout bytes in JSON mode.
   const isolatedCopy = () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-shepherd-load-"));
     cpSync(path.join(ROOT, "scripts", "eng"), path.join(dir, "scripts", "eng"), { recursive: true });
@@ -363,7 +331,6 @@ describe("shepherd: a module that cannot load is still one report (Codex P2 on #
     return spawnSync(process.execPath, [path.join(dir, "scripts/eng/cli.mjs"), ...argv], { cwd: dir, env, encoding: "utf8", timeout: 60_000 });
   };
   const breakFile = (dir: string, rel: string) => writeFileSync(path.join(dir, rel), "export function classify( { this is not valid JavaScript\n");
-
   it("an unloadable classifier: JSON mode prints the common internal-error report, exit 1, one stderr line", () => {
     const dir = isolatedCopy();
     try {
@@ -389,7 +356,6 @@ describe("shepherd: a module that cannot load is still one report (Codex P2 on #
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
-
   it("text mode: exit 1, nothing on stdout, the same one stderr line", () => {
     const dir = isolatedCopy();
     try {
@@ -402,7 +368,6 @@ describe("shepherd: a module that cannot load is still one report (Codex P2 on #
       rmSync(dir, { recursive: true, force: true });
     }
   }, 120_000);
-
   it("even when the report's own module cannot load, JSON mode prints the same report shape, nothing guessed", () => {
     const dir = isolatedCopy();
     try {
@@ -420,7 +385,6 @@ describe("shepherd: a module that cannot load is still one report (Codex P2 on #
     }
   }, 120_000);
 });
-
 describe("shepherd: the real CLI, as Claude Code runs it", () => {
   it("without the dedicated token: exit 3, pure JSON on stdout, UNKNOWN(read_failed), no request, a receipt", () => {
     const dir = mkdtempSync(path.join(tmpdir(), "hone-shepherd-cli-"));
@@ -445,7 +409,6 @@ describe("shepherd: the real CLI, as Claude Code runs it", () => {
         instrumentation: { requests: 0, stage: "transport" },
       });
       expect(report.blocking.detail).toContain("HONE_ENG_READ_TOKEN");
-      // Established from this checkout's git HEAD, or null: never a placeholder.
       expect(report.toolVersion === null || /^eng-loop-v1@[0-9a-f]{40}(\+dirty)?$/.test(report.toolVersion)).toBe(true);
       expect(readdirSync(dir).filter((f) => f.endsWith(".json"))).toHaveLength(1);
       expect(readReceipts(dir)).toMatchObject({ complete: true });

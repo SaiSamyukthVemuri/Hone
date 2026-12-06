@@ -1,13 +1,8 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
 import { PILL_TONE } from "@/app/(app)/financials/statements/statements-chrome";
 import { documentVisitTone, studioVisitStatus } from "@/lib/finance/statement-methods";
-
-// Direction from the product owner: no decorative sage across Hone, including Statements; meaningful status colours stay. These tests pin the PROPERTY
-// (no tint anywhere in the Statements screens; status colour carries the status), not the spelling of a class.
-
 const ROOTS = ["app/(app)/financials/statement", "app/(app)/financials/statements"];
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((n) => {
@@ -16,7 +11,6 @@ function sources(dir: string): string[] {
   });
 }
 const FILES = ROOTS.flatMap(sources);
-
 describe("no decorative sage in the Statements screens", () => {
   it("the folders are scanned (so the guard cannot pass on an empty list)", () => {
     expect(FILES.length).toBeGreaterThan(8);
@@ -28,8 +22,7 @@ describe("no decorative sage in the Statements screens", () => {
     for (const f of FILES) {
       const lines = readFileSync(f, "utf8").split("\n");
       lines.forEach((l, i) => {
-        const code = l.replace(/\/\/.*$/, ""); // a comment may name a value; code may not
-        // the one allowed literal is the neutral black alpha of the active segment's shadow
+        const code = l.replace(/\/\/.*$/, "");
         expect(code.replace(/shadow-\[0_1px_4px_#0002\]/g, ""), `${f}:${i + 1}`).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
       });
     }
@@ -51,10 +44,9 @@ describe("no decorative sage in the Statements screens", () => {
   });
   it("the print paper carries no colour of its own (ink on white only)", () => {
     const src = readFileSync("app/(app)/financials/statements/statement-print-view.tsx", "utf8");
-    expect(src).not.toMatch(/\b(?:bg|border)-(?![btlrxy]\b|line\b)[a-z]+/); // edge directions (border-t) and the neutral rule colour are the only forms
+    expect(src).not.toMatch(/\b(?:bg|border)-(?![btlrxy]\b|line\b)[a-z]+/);
   });
 });
-
 describe("the method bar is charcoal on a neutral track in both card screens (share of money is not a status, so no status colour)", () => {
   for (const f of ["statement/statement-view.tsx", "statements/client-statement-view.tsx"]) {
     it(f, () => {
@@ -66,14 +58,12 @@ describe("the method bar is charcoal on a neutral track in both card screens (sh
     });
   }
 });
-
 describe("both screens draw a pill from the status's own tone, never a fixed class", () => {
   it("the Studio tab uses PILL_TONE[status.tone]; the client statement uses PILL_TONE[documentVisitTone(state)]", () => {
     expect(readFileSync("app/(app)/financials/statement/statement-view.tsx", "utf8")).toContain("cx(TAG, PILL_TONE[status.tone])");
     expect(readFileSync("app/(app)/financials/statements/client-statement-view.tsx", "utf8")).toContain("cx(TAG, PILL_TONE[documentVisitTone(v.state)])");
   });
 });
-
 describe("the status pill keeps its meaning in colour, and the words stay", () => {
   const cash = (cents: number) => ({ kind: "collected_cash" as const, cents });
   it("Paid is the success green; it is the ONLY state drawn that way", () => {

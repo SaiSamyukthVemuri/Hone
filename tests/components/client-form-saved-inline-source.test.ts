@@ -1,12 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
-// HON-109 (client-form Save): the browser behaviour is proved in e2e/client-form-saved-inline.spec.ts. This pins, at the source, the properties a browser
-// run localises poorly: "Saved." is set in exactly one place and only for a server ok, the no-double-submit guard, and that only the edit page opts in.
 const form = readFileSync("components/client-form.tsx", "utf8");
 const edit = readFileSync("app/(app)/clients/[id]/edit/page.tsx", "utf8");
 const create = readFileSync("app/(app)/clients/new/page.tsx", "utf8");
-
 describe("the client form's soft save", () => {
   it('sets "Saved." in exactly one place: after runClientSave returned a saved outcome carrying an in-app profile address', () => {
     expect((form.match(/setSaved\(true\)/g) ?? []).length).toBe(1);

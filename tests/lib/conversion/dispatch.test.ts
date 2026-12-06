@@ -1,16 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-
 const alerts: Record<string, unknown>[] = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: async (a: Record<string, unknown>) => {
     alerts.push(a);
   },
 }));
-
 const { dispatchBookingConversion } = await import("@/lib/conversion/dispatch");
 import type { ConversionProviderAdapter } from "@/lib/conversion/types";
 import type { DecryptResult } from "@/lib/conversion/token-crypto";
-
 type MockState = {
   rows: unknown[];
   claimWins: boolean[];
@@ -20,9 +17,6 @@ type MockState = {
 function mkState(rows: unknown[], claimWins: boolean[]): MockState {
   return { rows, claimWins, updates: [], rpc: [] };
 }
-
-// Mock admin: from().select().eq().eq() → { data: rows }; from().update().eq()×3
-// → { error:null }; rpc() → { data: claimWin }.
 function makeAdmin(state: MockState) {
   return {
     from(table: string) {
@@ -47,7 +41,6 @@ function makeAdmin(state: MockState) {
     },
   } as never;
 }
-
 function fakeAdapter(over: Partial<ConversionProviderAdapter> = {}) {
   const sent: unknown[] = [];
   const a: ConversionProviderAdapter & { sent: unknown[] } = {
@@ -62,7 +55,6 @@ function fakeAdapter(over: Partial<ConversionProviderAdapter> = {}) {
   } as ConversionProviderAdapter & { sent: unknown[] };
   return a;
 }
-
 const okDecrypt = (): DecryptResult => ({ ok: true, token: "DECRYPTED" });
 const enabledRow = {
   provider: "meta",
@@ -73,7 +65,6 @@ const enabledRow = {
   test_event_code: null,
   consent_mode: "explicit",
 };
-
 function params(over: Record<string, unknown> = {}) {
   return {
     studioId: "studio_A",
@@ -87,7 +78,6 @@ function params(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
-
 describe("dispatchBookingConversion — gates", () => {
   it("consent false → sends nothing, no DB query", async () => {
     const a = fakeAdapter();
@@ -100,7 +90,6 @@ describe("dispatchBookingConversion — gates", () => {
     expect(a.sent).toHaveLength(0);
     expect(state.rpc).toHaveLength(0);
   });
-
   it("no enabled provider config → sends nothing", async () => {
     const a = fakeAdapter();
     const state = mkState([], []);
@@ -111,7 +100,6 @@ describe("dispatchBookingConversion — gates", () => {
     });
     expect(a.sent).toHaveLength(0);
   });
-
   it("token decrypt fails → skip (no send), records skipped", async () => {
     const a = fakeAdapter();
     const state = mkState([enabledRow], [true]);
@@ -124,7 +112,6 @@ describe("dispatchBookingConversion — gates", () => {
     expect(state.updates[0].patch.status).toBe("skipped");
     expect(String(state.updates[0].patch.skipped_reason)).toContain("decrypt_failed");
   });
-
   it("enabled + consent + decrypt ok + claim won → sends exactly one, records sent", async () => {
     const a = fakeAdapter();
     const state = mkState([enabledRow], [true]);
@@ -137,7 +124,6 @@ describe("dispatchBookingConversion — gates", () => {
     expect(state.rpc[0].name).toBe("claim_conversion_delivery");
     expect(state.updates.at(-1)!.patch.status).toBe("sent");
   });
-
   it("dedup: claim lost (already delivered) → sends nothing", async () => {
     const a = fakeAdapter();
     const state = mkState([enabledRow], [false]);
@@ -148,14 +134,12 @@ describe("dispatchBookingConversion — gates", () => {
     });
     expect(a.sent).toHaveLength(0);
   });
-
   it("provider send failure → records failed + a WARNING ops alert (booking not failed)", async () => {
     alerts.length = 0;
     const a = fakeAdapter({
       send: async () => ({ ok: false, retryable: true, errorSafe: "meta_http_500" }),
     });
     const state = mkState([enabledRow], [true]);
-    // Must resolve (never throw) even though the provider "failed".
     await expect(
       dispatchBookingConversion(params(), {
         admin: makeAdmin(state),
@@ -166,7 +150,6 @@ describe("dispatchBookingConversion — gates", () => {
     expect(state.updates.at(-1)!.patch.status).toBe("failed");
     expect(alerts[0].severity).toBe("warning");
   });
-
   it("never writes a raw token / email / phone into delivery status rows", async () => {
     const a = fakeAdapter();
     const state = mkState([enabledRow], [true]);
@@ -181,4 +164,3 @@ describe("dispatchBookingConversion — gates", () => {
     expect(json).not.toContain("4165551234");
   });
 });
-

@@ -1,15 +1,9 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-
-// Every spelling of the operator waitlist's URL path in application code comes from lib/waitlist/paths.ts. This fails if a new quoted waitlist route
-// string appears in app/, components/ or lib/, so a later move of the queue changes one file. Comments are not code and are skipped; an `@/app/(app)/settings/waitlist/...`
-// import specifier is a file path, not a URL, and does not start with the slash this guard looks for.
-
 const ROOT = process.cwd();
 const ALLOWED = new Set(["lib/waitlist/paths.ts"]);
 const LITERAL = /["'`]\/(?:settings\/)?waitlist/;
-
 function walk(dir: string, out: string[] = []): string[] {
   for (const name of readdirSync(join(ROOT, dir))) {
     if (name === "node_modules" || name === ".next") continue;
@@ -20,7 +14,6 @@ function walk(dir: string, out: string[] = []): string[] {
   }
   return out;
 }
-
 function codeLines(src: string): string[] {
   let inBlock = false;
   const lines: string[] = [];
@@ -33,7 +26,6 @@ function codeLines(src: string): string[] {
   }
   return lines;
 }
-
 describe("the waitlist path is spelled in one place", () => {
   const files = ["app", "components", "lib"].flatMap((d) => walk(d));
   it("scans a meaningful number of files", () => {
