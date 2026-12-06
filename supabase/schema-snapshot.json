@@ -3,7 +3,7 @@
   "migrations": {
     "count": 308,
     "last": "0427_studio_sms_pause_and_shared_sender_stops.sql",
-    "sha256": "e880c61a75a1d57729a4c3a9a1d7190e4eb456c4decef51f3d43d5df2f0b39f0"
+    "sha256": "9aa779b99232f4d537e3c7046cabbbbf13a6fe444f3e77e946da6508ee2e3d80"
   },
   "public": {
     "tables": [
