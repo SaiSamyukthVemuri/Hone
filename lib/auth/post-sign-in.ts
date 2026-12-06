@@ -2,6 +2,7 @@ import type { createClient } from "@/lib/supabase/server";
 import { isDeskEnabled } from "@/lib/desk/flag";
 import { receptionistOnlyLandsOnDesk } from "@/lib/auth/receptionist-landing";
 import type { EntrySupabase } from "@/lib/desk/entry";
+import { dbErrorCode } from "@/lib/logging/error-class";
 
 // Where a person lands once a Supabase session exists. Shared by the PKCE callback (app/(auth)/auth/callback/route.ts) and the sign-in code
 // action (app/(auth)/login/actions.ts) so the two sign-in paths cannot drift apart.
@@ -29,9 +30,20 @@ export async function resolvePostSignInDestination(
     const { data: rec, error: recError } = await supabase.rpc(
       "reconcile_my_pending_invitation",
     );
-    // A failed reconciliation read is not "nothing to reconcile", but it must not block sign-in either: it takes the default path, as before.
+    // A failed reconciliation read is NOT "no pending invitation": it keeps the default destination and skips the no-invitation desk landing
+    // below, which may only follow a read that answered. It never blocks sign-in. The log line carries a closed code, never the error text.
+    if (recError) {
+      console.error(
+        JSON.stringify({
+          event: "invitation_reconcile_read_failed",
+          code: dbErrorCode(recError),
+          timestamp: new Date().toISOString(),
+        }),
+      );
+      return { dest, clearSelection };
+    }
     const status =
-      !recError && rec && typeof rec === "object"
+      rec && typeof rec === "object"
         ? (rec as { status?: string; choose_studio?: boolean; role?: string })
         : null;
     if (status?.status === "acceptance_required") {
