@@ -69,6 +69,7 @@ import {
 } from "./actions";
 import { createClient } from "@/lib/supabase/server";
 import { readConvertClaims } from "@/lib/machines/multiplex-convert-claims";
+import { readEarlierReadings } from "@/lib/machines/multiplex-earlier-readings-read";
 import { chartingRolloutFor } from "@/lib/rollouts/charting-rollout";
 import { chartingViewForPage } from "@/lib/charting/page-view";
 import { NewViewHint, NewViewOnlyStep } from "@/components/charting-view-context";
@@ -239,7 +240,12 @@ export default async function SessionDetailPage({
       createClient().then((db) => loadMultiplexOffer(db as unknown as MachineDb, studio.id)),
       // The owner's machine switches (0419): when they apply to this studio a new area opens its machine at once, on the studio default.
       readStudioMachineSettings(studio.id, studioMachineRpc).then((s) => s !== null, () => false),
-      createClient().then((db) => readConvertClaims(db, session.id)),
+      // HON-8: the conversions recorded for this visit, then (read-only) what each switched-from area recorded, shown on the MultiPlex area that replaced it.
+      createClient().then(async (db) => {
+        const claims = await readConvertClaims(db, session.id);
+        const earlier = claims.ok ? await readEarlierReadings(db, studio.id, session.id, claims.claims) : { ok: false, byNewId: {} };
+        return { ...claims, earlier };
+      }),
       getProbeLotSuggestions(studio.id),
       getProbeLotInventory(studio.id),
       getSessionNumberForClient(studio.id, id, session.id),
@@ -457,6 +463,7 @@ export default async function SessionDetailPage({
   const machineSwitchesOn = electrolysisContext?.machineSwitchesOn ?? false;
   const convertClaims = electrolysisContext?.convertRead?.claims ?? [];
   const convertClaimsOk = electrolysisContext?.convertRead?.ok ?? false;
+  const earlierReadings = electrolysisContext?.convertRead?.earlier ?? { ok: false, byNewId: {} };
   const probeLotSuggestions = electrolysisContext?.probeLotSuggestions ?? { byKey: {}, byLabel: {} };
   const probeLotInventory = electrolysisContext?.probeLotInventory ?? [];
   const runningTotal = electrolysisContext?.runningTotal ?? null;
@@ -903,6 +910,7 @@ export default async function SessionDetailPage({
           openMachineForNewArea={machineSwitchesOn}
           convertClaims={convertClaims}
           convertClaimsOk={convertClaimsOk}
+          earlierReadings={earlierReadings}
         />
       ) : (
         <>
