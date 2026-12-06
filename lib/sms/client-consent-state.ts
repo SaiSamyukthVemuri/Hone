@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { appointmentSendVerdict, readSmsPermissionFacts } from "./consent-ledger-store";
-import { purposeForSmsType, smsSendVerdict } from "./consent-ledger";
-import { passesConsentGate, type ConsentGateInput } from "./consent-gate";
+import { readSmsPermissionFacts } from "./consent-ledger-store";
+import { smsSendVerdict } from "./consent-ledger";
+import type { ConsentGateInput } from "./consent-gate";
+import { graceSendsAppointmentText } from "./appointment-whole-gate";
 import { legacyConsentGraceWindow } from "./legacy-consent-grace";
 import { normalizePhoneForSms } from "./phone";
 import { resolveStudioSmsSender } from "./studio-sender";
@@ -15,14 +16,10 @@ export type ClientTextConsentState = "needs_renewed_consent" | "needs_fresh_cons
 
 /**
  * The state above plus, while the studio's legacy-consent grace keeps one of this client's appointment texts going, the grace end. It
- * runs the WHOLE send gate for each appointment text (release pack §1e problem 1; Privacy addendum O.1): the reminder cron's archived
- * skip (MSG-ARCH-01), passesConsentGate (allowlist, that text's studio switch, the row's withdrawal and its own consent, the phone), then
- * appointmentSendVerdict, the send path's own verdict and its only grace decision. The date is shown only when a text passes all of it
- * as a grace send. The state is unchanged by the grace: the grace is not consent, so the request stays available.
+ * asks the ONE shared whole send gate (lib/sms/appointment-whole-gate.ts; release pack §1e problem 1, Privacy addenda O.1 and P.1), so
+ * the date is shown only when a text would pass the send path as a grace send. The state is unchanged by the grace: the grace is not consent, so the request stays available.
  */
 export type ClientTextConsent = { state: ClientTextConsentState; graceUntil: Date | null };
-
-const APPOINTMENT_SMS_TYPES = ["confirmation", "reminder_24h", "reminder_2h"] as const;
 
 type ChartClient = {
   phone: string | null;
@@ -66,23 +63,19 @@ export async function readClientTextConsent(
     if (!read.ok) return none;
     const v = smsSendVerdict(read.facts, { purpose: "appointment_reminders", sender: sender.senderE164, rowStopAt });
     const state = !v.ok && (v.reason === "needs_renewed_consent" || v.reason === "needs_fresh_consent") ? v.reason : null;
-    const onGrace =
-      !client.archived_at &&
-      APPOINTMENT_SMS_TYPES.some((smsType) => {
-        const gate = passesConsentGate({
-          studio,
-          client: {
-            phone: client.phone,
-            sms_consent_at: client.sms_consent_at ?? null,
-            sms_opted_out_at: client.sms_opted_out_at ?? null,
-            sms_opt_out_source: client.sms_opt_out_source ?? null,
-          },
-          smsType,
-        });
-        if (!gate.ok) return false;
-        const send = appointmentSendVerdict(read.facts, { studioId, purpose: purposeForSmsType(smsType), sender: sender.senderE164, rowStopAt, now });
-        return send.ok && send.grace === true;
-      });
+    const onGrace = graceSendsAppointmentText({
+      studio,
+      client: {
+        phone: client.phone,
+        sms_consent_at: client.sms_consent_at ?? null,
+        sms_opted_out_at: client.sms_opted_out_at ?? null,
+        sms_opt_out_source: client.sms_opt_out_source ?? null,
+        archived_at: client.archived_at ?? null,
+      },
+      facts: read.facts,
+      sender: sender.senderE164,
+      now,
+    });
     return { state, graceUntil: onGrace ? (legacyConsentGraceWindow(process.env, now)?.until ?? null) : null };
   } catch {
     return none;

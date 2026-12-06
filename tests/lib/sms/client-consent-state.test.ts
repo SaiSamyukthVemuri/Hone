@@ -112,6 +112,8 @@ describe("the chart card during the legacy-consent grace", () => {
   it("the chart page passes the grace date it read through the send path's verdict", async () => {
     const { readFileSync } = await import("node:fs");
     const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
-    expect(page).toContain("graceUntilLabel={textConsent.graceUntil ? formatGraceLastDay(textConsent.graceUntil, studio.timezone) : null}");
+    expect(page).toContain('graceUntilLabel={textConsent.graceUntil ? formatGraceLastDay(textConsent.graceUntil, studio.timezone || "UTC") : null}');
+    // Privacy P.2: the header badge has the same time-zone fallback as the card and the renewal page.
+    expect(page).toContain('<LegacyGraceBadge until={graceUntil} timeZone={studio.timezone || "UTC"} />');
   });
 });

@@ -81,6 +81,24 @@ export function smsConsentRequestEmail(studioName: string, link: string): { subj
   return { subject, text: lines.join("\n\n"), html };
 }
 
+/** Why a consent request was refused: a CLOSED set, so a log line can never carry free text. */
+export type SmsConsentRequestRefusal =
+  | "inactive"
+  | "rate_limited"
+  | "client_not_found"
+  | "practitioner_withdrawn"
+  | "not_waiting"
+  | "no_email"
+  | "no_phone"
+  | "send_failed";
+
+/** Who tried and why it was refused (Privacy addendum P.4): ids and a reason code only, never a name, an email address or a number. */
+export function logSmsConsentRequestRefused(e: { studioId: string; clientId: string; requesterId: string | null; reason: SmsConsentRequestRefusal; now: Date }) {
+  console.log(
+    JSON.stringify({ event: "sms_consent_request_refused", studioId: e.studioId, clientId: e.clientId, requesterId: e.requesterId, reason: e.reason, timestamp: e.now.toISOString() }),
+  );
+}
+
 export async function issueSmsConsentRequest(
   db: Db,
   args: {
@@ -94,29 +112,39 @@ export async function issueSmsConsentRequest(
     state?: (c: ClientRow) => Promise<ClientTextConsentState>;
   },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
+  const refuse = (reason: SmsConsentRequestRefusal, error: string) => {
+    logSmsConsentRequestRefused({ studioId: args.studio.id, clientId: args.clientId, requesterId: args.requesterId ?? null, reason, now: args.now });
+    return { ok: false as const, error };
+  };
   const c = await readClient(db, args.studio.id, args.clientId);
-  if (!c) return { ok: false, error: "Client not found in your studio." };
+  if (!c) return refuse("client_not_found", "Client not found in your studio.");
   // Privacy addendum C.2 item 2: the SERVER enforces what the card shows. Only a client whose texts are paused for want of a current
   // agreement, with no standing STOP (a STOP outranks both states, so it yields null), may be sent "the wording has changed, agree again".
   // A practitioner's withdrawal is terminal: no agreement lifts it, so there is nothing to request (Codex P2 4818625810).
   if (optOutConsentCannotUndo(c)) {
-    return { ok: false, error: "This client's texts are not waiting for a renewed agreement, so there is nothing to request." };
+    return refuse("practitioner_withdrawn", "This client's texts are not waiting for a renewed agreement, so there is nothing to request.");
   }
   const state = args.state ?? ((c) => readClientTextConsentState(db as never, args.studio.id, c));
   const s = await state(c);
   if (s !== "needs_renewed_consent" && s !== "needs_fresh_consent") {
-    return { ok: false, error: "This client's texts are not waiting for a renewed agreement, so there is nothing to request." };
+    return refuse("not_waiting", "This client's texts are not waiting for a renewed agreement, so there is nothing to request.");
   }
   const email = (c.email ?? "").trim();
-  if (!email) return { ok: false, error: "This client has no email on file. Add one to send the request." };
+  if (!email) return refuse("no_email", "This client has no email on file. Add one to send the request.");
   const phone = normalizePhoneForSms(c.phone);
-  if (!phone) return { ok: false, error: "This client has no mobile number that can receive texts." };
-  const token = generateSmsConsentRequestToken({ studioId: args.studio.id, clientId: c.id, phoneE164: phone, issuedAt: args.now });
+  if (!phone) return refuse("no_phone", "This client has no mobile number that can receive texts.");
+  const token = generateSmsConsentRequestToken({
+    studioId: args.studio.id,
+    clientId: c.id,
+    phoneE164: phone,
+    issuedAt: args.now,
+    requesterId: args.requesterId ?? null,
+  });
   const name = studioSmsDisplayName(args.studio);
   const message = smsConsentRequestEmail(name, `${getRequiredAppOrigin()}/text-consent/${token}`);
   const contact = (args.studio.postcare_contact_email ?? "").trim() || null;
   const sent = await args.send({ to: email, ...message, studioIdentity: { displayName: name, replyTo: contact } });
-  if (!sent.ok) return { ok: false, error: "The request email could not be sent. Please try again." };
+  if (!sent.ok) return refuse("send_failed", "The request email could not be sent. Please try again.");
   // Who asked, for each request sent: ids only, never the email address or the number.
   console.log(
     JSON.stringify({ event: "sms_consent_request_sent", studioId: args.studio.id, clientId: c.id, requesterId: args.requesterId ?? null, timestamp: args.now.toISOString() }),
@@ -128,7 +156,17 @@ export type LoadedSmsConsentRequest =
   | { ok: true; studioId: string; clientId: string; studioDisplayName: string; maskedPhone: string; graceLastDay: string | null }
   | { ok: false };
 type Resolved =
-  | { ok: true; studioId: string; clientId: string; studioDisplayName: string; maskedPhone: string; phone: string; studio: StudioRow; client: ClientRow }
+  | {
+      ok: true;
+      studioId: string;
+      clientId: string;
+      requesterId: string | null;
+      studioDisplayName: string;
+      maskedPhone: string;
+      phone: string;
+      studio: StudioRow;
+      client: ClientRow;
+    }
   | { ok: false };
 
 /** The studio's three switches as the send gate reads them: only a real true sends. */
@@ -178,6 +216,7 @@ async function resolveRequest(db: Db, token: string, now: Date): Promise<Resolve
     ok: true,
     studioId: v.studioId,
     clientId: v.clientId,
+    requesterId: v.requesterId,
     studioDisplayName: studioSmsDisplayName(studio as StudioRow),
     maskedPhone: `ending in ${phone.slice(-4)}`,
     phone,
@@ -210,5 +249,9 @@ export async function confirmSmsConsentRequest(
     source: "practitioner_requested",
   });
   if (!r.ok || r.rows === 0) return { ok: false, error: "We couldn't record that. Please try again, or ask your studio for a new link." };
+  // The other half of the request trail (Privacy addendum P.4): who asked, from the signed link, now that the client has agreed. Ids only.
+  console.log(
+    JSON.stringify({ event: "sms_consent_request_confirmed", studioId: loaded.studioId, clientId: loaded.clientId, requesterId: loaded.requesterId, timestamp: now.toISOString() }),
+  );
   return { ok: true };
 }
