@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 
 // HON-93 0426 against the migrated database: the version each consent was last given under is readable (so renewal can be decided), the
 // practitioner-requested source is accepted only as an explicit argument, the 6-argument writer is gone, the grants are service_role only,
@@ -117,7 +118,7 @@ describe("0426 sms_help_studio_for_number (HELP)", () => {
   const hex = () => randomUUID().replace(/-/g, "");
   async function sender(studio: SeededStudio, status: "active" | "selecting"): Promise<string> {
     // Fully evidenced in both cases (the 0423 for-send test seeds "selecting" the same way), so only the status differs.
-    const phone = `+1555${String(Math.floor(Math.random() * 1e7)).padStart(7, "0")}`;
+    const phone = randomNanpTestNumber("555");
     await adminQuery(
       `insert into public.studio_sms_senders
          (studio_id, provider, status, country,

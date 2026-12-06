@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
 import { parseSmsPermissionFacts, smsSendVerdict } from "@/lib/sms/consent-ledger";
 
 // HON-93 / 0427.
@@ -207,7 +208,8 @@ describe("a STOP on Hone's shared number blocks the studio's own number", () => 
 
 describe("Hone's own sending identity can never become a studio sender (Privacy D.1 finding 1)", () => {
   // The list is append-only and these calls persist, so every run uses fresh synthetic identities (a re-run must not meet its own rows).
-  const fresh = () => `+1555${String(Math.floor(Math.random() * 9_000_000) + 1_000_000)}`;
+  // A seeded sender here also gets a 0229 campaign binding, which requires an exchange starting 2-9.
+  const fresh = () => randomNanpTestNumber("555");
   const PLATFORM = fresh();
   const PLATFORM_MG = "MG" + randomUUID().replace(/-/g, "");
   const register = async (phone: string | null, mg: string | null) =>

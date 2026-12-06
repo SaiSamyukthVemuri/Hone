@@ -4,6 +4,7 @@ import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { markTwilioEgress, readTwilioEgress, type TwilioEgressRecord } from "./helpers/twilio-egress";
 import { TWILIO_FAKE_AMBIGUOUS_503_LAST4 } from "./helpers/twilio-egress-config";
 import { E2E_SMS_STUDIO_IDS } from "./helpers/local-env";
+import { randomNanpTestNumber } from "./helpers/nanp-test-number";
 
 // TWILIO-EGRESS-FAKE (MSG-006). The browser half of the fence: the REAL lane
 // server, reached through a REAL public booking whose client ticks the SMS
@@ -51,7 +52,8 @@ async function seedApprovedSender(studioId: string): Promise<void> {
   );
   if (live[0]!.n > 0) return;
   const hex = (n: number) => randomUUID().replace(/-/g, "").slice(0, n);
-  const number = `+1604${String(Math.floor(Math.random() * 9_000_000) + 1_000_000)}`;
+  // 0229 binds only a NANP number whose exchange starts 2-9; the old 1_000_000..9_999_999 draw failed one run in nine.
+  const number = randomNanpTestNumber("604");
   const messagingServiceSid = `MG${hex(32)}`;
   const [{ id: practitionerId }] = await sql<{ id: string }>(
     `select id::text as id from public.practitioners where studio_id = $1 and role = 'owner' and active limit 1`,
