@@ -158,6 +158,8 @@ import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { profileNameLines } from "@/lib/clients/profile-name";
+import { loadStudioLegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
+import { LegacyGraceBadge } from "@/components/sms-legacy-grace";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
 import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits";
 import { VisitSummary } from "./_profile/VisitSummary";
@@ -385,6 +387,7 @@ export default async function ClientCheatSheetPage({
     overviewVisitAppointments,
     cardSetupKeyOk,
     noteDraftLoad,
+    graceRoster,
   ] = await Promise.all([
     // PR #157: full appointment history joined to the linked session via the
     // PR #156 appointment_id FK. Rendered only by <ClientAppointmentTimeline>
@@ -480,7 +483,11 @@ export default async function ClientCheatSheetPage({
     needsConsultationNotes
       ? loadNoteDrafts(client.id, studio.id)
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
+    // HON-93 legacy-consent grace: whether this client's texts continue only under their earlier consent (header badge, every tab).
+    // Nothing is read unless the studio has a current grace.
+    loadStudioLegacyGraceRoster(studio.id, async () => [client]),
   ]);
+  const graceUntil = graceRoster?.onGrace.some((c) => c.clientId === client.id) ? graceRoster.until : null;
 
   // A failed draft read is NOT "no drafts": the editors then show a notice and start no autosave on keys they cannot read (the final Save still works).
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -1004,6 +1011,7 @@ export default async function ClientCheatSheetPage({
                   who navigated here from a deep link or a historical
                   appointment knows the row is hidden from active lists
                   and can unarchive from the Edit page. */}
+              <LegacyGraceBadge until={graceUntil} timeZone={studio.timezone} />
               {client.archived_at && (
                 <span className="rounded-full bg-neutral-200 px-2.5 py-0.5 text-xs font-medium uppercase tracking-wider text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
                   Archived

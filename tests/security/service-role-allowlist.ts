@@ -20,6 +20,12 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/sms/legacy-grace-roster.ts",
+    purpose: "HON-93 legacy-consent grace: show staff which of their studio's clients are still texted under an earlier row-only consent (Clients notice and list, chart badge).",
+    why: "0410's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadStudioLegacyGraceRoster creates the admin client only when the server-resolved studio has a current grace, and passes it only to resolveStudioSmsSender and readSmsPermissionFacts for that studio id and the phones of clients the member already read through their own RLS-scoped client. It returns client ids, display names and the end date; never a phone. No table DML.",
+    scopeGuard: "loadLegacyGraceRoster({ admin, studioId",
+  },
+  {
     path: "lib/portal/presentation-server.ts",
     purpose: "Render only published client portal copy, or the owner's classic-portal choice, for one studio.",
     why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only that studio's published copy and classic flag; service_role cannot select the draft column.",
