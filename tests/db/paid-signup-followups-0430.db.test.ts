@@ -98,7 +98,7 @@ describe("0430 A: another studio only by an explicit request, never by accident"
     const o = await paidOwner("solo");
     // The operator also invited this owner to a studio of its own: a FIRST signup would be held (owner works elsewhere).
     const admin = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Admin studio',$1,$2) returning id", [o.email, "s-" + randomUUID()])).rows[0].id;
-    await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'owner')", [admin, o.email]);
+    await adminQuery("insert into public.pending_invitations(studio_id,email,role,operator_origin) values($1,$2,'owner',true)", [admin, o.email]);
     const a = await another(o.user, "studio", randomUUID());
     expect(await pay(a.id, o.user, "studio")).toBe("provisioned");
     const row = (await adminQuery("select studio_id, held_at from public.hone_signup_attempts where id=$1", [a.id])).rows[0];
@@ -174,7 +174,7 @@ describe("0430 B: Front Desk is listed only for a NEWLY provisioned Studio-plan 
     const { user, email } = await authUser();
     const attempt = (await adminQuery("select public.claim_hone_signup($1,'studio','S','O','US') as a", [user])).rows[0].a;
     const bound = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Admin studio',$1,$2) returning id", [email, "s-" + randomUUID()])).rows[0].id;
-    await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'owner')", [bound, email]);
+    await adminQuery("insert into public.pending_invitations(studio_id,email,role,operator_origin) values($1,$2,'owner',true)", [bound, email]);
     expect(await pay(attempt.id, user, "studio")).toBe("bound_existing");
     expect(await listed(bound)).toBe(0);
 
@@ -241,7 +241,7 @@ describe("0430 C: one Welcome to Hone email per studio", () => {
   it("the admin path owes it once, addressed to the pending owner invitation until the owner accepts", async () => {
     const owner = "o" + randomUUID() + "@example.test";
     const studio = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Admin made',$1,$2) returning id", [owner, "s-" + randomUUID()])).rows[0].id;
-    await adminQuery("insert into public.pending_invitations(studio_id,email,role,display_name) values($1,$2,'owner','Invited owner')", [studio, owner]);
+    await adminQuery("insert into public.pending_invitations(studio_id,email,role,display_name,operator_origin) values($1,$2,'owner','Invited owner',true)", [studio, owner]);
     expect((await adminQuery("select public.owe_studio_welcome_email($1,'solo') as ok", [studio])).rows[0].ok).toBe(true);
     expect((await adminQuery("select public.owe_studio_welcome_email($1,'studio') as ok", [studio])).rows[0].ok).toBe(false);
     expect((await adminQuery("select public.owe_studio_welcome_email($1,'team') as ok", [studio])).rows[0].ok).toBe(false);
@@ -253,7 +253,7 @@ describe("0430 C: one Welcome to Hone email per studio", () => {
     const { user, email } = await authUser();
     const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','S','O','US') as a", [user])).rows[0].a;
     const studio = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Admin studio',$1,$2) returning id", [email, "s-" + randomUUID()])).rows[0].id;
-    await adminQuery("insert into public.pending_invitations(studio_id,email,role) values($1,$2,'owner')", [studio, email]);
+    await adminQuery("insert into public.pending_invitations(studio_id,email,role,operator_origin) values($1,$2,'owner',true)", [studio, email]);
     expect(await pay(attempt.id, user, "solo")).toBe("bound_existing");
     expect(await welcomeRows(studio)).toEqual([]);
   });

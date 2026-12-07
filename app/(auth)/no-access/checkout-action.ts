@@ -111,7 +111,8 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
   if (!user?.email_confirmed_at || !user.email) redirect("/login");
   const owner = starterOwnerName(user);
   const studio = mode.starterStudio(owner);
-  if ((await readGateAccount(auth as unknown as GateSupabase, user.id)).receptionist) redirect("/no-access");
+  const gateAccount = await readGateAccount(auth as unknown as GateSupabase, user.id);
+  if (gateAccount.receptionist && gateAccount.receptionistKind !== "invitation") redirect("/no-access");
 
   let destination = mode.at("checkout-unavailable");
   let claimedGeneration: number | null = null;
