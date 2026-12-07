@@ -5,23 +5,15 @@ import {
   verifySmsConsentRequestToken,
 } from "@/lib/sms/consent-request-token";
 import { generateCancellationToken, verifyCancellationToken } from "@/lib/booking/tokens";
-
-// HON-93: the link a practitioner sends so a client can agree to the current text wording THEMSELVES. Signed (the /manage HMAC approach,
-// domain-separated so it can never pass as a cancellation token or the reverse), expiring, and bound to the studio, the client and the
-// phone number on file when it was sent.
-
 const STUDIO = "22222222-2222-4222-8222-222222222222";
 const CLIENT = "33333333-3333-4333-8333-333333333333";
 const PHONE = "+16045550123";
 const NOW = new Date("2026-12-06T12:00:00Z");
-
 beforeEach(() => {
   process.env.APPOINTMENT_SIGNING_SECRET = "x".repeat(48);
 });
-
 const make = (over: Partial<{ phoneE164: string; issuedAt: Date }> = {}) =>
   generateSmsConsentRequestToken({ studioId: STUDIO, clientId: CLIENT, phoneE164: PHONE, issuedAt: NOW, ...over });
-
 describe("the consent-request link token", () => {
   it("round-trips studio, client and the phone it was sent for, and expires after the TTL", () => {
     const t = make();

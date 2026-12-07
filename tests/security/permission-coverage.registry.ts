@@ -1,29 +1,3 @@
-// The explicit decision for every path that can write or release protected data, held beside the census that finds
-// them (permission-census.ts). permission-coverage.test.ts requires that:
-//   * every exported server action and every HTTP handler of a route file has an entry here, and no entry is stale;
-//   * each entry equals what the code of that entry actually does today (its gate), so a refactor that removes an
-//     owner guard, or adds a service-role client, fails here and is reviewed instead of passing unnoticed;
-//   * every database command the app calls by name is listed, so a new one needs a decision.
-//
-// HOW TO READ AN ENTRY (grammar in permission-census.ts):
-//   observed(keys)      also asks the permission engine, observe only
-//   owner(helper|self)  a non-owner is refused at the top of its body
-//   owner?(helper)      the helper only returns a refusal value; read the entry before relying on it
-//   receptionist(selected_studio) first awaits the active receptionist guard for the selected studio.
-//   staff               reaches the practitioner-and-studio helper. A receptionist is not a practitioner, so none of
-//                       these is reachable by one. NO role distinction is found at the top of the body.
-//   not_staff(class)    no staff session by design; the class is checked against the path
-//   +admin              also uses a service-role client (bypasses row security)
-//
-// LIMITS, stated so nobody reads more into them than is there. The census sees only what an entry does itself, or
-// through a helper it calls at the top level, to three calls deep. "staff" therefore means "no owner guard found
-// there", NOT "any practitioner may do this": a guard nested inside a try whose catch carries on, or one that depends
-// on a condition, is not seen. Read the entry. These owner-only cases were confirmed by hand and read as "staff":
-// updateStudioBookingPrefsAction and updateNewClientAdmissionModeAction (assertOwner inside a try), moveServiceAction.
-// Nothing here says the engine governs an entry: only `observed` entries ask it, and only to record the answer.
-//
-// TO ADD AN ENTRY: write what the code does, in the same words the test derives. A new action, route or database
-// command must be added here, with the gate it really has.
 
 export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "app/(app)/appointment-settlement-actions.ts": {
@@ -31,9 +5,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     waiveAppointmentFeeAction: "staff",
     supersedeAppointmentSettlementAction: "staff",
   },
-  // HON-123 / HON-122. Every action takes its studio and person from the signed-in session through ONE helper that returns null unless the practitioner is
-  // the OWNER (checkout money is owner-only, HON-44), and refuses before any read when it does. "owner?(owner)" is that helper. The three that also use the
-  // service role (prepare, run, receipt) re-derive the studio from the session and scope every row to it.
   "app/(app)/visit-payment-actions.ts": {
     getSplitStateAction: "owner?(owner)",
     startSplitBillAction: "owner?(owner)",
@@ -143,7 +114,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/clients/[id]/portal-link-actions.ts": {
     sendPortalLinkAction: "staff+admin",
   },
-  // HON-93: emails the client a link to agree themselves; records nothing (the same gate as Send portal link).
   "app/(app)/clients/[id]/sms-consent-request-actions.ts": {
     requestSmsConsentFormAction: "staff+admin",
   },
@@ -342,8 +312,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     designateSelfAsCalendarOwnerAction: "owner?(requireOwnerConnectionContext)",
   },
   "app/(app)/settings/services/actions.ts": {
-    // HON-124 item 20: the refusal is now RETURNED by assertOwner (not thrown by assertOwner). moveServiceAction was always owner-only: it used
-    // to catch assertOwner's throw and return ok:false, which the detector read as "staff"; recording it as the owner gate corrects the record, no behaviour change.
     createServiceAction: "owner?(assertOwner)",
     updateServiceAction: "owner?(assertOwner)",
     moveServiceAction: "owner?(assertOwner)",
@@ -367,8 +335,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     revokeInvitationAction: "owner(assertOwner)",
     removePractitionerAction: "owner(assertOwner)+admin",
   },
-  // Deactivate or reactivate a front-desk receptionist. The inline owner check runs before any database call, then the service-role command is
-  // scoped to the server-derived studio and owner (see the allowlist entry).
   "app/(app)/settings/team/receptionist-actions.ts": {
     setReceptionistActiveAction: "owner(self)+admin",
   },
@@ -523,8 +489,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/stripe/webhook/route.ts": {
     POST: "not_staff(webhook)+admin",
   },
-  // HON-90: the US platform's endpoint; the same handler, signature-verified with the US platform's own secret.
-  // It holds no database client of its own: the shared handler it delegates to is registered above.
   "app/api/stripe/webhook-us/route.ts": {
     POST: "not_staff(webhook)",
   },
@@ -568,11 +532,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     timesDontWorkAction: "not_staff(token_link)",
     bookInvitationSlotAction: "not_staff(token_link)",
   },
-  // HON-93: the client's own agreement from a signed renewal link (service_role write through record_sms_consent).
   "app/text-consent/[token]/actions.ts": {
     confirmTextConsentFormAction: "not_staff(token_link)+admin",
   },
-  // HON-93 / 0428: the client's own waitlist re-consent from a signed link (a Verify code, then the service_role record).
   "app/waitlist-texts/[token]/actions.ts": {
     requestWaitlistTextsCodeAction: "not_staff(token_link)+admin",
     confirmWaitlistTextsAction: "not_staff(token_link)+admin",
@@ -616,10 +578,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     rescheduleAppointmentViaTokenAction: "not_staff(token_link)+admin",
   },
 };
-
-// Database commands the app calls by name (`.rpc("name")`). The set is pinned so a new one needs a decision.
-// permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
-// privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
   "edit_studio_portal_presentation",
   "acknowledge_waitlist_times_feedback",
@@ -836,19 +794,6 @@ export const RPC_NAMES: readonly string[] = [
   "whole_session_copy_source_descriptor",
   "write_intake_revision",
 ];
-
-// The real EXECUTE privileges of every database command above, read from a migrated database by
-// tests/db/permission-rpc-privileges.db.test.ts and pinned here. One letter per role, in the order anon, authenticated,
-// service_role ("a", "u", "s", or "-" when the role cannot run it), then "D" for security definer or "I" for invoker.
-// "ABSENT" means no function of that name exists in the public schema of a database built from the repository
-// migrations. The two appointment-email commands are absent on production and in the repository (an unapplied
-// operation authority); the app falls back to the legacy path when the call finds no such function. The client-group
-// commands and set_studio_managed_appointments are ABSENT because their migrations are not in the repository chain
-// yet. When one lands it will no longer be ABSENT and this test fails until its real grants are recorded, which is
-// intended. A second group after
-// a comma is a second overload. A command the signed-in app user can run ("u") is reachable by a
-// receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
-// action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",
@@ -955,7 +900,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_block_machine_identity: "-u-D",
   record_calendar_sync_result: "--sD",
   record_client_archive_audit_governed: "--sD",
-  // These desk commands admit only an authenticated, active receptionist of the requested studio.
   receptionist_appointment_contact: "-u-D",
   receptionist_book_opening: "-u-D",
   receptionist_booking_options: "-u-D",
@@ -966,13 +910,10 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_email_attempt: "--sD",
   record_email_result: "--sD",
   record_new_client_waitlist_conversion: "--sD",
-  // 0213: service_role only, security definer. The two public lead forms call these through the service-role client; no signed-in or anonymous role can run them.
   record_platform_demo_request: "--sD",
   record_platform_early_access_signup: "--sD",
   record_setup_submission_with_identity: "-u-D",
-  // 0409 / 0410: service_role only, security definer. The public booking action and the signed inbound webhook call them.
   record_sms_consent: "--sD",
-  // 0426: service_role only, security definer. The signed inbound webhook's HELP reply reads the studio's name for the number texted.
   sms_help_studio_for_number: "--sD",
   record_sms_delivery_status: "--sD",
   record_sms_keyword: "--sD",
@@ -987,7 +928,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_waitlist_invitation_followup: "--sD",
   record_waitlist_retention_failure: "--sD",
   record_waitlist_sms_consent_by_practitioner: "--sD",
-  // 0428: service_role only, security definer. The client's own re-consent page, the two waitlist send paths and the two waitlist emails.
   begin_waitlist_sms_reconsent: "--sD",
   record_waitlist_sms_reconsent: "--sD",
   waitlist_sms_reconsent_entry: "--sD",
@@ -1021,10 +961,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   save_client_card_on_file_ordered: "--sD",
   save_weekly_availability: "--sD",
   set_appointment_notes: "--sD",
-  // Retired by 0375: EXECUTE is revoked from every API role (public, anon, authenticated, service_role), so nobody can call it through the
-  // Data API any more ("---D": security definer, no role may run it). It stays in this census because the app still NAMES it in
-  // setClientPortraitAction, which is gated off (clientPortraitEnabled) and refuses before any RPC; if that action is ever enabled it would
-  // fail at the privilege layer, not reach the function. Removing the name from the app is a separate, product-owned change.
   set_client_portrait: "---D",
   set_new_client_admission_mode: "-u-D",
   set_next_session_note: "-u-D",
@@ -1046,7 +982,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   settle_sms_message: "--sD",
   sms_send_permission_facts: "--sD",
   sms_stop_event_state: "--sD",
-  // 0427: service_role only, security definer. lib/sms/studio-pause.ts reads it before a Verify code or a provisioning test text.
   studio_sms_pause_state: "--sD",
   settle_waitlist_batch_item: "--sD",
   setup_readings_for_block: "-u-I",
@@ -1075,9 +1010,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   whole_session_copy_source_descriptor: "-usD",
   write_intake_revision: "--sD",
 };
-
-// Call sites whose command name is not a literal, so the census cannot name the command. Each file is listed and must
-// be read by a person; a new one fails the test.
 export const DYNAMIC_RPC_FILES: readonly string[] = [
   "app/(app)/settings/payments/cancellation-fee-actions.ts",
   "app/(app)/settings/waitlist/actions.ts",
@@ -1089,9 +1021,6 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   "lib/waitlist/invitation-booking-summary-read.ts",
   "lib/waitlist/profile-completion-server.ts",
 ];
-
-// Findings from reading the code for the two gaps in the Roles record (read on 23 Nov 2026). Each names its entries; the
-// test checks they exist. They record what was FOUND, and are not a statement that anything is fixed.
 export const FINDINGS: ReadonlyArray<{ id: string; entries: readonly string[]; found: string }> = [
   {
     id: "messaging-per-send-role",

@@ -11,10 +11,6 @@ import {
 import type { ReconsentStepResult } from "@/lib/waitlist/sms-reconsent";
 import { confirmWaitlistTextsAction, requestWaitlistTextsCodeAction } from "./actions";
 
-// HON-93 / 0428. The box is never pre-ticked. Step 1 texts a code only when the client asks; step 2 records the agreement only when
-// that code is approved. The wording is a PLACEHOLDER pending Sam's copy approval (lib/waitlist/sms-reconsent-copy.ts).
-// Each <form action> keeps its Server Action attached (bound to the token) so a no-JS post still reaches it; with JS, onSubmit runs it
-// and reads the result.
 function message(r: ReconsentStepResult, studioName: string): string | null {
   if (r.ok) return null;
   if (r.reason === "not_ticked") return "Tick the box to turn waitlist texts back on, or close this page to leave things as they are.";
@@ -30,7 +26,6 @@ export function WaitlistTextsForm({ token, studioName, senderNumber }: { token: 
   const [pending, start] = useTransition();
   const requestAction = requestWaitlistTextsCodeAction.bind(null, token);
   const confirmAction = confirmWaitlistTextsAction.bind(null, token);
-  // <form action> is typed to return void; the bound Server Action's result is read through onSubmit, and a no-JS post discards it.
   const asFormAction = (a: (fd: FormData) => Promise<ReconsentStepResult>) => a as unknown as (fd: FormData) => Promise<void>;
 
   if (step === "done") {

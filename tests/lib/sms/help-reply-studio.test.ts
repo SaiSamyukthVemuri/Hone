@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { helpReplyStudioFrom, resolveHelpReplyStudio } from "@/lib/sms/help-reply-studio";
 import { appointmentSmsHelpReply } from "@/lib/sms/appointment-sms-copy";
-
-// HON-93: a HELP to a studio's number names that studio; anything uncertain names no studio. The studio comes from 0426's service_role-only
-// definer sms_help_studio_for_number (0191 revoked studio_sms_senders from service_role, so a direct read always failed). The contact is
-// Hone support until the owner confirms a texting contact (Sam, option A): #2012's identity plugs into helpReplyStudioFrom.
 const NUMBER = "+16045550100";
 type Row = { studio_name: string | null; display_name: string | null; help_contact: string | null };
 function fakeDb(opts: { rows: Row[] | null; error?: boolean }) {
@@ -24,7 +20,6 @@ function fakeDb(opts: { rows: Row[] | null; error?: boolean }) {
 }
 const row = (over: Partial<Row> = {}): Row => ({ studio_name: "Glow Studio Electrolysis", display_name: null, help_contact: null, ...over });
 const HONE_ONLY = "Help: support@hone.care (Hone, booking software)";
-
 describe("which studio a HELP reply names", () => {
   it("the studio for the number texted, through the definer only, with Hone support while no texting contact is confirmed", async () => {
     const db = fakeDb({ rows: [row()] });
@@ -38,7 +33,6 @@ describe("which studio a HELP reply names", () => {
       studioName: "Glow Studio",
       contactEmail: "texts@glow.example",
     });
-    // and the definer's own columns flow through the same seam once #2012 redefines its body
     const r = await resolveHelpReplyStudio(fakeDb({ rows: [row({ display_name: "Glow Studio", help_contact: "texts@glow.example" })] }), NUMBER);
     expect(appointmentSmsHelpReply(r!)).toContain("Help: texts@glow.example");
   });

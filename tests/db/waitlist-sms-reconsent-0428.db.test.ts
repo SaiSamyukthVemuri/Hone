@@ -5,34 +5,16 @@ import { adminQuery, adminTx, asRole, closePool, resolveLocalDbUrl, seedStudio, 
 import { registerStudioSenderNumbers } from "./helpers/sms-studio-sender-numbers";
 import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
 import { SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
-
-// HON-93 / 0428 -- waitlist text re-consent after a STOP (Privacy addendum D.3), against a migrated database. SYNTHETIC numbers and keys.
-// Every case runs in a transaction that is ROLLED BACK: the ledgers are append-only and the keyring check is global.
-//
-//   LIFT 1  only a ledger STOP to a STUDIO's own number can be lifted; never an unknown-sender STOP, a practitioner withdrawal or an
-//           unexplained stamp
-//   LIFT 2  a verified re-consent lifts that studio's waitlist texts for that entry only; the row stamps it outranks are named
-//   LIFT 3  ordered by ledger sequence: a STOP between the code and the approval refuses it; a STOP after the approval blocks again
-//   LIFT 4  single use per link; a changed number kills the lift and the record
-//   LIFT 5  the code request: paused studio, limits
-//   LIFT 6  the appointment verdict never sees a re-consent
-//   PROOF 1-3 (keyed hash, as 0423's): rotation keeps a re-consent effective; a missing or unlisted key means no lift and loses no row;
-//           a retired key's rows count again when the key is back in the ring
-//   STORE   append-only, erased with the entry, private
-
 const STUDIO_SENDER = "+15555550601";
-const SHARED = "+15555550699"; // no studio_sms_senders row: Hone's shared number
+const SHARED = "+15555550699";
 const PHONE = "+16045550611";
 const K1 = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1 }), SMS_PHONE_HASH_ACTIVE_KEY: "k1" };
 const ROTATED = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }), SMS_PHONE_HASH_ACTIVE_KEY: "k2" };
 const K2_ONLY = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k2: SMS_HASH_TEST_KEY_2 }), SMS_PHONE_HASH_ACTIVE_KEY: "k2" };
-// Sam, 7 Dec 2026: each studio has its own APPROVED sending number, and the agreement's wording names it.
 const OWN_SENDER: Record<"A" | "B", string> = { A: "+15555550602", B: "+15555550603" };
 const wordingFor = (sender: string) => `Yes, Studio may text me from ${sender} about its waitlist. (test wording)`;
 const VERSION = "waitlist_sms_reconsent_v2";
 const ownSender = (studio: SeededStudio) => (studio === A ? OWN_SENDER.A : OWN_SENDER.B);
-
-/** An ACTIVE sender with a VERIFIED campaign binding: 0427 resolve_approved_studio_sms_sender returns it. */
 async function seedApprovedSender(studio: SeededStudio, phone: string) {
   const hex = randomUUID().replace(/-/g, "");
   const r = await adminQuery(
@@ -51,7 +33,6 @@ async function seedApprovedSender(studio: SeededStudio, phone: string) {
     [studio.studioId, r.rows[0].id, phone, `MG${hex}`, "QE" + "9".repeat(32)],
   );
 }
-
 type Env = Record<string, string>;
 const ROLLBACK = new Error("rollback");
 async function rolledBack(fn: (q: UserQuery) => Promise<void>) {
@@ -64,25 +45,21 @@ async function rolledBack(fn: (q: UserQuery) => Promise<void>) {
     if (e !== ROLLBACK) throw e;
   }
 }
-
 const hashArgs = (env: Env, phone: string) => {
   const r = ledgerPhoneArgs(phone, env);
   if (!r.ok) throw new Error("keyring");
   return r.args;
 };
 const nonce = () => randomBytes(32);
-
 async function keyword(q: UserQuery, env: Env, sender: string, phone: string, kind: "stop" | "start") {
   const a = hashArgs(env, phone);
   const r = await q(`select public.record_sms_keyword($1, $2, $3, $4, $5::jsonb, $6, $7::text[]) as r`, [
     sender, phone, kind, `SM${randomUUID().replace(/-/g, "")}`, JSON.stringify(a.p_phone_hashes), a.p_active_key_id, a.p_key_ids,
   ]);
-  // A START that lifts a standing STOP answers 'restored' (0410); a STOP, or a START with nothing to lift, answers 'recorded'.
   expect(["recorded", "restored"], `${kind}: ${String(r.rows[0].r)}`).toContain(String(r.rows[0].r));
   if (kind === "stop") expect(String(r.rows[0].r)).toBe("recorded");
   return (await q(`select max(occurred_at) as at from public.sms_keyword_events`)).rows[0].at as Date;
 }
-
 async function entry(q: UserQuery, studio: SeededStudio, phone = PHONE, consent = true): Promise<string> {
   const id = randomUUID();
   await q(`set local session_replication_role = replica`);
@@ -97,15 +74,12 @@ async function entry(q: UserQuery, studio: SeededStudio, phone = PHONE, consent 
   await q(`set local session_replication_role = origin`);
   return id;
 }
-
 async function stampEntry(q: UserQuery, entryId: string, at: Date, source: "twilio_stop" | "practitioner") {
   await q(`set local session_replication_role = replica`);
   await q(`update public.new_client_waitlist_entries set sms_opted_out_at = $2, sms_opt_out_source = $3 where id = $1`, [entryId, at, source]);
   await q(`set local session_replication_role = origin`);
 }
-
 type State = { liftable: boolean; lifted: boolean; cleared_row_ids: string[]; paused: boolean; nonce_used: boolean };
-/** As lib/sms/waitlist-reconsent-store.ts calls it: hashes of the entry's number AS STORED (PHONE unless the case changed it). */
 async function state(q: UserQuery, studio: SeededStudio, entryId: string, env: Env = K1, n: Buffer | null = null, phone = PHONE): Promise<State> {
   const a = hashArgs(env, phone);
   return (
@@ -148,9 +122,7 @@ async function reconsent(q: UserQuery, studio: SeededStudio, entryId: string, en
   expect(await record(q, studio, entryId, n, env)).toBe("recorded");
   return n;
 }
-
 let A: SeededStudio, B: SeededStudio;
-
 beforeAll(async () => {
   await registerStudioSenderNumbers("reconsent-0428", [STUDIO_SENDER]);
   A = await seedStudio("hon93-reconsent-a");
@@ -158,11 +130,9 @@ beforeAll(async () => {
   await seedApprovedSender(A, OWN_SENDER.A);
   await seedApprovedSender(B, OWN_SENDER.B);
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("LIFT 1: which STOP can be lifted", () => {
   it("a ledger STOP to a studio's own number, with its explained row stamp, is liftable", async () => {
     await rolledBack(async (q) => {
@@ -172,7 +142,6 @@ describe("LIFT 1: which STOP can be lifted", () => {
       expect(await state(q, A, e)).toMatchObject({ liftable: true, lifted: false, cleared_row_ids: [] });
     });
   });
-
   it("an unknown-sender STOP (Hone's shared number) is never liftable", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -182,7 +151,6 @@ describe("LIFT 1: which STOP can be lifted", () => {
       expect(await begin(q, A, e, nonce())).toBe("not_liftable");
     });
   });
-
   it("a practitioner's withdrawal on ANY row with the number is never liftable", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -192,7 +160,6 @@ describe("LIFT 1: which STOP can be lifted", () => {
       expect((await state(q, A, e)).liftable).toBe(false);
     });
   });
-
   it("a Twilio-STOP stamp no studio-sender ledger STOP explains (a legacy STOP) is never liftable", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -200,7 +167,6 @@ describe("LIFT 1: which STOP can be lifted", () => {
       expect((await state(q, A, e)).liftable).toBe(false);
     });
   });
-
   it("nothing to lift, or no earlier Yes on the entry: not liftable", async () => {
     await rolledBack(async (q) => {
       expect((await state(q, A, await entry(q, A))).liftable).toBe(false);
@@ -210,7 +176,6 @@ describe("LIFT 1: which STOP can be lifted", () => {
     });
   });
 });
-
 describe("LIFT 2: one studio, one entry", () => {
   it("lifts this studio's waitlist texts for this entry and names the row stamps it outranks; another studio stays blocked", async () => {
     await rolledBack(async (q) => {
@@ -226,18 +191,16 @@ describe("LIFT 2: one studio, one entry", () => {
       expect(await state(q, B, other)).toMatchObject({ lifted: false, cleared_row_ids: [] });
     });
   });
-
   it("START alone never lifts it", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
       await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       await keyword(q, K1, STUDIO_SENDER, PHONE, "start");
-      expect((await state(q, A, e)).liftable).toBe(true); // the START is in the ledger; only a verified re-consent lifts
+      expect((await state(q, A, e)).liftable).toBe(true);
       expect((await state(q, A, e)).lifted).toBe(false);
     });
   });
 });
-
 describe("LIFT 3: ordered by ledger sequence", () => {
   it("a STOP between the code request and the approval refuses the approval", async () => {
     await rolledBack(async (q) => {
@@ -250,7 +213,6 @@ describe("LIFT 3: ordered by ledger sequence", () => {
       expect((await state(q, A, e)).lifted).toBe(false);
     });
   });
-
   it("a STOP after the approval blocks again, and an old link cannot be reused to undo it", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -262,7 +224,6 @@ describe("LIFT 3: ordered by ledger sequence", () => {
       expect(await begin(q, A, e, n)).toBe("used");
     });
   });
-
   it("the code request holds a SHARE lock on the ledger, so no STOP can commit under its watermark", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -275,7 +236,6 @@ describe("LIFT 3: ordered by ledger sequence", () => {
     });
   });
 });
-
 describe("LIFT 4: single use, and the number", () => {
   it("an approved link is single use", async () => {
     await rolledBack(async (q) => {
@@ -286,7 +246,6 @@ describe("LIFT 4: single use, and the number", () => {
       expect((await state(q, A, e, K1, n)).nonce_used).toBe(true);
     });
   });
-
   it("a number changed since the code records nothing, and a changed number ends the lift", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -297,18 +256,15 @@ describe("LIFT 4: single use, and the number", () => {
       await q(`update public.new_client_waitlist_entries set phone = '+16045550699' where id = $1`, [e]);
       await q(`set local session_replication_role = origin`);
       expect(await record(q, A, e, n)).toBe("number_changed");
-
       const e2 = await entry(q, A);
       await reconsent(q, A, e2);
       expect((await state(q, A, e2)).lifted).toBe(true);
       await q(`set local session_replication_role = replica`);
       await q(`update public.new_client_waitlist_entries set phone = '+16045550698' where id = $1`, [e2]);
       await q(`set local session_replication_role = origin`);
-      // The store reads the entry's number as stored and hashes THAT: the re-consent was for the old number, so nothing is lifted.
       expect((await state(q, A, e2, K1, null, "+16045550698")).lifted).toBe(false);
     });
   });
-
   it("an approval with no code request on this link records nothing", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -318,7 +274,6 @@ describe("LIFT 4: single use, and the number", () => {
     });
   });
 });
-
 describe("LIFT 5: the code request", () => {
   it("a paused studio sends no code", async () => {
     await rolledBack(async (q) => {
@@ -328,7 +283,6 @@ describe("LIFT 5: the code request", () => {
       expect(await begin(q, A, e, nonce())).toBe("paused");
     });
   });
-
   it("three codes per link a day, five per number a day", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -341,7 +295,6 @@ describe("LIFT 5: the code request", () => {
       expect(await begin(q, A, e, nonce())).toBe("rate_limited");
     });
   });
-
   it("an already lifted entry sends no code", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -351,7 +304,6 @@ describe("LIFT 5: the code request", () => {
     });
   });
 });
-
 describe("LIFT 6: appointment texts are untouched", () => {
   it("sms_send_permission_facts reads the same before and after a re-consent, and no consent row is written", async () => {
     await rolledBack(async (q) => {
@@ -371,7 +323,6 @@ describe("LIFT 6: appointment texts are untouched", () => {
     });
   });
 });
-
 describe("PROOF 1-3: keyed hash", () => {
   it("PROOF 1: a key rotation keeps an existing re-consent effective", async () => {
     await rolledBack(async (q) => {
@@ -381,7 +332,6 @@ describe("PROOF 1-3: keyed hash", () => {
       expect((await state(q, A, e, ROTATED)).lifted).toBe(true);
     });
   });
-
   it("PROOF 2: a missing or unlisted key means no lift, and the row is not lost", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -391,7 +341,6 @@ describe("PROOF 1-3: keyed hash", () => {
       expect(Number((await q(`select count(*)::int as n from public.waitlist_sms_reconsent_events where entry_id = $1`, [e])).rows[0].n)).toBe(1);
     });
   });
-
   it("PROOF 3: a retired key's re-consent counts again once the key is back in the ring", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -401,7 +350,6 @@ describe("PROOF 1-3: keyed hash", () => {
       expect((await state(q, A, e, K1)).lifted).toBe(true);
     });
   });
-
   it("stores no number: the rows hold a 32-byte hash and a key id", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -413,7 +361,6 @@ describe("PROOF 1-3: keyed hash", () => {
     });
   });
 });
-
 describe("STORE: append-only, erased with the entry, private", () => {
   it("refuses update and delete, and deleting the entry deletes its rows", async () => {
     await rolledBack(async (q) => {
@@ -441,7 +388,6 @@ describe("STORE: append-only, erased with the entry, private", () => {
       expect(Number(n.rows[0].n)).toBe(0);
     });
   });
-
   it("no API role reads the tables; only service_role runs the functions", async () => {
     for (const role of ["anon", "authenticated", "service_role"] as const) {
       for (const t of ["waitlist_sms_reconsent_events", "waitlist_sms_reconsent_attempts"]) {
@@ -459,12 +405,6 @@ describe("STORE: append-only, erased with the entry, private", () => {
     expect(s.rows[0].s).toMatchObject({ liftable: false, lifted: false });
   });
 });
-
-// Privacy addendum F.3. begin_waitlist_sms_reconsent takes a SHARE lock on sms_keyword_events so that no STOP can commit BELOW the
-// watermark it reads. The cost is that an inbound STOP arriving during that one statement WAITS for it. This proves the wait is real,
-// short (it ends when the begin's transaction ends) and that the STOP then commits, above the watermark, so it blocks the record.
-// COMMITTED data on two connections (a rolled-back transaction cannot show a second session waiting); a fresh random number and a
-// fresh entry, deleted afterwards. The ledger row stays (append-only); its number is synthetic and unique to this run.
 describe("CONCURRENCY: a STOP during the code request waits briefly, then commits and blocks the record", () => {
   it("the STOP waits on the SHARE lock only while the begin is open, then records above the watermark", async () => {
     const phone = `+1604555${String(Math.floor(Math.random() * 10000)).padStart(4, "0")}`;
@@ -474,7 +414,6 @@ describe("CONCURRENCY: a STOP during the code request waits briefly, then commit
     await holder.connect();
     await stopper.connect();
     try {
-      // An earlier STOP to the studio's own sender, so the entry is liftable.
       await adminTx(async (q) => {
         const at = await keyword(q, K1, STUDIO_SENDER, phone, "stop");
         await stampEntry(q, e, at, "twilio_stop");
@@ -487,13 +426,10 @@ describe("CONCURRENCY: a STOP during the code request waits briefly, then commit
       ]);
       expect(String(begun.rows[0].r)).toBe("ok");
       const stopperPid = (await stopper.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
-
-      // The inbound STOP, as the webhook records it, on its own connection.
       const started = Date.now();
       const stop = stopper.query(`select public.record_sms_keyword($1, $2, 'stop', $3, $4::jsonb, $5, $6::text[]) as r`, [
         STUDIO_SENDER, phone, `SM${randomUUID().replace(/-/g, "")}`, JSON.stringify(a.p_phone_hashes), a.p_active_key_id, a.p_key_ids,
       ]);
-      // It is genuinely waiting on a lock while the begin's transaction is open.
       let waiting = false;
       for (let i = 0; i < 50 && !waiting; i++) {
         const w = await adminQuery(`select wait_event_type from pg_stat_activity where pid = $1`, [stopperPid]);
@@ -506,10 +442,7 @@ describe("CONCURRENCY: a STOP during the code request waits briefly, then commit
       const recorded = await stop;
       const waited = Date.now() - started;
       expect(String(recorded.rows[0].r)).toBe("recorded");
-      // The wait is bounded by how long the begin stayed open (here, the polling above), never by a timeout.
       expect(waited).toBeLessThan(held - started + 2000);
-
-      // It committed ABOVE the watermark, so the record refuses: the STOP that arrived mid-flow wins.
       expect(await adminTx((q) => record(q, A, e, n, K1, phone))).toBe("stopped_since");
     } finally {
       await holder.query("rollback").catch(() => undefined);
@@ -519,17 +452,11 @@ describe("CONCURRENCY: a STOP during the code request waits briefly, then commit
     }
   });
 });
-
-// Codex P2 4818889047: the studio and number limits are SHARED across entries, so two code requests for DIFFERENT entries (no common
-// entry lock) both counted 29 and both inserted. COMMITTED data on two connections: one request holds its transaction open while the
-// other starts, then the first commits; exactly one of the two may pass. Fresh studios and random numbers; entries deleted afterwards
-// (their attempt rows go with them).
 describe("CONCURRENCY: the shared limits hold under two concurrent code requests", () => {
   const randomPhone = () => `+1604556${String(Math.floor(Math.random() * 10000)).padStart(4, "0")}`;
   async function committedEntry(studio: SeededStudio, phone: string) {
     return adminTx((q) => entry(q, studio, phone));
   }
-  /** `count` committed attempts for this studio and entry, each under its own link, under `phone`'s hash (or a random one). */
   async function seedAttempts(studio: SeededStudio, entryId: string, count: number, phone: string | null) {
     for (let i = 0; i < count; i++) {
       const hash = phone ? Buffer.from(hashArgs(K1, phone).p_phone_hashes[0].hash, "hex") : randomBytes(32);
@@ -540,7 +467,6 @@ describe("CONCURRENCY: the shared limits hold under two concurrent code requests
       );
     }
   }
-  /** Two begins on two connections: the first holds its transaction open while the second is issued, then commits. */
   async function race(first: { studio: SeededStudio; entryId: string; phone: string }, second: { studio: SeededStudio; entryId: string; phone: string }) {
     const c1 = new Client({ connectionString: resolveLocalDbUrl() });
     const c2 = new Client({ connectionString: resolveLocalDbUrl() });
@@ -557,7 +483,7 @@ describe("CONCURRENCY: the shared limits hold under two concurrent code requests
       const r1 = String((await call(c1, first)).rows[0].r);
       await c2.query("begin");
       const p2 = call(c2, second);
-      await new Promise((r) => setTimeout(r, 300)); // the second request is in flight while the first is still open
+      await new Promise((r) => setTimeout(r, 300));
       await c1.query("commit");
       const r2 = String((await p2).rows[0].r);
       await c2.query("commit");
@@ -569,7 +495,6 @@ describe("CONCURRENCY: the shared limits hold under two concurrent code requests
       await c2.end();
     }
   }
-
   it("per studio: at 29 codes this hour, two requests for different entries and numbers let exactly one through", async () => {
     const C = await seedStudio("hon93-reconsent-race-studio");
     const p1 = randomPhone();
@@ -591,7 +516,6 @@ describe("CONCURRENCY: the shared limits hold under two concurrent code requests
       await adminQuery(`delete from public.new_client_waitlist_entries where id = any($1::uuid[])`, [[seed, e1, e2]]);
     }
   });
-
   it("per number: at 4 codes today, two requests from DIFFERENT studios for the same number let exactly one through", async () => {
     const D = await seedStudio("hon93-reconsent-race-d");
     const E = await seedStudio("hon93-reconsent-race-e");
@@ -609,7 +533,6 @@ describe("CONCURRENCY: the shared limits hold under two concurrent code requests
     }
   });
 });
-
 describe("Sam 7 Dec: written re-consent names the studio AND the sending number, with an audit record", () => {
   it("the record stores the studio's approved sending number (read by SQL, not the caller) beside the exact wording", async () => {
     await rolledBack(async (q) => {
@@ -622,7 +545,6 @@ describe("Sam 7 Dec: written re-consent names the studio AND the sending number,
       expect(await state(q, A, e)).toMatchObject({ lifted: true });
     });
   });
-
   it("wording that does not show the studio's current sending number records nothing (sender_changed)", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -635,7 +557,6 @@ describe("Sam 7 Dec: written re-consent names the studio AND the sending number,
       expect(Number((await q(`select count(*)::int as n from public.waitlist_sms_reconsent_events where entry_id = $1`, [e])).rows[0].n)).toBe(0);
     });
   });
-
   it("a studio with no approved sending number cannot record an agreement (no_sender)", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -648,7 +569,6 @@ describe("Sam 7 Dec: written re-consent names the studio AND the sending number,
       expect(Number((await q(`select count(*)::int as n from public.waitlist_sms_reconsent_events where entry_id = $1`, [e])).rows[0].n)).toBe(0);
     });
   });
-
   it("the lift holds only while the studio sends from the number the agreement names", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
@@ -656,7 +576,6 @@ describe("Sam 7 Dec: written re-consent names the studio AND the sending number,
       await stampEntry(q, e, at, "twilio_stop");
       await reconsent(q, A, e);
       expect(await state(q, A, e)).toMatchObject({ lifted: true });
-      // The studio loses its approved number: nothing is in effect.
       await q(`update public.studio_sms_sender_campaign_bindings set campaign_status = 'failed', verified_at = null where studio_id = $1`, [A.studioId]);
       expect(await state(q, A, e)).toMatchObject({ lifted: false });
     });
@@ -665,14 +584,12 @@ describe("Sam 7 Dec: written re-consent names the studio AND the sending number,
       const at = await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       await stampEntry(q, e, at, "twilio_stop");
       await reconsent(q, A, e);
-      // An agreement that named another number (as if the studio had changed numbers since) is not in effect for this one.
       await q(`set local session_replication_role = replica`);
       await q(`update public.waitlist_sms_reconsent_events set sender_e164 = $2 where entry_id = $1`, [e, OWN_SENDER.B]);
       await q(`set local session_replication_role = origin`);
       expect(await state(q, A, e)).toMatchObject({ lifted: false });
     });
   });
-
   it("the table refuses a row without a sending number", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);

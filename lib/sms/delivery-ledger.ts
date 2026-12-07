@@ -2,35 +2,12 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SendSmsResult } from "./twilio";
 
-// SMS-00 — the outbound SMS delivery ledger (migration 0206).
-//
-// One row per outbound SMS attempt, in public.sms_outbound_messages:
-//
-//   claim  ->  provider call  ->  settle  ->  delivery-status callbacks
-//
-// The row exists BEFORE the provider is called. Twilio's Messages API takes no
-// idempotency key, so an attempt whose answer is lost may still have sent the
-// message; a row that already exists is what a delivery-status callback can
-// land on (it is addressed by row id in the signed StatusCallback URL), and a
-// later callback is what turns an `unknown` settle into the truth.
-//
-// FAIL-SOFT, WITH ONE EXCEPTION. Recording an appointment attempt is
-// bookkeeping: if the ledger cannot be written, the send it describes must
-// still happen exactly as it did before this ledger existed. The two waitlist
-// CLAIMS are different -- the invitation claim is the once-per-invitation
-// guard, and the join acknowledgement claim (SMS-04, 0210) the once-per-entry
-// guard -- so when either cannot be taken nothing is texted (fail closed).
-//
-// PRIVACY. Nothing here writes or logs a phone number, a message body or a
-// provider message. The ledger holds purpose, subject, status, the provider
-// SID and Twilio's numeric error code.
 
 export type SmsPurpose =
   | "appointment_confirmation"
   | "appointment_reminder_24h"
   | "appointment_reminder_2h"
   | "waitlist_invitation"
-  // SMS-04 (0210): the one text a genuinely new self-service waitlist join gets.
   | "waitlist_join_acknowledgement";
 
 export type AppointmentSmsPurpose = Exclude<
@@ -38,11 +15,6 @@ export type AppointmentSmsPurpose = Exclude<
   "waitlist_invitation" | "waitlist_join_acknowledgement"
 >;
 
-/**
- * Why a claimed attempt made no provider call. A closed vocabulary: the
- * database checks only the slug's shape, so this list is where its meaning
- * lives.
- */
 export const SMS_SKIP_REASONS = [
   "opted_out",
   "no_consent",
@@ -50,12 +22,9 @@ export const SMS_SKIP_REASONS = [
   "invalid_phone",
   "non_production_deployment",
   "provider_not_configured",
-  // 0208: the phone-wide STOP check could not be read, so the text is not sent.
   "suppression_check_failed",
-  // HON-93 (0423): the studio has no APPROVED sender (active and A2P-verified), or it could not be read. No text; no fallback to Hone's number.
   "no_approved_sender",
   "sender_read_failed",
-  // HON-93: the studio is not in HONE_SMS_STUDIO_ALLOWLIST (lib/sms/studio-allowlist.ts), so nothing is sent on the shared sender.
   "studio_not_allowlisted",
 ] as const;
 export type SmsSkipReason = (typeof SMS_SKIP_REASONS)[number];
@@ -65,7 +34,6 @@ export type SmsSettleOutcome =
   | { outcome: "refused" | "unknown"; providerErrorCode?: number | null }
   | { outcome: "skipped"; skipReason: SmsSkipReason };
 
-/** Twilio's delivery lifecycle as the ledger stores it. */
 export type ProviderDeliveryStatus =
   | "queued"
   | "sending"
@@ -74,13 +42,6 @@ export type ProviderDeliveryStatus =
   | "undelivered"
   | "failed";
 
-/**
- * Normalise a Twilio MessageStatus. `accepted` and `scheduled` mean the same
- * thing to Hone as `queued` (the provider holds it, nothing has left), `read`
- * implies `delivered`, and `canceled` means it will never be sent. Anything
- * else -- including inbound statuses that cannot describe an outbound message
- * -- is not a status this ledger records.
- */
 export function normalizeTwilioMessageStatus(raw: unknown): ProviderDeliveryStatus | null {
   switch (raw) {
     case "accepted":
@@ -104,7 +65,6 @@ export function normalizeTwilioMessageStatus(raw: unknown): ProviderDeliveryStat
   }
 }
 
-/** The end states a studio-attributed alert is raised for. */
 export function isFailedDeliveryStatus(status: ProviderDeliveryStatus): boolean {
   return status === "undelivered" || status === "failed";
 }
@@ -122,16 +82,6 @@ export function isProviderMessageSid(value: unknown): value is string {
   return typeof value === "string" && MESSAGE_SID_RE.test(value);
 }
 
-/**
- * The StatusCallback URL for one attempt, or null when delivery reports cannot
- * be received.
- *
- * Built from TWILIO_WEBHOOK_BASE_URL -- the same base the inbound webhook signs
- * against -- because Twilio signs the exact URL it calls and the callback route
- * re-derives that URL from this variable. Without it there is no stable public
- * URL to hand Twilio, so the attempt is sent without a callback and is settled
- * from the provider's synchronous answer alone.
- */
 export function smsStatusCallbackUrl(
   messageId: string,
   env: NodeJS.ProcessEnv = process.env,
@@ -149,7 +99,6 @@ export function smsStatusCallbackUrl(
   return `${base.replace(/\/+$/, "")}${SMS_STATUS_CALLBACK_PATH}?m=${messageId}`;
 }
 
-/** What the transport's answer means for the ledger. */
 export function settleOutcomeForSend(result: SendSmsResult): SmsSettleOutcome {
   if (result.ok) {
     return { outcome: "accepted", providerMessageSid: result.messageSid };
@@ -170,21 +119,11 @@ export function settleOutcomeForSend(result: SendSmsResult): SmsSettleOutcome {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Commands
-// ---------------------------------------------------------------------------
 
 function logLedger(event: string, fields: Record<string, unknown>): void {
   console.error(JSON.stringify({ event, ...fields, timestamp: new Date().toISOString() }));
 }
 
-/**
- * Create the ledger row for one appointment SMS attempt. Call ONLY after
- * claim_sms_send has claimed the attempt; this does not decide whether a send
- * may happen. Returns the row id, or null when it could not be written -- in
- * which case the caller sends exactly as before, just without delivery
- * reports.
- */
 export async function beginAppointmentSmsMessage(
   admin: SupabaseClient,
   input: { studioId: string; appointmentId: string; purpose: AppointmentSmsPurpose },
@@ -224,7 +163,6 @@ export type WaitlistInvitationSmsClaim =
         | "studio_disabled"
         | "invalid_input";
     }
-  /** The claim could not be taken or read. Fail closed: no text. */
   | { result: "unavailable" };
 
 const CLAIM_REFUSALS = new Set([
@@ -302,7 +240,6 @@ export type WaitlistJoinAckSmsClaim =
         | "not_found"
         | "invalid_input";
     }
-  /** The claim could not be taken or read. Fail closed: no text. */
   | { result: "unavailable" };
 
 const JOIN_ACK_CLAIM_REFUSALS = new Set([
@@ -315,14 +252,6 @@ const JOIN_ACK_CLAIM_REFUSALS = new Set([
   "invalid_input",
 ]);
 
-/**
- * SMS-04 (0210). Claim the ONE join acknowledgement text for an entry. The
- * database admits only a genuinely new self-service join with its own Yes,
- * at most once per entry and once per number per 24 hours, and only while
- * the studio's waitlist texts are on; anything else writes nothing. Like the
- * invitation claim this is the guard, so a claim that cannot be taken or read
- * means no text (fail closed).
- */
 export async function claimWaitlistJoinAckSms(
   admin: SupabaseClient,
   input: { studioId: string; entryId: string },
@@ -380,11 +309,6 @@ const SETTLE_RESULTS = new Set<string>([
   "invalid_input",
 ]);
 
-/**
- * Record what the provider answered. Returns the command's result, or null
- * when the ledger could not be reached; never throws, because the send it
- * describes has already happened (or definitely has not) either way.
- */
 export async function settleSmsMessage(
   admin: SupabaseClient,
   messageId: string,
@@ -430,7 +354,6 @@ export type SmsDeliveryStatusResult = {
     | "invalid_input";
   studioId: string | null;
   purpose: SmsPurpose | null;
-  /** The appointment the attempt was about, for appointment purposes. */
   appointmentId: string | null;
 };
 
@@ -450,10 +373,6 @@ const PURPOSES = new Set<string>([
   "waitlist_join_acknowledgement",
 ]);
 
-/**
- * Apply one signature-verified delivery-status callback. Returns null when the
- * ledger could not be reached, so the route can answer the provider honestly.
- */
 export async function recordSmsDeliveryStatus(
   admin: SupabaseClient,
   input: {

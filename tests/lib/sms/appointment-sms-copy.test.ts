@@ -18,12 +18,9 @@ import {
 } from "@/lib/sms/appointment-sms-copy";
 import { GSM7_SEGMENT_UNITS, gsm7Units } from "@/lib/sms/gsm7";
 import { isHelpKeyword, isStopKeyword } from "@/lib/sms/twilio";
-
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 const disclosure = APPOINTMENT_SMS_CONSENT_DISCLOSURE.join(" ");
-
 describe("the opt-in disclosure carries every required element", () => {
-  // HON-93 v3 (Privacy review 1.3): the studio is the sender; Hone is named only as the software the studio uses.
   it("names the studio (server-resolved name) as the sender in the label, and not Hone", () => {
     expect(appointmentSmsConsentLabel("Glow Studio")).toBe("Text me appointment confirmations and reminders from Glow Studio.");
     expect(appointmentSmsConsentLabel("Glow Studio")).not.toContain("Hone");
@@ -46,13 +43,11 @@ describe("the opt-in disclosure carries every required element", () => {
     expect(APPOINTMENT_SMS_CONSENT_V1.label).toBe("Text me appointment confirmations and reminders.");
   });
 });
-
 describe("the waitlist notice beside the stored v2 question", () => {
   const n = WAITLIST_SMS_NOTICE_LINES.join(" ");
   it("names the studio as sender, frequency, rates, HELP/STOP, consent scope, the broader STOP scope and not-a-condition", () => {
     expect(n).toContain("Texts come from the studio you are joining, about this waitlist only");
     expect(n).not.toMatch(/from Hone|Hone on behalf/);
-    // Sam's decision 5: any STOP stops waitlist texts at EVERY studio (stop-scope-behaviours.test.ts #4), so the notice says so.
     expect(n).toContain("A STOP sent to any studio that uses Hone also stops waitlist texts from every studio that uses Hone.");
     expect(n).toContain("one text when you join and one for each invitation to book");
     expect(n).toContain("Msg & data rates may apply");
@@ -61,7 +56,6 @@ describe("the waitlist notice beside the stored v2 question", () => {
     expect(n).toContain("Consent isn't a condition of joining");
   });
 });
-
 describe("auto-replies", () => {
   const oneSegment = (t: string) => {
     const u = gsm7Units(t);
@@ -90,7 +84,6 @@ describe("auto-replies", () => {
   it("stays one GSM-7 segment for every name and contact: a long contact falls back to Hone support, a long or non-GSM name to no name", () => {
     const longMail = `${"a".repeat(60)}@${"b".repeat(30)}.example`;
     expect(appointmentSmsHelpReply({ studioName: "Glow Studio", contactEmail: longMail })).toContain("Help: support@hone.care (Hone, booking software)");
-    // the longest display name the column allows (30) still fits with the Hone fallback, so the studio is still named
     expect(appointmentSmsHelpReply({ studioName: "x".repeat(30), contactEmail: longMail })).toContain("x".repeat(30));
     expect(appointmentSmsHelpReply({ studioName: "x".repeat(30), contactEmail: longMail })).not.toContain(longMail);
     expect(appointmentSmsHelpReply({ studioName: "Zoë’s Café Électrolyse", contactEmail: null })).toBe(APPOINTMENT_SMS_HELP_REPLY);
@@ -108,7 +101,6 @@ describe("auto-replies", () => {
     expect(isStopKeyword("HELP")).toBe(false);
   });
 });
-
 describe("one source: the form, the route and the evidence page use it", () => {
   it("the booking form renders the shared consent component with the server studio name", () => {
     const form = read("app/book/[slug]/PublicBookForm.tsx");
@@ -123,8 +115,6 @@ describe("one source: the form, the route and the evidence page use it", () => {
     const route = read("app/api/twilio/inbound-sms/route.ts");
     expect(route).toContain("appointmentSmsHelpReply(");
     expect(route).toContain("resolveHelpReplyStudio(");
-    // A STOP keyword gets no Hone reply (the carrier / Twilio confirms it); only a free-text opt-out, which Twilio does not act on, gets
-    // Hone's one-line confirmation (Sam / Willow, 4 Dec 2026).
     expect(route).not.toMatch(/APPOINTMENT_SMS_STOP_REPLY/);
     expect(route).toContain("const freeText = !isOptOutKeyword(body);");
     expect(route).toContain('messageTwiml(choice === "start_can_lift" ? FREE_TEXT_STOP_REPLY : FREE_TEXT_STOP_EMAIL_REPLY)');
@@ -139,11 +129,9 @@ describe("one source: the form, the route and the evidence page use it", () => {
     }
   });
 });
-
 describe("public wording stays true (STOP scope, who is texted, who operates Hone)", () => {
   const files = ["app/sms-consent/page.tsx", "app/sms-terms/page.tsx", "app/privacy/page.tsx", "app/terms/page.tsx"];
   const flat = (p: string) => read(p).replace(/&rsquo;/g, "'").replace(/\s+/g, " ").replace(/\{" "\}/g, " ");
-  // HON-93: the scope sentence is Privacy's reviewed 4c wording, printed from one constant (tests/lib/sms/public-sms-reply-copy.test.ts).
   it("STOP's scope is the one sentence on every page: appointment texts never claimed to stop at every studio", () => {
     for (const f of ["app/sms-consent/page.tsx", "app/sms-terms/page.tsx", "app/terms/page.tsx", "app/privacy/page.tsx"]) {
       const t = read(f);
@@ -173,7 +161,6 @@ describe("public wording stays true (STOP scope, who is texted, who operates Hon
     for (const f of ["app/privacy/page.tsx", "app/terms/page.tsx"]) expect(read(f), f).toContain("Hone Care, Inc.");
   });
 });
-
 describe("the read-only copies are renderable from a SERVER page (no event handler in preview)", () => {
   for (const f of ["components/sms/AppointmentSmsConsent.tsx", "components/sms/WaitlistSmsConsentFieldset.tsx"]) {
     it(`${f}: the preview branch carries no onChange`, () => {
@@ -182,12 +169,10 @@ describe("the read-only copies are renderable from a SERVER page (no event handl
       const dc = src.indexOf("defaultChecked: false", start);
       expect(start, f).toBeGreaterThan(-1);
       expect(dc, f).toBeGreaterThan(start);
-      // Everything from the spread's opening to the preview object's end must carry no handler.
       expect(src.slice(start, src.indexOf("}", dc)), f).not.toMatch(/onChange/);
     });
   }
 });
-
 describe("the evidence page's screenshots", () => {
   it("every screenshot the page references exists under public/ as a real PNG, with the right dimensions", () => {
     const page = read("app/sms-consent/page.tsx");
@@ -204,7 +189,6 @@ describe("the evidence page's screenshots", () => {
     expect(read("middleware.ts")).toMatch(/\.\*\\\\\.\(\?:svg\|png/);
   });
 });
-
 describe("preview renders carry no function-valued prop on any host element (the server-render rule)", () => {
   type El = { type: unknown; props?: Record<string, unknown> } | string | number | null | undefined | boolean | El[];
   function offenders(node: El, out: string[] = []): string[] {
@@ -212,8 +196,7 @@ describe("preview renders carry no function-valued prop on any host element (the
     if (!node || typeof node !== "object") return out;
     const { type, props = {} } = node as { type: unknown; props?: Record<string, unknown> };
     if (typeof type === "function") {
-      // A component element: expand it so its host output is checked too.
-      try { offenders((type as (p: unknown) => El)(props), out); } catch { /* a component needing a runtime is not expanded */ }
+      try { offenders((type as (p: unknown) => El)(props), out); } catch {}
       return out;
     }
     if (typeof type === "string") {

@@ -1,55 +1,21 @@
-// STOP / START / HELP test matrix for per-studio texting.
-//
-// WHAT THIS IS. The one table of rows every STOP/START implementation must satisfy, written against Sam's decisions of 4 Dec 2026
-// (texting-self-serve-plan.md, "Sam's decisions", D1 + D2 and the STOP-scope ruling). It is DATA: matrix.test.ts runs every row whose seams
-// exist and turns the rest into `it.todo`. An executable row is an ordinary vitest case on an ordinary Hone function; nothing here is a
-// verification framework.
-//
-// THE RULE UNDER TEST
-//   * STOP to studio A's number blocks all texts FROM A's number TO that client phone, including queued reminders, immediately. It has NO
-//     effect on studio B's separate number. The stop is keyed on (sender number, client phone).
-//   * START restores texting only for the SAME studio number, from the SAME client phone, and only for a purpose that client previously
-//     agreed to. No elapsed-time reset (0369's 10-minute rule is dropped). No opt-in for other studios or new purposes.
-//   * A STOP to the reserved toll-free number, or to a number owned by no studio, affects only that number.
-//   * Email reminders are unaffected.
-// D1: each studio sends only from its own approved number; no ready number means email only, no SMS.
-//
-// WHAT PR1 DOES AND DOES NOT DO (read before trusting a green row). PR1 decides APPOINTMENT sends per (sender number, phone) in the keyword
-// ledger. It deliberately leaves two things phone-wide until per-studio senders exist (PR5): the ROW RECORD an inbound STOP stamps (still
-// the waitlist senders' suppression, W6) and an UNKNOWN outbound sender (a Messaging Service names no number, so any standing STOP blocks, W7).
-//
-// STATUS VALUES
-//   executable         runs today against the PR1 seams; a case in matrix.test.ts carries the row id.
-//   covered-elsewhere  pinned by an existing test; `coveredBy` names it ("path > 'title'") and the integrity check proves the title exists.
-//   waiting-on-pr1-head  Sam has ruled; PR1 is changing code to match. Becomes executable when OPS sends the new PR1 head.
-//   waiting-on-pr5     waits on a seam that does not exist yet; `seams` names it.
-//   needs-sam-ruling   the rule as written does not decide it; `ambiguity` states the question.
 
 export type RowStatus = "executable" | "covered-elsewhere" | "waiting-on-pr1-head" | "waiting-on-pr5" | "needs-sam-ruling";
-
 export type MatrixRow = {
   id: string;
   group: "parse" | "stop" | "start" | "queue" | "duplicate" | "wrong-studio";
   title: string;
   given: string;
   when: string;
-  /** Observable outcomes, in the words a reviewer would check. */
   expect: readonly string[];
   status: RowStatus;
-  /** Existing tests that pin all or part of the row. "path > 'title'" entries are checked to exist. */
   coveredBy?: readonly string[];
-  /** The function or harness a waiting row needs. */
   seams?: readonly string[];
-  /** The open question for Sam, or a caveat on a characterization row. */
   ambiguity?: string;
 };
-
 const PERMISSION = "tests/lib/sms/send-appointment-permission.test.ts";
 const CRON = "tests/app/api/cron/reminder-archived-client.test.ts";
 const DB = "tests/db/sms-consent-stop-start-ledger.db.test.ts";
-
 export const MATRIX: readonly MatrixRow[] = [
-  // ---------------------------------------------------------------- parse
   {
     id: "P1",
     group: "parse",
@@ -137,8 +103,6 @@ export const MATRIX: readonly MatrixRow[] = [
     status: "executable",
     coveredBy: ["tests/app/api/twilio-inbound-help.test.ts"],
   },
-
-  // ----------------------------------------------------------------- stop
   {
     id: "S1",
     group: "stop",
@@ -168,8 +132,6 @@ export const MATRIX: readonly MatrixRow[] = [
     status: "executable",
     coveredBy: ["tests/app/api/twilio-inbound-prospect-stop.test.ts > 'matching is by phone, not by string'"],
   },
-
-  // ---------------------------------------------------------------- queue
   {
     id: "Q1",
     group: "queue",
@@ -244,8 +206,6 @@ export const MATRIX: readonly MatrixRow[] = [
     ],
     status: "executable",
   },
-
-  // ------------------------------------------------------------ duplicates
   {
     id: "D1",
     group: "duplicate",
@@ -292,8 +252,6 @@ export const MATRIX: readonly MatrixRow[] = [
     ],
     status: "executable",
   },
-
-  // ---------------------------------------------------------------- start
   {
     id: "T1",
     group: "start",
@@ -347,8 +305,6 @@ export const MATRIX: readonly MatrixRow[] = [
     status: "executable",
     coveredBy: [DB],
   },
-
-  // --------------------------------------------------------- wrong-studio
   {
     id: "W1",
     group: "wrong-studio",
@@ -435,7 +391,6 @@ export const MATRIX: readonly MatrixRow[] = [
     status: "executable",
     ambiguity: "Characterization of PR1's documented fail-closed choice. If production uses a Messaging Service, Sam's 'no effect on B' is true in the ledger but not yet in effect.",
   },
-  // --------------------------------------------------------- legacy / carrier
   {
     id: "L1",
     group: "stop",
@@ -506,10 +461,7 @@ export const MATRIX: readonly MatrixRow[] = [
     status: "executable",
     coveredBy: [DB],
   },
-
 ];
-
-/** Seams the waiting rows need. Names are proposals; the shapes are what matters. */
 export const PR5_SEAMS = [
   { name: "send verdict evaluated inside claim_reminder_sms_send", for: ["Q2c"], note: "atomic with the claim; DB-level test" },
   { name: "resolveInboundStudioNumber(toE164) -> { studioId, numberId } | null", for: ["W4"], note: "routing by the number the message arrived on" },

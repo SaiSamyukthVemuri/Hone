@@ -1,29 +1,4 @@
 #!/usr/bin/env node
-// ---------------------------------------------------------------------------
-// Canonical migration-state utility.
-//
-// WHY THIS EXISTS
-// Before this, the repository migration max was hard-coded in 18 places: a
-// `toBe(165)` here, a `/^01(6[6-9]|[7-9]\d)_/` "trip on the next one" regex
-// there, plus scripts/verify-production.mjs and the docs guards. Every new
-// migration meant a mechanical edit across all of them, and the pins lived in
-// BOTH tests/migrations/ and tests/docs/ and tests/scripts/, so a run scoped to
-// the "obviously relevant" directory missed some and CI went red after push.
-// That happened on 0163, 0164 and 0165.
-//
-// Repository state is DERIVABLE from filenames, so it is derived here, once.
-//
-// HOSTED state is NOT derivable from the repo: a file on disk says nothing
-// about what production has applied. That single fact stays declared in the
-// canonical ledger record (docs/production/migration-state.json) and is read
-// from there, never duplicated.
-//
-// Usage:
-//   node scripts/migration-state.mjs           # human summary
-//   node scripts/migration-state.mjs --json    # machine-readable
-// Import:
-//   import { getMigrationState } from "./scripts/migration-state.mjs";
-// ---------------------------------------------------------------------------
 
 import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
@@ -39,15 +14,8 @@ export const CANONICAL_STATE_FILE = join(
   "migration-state.json",
 );
 
-/**
- * Reserved numbers are ALSO declared as one marker file per number in this directory (docs/production/reserved-migrations/NNNN), so two
- * pull requests that add or remove different reservations never edit the same line. The single array in the canonical record is still
- * honoured. A README.md is the only other name allowed.
- */
 export const RESERVED_DIR = join(REPO_ROOT, "docs", "production", "reserved-migrations");
 
-/** Migration numbers deliberately never used. Documented, not guessed. */
-// 0158: see the migration ledger. 0425: claimed by #2012 and vacated before any apply anywhere (#2012 renumbered to 0429, HON-93).
 export const PERMANENTLY_SKIPPED = Object.freeze([158, 425]);
 
 const FILENAME_RE = /^(\d{4})_([a-z0-9_]+)\.sql$/;
@@ -58,11 +26,6 @@ function pad(n) {
   return String(n).padStart(4, "0");
 }
 
-/**
- * Scan supabase/migrations and derive repository state.
- * Throws on malformed prefixes and duplicate versions: a silent pass there is
- * exactly how a bad migration number would reach production.
- */
 export function scanMigrations(dir = MIGRATIONS_DIR) {
   if (!existsSync(dir)) {
     throw new MigrationStateError(`migrations directory not found: ${dir}`);
@@ -105,7 +68,6 @@ export function scanMigrations(dir = MIGRATIONS_DIR) {
   return entries;
 }
 
-/** The one canonical declaration of hosted state (not derivable from files). */
 export function readCanonicalRecord(file = CANONICAL_STATE_FILE) {
   if (!existsSync(file)) {
     throw new MigrationStateError(
@@ -124,11 +86,6 @@ export function readCanonicalRecord(file = CANONICAL_STATE_FILE) {
       `hosted_migration_max must be a four-digit string, got ${JSON.stringify(raw.hosted_migration_max)}`,
     );
   }
-  // NULL IS A LEGITIMATE VALUE, and 0186's is null: its exact apply date/time
-  // was never captured, so the field is left empty rather than filled with the
-  // nearest plausible value. A non-null value must still be the ISO date or
-  // instant every earlier record uses — accepting any string would let a
-  // consumer's date parsing fail on something that loaded cleanly.
   const appliedAt = raw.hosted_applied_at;
   if (
     appliedAt !== null &&
@@ -142,12 +99,6 @@ export function readCanonicalRecord(file = CANONICAL_STATE_FILE) {
   return raw;
 }
 
-/**
- * The operator's apply records come in three shapes under the 01-ops handoff folder, and the record must be for THIS version:
- *   01-ops/RECORD-NNNN-APPLIED-YYYYMMDD.md
- *   01-ops/NNNN-APPLY-RESULT-YYYYMMDDTHHMMZ.md
- *   01-ops/rmin-NNNN-apply-YYYYMMDD/NOTES.md
- */
 export function applyRecordNamesVersion(path, version) {
   if (typeof path !== "string" || !/^\d{4}$/.test(version)) return false;
   return [
@@ -157,32 +108,6 @@ export function applyRecordNamesVersion(path, version) {
   ].some((re) => re.test(path));
 }
 
-/**
- * OUT-OF-ORDER STAGES. A stage may apply a migration ahead of lower, still
- * unapplied ones (0248 ahead of 0247). The canonical record declares each such
- * migration in `hosted_out_of_order`:
- *
- *   [{ "version": "0248", "unhosted_below": ["0247"] }]
- *
- * meaning: 0248 IS hosted, and 0247 is deliberately NOT hosted yet. This is the
- * only way a number at or below the hosted max may be absent from production.
- *
- * A migration production HAS applied whose file is not in this tree yet is declared in `hosted_without_repo_file`
- * ([{ "version": "0301", "apply_record": "01-ops/RECORD-0301-APPLIED-20261106.md" }]); it is neither a gap nor unhosted.
- * It is refused when it has a repo file, is above the hosted max, lacks an apply record, is duplicated, or also appears in
- * `unhosted_below` or as a hosted_out_of_order entry.
- *
- * Two failures, both fatal in tests/docs/canonical-production-facts.test.ts:
- *   undeclared_gaps       a number between the first migration and the hosted
- *                         max that has no repo file, is not permanently
- *                         skipped and is not named in any `unhosted_below`
- *   invalid_declarations  an entry that cannot be true: not a four-digit
- *                         version, above the hosted max (declared hosted but
- *                         not hosted), no repo file, listing a version at or
- *                         above itself, a duplicate, or one that is both
- *                         declared hosted and declared unhosted
- * Pure on its inputs so the negative controls can drive it directly.
- */
 export function evaluateOutOfOrder({ numbers, hostedMaxNumber, skipped = PERMANENTLY_SKIPPED, declared = [], hostedWithoutFile = [] }) {
   const present = new Set(numbers);
   const invalid = [];
@@ -220,9 +145,6 @@ export function evaluateOutOfOrder({ numbers, hostedMaxNumber, skipped = PERMANE
     if (hostedDeclared.has(n)) invalid.push(`${pad(n)} is declared both hosted and unhosted`);
   }
 
-  // HOSTED WITHOUT A REPO FILE. A migration production HAS applied whose file is not in this tree yet (its carrier PR has not merged).
-  // `unhosted_below` cannot say that (it means "deliberately NOT hosted"), and a hosted_out_of_order entry requires a repo file.
-  // Each entry is { version, apply_record }; the apply record is the operator's record the claim comes from.
   const withoutFile = new Set();
   if (!Array.isArray(hostedWithoutFile)) {
     invalid.push("hosted_without_repo_file must be an array");
@@ -260,17 +182,6 @@ export function evaluateOutOfOrder({ numbers, hostedMaxNumber, skipped = PERMANE
   return { undeclared_gaps: gaps, invalid_declarations: invalid };
 }
 
-/**
- * RESERVED-UNALLOCATED NUMBERS ABOVE THE HOSTED MAX. Several numbers between the hosted max and a pending migration can be held by
- * work that is not in this tree yet (a claimed but unmerged migration). The canonical record declares them once:
- *
- *   "reserved_unallocated_above_hosted": ["0275", "0276"]
- *
- * meaning: those numbers are deliberately absent from the repo (not a hole), and are neither hosted nor available. A declaration is valid
- * only when it is a strictly ascending list of four-digit strings, every one STRICTLY between the hosted max and the repo max, and none has
- * a repo file (a number that has a file is pending, not reserved). Anything else is invalid, and the pending-suffix shape rule is not
- * relaxed for it. Pure on its inputs.
- */
 export function evaluateReserved({ numbers, hostedMaxNumber, repoMaxNumber, declared }) {
   const invalid = [];
   if (declared === undefined) return { reserved: [], invalid };
@@ -296,10 +207,6 @@ export function evaluateReserved({ numbers, hostedMaxNumber, repoMaxNumber, decl
   return { reserved: invalid.length ? [] : reserved, invalid };
 }
 
-/**
- * Reserved numbers declared as marker files. `names` are the directory entries. A four-digit name is a reservation; README.md is ignored;
- * anything else is invalid (a typo must not silently reserve nothing). Pure on its inputs.
- */
 export function reservedFromDirectory(names) {
   const declared = [];
   const invalid = [];
@@ -312,16 +219,9 @@ export function reservedFromDirectory(names) {
   return { declared, invalid };
 }
 
-/**
- * Combine the array in the canonical record with the directory markers. A number declared in BOTH is invalid (ambiguous ownership);
- * a non-array record value is passed through so evaluateReserved reports it. Pure on its inputs.
- */
 export function mergeReservedDeclarations(arrayDeclared, dirDeclared) {
   if (arrayDeclared === undefined) return { declared: dirDeclared.length ? dirDeclared : undefined, invalid: [] };
   if (!Array.isArray(arrayDeclared)) return { declared: arrayDeclared, invalid: [] };
-  // The canonical array is validated AS WRITTEN (strictly ascending, four-digit, no duplicates) by evaluateReserved.
-  // Merging would sort and de-duplicate it and so hide exactly those errors, so a malformed array, or one with no
-  // markers beside it, is passed through untouched.
   const strictlyAscending = arrayDeclared.every((v, i) => typeof v === "string" && /^\d{4}$/.test(v) && (i === 0 || arrayDeclared[i - 1] < v));
   if (!strictlyAscending || dirDeclared.length === 0) return { declared: arrayDeclared, invalid: [] };
   const invalid = [];
@@ -333,13 +233,6 @@ export function mergeReservedDeclarations(arrayDeclared, dirDeclared) {
   return { declared: merged, invalid };
 }
 
-/**
- * Repo migration files that hosted has NOT applied. Everything above the hosted
- * max, PLUS every version a declaration lists as unhosted_below that has a repo
- * file (F-OOO-1): a stage that put 0248 ahead of 0247 leaves 0247 BELOW the
- * hosted max, where "number > hosted max" alone would never call it pending even
- * after its file lands in the repo. Pure on its inputs.
- */
 export function pendingMigrationVersions({ entries, hostedMaxNumber, declared = [] }) {
   const unhosted = new Set();
   if (Array.isArray(declared)) {
@@ -354,15 +247,11 @@ export function pendingMigrationVersions({ entries, hostedMaxNumber, declared = 
     .map((e) => e.version);
 }
 
-/**
- * Full state: repository facts DERIVED, hosted facts DECLARED.
- */
 export function getMigrationState({ dir, canonicalFile, reservedDir } = {}) {
   const entries = scanMigrations(dir);
   const numbers = entries.map((e) => e.number);
   const repoMaxNumber = numbers[numbers.length - 1];
 
-  // The next free number skips any permanently-skipped slot.
   let next = repoMaxNumber + 1;
   while (PERMANENTLY_SKIPPED.includes(next)) next += 1;
 
@@ -382,7 +271,6 @@ export function getMigrationState({ dir, canonicalFile, reservedDir } = {}) {
     hostedWithoutFile: record.hosted_without_repo_file ?? [],
   });
 
-  // The marker directory is read for the real record only; a caller that supplies its own canonicalFile (a test) opts in explicitly.
   const markerDir = reservedDir ?? (canonicalFile === undefined ? RESERVED_DIR : undefined);
   const markers = markerDir !== undefined && existsSync(markerDir)
     ? reservedFromDirectory(readdirSync(markerDir))
@@ -407,12 +295,6 @@ export function getMigrationState({ dir, canonicalFile, reservedDir } = {}) {
     hosted_migration_max: record.hosted_migration_max,
     hosted_migration_max_number: hostedMaxNumber,
     hosted_applied_at: record.hosted_applied_at,
-    // Travels WITH hosted_applied_at, never separately. That field is not
-    // guaranteed to be a full instant: 0182's apply was reported with no clock
-    // reading attached, so it carries a calendar DATE. Emitting the bare date
-    // without this qualifier is exactly how a machine consumer ends up parsing
-    // it as the fabricated instant the qualifier exists to prevent. Null when
-    // the record declares an unqualified value.
     hosted_applied_at_precision: record.hosted_applied_at_precision ?? null,
     hosted_note: record.hosted_note,
     repo_equals_hosted: repoMaxNumber === hostedMaxNumber,
@@ -428,7 +310,6 @@ export function getMigrationState({ dir, canonicalFile, reservedDir } = {}) {
   };
 }
 
-/** Convenience for tests: assert nothing above the repo max exists. */
 export function assertIsRepoMax(version, opts) {
   const s = getMigrationState(opts);
   if (s.repo_migration_max !== version) {
@@ -447,8 +328,6 @@ if (process.argv[1] && process.argv[1].endsWith("migration-state.mjs")) {
     console.log(`repo max            ${state.repo_migration_max}`);
     console.log(`hosted max          ${state.hosted_migration_max}`);
     console.log(
-      // Null renders as words, not as a bare "null" that reads like a broken
-      // tool. 0186's apply date/time was never captured.
       `hosted applied at   ${state.hosted_applied_at ?? "NOT CAPTURED"}` +
         (state.hosted_applied_at_precision ? ` (precision qualified — see the canonical record)` : ""),
     );

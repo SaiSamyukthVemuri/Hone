@@ -1,16 +1,4 @@
 #!/usr/bin/env node
-// HON-93 / 0427 -- pause or resume ONE studio's SMS, with an audited actor and reason (docs/runbooks/sms-account-suspension.md).
-//
-//   node scripts/sms-studio-pause.mjs --studio <uuid> --state                                     # read only
-//   node scripts/sms-studio-pause.mjs --studio <uuid> --pause  --actor <handle> --reason "<why>"
-//   node scripts/sms-studio-pause.mjs --studio <uuid> --resume --actor <handle> --reason "<why>"
-//
-// A pause takes effect on the next send: resolve_approved_studio_sms_sender returns no sender for a paused studio, so appointment
-// confirmations and reminders, waitlist invitations and join acknowledgements for it are skipped. Other studios are untouched.
-//
-// The database URL is a credential: it comes ONLY from the environment variable HONE_OPS_DB_URL, never an argument. Set it for the one
-// command (read -rs), then unset it. A write to production needs Sam's per-change authorization. The reason is stored verbatim: never
-// put a client name, a phone number or message text in it.
 
 export const USAGE = [
   "Pause or resume ONE studio's SMS (docs/runbooks/sms-account-suspension.md).",
@@ -25,7 +13,6 @@ export const USAGE = [
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** Pure: the request this command line asks for, or an error. Exported for the test. */
 export function parsePauseArgs(argv) {
   if (argv.includes("--help") || argv.includes("-h")) return { mode: "help" };
   const has = (name) => argv.includes(name);
@@ -48,7 +35,6 @@ export function parsePauseArgs(argv) {
   return { mode: modes[0] === "--pause" ? "pause" : "resume", studio: studio.toLowerCase(), actor, reason };
 }
 
-/** Run one request on a connected client with a `query(text, values)` method. Returns what to print. */
 export async function runPause(client, req) {
   if (req.mode === "state") {
     const r = await client.query("select public.studio_sms_pause_state($1) as s", [req.studio]);

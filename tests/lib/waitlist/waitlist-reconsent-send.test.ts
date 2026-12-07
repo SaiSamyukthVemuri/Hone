@@ -1,15 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { WaitlistEntryLift } from "@/lib/sms/waitlist-reconsent-store";
-
-// HON-93 / 0428 (Privacy addendum D.3.5.5): the entry's OWN Twilio-STOP stamp on both waitlist send paths. A verified re-consent at this
-// studio outranks it only when SQL names the entry among the stamps it clears; otherwise the text is skipped as opted_out, exactly as
-// before. The phone-wide read is proved in tests/lib/sms/waitlist-reconsent-lift.test.ts; the SQL in tests/db/waitlist-sms-reconsent-0428.db.test.ts.
-
 const sends: Array<{ to: string }> = [];
 const settles: Array<{ messageId: string; outcome: Record<string, unknown> }> = [];
 let stampedAt: string | null = null;
-
 vi.mock("@/lib/sms/twilio", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/sms/twilio")>()),
   sendSmsSafely: (p: { to: string }) => {
@@ -45,14 +39,11 @@ vi.mock("@/lib/sms/consent-ledger-store", async (importOriginal) => ({
   noteProviderOptOut: () => Promise.resolve(),
 }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
-
 import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
 import { sendWaitlistJoinAckSms } from "@/lib/waitlist/delivery/join-ack-sms";
-
 const admin = {} as SupabaseClient;
 const notSuppressed = () => Promise.resolve({ ok: true as const, suppressed: false });
 const STUDIO = "11111111-1111-4111-8111-111111111111";
-
 async function both(lift: () => Promise<WaitlistEntryLift>) {
   const common = { admin, sleep: () => Promise.resolve(), phoneSuppression: notSuppressed, reconsentLift: lift };
   return [
@@ -65,20 +56,17 @@ async function both(lift: () => Promise<WaitlistEntryLift>) {
     await sendWaitlistJoinAckSms({ ...common, studio: { id: STUDIO, name: "Synthetic Studio" }, entryId: "entry-1" }),
   ];
 }
-
 beforeEach(() => {
   sends.length = 0;
   settles.length = 0;
   stampedAt = "2026-11-01T00:00:00.000Z";
 });
-
 describe("the entry's own STOP stamp", () => {
   it("is outranked only when SQL names the entry among the stamps the re-consent clears: both texts go", async () => {
     const out = await both(async () => ({ ok: true, lifted: true, clearedRowIds: ["entry-1"], entryStampCleared: true }));
     expect(out.map((o) => o.state)).toEqual(["accepted", "accepted"]);
     expect(sends).toHaveLength(2);
   });
-
   it("not lifted, lifted without the entry, or a failed read: opted_out, nothing sent", async () => {
     for (const answer of [
       { ok: true, lifted: false, clearedRowIds: [], entryStampCleared: false },
@@ -90,7 +78,6 @@ describe("the entry's own STOP stamp", () => {
       expect(sends).toHaveLength(0);
     }
   });
-
   it("an unstamped entry never reads the lift", async () => {
     stampedAt = null;
     const lift = vi.fn(async (): Promise<WaitlistEntryLift> => ({ ok: false, entryStampCleared: false }));

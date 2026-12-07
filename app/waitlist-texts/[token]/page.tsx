@@ -5,9 +5,6 @@ import { loadWaitlistReconsent } from "@/lib/waitlist/sms-reconsent";
 import { WaitlistTextsForm } from "./WaitlistTextsForm";
 import { readReconsentStudio } from "./studio";
 
-// HON-93 / 0428: the page a client opens from a waitlist email whose text could not be sent. The token is a bearer credential
-// (lib/security/token-routes.ts: no Referer, no indexing). A dead, expired or forged link, a changed number, or a STOP this page cannot
-// lift shows nothing about any studio. Only the client's ticked box plus the code texted to the number on the entry turns anything on.
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const metadata: Metadata = { title: "Waitlist texts", robots: { index: false, follow: false } };

@@ -1,15 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
-// HON-93 0426 (OPS decision, 6 Dec 2026): ONE migration, no row changes.
-//   * sms_send_permission_facts is 0423's body with ONE addition: each consent carries `last_version`, the wording version of its LATEST
-//     row, so the application can ask for renewed consent on wording that named Hone as the sender (v2);
-//   * sms_consent_events.source accepts 'practitioner_requested' beside 'public_booking' (a client's own submit on a link the practitioner
-//     sent: never consent marked by the practitioner);
-//   * record_sms_consent takes the source explicitly (the 6-argument form is dropped, not overloaded), service_role only;
-//   * grants restated by name for public, anon, authenticated and service_role.
-// Pinned here so "byte for byte apart from" is checked, not trusted. The DB behaviour is in tests/db/sms-consent-renewal-0426.db.test.ts.
-
 const DIR = "supabase/migrations";
 const file = () => readdirSync(DIR).find((f) => f.startsWith("0426_"));
 const sql = () => readFileSync(`${DIR}/${file()}`, "utf8");
@@ -22,16 +12,13 @@ const fnBody = (text: string, name: string) => {
 const FACTS = "public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])";
 const RECORD7 = "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)";
 const RECORD6 = "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)";
-
 describe("0426: renewal facts and the practitioner-requested source", () => {
   it("exists and opens its own transaction with a lock timeout", () => {
-    // Pins 0426's own file, never the live latest: 0427 (the studio SMS pause) sits above it.
     expect(file()).toBe("0426_sms_consent_renewal.sql");
     const s = sql();
     expect(s).toMatch(/^begin;\nset local lock_timeout = '5s';$/m);
     expect(s.trimEnd().endsWith("commit;")).toBe(true);
   });
-
   it("sms_send_permission_facts is 0423's body plus last_version only", () => {
     const original = fnBody(readFileSync(`${DIR}/0423_studio_sms_sender_for_send.sql`, "utf8"), "sms_send_permission_facts");
     const ORIGINAL_OBJ = `               'verified_after_row_stamp', coalesce(c.last_verified_at > p_row_stop_at, false)))`;
@@ -47,7 +34,6 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     expect(original).toContain(ORIGINAL_AGG);
     expect(fnBody(sql(), "sms_send_permission_facts")).toBe(original.replace(ORIGINAL_OBJ, NEW_OBJ).replace(ORIGINAL_AGG, NEW_AGG));
   });
-
   it("the source check is widened to exactly the two sources, under its stored name", () => {
     const s = sql();
     expect(s).toContain("alter table public.sms_consent_events drop constraint if exists sms_consent_events_source_check;");
@@ -55,7 +41,6 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
       "alter table public.sms_consent_events add constraint sms_consent_events_source_check check (source in ('public_booking', 'practitioner_requested'));",
     );
   });
-
   it("record_sms_consent: 0409's body with the source as an explicit, validated argument; the 6-argument form is dropped", () => {
     const original = fnBody(readFileSync(`${DIR}/0409_sms_consent_ledger.sql`, "utf8"), "record_sms_consent");
     const next = fnBody(sql(), "record_sms_consent");
@@ -64,7 +49,6 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     expect(next).toContain("if p_source is null or p_source not in ('public_booking', 'practitioner_requested') then");
     expect(next).toContain("select p_studio_id, p_client_id, v_phone, p.purpose, p_source, p_wording_text, p_wording_version");
     expect(next).not.toContain("'public_booking', p_wording_text");
-    // everything else (client binding, the agreed-phone rule, unverified rows) is 0409's
     for (const line of [
       "   for share;",
       "  if public.sms_normalized_phone(coalesce(p_agreed_phone, '')) is distinct from v_phone then\n    return 0;",
@@ -75,7 +59,6 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     }
     expect(next).not.toMatch(/phone_verified_at|verification_method/);
   });
-
   it("grants are restated by name for every role, service_role alone executes, and a self-check proves it", () => {
     const s = sql();
     for (const fn of [FACTS, RECORD7]) {
@@ -86,13 +69,10 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     expect(s).toContain("0426 self-check");
     expect(s).toMatch(/to_regprocedure\('public\.record_sms_consent\(uuid, uuid, text, public\.sms_consent_purpose\[\], text, text\)'\) is not null/);
   });
-
   it("HELP's studio lookup (Privacy addenda C.5 and D): service_role only, names the studio for exactly one ACTIVE number, nothing else", () => {
-    // 0191 revoked every privilege on studio_sms_senders from service_role, so the HELP route cannot read the table directly.
     const s = sql();
     const body = fnBody(s, "sms_help_studio_for_number");
     expect(body).toContain("p_phone_number text");
-    // ONLY the studio's name and, once #2012 redefines this body over studio_sms_identities, its display name and confirmed contact.
     expect(body).toMatch(/returns table \(studio_name text, display_name text, help_contact text\)/);
     expect(body).toContain("null::text as display_name");
     expect(body).toContain("null::text as help_contact");
@@ -101,7 +81,6 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     expect(body).toContain("s.status = 'active'");
     expect(body).toContain("s.phone_number = p_phone_number");
     expect(body).toMatch(/having pg_catalog\.count\(\*\) = 1/);
-    // NOT through the paused resolver: HELP keeps answering for a paused studio. No client data, no writes, no studio id returned.
     expect(body).not.toContain("resolve_approved_studio_sms_sender");
     expect(body).not.toMatch(/\bclients\b|\b(insert|update|delete)\b/i);
     expect(body).not.toMatch(/returns[^\n]*studio_id/);
@@ -113,12 +92,10 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     expect(s).toContain("'public.sms_help_studio_for_number(text)'");
     expect(down()).toContain(`drop function if exists ${fn};`);
   });
-
   it("writes no rows (no top-level DML)", () => {
     const outside = sql().replace(/\$\$[\s\S]*?\$\$/g, "").replace(/\$down\$[\s\S]*?\$down\$/g, "");
     expect(outside).not.toMatch(/^\s*(insert|update|delete|truncate)\b/im);
   });
-
   it("the down file refuses while practitioner_requested rows exist, then restores 0409's writer and 0423's reader", () => {
     const d = down();
     expect(d).toMatch(/^begin;\nset local lock_timeout = '5s';$/m);

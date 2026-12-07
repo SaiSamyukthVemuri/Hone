@@ -2,21 +2,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { generateWaitlistReconsentToken, verifyWaitlistReconsentToken, WAITLIST_RECONSENT_TTL_DAYS } from "@/lib/sms/waitlist-reconsent-token";
 import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
 import { SMS_HASH_TEST_ENV } from "@/tests/stubs/sms-hash-test-env";
-
-// HON-93 / 0428: the waitlist re-consent link. Signed, expiring, its own domain (a renewal or cancellation token never verifies here),
-// bound to the number on the entry by a keyed tag (never the number), and carrying a one-time value whose hash 0428 spends once.
-
 const STUDIO = "22222222-2222-4222-8222-222222222222";
 const ENTRY = "33333333-3333-4333-8333-333333333333";
 const NOW = new Date("2026-12-06T12:00:00Z");
 const mint = (over: Partial<{ phoneE164: string; issuedAt: Date }> = {}) =>
   generateWaitlistReconsentToken({ studioId: STUDIO, entryId: ENTRY, phoneE164: "+16045550199", issuedAt: NOW, ...over });
-
 beforeEach(() => {
   process.env.APPOINTMENT_SIGNING_SECRET = "x".repeat(48);
   Object.assign(process.env, SMS_HASH_TEST_ENV);
 });
-
 describe("the waitlist re-consent token", () => {
   it("round-trips the studio and entry, matches only the bound number, and carries no number", () => {
     const t = mint();
@@ -30,13 +24,11 @@ describe("the waitlist re-consent token", () => {
     expect(v.phoneMatches("+16045550100")).toBe(false);
     expect(v.nonceHash).toHaveLength(32);
   });
-
   it("two links for the same entry are spent separately", () => {
     const a = verifyWaitlistReconsentToken(mint(), NOW);
     const b = verifyWaitlistReconsentToken(mint(), NOW);
     expect(a.ok && b.ok && a.nonceHash.equals(b.nonceHash)).toBe(false);
   });
-
   it("expires after the TTL, and a tampered, foreign or malformed token never verifies", () => {
     const t = mint();
     expect(verifyWaitlistReconsentToken(t, new Date(NOW.getTime() + WAITLIST_RECONSENT_TTL_DAYS * 86_400_000 + 1000)).ok).toBe(false);

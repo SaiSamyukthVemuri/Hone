@@ -2,9 +2,6 @@ import { describe, expect, it } from "vitest";
 import { hashPhoneUnderKey, ledgerPhoneArgs } from "@/lib/sms/phone-hash";
 import { contractGate, planBackfill, verifyBackfill, type HashedLedgerRow } from "@/lib/sms/phone-hash-backfill";
 import { SMS_HASH_TEST_ENV, SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
-
-// HON-93 keyed hash, proof 4 (unit side): the backfill plan and the verification that gates removing the plaintext. SYNTHETIC keys only.
-
 const ENV = SMS_HASH_TEST_ENV;
 const ROTATED = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }), SMS_PHONE_HASH_ACTIVE_KEY: "k2" };
 const P1 = "+16475551234";
@@ -14,7 +11,6 @@ const hashOf = (phone: string, env = ENV) => {
   if (!r.ok) throw new Error("keyring");
   return r.args.p_phone_hashes.find((h) => h.key_id === r.args.p_active_key_id)!.hash;
 };
-
 describe("the backfill plan", () => {
   it("hashes each plaintext row under the active key, with the very hash the send path computes", () => {
     const plan = planBackfill([{ id: "a", phone_e164: P1 }, { id: "b", phone_e164: P2 }], ENV);
@@ -33,7 +29,6 @@ describe("the backfill plan", () => {
     expect(JSON.stringify(planBackfill([{ id: "a", phone_e164: P1 }], ENV))).not.toContain(P1.slice(1));
   });
 });
-
 describe("the verification pass", () => {
   const row = (id: string, phone: string | null, keyId: string | null, hex: string | null): HashedLedgerRow => ({ id, phone_e164: phone, hash_key_id: keyId, phone_hash_hex: hex });
   it("counts every correctly hashed row as matching and none as differing", () => {
@@ -49,7 +44,6 @@ describe("the verification pass", () => {
     const v = verifyBackfill([row("a", P1, null, null), row("b", P2, "k9", "00".repeat(32)), row("c", null, "k1", hashOf(P1))], ENV);
     expect(v.ok && v.counts).toEqual({ checked: 0, matching: 0, differing: 0, null_hash: 1, unknown_key: 1, hash_only: 1 });
   });
-  // Codex 4817536069: a hash-only row under a key the operator's keyring lacks is unknown-key coverage too; it must shut the gate.
   it("a HASH-ONLY row under a key not in the keyring is unknown_key", () => {
     const v = verifyBackfill([row("a", P1, "k1", hashOf(P1)), row("h", null, "k9", "00".repeat(32))], ENV);
     expect(v.ok && v.counts).toEqual({ checked: 1, matching: 1, differing: 0, null_hash: 0, unknown_key: 1, hash_only: 1 });
@@ -63,7 +57,6 @@ describe("the verification pass", () => {
     expect(verifyBackfill([row("a", P1, "k1", hashOf(P1))], {}).ok).toBe(false);
   });
 });
-
 describe("the contract gate (dropping the plaintext is proposed only after a verified backfill)", () => {
   const clean = { checked: 2, matching: 2, differing: 0, null_hash: 0, unknown_key: 0, hash_only: 0 };
   const db = { total: 2, plaintext_only: 0, hash_only: 0, both: 2 };

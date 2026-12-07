@@ -6,10 +6,6 @@ import {
   type SmsPermissionFacts,
 } from "@/lib/sms/consent-ledger";
 import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_V2 } from "@/lib/sms/appointment-sms-copy";
-
-// HON-93 (OPS decision, 6 Dec 2026): a consent whose LATEST wording named Hone as the sender (v2) is kept exactly as given, and texts on it
-// pause until the client agrees to the current wording themselves. Fail safe: v2 is in the list by default. A STOP still outranks it.
-
 const A = "+16045550100";
 const raw = (version: string | undefined, over: Record<string, unknown> = {}) => ({
   phone: "+16475551234",
@@ -20,7 +16,6 @@ const raw = (version: string | undefined, over: Record<string, unknown> = {}) =>
   ...over,
 });
 const verdict = (f: SmsPermissionFacts | null) => smsSendVerdict(f!, { purpose: "appointment_reminders", sender: A });
-
 describe("renewal of consent given under wording that named Hone as the sender", () => {
   it("v2 is in the renewal list by default; v3 (current) is not", () => {
     expect(RENEWAL_REQUIRED_VERSIONS).toContain(APPOINTMENT_SMS_CONSENT_VERSION_V2);

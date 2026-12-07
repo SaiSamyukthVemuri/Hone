@@ -3,98 +3,10 @@ import {
   CLINICAL_NOTES_CSV_HEADERS,
 } from "@/lib/export/clinical-notes";
 
-// ===========================================================================
-// THE EXPORT RESOURCE REGISTRY - TRUTH-01A
-// ===========================================================================
-//
-// THE DEFECT THIS FILE EXISTS TO CLOSE. The studio data export was an IMPLICIT
-// allowlist: whatever somebody remembered to add. Nothing anywhere was required
-// to have an opinion about a table, so every migration that created one widened
-// the gap in silence, and the product went on describing the result as a full
-// export. The gap was not that anyone decided wrongly. It was that nothing
-// forced a decision at all.
-//
-// So this registry is not another inventory. It is the ONE place a resource's
-// export disposition is decided, and the guards beside it make a missing
-// decision a BUILD FAILURE rather than a discovery someone makes years later
-// while leaving.
-//
-// THREE DISPOSITIONS, AND EVERY RESOURCE HAS EXACTLY ONE:
-//
-//   exported   it is in the ZIP. The entry states the file, the emitted
-//              headers, which of the table's columns reach that file, which do
-//              NOT and why, which ROWS are in scope, and whether the row count
-//              is verified against the database.
-//
-//   excluded   a decision, on the record, with the reason. Secrets, platform
-//              records, machine-derived projections, tables no code writes, and
-//              the two note tables the product deliberately withholds.
-//
-//   pending    studio-owned, NOT exported, and nobody is pretending otherwise.
-//              Carries the ticket, a tier, and the exact reason. A pending
-//              entry is the honest state of a gap; it is not permission to keep
-//              the gap quiet, and the Data settings page renders it.
-//
-// WHAT THIS FILE GUARANTEES, AND WHAT IT DELIBERATELY DOES NOT. It does not
-// freeze the payload. A slice is free to promote a resource or widen a file -
-// that is how the export grows - and this registry is where that decision gets
-// recorded. What is forbidden is an UNDECLARED change: a value that reaches a
-// CSV with no entry here, or an entry here that no executed query satisfies.
-// Four views of the payload must agree - the disposition declared below, the
-// SELECT the request actually sent, the header row and cells written to the
-// file, and the manifest that counts them - and the guards beside this file
-// make a disagreement a TEST FAILURE rather than something a departing studio
-// discovers years later. A payload-changing PR is legitimate; an unaccountable
-// one is not.
-//
-// NO PAYLOAD SIZE IS STATED IN THIS HEADER, deliberately. Any count written
-// into prose goes stale on the next promotion, and this header carried exactly
-// that defect: it went on asserting an unchanged payload long after
-// TRUTH-01B-1 had added files and columns to it. The entries below are the
-// count.
-//
-// HISTORICAL, and true only of the slice that wrote it: TRUTH-01A introduced
-// this mechanism and deliberately changed no payload, so the accountability
-// could be reviewed on its own. TRUTH-01B-1 is the first slice to USE that
-// mechanism to expand the payload. Read this paragraph as provenance, never as
-// a claim about what the export carries today.
-//
-// SCHEMA AUTHORITY IS THE DATABASE, NOT THIS FILE. The guards below take the
-// live resource and column lists as arguments; tests/db/export-resource-
-// registry.db.test.ts supplies them by introspecting information_schema on the
-// fully migrated LOCAL Supabase stack. Nothing here parses migration SQL: a
-// migration can rename, drop, guard with IF EXISTS or act procedurally, and a
-// text scan would confidently miss all four.
 
-// ---------------------------------------------------------------------------
-// THE CUSTOMER-RESOURCE UNIVERSE - the rule, written down so it is reviewable
-// ---------------------------------------------------------------------------
-//
-// A resource needs a disposition when it is a BASE TABLE in schema `public`, or
-// a bucket in Supabase Storage. Everything else is outside the universe:
-//
-//   * Other schemas (auth, storage, realtime, supabase_migrations,
-//     supabase_functions, extensions, graphql, graphql_public, net, vault, and
-//     the pg_* catalogs) are PROVISIONED BY THE PLATFORM, not by this
-//     repository's migrations. Hone does not own their shape, cannot promise
-//     their stability, and a studio does not own their contents. The one
-//     exception is storage BUCKETS, which hold studio files and are therefore
-//     enumerated as resources in their own right.
-//   * Views and materialized views are excluded because they are projections of
-//     base tables that already carry a disposition; exporting both would be
-//     exporting the same fact twice.
-//
-// Bucket resources are namespaced `storage:<bucket id>` so a bucket can never
-// silently collide with a table of the same name.
 export const CUSTOMER_RESOURCE_SCHEMA = "public" as const;
 export const STORAGE_RESOURCE_PREFIX = "storage:" as const;
 
-/**
- * Schemas that are outside the customer-resource universe, and why.
- *
- * Held as data rather than prose so the DB guard can assert it queried exactly
- * `public` and a reviewer can see the whole rule at once.
- */
 export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
   auth: "Supabase Auth. Platform-owned identity tables; a studio owns no row here.",
   storage:
@@ -114,39 +26,12 @@ export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
   information_schema: "SQL standard catalog.",
 };
 
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
 
-/**
- * Whether a file's row count is checked against the database, and when it is
- * not, why not.
- *
- * `none` is a first-class member on purpose. Not every exported file has a
- * source-side count query, and the manifest used to list the ones that do not
- * beside the ones that do with nothing distinguishing the two. An unverified
- * count presented as a verified one is the same class of untruth as a partial
- * export presented as a complete one - so a file with no independent
- * source-count proof must be IDENTIFIED as unverified rather than sitting
- * silently beside verified counts.
- *
- * NO CARDINALITY IS STATED HERE, deliberately. The split moves whenever a
- * resource is promoted, and the previous revision of this comment was still
- * asserting TRUTH-01A's file counts after TRUTH-01B-1 had made them wrong.
- * Derive the live split from the registry; do not copy it into prose.
- */
 export type SourceCountCheck =
   | { readonly kind: "studio_scoped" }
   | { readonly kind: "via_parent"; readonly parent: string; readonly reason: string }
   | { readonly kind: "none"; readonly reason: string };
 
-/**
- * Why a column of an EXPORTED table does not reach its file.
- *
- * `pending_review` is the load-bearing member: it is how a genuine omission
- * stays visible instead of hiding inside a generic "excluded". Everything else
- * is a decision; `pending_review` is an admission.
- */
 export type ColumnExclusionReason =
   | "tenant_key"
   | "delivery_mechanics"
@@ -159,19 +44,9 @@ export type ColumnExclusionReason =
 export type ExcludedColumn = {
   readonly column: string;
   readonly reason: ColumnExclusionReason;
-  /** Required by the guard for every reason whose meaning is not self-evident. */
   readonly note?: string;
 };
 
-/**
- * An included column that reaches the CSV under a DIFFERENT header name, or
- * under several.
- *
- * Without this, "included" and "emitted" could only be compared for columns
- * that happen to keep their own name, and the files that rename or flatten
- * would have had to be exempted wholesale - which is how an exemption becomes a
- * hole. Declaring the mapping makes the rename checkable instead.
- */
 export type EmittedAs = {
   readonly headers: readonly string[];
   readonly note: string;
@@ -180,52 +55,21 @@ export type EmittedAs = {
 export type ExportedDisposition = {
   readonly kind: "exported";
   readonly file: string;
-  /**
-   * The EXACT header row emitted for this file. The exporter imports this; it
-   * does not keep its own copy. Headers are not the same set as
-   * `includedColumns`: several files carry joined labels (`client_name`) or
-   * fields lifted from a related table (`block_*`, `probe_*` from
-   * session_blocks), and several table columns are read and then dropped.
-   */
   readonly csvHeaders: readonly string[];
-  /** Columns OF THIS TABLE whose values actually reach the file. */
   readonly includedColumns: readonly string[];
-  /** Every other column of this table, each with the reason it is absent. */
   readonly excludedColumns: readonly ExcludedColumn[];
-  /**
-   * Included columns whose value lands under a different header, keyed by
-   * column name. Every included column NOT listed here must appear in
-   * `csvHeaders` under its own name.
-   */
   readonly emittedAs?: Readonly<Record<string, EmittedAs>>;
-  /**
-   * Headers that are NOT columns of this table: joined labels and fields lifted
-   * from a related table. Keyed by header, valued with where it comes from.
-   *
-   * Declared so the emission contract can be checked in BOTH directions. A
-   * header that is neither a column of this table, nor an `emittedAs` target,
-   * nor declared here, is an unexplained column in a financial-grade artifact.
-   */
   readonly derivedHeaders?: Readonly<Record<string, string>>;
-  /** Which ROWS are in scope. Column accounting says nothing about this. */
   readonly rowScope: string;
   readonly sourceCountCheck: SourceCountCheck;
-  /** One sentence, reused verbatim by the ZIP README and the settings page. */
   readonly description: string;
-  /**
-   * Set when the table cannot be SELECTed by any browser role (RLS on, no policy) and the owner-gated function is the only door.
-   * The exporter calls `fn` after the owner check with the session actor, never a service client and never the raw table.
-   */
   readonly rpcSource?: RpcSourceDeclaration;
 };
 
 export type RpcSourceDeclaration = {
   readonly fn: string;
-  /** Ascending keyset column the function pages by (`p_after_id`). */
   readonly keyColumn: string;
-  /** The columns the function returns, exactly, in the database's declared order. */
   readonly returns: readonly string[];
-  /** Returned columns that deliberately do not reach the CSV, each with why. */
   readonly notEmitted?: Readonly<Record<string, string>>;
 };
 
@@ -245,14 +89,7 @@ export type ExcludedDisposition = {
 export type PendingDisposition = {
   readonly kind: "pending";
   readonly ticket: string;
-  /** 1 = studio-owned content. 2 = operational data needing a field review first. */
   readonly tier: 1 | 2;
-  /**
-   * Set when the resource must not be dumped raw even once it is exported:
-   * provider identifiers, free-form audit payloads, security telemetry.
-   * Customer recoverability is not the same thing as internal telemetry, and
-   * TRUTH-01A records that distinction rather than pre-empting it.
-   */
   readonly fieldReviewRequired?: boolean;
   readonly reason: string;
 };
@@ -262,16 +99,8 @@ export type ResourceDisposition =
   | ExcludedDisposition
   | PendingDisposition;
 
-// ---------------------------------------------------------------------------
-// THE REGISTRY
-// ---------------------------------------------------------------------------
 
 export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDisposition>> = {
-  // -------------------------------------------------------------------------
-  // EXPORTED - emitted in the archive today. These entries DEFINE the payload:
-  // changing one may legitimately change what ships, provided the executed
-  // SELECT, the emitted headers and cells, and the manifest all change with it.
-  // -------------------------------------------------------------------------
   clients: {
     kind: "exported",
     file: "clients.csv",
@@ -1027,21 +856,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "The client's CURRENT budget context as recorded by the practitioner: a broad budget level (no_stated_limit / somewhat_limited / severely_limited, or empty when none was recorded) and free-text budget notes, with who last updated it and when. One row per client, and only for clients where something was recorded. This is practitioner-authored planning context, not a financial assessment of the client: it holds no income, no affordability score and no payment data, and it never affected pricing or charges. Historical plan-scoped budget notes written before this record existed remain in treatment_plans.csv and were deliberately not copied here.",
   },
 
-  // -------------------------------------------------------------------------
-  // EXCLUDED - a decision on the record, with the reason it was made.
-  // -------------------------------------------------------------------------
 
-  // derived
-  // 0298. Per-owner view state of the Dashboard "Needs attention" list: which reminder an owner chose to hide, and when. It holds record
-  // identifiers (client, appointment, session ids) and, for unpaid reminders, the dismissed outstanding amount; no names, free text or clinical
-  // content. Every reminder it hides is recomputed from records that ARE exported, and it is rebuilt by simply not dismissing.
-  // Excluded as a DECISION (Privacy: APPROVE_WITH_CONDITIONS, 5 Nov), not an omission: nothing in it is studio content a departing studio needs back,
-  // and exporting it would hand one owner's view history to whoever receives the file.
-  // MUST BE HANDLED by any client-erasure, offboarding or account-removal design (Privacy ET-2, ET-3), and listed before activation is proposed:
-  //   - client and appointment ids sit inside item_key, and the table is append-only (a trigger refuses every UPDATE, and a DELETE unless the
-  //     whole studio is already gone), so a client erasure or anonymisation cannot clear them without a governed override;
-  //   - user_id has no foreign key to the account record, so a removed or deleted account leaves its rows behind (only that user could read
-  //     them, and the studio cascade removes them with the studio).
   dashboard_attention_events: {
     kind: "excluded",
     category: "derived",
@@ -1049,7 +864,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "An owner's own tidy-up of the Dashboard Needs attention list (dismiss and restore events). View state, not studio content: it holds record identifiers (client, appointment, session ids) and, for unpaid reminders, the dismissed outstanding amount; no names, free text or clinical content. Every reminder it hides is recomputed from records that ARE exported.",
   },
 
-  // HON-130: transient autosaved note drafts. Author-private, never part of the clinical record, swept after retention.
   client_note_draft_enabled_studios: {
     kind: "excluded",
     category: "platform",
@@ -1063,7 +877,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Transient autosaved text on its way to a note or budget record. Author-private, expires after the retention period and is swept; the saved record is exported from its own table. A draft is never the record and is not exported, searched or shared.",
   },
 
-  // security
   calendar_connection_secrets: {
     kind: "excluded",
     category: "security",
@@ -1095,7 +908,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Payment-recovery credential material from migration 0032. The credential category is the entire ground for excluding it, and it does not depend on anything being established about which code touches the table.",
   },
 
-  // platform
   demo_requests: {
     kind: "excluded",
     category: "platform",
@@ -1133,7 +945,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Hone operator (platform administrator) action log. Hone's own accountability record.",
   },
 
-  // derived
   studio_calendar_reservations: {
     kind: "excluded",
     category: "derived",
@@ -1171,7 +982,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Raw Stripe webhook receipts kept for idempotency. The authoritative copy lives at Stripe and is retrievable from the Stripe dashboard.",
   },
 
-  // dead
   payment_consents: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1229,7 +1039,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Introduced by migration 0032. NOT included in this CSV export yet. This export makes NO FINDING about which code paths reach this table, so this record neither claims nor denies that anything uses it. It is pending a field review of the Stripe refund identifiers it carries.",
   },
 
-  // deliberate_privacy
   client_personal_notes: {
     kind: "excluded",
     category: "deliberate_privacy",
@@ -1243,11 +1052,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Pinned private notes, same deliberate withholding and same open departure question as client_personal_notes.",
   },
 
-  // -------------------------------------------------------------------------
-  // PENDING - studio-owned and NOT exported today. Named, ticketed, and counted.
-  // -------------------------------------------------------------------------
 
-  // tier 1
   session_blocks: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1579,7 +1384,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Same 0159 retirement and the same unverified row-bearing question as clinical_record_snapshots.",
   },
 
-  // tier 2
   appointment_payments: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1857,7 +1661,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "answer_id", "followup_id", "entry_id", "invitation_id", "client_id", "kind",
       "why_not_work", "better_times", "submitted_at", "answers_erased_at",
     ],
-    // Bound to the 0325 table: followup_id (primary key), studio_id, why_not_work, better_times, submitted_at, erased_at, erased_by_practitioner_id.
     includedColumns: ["followup_id", "why_not_work", "better_times", "submitted_at", "erased_at"],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
@@ -1969,9 +1772,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "How an owner wants their waitlist ranked and how many people they invite at a time, live since migration 0193 (WAIT-ADMIT-01). STANDING BUSINESS CONFIGURATION THE OWNER AUTHORED, which is the tier 1 class studio_availability_default (\"practice configuration it authored\") and studio_recurring_break_rules (\"the rule, not the derived occurrence, is the studio's fact\") already occupy. It is deliberately NOT grouped with studio_waitlist_admission_rounds despite the adjacent name: that table holds THIS ROUND's transient allowance — per-round workflow state — whereas this one holds the durable policy a studio sets once and keeps. Not provider telemetry, not credential material, not audit telemetry, so no field review is required; ranking_policy is the owner's own configuration document rather than a machine-derived payload, and updated_by_practitioner_id is ordinary attribution. Absence of a row means FIFO, so a studio that has configured nothing has nothing here to export. No export surface ships in WAIT-ADMIT-01.",
   },
-  // -------------------------------------------------------------------------
-  // STORAGE
-  // -------------------------------------------------------------------------
   "storage:client-identification-photos": {
     kind: "pending",
     ticket: "TRUTH-01C",
@@ -1988,7 +1788,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "The private bucket holding every treatment photo a studio has taken. It is the single largest studio-owned asset the export does not carry, and it CANNOT ship on the current path: the exporter returns one base64 string from a server action, which is not a mechanism for an image corpus. A later export slice is the asynchronous, object-storage-backed export that makes binaries possible; deferring it here is a capability statement, not a decision that photos do not matter. Terms section 6 defines Your Data to include photos, so the settings page must say plainly that this export does not contain them.",
   },
 
-  // 0375 client identification photo. Held, OFF by default; no export surface ships with it.
   client_id_photos: {
     kind: "pending",
     ticket: "TRUTH-01C",
@@ -2040,7 +1839,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "Transient queue of storage objects awaiting deletion through the Storage API. Holds only paths already removed from the record; never studio content.",
   },
 
-  // Existing finite-prefix owner decisions; pending entries grant no export authority.
   delivery_concerns: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -2210,10 +2008,6 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
   },
 };
 
-// ---------------------------------------------------------------------------
-// Derived views of the registry. Everything downstream reads these, so nothing
-// downstream keeps a second list.
-// ---------------------------------------------------------------------------
 
 export type RegistryEntry<T extends ResourceDisposition = ResourceDisposition> = {
   readonly resource: string;
@@ -2245,14 +2039,6 @@ export function excludedResources(): ReadonlyArray<RegistryEntry<ExcludedDisposi
   );
 }
 
-/**
- * The exported disposition for a resource, or a throw.
- *
- * The exporter calls this instead of holding filenames and header arrays of its
- * own, so a file's NAME and its HEADER ROW exist in exactly one place. Renaming
- * a column in the registry renames it in the CSV; there is no second copy to
- * forget.
- */
 export function exportSpec(resource: string): ExportedDisposition {
   const disposition = EXPORT_RESOURCE_REGISTRY[resource];
   if (!disposition || disposition.kind !== "exported") {
@@ -2263,19 +2049,16 @@ export function exportSpec(resource: string): ExportedDisposition {
   return disposition;
 }
 
-/** The exact set of CSV files the ZIP must contain. Guard 3 compares against this. */
 export function expectedCsvFiles(): ReadonlySet<string> {
   return new Set(exportedResources().map((e) => e.disposition.file));
 }
 
-/** The resources whose row count IS compared against a studio-scoped database count. */
 export function studioScopedCountResources(): ReadonlyArray<string> {
   return exportedResources()
     .filter((e) => e.disposition.sourceCountCheck.kind === "studio_scoped")
     .map((e) => e.resource);
 }
 
-/** Columns of exported tables that are absent only because nobody has decided yet. */
 export function pendingColumns(): ReadonlyArray<{ resource: string; column: string; note?: string }> {
   return exportedResources().flatMap((e) =>
     e.disposition.excludedColumns
@@ -2284,26 +2067,13 @@ export function pendingColumns(): ReadonlyArray<{ resource: string; column: stri
   );
 }
 
-// ---------------------------------------------------------------------------
-// GUARD 1 - resource exhaustiveness
-// ---------------------------------------------------------------------------
 
 export type CoverageAudit = {
   readonly ok: boolean;
-  /** Live resources with no registry disposition. A new table lands here. */
   readonly unregistered: readonly string[];
-  /** Registry entries naming something the live schema does not have. */
   readonly stale: readonly string[];
 };
 
-/**
- * Compare the live customer-resource universe against the registry, both ways.
- *
- * `unregistered` is the one that fails CI when somebody adds a table: it cannot
- * be satisfied by editing this file's prose, only by deciding the disposition.
- * `stale` catches the opposite drift - a renamed or dropped table leaving a
- * registry entry that describes nothing.
- */
 export function auditResourceCoverage(
   liveResources: readonly string[],
 ): CoverageAudit {
@@ -2314,9 +2084,6 @@ export function auditResourceCoverage(
   return { ok: unregistered.length === 0 && stale.length === 0, unregistered, stale };
 }
 
-// ---------------------------------------------------------------------------
-// GUARD 2 - column exhaustiveness
-// ---------------------------------------------------------------------------
 
 export type ColumnAudit = {
   readonly ok: boolean;
@@ -2331,12 +2098,6 @@ export type ColumnAudit = {
   }>;
 };
 
-/**
- * Reasons whose meaning is NOT self-evident from the label, and therefore
- * require a note. `tenant_key` and `delivery_mechanics` are self-describing;
- * `pending_review` in particular must say what the studio is missing, or the
- * admission degrades into a shrug.
- */
 const REASONS_REQUIRING_NOTE: ReadonlySet<ColumnExclusionReason> = new Set([
   "security_material",
   "internal_state",
@@ -2345,16 +2106,6 @@ const REASONS_REQUIRING_NOTE: ReadonlySet<ColumnExclusionReason> = new Set([
   "pending_review",
 ]);
 
-/**
- * For every EXPORTED table: included UNION excluded must equal the live column
- * set, and the two must be disjoint.
- *
- * This is the guard that catches a new column. Adding `numbing_notes` to
- * session_blocks or `contraindications` to clients without deciding where it
- * goes leaves it in neither list, and `unaccounted_column` fails. Nothing here
- * names a specific column: the mechanism is set arithmetic against the
- * database, so it keeps working for columns nobody has thought of yet.
- */
 export function auditColumnCoverage(
   liveColumnsByResource: Readonly<Record<string, readonly string[]>>,
 ): ColumnAudit {
@@ -2417,32 +2168,6 @@ export function auditColumnCoverage(
   return { ok: problems.length === 0, problems };
 }
 
-// ---------------------------------------------------------------------------
-// GUARD 2b - THE EMISSION CONTRACT
-// ---------------------------------------------------------------------------
-//
-// WHY GUARD 2 ALONE WAS NOT ENOUGH (Codex P1 on 25c066ab).
-//
-// Guard 2 is set arithmetic: included UNION excluded must equal the live column
-// set. Nothing in it connects `includedColumns` to what the CSV actually
-// carries. So a migration adds a column, somebody adds its NAME to
-// includedColumns, Guard 2 goes green, and the studio is told it receives a
-// field that reaches no file. That is the exact silent omission the registry
-// exists to prevent, wearing the registry's own approval.
-//
-// This closes the declaration end of the chain in both directions:
-//
-//   every INCLUDED column resolves to at least one real header - itself, or the
-//   headers its `emittedAs` entry names;
-//   every EXCLUDED column is absent from the headers under its own name, so
-//   "excluded" cannot describe a column the file is in fact emitting;
-//   every HEADER is accounted for - an included column, an emittedAs target, or
-//   a declared derivation.
-//
-// The value end of the chain - that the column is actually SELECTED and its
-// value actually lands in the cell - is proved separately and against real
-// rows, by tests/db/export-column-round-trip.db.test.ts. Declaration arithmetic
-// cannot prove a value moved, and this function does not pretend to.
 
 export type EmissionContractAudit = {
   readonly ok: boolean;
@@ -2475,8 +2200,6 @@ export function auditEmissionContract(
     const emittedAs = disposition.emittedAs ?? {};
     const derived = disposition.derivedHeaders ?? {};
 
-    // A rename may only be declared for a column that is actually included, and
-    // it must land somewhere real.
     for (const [column, mapping] of Object.entries(emittedAs)) {
       if (!included.has(column)) {
         problems.push({
@@ -2503,7 +2226,6 @@ export function auditEmissionContract(
       }
     }
 
-    // THE P1 CHECK. Included means emitted.
     for (const column of disposition.includedColumns) {
       if (headers.has(column)) continue;
       const mapping = emittedAs[column];
@@ -2517,7 +2239,6 @@ export function auditEmissionContract(
       });
     }
 
-    // The reverse: a column cannot be called excluded while the file emits it.
     for (const column of disposition.excludedColumns) {
       if (headers.has(column.column)) {
         problems.push({
@@ -2528,7 +2249,6 @@ export function auditEmissionContract(
       }
     }
 
-    // And no header may be unexplained.
     const emittedTargets = new Set(
       Object.values(emittedAs).flatMap((m) => [...m.headers]),
     );
@@ -2543,9 +2263,6 @@ export function auditEmissionContract(
       });
     }
 
-    // A derivation must not quietly stand in for a real column of this table:
-    // that would let a genuine column be marked excluded while its name is
-    // filled from somewhere else.
     for (const header of Object.keys(derived)) {
       if (included.has(header) || excluded.has(header)) {
         problems.push({
@@ -2559,33 +2276,12 @@ export function auditEmissionContract(
   return { ok: problems.length === 0, problems };
 }
 
-// ---------------------------------------------------------------------------
-// GUARD 2c - THE MIDDLE LINK: IS THE COLUMN ACTUALLY ASKED FOR?
-// ---------------------------------------------------------------------------
-//
-// A column can be declared included, appear in csvHeaders, and STILL never
-// reach the studio - because the exporter's explicit `.select()` list does not
-// ask PostgREST for it. The cell would simply be empty, and every declaration
-// check above would be satisfied.
-//
-// The caller supplies the column list the exporter actually requested, captured
-// from the real `.select()` call rather than read out of the source. A regex
-// over actions.ts would happily pass for a select string that is built and
-// never used.
 export type SelectedColumnAudit = {
   readonly ok: boolean;
-  /** `resource.column` pairs declared included that the exporter never asks for. */
   readonly notSelected: readonly string[];
-  /** Exported resources for which no SELECT was observed at all. */
   readonly notObserved: readonly string[];
 };
 
-/**
- * The refusal when the query that produces a file does not ask for a column the
- * registry says that file carries. Fails the export rather than shipping a CSV
- * with a silently blank column, which is indistinguishable from "the studio
- * recorded nothing there".
- */
 export function selectedColumnError(audit: SelectedColumnAudit): string {
   const parts: string[] = [];
   if (audit.notSelected.length > 0) {
@@ -2608,11 +2304,6 @@ export type RpcSourceAudit = {
   readonly problems: readonly string[];
 };
 
-/**
- * An rpc-sourced file is only as honest as the function behind it. Three comparisons, each in both directions:
- * every CSV header must be a returned column or a declared derived header; every returned column must reach the CSV or be listed in
- * `notEmitted`; and the function's LIVE return columns (supplied by the DB suite from pg_proc) must equal the declared `returns`.
- */
 export function auditRpcSources(
   liveReturnsByFn: Readonly<Record<string, readonly string[]>>,
   resources: ReadonlyArray<RegistryEntry<ExportedDisposition>> = exportedResources(),
@@ -2659,8 +2350,6 @@ export function auditSelectedColumns(
     }
     const have = new Set(selected);
     for (const column of disposition.includedColumns) {
-      // An rpc-sourced read has no select to read back; what it observed is the function's returned names, so an included column counts
-      // as selected when every header it is emitted under was returned.
       const names = disposition.rpcSource ? (disposition.emittedAs?.[column]?.headers ?? [column]) : [column];
       if (!names.every((n) => have.has(n))) notSelected.push(`${resource}.${column}`);
     }
@@ -2672,18 +2361,6 @@ export function auditSelectedColumns(
   };
 }
 
-// ---------------------------------------------------------------------------
-// GUARD 3a - EXPORTED FILENAMES MUST BE UNIQUE
-// ---------------------------------------------------------------------------
-//
-// Codex P2 on 25c066ab. `expectedCsvFiles()` collapses to a Set and JSZip keeps
-// one entry per path, so two resources declaring the same `file` would produce:
-// the second writeCsv silently overwriting the first's rows AND its manifest
-// count, while emission parity still sees the expected filename and passes.
-// Every downstream check would agree, and one resource's data would simply be
-// gone.
-//
-// Checked BEFORE any Set or archive operation can collapse them.
 export type FilenameAudit = {
   readonly ok: boolean;
   readonly duplicates: ReadonlyArray<{ file: string; resources: readonly string[] }>;
@@ -2715,38 +2392,15 @@ export function duplicateFilenameError(audit: FilenameAudit): string {
   );
 }
 
-// ---------------------------------------------------------------------------
-// GUARD 3 - emission parity
-// ---------------------------------------------------------------------------
 
 export type EmissionParity = {
   readonly ok: boolean;
-  /** Declared exported, absent from the archive. */
   readonly missing: readonly string[];
-  /** In the archive, declared nowhere. */
   readonly unregistered: readonly string[];
 };
 
-/**
- * The archive's CSV entries and the registry's exported file set must be equal,
- * in both directions.
- *
- * This REPLACES the older "was every written file counted" check. That one only
- * looked one way - a file written without a count failed, but a file the
- * registry promised and the archive never contained passed happily, and so did
- * a file nothing had declared. Two half-checks and two authorities became one
- * check and one authority.
- */
 export function auditEmissionParity(
   emittedCsvFiles: readonly string[],
-  /**
-   * Files this run legitimately did not write, and which the manifest records
-   * as omitted. Exactly one such omission exists: client_budget_context.csv
-   * when migration 0183 is not applied. It is a PARAMETER rather than a
-   * registry flag because it is a property of the RUN, not of the resource -
-   * on a migrated database that file must be present, and a permanent
-   * exemption would make its absence unfalsifiable.
-   */
   toleratedOmissions: readonly string[] = [],
 ): EmissionParity {
   const emitted = new Set(emittedCsvFiles);
@@ -2759,10 +2413,6 @@ export function auditEmissionParity(
   return { ok: missing.length === 0 && unregistered.length === 0, missing, unregistered };
 }
 
-/**
- * The single refusal message for an emission-parity failure. The export withholds
- * the ZIP rather than shipping one whose contents nothing describes.
- */
 export function emissionParityError(parity: EmissionParity): string {
   const parts: string[] = [];
   if (parity.missing.length > 0) {
@@ -2778,26 +2428,13 @@ export function emissionParityError(parity: EmissionParity): string {
   return `Export aborted: ${parts.join("; ")}. No partial export was produced.`;
 }
 
-// ---------------------------------------------------------------------------
-// R2 - source-count coverage parity
-// ---------------------------------------------------------------------------
 
 export type CountCoverageAudit = {
   readonly ok: boolean;
-  /** Declared studio_scoped, but the exporter runs no count for it. */
   readonly uncovered: readonly string[];
-  /** The exporter counts it, but no registry entry declares a studio_scoped check. */
   readonly undeclared: readonly string[];
 };
 
-/**
- * The count checks the exporter actually performs must be exactly the ones the
- * registry declares `studio_scoped`.
- *
- * Without this, coverage drifts the quiet way: somebody adds a file, the
- * manifest lists it with a row count, and nothing anywhere says the count was
- * never compared to the database.
- */
 export function auditSourceCountCoverage(
   checkedResources: readonly string[],
 ): CountCoverageAudit {

@@ -2,14 +2,6 @@ import "server-only";
 import { ledgerPhoneArgs } from "./phone-hash";
 import type { WaitlistLift } from "./phone-suppression-lookup";
 
-// ===========================================================================
-// HON-93 / 0428: the ONLY caller of the waitlist re-consent commands (source guard:
-// tests/source-guards/waitlist-sms-reconsent-guard.test.ts). The lift itself is decided in SQL; this file hashes the entry's number
-// under every key the application holds (lib/sms/phone-hash.ts, the keyword ledger's keyring), passes it, and translates the answer.
-//
-// FAIL CLOSED. No usable keyring, an RPC error, or an answer this file does not recognise is "no lift" / "error", never a lift.
-// PII. Nothing here logs a number, a hash, a nonce or an entry id. The number is never stored by 0428: only its keyed hashes are.
-// ===========================================================================
 
 type Db = { rpc(fn: string, args?: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> };
 
@@ -22,7 +14,6 @@ function hashes(phone: string) {
 
 export type ReconsentEntry = { entryId: string; phone: string };
 
-/** The entry a link or an email is about, and its number AS STORED. One of entryId / invitationId. */
 export async function readReconsentEntry(
   db: Db,
   scope: { studioId: string; entryId?: string; invitationId?: string },
@@ -88,7 +79,6 @@ export async function readReconsentState(
 export const BEGIN_RESULTS = ["ok", "used", "paused", "not_liftable", "already_on", "rate_limited", "invalid_input"] as const;
 export type BeginResult = (typeof BEGIN_RESULTS)[number] | "error";
 
-/** Before a code is sent: the SQL gate (pause, liftable, single use, limits) and the STOP watermark. */
 export async function beginReconsent(
   db: Db,
   input: { studioId: string; entryId: string; phone: string; nonceHash: Buffer },
@@ -118,14 +108,12 @@ export const RECORD_RESULTS = [
   "no_attempt",
   "stopped_since",
   "not_liftable",
-  // Sam, 7 Dec 2026: the studio has no approved sending number, or the wording shown does not contain the one it has now
   "no_sender",
   "sender_changed",
   "invalid_input",
 ] as const;
 export type RecordResult = (typeof RECORD_RESULTS)[number] | "error";
 
-/** The one writer of the verified agreement, after the provider approved the code. */
 export async function recordReconsent(
   db: Db,
   input: { studioId: string; entryId: string; storedPhone: string; nonceHash: Buffer; wordingText: string; wordingVersion: string },
@@ -151,14 +139,8 @@ export async function recordReconsent(
   }
 }
 
-/** The lift for one waitlist text, with whether the entry's OWN stamp is among the cleared rows. */
 export type WaitlistEntryLift = WaitlistLift & { entryStampCleared: boolean };
 
-/**
- * For the two waitlist send paths: the lift for the entry the text is about. EVERY call is a fresh SQL assessment, never a cached one
- * (Codex P1 on #2015): the final phone-wide lookup calls it AFTER its own ledger read, so a STOP that committed since an earlier check
- * is seen by this assessment too, and the lift is refused. Called only when something suppresses. Any failure is "not lifted".
- */
 export function waitlistLiftReader(
   db: Db,
   scope: { studioId: string; entryId?: string; invitationId?: string },

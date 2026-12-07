@@ -8,11 +8,6 @@ import { issueSmsConsentRequest, logSmsConsentRequestRefused } from "@/lib/sms/c
 
 export type RequestSmsConsentResult = { ok: true } | { ok: false; error: string };
 
-// HON-93 "Request text consent": emails the client a signed, expiring link to agree to the CURRENT text wording themselves. It records
-// nothing: only the client's own submit on that link writes consent (app/text-consent/[token]). Studio-scoped and rate-limited like
-// "Send portal link".
-// Attached directly to the card's <form action> through useActionState, so the browser's own post reaches it without JS
-// (tests/source-guards/form-actions-stay-server-actions.test.ts).
 export async function requestSmsConsentFormAction(_prev: RequestSmsConsentResult | null, formData: FormData): Promise<RequestSmsConsentResult> {
   const clientId = String(formData.get("client_id") ?? "").trim();
   if (!clientId) return { ok: false, error: "Missing client." };

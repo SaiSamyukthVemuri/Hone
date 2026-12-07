@@ -12,8 +12,6 @@ import {
 import { WAITLIST_SMS_RECONSENT_VERSION_FIELD } from "@/lib/waitlist/sms-reconsent-copy";
 import { readReconsentStudio } from "./studio";
 
-// HON-93 / 0428: the client's own two steps on a waitlist re-consent link. Both are rate limited per token before anything else, and the
-// shared Verify flow adds its IP and per-entry gates, the studio allowlist and the 0427 pause before any code is sent.
 
 export async function requestWaitlistTextsCodeAction(token: string, formData: FormData): Promise<ReconsentStepResult> {
   const h = await headers();

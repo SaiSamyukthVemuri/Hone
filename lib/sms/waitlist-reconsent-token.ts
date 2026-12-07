@@ -1,11 +1,5 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "crypto";
 
-// HON-93 / 0428 (Privacy addendum D.3.5.7): the signed link in a waitlist email that lets a client turn ONE studio's waitlist texts back on
-// after a STOP (app/waitlist-texts/[token]). Same hygiene as the text-consent link (lib/sms/consent-request-token.ts): HMAC with the same
-// secret, its OWN domain prefix and kind, so it can never pass as that link, a cancellation token or the reverse. It binds the studio, the
-// entry and the number on the entry when it was sent (a keyed tag, never the number), expires after 14 days, and carries a one-time
-// nonce: once an approval is recorded under that nonce the link is spent (0428 waitlist_sms_reconsent_events.nonce_hash is unique).
-// Possessing the link lets someone SEE the request and ask for a code to the number on the entry; only the phone's holder can finish.
 
 export const WAITLIST_RECONSENT_TTL_DAYS = 14;
 const KIND = "waitlist_sms_reconsent";
@@ -43,7 +37,6 @@ export type WaitlistReconsentVerify =
       studioId: string;
       entryId: string;
       expiresAt: Date;
-      /** sha-256 of the link's nonce: what 0428 stores and limits by. Never the nonce. */
       nonceHash: Buffer;
       phoneMatches: (phoneE164: string) => boolean;
     }
