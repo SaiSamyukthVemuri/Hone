@@ -4,6 +4,7 @@ import pg from "pg";
 import { adminQuery, closePool, resolveLocalDbUrl, seedStudio } from "./helpers/harness";
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> => (await adminQuery(text, params)).rows as T[];
 afterAll(async () => { await closePool(); });
+// Security: fixture states are reached without disabling or bypassing the append-only guard.
 const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
 let n = 0;
 async function seedLive() {

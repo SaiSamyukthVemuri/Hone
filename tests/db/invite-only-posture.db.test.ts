@@ -9,6 +9,7 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
+// Security: studios and owner memberships are created only by the service-role path and the handle_new_user trigger.
 let s: SeededStudio;
 let member: { userId: string; practitionerId: string };
 let foreign: SeededStudio;

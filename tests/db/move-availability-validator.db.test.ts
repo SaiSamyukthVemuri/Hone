@@ -2,6 +2,7 @@ import { afterAll, beforeEach, afterEach, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
+// Security: the owner outside-availability bypass skips only working hours; a member can never forge it.
 let B: SynthStudio;
 let serviceId: string;
 const P = (i: number) => B.practitioners[i].practitionerId;

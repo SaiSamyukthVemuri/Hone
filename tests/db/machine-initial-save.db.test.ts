@@ -226,6 +226,7 @@ describe("0223 · the initial save writes the area and its settings together", (
     expect(caps.rows[0].setup_submission_id).toBe(out.setup!.submission_id);
   });
   it("FORWARDS ALL TWENTY-SIX AREA PARAMETERS to the right columns", async () => {
+    // Security: the source contract cannot prove the value arrives where it is meant to; this test does.
     const studio = await seedStudio("init-forward");
     const { sessionId } = await seedSession(studio);
     const machineId = await registerMachine(studio);

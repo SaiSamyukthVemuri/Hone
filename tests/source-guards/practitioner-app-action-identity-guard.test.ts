@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+// Security: a "use server" module that does not resolve the practitioner is reachable by anyone who can craft the POST.
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const APP_SHELL = "app/(app)";
 const RESOLVERS = new Set(["getCurrentPractitionerWithStudio", "requirePractitionerWithStudio"]);

@@ -9,6 +9,8 @@ import {
   supabaseWriteSites,
   type WriteSite,
 } from "./helpers/supabase-write-census";
+// Security: zero application writers does not prove a JWT holder cannot write through PostgREST; only the DB privilege revoke does.
+// Security: this static guard proves only that the application does not need the privilege.
 const APPOINTMENTS = "appointments";
 const APPOINTMENT_AUDIT = "appointment_audit";
 const TABLES = [APPOINTMENTS, APPOINTMENT_AUDIT] as const;

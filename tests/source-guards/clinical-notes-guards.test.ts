@@ -43,6 +43,7 @@ describe("clinical-notes server actions — trust boundary", () => {
   });
   it("force the author + studio from auth (never trust the form's practitioner/studio)", () => {
     expect(src).toMatch(/getCurrentPractitionerWithStudio/);
+    // Security: the action takes no practitioner or studio argument, so a forged form has nothing to reach.
     const call = src.slice(src.indexOf('rpc("add_client_clinical_note"'), src.indexOf('rpc("add_client_clinical_note"') + 500);
     expect(call).toContain("p_client_id");
     expect(call).not.toMatch(/p_practitioner|p_studio|practitioner_id|studio_id/);

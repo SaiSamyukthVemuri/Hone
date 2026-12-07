@@ -8,6 +8,7 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
+// Security: adminQuery bypasses RLS here to prove the composite FK holds even on the service-role path.
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 let A: SeededStudio;
 let B: SeededStudio;

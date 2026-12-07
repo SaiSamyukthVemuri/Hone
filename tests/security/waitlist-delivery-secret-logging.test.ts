@@ -11,6 +11,7 @@ import {
 } from "@/lib/waitlist/delivery/send";
 import { redactOpsAlertDetails } from "@/lib/ops/redact";
 import type { IdempotentEmailTransport } from "@/lib/email/new-client-waitlist-send";
+// Security: the invitation's raw bearer token and the verification secret must never reach a log.
 const SECRET_CODE = "H4K2QF7P";
 const RAW_TOKEN = "RAWTOKEN-do-not-log-me";
 const URL = `https://hone.care/waitlist/invitation/${RAW_TOKEN}`;

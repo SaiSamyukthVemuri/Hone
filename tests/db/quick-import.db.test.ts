@@ -59,6 +59,7 @@ describe("owner import write path (the action's RLS-backed inserts)", () => {
     );
     expect(sessions.rows[0].n).toBe(0);
     expect(appts.rows[0].n).toBe(0);
+    // Security: audit rows are written only by the SECURITY DEFINER trigger; the app writes none.
     const batchAudit = await adminQuery(
       `select count(*)::int as n from public.imported_treatment_memory_audit_events
         where record_type = 'import_batch' and record_id = $1 and action = 'created'`,

@@ -211,6 +211,7 @@ export const PINS: Record<string, string> = {
   "public.whole_session_copy_source_descriptor/2": "error:HN001|not authorized",
   "public.withdraw_client_id_photo_consent/1": "error:23514|ID photos are not available for this client."
 };
+// Security: the outcome is the same for owner and receptionist, so these calls do not prove which check refused.
 export const UNPROVEN: Record<string, string> = {
   "public.add_client_clinical_note/7": "The test's generic arguments (an empty-array literal for the areas) are rejected by argument parsing for the owner too, so this call does not reach the gate. The gate (the caller's own active practitioner row in the client's studio, 42501 otherwise) and the saved note are proven in tests/db/client-note-save-rpc.db.test.ts, for owner, colleague, receptionist and stranger.",
   "public.get_visit_payment_positions/2": "The probe passes an empty id list, so the owner also gets no rows. The owner-positive batch and the receptionist refusal are proved with real visits in tests/db/payment-refund-reviews.db.test.ts.",

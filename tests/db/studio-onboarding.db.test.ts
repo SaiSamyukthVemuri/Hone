@@ -224,6 +224,7 @@ describe("0140 — completion command is trusted-server-only + atomic", () => {
     const s = await seedStudio("complete-forge");
     await enableFlag(s.studioId);
     const stranger = await seedStudio("complete-forge-other");
+    // Security: an owner must not self-complete onboarding directly.
     await expect(
       adminQuery(`select public.admin_complete_onboarding($1, $2)`, [
         stranger.userId,

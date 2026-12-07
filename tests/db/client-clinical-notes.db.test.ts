@@ -183,6 +183,7 @@ describe("tenant isolation", () => {
     ).rejects.toThrow();
   });
   it("the studio-derive trigger overrides a spoofed studio_id (anti-spoof, admin path)", async () => {
+    // Security: the bypassrls path isolates the trigger, which must rewrite studio_id to the client's own studio.
     const r = await adminQuery(INS, [
       a.clientId,
       b.studioId,

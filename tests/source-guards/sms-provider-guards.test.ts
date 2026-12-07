@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+// Security: a behavioural test cannot prove a log line, dependency or REST call is absent; only reading the source can.
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const PROVIDER_DIR = "lib/sms/provider";

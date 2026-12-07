@@ -6,6 +6,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+// Security: two or more memberships is reachable, and RLS must still isolate studios the user does not belong to.
 let a: SeededStudio;
 let b: SeededStudio;
 let c: SeededStudio;

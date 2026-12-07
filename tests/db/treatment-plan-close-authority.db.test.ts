@@ -19,6 +19,7 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string) => jar.set(name, value),
   }),
 }));
+// Security: the submitted client id is not authority; a refused close must not revalidate the named client.
 const revalidated = vi.hoisted(() => [] as string[]);
 vi.mock("next/cache", () => ({
   revalidatePath: (p: string) => {

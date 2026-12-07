@@ -5,6 +5,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+// Security: this cannot prove the absence of a race.
 let s: SeededStudio;
 const WINDOWS = ["reminder_24h", "reminder_2h"] as const;
 type Window = (typeof WINDOWS)[number];

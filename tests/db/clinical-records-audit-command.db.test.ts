@@ -365,6 +365,7 @@ describe("0233: clinical-records audit rows are actor-bound", () => {
         (e) => refused(e) === "22023",
       );
     }
+    // Security: this row is forged as the database owner because the command itself cannot create it.
     const forged = await adminQuery(
       `insert into public.audit_logs (studio_id, actor_id, action, entity_type, entity_id, metadata)
        values ($1, $2, 'clinical_records_previewed', 'client', $3, $4) returning id`,

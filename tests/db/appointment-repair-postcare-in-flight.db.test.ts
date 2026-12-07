@@ -218,6 +218,7 @@ describe("R5 — the replacement preserves the 0173 helper's existing behaviour"
     expect(await blockingClass(studio, appt)).toBe("rescheduled");
   });
   it("is studio-scoped: another studio's caller sees no blocker", async () => {
+    // Security: every branch filters on studio_id, so a cross-studio probe must not read the postcare state.
     const studio = await seedStudio("b8b4-scope");
     const other = await seedStudio("b8b4-scope-other");
     const appt = await seedCompletedRepairable(studio);

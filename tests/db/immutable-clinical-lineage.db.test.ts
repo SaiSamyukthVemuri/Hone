@@ -68,6 +68,7 @@ describe("0160 — a settings block cannot be moved to another encounter", () =>
         q("update public.session_blocks set studio_id=$2 where id=$1", [blockId, elsewhere]));
     } catch (e) { browserCode = (e as { code?: string }).code; }
     expect(browserCode).toBe("42501");
+    // Security: the owner bypasses RLS, so this proves the trigger, not the policy.
     await expect(
       adminQuery("update public.session_blocks set studio_id=$2 where id=$1", [blockId, elsewhere]),
     ).rejects.toThrow(REPARENT_MSG);
@@ -99,6 +100,7 @@ describe("0160 — a settings block cannot be moved to another encounter", () =>
       "insert into public.sessions (id, studio_id, client_id, practitioner_id, modality) values ($1,$2,$3,$4,'electrolysis')",
       [foreign, a.studioId, clientTwo, a.practitionerId],
     );
+    // Security: proven as the owner, who bypasses both RLS and grants, so only the guard trigger acts.
     await expect(
       adminQuery("update public.session_blocks set session_id=$2 where id=$1", [blockId, foreign]),
     ).rejects.toThrow(REPARENT_MSG);

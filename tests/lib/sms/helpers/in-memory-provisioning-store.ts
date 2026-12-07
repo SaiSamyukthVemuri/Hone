@@ -4,6 +4,7 @@ import type {
   FinalizeResult,
   ProvisioningStore,
 } from "@/lib/sms/provisioning";
+// Security: this in-memory store cannot prove the database contract; tests/db/studio-sms-sender does.
 export type Membership = { userId: string; studioId: string; role: "owner" | "practitioner" };
 export type Row = {
   id: string;

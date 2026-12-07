@@ -113,6 +113,7 @@ describe("F-CLIN-004 / INVERTED: the incoming review transition is now guarded",
     expect(row.reviewed_by).toBeNull();
   });
   it("2. in_progress carrying a FORGED submitted_at -> reviewed is REJECTED", async () => {
+    // Security: a forged submission timestamp must not buy a review; the guard keys on OLD.
     const id = await seedIntake(A, {
       status: "in_progress",
       submitted_at: new Date().toISOString(),

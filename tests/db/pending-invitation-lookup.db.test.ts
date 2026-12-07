@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "@/tests/db/helpers/harness";
 import { findPendingInvitationId } from "@/lib/auth/pending-invitation-lookup";
+// Security: `_`, `%`, `*` and `\` must not let one address reach another address's invitation.
 const tag = randomUUID().slice(0, 8);
 const domain = `inv-${tag}.test`;
 const invited = `jane.doe@${domain}`;

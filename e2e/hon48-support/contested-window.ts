@@ -1,3 +1,4 @@
+// Security: this does not prove the two submits contended; a serial run reaches the same end state.
 export type ContestedWindowOutcome = {
   bookings: number;
   rules: number;

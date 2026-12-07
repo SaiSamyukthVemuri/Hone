@@ -47,6 +47,7 @@ export async function closePool(): Promise<void> {
     pool = null;
   }
 }
+// Security: adminQuery connects as postgres with bypassrls; use it for seeding and ground truth only.
 export async function adminQuery(
   text: string,
   params: unknown[] = [],

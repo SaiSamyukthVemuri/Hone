@@ -174,6 +174,7 @@ describe("identity comes from the session, never from the form", () => {
   it("passes the SESSION's ids to the commit", () => {
     expect(CODE).toMatch(/p_studio_id:\s*studio\.id\b/);
     expect(CODE).toMatch(/p_client_id:\s*clientId\b/);
+    // Security: `clientId` must not be reassigned after the portal session sets it.
     expect(REASSIGNED_CLIENT_ID.test(CODE)).toBe(false);
   });
   it("NEGATIVE CONTROL: the rebinding rule fires on a real rebinding", () => {

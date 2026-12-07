@@ -1,6 +1,7 @@
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { adminQuery, closePool } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
+// Constraint: no production GUC or bypass is added, and snapshot_appointment_buffer is never redefined from repo source.
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
 const INJECT_SQLSTATE = "HB999";
 type Fixture = {

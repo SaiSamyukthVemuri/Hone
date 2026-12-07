@@ -1,3 +1,4 @@
+// Security: the photo store is OFF by default in the database; no command writes while the switch is off.
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";

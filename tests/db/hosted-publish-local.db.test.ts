@@ -6,6 +6,7 @@ const lib = await import("../../scripts/lib/hosted-publish.mjs");
 const { makeHostedClient, projectPlanRow, sha256, plannedSet, runHosted, RPC } = lib;
 const plan = planContractPublication();
 const same = (a: unknown, b: unknown) => sha256(JSON.stringify(a)) === sha256(JSON.stringify(b));
+// Constraint: this suite publishes immutable rows, so it must never run in the shared DB lane.
 describe.skipIf(!process.env.HONE_HOSTED_LOCAL_PROOF)("the hosted client against a real local stack", () => {
   const client = makeHostedClient({ url: E2E_SUPABASE_URL, key: E2E_SERVICE_ROLE_KEY, checkUrl: () => undefined });
   it("plans ten modes, and the fingerprint sees the sync function without reading any migrations schema", async () => {

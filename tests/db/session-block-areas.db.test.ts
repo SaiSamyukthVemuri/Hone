@@ -9,6 +9,7 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
+// Security: authenticated keeps studio-scoped SELECT only; every write goes through the SECURITY DEFINER commands.
 let a: SeededStudio;
 let b: SeededStudio;
 let aBlockId: string;

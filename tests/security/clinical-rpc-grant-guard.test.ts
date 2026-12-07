@@ -91,6 +91,7 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
       ).toEqual([]);
     });
   }
+  // Security: a function revoked from authenticated and never re-granted is an internal helper, callable only from another SECURITY DEFINER function.
   function isInternalHelper(fn: string): boolean {
     const revoked = migrationFiles().some((f) => {
       const sql = readFileSync(join(MIG_DIR, f), "utf8")

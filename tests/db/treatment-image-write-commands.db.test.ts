@@ -10,6 +10,7 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
+// Security: these SECURITY DEFINER commands bypass RLS, so each must re-establish the tenant boundary itself.
 const CHECK_VIOLATION = "23514";
 let A: SeededStudio;
 let B: SeededStudio;

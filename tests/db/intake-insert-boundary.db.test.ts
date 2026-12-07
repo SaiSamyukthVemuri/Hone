@@ -10,6 +10,7 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
+// Security: a member must not insert an already-reviewed intake with a forged reviewed_at.
 const additiveMigration = readFileSync("supabase/migrations/0243_intake_revision_cas_and_profile_sync.sql", "utf8");
 const additiveStart = additiveMigration.indexOf("create function public.advance_intake_revision()");
 const additiveGuardSql = additiveMigration.slice(additiveStart, additiveMigration.indexOf("\n$$;", additiveStart) + 4)

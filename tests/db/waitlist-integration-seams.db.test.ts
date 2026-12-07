@@ -493,6 +493,7 @@ describe("initial invitation delivery", () => {
     const withoutAbsentArm = preCommit.replace('return { state: "refused", code: "not_yet_available" };', "");
     expect(preCommit.match(/state: "refused"/g)?.length ?? 0).toBeLessThanOrEqual(1);
     expect(withoutAbsentArm).not.toContain('state: "refused"');
+    // Security: a live invitation does not prove this attempt made it, so no answer may be inferred from invitation state.
     expect(preCommit).not.toMatch(/one_live_per_entry|\.from\(/);
   });
   it("BOTH instants come from the committed row, neither reconstructed", () => {
@@ -503,6 +504,7 @@ describe("initial invitation delivery", () => {
     expect(code).not.toMatch(/issuedAt:\s*new Date\(\)/);
   });
 });
+// Security: the server-refusal list is a snapshot in the other branch; the live proof is owned here.
 describe("the CURRENT 0193 admit_ vocabulary is fully mapped", () => {
   const ROOT = process.cwd();
   const SOURCES = [

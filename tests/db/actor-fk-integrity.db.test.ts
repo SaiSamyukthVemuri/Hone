@@ -158,6 +158,7 @@ describe("0179 — NON-actor relationships are behaviourally unchanged", () => {
         [s.rows[0].id, b.practitionerId],
       ),
     );
+    // Security: this residual limitation is asserted so that closing it later is a deliberate change.
     expect(code).toBe("NO_ERROR");
   });
 });

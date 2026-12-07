@@ -43,6 +43,7 @@ async function scanUidOnly(run: (sql: string) => Promise<{ rows: J[] }>): Promis
     bare: rows.filter((r) => uidBareTermRow(r.qual, r.with_check)).map((r) => r.p as string),
   };
 }
+// Security: this does not prove the stack is the owned one; vitest's paired-target guard does.
 function assertOwnedLocalPair(): void {
   assertLoopbackPair(resolveLocalDbUrl(), apiUrlInForce(process.env, VALIDATED_API_URL));
 }

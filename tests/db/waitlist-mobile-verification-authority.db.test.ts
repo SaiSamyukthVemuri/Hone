@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+// Security: source text cannot prove reachability; only a real call through the stack does.
 const ROOT = path.resolve(__dirname, "../..");
 const SQL_0203 = readFileSync(
   path.join(ROOT, "supabase/migrations/0203_waitlist_mobile_verification_authority.sql"),

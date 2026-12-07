@@ -9,6 +9,7 @@ import {
 } from "@/e2e/helpers/local-env";
 import { exportSpec } from "@/lib/export/resource-registry";
 import { adminQuery, closePool, seedStudio } from "@/tests/db/helpers/harness";
+// Security: declaration arithmetic cannot prove a value moved; only this real round trip does.
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }

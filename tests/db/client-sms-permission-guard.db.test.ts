@@ -10,6 +10,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+// Security: trusted writers are service_role and the SECURITY DEFINER booking command; browser roles must not write.
 type Sms = {
   sms_consent_at: string | null;
   sms_consent_source: string | null;

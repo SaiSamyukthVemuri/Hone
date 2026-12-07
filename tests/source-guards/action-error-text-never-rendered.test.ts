@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+// Security: a form must never render a caught error's own text.
 const ROOT = path.resolve(__dirname, "../..");
 const NOT_YET_CONVERTED: Record<string, string> = {
   "app/(auth)/login/LoginForm.tsx": "auth provider message; not a settings/client server action",

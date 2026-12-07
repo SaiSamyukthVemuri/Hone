@@ -86,6 +86,7 @@ describe("a create claim is visible only inside its own studio", () => {
     if (rows !== "refused") expect(rows).toHaveLength(0);
   });
   it("and the READ grant did not widen WRITES — direct DML stays refused", async () => {
+    // Security: a caller must not forge a claim and have a later reload answered with another studio's area.
     const a = await seedStudio("claim-dml");
     const sessionA = await seedSession(a);
     const KEY = randomUUID();

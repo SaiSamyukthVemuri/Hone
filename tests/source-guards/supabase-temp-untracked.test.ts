@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
+// Security: supabase/.temp must never be tracked in Git.
 const ROOT = path.resolve(__dirname, "../..");
 function trackedUnder(pathspec: string): string[] {
   const out = execFileSync("git", ["ls-files", "-z", "--", pathspec], {

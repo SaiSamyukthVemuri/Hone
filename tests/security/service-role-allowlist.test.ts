@@ -6,6 +6,7 @@ import {
   SERVICE_ROLE_ALLOWLIST,
   type ServiceRoleAllowlistEntry,
 } from "./service-role-allowlist";
+// Security: createAdminClient() bypasses RLS, so an unreviewed usage can break studio isolation.
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const FACTORY = "lib/supabase/admin-server.ts";
 function liveCallSites(): string[] {

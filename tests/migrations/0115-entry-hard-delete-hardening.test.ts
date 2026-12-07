@@ -35,6 +35,7 @@ describe("0115 — entry hard-delete hardening", () => {
     );
   });
   it("does NOT touch service_role (maintenance path preserved)", () => {
+    // Security: service_role bypasses RLS and keeps its grant; it must not be a revoke target.
     expect(SQL_CODE).not.toMatch(/service_role/i);
   });
   it("makes NO other RLS/schema/data change (hardening only, not weakening)", () => {

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import path from "node:path";
 import { SERVICE_ROLE_ALLOWLIST } from "./service-role-allowlist";
+// Security: a spelling tripwire, not a proof: it is per file, matches gate names only, and does not see gates called but ignored or unreached.
+// Security: helpers that reach the service role are covered only by the direct-import caller sweep below.
 const REPO_ROOT = path.resolve(__dirname, "../..");
 export const GATES: Record<string, RegExp> = {
   practitioner_or_owner: /\b(requirePractitionerWithStudio|getCurrentPractitionerWithStudio|resolveActivePractitioner|requireActivePractitioner|requireOwner|assertOwner|isStudioOwner|requireStudioOwner)\s*\(/,

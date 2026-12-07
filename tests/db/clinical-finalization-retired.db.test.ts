@@ -14,6 +14,7 @@ import {
   userQuery,
   type SeededStudio,
 } from "./helpers/harness";
+// Security: only the table owner can construct this state; the shipped schema carries no bypass for any role.
 let a: SeededStudio;
 let b: SeededStudio;
 beforeAll(async () => {

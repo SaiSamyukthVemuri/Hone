@@ -8,6 +8,7 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
+// Security: service_role bypasses RLS, so the mutation's own filter is the whole tenant boundary.
 const SOFT_DELETE = (table: "electrolysis_entries" | "laser_entries") => `
   update public.${table}
      set deleted_at = now(), deleted_by = $1, delete_reason = $2

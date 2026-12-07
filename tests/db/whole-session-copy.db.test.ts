@@ -135,6 +135,7 @@ function validSpec(withInjectedOutcomes = false) {
     },
   ];
 }
+// Security: committing as postgres bypasses only the service_role-only EXECUTE grant; the SECURITY DEFINER path is identical.
 async function callCopy(opts: {
   target: string;
   specs: unknown;

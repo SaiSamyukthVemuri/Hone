@@ -7,6 +7,7 @@ import {
   seedSynthStudioC,
   type SynthStudio,
 } from "./helpers/synth-fleet";
+// Security: Studio A's owner must not read, modify or write Studio B's data through RLS.
 let A: SynthStudio;
 let B: SynthStudio;
 beforeAll(async () => {
