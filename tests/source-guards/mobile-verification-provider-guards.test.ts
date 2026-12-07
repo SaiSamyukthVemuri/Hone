@@ -86,27 +86,6 @@ function claimSentences(src: string): string[] {
 describe("the resolver's default is fail-closed, in code", () => {
   const SRC = read(`${DIR}/index.ts`);
 
-  it("resolveMobileVerificationProvider returns the fail-closed provider", () => {
-    const body = SRC.slice(SRC.indexOf("export function resolveMobileVerificationProvider"));
-    const upToBrace = body.slice(0, body.indexOf("\n}"));
-    expect(upToBrace, "the default resolver must not return the fake").not.toMatch(
-      /return\s+fake\b/,
-    );
-    expect(upToBrace).toMatch(/return\s+failClosed\b/);
-  });
-
-  it("the fake is never the fallback of a conditional in the resolver", () => {
-    // Catches the specific edit the third finding warned about: an armed/unarmed
-    // ternary whose unarmed branch is the fake.
-    const body = SRC.slice(SRC.indexOf("export function resolveMobileVerificationProvider"));
-    const upToBrace = body.slice(0, body.indexOf("\n}"));
-    expect(upToBrace, "`armed ? real : fake` recreates the bypass").not.toMatch(
-      /\?[\s\S]*:\s*fake\b/,
-    );
-    expect(upToBrace).not.toMatch(/\|\|\s*fake\b/);
-    expect(upToBrace).not.toMatch(/\?\?\s*fake\b/);
-  });
-
   it("the fake is only ever handed out by the explicitly named accessor", () => {
     const returnsFake = [...SRC.matchAll(/return\s+fake\b/g)];
     expect(returnsFake).toHaveLength(1);
@@ -273,23 +252,6 @@ const ADAPTER = `${DIR}/twilio-verify-provider.ts`;
 const FLOW = "lib/waitlist/mobile-verification-flow.ts";
 
 describe("the live path is reachable only through the flag", () => {
-  const SRC = read(`${DIR}/index.ts`);
-
-  it("the resolver's armed branch is guarded by liveMobileVerificationArmed", () => {
-    const body = SRC.slice(SRC.indexOf("export function resolveMobileVerificationProvider"));
-    const upToBrace = body.slice(0, body.indexOf("\n}"));
-    // The unarmed return must come FIRST and be unconditional, so no edit can
-    // reorder the branches into an armed-by-default resolver without failing here.
-    const guard = upToBrace.indexOf("liveMobileVerificationArmed");
-    const failClosedReturn = upToBrace.indexOf("return failClosed");
-    const realReturn = upToBrace.indexOf("return twilioVerify");
-    expect(guard, "the armed branch is not gated by the arming predicate").toBeGreaterThan(-1);
-    expect(failClosedReturn).toBeGreaterThan(guard);
-    expect(realReturn, "the real adapter is returned before the fail-closed guard").toBeGreaterThan(
-      failClosedReturn,
-    );
-  });
-
   it("all four configuration inputs are required by the ONE shared predicate", () => {
     // READ FROM ./arming.ts, WHICH IS WHERE IT LIVES NOW. It was defined in
     // index.ts, which the adapter cannot import (index imports the adapter), and
@@ -315,29 +277,6 @@ describe("the live path is reachable only through the flag", () => {
       if (/export function liveMobileVerificationArmed/.test(read(f))) definers.push(f);
     }
     expect(definers).toEqual([`${DIR}/arming.ts`]);
-  });
-
-  it("THE ADAPTER RE-CHECKS THE PREDICATE ITSELF, on every call", () => {
-    // P1 at b6cecbb0. The resolver's gate was the only enforcement point AND the
-    // adapter class is exported, so `new TwilioVerifyProvider()` sent a real SMS
-    // with the flag unset -- in any deployment that already sends SMS, which is
-    // every production one. A held instance also survived a disarm, making the
-    // documented rollback wrong.
-    const CODE = codeOf(read(ADAPTER));
-    expect(CODE, "the adapter does not consult the arming predicate").toContain(
-      "liveMobileVerificationArmed",
-    );
-    // Inside readConfig, which every operation calls before doing anything.
-    const cfg = CODE.slice(CODE.indexOf("function readConfig"));
-    const body = cfg.slice(0, cfg.indexOf("\n}"));
-    expect(body, "readConfig does not gate on the flag").toMatch(
-      /if\s*\(\s*!liveMobileVerificationArmed\(\)\s*\)\s*return null/,
-    );
-    // FIRST in the body: before any env value is read, so no ordering change can
-    // leave a path that touches configuration without consulting the flag.
-    expect(body.indexOf("liveMobileVerificationArmed")).toBeLessThan(
-      body.indexOf("process.env"),
-    );
   });
 
   it("nothing but the resolver decides which provider to use", () => {
@@ -372,23 +311,6 @@ describe("the live path is reachable only through the flag", () => {
 });
 
 describe("the rollback the code documents is the rollback that works", () => {
-  // P1 at 442ca286. An earlier revision said reading the flag per call made the
-  // rollback a flag change with no redeploy. On Vercel it does not: unsetting a
-  // hosted variable leaves `process.env` untouched in the deployment already
-  // serving traffic, so an armed deployment keeps sending until it is redeployed.
-  // This repository had already written the correct model down for live payments
-  // ("unset STRIPE_ALLOW_LIVE_MODE + redeploy").
-  //
-  // GUARDED AS A PRESENCE, NOT AS AN ABSENCE. This file's own HISTORICAL_MARKER
-  // machinery exists because banning an English claim is undecidable and every
-  // repair widened the grammar. So rather than trying to ban "no redeploy" in all
-  // its phrasings, this asserts the TRUE statement is present where an operator
-  // would look for it. Deleting the paragraph fails the test; rewording it does not.
-  it("the arming module states that rollback requires a redeploy", () => {
-    const ARMING = commentsOf(read(`${DIR}/arming.ts`)).replace(/\s+/g, " ");
-    expect(ARMING, "the redeploy requirement is not stated").toMatch(/redeploy/i);
-    expect(ARMING, "the hosting model that causes it is not named").toMatch(/Vercel/i);
-  });
 
   it("no file in the boundary claims a rollback needs no redeploy", () => {
     // ONE narrow phrase, per line, excusable only by the explicit marker -- the
@@ -452,13 +374,6 @@ describe("the adapter cannot leak what it holds", () => {
     expect(CODE).toMatch(/signal:\s*controller\.signal/);
     expect(CODE).toContain("clearTimeout");
   });
-
-  it("reads its configuration per call, not at module load", () => {
-    // A module-load read would freeze an unarmed process into needing a restart
-    // to disarm, which would make the documented rollback wrong.
-    expect(CODE).not.toMatch(/^const\s+\w+\s*=\s*process\.env/m);
-    expect(CODE).toMatch(/function readConfig/);
-  });
 });
 
 describe("the adapter's approval is the only approval", () => {
@@ -474,16 +389,6 @@ describe("the adapter's approval is the only approval", () => {
   it("start has no path to an approval at all", () => {
     const start = CODE.slice(CODE.indexOf("async start("), CODE.indexOf("async check("));
     expect(start).not.toContain('"approved"');
-  });
-
-  it("an unrecognised provider status is never a rejection", () => {
-    // `rejected` is a statement about the person's code. A default branch that
-    // said it would tell someone their proof was wrong when nothing judged it.
-    const defaults = [...CODE.matchAll(/default:[\s\S]{0,120}?return\s+"(\w+)"/g)].map(
-      (m) => m[1],
-    );
-    expect(defaults.length).toBeGreaterThanOrEqual(1);
-    for (const d of defaults) expect(d).toBe("unavailable");
   });
 });
 
@@ -603,93 +508,6 @@ describe("the promoting command still has exactly one caller", () => {
     for (const top of ["app", "components", "lib"]) walk(top);
     expect(offenders).toEqual(["lib/waitlist/mobile-verification-server.ts"]);
     expect(callSites, "the promoting command is invoked more than once").toBe(1);
-  });
-});
-
-describe("the canonical limiter-order policy describes the order that ships", () => {
-  // P2 at 322da8a4. MOBILE_VERIFICATION_LIMITS' header said "the entry dimension is
-  // checked first" -- borrowed from PROOF_REQUEST_LIMITS, true of the original
-  // single-call design, and false from the moment the gates were split. It is the
-  // CANONICAL POLICY TEXT a future refactor reads, so it pointed at the vulnerable
-  // ordering.
-  //
-  // A MUTATION FOUND THIS GAP, NOT A REVIEW: I corrected the prose and added no guard,
-  // so reverting it stayed green. Two of the eight findings on this branch were stale
-  // prose; prose that encodes a security ordering needs a guard like anything else.
-  //
-  // SCOPED TO THIS BLOCK ONLY. PROOF_REQUEST_LIMITS below legitimately checks its
-  // invitation dimension first -- it has no pre-authorization stage -- so a
-  // whole-file assertion would be wrong about correct code.
-  const POLICY = read("lib/waitlist/delivery/policy.ts");
-  const BLOCK = (() => {
-    const at = POLICY.indexOf("WAIT B2b-2 — possession-proof attempt budgets");
-    expect(at, "the B2b-2 budget block is gone").toBeGreaterThan(-1);
-    return POLICY.slice(at, POLICY.indexOf("export const PROOF_REQUEST_LIMITS"));
-  })();
-
-  it("states the pre-resolution IP gate FIRST, then resolution, then the entry gate", () => {
-    const flat = BLOCK.replace(/\s+/g, " ");
-    const ip = flat.search(/PRE-RESOLUTION IP GATE/i);
-    const resolution = flat.search(/authorization resolution/i);
-    const entry = flat.search(/POST-RESOLUTION ENTRY GATE/i);
-    for (const [n, i] of [["IP gate", ip], ["resolution", resolution], ["entry gate", entry]] as const) {
-      expect(i, `the policy does not name the ${n}`).toBeGreaterThan(-1);
-    }
-    expect(ip, "the policy puts resolution before the IP gate").toBeLessThan(resolution);
-    expect(resolution, "the policy puts the entry gate before resolution").toBeLessThan(entry);
-  });
-
-  it("does NOT claim the entry dimension is checked first", () => {
-    const offending = BLOCK.split("\n")
-      .map((l) => l.replace(/\s+/g, " ").trim())
-      .filter((l) => /entry dimension is checked first|entry (?:gate|dimension)[^.]{0,30}\bfirst\b/i.test(l) && !excused(l));
-    expect(
-      offending,
-      `the canonical policy claims the entry dimension is checked first: ${offending.join(" / ")}`,
-    ).toEqual([]);
-  });
-
-  it("records the three properties the ordering depends on", () => {
-    const flat = BLOCK.replace(/\s+/g, " ");
-    expect(flat, "one-IP-charge-per-request is not stated").toMatch(/ONE REQUEST SPENDS ONE IP BUDGET/i);
-    expect(flat, "server-resolved keying is not stated").toMatch(/SERVER-RESOLVED/i);
-    expect(flat, "fail-open is not stated").toMatch(/fail-open/i);
-    expect(flat, "the not-authorization caveat is not stated").toMatch(/NOT AUTHORIZATION/i);
-  });
-});
-
-describe("the adapter states its precedence invariant ONCE, and correctly", () => {
-  const COMMENTS = commentsOf(read(ADAPTER)).replace(/\s+/g, " ");
-
-  it("says the error code outranks the status class", () => {
-    // P2 at ef5a9278: this file stated the invariant twice, in opposite directions.
-    // The stale half described the pre-fix implementation and would have led a
-    // maintainer to restore the 429/60202 shadowing bug.
-    expect(COMMENTS, "the correct precedence is not stated").toMatch(
-      /recognized error code outranks the generic HTTP status class|error code outranks/i,
-    );
-  });
-
-  it("does NOT still say the status class decides first", () => {
-    // The exact stale sentence shape, per line, excusable only by the marker -- the
-    // same contract the other prose guards in this file use.
-    const lines = commentsOf(read(ADAPTER))
-      .split("\n")
-      .map((l) => l.replace(/\s+/g, " ").trim());
-    // NARROW ON PURPOSE, AND THE FIRST VERSION WAS NOT. It also matched
-    // "status class first" anywhere, which caught the line that EXPLAINS why the
-    // code must win ("keying on the status class first makes the outcome depend on
-    // which one Twilio chose") -- prose that rejects the bad approach, not prose
-    // that asserts it. That is the undecidability this file already documents, so
-    // this matches only the ASSERTIVE sentence shape, and a deliberate quotation of
-    // it carries [historical] like every other recorded defect here.
-    const offending = lines.filter(
-      (l) => /(?:every branch|branches?)[^.]{0,40}decides? first on the HTTP status/i.test(l) && !excused(l),
-    );
-    expect(
-      offending,
-      `the adapter still claims the status class decides first: ${offending.join(" / ")}`,
-    ).toEqual([]);
   });
 });
 

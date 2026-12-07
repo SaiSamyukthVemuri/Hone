@@ -6,9 +6,6 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { listReleasedEntries, RELEASED_LIMIT } from "@/lib/waitlist/entry-search";
 import { loadInvitationHistory } from "@/lib/waitlist/invitation-history-server";
 
-// Released and expired entries with the invitation facts the database recorded. OWNER ONLY and read-only: nothing here changes an
-// entry, resolves a response or sends anything. Facts only: the deadline and the "expiry recorded at" time are separate, a release
-// reads "reason not recorded", and nothing is inferred.
 export const dynamic = "force-dynamic";
 
 export default async function WaitlistReleasedPage() {

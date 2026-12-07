@@ -556,8 +556,6 @@ export default async function DashboardPage({
 
   return (
     <div className="flex flex-col gap-10">
-      {
-}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] lg:items-start">
       <header className="flex flex-wrap items-center justify-between gap-3 [--color-accent:#4d405b] [--color-accent-hover:#41354e] [--color-accent-active:#372d43] lg:order-first lg:col-span-2">
         <div className="flex min-w-0 flex-col gap-1">
@@ -578,8 +576,6 @@ export default async function DashboardPage({
         </Link>
       </header>
 
-      {
-}
       {onboarding && (
         <div className="min-w-0 lg:col-span-2">
           <OnboardingSurface
@@ -589,20 +585,12 @@ export default async function DashboardPage({
         </div>
       )}
 
-      {
-}
       <section aria-label="Appointments" className="flex min-w-0 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800">
-        {
-}
         <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div>
-            {
-}
             <h2 className="text-lg font-semibold tracking-tight">
               {dayHeading(selectedDayLocal, todayLocal)}
             </h2>
-            {
-}
             {daySubLabel(selectedDayLocal, todayLocal) && (
               <p className="text-sm text-neutral-600 dark:text-neutral-400">
                 {daySubLabel(selectedDayLocal, todayLocal)}
@@ -763,11 +751,8 @@ export default async function DashboardPage({
             ))}
           </ul>
         )}
-        {
-}
       </section>
       <section aria-labelledby="needs-attention-heading" className="flex min-w-0 flex-col gap-3 rounded-xl border border-neutral-200 p-3 sm:p-4 dark:border-neutral-800">
-        {}
         <div className="flex min-h-[44px] items-center justify-between gap-3">
           <h2 id="needs-attention-heading" className="text-lg font-semibold tracking-tight">
             Needs attention
@@ -812,8 +797,6 @@ export default async function DashboardPage({
           />
         </Suspense>
       </section>
-      {
-}
       <DashboardBirthdays
         key={`birthdays:${selectedDayLocal}:${period}:${rosterScope}`}
         attentionSources={attentionSourcesPromise}
@@ -952,8 +935,6 @@ function AppointmentRow({
           : "pl-4 hover:bg-neutral-50 dark:hover:bg-neutral-900"
       }`}
     >
-        {
-}
         <div data-testid="today-row-body" className="relative isolate flex min-w-0 basis-full gap-3">
           <div className="w-20 flex-none text-sm font-medium tabular-nums text-neutral-700 dark:text-neutral-300">
             <span>{time}</span>
@@ -963,8 +944,6 @@ function AppointmentRow({
           </div>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 text-xs leading-4">
-              {
-}
               {appt.client ? (
                 <PendingLink
                   href={`/clients/${appt.client.id}`}
@@ -974,8 +953,6 @@ function AppointmentRow({
                   data-testid="today-row-client-name"
                   title={clientLabel}
                 >
-                  {
-}
                   <span className="block truncate">{clientLabel}</span>
                 </PendingLink>
               ) : (
@@ -988,8 +965,6 @@ function AppointmentRow({
               )}
               {isCurrent && <CurrentPill />}
               <AppointmentStatusPill status={appt.status} />
-              {
-}
               {isOwner && <CardOnFilePill status={cardOnFile} />}
               {nextAction.chip && (
                 <span
@@ -1002,15 +977,9 @@ function AppointmentRow({
                   {nextAction.chip}
                 </span>
               )}
-              {
-}
               <IntakePill status={intakeStatus} />
             </div>
-            {
-}
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm leading-5 text-neutral-600 dark:text-neutral-400">
-              {
-}
               <span className="min-w-0 break-words [overflow-wrap:anywhere]">
                 {serviceName && <span>{serviceName}</span>}
                 {modality && <span>{serviceName ? " · " : ""}{modality}</span>}
@@ -1040,8 +1009,6 @@ function AppointmentRow({
                 </span>
               )}
             </div>
-            {
-}
             <RowSafetyLines
               pinnedNotes={appt.client ? null : pinnedNotes}
               unavailable={workflow ? workflow.unavailable : prepSummary.unavailable}
@@ -1137,10 +1104,7 @@ function AppointmentRow({
               ))}
             </div>
           )}
-          {}
           <div className="flex flex-wrap items-center justify-start gap-x-3 gap-y-1">
-            {
-}
             {offerPortalLink && (
               <TodayPortalLinkButton
                 clientId={appt.client_id}
@@ -1233,16 +1197,12 @@ function EmptyDayState({
 }) {
   return (
     <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-10 dark:border-neutral-700 dark:bg-neutral-900">
-      {
-}
       <p className="text-lg font-medium">
         {emptyDayMessage(selectedDay, todayLocal)}
       </p>
       <p className="text-sm text-neutral-600 dark:text-neutral-400">
         Use the quiet time to review the week or book an appointment.
       </p>
-      {
-}
       <div className="flex flex-wrap gap-2">
         <Link
           href={calendarHrefForDashboardDay({ selectedDay, todayLocal })}

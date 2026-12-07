@@ -1,8 +1,3 @@
-// HON-48: the calendar grid uses the FULL viewport width (Google Calendar's shape): no centred
-// max-width page container, the sidebar on the left and the schedule filling the rest. Among calendar
-// pages, only the grid itself is wide. The appointment
-// detail and Upcoming pages under /calendar/... are reading pages and keep the normal width.
-
 export function calendarUsesFullWidth(pathname: string | null | undefined): boolean {
   if (!pathname) return false;
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;

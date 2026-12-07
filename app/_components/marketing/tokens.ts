@@ -1,7 +1,3 @@
-// TS mirror of the marketing palette + font stacks. The canonical source for
-// CSS is the `@theme` block in app/globals.css; this mirror exists for the
-// places that need a JavaScript value, inline SVG fills in the product visuals,
-// the Open Graph image, and any computed style. Keep the two in sync.
 export const MK = {
   paper: "#F7F4EE",
   warm: "#EEE9E0",

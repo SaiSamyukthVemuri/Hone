@@ -50,7 +50,6 @@ export function isCancellationFeeRules(
   );
 }
 
-/** Calendar-day override, then strictly less than the notice window. Never a rolling 24-hour approximation. */
 export function selectCancellationFeeTier(args: {
   rules: CancellationFeeRules;
   startsAt: string | null;
@@ -82,7 +81,6 @@ export function selectCancellationFeeTier(args: {
         "The cancellation time or studio timezone could not be verified, so no fee can be prepared.",
     };
   }
-  // A cancellation after the appointment began is not silently reclassified as a no-show.
   if (cancelled > start)
     return {
       ok: false,

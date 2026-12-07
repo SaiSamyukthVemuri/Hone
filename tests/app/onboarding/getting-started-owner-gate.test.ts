@@ -1,13 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// HON-44 F1. Payment ledger rows are readable by the studio owner only (0254).
-// A non-owner's head-count of payment_charge_attempts would return 0 with no
-// error and turn a finished step into a false "to do". The read must not be
-// issued for a non-owner, and the item must render as informational.
-
 const reads: string[] = [];
 let paymentResult: { count: number | null; error: unknown } = { count: 3, error: null };
-
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from(table: string) {
@@ -29,14 +22,11 @@ vi.mock("@/lib/consent/launch-readiness", () => ({
   CONSENT_SETTINGS_HREF: "/settings/consent",
   getTreatmentConsentReadiness: async () => ({ ok: true, ready: true }),
 }));
-
 import {
   buildGettingStarted,
   getGettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
-
 const STUDIO = { id: "studio-1", name: "Synthetic Studio", slug: "synthetic" };
-
 function paymentsItem(paymentAttempts: number | null) {
   const signals = {
     studioName: "Synthetic Studio",
@@ -66,24 +56,20 @@ function paymentsItem(paymentAttempts: number | null) {
     autoTotal: out.autoTotal,
   };
 }
-
 beforeEach(() => {
   reads.length = 0;
   paymentResult = { count: 3, error: null };
 });
-
 describe("getting started: payment signal is owner-only (HON-44 F1)", () => {
   it("a non-owner issues NO payment_charge_attempts read and gets paymentAttempts null", async () => {
     const s = await getGettingStartedSignals(STUDIO, "Synthetic", { viewerIsOwner: false });
     expect(reads).not.toContain("payment_charge_attempts");
     expect(s.paymentAttempts).toBeNull();
   });
-
   it("a non-owner's missing payment read does not make the next-step signals unavailable", async () => {
     const s = await getGettingStartedSignals(STUDIO, "Synthetic", { viewerIsOwner: false });
     expect(s.nextStepSignalsAvailable).toBe(true);
   });
-
   it("null renders as an informational review item and leaves the progress counts alone", () => {
     const unknown = paymentsItem(null);
     const done = paymentsItem(2);
@@ -92,14 +78,12 @@ describe("getting started: payment signal is owner-only (HON-44 F1)", () => {
     expect(unknown.autoTotal).toBe(done.autoTotal - 1);
     expect(unknown.autoDone).toBe(done.autoDone - 1);
   });
-
   it("the owner still reads the ledger: attempts show done, none show to-do, a read error reports signals unavailable", async () => {
     const withRows = await getGettingStartedSignals(STUDIO, "Synthetic", { viewerIsOwner: true });
     expect(reads).toContain("payment_charge_attempts");
     expect(withRows.paymentAttempts).toBe(3);
     expect(paymentsItem(3).item.status).toBe("done");
     expect(paymentsItem(0).item.status).toBe("todo");
-
     paymentResult = { count: null, error: { message: "boom" } };
     const failed = await getGettingStartedSignals(STUDIO, "Synthetic", { viewerIsOwner: true });
     expect(failed.nextStepSignalsAvailable).toBe(false);

@@ -9,12 +9,10 @@ import {
   type SendOutcome,
 } from "@/lib/waitlist/over-invite-batch";
 import { buildOverInvitePreview } from "@/lib/waitlist/over-invite-preview";
-
 const ids = (n: number) => Array.from({ length: n }, (_, i) => `e${i}`);
 const noSleep = async () => undefined;
 const run = (entryIds: string[], send: (id: string) => Promise<SendOutcome>, extra: Record<string, unknown> = {}) =>
   runInviteBatch({ entryIds, send, sleep: noSleep, ...extra });
-
 describe("a confirmed batch at zero or exhausted capacity", () => {
   it("fit=0 with 10 selected and confirmed sends all 10", async () => {
     const preview = buildOverInvitePreview({ fit: 0, active: 0, expiringSoon: 0, extra: 10 });
@@ -47,7 +45,6 @@ describe("a confirmed batch at zero or exhausted capacity", () => {
     expect(canConfirmOverInvite(Number.NaN)).toBe(false);
   });
 });
-
 describe("the material-change re-check", () => {
   const shown = { fit: 0, active: 3, extra: 10 };
   it("a capacity that is still zero does not re-prompt", () => {
@@ -65,7 +62,6 @@ describe("the material-change re-check", () => {
     expect(recheckBeforeSend(fresh, { ...fresh })).toBe("send");
   });
 });
-
 describe("delivery, chunks and retry", () => {
   it("a per-recipient delivery failure does not stop the rest", async () => {
     const r = await run(ids(6), async (id) => (id === "e1" || id === "e4" ? { kind: "failed" } : { kind: "sent" }));

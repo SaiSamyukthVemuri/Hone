@@ -81,7 +81,6 @@ export function AppointmentLifecycleActions({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-start gap-2">
-        {}
         {canComplete ? (
           <MarkAppointmentCompleteControl
             appointmentId={appointmentId}

@@ -1,21 +1,3 @@
-/**
- * RELOAD CONTINUITY, MACHINE-FIRST. A reopened visit comes back on the unit and
- * mode its LAST SAVED capture used, rather than the practitioner's sticky
- * default, which may have moved since (another client, another room).
- *
- * The result seeds the panel's SELECTION only. It is not written to the
- * remembered default: that is a UI preference, and merely reopening a visit
- * must not change it.
- *
- * NO GUESSING. The last capture must name exactly one unit and one mode, the
- * unit must pass `selectableDevices` (the picker's own rule: active, this
- * studio, current profile version) and the mode must still be active on that
- * profile. Anything else restores nothing and the ordinary remembered machine
- * applies.
- *
- * Current schema: the unit, mode and capture ride on every recorded reading.
- */
-
 import { MACHINE_CATALOGUE } from "./catalogue";
 import type { RecordedReading } from "./machine-queries";
 import { activeModes, type MachineProfile } from "./profile-contract";
@@ -36,9 +18,6 @@ export function restoreSelectionFromRecordedSetup(input: {
   const rows = input.recordedSetup;
   if (rows.length === 0) return null;
 
-  // The last capture: newest recordedAt, then highest revision. Readings are
-  // immutable, so this is a fact rather than a race. A row with no capture id
-  // is its own capture.
   const keyOf = (r: RecordedReading) => r.captureId ?? `row:${r.revision}`;
   let latest = rows[0];
   for (const r of rows) {

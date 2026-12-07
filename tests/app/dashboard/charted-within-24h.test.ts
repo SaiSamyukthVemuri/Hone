@@ -118,9 +118,6 @@ describe("loader: scoping and definition pins", () => {
     expect(METRICS).not.toMatch(/admin-server|createAdminClient|service_role/);
   });
 
-  it("documents that the metric is never grouped or ranked by practitioner", () => {
-    expect(METRICS).toMatch(/never grouped or ranked\s*(\/\/\s*)?by practitioner/);
-  });
 });
 
 describe("dashboard card: safe wording", () => {

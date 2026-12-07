@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from "vitest";
-
-// HON-124 item 20 follow-up: the remaining plain forms show a refusal and confirm only after ok.
 async function mount(el: (c: typeof import("react").createElement) => unknown, click: (h: HTMLElement) => HTMLElement) {
   const { createElement, act } = await import("react");
   const { createRoot } = await import("react-dom/client");
@@ -13,7 +11,6 @@ async function mount(el: (c: typeof import("react").createElement) => unknown, c
   return host;
 }
 const form = (h: HTMLElement) => h.querySelector("form") as HTMLElement;
-
 describe("ReceptionistActiveForm", () => {
   it("a refusal shows its sentence and NO confirmation; a throw shows the fixed sentence; ok names the person", async () => {
     const { ReceptionistActiveForm } = await import("@/app/(app)/settings/team/ReceptionistActiveForm");
@@ -28,7 +25,6 @@ describe("ReceptionistActiveForm", () => {
     expect(host.querySelector('[role="status"]')!.textContent).toBe("Deactivated Ada.");
   });
 });
-
 describe("MarkAllReadForm", () => {
   it("failure is said; ok names the count and stays visible after the unread count reaches zero", async () => {
     const { MarkAllReadForm } = await import("@/app/(app)/notifications/MarkAllReadForm");
@@ -38,7 +34,6 @@ describe("MarkAllReadForm", () => {
     expect(host.querySelector('[role="status"]')!.textContent).toBe("Marked 3 notifications read.");
   });
 });
-
 describe("PortalReviewedForm", () => {
   it("a refusal is shown to the visitor; success shows nothing extra (the page re-renders with its Reviewed badge)", async () => {
     const { PortalReviewedForm } = await import("@/app/portal/PortalReviewedForm");

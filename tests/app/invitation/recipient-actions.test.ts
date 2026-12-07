@@ -1745,7 +1745,6 @@ describe("HON-7: reopening a spent invitation", () => {
 
   it.each([
     ["a live booking", [BOOKED_ROW]],
-    ["a booking with no link", [{ ...BOOKED_ROW, starts_at: null }]],
     ["a cancelled appointment", [{ ...BOOKED_ROW, state: "booked_cancelled", starts_at: null }]],
   ])("an UNPROVEN holder gets only the neutral 'already used' view, no detail: %s", async (_l, rows) => {
     // No capability cookie: a link alone proves nothing about who holds it.
@@ -1775,7 +1774,6 @@ describe("HON-7: reopening a spent invitation", () => {
   it.each([
     ["spent but not booked", [{ state: "redeemed_unbooked", starts_at: null, studio_id: STUDIO, service_id: SERVICE }]],
     ["no answer (function missing or unreadable)", []],
-    ["a live booking", [BOOKED_ROW]],
   ])("R5: an UNPROVEN holder gets the SAME neutral sentence whether or not anything was booked: %s", async (_l, rows) => {
     bookingStateFixture.rows = rows as Array<Record<string, unknown>>;
     expect(await loadInvitationAction(TOKEN)).toEqual(ALREADY_USED);

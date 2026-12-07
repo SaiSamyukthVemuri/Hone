@@ -90,7 +90,7 @@ function world(): Fixtures {
       },
     },
     [`/actions/runs/${RUN}/jobs?filter=all&per_page=100`]: {
-      body: { total_count: 15, jobs: [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n)) },
+      body: { total_count: NEVER.length + EXTENDED.length + LANES.length, jobs: [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n)) },
     },
   };
 }
@@ -368,7 +368,7 @@ describe("HON-73 post-merge proof: behaviour", () => {
     ]) {
       const fx = world();
       fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = {
-        body: { total_count: 15, jobs: [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n, "success", stepName)) },
+        body: { total_count: NEVER.length + EXTENDED.length + LANES.length, jobs: [...NEVER, ...EXTENDED, ...LANES].map((n) => job(n, "success", stepName)) },
       };
       const r = runAll(fx, /no PR run at the head is bound to PR #1947 into claude\/build-hone-saas-hOex7 on the pushed tree/);
       expect(r.record.runs[0].used).toBe(false);
@@ -393,7 +393,7 @@ describe("HON-73 post-merge proof: behaviour", () => {
     const fx = world();
     fx[`/actions/runs/${RUN}/jobs?filter=all&per_page=100`] = {
       body: {
-        total_count: 15,
+        total_count: NEVER.length + EXTENDED.length + LANES.length,
         jobs: [...NEVER, ...EXTENDED, ...LANES].map((n) =>
           job(n, n === "browser shard 3 (extended)" ? "failure" : n === "google browser e2e (fake google)" ? "skipped" : "success")),
       },
@@ -482,9 +482,11 @@ describe("HON-73 post-merge proof: candidates are every shard ci.yml can schedul
     }
   }
 
-  it("a targeted selection can be given a 4th shard, so the candidates include it", () => {
-    expect(TARGETED_MAX).toBeGreaterThanOrEqual(4);
-    expect(TARGETED).toContain("browser shard 4 (targeted)");
+  it("the candidates include the widest targeted shard a selection can be given", () => {
+    // The #1563 4th targeted shard is gone with saturate-then-shard: targeted
+    // never runs more shards than extended, and extended is now 3 at 2 workers.
+    expect(TARGETED_MAX).toBe(EXTENDED_SHARDS);
+    expect(TARGETED).toContain(`browser shard ${TARGETED_MAX} (targeted)`);
   });
 
   it("the changed-path job publishes the shard bounds from browser-groups.mjs, and the proof reads exactly those", () => {
@@ -507,11 +509,11 @@ describe("HON-73 post-merge proof: candidates are every shard ci.yml can schedul
     expect(browserShardTotal({ extended: true, specCount: 0 })).toBe(EXTENDED.length);
   });
 
-  it("every schedulable targeted shard, 4 included, is a candidate in the record", () => {
+  it("every schedulable targeted shard, the widest included, is a candidate in the record", () => {
     const r = runProof(world());
     const targeted = r.record.candidates.map((c) => c.job).filter((j) => j.endsWith("(targeted)"));
     expect(targeted).toEqual(TARGETED);
-    expect(proven(r)).toContain("browser shard 4 (targeted)");
+    expect(proven(r)).toContain(`browser shard ${TARGETED_MAX} (targeted)`);
   });
 
   it("RUN_ALL: missing or malformed shard bounds prove nothing", () => {

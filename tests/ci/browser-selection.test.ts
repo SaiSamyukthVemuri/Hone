@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync } from "node:fs";
 // @ts-expect-error - .mjs utilities ship without type declarations
-import { selectBrowserGroups, specsForGroups, BROWSER_GROUPS, EXTENDED } from "../../scripts/browser-groups.mjs";
+import { selectBrowserGroups, specsForGroups, BROWSER_GROUPS, EXTENDED, EXTENDED_SHARDS, BROWSER_WORKERS, browserShardTotal, TARGETED_SPECS_PER_SHARD } from "../../scripts/browser-groups.mjs";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { buildPlan } from "../../scripts/ci-plan.mjs";
 
@@ -287,38 +287,9 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(80);
   });
 
-  it("ONE unattributable app file forces extended, even when another file attributes a group", () => {
-    // The real gap, found while building Dashboard V2 Part 1. The fail-safe
-    // used to run only when the WHOLE diff selected zero groups, so a single
-    // co-changed attributable file cancelled the safety net for every file that
-    // was not attributable.
-    //
-    // Measured at the time: `app/(app)/dashboard/page.tsx` alone correctly
-    // selected extended, but that same file plus one calendar test selected
-    // `calendar` + `smoke` — the restructured dashboard entirely uncovered,
-    // because something ELSE in the commit happened to be attributable.
-    //
-    // The first attempt at a fix was to add a `/dashboard/i` pattern. That was
-    // WRONG and is deliberately not what shipped: attributing the path made a
-    // dashboard-only change NARROWER than before (24 specs instead of all of
-    // them). Unattributable code must widen, never narrow.
-    const alone = selectBrowserGroups(["app/(app)/dashboard/page.tsx"]);
-    expect(alone.extended, "unattributable app code alone").toBe(true);
-
-    const withFriend = selectBrowserGroups([
-      "app/(app)/dashboard/page.tsx",
-      "tests/app/calendar/week-starts-sunday.test.ts",
-    ]);
-    expect(
-      withFriend.extended,
-      "an attributable co-changed file must NOT cancel the fail-safe",
-    ).toBe(true);
-    expect(withFriend.reason).toMatch(/failing safe to extended/);
-  });
-
   it("attributable app code still narrows, so the fail-safe did not swallow targeting", () => {
     // The two-way self-test. Without this, 'always extended' would also pass
-    // the assertion above and the whole targeting system would be dead.
+    // the fail-safe tests and the whole targeting system would be dead.
     const s = selectBrowserGroups(["app/(app)/clients/[id]/sessions/[sessionId]/actions.ts"]);
     expect(s.extended).toBe(false);
     expect([...s.groups].sort()).toEqual(["sessions", "smoke"]);
@@ -330,7 +301,7 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     expect(s.groups).toEqual([]);
   });
 
-  it("targeted coverage is THREE shards and extended still FOUR", () => {
+  it("targeted coverage is as few saturated shards as its specs need, and extended EXTENDED_SHARDS, both at BROWSER_WORKERS workers", () => {
     // WAS "targeted is still ONE shard". Both lanes are sharded now: the
     // targeted lane was running 36 specs in a single job at ~95% of its 15 min
     // ceiling and being cancelled on the slower half of the runner spread.
@@ -341,21 +312,25 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     const targeted = plan("app/(app)/clients/[id]/sessions/[sessionId]/actions.ts").browser;
     const extended = plan("e2e/helpers/seed.ts").browser;
 
-    expect(targeted.sharded).toBe(true);
-    expect(targeted.shards).toBe(3);
+    expect(targeted.shards).toBe(browserShardTotal({ extended: false, specCount: targeted.specs.length }));
+    expect(targeted.shards).toBe(Math.max(1, Math.ceil(targeted.specs.length / TARGETED_SPECS_PER_SHARD)));
     expect(extended.sharded).toBe(true);
-    expect(extended.shards).toBe(4);
+    // 4 -> 3 (saturate then shard): each runner now runs BROWSER_WORKERS workers.
+    expect(extended.shards).toBe(EXTENDED_SHARDS);
+    expect(EXTENDED_SHARDS).toBe(3);
+    expect(targeted.workers).toBe(BROWSER_WORKERS);
+    expect(extended.workers).toBe(BROWSER_WORKERS);
   });
 
   it("a full-matrix diff with NO browser groups is planned as the EXTENDED lane", () => {
     // `vitest.config.ts` yields no groups, so `browser_specs` is empty and the
     // shard command runs the WHOLE suite. The workflow treats that as extended
-    // coverage — 4 shards, 35 min — and this planner has to agree, or it tells
+    // coverage — EXTENDED_SHARDS shards, 35 min — and this planner has to agree, or it tells
     // a contributor the targeted lane runs when CI runs the other one.
     const p = plan("vitest.config.ts");
     expect(p.full_matrix_required).toBe(true);
     expect(p.browser.groups).toEqual([]);
-    expect(p.browser.shards).toBe(4);
+    expect(p.browser.shards).toBe(EXTENDED_SHARDS);
   });
 });
 

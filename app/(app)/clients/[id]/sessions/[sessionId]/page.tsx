@@ -506,8 +506,6 @@ export default async function SessionDetailPage({
           />
         </div>
         <NewViewHint testId="new-view-subtitle">Chart each area, then review the visit.</NewViewHint>
-        {
-}
         <SessionPerformerLine
           sessionId={session.id}
           clientId={id}
@@ -519,8 +517,6 @@ export default async function SessionDetailPage({
           recordedByName={sessionRecordedByName(session, clientData.attributionRoster)}
           updatePerformerAction={updateSessionPerformerAction}
         />
-        {
-}
         {runningTotal && !attachedPlan && (
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
             {runningTotal.sessionNumber === 1
@@ -528,8 +524,6 @@ export default async function SessionDetailPage({
               : `Electrolysis session ${runningTotal.sessionNumber} for ${clientFirstName}${priorLaserClause}`}
           </p>
         )}
-        {
-}
         {attachedPlan ? (
           <TreatmentPlanBanner
             plan={attachedPlan}
@@ -568,8 +562,6 @@ export default async function SessionDetailPage({
         />
       </div>
 
-      {
-}
       {isFinalized && (
         <section className="rounded-lg border border-stone-300 bg-stone-50 p-4 text-sm dark:border-stone-700 dark:bg-stone-900/40">
           <span className="inline-flex items-center rounded-full bg-stone-600 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-white">
@@ -584,8 +576,6 @@ export default async function SessionDetailPage({
         </section>
       )}
 
-      {
-}
       {pointOfCareMemory && (
         <LastTreatmentMemoryCard
           clientId={id}
@@ -594,8 +584,6 @@ export default async function SessionDetailPage({
         />
       )}
 
-      {
-}
       {previousVisit.unavailable && (
         <section
           role="status"
@@ -626,8 +614,6 @@ export default async function SessionDetailPage({
           />
         )}
 
-      {
-}
       <details className="group rounded-lg border border-neutral-200 dark:border-neutral-800">
         <summary className="flex min-h-[44px] cursor-pointer items-center justify-between px-5 py-3 text-lg font-medium">
           Consultation &amp; skin/hair analysis
@@ -696,15 +682,9 @@ export default async function SessionDetailPage({
 
       <SessionPhotos clientId={id} photos={sessionPhotos} />
 
-      {}
-
-      {
-}
       <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
         <div>
           <h2 className="text-lg font-medium">For next visit</h2>
-          {
-}
           <p className="text-sm text-neutral-500">
             Anything to remember, watch, or do differently next time. Shown to
             you when {clientFirstName} comes back.
@@ -743,8 +723,6 @@ export default async function SessionDetailPage({
           </p>
         </div>
 
-        {
-}
         <div className="flex flex-col gap-1 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           <SectionLabel>
             Treatment chart
@@ -761,8 +739,6 @@ export default async function SessionDetailPage({
           </span>
         </div>
 
-        {
-}
         <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           <SectionLabel>
             Risks &amp; aftercare explained
@@ -773,8 +749,6 @@ export default async function SessionDetailPage({
           >
             {aftercareLabel(finishState.aftercare)}
           </span>
-          {
-}
           {!isFinalized && (
             <AftercareExplainedToggle
               sessionId={session.id}
@@ -784,8 +758,6 @@ export default async function SessionDetailPage({
           )}
         </div>
 
-        {
-}
         <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           <SectionLabel>
             Appointment completed
@@ -851,8 +823,6 @@ export default async function SessionDetailPage({
             )}
         </div>
 
-        {
-}
         <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           {finishState.postcare.kind === "unlinked" ? (
             <>
@@ -903,8 +873,6 @@ export default async function SessionDetailPage({
           )}
         </div>
 
-        {
-}
         <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 sm:flex-row sm:items-center dark:border-neutral-800">
           {isFinalized ? (
             <Link
@@ -963,8 +931,6 @@ export default async function SessionDetailPage({
       </div>
       )}
 
-      {
-}
       {!isFinalized && (
         <div className="pt-6">
           <DeleteSessionForm sessionId={session.id} clientId={id} />

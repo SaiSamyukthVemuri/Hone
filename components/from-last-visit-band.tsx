@@ -1,8 +1,6 @@
 import Link from "next/link";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 
-// HON-10: the "From last visit, for today" band. The note names the visit it was WRITTEN at (that visit's date, and a link to that exact session), because
-// the "Last treatment" card beside it follows a different rule (the newest CHARTED session) and the two can come from different visits.
 export function FromLastVisitBand({
   note,
   session,

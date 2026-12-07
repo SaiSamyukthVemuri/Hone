@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
-import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { otherStudioRecordOrNotFound } from "@/components/other-studio-record-notice";
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { getClientTags } from "@/lib/client-tags/queries";
 import { getLatestIntakeForClient } from "@/lib/intake/queries";
@@ -135,7 +135,7 @@ export default async function AppointmentDetailPage({
       .maybeSingle<Joined>(),
   );
   if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
-  if (!data) notFound();
+  if (!data) return otherStudioRecordOrNotFound("appointment", id, studio.id);
   const storedClientName = data.client?.name ?? "";
   if (data.client) {
     const { preferred_name: preferredName, ...rest } = data.client as typeof data.client & { preferred_name?: string | null };
