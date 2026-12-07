@@ -412,7 +412,7 @@ function walkReachableFromApp(): Map<string, string[]> {
   while (queue.length > 0) {
     const current = queue.shift()!;
     const path = reached.get(current)!;
-    // An unreadable file contributes no edges, exactly as when this read inline.
+    // An unreadable file contributes no edges, exactly as when this read inline; a visitor throw fails the test.
     for (const spec of cachedImportSpecifiers(current)) {
       const target = resolveSpecifier(current, spec);
       if (target === null || reached.has(target)) continue;
@@ -464,12 +464,15 @@ const specifierCache = new Map<string, string[]>();
 function cachedImportSpecifiers(file: string): string[] {
   const hit = specifierCache.get(file);
   if (hit !== undefined) return hit;
-  let specs: string[];
+  // Only an unreadable file contributes no edges. A throw from importSpecifiers is a
+  // bug in this test's visitor and must fail the test, not drop modules from the graph.
+  let source: string | null;
   try {
-    specs = importSpecifiers(file, readFileSync(join(ROOT, file), "utf8"));
+    source = readFileSync(join(ROOT, file), "utf8");
   } catch {
-    specs = [];
+    source = null;
   }
+  const specs = source === null ? [] : importSpecifiers(file, source);
   specifierCache.set(file, specs);
   return specs;
 }
