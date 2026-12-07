@@ -45,7 +45,7 @@ export type HandlerDeps = {
 // Returns null when eligible, or the mapped JobResult when not. It mirrors the
 // (B2.3/0131) claim-side calendar_connection_outbound_ready filter and NEVER lets an
 // ineligible/stale connection reach the event operation.
-export function classifyConnectionEligibility(conn: ConnectionAuthRow, job: ClaimedJob): JobResult | null {
+function classifyConnectionEligibility(conn: ConnectionAuthRow, job: ClaimedJob): JobResult | null {
   // Tenant integrity: the loaded row must match the claimed job (never dispatch on a mismatch).
   if (conn.id !== job.connectionId || conn.studioId !== job.studioId) {
     return { code: "retry_ineligible", errorCode: "connection_tenant_mismatch" };
@@ -66,17 +66,24 @@ export function classifyConnectionEligibility(conn: ConnectionAuthRow, job: Clai
   return null;
 }
 
+// The full eligibility contract plus the studio outbound flag, read fresh each call.
+async function checkEligibleAndEnabled(conn: ConnectionAuthRow, job: ClaimedJob, deps: HandlerDeps): Promise<JobResult | null> {
+  const ineligible = classifyConnectionEligibility(conn, job);
+  if (ineligible) return ineligible;
+  if (!(await deps.isStudioOutboundEnabled(job.studioId))) {
+    return { code: "retry_ineligible", errorCode: "outbound_flag_off" };
+  }
+  return null;
+}
+
 export async function handleCalendarSyncJob(job: ClaimedJob, deps: HandlerDeps): Promise<JobResult> {
   // 1. Pre-token gate: re-derive the connection by (connectionId, studioId) and run
   //    the FULL eligibility contract (incl. writeCalendarId) + the outbound flag,
   //    so an already-ineligible job never does unnecessary token work.
   const conn = await deps.store.loadConnection(job.connectionId, job.studioId);
   if (!conn) return { code: "retry_ineligible", errorCode: "connection_missing" };
-  const preEligibility = classifyConnectionEligibility(conn, job);
-  if (preEligibility) return preEligibility;
-  if (!(await deps.isStudioOutboundEnabled(job.studioId))) {
-    return { code: "retry_ineligible", errorCode: "outbound_flag_off" };
-  }
+  const preGate = await checkEligibleAndEnabled(conn, job, deps);
+  if (preGate) return preGate;
 
   // 2. Acquire a valid access token (single-flight refresh + rotation handled by
   //    the token manager). Auth failures map to terminal/retry codes.
@@ -96,11 +103,8 @@ export async function handleCalendarSyncJob(job: ClaimedJob, deps: HandlerDeps):
   //    the full contract against it, re-read the outbound flag immediately before
   //    dispatch, and NEVER continue using the older pre-token connection.
   const current = token.connection;
-  const postEligibility = classifyConnectionEligibility(current, job);
-  if (postEligibility) return postEligibility;
-  if (!(await deps.isStudioOutboundEnabled(job.studioId))) {
-    return { code: "retry_ineligible", errorCode: "outbound_flag_off" };
-  }
+  const postGate = await checkEligibleAndEnabled(current, job, deps);
+  if (postGate) return postGate;
 
   // 4. Dispatch the actual Google operation (B2.3-c1 operations map) with the
   //    authoritative token.connection. The core wires no operations by default, so

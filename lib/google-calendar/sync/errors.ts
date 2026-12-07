@@ -86,6 +86,21 @@ export function parseRetryAfter(
   return Math.min(21600, Math.floor(deltaMs / 1000));
 }
 
+// Statuses with one fixed disposition (code `google_http_<status>`); only the
+// retryable ones keep a parsed Retry-After.
+const EXACT_STATUS: Partial<Record<number, { kind: GoogleErrorKind; keepRetryAfter: boolean }>> = {
+  401: { kind: "token_expired", keepRetryAfter: false },
+  404: { kind: "not_found", keepRetryAfter: false },
+  // Gone (deleted / already-removed). For our purposes a 410 is "the event is
+  // not there", the same disposition as 404 (delete converges, update rotates).
+  410: { kind: "not_found", keepRetryAfter: false },
+  409: { kind: "conflict", keepRetryAfter: false },
+  412: { kind: "precondition_failed", keepRetryAfter: false },
+  429: { kind: "rate_limited", keepRetryAfter: true },
+  // Request Timeout is transient: retry with backoff.
+  408: { kind: "transient", keepRetryAfter: true },
+};
+
 // Classify a Google API HTTP RESPONSE. `parsedBody` may be null when the body
 // was empty or unparseable (malformed JSON => transient). Reads only the status,
 // coarse reason, and Retry-After, never the body content.
@@ -108,9 +123,6 @@ export function classifyGoogleResponse(input: {
   }
   const reason = firstErrorReason(input.parsedBody);
 
-  if (status === 401) {
-    return { kind: "token_expired", status, code: "google_http_401", retryAfterSeconds: null };
-  }
   if (status === 403) {
     if (reason && RATE_LIMIT_REASONS.has(reason)) {
       return { kind: "rate_limited", status, code: "google_rate_limited", retryAfterSeconds };
@@ -122,26 +134,9 @@ export function classifyGoogleResponse(input: {
     // never toward an infinite retry loop).
     return { kind: "insufficient_scope", status, code: "google_http_403", retryAfterSeconds: null };
   }
-  if (status === 404) {
-    return { kind: "not_found", status, code: "google_http_404", retryAfterSeconds: null };
-  }
-  if (status === 410) {
-    // Gone (deleted / already-removed). For our purposes a 410 is "the event is
-    // not there", the same disposition as 404 (delete converges, update rotates).
-    return { kind: "not_found", status, code: "google_http_410", retryAfterSeconds: null };
-  }
-  if (status === 409) {
-    return { kind: "conflict", status, code: "google_http_409", retryAfterSeconds: null };
-  }
-  if (status === 412) {
-    return { kind: "precondition_failed", status, code: "google_http_412", retryAfterSeconds: null };
-  }
-  if (status === 429) {
-    return { kind: "rate_limited", status, code: "google_http_429", retryAfterSeconds };
-  }
-  if (status === 408) {
-    // Request Timeout is transient: retry with backoff.
-    return { kind: "transient", status, code: "google_http_408", retryAfterSeconds };
+  const exact = EXACT_STATUS[status];
+  if (exact) {
+    return { kind: exact.kind, status, code: `google_http_${status}`, retryAfterSeconds: exact.keepRetryAfter ? retryAfterSeconds : null };
   }
   if (status >= 500) {
     return { kind: "transient", status, code: `google_http_${status}`, retryAfterSeconds };

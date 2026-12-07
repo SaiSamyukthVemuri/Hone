@@ -117,14 +117,22 @@ export function createTokenManager(deps: TokenManagerDeps): TokenManager {
   const coordinator = deps.coordinator ?? inProcessOnlyCoordinator;
   const inflight = new Map<string, Promise<TokenResult>>();
 
-  // The outcome (reconnect_required) is reported either way; a mark that did not stick is logged so it is not silent, and the next refresh retries it.
-  async function markOrLog(connectionId: string, studioId: string, code: string): Promise<void> {
+  // A failed connection-store WRITE is logged (step only, never row text); anything else propagates.
+  function logWriteError(e: unknown): void {
+    if (!(e instanceof ConnectionWriteError)) throw e;
+    console.error(`google_calendar_error:token_refresh:${e.step}`);
+  }
+
+  // Mark the connection reconnect_required and drop its cached token. The outcome is reported either way; a mark that did not
+  // stick is logged so it is not silent, and the next refresh retries it.
+  async function reconnectRequired(connectionId: string, studioId: string, code: string): Promise<TokenResult> {
     try {
       await deps.store.markReconnectRequired(connectionId, studioId, code);
     } catch (e) {
-      if (!(e instanceof ConnectionWriteError)) throw e;
-      console.error(`google_calendar_error:token_refresh:${e.step}`);
+      logWriteError(e);
     }
+    deps.cache.clear(connectionId);
+    return { ok: false, kind: "reconnect_required", code };
   }
 
   async function refreshUnderLock(connectionId: string, studioId: string): Promise<TokenResult> {
@@ -155,26 +163,14 @@ export function createTokenManager(deps: TokenManagerDeps): TokenManager {
       }
       throw e;
     }
-    if (!cipher) {
-      await markOrLog(connectionId, studioId, "no_refresh_token");
-      deps.cache.clear(connectionId);
-      return { ok: false, kind: "reconnect_required", code: "no_refresh_token" };
-    }
+    if (!cipher) return reconnectRequired(connectionId, studioId, "no_refresh_token");
     const dec = deps.crypto.decrypt(cipher);
-    if (!dec.ok) {
-      await markOrLog(connectionId, studioId, "decrypt_failed");
-      deps.cache.clear(connectionId);
-      return { ok: false, kind: "reconnect_required", code: "decrypt_failed" };
-    }
+    if (!dec.ok) return reconnectRequired(connectionId, studioId, "decrypt_failed");
 
     const refreshed = await deps.client.refreshToken(dec.secret);
     if (!refreshed.ok) {
       const e = refreshed.error;
-      if (e.kind === "invalid_grant") {
-        await markOrLog(connectionId, studioId, "invalid_grant");
-        deps.cache.clear(connectionId);
-        return { ok: false, kind: "reconnect_required", code: "invalid_grant" };
-      }
+      if (e.kind === "invalid_grant") return reconnectRequired(connectionId, studioId, "invalid_grant");
       if (e.kind === "insufficient_scope") {
         return { ok: false, kind: "insufficient_scope", code: e.code };
       }
@@ -204,10 +200,9 @@ export function createTokenManager(deps: TokenManagerDeps): TokenManager {
           encryptionKeyVersion: enc.keyVersion,
         });
       } catch (e) {
-        if (!(e instanceof ConnectionWriteError)) throw e;
         // Google rotated the token and we could NOT keep the new one. Do not cache the access token (the next refresh must retry the
         // persist) and do not report success: a transient result retries, and a dead old token then surfaces as invalid_grant, loudly.
-        console.error(`google_calendar_error:token_refresh:${e.step}`);
+        logWriteError(e);
         deps.cache.clear(connectionId);
         return { ok: false, kind: "transient", code: "rotation_store_failed" };
       }
@@ -217,9 +212,8 @@ export function createTokenManager(deps: TokenManagerDeps): TokenManager {
     try {
       await deps.store.touchTokenExpiry(connectionId, studioId, new Date(expiresAtMs).toISOString());
     } catch (e) {
-      if (!(e instanceof ConnectionWriteError)) throw e;
       // Informational column only (the in-process cache holds the token): the refresh itself succeeded, so log and carry on.
-      console.error(`google_calendar_error:token_refresh:${e.step}`);
+      logWriteError(e);
     }
     deps.cache.set(connectionId, refreshed.accessToken, expiresAtMs);
     return { ok: true, accessToken: refreshed.accessToken, connection: conn };
