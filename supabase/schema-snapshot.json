@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 304,
-    "last": "0432_studio_taxes.sql",
-    "sha256": "7b085c7f083147597359d73f95f59d4a9990f1cbe267133b808907523046eab3"
+    "count": 305,
+    "last": "0441_team_invitations_final.sql",
+    "sha256": "8722472faf2b3debb5bb3f48828d2c09d2b59d7abac3d95b25c3176e98d9c8f3"
   },
   "public": {
     "tables": [
@@ -473,6 +473,7 @@
       "payment_refunds_mirror_attempt",
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
+      "pending_invitations_final_status_guard",
       "platform_lead_alerts_guard",
       "platform_rollout_check_actor",
       "platform_rollout_enabled_for",
