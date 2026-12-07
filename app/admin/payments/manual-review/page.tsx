@@ -47,7 +47,7 @@ export default async function PaymentManualReviewPage() {
   const {
     data: { user },
   } = await rls.auth.getUser();
-  if (!user || !isAdmin(user.email)) notFound();
+  if (!user || !isAdmin(user)) notFound();
 
   const admin = createAdminClient();
   const cutoffIso = new Date(
