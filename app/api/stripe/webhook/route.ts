@@ -396,7 +396,7 @@ async function handleSetupIntentSucceeded(
 ): Promise<Record<string, unknown>> {
   const si = event.data.object as Stripe.SetupIntent;
 
-  // Security: a live-mode event must not write a card while live mode is disabled.
+  // Security: a live-mode event is ignored here while live mode is disabled.
   if (await shouldIgnoreLiveModeEvent(event, ctx, "setup_intent.succeeded")) {
     return {
       eventType: event.type,

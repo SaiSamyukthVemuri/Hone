@@ -242,7 +242,7 @@ describe("placement + UI", () => {
     expect(MODEL).toMatch(/href: `\/clients\/\$\{c\.clientId\}`/);
     // The retired card's "+ N more" affordance.
     expect(MODEL).toMatch(/totalClients - input\.attention\.clients\.length/);
-    expect(LIST).toMatch(/more not shown/);
+    expect(LIST).toMatch(/todo\.moreCount > 0/);
   });
 
   it("the snapshot no longer carries an attention surface at all", () => {

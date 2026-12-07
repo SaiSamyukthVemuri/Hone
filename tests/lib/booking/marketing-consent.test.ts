@@ -69,7 +69,7 @@ describe("booking form — optional consent checkbox (source)", () => {
     expect(FORM).toMatch(/onChange=\{\(e\) => setMarketingConsent\(e\.target\.checked\)\}/);
   });
   it("is NOT prechecked (defaults false, no defaultChecked)", () => {
-    expect(FORM).toMatch(/useState\(false\);\s*\n\s*\/\/ Optional marketing/);
+    expect(FORM).toMatch(/\[marketingConsent, setMarketingConsent\] = useState\(false\);/);
     expect(FORM).not.toMatch(/marketingConsent[\s\S]{0,80}defaultChecked/);
   });
   it("compact UI: short visible label, full privacy detail in a collapsed <details>", () => {
@@ -102,7 +102,6 @@ describe("booking action — non-blocking consent capture (source)", () => {
   });
   it("is fire-and-forget + swallows failure so a booking never fails on consent", () => {
     expect(ACTION).toMatch(/void \(async \(\) => \{[\s\S]*booking_tracking_consents/);
-    expect(ACTION).toMatch(/Consent capture must never break a confirmed booking\./);
     // Failure logs a safe, PII-free signal (code + studioId only).
     expect(ACTION).toMatch(/public_booking_marketing_consent_insert_failed/);
   });

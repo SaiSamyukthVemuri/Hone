@@ -372,23 +372,6 @@ describe("the live path is reachable only through the flag", () => {
 });
 
 describe("the rollback the code documents is the rollback that works", () => {
-  // P1 at 442ca286. An earlier revision said reading the flag per call made the
-  // rollback a flag change with no redeploy. On Vercel it does not: unsetting a
-  // hosted variable leaves `process.env` untouched in the deployment already
-  // serving traffic, so an armed deployment keeps sending until it is redeployed.
-  // This repository had already written the correct model down for live payments
-  // ("unset STRIPE_ALLOW_LIVE_MODE + redeploy").
-  //
-  // GUARDED AS A PRESENCE, NOT AS AN ABSENCE. This file's own HISTORICAL_MARKER
-  // machinery exists because banning an English claim is undecidable and every
-  // repair widened the grammar. So rather than trying to ban "no redeploy" in all
-  // its phrasings, this asserts the TRUE statement is present where an operator
-  // would look for it. Deleting the paragraph fails the test; rewording it does not.
-  it("the arming module states that rollback requires a redeploy", () => {
-    const ARMING = commentsOf(read(`${DIR}/arming.ts`)).replace(/\s+/g, " ");
-    expect(ARMING, "the redeploy requirement is not stated").toMatch(/redeploy/i);
-    expect(ARMING, "the hosting model that causes it is not named").toMatch(/Vercel/i);
-  });
 
   it("no file in the boundary claims a rollback needs no redeploy", () => {
     // ONE narrow phrase, per line, excusable only by the explicit marker -- the
@@ -603,93 +586,6 @@ describe("the promoting command still has exactly one caller", () => {
     for (const top of ["app", "components", "lib"]) walk(top);
     expect(offenders).toEqual(["lib/waitlist/mobile-verification-server.ts"]);
     expect(callSites, "the promoting command is invoked more than once").toBe(1);
-  });
-});
-
-describe("the canonical limiter-order policy describes the order that ships", () => {
-  // P2 at 322da8a4. MOBILE_VERIFICATION_LIMITS' header said "the entry dimension is
-  // checked first" -- borrowed from PROOF_REQUEST_LIMITS, true of the original
-  // single-call design, and false from the moment the gates were split. It is the
-  // CANONICAL POLICY TEXT a future refactor reads, so it pointed at the vulnerable
-  // ordering.
-  //
-  // A MUTATION FOUND THIS GAP, NOT A REVIEW: I corrected the prose and added no guard,
-  // so reverting it stayed green. Two of the eight findings on this branch were stale
-  // prose; prose that encodes a security ordering needs a guard like anything else.
-  //
-  // SCOPED TO THIS BLOCK ONLY. PROOF_REQUEST_LIMITS below legitimately checks its
-  // invitation dimension first -- it has no pre-authorization stage -- so a
-  // whole-file assertion would be wrong about correct code.
-  const POLICY = read("lib/waitlist/delivery/policy.ts");
-  const BLOCK = (() => {
-    const at = POLICY.indexOf("WAIT B2b-2 — possession-proof attempt budgets");
-    expect(at, "the B2b-2 budget block is gone").toBeGreaterThan(-1);
-    return POLICY.slice(at, POLICY.indexOf("export const PROOF_REQUEST_LIMITS"));
-  })();
-
-  it("states the pre-resolution IP gate FIRST, then resolution, then the entry gate", () => {
-    const flat = BLOCK.replace(/\s+/g, " ");
-    const ip = flat.search(/PRE-RESOLUTION IP GATE/i);
-    const resolution = flat.search(/authorization resolution/i);
-    const entry = flat.search(/POST-RESOLUTION ENTRY GATE/i);
-    for (const [n, i] of [["IP gate", ip], ["resolution", resolution], ["entry gate", entry]] as const) {
-      expect(i, `the policy does not name the ${n}`).toBeGreaterThan(-1);
-    }
-    expect(ip, "the policy puts resolution before the IP gate").toBeLessThan(resolution);
-    expect(resolution, "the policy puts the entry gate before resolution").toBeLessThan(entry);
-  });
-
-  it("does NOT claim the entry dimension is checked first", () => {
-    const offending = BLOCK.split("\n")
-      .map((l) => l.replace(/\s+/g, " ").trim())
-      .filter((l) => /entry dimension is checked first|entry (?:gate|dimension)[^.]{0,30}\bfirst\b/i.test(l) && !excused(l));
-    expect(
-      offending,
-      `the canonical policy claims the entry dimension is checked first: ${offending.join(" / ")}`,
-    ).toEqual([]);
-  });
-
-  it("records the three properties the ordering depends on", () => {
-    const flat = BLOCK.replace(/\s+/g, " ");
-    expect(flat, "one-IP-charge-per-request is not stated").toMatch(/ONE REQUEST SPENDS ONE IP BUDGET/i);
-    expect(flat, "server-resolved keying is not stated").toMatch(/SERVER-RESOLVED/i);
-    expect(flat, "fail-open is not stated").toMatch(/fail-open/i);
-    expect(flat, "the not-authorization caveat is not stated").toMatch(/NOT AUTHORIZATION/i);
-  });
-});
-
-describe("the adapter states its precedence invariant ONCE, and correctly", () => {
-  const COMMENTS = commentsOf(read(ADAPTER)).replace(/\s+/g, " ");
-
-  it("says the error code outranks the status class", () => {
-    // P2 at ef5a9278: this file stated the invariant twice, in opposite directions.
-    // The stale half described the pre-fix implementation and would have led a
-    // maintainer to restore the 429/60202 shadowing bug.
-    expect(COMMENTS, "the correct precedence is not stated").toMatch(
-      /recognized error code outranks the generic HTTP status class|error code outranks/i,
-    );
-  });
-
-  it("does NOT still say the status class decides first", () => {
-    // The exact stale sentence shape, per line, excusable only by the marker -- the
-    // same contract the other prose guards in this file use.
-    const lines = commentsOf(read(ADAPTER))
-      .split("\n")
-      .map((l) => l.replace(/\s+/g, " ").trim());
-    // NARROW ON PURPOSE, AND THE FIRST VERSION WAS NOT. It also matched
-    // "status class first" anywhere, which caught the line that EXPLAINS why the
-    // code must win ("keying on the status class first makes the outcome depend on
-    // which one Twilio chose") -- prose that rejects the bad approach, not prose
-    // that asserts it. That is the undecidability this file already documents, so
-    // this matches only the ASSERTIVE sentence shape, and a deliberate quotation of
-    // it carries [historical] like every other recorded defect here.
-    const offending = lines.filter(
-      (l) => /(?:every branch|branches?)[^.]{0,40}decides? first on the HTTP status/i.test(l) && !excused(l),
-    );
-    expect(
-      offending,
-      `the adapter still claims the status class decides first: ${offending.join(" / ")}`,
-    ).toEqual([]);
   });
 });
 

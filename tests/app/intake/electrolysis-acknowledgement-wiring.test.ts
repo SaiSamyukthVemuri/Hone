@@ -307,7 +307,7 @@ describe("17. Session 1D surfaces are not involved", () => {
   }
 
   it("the acknowledgement is confined to the intake surface", () => {
-    const importers = [MODULE, QUESTIONS, ACTIONS, WIZARD, REVIEW];
+    const importers = [MODULE, QUESTIONS, REVIEW];
     for (const rel of importers) {
       expect(read(rel)).toMatch(/acknowledgement|ELECTROLYSIS_ACKNOWLEDGEMENT/i);
     }

@@ -72,7 +72,7 @@ describe("gallery no longer shows the raw filename", () => {
 
 describe("session date comes from a read-only embed (no schema change)", () => {
   it("the image query embeds sessions ( started_at ) and maps sessionDate", () => {
-    expect(PAGE).toMatch(/sessions \( started_at \)/);
+    expect(PAGE).toMatch(/sessions \( started_at[,)]/);
     expect(PAGE).toMatch(/sessionDate: session\?\.started_at \?\? null/);
   });
 });

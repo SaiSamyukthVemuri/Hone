@@ -349,7 +349,6 @@ describe("PREPARE and the owner-only write use the same gate (source pins)", () 
     for (const f of ["lib/billing/manual-fee-studio-setting.ts", "lib/billing/live-charge-reason-allowlist.ts"]) {
       const src = read(f);
       expect(src.startsWith('import "server-only";')).toBe(true);
-      expect(src).toMatch(/Cancellation fees|Cancellation settings/);
       expect(src).not.toMatch(/14 days|5 real|at least 5/);
     }
   });

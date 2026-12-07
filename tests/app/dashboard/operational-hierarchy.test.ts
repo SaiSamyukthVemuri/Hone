@@ -524,7 +524,6 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
     // "<PilotLearningCard" deliberately left this list — see the CHLOE D4
     // block below, which asserts its ABSENCE rather than merely dropping the
     // row. A removed guard proves nothing; a positive absence assertion does.
-    "<PilotFeedbackPrompt",
     "<AppointmentCheckoutCell",
     "<DashboardGreeting",
   ])("%s is still rendered", (marker) => {

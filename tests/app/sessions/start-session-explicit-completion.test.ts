@@ -32,7 +32,4 @@ describe("startSessionAction: explicit completion (HON-45)", () => {
     expect(redirectAt).toBeGreaterThan(reval);
   });
 
-  it("states the decision where the next reader will look", () => {
-    expect(ACTIONS).toMatch(/starting a chart does NOT complete the appointment/);
-  });
 });

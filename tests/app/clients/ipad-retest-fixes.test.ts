@@ -88,9 +88,9 @@ describe("5. Client info card", () => {
     expect(card).toMatch(/Address/);
     expect(PAGE).toMatch(/Client info\s*<\/h2>[\s\S]{0,400}\/edit/);
   });
-  it("overview order: pinned, allergies, skin, client info, pricing", () => {
+  it("overview order: pinned, allergies, skin, client info", () => {
     const o = PAGE.slice(PAGE.indexOf('{activeTab === "overview"'), PAGE.indexOf('{activeTab === "messages"'));
-    const idx = [o.indexOf("ClientPinnedNotesCard"), o.indexOf("Allergies"), o.indexOf(">\n              Skin"), o.indexOf("Client info"), o.lastIndexOf("Pricing")];
+    const idx = [o.indexOf("{pinnedNotesCard}"), o.indexOf("Allergies"), o.indexOf(">\n              Skin"), o.indexOf("Client info")];
     for (let i = 1; i < idx.length; i++) expect(idx[i]).toBeGreaterThan(idx[i - 1]);
   });
 });

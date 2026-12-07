@@ -49,6 +49,6 @@ describe("Finish writes completion only; the other actions stay available after 
   });
 
   it("postcare is sendable by hand after completion: the send command refuses anything but a completed appointment", () => {
-    expect(read("app/(app)/calendar/postcare-auto-send.ts")).toMatch(/refuses any\s*\/\/\s*status other than 'completed'|status other than 'completed'/);
+    expect(read("app/(app)/calendar/postcare-auto-send.ts")).toMatch(/if \(a\.status !== "completed"\) return \{ ok: false, reason: "skipped_not_completed" \}/);
   });
 });
