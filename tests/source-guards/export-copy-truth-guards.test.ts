@@ -17,22 +17,10 @@ function copyOnly(src: string): string {
     .join("\n");
 }
 
-// ===========================================================================
-// R0 — THE COPY MAY NOT OUT-CLAIM THE EXPORT
-// ===========================================================================
-//
-// The export carries fifteen files. The registry declares dozens of studio-owned
-// record types it does not carry, treatment photos among them. Three live
-// surfaces described that as a FULL export - the marketing home page, the
-// pricing feature list and the charting feature page - and the Data settings
-// page named exactly two omissions, which reads as "everything else is in
-// there" to an owner deciding whether this is their backup.
-//
-// THE GUARD IS CONDITIONAL, NOT ABSOLUTE. It bans the absolute words only while
-// something studio-owned is still PENDING. When TRUTH-01B and TRUTH-01C land
-// and the pending list empties, the claim becomes true and this guard stops
-// objecting to it on its own. That is deliberate: a guard that forbids the word
-// forever would have to be deleted by the very change that earns it.
+// R0: the copy may not out-claim the export. The export carries fifteen files and the registry declares studio-owned
+// record types it does not carry (treatment photos among them), so a completeness claim near "export" is banned.
+// Constraint: the ban is conditional, active only while something studio-owned is PENDING; when the pending list
+// empties the claim becomes true and the guard stops objecting on its own.
 
 const EXPORT_COPY_SURFACES = [
   "app/page.tsx",
@@ -113,25 +101,10 @@ describe("the settings page states the scope instead of implying it", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// TERMS — deliberately NOT edited by this slice, and that is recorded here
-// ---------------------------------------------------------------------------
-//
-// app/terms/page.tsx section 6 defines "Your Data" to INCLUDE photos, and
-// section 16 promises a copy of Your Data on termination while telling the
-// studio to "Export Your Data before you terminate if you need your own copy" -
-// pointing at a self-serve export that carries no photos.
-//
-// That is not a wording slip this slice may quietly patch. The page carries a
-// published effective date, and the question underneath - whether the section
-// 16 obligation is satisfied by the self-serve subset or by an operator-assisted
-// request, and what Hone therefore commits to deliver - is a legal-policy
-// decision with a notice process attached, not a scope clarification. TRUTH-01A
-// STOPS on this surface and reports it rather than rewriting a legal document.
-//
-// This test exists so the stop is visible in the suite rather than only in a PR
-// description, and so the day somebody does change section 16 they are told
-// that a deliberate decision is being made.
+// TERMS: deliberately not edited. app/terms/page.tsx sections 6 and 16 promise a copy of Your Data (photos included)
+// while the self-serve export carries no photos. Whether section 16 is met by the self-serve subset or by an
+// operator-assisted request is a legal-policy decision with a notice process, not a wording fix; this test keeps that
+// stop visible in the suite.
 describe("terms section 16 is an open legal-policy decision, not a copy fix", () => {
   const terms = read("app/terms/page.tsx");
 
