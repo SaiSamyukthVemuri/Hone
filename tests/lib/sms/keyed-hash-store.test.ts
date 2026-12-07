@@ -10,14 +10,9 @@ import {
 } from "@/lib/sms/consent-ledger-store";
 import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
 import { SMS_HASH_TEST_ENV, SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
-
-// HON-93 keyed hash, proof 2 (unit side): a missing, unusable or unlisted key means NO ledger command is sent, a fail-closed answer comes
-// back, and the number is never written or matched in the clear. The database half is tests/db/sms-keyword-keyed-hash.db.test.ts.
-
 const P = "+16475551234";
 const SENDER = "+16045550100";
 const FACTS = { phone: P, purposes: ["appointment_reminders"], unworded_consent: false, keywords: [] };
-
 function admin(answer: unknown = FACTS) {
   const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
   const client = {
@@ -31,7 +26,6 @@ function admin(answer: unknown = FACTS) {
   } as unknown as SupabaseClient;
   return { client, calls };
 }
-
 const saved = { keys: process.env.SMS_PHONE_HASH_KEYS, active: process.env.SMS_PHONE_HASH_ACTIVE_KEY };
 beforeEach(() => {
   process.env.SMS_PHONE_HASH_KEYS = SMS_HASH_TEST_ENV.SMS_PHONE_HASH_KEYS;
@@ -43,12 +37,10 @@ afterEach(() => {
     else process.env[k] = v;
   }
 });
-
 const noKey = () => {
   delete process.env.SMS_PHONE_HASH_KEYS;
   delete process.env.SMS_PHONE_HASH_ACTIVE_KEY;
 };
-
 describe("every ledger command hands SQL the hashes, and never a hash-less call", () => {
   it("the permission read, the keyword write, the provider STOP and the STOP state all carry hashes, the active key and the key list", async () => {
     const a = admin();
@@ -83,7 +75,6 @@ describe("every ledger command hands SQL the hashes, and never a hash-less call"
     expect(a.calls[0].args.p_phone).toBe(P);
   });
 });
-
 describe("PROOF 2: a missing key stops sending, and stops nothing being lost", () => {
   it("no key: the permission read fails closed and sends no command", async () => {
     noKey();
@@ -130,11 +121,9 @@ describe("PROOF 2: a missing key stops sending, and stops nothing being lost", (
       ok: false,
       reason: "permission_read_failed",
     });
-    // and without the gap the same facts are sendable
     expect((await readSmsPermissionFacts(admin().client, "studio-1", P)).ok).toBe(true);
   });
   it("a replacement key does not re-enable sending while the ledger holds a hash under the lost key", async () => {
-    // the database reports the gap whichever keys the caller holds, as long as some row names a key the caller lacks
     process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k2: SMS_HASH_TEST_KEY_2 });
     process.env.SMS_PHONE_HASH_ACTIVE_KEY = "k2";
     expect(await readSmsPermissionFacts(admin({ ...FACTS, keyring_gap: true }).client, "studio-1", P)).toEqual({ ok: false });

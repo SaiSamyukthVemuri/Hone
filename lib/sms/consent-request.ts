@@ -8,12 +8,6 @@ import { optOutConsentCannotUndo, readClientTextConsent, readClientTextConsentSt
 import { formatGraceLastDay } from "./legacy-grace-format";
 import { studioSmsDisplayName } from "./studio-display-name";
 
-// HON-93 (OPS decision, 6 Dec 2026): renewing text consent after the wording changed (v2 named Hone as the sender; v3 names the studio).
-//   * The PRACTITIONER requests: issueSmsConsentRequest emails the client a signed, expiring link. It writes nothing; it cannot record
-//     consent, and nothing in the studio's session can (tests/security/sms-consent-writer-guard.test.ts).
-//   * The CLIENT agrees: confirmSmsConsentRequest records the CURRENT wording, its version and source practitioner_requested through
-//     record_sms_consent (0426), only on the client's own ticked box, and only for the number still on file when the link was sent.
-// Every function takes its database and side effects as arguments, so the rules are tested without a framework.
 
 type Db = { from(table: string): unknown };
 type Chain = {
@@ -65,18 +59,8 @@ export type SendEmail = (m: {
 
 const escapeHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-/**
- * Which email a client gets, judged per client when it is sent (Sam, 6 Dec 2026; release pack §1e item 3):
- *   - "renewal": agreed to an earlier RECORDED wording, texts paused. The shipped wording.
- *   - "fresh": consent with no recorded wording, texts paused. Never says the wording "has changed": none was ever recorded.
- *   - "grace": the ONE shared whole send gate (lib/sms/appointment-whole-gate.ts) sends one of this client's appointment texts as a
- *     legacy-consent grace send right now. Privacy's lines 2 and 4 (addendum P.3): texts continue for a limited time, with NO date, since a
- *     STOP, a pause or an early end can make a date untrue before the email is read. Only the page shows the date, checked when opened.
- * A STOP, switches off, a pause, an archived client, the allowlist or a closed window never yields "grace", so none is promised texts.
- */
 export type SmsConsentRequestEmailKind = "renewal" | "fresh" | "grace";
 
-/** The email the client receives. Names the studio as the one asking; Hone appears only as the booking software. */
 export function smsConsentRequestEmail(
   studioName: string,
   link: string,
@@ -103,7 +87,6 @@ export function smsConsentRequestEmail(
   return { subject, text: lines.join("\n\n"), html };
 }
 
-/** Why a consent request was refused: a CLOSED set, so a log line can never carry free text. */
 export type SmsConsentRequestRefusal =
   | "inactive"
   | "rate_limited"
@@ -114,7 +97,6 @@ export type SmsConsentRequestRefusal =
   | "no_phone"
   | "send_failed";
 
-/** Who tried and why it was refused (Privacy addendum P.4): ids and a reason code only, never a name, an email address or a number. */
 export function logSmsConsentRequestRefused(e: { studioId: string; clientId: string; requesterId: string | null; reason: SmsConsentRequestRefusal; now: Date }) {
   console.log(
     JSON.stringify({ event: "sms_consent_request_refused", studioId: e.studioId, clientId: e.clientId, requesterId: e.requesterId, reason: e.reason, timestamp: e.now.toISOString() }),
@@ -128,11 +110,8 @@ export async function issueSmsConsentRequest(
     clientId: string;
     now: Date;
     send: SendEmail;
-    /** The practitioner asking: recorded with each request sent (Sam, 6 Dec 2026: record the requester). */
     requesterId?: string | null;
-    /** The chart card's own check; injectable for tests only. */
     state?: (c: ClientRow) => Promise<ClientTextConsentState>;
-    /** Whether the shared whole send gate sends one of this client's appointment texts as a grace send now; injectable for tests only. */
     grace?: (c: ClientRow) => Promise<boolean>;
   },
 ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -142,9 +121,6 @@ export async function issueSmsConsentRequest(
   };
   const c = await readClient(db, args.studio.id, args.clientId);
   if (!c) return refuse("client_not_found", "Client not found in your studio.");
-  // Privacy addendum C.2 item 2: the SERVER enforces what the card shows. Only a client whose texts are paused for want of a current
-  // agreement, with no standing STOP (a STOP outranks both states, so it yields null), may be sent "the wording has changed, agree again".
-  // A practitioner's withdrawal is terminal: no agreement lifts it, so there is nothing to request (Codex P2 4818625810).
   if (optOutConsentCannotUndo(c)) {
     return refuse("practitioner_withdrawn", "This client's texts are not waiting for a renewed agreement, so there is nothing to request.");
   }
@@ -164,8 +140,6 @@ export async function issueSmsConsentRequest(
     issuedAt: args.now,
     requesterId: args.requesterId ?? null,
   });
-  // The wording is chosen per client at send time from the actual sending eligibility: the chart's whole-gate check, with the studio's
-  // own switches. A failed read promises nothing.
   const grace = args.grace ?? (async (c: ClientRow) => (await readClientTextConsent(db as never, gateStudio(args.studio), c)).graceUntil !== null);
   let onGrace = false;
   try {
@@ -179,7 +153,6 @@ export async function issueSmsConsentRequest(
   const contact = (args.studio.postcare_contact_email ?? "").trim() || null;
   const sent = await args.send({ to: email, ...message, studioIdentity: { displayName: name, replyTo: contact } });
   if (!sent.ok) return refuse("send_failed", "The request email could not be sent. Please try again.");
-  // Who asked, for each request sent: ids only, never the email address or the number.
   console.log(
     JSON.stringify({ event: "sms_consent_request_sent", studioId: args.studio.id, clientId: c.id, requesterId: args.requesterId ?? null, timestamp: args.now.toISOString() }),
   );
@@ -203,7 +176,6 @@ type Resolved =
     }
   | { ok: false };
 
-/** The studio's three switches as the send gate reads them: only a real true sends. */
 const gateStudio = (s: StudioRow) => ({
   id: s.id,
   send_confirmation_sms: s.send_confirmation_sms === true,
@@ -211,15 +183,8 @@ const gateStudio = (s: StudioRow) => ({
   send_2h_sms_reminders: s.send_2h_sms_reminders === true,
 });
 
-/** The grace end for this client right now, or null: the chart's whole-gate check (lib/sms/client-consent-state.ts). */
 type GraceReader = (studio: StudioRow, c: ClientRow) => Promise<Date | null>;
 
-/**
- * Everything the confirm page needs (never the full number), for a valid link whose number is still on file. A dead link names no studio.
- * While the client is on the legacy-consent grace AT THE MOMENT THE PAGE IS OPENED, it carries the grace's last day (Sam, 6 Dec 2026: the
- * exact expiry is visible on every grace surface), checked through the same whole send gate as the chart, so a STOP, a pause or an ended
- * grace shows no date.
- */
 export async function loadSmsConsentRequest(
   db: Db,
   token: string,
@@ -267,7 +232,6 @@ export async function confirmSmsConsentRequest(
   record: typeof recordSmsConsent,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (!input.ticked) return { ok: false, error: "Tick the box to agree, or close this page to leave things as they are." };
-  // The page must have shown the wording this server stores; a page from an earlier release records nothing.
   if (input.renderedVersion !== APPOINTMENT_SMS_CONSENT_VERSION) {
     return { ok: false, error: "This page is out of date. Reload it and try again." };
   }
@@ -283,7 +247,6 @@ export async function confirmSmsConsentRequest(
     source: "practitioner_requested",
   });
   if (!r.ok || r.rows === 0) return { ok: false, error: "We couldn't record that. Please try again, or ask your studio for a new link." };
-  // The other half of the request trail (Privacy addendum P.4): who asked, from the signed link, now that the client has agreed. Ids only.
   console.log(
     JSON.stringify({ event: "sms_consent_request_confirmed", studioId: loaded.studioId, clientId: loaded.clientId, requesterId: loaded.requesterId, timestamp: now.toISOString() }),
   );

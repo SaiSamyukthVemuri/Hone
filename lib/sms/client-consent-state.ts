@@ -7,18 +7,9 @@ import { legacyConsentGraceWindow } from "./legacy-consent-grace";
 import { normalizePhoneForSms } from "./phone";
 import { resolveStudioSmsSender } from "./studio-sender";
 
-// HON-93: what the chart shows about a client's text consent when texts are PAUSED for want of a current agreement. Only two states are
-// shown, both with "Request text consent": consent given under wording that is on the renewal list (needs_renewed_consent), and an old
-// consent with no wording recorded (needs_fresh_consent). Anything else (sending, stopped, never agreed, no approved sender, a failed
-// read) shows nothing here. Read-only.
 
 export type ClientTextConsentState = "needs_renewed_consent" | "needs_fresh_consent" | null;
 
-/**
- * The state above plus, while the studio's legacy-consent grace keeps one of this client's appointment texts going, the grace end. It
- * asks the ONE shared whole send gate (lib/sms/appointment-whole-gate.ts; release pack §1e problem 1, Privacy addenda O.1 and P.1), so
- * the date is shown only when a text would pass the send path as a grace send. The state is unchanged by the grace: the grace is not consent, so the request stays available.
- */
 export type ClientTextConsent = { state: ClientTextConsentState; graceUntil: Date | null };
 
 type ChartClient = {
@@ -34,11 +25,6 @@ type Deps = {
   facts: typeof readSmsPermissionFacts;
 };
 
-/**
- * An opt-out a client's agreement can never undo: any sms_opted_out_at that is not a Twilio STOP stamp (a practitioner's withdrawal, or a
- * stamp of unknown source). passesConsentGate treats it as terminal and confirmSmsConsentRequest does not clear it, so the chart must not
- * offer "agree again" for it and the server must not send one (Codex P2 4818625810 on #1997).
- */
 export function optOutConsentCannotUndo(client: { sms_opted_out_at?: string | null; sms_opt_out_source?: string | null }): boolean {
   return Boolean(client.sms_opted_out_at) && client.sms_opt_out_source !== "twilio_stop";
 }
@@ -54,7 +40,7 @@ export async function readClientTextConsent(
   const studioId = studio.id;
   const phone = normalizePhoneForSms(client.phone);
   if (!phone) return none;
-  if (optOutConsentCannotUndo(client)) return none; // before any read: no renewal state can lift a practitioner's withdrawal
+  if (optOutConsentCannotUndo(client)) return none;
   try {
     const sender = await deps.sender(admin, studioId);
     if (!sender.ok) return none;
@@ -82,7 +68,6 @@ export async function readClientTextConsent(
   }
 }
 
-/** The paused state alone: what the server checks before it sends a consent request. The grace and the studio's switches do not change it. */
 export async function readClientTextConsentState(
   admin: SupabaseClient,
   studioId: string,
@@ -93,10 +78,6 @@ export async function readClientTextConsentState(
   return (await readClientTextConsent(admin, noSwitches, client, deps)).state;
 }
 
-/**
- * The chart's loader: 0426's facts reader is EXECUTE-granted to service_role alone, so the admin client is created here (allowlisted in
- * tests/security/service-role-allowlist.ts) and used only for that read, for the server-resolved studio and a client the member already read.
- */
 export async function loadClientTextConsentState(studio: ConsentGateInput["studio"], client: ChartClient): Promise<ClientTextConsent> {
   if (!normalizePhoneForSms(client.phone)) return { state: null, graceUntil: null };
   const { createAdminClient } = await import("@/lib/supabase/admin-server");

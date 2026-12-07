@@ -1,14 +1,3 @@
-// PR #313: Service-role (createAdminClient) inventory + allowlist.
-//
-// createAdminClient() BYPASSES RLS. Every runtime call site under app/ and lib/
-// MUST appear here with a purpose, an RLS-bypass justification, and a scopeGuard
-// symbol/string that actually appears in the file. The companion test
-// (service-role-allowlist.test.ts) enforces: the live call-site set == the paths
-// below, every entry has purpose/why/scopeGuard, and each scopeGuard is present in
-// its file. Adding/removing a usage requires editing this list.
-//
-// This is an INVENTORY + DRIFT gate — it proves each site HAS a guard symbol, not
-// that every query is perfectly scoped. High-risk areas still need deeper audits.
 
 export type ServiceRoleAllowlistEntry = {
   path: string;
@@ -17,7 +6,6 @@ export type ServiceRoleAllowlistEntry = {
   scopeGuard: string;
   justificationOnly?: true;
 };
-
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/sms/client-consent-state.ts",
@@ -222,13 +210,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/(app)/calendar/appointment-repair-actions.ts",
     purpose:
       "APPOINTMENT BOUNDARY B4 — governed appointment repair: revert_appointment_outcome (owner-only terminal -> confirmed) and set_appointment_notes (member notes correction).",
-    // The scopeGuard is the RPC NAME rather than the generic
-    // `getCurrentPractitionerWithStudio` that appears in nearly every
-    // authenticated action, following the PR B1 tightening applied to
-    // move-appointment-actions.ts. If this file ever stops going through the
-    // governed command — for example by reintroducing a direct appointments
-    // UPDATE — the allowlist test fails rather than silently continuing to
-    // vouch for a justification that is no longer true.
     why: "Both actions resolve the studio + active practitioner server-side via getCurrentPractitionerWithStudio() and pass the server-derived studio.id + practitioner.user_id; the browser never supplies a studio_id, practitioner_id, user_id or role. All writes go through revert_appointment_outcome / set_appointment_notes (service_role-only; EXECUTE revoked from public/anon/authenticated in 0173), which independently re-derive the actor's membership and role from (studio_id, user_id), scope the appointment lookup by BOTH id and studio_id, and own every lifecycle decision — terminality, the 72h audit-anchored repair window, the five blocking-dependent classes and the 23P01 slot collision. This file performs no appointment DML of its own.",
     scopeGuard: "revert_appointment_outcome",
   },
@@ -241,18 +222,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(app)/calendar/move-appointment-actions.ts",
     purpose: "Practitioner Move/reassign appointment — authorized available-slot lookup + the atomic move (move_or_reassign_appointment).",
-    // PR B1 CORRECTION. This entry previously named `practitioner_move_appointment`
-    // (migration 0133) as the RPC the move goes through. That has been false since
-    // 0143: the action calls `move_or_reassign_appointment`, whose EFFECTIVE
-    // definition is 0152, and `practitioner_move_appointment` (effective 0145) is
-    // now a caller-less legacy delegate — `tests/app/calendar/move-reassign-source.test.ts`
-    // positively asserts the old name is absent from this file.
-    //
-    // The scopeGuard is deliberately the RPC NAME rather than the generic
-    // `getCurrentPractitionerWithStudio` that appears in nearly every authenticated
-    // action. That is a strict TIGHTENING, not a permission change — and it is what
-    // stops this corrected justification from going stale the same way, because the
-    // companion test requires the scopeGuard string to be present in the file.
     why: "Both actions resolve the studio + active practitioner server-side via getCurrentPractitionerWithStudio() and scope every read/RPC to studio.id + practitioner.id; the browser never supplies a studio_id/practitioner_id. The move goes only through move_or_reassign_appointment (service_role-only; EXECUTE revoked from public/anon/authenticated), which re-derives the actor's role, re-validates target-practitioner membership and the availability contract inside one transaction, and the slot lookup only excludes the appointment's OWN server-derived reservation.",
     scopeGuard: "move_or_reassign_appointment",
   },
@@ -595,12 +564,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/book/[slug]/waitlist-actions.ts",
     purpose:
       "WAIT-02 public new-client waitlist join — the sole caller of join_new_client_waitlist (migration 0185), reached since 0210 through join_new_client_waitlist_with_phone_and_sms_answer (the successor of 0208's join_new_client_waitlist_with_sms_answer), which wraps 0204's guarded join, requires a sendable phone and records the visitor's explicit SMS answer on the entry it creates; and, with the same server-built client after the commit, the sole caller of claim_waitlist_join_ack_sms (0210) through lib/waitlist/delivery/join-ack-sms.ts.",
-    // The scopeGuard is the COMMAND NAME rather than the generic
-    // `getStudioBySlug` this route already uses, following the B1 tightening
-    // applied to move-appointment-actions.ts: if this file ever stops going
-    // through the governed command — for example by reintroducing a direct
-    // insert into new_client_waitlist_entries — the allowlist test fails rather
-    // than continuing to vouch for a justification that is no longer true.
     why: "Unauthenticated public surface: there is no session to satisfy RLS, and `authenticated` holds SELECT only on new_client_waitlist_entries while `anon` and `service_role` hold NOTHING on the table (0185), so no client role can write it at all. The action resolves the studio server-side from the public slug (getStudioBySlug), re-derives the waitlist gate from the SERVER-RESOLVED slug, and passes that studio.id as the command's tenant argument; the browser supplies only a lookup slug and bounded contact fields. join_new_client_waitlist is service_role-only (EXECUTE revoked from public/anon/authenticated), validates and normalizes its own input, owns the studio-scoped duplicate rule atomically, and writes exactly one table. 0208's wrapper is service_role-only by the same revoke-by-name pattern; it refuses an unanswered SMS question, adds nothing to the guarded join's authority, and stamps consent (public_form, v1, its own clock) only on an entry that join has just created, never on an existing one.",
     scopeGuard: "join_new_client_waitlist_with_phone_and_sms_answer",
   },
@@ -618,10 +581,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "remove_new_client_waitlist_entry",
   },
   {
-    // WAIT INTEGRATION-01. Added by the assembly: #683 ships the contract and
-    // #685 ships the command, and neither branch can hold the adapter that
-    // joins them, so this call site exists only here. Listing it is the
-    // deliberate, reviewable act this file's header requires.
     path: "lib/waitlist/invite-to-book-adapter.ts",
     purpose:
       "WAIT-03 B4 practitioner Invite-to-book — the sole caller of admit_new_client_waitlist_entry (migration 0193), and of release_new_client_waitlist_entry for Cancel invitation.",
@@ -761,8 +720,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "rather than trusted. This module resolves no identity of its own: the entry and " +
       "its stored phone arrive already resolved, and there is deliberately no " +
       "phone-only entry point because that would be a waitlist-membership oracle.",
-    // The promotion is the only write, and it cannot name a row the command did
-    // not itself permit.
     scopeGuard: "p_entry_id: target.entryId",
   },
   {
@@ -786,7 +743,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "and nowhere else -- never logged, never returned, never used as a key -- and " +
       "every refusal collapses to one code so a holder cannot learn whether a token " +
       "was valid but spent.",
-    // The capability IS the scope. Nothing else in the call selects a row.
     scopeGuard: "p_raw_token: input.capabilityToken",
   },
   {

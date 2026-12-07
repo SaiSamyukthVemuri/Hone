@@ -9,26 +9,10 @@ import { FREE_CONSULT_WAITLIST_ONLY_HEADLINE } from "@/lib/booking/free-consult-
 import { fetchAppointmentForManageAction } from "./actions";
 import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
 
-// PR #142. Token-bearing route. See
-// app/portal/verify/[token]/page.tsx for the full rationale.
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-// Public manage-appointment page. Single neutral entry point for the
-// "Manage appointment" link that confirmation and reminder SMS now
-// carry. Resolves the same token used by /cancel and /reschedule
-// (column-based with HMAC fallback so older in-flight links keep
-// working), shows the appointment summary and the studio's policies,
-// and offers the two follow-on actions as buttons that route into the
-// existing /reschedule/[token] and /cancel/[token] flows. The page
-// itself never mutates anything; reschedule and cancel keep their
-// existing actions and rate limits.
-//
-// Token state is never leaked. Invalid, expired, cancelled,
-// completed, no_show, or past-start tokens all collapse to the same
-// generic "unavailable" surface (matching the same stance used by
-// /cancel and /reschedule).
 
 export default async function ManageAppointmentPage({
   params,
@@ -61,17 +45,12 @@ export default async function ManageAppointmentPage({
                 </h1>
                 <p className="mt-4 text-[16px] leading-relaxed text-[#0A0A0A]">
                   {result.summary.freeConsultationWaitlistOnly
-                    ? // EMERG-01. The intro must not promise an action the
-                      // page below no longer offers.
+                    ?
                       "Review your appointment below. You can cancel from here."
                     : "Review your appointment below. You can reschedule or cancel from here."}
                 </p>
               </div>
 
-              {/* Appointment summary card. Same shape as the cancel
-                  and reschedule pages so the visitor sees a
-                  consistent surface across all three public links.
-                  No address (same minimal-leak stance as cancel). */}
               <dl
                 className="flex flex-col gap-3 p-6"
                 style={{
@@ -90,27 +69,12 @@ export default async function ManageAppointmentPage({
                 </SummaryRow>
               </dl>
 
-              {/* Policy reminder. Renders neither header when both
-                  policy fields are empty so the page does not show
-                  blank "Cancellation policy" / "No-show policy"
-                  labels for studios that have not authored either. */}
               <PublicPolicyReminderCard
                 cancellationPolicyText={result.summary.cancellationPolicyText}
                 noShowPolicyText={result.summary.noShowPolicyText}
                 studioName={result.summary.studioName}
               />
 
-              {/* Two follow-on actions. Plain anchor links into the
-                  existing flows; this page does not mutate anything.
-                  Reschedule is the soft primary because it is the
-                  intent that does not lose the slot; cancel is the
-                  secondary outlined button so a misclick stands out
-                  visually. */}
-              {/* EMERG-01. A free consultation at a studio whose new-client
-                  intake is waitlisted cannot be self-service rescheduled, so
-                  the CTA is withdrawn rather than pointed at a refusal, and
-                  the reason is stated once from the shared string. Cancel
-                  stays exactly where it was, for every studio. */}
               {result.summary.freeConsultationWaitlistOnly &&
                 result.summary.rescheduleEnabled &&
                 result.summary.cancellationEnabled && (
@@ -121,9 +85,6 @@ export default async function ManageAppointmentPage({
                 </p>
               )}
 
-              {/* HON-47. A path the studio does not offer online is withdrawn,
-                  never pointed at a refusal, and the page says how to reach
-                  the studio instead. */}
               {(!result.summary.rescheduleEnabled ||
                 !result.summary.cancellationEnabled) && (
                 <p className="text-[15px] leading-relaxed text-[#0A0A0A]">
@@ -166,17 +127,6 @@ export default async function ManageAppointmentPage({
                 )}
               </div>
 
-              {/* Back-to-portal escape hatch (PR #127). When the
-                  client arrives here from the secure client portal
-                  (the "Manage appointment" CTA on /portal), there
-                  was no obvious way back. The link goes to /portal;
-                  middleware/portal-shell handle the auth case (if a
-                  valid portal session cookie is present /portal
-                  renders, otherwise /portal redirects to
-                  /portal/login). We deliberately do not promise the
-                  client is already signed in. The manage token is
-                  not touched by this link, so cancel/reschedule
-                  behaviour is unchanged. */}
               {result.summary.portalEnabled && (
               <div className="pt-2">
                 <Link
@@ -195,8 +145,6 @@ export default async function ManageAppointmentPage({
               )}
             </>
           ) : result.code === "manage_disabled" ? (
-            // HON-47. The studio manages appointments directly. Reached only
-            // for a future confirmed appointment, so not a token-state signal.
             <>
             {result.studioDisplayName && <StudioLinkHeader studioName={result.studioDisplayName} purpose="appointment" />}
             <UnavailableMessage
@@ -206,11 +154,6 @@ export default async function ManageAppointmentPage({
             />
             </>
           ) : (
-            // Generic collapsed surface for every non-manageable
-            // case: unknown token, expired token, already-used
-            // reschedule, already-cancelled appointment, completed or
-            // no-show appointment, past start time. Same shape and
-            // tone as the cancel/reschedule unavailable surfaces.
             <UnavailableMessage
               eyebrow="Manage appointment"
               headline="This manage link can't be used right now."

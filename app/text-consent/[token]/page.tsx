@@ -4,9 +4,6 @@ import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
 import { loadSmsConsentRequest } from "@/lib/sms/consent-request";
 import { TextConsentForm } from "./TextConsentForm";
 
-// HON-93: the page a client opens from their studio's "may we text you?" email. The token is a bearer credential (registered in
-// lib/security/token-routes.ts: no Referer, no indexing). A dead, expired or forged link, or one sent for a number no longer on file,
-// shows nothing about any studio. The client's own ticked box is the only thing that records consent.
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 export const metadata: Metadata = { title: "Text messages", robots: { index: false, follow: false } };
@@ -21,8 +18,6 @@ export default async function TextConsentPage({ params }: { params: Promise<{ to
           <>
             <StudioLinkHeader studioName={loaded.studioDisplayName} purpose="consent" />
             {loaded.graceLastDay ? (
-              // On the legacy-consent grace when the page was opened (Sam, 6 Dec 2026: the exact expiry is visible). Wording from the release
-              // pack's §1e draft for clients with no recorded wording; PENDING SAM'S COPY APPROVAL like the rest of that draft.
               <p className="text-[16px] leading-relaxed">
                 {loaded.studioDisplayName} would like to text your number {loaded.maskedPhone} about your appointments. They need your
                 agreement to text you under their current wording. Your appointment texts continue through {loaded.graceLastDay}. After that they stop, and appointment messages come by email, until you tick the box and save.

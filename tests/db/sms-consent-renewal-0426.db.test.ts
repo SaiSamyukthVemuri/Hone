@@ -2,15 +2,9 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
 import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
-
-// HON-93 0426 against the migrated database: the version each consent was last given under is readable (so renewal can be decided), the
-// practitioner-requested source is accepted only as an explicit argument, the 6-argument writer is gone, the grants are service_role only,
-// and no stored consent is changed by any of it.
-
 const REC7 = "public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text, text)";
 const FACTS = "public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[])";
 const BOTH = "{appointment_confirmations,appointment_reminders}";
-
 let S: SeededStudio;
 beforeAll(async () => {
   S = await seedStudio("sms-renewal-0426");
@@ -18,7 +12,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 async function client(): Promise<{ id: string; e164: string }> {
   const tail = String(Math.floor(Math.random() * 1e7)).padStart(7, "0");
   const area = String(200 + Math.floor(Math.random() * 700));
@@ -44,7 +37,6 @@ const facts = (phone: string) =>
   adminQuery(`select public.sms_send_permission_facts($1, $2, null, '[]'::jsonb, '{}'::text[]) as f`, [S.studioId, phone]).then(
     (r) => r.rows[0]!.f as { consents: Array<{ purpose: string; last_version: string }> },
   );
-
 describe("0426 grants and shape", () => {
   it("the 6-argument writer is gone; the 7-argument writer and the facts reader execute for service_role only", async () => {
     const old = await adminQuery(`select to_regprocedure('public.record_sms_consent(uuid, uuid, text, public.sms_consent_purpose[], text, text)') p`);
@@ -57,7 +49,6 @@ describe("0426 grants and shape", () => {
     }
   });
 });
-
 describe("0426 behaviour", () => {
   it("last_version is the version of each purpose's LATEST row", async () => {
     const c = await client();
@@ -69,7 +60,6 @@ describe("0426 behaviour", () => {
     const byPurpose = Object.fromEntries(f.consents.map((x) => [x.purpose, x.last_version]));
     expect(byPurpose).toEqual({ appointment_confirmations: "appointment_sms_consent_v2", appointment_reminders: "appointment_sms_consent_v3" });
   });
-
   it("a renewal appends: the earlier row keeps its text, version, source and time", async () => {
     const c = await client();
     await record(c, "appointment_sms_consent_v2", "public_booking", "{appointment_reminders}");
@@ -86,7 +76,6 @@ describe("0426 behaviour", () => {
     const n = await adminQuery(`select count(*)::int n from public.sms_consent_events where client_id = $1`, [c.id]);
     expect(n.rows[0]!.n).toBe(2);
   });
-
   it("the source must be one of the two, and is never defaulted", async () => {
     const c = await client();
     for (const bad of ["practitioner_marked", "", null]) {
@@ -100,7 +89,6 @@ describe("0426 behaviour", () => {
       ),
     ).rejects.toMatchObject({ code: "23514" });
   });
-
   it("a practitioner_requested consent is still bound to the client's own stored number", async () => {
     const c = await client();
     const n = await adminQuery(`select public.record_sms_consent($1, $2, '+16045559999', $3::public.sms_consent_purpose[], 'w', 'appointment_sms_consent_v3', 'practitioner_requested') n`, [
@@ -111,13 +99,10 @@ describe("0426 behaviour", () => {
     expect(Number(n.rows[0]!.n)).toBe(0);
   });
 });
-
-// Privacy addenda C.5 and D: HELP names the studio through 0426's definer, because 0191 revoked studio_sms_senders from service_role.
 describe("0426 sms_help_studio_for_number (HELP)", () => {
   const LOOKUP = "public.sms_help_studio_for_number(text)";
   const hex = () => randomUUID().replace(/-/g, "");
   async function sender(studio: SeededStudio, status: "active" | "selecting"): Promise<string> {
-    // Fully evidenced in both cases (the 0423 for-send test seeds "selecting" the same way), so only the status differs.
     const phone = randomNanpTestNumber("555");
     await adminQuery(
       `insert into public.studio_sms_senders
@@ -130,10 +115,8 @@ describe("0426 sms_help_studio_for_number (HELP)", () => {
     );
     return phone;
   }
-  // The REAL read, as the role the HELP route uses.
   const lookup = (phone: string) =>
     asRole("service_role", (q) => q(`select * from public.sms_help_studio_for_number($1)`, [phone]).then((r) => r.rows));
-
   it("is executable by service_role only, and service_role still cannot read the senders table itself", async () => {
     for (const [role, allowed] of [["anon", false], ["authenticated", false], ["service_role", true]] as const) {
       const r = await adminQuery(`select has_function_privilege($1, $2, 'execute') p`, [role, LOOKUP]);
@@ -143,7 +126,6 @@ describe("0426 sms_help_studio_for_number (HELP)", () => {
     expect(t.rows[0]!.p).toBe(false);
     await expect(asRole("anon", (q) => q(`select * from public.sms_help_studio_for_number('+15550000000')`))).rejects.toMatchObject({ code: "42501" });
   });
-
   it("under service_role: the studio's name (and nothing else) for its ACTIVE number; non-active, unknown: no row", async () => {
     const named = await seedStudio("sms-help-0426-named");
     const idle = await seedStudio("sms-help-0426-selecting");

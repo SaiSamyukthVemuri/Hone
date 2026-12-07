@@ -1,21 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-
-// HON-93 / 0427: source contract for the studio SMS pause and the shared-number STOP rule. Behaviour is proved in
-// tests/db/studio-sms-pause-0427.db.test.ts.
-
 const ROOT = process.cwd();
 const UP = readFileSync(path.join(ROOT, "supabase/migrations/0427_studio_sms_pause_and_shared_sender_stops.sql"), "utf8");
 const DOWN = readFileSync(path.join(ROOT, "supabase/rollbacks/0427_studio_sms_pause_and_shared_sender_stops.down.sql"), "utf8");
 const code = (sql: string) => sql.split("\n").filter((l) => !l.trim().startsWith("--")).join("\n");
-
 describe("0427 up", () => {
   it("opens its own transaction with a local lock timeout", () => {
     expect(code(UP)).toMatch(/^begin;\nset local lock_timeout = '5s';/m);
     expect(code(UP).trimEnd().endsWith("commit;")).toBe(true);
   });
-
   it("revokes every function from all four roles by name and grants back to service_role only", () => {
     const fns = [
       "public.set_studio_sms_pause(uuid, boolean, text, text)",
@@ -36,12 +30,10 @@ describe("0427 up", () => {
     expect(code(UP)).not.toMatch(/grant [^;]* on (table )?public\.studio_sms_pause_events/);
     expect(UP).toContain("revoke all on public.studio_sms_pause_events from public, anon, authenticated, service_role;");
   });
-
   it("the resolver refuses a paused studio", () => {
     const body = UP.slice(UP.indexOf("create or replace function public.resolve_approved_studio_sms_sender("));
     expect(body.slice(0, body.indexOf("$$;"))).toContain("and not public.studio_sms_paused(p_studio_id);");
   });
-
   it("facts report a sender only when it is some studio's own number", () => {
     expect(UP).toContain("'sender', case when k.studio_sender then k.sender_e164 end,");
     expect(UP).toContain("'stop_stands', k.stop_seq is not null and (not k.studio_sender or k.start_seq is null or k.start_seq < k.stop_seq),");
@@ -49,13 +41,11 @@ describe("0427 up", () => {
     expect(UP).toContain("u as (select max(s.occurred_at) as unknown_stop_at from evk s where not s.studio_sender and s.kind = 'stop')");
   });
 });
-
 describe("0427 up: Privacy addendum D fixes", () => {
   it("records the session user, not the definer owner", () => {
     expect(code(UP)).not.toMatch(/default current_user/);
     expect((code(UP).match(/db_user\s+text\s+not null default session_user/g) ?? []).length).toBe(2);
   });
-
   it("carries an in-file privilege self-check over the new table, the platform list and every function", () => {
     const check = UP.slice(UP.indexOf("-- In-file self-check"));
     for (const name of [
@@ -70,7 +60,6 @@ describe("0427 up: Privacy addendum D fixes", () => {
     }
     expect(check).toContain("raise exception '0427 self-check:");
   });
-
   it("refuses Hone's own sending identity as a studio sender, on every write of the sender table", () => {
     expect(code(UP)).toMatch(
       /create trigger studio_sms_senders_refuse_platform_number\s+before insert or update of claimed_phone_number, phone_number, messaging_service_sid on public\.studio_sms_senders/,
@@ -80,17 +69,14 @@ describe("0427 up: Privacy addendum D fixes", () => {
     }
     expect(UP).toContain("revoke all on public.sms_platform_numbers from public, anon, authenticated, service_role;");
   });
-
   it("a listed platform number is never a studio sender in the facts", () => {
     expect(UP).toContain("and not exists (select 1 from public.sms_platform_numbers x where x.phone_e164 = s.sender_e164) as studio_sender");
   });
-
   it("the rollback removes the platform list and its refusal", () => {
     expect(DOWN).toContain("drop trigger if exists studio_sms_senders_refuse_platform_number on public.studio_sms_senders;");
     expect(DOWN).toContain("drop table if exists public.sms_platform_numbers;");
   });
 });
-
 describe("0427 down", () => {
   it("refuses while a studio is paused, and restores 0423's resolver and 0426's facts", () => {
     expect(DOWN).toContain("0427 down refused: a studio is paused");
@@ -109,8 +95,6 @@ describe("0427 down", () => {
     expect(DOWN).toContain("drop table if exists public.studio_sms_pause_events;");
   });
 });
-
-// Codex P2 4818625813 on #1997: register_sms_platform_number must list EVERY supplied identity that is not yet listed, and say which.
 describe("register_sms_platform_number appends each missing identity", () => {
   const fn = () => {
     const at = UP.indexOf("create or replace function public.register_sms_platform_number(");
@@ -126,15 +110,11 @@ describe("register_sms_platform_number appends each missing identity", () => {
     expect(fn()).toMatch(/v_service_new\s*:=\s*p_messaging_service_sid is not null and not exists/);
     expect(fn()).toMatch(/if not v_phone_new and not v_service_new then/);
   });
-  // Codex P2 4818737860: `text[] || 'literal'` resolves the untyped literal as text[] ("malformed array literal"), which rolled
-  // back every registration of a new identity. Append with array_append and an explicitly typed element.
   it("appends each added identity as a typed element, never text[] || an untyped literal", () => {
     expect(fn()).not.toMatch(/v_added\s*\|\|/);
     expect(fn()).toContain("v_added := array_append(v_added, 'phone'::text);");
     expect(fn()).toContain("v_added := array_append(v_added, 'messaging_service'::text);");
   });
-  // Codex P2 4819484468: a repeat registration must re-check studio ownership of EVERY supplied identity before answering
-  // already_registered; the launch gate treats registered_held_by_studio as a failure.
   it("checks studio ownership of every supplied identity BEFORE the repeat (already_registered) answer", () => {
     const f = fn();
     const held = f.indexOf("v_held :=");
@@ -145,7 +125,7 @@ describe("register_sms_platform_number appends each missing identity", () => {
     expect(heldExpr).toMatch(/p_phone_e164 is not null and \(ss\.phone_number = p_phone_e164 or ss\.claimed_phone_number = p_phone_e164\)/);
     expect(heldExpr).toMatch(/v_mg is not null and lower\(ss\.messaging_service_sid\) = lower\(v_mg\)/);
     expect(heldExpr).toContain("ss.status <> 'released'");
-    expect(heldExpr).not.toMatch(/v_phone_new|v_service_new/); // every supplied identity, not only the new ones
+    expect(heldExpr).not.toMatch(/v_phone_new|v_service_new/);
     const repeatBranch = f.slice(repeat, f.indexOf("end if;", repeat));
     expect(repeatBranch).toContain("case when v_held then 'registered_held_by_studio' else 'already_registered' end");
   });
@@ -164,9 +144,6 @@ describe("register_sms_platform_number appends each missing identity", () => {
     expect(fn()).toContain("p_messaging_service_sid !~ '^MG[0-9a-fA-F]{32}$'");
   });
 });
-
-// Privacy addendum I.1: a Messaging Service id is hex in either case; the list stores ONE canonical spelling (MG + lowercase hex) and
-// every comparison is case-blind, so the same id in the other case cannot escape the refusal.
 describe("Messaging Service ids are compared case-blind", () => {
   const fn = () => {
     const at = UP.indexOf("create or replace function public.register_sms_platform_number(");

@@ -3,8 +3,6 @@
 import { useActionState } from "react";
 import { requestSmsConsentFormAction } from "./sms-consent-request-actions";
 
-// HON-93: shown only while a client's texts are paused for want of a current agreement, or kept going only by the legacy-consent grace. The button REQUESTS: the client agrees (or not)
-// on their own page; nothing here records consent.
 const STATE_TEXT = {
   needs_renewed_consent: "Texts paused: this client agreed to an earlier texting wording and needs to agree to the current one.",
   needs_fresh_consent: "Texts paused: this client's earlier text consent has no recorded wording, so they need to agree again.",
@@ -19,10 +17,8 @@ export function TextConsentRequestCard({
   clientId: string;
   state: keyof typeof STATE_TEXT | null;
   clientHasEmail: boolean;
-  /** The grace's last day, while the legacy-consent grace keeps this client's appointment texts going: texts are NOT paused through it. */
   graceUntilLabel?: string | null;
 }) {
-  // A server action attached directly to the form (tests/source-guards/form-actions-stay-server-actions.test.ts).
   const [result, formAction, pending] = useActionState(requestSmsConsentFormAction, null);
   if (!state) return null;
   return (

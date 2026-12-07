@@ -2,9 +2,6 @@ import Link from "next/link";
 import { MARKETING_PALETTE } from "./marketingNav";
 import { CONTACT_EMAIL } from "@/lib/marketing/content";
 
-// HON-93 (Privacy addendum C.4): pages a studio's text links to (/manage, /intake) carry a REDUCED footer, so Hone reads as the studio's
-// booking software, not the brand a carrier reviewer is matching: no taglines, no copyright line, no sign-in. The studio contact path,
-// the website-support address, and Privacy / Terms stay.
 export function MarketingFooter({ variant = "default" }: { variant?: "default" | "studio-link" }) {
   if (variant === "studio-link") {
     return (
@@ -62,8 +59,6 @@ export function MarketingFooter({ variant = "default" }: { variant?: "default" |
         >
           Treatment memory for electrologists.
         </p>
-        {/* HON-124 item 3. Two DIFFERENT contacts, kept apart: the studio answers about an appointment or treatment (Hone has no way to
-            act on a studio's appointments), Hone support answers about this website. */}
         <div className="flex flex-col gap-1 text-[14px] leading-[1.6]" data-testid="contact-paths" style={{ color: MARKETING_PALETTE.muted }}>
           <p>
             <strong className="font-medium" style={{ color: MARKETING_PALETTE.ink }}>

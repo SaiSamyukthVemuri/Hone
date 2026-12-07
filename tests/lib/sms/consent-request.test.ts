@@ -3,14 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { confirmSmsConsentRequest, issueSmsConsentRequest, loadSmsConsentRequest } from "@/lib/sms/consent-request";
 import { generateSmsConsentRequestToken, verifySmsConsentRequestToken } from "@/lib/sms/consent-request-token";
 import { APPOINTMENT_SMS_CONSENT_VERSION, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
-
-// HON-93 (OPS decision, 6 Dec 2026): the practitioner REQUESTS; only the client's own submit records consent, with the current wording,
-// its version, the time (the ledger's) and source practitioner_requested. Never marked on the client's behalf.
-
 const STUDIO = { id: "22222222-2222-4222-8222-222222222222", name: "Glow Studio", timezone: "UTC" };
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
 const NOW = new Date("2026-12-06T12:00:00Z");
-
 type Row = Record<string, unknown> | null;
 function fakeAdmin(rows: { client: Row; studio?: Row }) {
   const log: string[] = [];
@@ -58,15 +53,12 @@ const client = (over: Record<string, unknown> = {}) => ({
   archived_at: null,
   ...over,
 });
-
 beforeEach(() => {
   process.env.APPOINTMENT_SIGNING_SECRET = "x".repeat(48);
   process.env.NEXT_PUBLIC_APP_ORIGIN = "https://app.example.test";
 });
-
 const paused = async () => "needs_renewed_consent" as const;
 const noGrace = async () => false;
-
 describe("the practitioner's request", () => {
   it("is refused on the SERVER unless the client is in a paused state with no standing STOP (Privacy C.2 item 2)", async () => {
     const sent: unknown[] = [];
@@ -83,7 +75,6 @@ describe("the practitioner's request", () => {
       expect(r).toEqual({ ok: false, error: "This client's texts are not waiting for a renewed agreement, so there is nothing to request." });
     }
     expect(sent).toEqual([]);
-    // the check is given the client the server read (studio-scoped), including its STOP stamp
     expect(seen[0]).toMatchObject({ phone: "(604) 555-0123", sms_opted_out_at: null, sms_opt_out_source: null });
     for (const state of ["needs_renewed_consent", "needs_fresh_consent"] as const) {
       expect(await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send, state: async () => state })).toEqual({ ok: true });
@@ -99,7 +90,6 @@ describe("the practitioner's request", () => {
       const sent = lines.map((l) => JSON.parse(l)).filter((e) => e.event === "sms_consent_request_sent");
       expect(sent).toEqual([{ event: "sms_consent_request_sent", studioId: STUDIO.id, clientId: CLIENT_ID, requesterId: P, timestamp: NOW.toISOString() }]);
       expect(lines.join("\n")).not.toMatch(/client@example|6045550123|555-0123/);
-      // A refused or failed request logs no "sent" line.
       lines.length = 0;
       await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, requesterId: P, now: NOW, send: async () => ({ ok: false }), state: paused });
       await issueSmsConsentRequest(fakeAdmin({ client: client() }), { studio: STUDIO, clientId: CLIENT_ID, requesterId: P, now: NOW, send, state: async () => null });
@@ -147,7 +137,6 @@ describe("the practitioner's request", () => {
     expect(verifySmsConsentRequestToken(tok, NOW)).toMatchObject({ ok: true, requesterId: P });
     const old = generateSmsConsentRequestToken({ studioId: STUDIO.id, clientId: CLIENT_ID, phoneE164: "+16045550123", issuedAt: NOW });
     expect(verifySmsConsentRequestToken(old, NOW)).toMatchObject({ ok: true, requesterId: null });
-    // Tampering with the requester breaks the signature.
     const [body, sig] = tok.split(".");
     const payload = JSON.parse(Buffer.from(body!.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8"));
     const forged = Buffer.from(JSON.stringify({ ...payload, r: "55555555-5555-4555-8555-555555555555" })).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
@@ -161,14 +150,12 @@ describe("the practitioner's request", () => {
       expect(i, s).toBeGreaterThan(-1);
       return i;
     };
-    // Order matters: the actor and studio come from the session, then the active check, then the limiter, then the studio-scoped read.
     const actor = at("await getCurrentPractitionerWithStudio()");
     const active = at("if (!practitioner.active) {");
     const limit = at('limitPractitionerClientEmail({ action: "sms_consent_request", practitionerId: practitioner.id, clientId })');
     const issue = at("issueSmsConsentRequest(createAdminClient(), {");
     expect(actor < active && active < limit && limit < issue).toBe(true);
     expect(body.slice(issue)).toMatch(/studio,\s*clientId,\s*requesterId: practitioner\.id,/);
-    // The client is read only within the actor's own studio, never archived (the clients RLS rule is is_studio_member: 0087).
     const lib = readFileSync("lib/sms/consent-request.ts", "utf8");
     expect(lib).toMatch(/\.eq\("id", clientId\)\s*\.eq\("studio_id", studioId\)/);
     expect(lib).toContain("return c.archived_at ? null : c;");
@@ -216,7 +203,6 @@ describe("the practitioner's request", () => {
     expect((await issueSmsConsentRequest(fakeAdmin({ client: client({ phone: "12" }) }), { studio: STUDIO, clientId: CLIENT_ID, now: NOW, send, state: paused })).ok).toBe(false);
   });
 });
-
 describe("the email's wording, chosen per client when it is sent (Sam, 6 Dec 2026)", () => {
   const RENEWAL_LINE_2 = "The wording of their texting agreement has changed, so they are asking you to agree again before any more texts are sent.";
   const FRESH_LINE_2 = "They need your agreement to text you under their current wording before any more texts are sent.";
@@ -230,7 +216,6 @@ describe("the email's wording, chosen per client when it is sent (Sam, 6 Dec 202
     return sent[0]!;
   };
   const lines = (m: { text: string }) => m.text.split("\n\n");
-
   it("on the renewal list (an earlier recorded wording), not on the grace: the shipped wording", async () => {
     const m = await issue(paused, noGrace);
     expect(lines(m)[1]).toBe(RENEWAL_LINE_2);
@@ -266,10 +251,8 @@ describe("the email's wording, chosen per client when it is sent (Sam, 6 Dec 202
     expect(body.indexOf("args.grace ??")).toBeLessThan(body.indexOf("smsConsentRequestEmail("));
   });
 });
-
 describe("the client's own confirmation", () => {
   const token = () => generateSmsConsentRequestToken({ studioId: STUDIO.id, clientId: CLIENT_ID, phoneE164: "+16045550123", issuedAt: NOW });
-
   it("loads the studio's display name and a masked number, never the full number", async () => {
     const r = await loadSmsConsentRequest(fakeAdmin({ client: client() }), token(), NOW);
     expect(r).toMatchObject({ ok: true, studioDisplayName: "Glow Studio" });
@@ -281,7 +264,6 @@ describe("the client's own confirmation", () => {
     const onGrace = async (s: unknown, c: unknown) => (seen.push([s, c]), until);
     const r = await loadSmsConsentRequest(fakeAdmin({ client: client(), studio: { ...STUDIO, timezone: "America/Toronto" } }), token(), NOW, onGrace);
     expect(r).toMatchObject({ ok: true, graceLastDay: "February 7, 2027" });
-    // The check is given the studio row (its switches) and the client the server read.
     expect(seen[0]).toMatchObject([{ id: STUDIO.id }, { id: CLIENT_ID, phone: "(604) 555-0123" }]);
     expect(await loadSmsConsentRequest(fakeAdmin({ client: client() }), token(), NOW, async () => null)).toMatchObject({ ok: true, graceLastDay: null });
   });
@@ -336,7 +318,6 @@ describe("the client's own confirmation", () => {
       const confirmed = lines.map((l) => JSON.parse(l)).filter((e) => e.event === "sms_consent_request_confirmed");
       expect(confirmed).toEqual([{ event: "sms_consent_request_confirmed", studioId: STUDIO.id, clientId: CLIENT_ID, requesterId: P, timestamp: NOW.toISOString() }]);
       expect(lines.join("\n")).not.toMatch(/client@example|6045550123|555-0123/);
-      // Nothing recorded (unticked, or the write failed): no "confirmed" line.
       lines.length = 0;
       await confirmSmsConsentRequest(fakeAdmin({ client: client() }), tok, { ticked: false, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, record);
       await confirmSmsConsentRequest(fakeAdmin({ client: client() }), tok, { ticked: true, renderedVersion: APPOINTMENT_SMS_CONSENT_VERSION }, NOW, async () => ({ ok: true as const, rows: 0 }));
@@ -353,7 +334,6 @@ describe("the client's own confirmation", () => {
     expect(recorded).toEqual([]);
   });
 });
-
 describe("the client's page copy (Privacy C.2)", () => {
   const read = (f: string) => readFileSync(f, "utf8");
   it("the done message never promises texts while a STOP may stand", () => {
@@ -362,7 +342,6 @@ describe("the client's page copy (Privacy C.2)", () => {
       "Thank you. {studioName} has your agreement. Texts start unless you have replied STOP to one of its texts; if you have, reply START to that studio&rsquo;s number. Reply STOP to any text to stop.",
     );
     expect(form).not.toContain("can now text you");
-    // START goes to the studio's own number (STOP and START are keyed by sender), never to "that number" read as the client's own.
     expect(form).not.toContain("reply START to that number.");
   });
   it("a dead link does not claim it was replaced (older links stay valid for their 14 days)", () => {

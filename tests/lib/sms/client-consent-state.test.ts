@@ -3,13 +3,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readClientTextConsentState } from "@/lib/sms/client-consent-state";
 import type { SmsPermissionFacts } from "@/lib/sms/consent-ledger";
-
 vi.mock("@/app/(app)/clients/[id]/sms-consent-request-actions", () => ({
   requestSmsConsentFormAction: async () => ({ ok: true }),
 }));
 const { TextConsentRequestCard } = await import("@/app/(app)/clients/[id]/TextConsentRequestCard");
-
-// HON-93: the chart shows "Request text consent" only while texts are paused for want of a current agreement.
 const A = "+16045550100";
 const base: SmsPermissionFacts = { phone: "+16045550123", purposes: ["appointment_reminders"], unwordedConsent: false, keywords: [] };
 const deps = (facts: SmsPermissionFacts | null, senderOk = true) => ({
@@ -18,7 +15,6 @@ const deps = (facts: SmsPermissionFacts | null, senderOk = true) => ({
 });
 const state = (facts: SmsPermissionFacts | null, senderOk = true) =>
   readClientTextConsentState({} as never, "s", { phone: "(604) 555-0123" }, deps(facts, senderOk));
-
 describe("the chart's text-consent state", () => {
   it("a consent under renewal wording: needs_renewed_consent", async () => {
     expect(await state({ ...base, consentVersion: { appointment_reminders: "appointment_sms_consent_v2" } })).toBe("needs_renewed_consent");
@@ -34,7 +30,6 @@ describe("the chart's text-consent state", () => {
     expect(await state(null)).toBeNull();
   });
 });
-
 describe("the chart card", () => {
   const html = (state: "needs_renewed_consent" | "needs_fresh_consent" | null, clientHasEmail = true) =>
     renderToStaticMarkup(createElement(TextConsentRequestCard, { clientId: "c1", state, clientHasEmail }));
@@ -57,9 +52,6 @@ describe("the chart card", () => {
     expect(html("needs_renewed_consent", false)).toContain("Add an email address");
   });
 });
-
-// Codex P2 4818625810 on #1997: a PRACTITIONER's withdrawal (sms_opted_out_at with a non-Twilio source) is terminal for sending
-// (passesConsentGate), and the client's agreement never clears it. Offering "agree again" would promise texts that can never resume.
 describe("a practitioner's withdrawal offers no consent request", () => {
   const renewal = { ...base, consentVersion: { appointment_reminders: "appointment_sms_consent_v2" } };
   const read = (client: { sms_opted_out_at: string | null; sms_opt_out_source: string | null }, facts: SmsPermissionFacts) => {
@@ -70,7 +62,6 @@ describe("a practitioner's withdrawal offers no consent request", () => {
       factsSpy,
     };
   };
-
   it("practitioner-withdrawn, under renewal wording or with a row-only consent: nothing shown, and the facts are not even read", async () => {
     for (const facts of [renewal, { ...base, purposes: [], unwordedConsent: true }]) {
       for (const source of ["practitioner", "manual", null]) {
@@ -80,7 +71,6 @@ describe("a practitioner's withdrawal offers no consent request", () => {
       }
     }
   });
-
   it("a Twilio-STOP stamp is unchanged: still read, and a START after it leaves the renewal state", async () => {
     const stamp = "2026-11-01T00:00:00Z";
     const started = { ...renewal, keywords: [{ sender: A, lastStopAt: stamp, lastStartAt: "2026-11-02T00:00:00Z" }] };
@@ -91,8 +81,6 @@ describe("a practitioner's withdrawal offers no consent request", () => {
     expect(await read({ sms_opted_out_at: stamp, sms_opt_out_source: "twilio_stop" }, stopped).run()).toBeNull();
   });
 });
-
-// HON-93 release pack §1e problem 1: during the legacy-consent grace texts ARE going out, so the card must not say they are paused.
 describe("the chart card during the legacy-consent grace", () => {
   const html = (graceUntilLabel: string | null) =>
     renderToStaticMarkup(createElement(TextConsentRequestCard, { clientId: "c1", state: "needs_fresh_consent", clientHasEmail: true, graceUntilLabel }));
@@ -113,7 +101,6 @@ describe("the chart card during the legacy-consent grace", () => {
     const { readFileSync } = await import("node:fs");
     const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
     expect(page).toContain('graceUntilLabel={textConsent.graceUntil ? formatGraceLastDay(textConsent.graceUntil, studio.timezone || "UTC") : null}');
-    // Privacy P.2: the header badge has the same time-zone fallback as the card and the renewal page.
     expect(page).toContain('<LegacyGraceBadge until={graceUntil} timeZone={studio.timezone || "UTC"} />');
   });
 });

@@ -5,16 +5,6 @@ import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
 import { contractGate, planBackfill, verifyBackfill } from "@/lib/sms/phone-hash-backfill";
 import { parseSmsPermissionFacts } from "@/lib/sms/consent-ledger";
 import { SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
-
-// HON-93 / 0423 -- the keyed hash on sms_keyword_events, against a migrated database. SYNTHETIC keys only.
-// Every test runs in a transaction that is ROLLED BACK: the ledger is append-only and its key-list check is global (a row under a key id the
-// next suite's keyring lacks would fail that suite closed), so nothing here may be left behind.
-//
-//   PROOF 1  key rotation preserves existing opt-outs
-//   PROOF 2  a missing or unlisted key stops sending (fail closed) and loses no keyword
-//   PROOF 3  a later START still leaves waitlist texts blocked, under hashing too
-//   PROOF 4  the backfill is verified before plaintext removal is proposed
-
 const A = "+16045550100";
 const B = "+16045550200";
 const P = "+16475550301";
@@ -22,7 +12,6 @@ const Q = "+16475550302";
 const K1 = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1 }), SMS_PHONE_HASH_ACTIVE_KEY: "k1" };
 const ROTATED = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }), SMS_PHONE_HASH_ACTIVE_KEY: "k2" };
 const K2_ONLY = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k2: SMS_HASH_TEST_KEY_2 }), SMS_PHONE_HASH_ACTIVE_KEY: "k2" };
-
 const ROLLBACK = new Error("rollback");
 async function rolledBack(fn: (q: UserQuery) => Promise<void>) {
   try {
@@ -34,7 +23,6 @@ async function rolledBack(fn: (q: UserQuery) => Promise<void>) {
     if (e !== ROLLBACK) throw e;
   }
 }
-
 const hashArgs = (env: Record<string, string>, phone: string) => {
   const r = ledgerPhoneArgs(phone, env);
   if (!r.ok) throw new Error("keyring");
@@ -67,16 +55,12 @@ const facts = async (q: UserQuery, env: Record<string, string>, phone: string, r
   return r.rows[0].f as { keyring_gap: boolean; stamp_explained: boolean; keywords: Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null; stop_stands: boolean }> };
 };
 const stands = (f: Awaited<ReturnType<typeof facts>>, sender: string) => f.keywords.find((k) => k.sender === sender)?.stop_stands;
-
-// 0427: facts report a sender only when it is some studio's own number; these fixtures assert per-sender results.
 beforeAll(async () => {
   await registerStudioSenderNumbers("sms-hash-num", [A, B]);
 });
-
 afterAll(async () => {
   await closePool();
 });
-
 describe("new rows are written hash-only", () => {
   it("a STOP stores the keyed hash and key id and NO plaintext number", async () => {
     await rolledBack(async (q) => {
@@ -91,7 +75,6 @@ describe("new rows are written hash-only", () => {
       const call = () => q(`select public.record_sms_provider_stop($1, $2, $3::jsonb, $4, $5::text[]) as r`, [A, P, JSON.stringify(a.p_phone_hashes), a.p_active_key_id, a.p_key_ids]);
       expect((await call()).rows[0].r).toBe("recorded");
       expect((await call()).rows[0].r).toBe("already_stopped");
-      // Scoped to THIS sender and phone (by plaintext or by its K1 hash): other suites' committed 21610 rows share the table.
       const rows = (await q(
         `select phone_e164 from public.sms_keyword_events
           where source = 'provider_21610' and sender_e164 = $1 and (phone_e164 = $2 or (hash_key_id = $3 and phone_hash = decode($4, 'hex')))`,
@@ -111,7 +94,6 @@ describe("new rows are written hash-only", () => {
     });
   });
 });
-
 describe("PROOF 1: key rotation preserves existing opt-outs", () => {
   it("a STOP under k1 still blocks after the active key moves to k2", async () => {
     await rolledBack(async (q) => {
@@ -156,13 +138,11 @@ describe("PROOF 1: key rotation preserves existing opt-outs", () => {
       const a = hashArgs(ROTATED, P);
       const r = (await q(`select public.sms_stop_event_state('SMrot00010', $1::jsonb) as s`, [JSON.stringify(a.p_phone_hashes)])).rows[0].s;
       expect(r.lifted).toBe(true);
-      // without the hashes the database cannot know the two keys name one phone: not lifted (and the route always sends them)
       const blind = (await q(`select public.sms_stop_event_state('SMrot00010') as s`)).rows[0].s;
       expect(blind.lifted).toBe(false);
     });
   });
 });
-
 describe("transition window: a plaintext STOP and a hashed START read as lifted exactly", () => {
   it("the route passes the phone too, so a legacy plaintext STOP lifted by a hashed START is lifted=true", async () => {
     await rolledBack(async (q) => {
@@ -174,7 +154,6 @@ describe("transition window: a plaintext STOP and a hashed START read as lifted 
     });
   });
 });
-
 describe("PROOF 2: a missing or unlisted key stops sending and loses nothing", () => {
   it("a ledger row hashed under k1 and a keyring without k1 reads keyring_gap (the app then fails closed, however sendable the rest looks)", async () => {
     await rolledBack(async (q) => {
@@ -227,7 +206,6 @@ describe("PROOF 2: a missing or unlisted key stops sending and loses nothing", (
     });
   });
 });
-
 describe("deploy skew: a roll-back to the pre-hash application cannot read a hash-only STOP as 'no STOP'", () => {
   it("once the ledger holds a hashed row, a read WITHOUT hashes RAISES (the old application turns that into 'do not send')", async () => {
     await rolledBack(async (q) => {
@@ -258,16 +236,14 @@ describe("deploy skew: a roll-back to the pre-hash application cannot read a has
     });
   });
 });
-
 describe("PROOF 3: a later START still leaves waitlist texts blocked, under hashing too", () => {
   it("STOP then START on the same number: the standing STOP is lifted, but the ledger still holds a STOP for the phone, and the waitlist reads that", async () => {
     await rolledBack(async (q) => {
       await rec(q, K1, A, P, "stop", "SMwl000001");
       await rec(q, K1, A, P, "start", "SMwl000002");
       const raw = await facts(q, K1, P);
-      expect(stands(raw, A)).toBe(false); // appointment texts resume
+      expect(stands(raw, A)).toBe(false);
       const parsed = parseSmsPermissionFacts({ phone: P, purposes: [], unworded_consent: false, keywords: raw.keywords });
-      // lib/sms/consent-ledger-store.ts ledgerAnyStopExists: any keyword row with a STOP time, whatever the START did
       expect(parsed?.keywords.some((k) => k.lastStopAt !== null)).toBe(true);
     });
   });
@@ -279,7 +255,6 @@ describe("PROOF 3: a later START still leaves waitlist texts blocked, under hash
     });
   });
 });
-
 describe("a stamp is explained by a hashed ledger STOP, across keys", () => {
   it("stamp_explained is true for the STOP's own time whichever key the read holds, false 5 ms later", async () => {
     await rolledBack(async (q) => {
@@ -291,7 +266,6 @@ describe("a stamp is explained by a hashed ledger STOP, across keys", () => {
     });
   });
 });
-
 describe("PROOF 4: the backfill is verified before plaintext removal is proposed", () => {
   const insertLegacy = async (q: UserQuery, phone: string, sender: string | null, kind: "stop" | "start" = "stop") =>
     (
@@ -302,8 +276,7 @@ describe("PROOF 4: the backfill is verified before plaintext removal is proposed
     ).rows[0].id as string;
   const counts = async (q: UserQuery) => (await q(`select public.sms_keyword_backfill_counts() as c`)).rows[0].c;
   const fetchRows = async (q: UserQuery) =>
-    (await q(`select id::text as id, phone_e164, hash_key_id, encode(phone_hash, 'hex') as phone_hash_hex from public.sms_keyword_events order by id`)).rows; // every row, as the operator script reads them
-
+    (await q(`select id::text as id, phone_e164, hash_key_id, encode(phone_hash, 'hex') as phone_hash_hex from public.sms_keyword_events order by id`)).rows;
   it("a plaintext STOP is still found before it is backfilled, and exactly once after it", async () => {
     await rolledBack(async (q) => {
       await insertLegacy(q, P, null);
@@ -340,7 +313,6 @@ describe("PROOF 4: the backfill is verified before plaintext removal is proposed
       if (v.ok) expect(contractGate(after, v.counts).allowed).toBe(true);
     });
   });
-  // Codex 4817536069: a HASH-ONLY row under a key the operator's keyring lacks is missing key coverage; the gate must stay shut.
   it("a hash-only row under a key not in the operator's keyring is unknown_key, and the contract gate stays shut", async () => {
     await rolledBack(async (q) => {
       const k2Hash = hashArgs(K2_ONLY, Q).p_phone_hashes[0].hash;
@@ -360,7 +332,7 @@ describe("PROOF 4: the backfill is verified before plaintext removal is proposed
   it("a WRONG stored hash makes verification fail and the contract gate stay shut", async () => {
     await rolledBack(async (q) => {
       const id = await insertLegacy(q, P, null);
-      const wrong = hashArgs(K2_ONLY, Q).p_phone_hashes[0].hash; // a valid-looking hash of a different number
+      const wrong = hashArgs(K2_ONLY, Q).p_phone_hashes[0].hash;
       await q(`select public.sms_keyword_backfill_hashes($1::jsonb, 'k1', 'willow-test')`, [JSON.stringify([{ id, hash: wrong }])]);
       const v = verifyBackfill(await fetchRows(q), K1);
       expect(v.ok && v.counts.differing).toBeGreaterThanOrEqual(1);
@@ -391,7 +363,6 @@ describe("PROOF 4: the backfill is verified before plaintext removal is proposed
       await q(`rollback to savepoint b`);
       await q(`select set_config('hone.sms_keyword_backfill', 'on', true)`);
       await q(`savepoint c`);
-      // the flag alone is not a licence: changing any other column, or the plaintext, still raises
       await expect(q(`update public.sms_keyword_events set sender_e164 = $2, phone_hash = decode(repeat('ab', 32), 'hex'), hash_key_id = 'k1' where id = $1::uuid`, [id, B])).rejects.toMatchObject({ code: "23514" });
       await q(`rollback to savepoint c`);
       await q(`savepoint d`);
@@ -414,7 +385,6 @@ describe("PROOF 4: the backfill is verified before plaintext removal is proposed
     });
   });
 });
-
 describe("grants: service_role only, by name", () => {
   const CALLS: Array<[string, string]> = [
     ["sms_send_permission_facts", `select public.sms_send_permission_facts(null, '+16475550301', null, '[]'::jsonb, array['k1'])`],

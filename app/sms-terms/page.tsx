@@ -15,8 +15,6 @@ import {
   PUBLIC_SMS_START_LINES,
 } from "@/lib/sms/appointment-sms-copy";
 
-// PUBLIC, no login. The SMS program terms a carrier or reviewer can open. Wording comes from the same constants the form, the route and
-// /sms-consent use. Not indexed, not in the sitemap.
 export const metadata: Metadata = marketingMetadata("/sms-terms");
 
 export default function SmsTermsPage() {
@@ -66,7 +64,6 @@ export default function SmsTermsPage() {
           </a>
           .
         </li>
-        {/* HON-93: built from the words the inbound route matches and the replies it sends (lib/sms/appointment-sms-copy.ts). */}
         <li>{PUBLIC_SMS_HELP_LINE}</li>
         {[...PUBLIC_SMS_OPT_OUT_LINES, ...PUBLIC_SMS_OPT_OUT_REPLY_LINES, ...PUBLIC_SMS_START_LINES].map((line) => (
           <li key={line}>{line}</li>

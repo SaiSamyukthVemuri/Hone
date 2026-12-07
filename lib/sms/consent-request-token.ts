@@ -1,18 +1,10 @@
 import { createHmac, timingSafeEqual } from "crypto";
 
-// HON-93 (OPS decision, 6 Dec 2026): the signed, expiring link a practitioner sends so a client can agree to the CURRENT text wording
-// themselves (app/text-consent/[token]). The /manage HMAC approach (lib/booking/tokens.ts) with the same secret, DOMAIN-SEPARATED: the
-// signature covers a fixed prefix, and the payload carries its own kind, so this token can never pass as a cancellation token or the
-// reverse. It binds the studio, the client and the number on file when it was sent (as a keyed tag, never the number in the clear), so a
-// changed number makes the link record nothing. Possessing the link lets someone SEE the request and agree; it records consent only for
-// the number already on the client's file (record_sms_consent refuses any other).
 
 export const SMS_CONSENT_REQUEST_TTL_DAYS = 14;
 const KIND = "sms_consent_request";
 const DOMAIN = "hone.sms-consent-request.v1:";
 
-// `r`: the requesting practitioner's id (Privacy addendum P.4), signed with the rest so the confirmation can name who asked. Optional:
-// a link sent before it was added still verifies, with no requester.
 type Payload = { k: typeof KIND; s: string; c: string; p: string; e: string; r?: string };
 
 function secret(): string {
