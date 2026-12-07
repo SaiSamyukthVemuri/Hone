@@ -95,10 +95,14 @@ export function isReservedStudioSlug(slug: string): boolean {
   return RESERVED_SET.has(slug) || slug.startsWith(RESERVED_STUDIO_SLUG_PREFIX);
 }
 
-const INVISIBLE = /[\u00AD\u200B-\u200D\u2060\uFEFF]/g;
+export const INVISIBLE_NAME_CHARS =
+  "\\u00AD\\u034F\\u061C\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u206F\\uFE00-\\uFE0F\\uFEFF";
+const INVISIBLE = new RegExp(`[${INVISIBLE_NAME_CHARS}]|[\\u{E0000}-\\u{E007F}\\u{E0100}-\\u{E01EF}]`, "gu");
 
 const LOOKALIKES: Readonly<Record<string, string>> = {
   "\u041D": "h",
+  "\u04BA": "h",
+  "\u04BB": "h",
   "\u043D": "h",
   "\u0397": "h",
   "\u03B7": "h",
@@ -124,8 +128,10 @@ export function foldStudioName(name: string): string {
     .replace(/^[^a-z0-9]+/, "");
 }
 
+export const RESERVED_STUDIO_NAME_RE = /^hone(?![a-z0-9])/;
+
 export function isReservedStudioName(name: string): boolean {
-  return /^hone(?![a-z0-9])/.test(foldStudioName(name));
+  return RESERVED_STUDIO_NAME_RE.test(foldStudioName(name));
 }
 
 export const RESERVED_STUDIO_NAME_MESSAGE =

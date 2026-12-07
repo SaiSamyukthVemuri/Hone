@@ -141,4 +141,15 @@ describe("the database and the app give the same answer", () => {
     const r = await adminQuery(`select n, public.hone_studio_name_is_reserved(n) as reserved from unnest($1::text[]) n`, [names]);
     for (const row of r.rows) expect(row.reserved, JSON.stringify(row.n)).toBe(isReservedStudioName(row.n));
   });
+  it("folds away every invisible, bidi and variation-selector character the app strips, and Cyrillic shha", async () => {
+    const hidden = ["\u200E", "\u200F", "\u202A", "\u202E", "\u2066", "\u2069", "\u061C", "\u2061", "\u2064", "\u034F",
+      "\uFE00", "\uFE0F", "\u{E0100}", "\u{E01EF}", "\u{E0041}", "\u180E", "\u17B4", "\u00AD", "\uFEFF"];
+    const names = [...hidden.map((c) => `H${c}one Support`), "\u04BBone Support", "\u04BAone Support"];
+    const r = await adminQuery(`select n, public.hone_studio_name_is_reserved(n) as reserved from unnest($1::text[]) n`, [names]);
+    for (const row of r.rows) {
+      expect(row.reserved, JSON.stringify(row.n)).toBe(true);
+      expect(isReservedStudioName(row.n), JSON.stringify(row.n)).toBe(true);
+    }
+    expect(r.rows).toHaveLength(names.length);
+  });
 });

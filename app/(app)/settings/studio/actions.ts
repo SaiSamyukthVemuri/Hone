@@ -46,7 +46,7 @@ export async function updateStudioAction(formData: FormData): Promise<ActionResu
   if (!name) {
     return actionFailed("Enter a studio name, then save again.");
   }
-  if (isReservedStudioName(name)) {
+  if (name !== studio.name && isReservedStudioName(name)) {
     return actionFailed(RESERVED_STUDIO_NAME_MESSAGE);
   }
 

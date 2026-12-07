@@ -4,10 +4,12 @@
 -- `studios.name` straight through the Data API ("studios: owners update", 0001), skipping the app's checks. This adds
 -- the rules to the table itself:
 --   1. studios_slug_format_ck: a slug is lowercase letters, digits and inner hyphens, 1-64 characters (the app's
---      STUDIO_SLUG_RE). Read-only production count on 7 Dec: 0 of 9 rows outside it, so it is validated at once.
+--      STUDIO_SLUG_RE). Read-only production count on 7 Dec: 0 of 9 rows outside it, so it is added validated; a
+--      NOT VALID then VALIDATE pair in one transaction would hold the same lock for the same scan.
 --   2. studios_identity_guard: a slug written or changed must not be a reserved word or start with 'hone-', and a
---      name written or changed must not be "Hone" or start with the word Hone (after folding fullwidth, invisible and
---      Cyrillic/Greek lookalike letters). A trigger, not a CHECK, because it must judge only NEW values: production
+--      name written or changed must not be "Hone" or start with the word Hone (after folding fullwidth, invisible, bidi
+--      and variation-selector characters and Cyrillic/Greek lookalike letters). A trigger, not a CHECK, because it must
+--      judge only NEW values: production
 --      had 1 older studio whose slug and name already read as Hone's on 7 Dec, and a CHECK would refuse every later
 --      save of that row (timezone, email settings). That row keeps its values until it is renamed.
 -- The app copy is lib/studios/reserved-identity.ts; tests/lib/studios/reserved-identity.test.ts pins the two together.
@@ -33,8 +35,7 @@ end;
 $$;
 
 alter table public.studios
-  add constraint studios_slug_format_ck check (slug ~ '^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$') not valid;
-alter table public.studios validate constraint studios_slug_format_ck;
+  add constraint studios_slug_format_ck check (slug ~ '^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$');
 
 create function public.hone_studio_slug_is_reserved(p_slug text) returns boolean
 language sql immutable set search_path = '' as $$
@@ -61,10 +62,10 @@ declare
   s text;
 begin
   if p_name is null then return false; end if;
-  s := regexp_replace(p_name, '[\u00AD\u200B-\u200D\u2060\uFEFF]', '', 'g');
+  s := regexp_replace(p_name, '[\u00AD\u034F\u061C\u17B4\u17B5\u180B-\u180F\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFE00-\uFE0F\uFEFF\U000E0000-\U000E007F\U000E0100-\U000E01EF]', '', 'g');
   s := normalize(s, NFKC);
   -- Cyrillic and Greek letters drawn like h, o, n, e; both cases, because lower() does not fold them under C collation.
-  s := translate(s, 'НнΗηОоΟοΝνЕеΕε', 'hhhhoooonneeee');
+  s := translate(s, 'НҺһнΗηОоΟοΝνЕеΕε', 'hhhhhhoooonneeee');
   s := lower(s);
   s := regexp_replace(s, '^[^a-z0-9]+', '');
   return s ~ '^hone([^a-z0-9]|$)';

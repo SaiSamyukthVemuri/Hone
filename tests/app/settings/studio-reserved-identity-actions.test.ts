@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   redirects: [] as string[],
   error: null as { code?: string; message: string } | null,
   currentSlug: "willow-studio" as string | null,
+  currentName: "Willow Studio" as string,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -20,7 +21,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
     practitioner: { role: "owner" },
-    studio: { id: "s1", slug: state.currentSlug },
+    studio: { id: "s1", slug: state.currentSlug, name: state.currentName },
   }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -42,6 +43,7 @@ beforeEach(() => {
   state.redirects.length = 0;
   state.error = null;
   state.currentSlug = "willow-studio";
+  state.currentName = "Willow Studio";
 });
 
 async function saveSlug(slug: string): Promise<string> {
@@ -52,10 +54,11 @@ async function saveSlug(slug: string): Promise<string> {
   return state.redirects[0];
 }
 
-async function saveName(name: string) {
+async function saveName(name: string, legalEntityName?: string) {
   const { updateStudioAction } = await import("@/app/(app)/settings/studio/actions");
   const f = new FormData();
   f.set("name", name);
+  if (legalEntityName !== undefined) f.set("legal_entity_name", legalEntityName);
   return updateStudioAction(f);
 }
 
@@ -95,6 +98,18 @@ describe("studio details", () => {
     state.error = { code: "23514", message: "studio_name_reserved" };
     const r = await saveName("Willow");
     expect(r).toEqual({ ok: false, error: expect.stringMatching(/can't start with Hone/i) });
+  });
+
+  it("a studio whose name already reads as Hone's (from before 0436) can still save its other details unchanged", async () => {
+    state.currentName = "Hone Physio";
+    expect(await saveName("Hone Physio", "Physio Ltd")).toEqual({ ok: true });
+    expect(state.writes).toEqual([{ name: "Hone Physio", legal_entity_name: "Physio Ltd" }]);
+  });
+
+  it("CONTROL: that studio is still refused when it changes its name to another Hone name", async () => {
+    state.currentName = "Hone Physio";
+    expect(await saveName("Hone Support")).toEqual({ ok: false, error: expect.stringMatching(/can't start with Hone/i) });
+    expect(state.writes).toHaveLength(0);
   });
 
   it("CONTROL: an ordinary name is saved", async () => {

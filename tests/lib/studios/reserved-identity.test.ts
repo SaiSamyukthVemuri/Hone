@@ -2,6 +2,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
+  INVISIBLE_NAME_CHARS,
+  RESERVED_STUDIO_NAME_RE,
   RESERVED_STUDIO_SLUGS,
   RESERVED_STUDIO_SLUG_PREFIX,
   STUDIO_SLUG_RE,
@@ -38,6 +40,23 @@ describe("the reserved slug list agrees with migration 0436", () => {
 
   it("enforces the same slug shape", () => {
     expect(SQL).toContain(`'${STUDIO_SLUG_RE.source}'`);
+  });
+
+  it("strips the same invisible, bidi and variation-selector characters as the app", () => {
+    const m = /regexp_replace\(p_name, '\[([^\]]+)\]', '', 'g'\)/.exec(SQL);
+    expect(m, "0436 strips one character class from the name").not.toBeNull();
+    expect(m![1]).toBe(`${INVISIBLE_NAME_CHARS}\\U000E0000-\\U000E007F\\U000E0100-\\U000E01EF`);
+  });
+
+  it("judges the folded name with the same final pattern and leading strip as the app", () => {
+    const body = between("create function public.hone_studio_name_is_reserved(", "$$;");
+    expect(body).toContain("s := regexp_replace(s, '^[^a-z0-9]+', '');");
+    const sqlPattern = /return s ~ '([^']+)';/.exec(body)?.[1];
+    expect(sqlPattern).toBe("^hone([^a-z0-9]|$)");
+    const sqlRe = new RegExp(sqlPattern!);
+    for (const folded of ["hone", "hone studio", "hone-x", "hone.", "honest", "hone1", "honey", "xhone", ""]) {
+      expect(sqlRe.test(folded), folded).toBe(RESERVED_STUDIO_NAME_RE.test(folded));
+    }
   });
 
   it("folds the same lookalike letters as the app", () => {
@@ -87,6 +106,17 @@ describe("the reserved studio name rule", () => {
     "\u041D\u043En\u0435 Support", // Cyrillic H, o and e
     "H\u200Bone Security", // zero-width space
     "\u0397\u039F\u039D\u0395", // Greek capitals
+    "H\u200Eone Support", // left-to-right mark
+    "H\u202Eone Support", // right-to-left override
+    "H\u2066one\u2069 Support", // bidi isolate
+    "H\u2061one Support", // function application
+    "H\u2064one Support", // invisible plus
+    "H\u034Fone Support", // combining grapheme joiner
+    "H\uFE0Fone Support", // variation selector 16
+    "H\u{E0100}one Support", // supplementary variation selector
+    "H\u180Eone Support", // Mongolian vowel separator
+    "\u04BBone Support", // Cyrillic shha
+    "\u04BAone Support", // Cyrillic capital shha
   ])("refuses %j", (name) => expect(isReservedStudioName(name)).toBe(true));
 
   it.each(["Honest Physio", "Honey Laser", "Studio Hone", "Phone Spa", "Hone2Fit", "Willow"])("allows %j", (name) =>

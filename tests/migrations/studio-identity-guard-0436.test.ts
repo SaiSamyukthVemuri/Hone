@@ -32,7 +32,7 @@ describe("0436 studio identity guard", () => {
 
   it("validates the slug shape and judges reserved values only when they are written or changed", () => {
     const c = normalizeSql(stripComments(UP));
-    expect(c).toContain("alter table public.studios validate constraint studios_slug_format_ck;");
+    expect(c).not.toContain("not valid");
     expect(c).toContain("before insert or update of slug,name on public.studios");
     expect(c).toContain("(tg_op = 'INSERT' or new.slug is distinct from old.slug)");
     expect(c).toContain("(tg_op = 'INSERT' or new.name is distinct from old.name)");
