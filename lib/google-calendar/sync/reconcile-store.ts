@@ -29,6 +29,17 @@ function chunk<T>(arr: T[], size: number): T[][] {
   return out;
 }
 
+const LINK_COLUMNS = "id, hone_entity_id, google_event_id, last_hone_version";
+
+function toLinkRow(r: Record<string, unknown>): ReconcileLinkRow {
+  return {
+    id: r.id as string,
+    honeEntityId: r.hone_entity_id as string,
+    googleEventId: (r.google_event_id as string | null) ?? null,
+    lastHoneVersion: Number(r.last_hone_version),
+  };
+}
+
 function toVersion(raw: unknown): number | null {
   if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
   if (typeof raw === "string" && raw.trim() !== "" && !Number.isNaN(Number(raw))) return Number(raw);
@@ -96,7 +107,7 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
     async pageActiveAppointmentLinks(studioId, afterId, limit) {
       let q = admin
         .from("calendar_event_links")
-        .select("id, hone_entity_id, google_event_id, last_hone_version")
+        .select(LINK_COLUMNS)
         .eq("studio_id", studioId)
         .eq("hone_entity_type", "appointment")
         .is("deleted_at", null)
@@ -105,36 +116,21 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
       if (afterId) q = q.gt("id", afterId);
       const { data, error } = await q;
       if (error) throw error;
-      return (data ?? []).map(
-        (r): ReconcileLinkRow => ({
-          id: r.id as string,
-          honeEntityId: r.hone_entity_id as string,
-          googleEventId: (r.google_event_id as string | null) ?? null,
-          lastHoneVersion: Number(r.last_hone_version),
-        }),
-      );
+      return (data ?? []).map(toLinkRow);
     },
 
     async getActiveLinksForEntities(studioId, appointmentIds) {
       const map = new Map<string, ReconcileLinkRow>();
       for (const ids of chunk(appointmentIds, IN_CHUNK)) {
-        if (ids.length === 0) continue;
         const { data, error } = await admin
           .from("calendar_event_links")
-          .select("id, hone_entity_id, google_event_id, last_hone_version")
+          .select(LINK_COLUMNS)
           .eq("studio_id", studioId)
           .eq("hone_entity_type", "appointment")
           .is("deleted_at", null)
           .in("hone_entity_id", ids);
         if (error) throw error;
-        for (const r of data ?? []) {
-          map.set(r.hone_entity_id as string, {
-            id: r.id as string,
-            honeEntityId: r.hone_entity_id as string,
-            googleEventId: (r.google_event_id as string | null) ?? null,
-            lastHoneVersion: Number(r.last_hone_version),
-          });
-        }
+        for (const r of data ?? []) map.set(r.hone_entity_id as string, toLinkRow(r));
       }
       return map;
     },
@@ -142,26 +138,19 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
     async getActiveLinkById(studioId, linkId) {
       const { data, error } = await admin
         .from("calendar_event_links")
-        .select("id, hone_entity_id, google_event_id, last_hone_version")
+        .select(LINK_COLUMNS)
         .eq("studio_id", studioId)
         .eq("id", linkId)
         .eq("hone_entity_type", "appointment")
         .is("deleted_at", null)
         .maybeSingle();
       if (error) throw error;
-      if (!data) return null;
-      return {
-        id: data.id as string,
-        honeEntityId: data.hone_entity_id as string,
-        googleEventId: (data.google_event_id as string | null) ?? null,
-        lastHoneVersion: Number(data.last_hone_version),
-      };
+      return data ? toLinkRow(data) : null;
     },
 
     async getAppointmentStates(studioId, appointmentIds) {
       const map = new Map<string, ReconcileApptState>();
       for (const ids of chunk(appointmentIds, IN_CHUNK)) {
-        if (ids.length === 0) continue;
         const { data, error } = await admin
           .from("appointments")
           .select("id, status, sync_version, cancellation_kind")
@@ -186,7 +175,6 @@ export function createSupabaseReconcileStore(admin: Admin): ReconcileStore {
       // abandoned create from a terminally-dead one (§3 placeholder review).
       const map = new Map<string, OpenJob[]>();
       for (const ids of chunk(appointmentIds, IN_CHUNK)) {
-        if (ids.length === 0) continue;
         const { data, error } = await admin
           .from("calendar_sync_outbox")
           .select("hone_entity_id, op_type, status, payload")
