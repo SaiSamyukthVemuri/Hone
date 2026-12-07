@@ -44,6 +44,10 @@ export async function updateStudioAction(formData: FormData): Promise<ActionResu
   if (practitioner.role !== "owner") {
     return actionFailed("Only the studio owner can change studio settings.");
   }
+  const renderedStudioId = formData.get("rendered_studio_id");
+  if (typeof renderedStudioId === "string" && renderedStudioId !== studio.id) {
+    return actionFailed("This page was opened for a different studio. Reload it, then save again.");
+  }
 
   const name = nullableString(formData.get("name"));
   if (!name) {
