@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// HON-130: the draft actions take studio and practitioner from the SESSION, refuse with a closed code and store NOTHING while the
+// server-side switch is off, and never put draft text in a log.
 const S = "11111111-1111-4111-8111-111111111111";
 const C = "33333333-3333-4333-8333-333333333333";
 const W = "44444444-4444-4444-8444-444444444444";
@@ -9,14 +12,18 @@ const logs = vi.hoisted(() => [] as string[]);
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc, from: () => ({ select: () => ({ eq: async () => ({ data: [], error: null }) }) }) }) }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ studio: { id: S }, practitioner: { id: "p1" } }) }));
 vi.mock("@/lib/logging/safe-log", () => ({ safeLog: { error: (m: string) => logs.push(m), info: (m: string) => logs.push(m) } }));
+
 import { discardNoteDraftAction, saveNoteDraftAction } from "@/app/(app)/clients/[id]/note-draft-actions";
 import { loadNoteDrafts } from "@/lib/note-drafts/load-drafts";
+
 const input = { key: { clientId: C, kind: "consultation" as const, target: "new" }, fields: { body: "SECRET CLINICAL TEXT" }, expectedRevision: 0, writer: W, scope: `p1:${S}`, generation: G };
+
 beforeEach(() => {
   rpc.mockReset();
   logs.length = 0;
   delete process.env.HONE_NOTE_DRAFTS_STUDIO_IDS;
 });
+
 describe("switch OFF (the default in every environment)", () => {
   it("save refuses with the closed code and calls NOTHING in the database", async () => {
     expect(await saveNoteDraftAction(input)).toEqual({ status: "disabled" });
@@ -37,6 +44,7 @@ describe("switch OFF (the default in every environment)", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 });
+
 describe("switch ON for this studio", () => {
   beforeEach(() => {
     process.env.HONE_NOTE_DRAFTS_STUDIO_IDS = S;
@@ -66,14 +74,15 @@ describe("switch ON for this studio", () => {
   });
   it("a conflict returns the stored draft sanitised; cleared / gone / refused pass through as closed codes", async () => {
     rpc.mockResolvedValueOnce({ data: [{ status: "conflict", revision: 4, fields: { body: "theirs", evil: 1 }, updated_at: "t", generation: G2 }], error: null });
-    expect(await saveNoteDraftAction(input)).toEqual({ status: "conflict", revision: 4, fields: { body: "theirs" }, savedAt: "t", generation: G2 });
+    expect(await saveNoteDraftAction(input)).toEqual({ status: "conflict", revision: 4, fields: { body: "theirs" }, savedAt: "t", generation: G2 }); // the OTHER lifecycle's generation, so Keep mine / Use theirs can take it over
     rpc.mockResolvedValueOnce({ data: [{ status: "cleared", revision: 7, fields: {}, updated_at: null }], error: null });
-    expect(await saveNoteDraftAction(input)).toEqual({ status: "cleared", revision: 7 });
+    expect(await saveNoteDraftAction(input)).toEqual({ status: "cleared", revision: 7 }); // the tombstone's revision, so a fresh session can continue from it
     for (const status of ["gone", "refused"]) {
       rpc.mockResolvedValueOnce({ data: [{ status, revision: 0, fields: {}, updated_at: null }], error: null });
       expect(await saveNoteDraftAction(input)).toEqual({ status });
     }
   });
+
   it("a save or discard sent under ANOTHER identity's scope (a different user signed in elsewhere) is refused before any database call", async () => {
     process.env.HONE_NOTE_DRAFTS_STUDIO_IDS = S;
     expect(await saveNoteDraftAction({ ...input, scope: `someone-else:${S}` })).toEqual({ status: "refused" });
@@ -81,8 +90,9 @@ describe("switch ON for this studio", () => {
     expect(await discardNoteDraftAction(input.key, `someone-else:${S}`, G)).toEqual({ ok: false });
     expect(rpc).not.toHaveBeenCalled();
     rpc.mockResolvedValueOnce({ data: [{ status: "ok", revision: 1, fields: { body: "x" }, updated_at: "t" }], error: null });
-    expect((await saveNoteDraftAction(input)).status).toBe("ok");
+    expect((await saveNoteDraftAction(input)).status).toBe("ok"); // the matching scope still works
   });
+
   it("a discard the database did not confirm (false: no live draft of that generation) is NOT reported as ok", async () => {
     rpc.mockResolvedValueOnce({ data: false, error: null });
     expect(await discardNoteDraftAction(input.key, input.scope, G)).toEqual({ ok: false });

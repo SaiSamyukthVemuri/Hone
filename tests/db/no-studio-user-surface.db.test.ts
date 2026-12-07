@@ -13,6 +13,65 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+
+// NO-STUDIO USER SURFACE CENSUS (Insurance U-2, 7 Nov).
+//
+// WHY: the tracked supabase/config.toml has enable_signup = true. If hosted
+// matches, ANY person can create an auth user with the public anon key,
+// independent of any signup page. The invite-only guarantee therefore rests on
+// the database, not on closing signups. This file measures what an AUTHENTICATED
+// USER WITH NO STUDIO (an auth.users row, no practitioner, no receptionist row,
+// no invitation) can actually reach, and lists every reachable item.
+//
+// It changes no product code and writes nothing durable (every probe is rolled
+// back to a savepoint). Synthetic ids only.
+//
+// MODES
+//   HONE_CENSUS_REPORT=1  write the full census to HONE_CENSUS_OUT (JSON) and
+//                         print it; the pin assertion is skipped. Use this to
+//                         record or refresh the reachable set.
+//   default               also asserts the reachable set equals PINNED below,
+//                         so a NEW reachable item fails and names itself.
+//
+// WHAT "REACHABLE" MEANS HERE
+//   function  executes without error as the stranger with fixture arguments
+//             (arguments are built from real fixture ids, so a function that
+//             needs membership reaches its gate and errors).
+//   table     the stranger can SELECT/INSERT/UPDATE/DELETE at least one
+//             statement without an RLS or privilege error. A SELECT that
+//             returns zero rows still counts as "reachable, empty": the privilege
+//             and policy let the statement run, and a later data change could
+//             make it return rows.
+//   policy    a policy on a table granted to authenticated whose expression
+//             does not call a membership/ownership/uid check.
+//   storage   buckets and storage.objects policies applicable to authenticated.
+
+// WHAT THIS DOES NOT CLAIM. The 51 pinned functions are the set that RAN for a no-studio user in
+// the seeded local fixture. That is a reviewed list, not a proof that they are harmless, and the
+// census does not scrub or otherwise vouch for the report it writes. Behavioural role-check
+// proofs (valid fixture ids, an asserted refusal, a rolled-back scratch copy that stops
+// refusing) exist for: record/supersede_appointment_settlement, set_new_client_admission_mode,
+// receptionist_move_appointment (scratch RED) and receptionist_cancel/create_appointment (stranger
+// refused; removing the desk gate leaves the shared core's own refusal, so no RED) (no authorised-caller
+// control: no receptionist fixture), and the four own-identity RPCs (valid args plus a member control).
+// Covered by SOURCE READING ONLY, no behavioural proof here: archive_treatment_image,
+// set_treatment_image_note, edit_client_pinned_note, reconcile_my_pending_invitation,
+// realtime.send (S1, hosted read), graphql_public.graphql (S2, hosted read).
+// The four 0298 dismissal functions (dismiss/restore/restore_if_latest/list_dismissed_attention) have
+// behavioural proofs in the S5 block at the end of this file.
+
+
+/**
+ * A policy whose ONLY identity term is "auth.uid() is not null" (or the (select auth.uid()) form)
+ * admits every signed-in account, including one with no studio, exactly like a literal true. It
+ * is NOT a membership check. Exported pure so a sample test can prove the detector can fire.
+ *
+ * KNOWN LIMITS (Insurance Z-2): the helper exemption is a SUBSTRING test, so any expression that
+ * merely contains is_studio_member / is_studio_owner / can_* / is_platform_admin is exempt whatever
+ * the boolean structure ("auth.uid() IS NOT NULL OR is_studio_member(studio_id)" admits every
+ * signed-in account and is NOT flagged), and `can_[a-z_]+` also matches a column that starts with
+ * "can_". Both are contrived today; this is a tripwire, not a policy prover.
+ */
 export function uidOnlyPolicy(expr: string): boolean {
   const e = expr.toLowerCase().replace(/\s+/g, " ");
   if (!/auth\.uid\(\)/.test(e)) return false;
@@ -20,9 +79,22 @@ export function uidOnlyPolicy(expr: string): boolean {
   const rest = e.replace(/\(?\s*(?:select\s+)?auth\.uid\(\)(?:\s+as\s+uid)?\s*\)?\s+is\s+not\s+null/g, "");
   return !/auth\.uid\(\)/.test(rest);
 }
+
+/**
+ * USING and WITH CHECK are evaluated SEPARATELY (Insurance Z-1): a FOR ALL / UPDATE policy with
+ * `using (auth.uid() is not null)` and a real membership WITH CHECK still exposes every row to
+ * SELECT/UPDATE/DELETE, and a concatenation would let the leftover auth.uid() hide it.
+ */
 export function uidOnlyPolicyRow(qual: string | null | undefined, withCheck: string | null | undefined): boolean {
   return (!!qual && uidOnlyPolicy(qual)) || (!!withCheck && uidOnlyPolicy(withCheck));
 }
+
+/**
+ * BROADER tripwire (Privacy R-2): the bare `auth.uid() is not null` term appears ANYWHERE in the expression,
+ * including `is_studio_member(...) OR auth.uid() is not null`, which the strict detector's helper exemption
+ * lets through. It also fires on a legitimate `auth.uid() is not null AND <membership>`; every hit is pinned
+ * by name so a human reads each one.
+ */
 export function uidBareTerm(expr: string): boolean {
   const e = expr.toLowerCase().replace(/\s+/g, " ");
   return /\(?\s*(?:select\s+)?auth\.uid\(\)(?:\s+as\s+uid)?\s*\)?\s+is\s+not\s+null/.test(e);
@@ -30,6 +102,8 @@ export function uidBareTerm(expr: string): boolean {
 export function uidBareTermRow(qual: string | null | undefined, withCheck: string | null | undefined): boolean {
   return (!!qual && uidBareTerm(qual)) || (!!withCheck && uidBareTerm(withCheck));
 }
+
+/** Policies (applicable to authenticated) that are uid-only (strict) or contain the bare term (broad), judged per expression. */
 async function scanUidOnly(run: (sql: string) => Promise<{ rows: J[] }>): Promise<{ strict: string[]; bare: string[] }> {
   const { rows } = await run(
     `select schemaname||'.'||tablename||' '||policyname||' ['||cmd||']' p, qual, with_check
@@ -43,21 +117,33 @@ async function scanUidOnly(run: (sql: string) => Promise<{ rows: J[] }>): Promis
     bare: rows.filter((r) => uidBareTermRow(r.qual, r.with_check)).map((r) => r.p as string),
   };
 }
+
+/**
+ * LOOPBACK-ONLY check (Insurance Y-1). It uses local-env's VALIDATED API URL (the explicit variable, or the
+ * default stack when CI leaves E2E_SUPABASE_URL unset: Codex P1 #4500640473). It does not prove the stack is
+ * the OWNED one; that is vitest.db.config.ts' paired-target guard (#879).
+ */
 function assertOwnedLocalPair(): void {
   assertLoopbackPair(resolveLocalDbUrl(), apiUrlInForce(process.env, VALIDATED_API_URL));
 }
+
+/** Any SQLSTATE in class 23 (integrity constraint violation), including 23P01 exclusion violations. */
 const INSERT_CONSTRAINT = /^err:23[0-9A-Z]{3}$/;
+/** An insert outcome that is neither landed, a privilege/RLS refusal (42501) nor a class-23 error. */
 const insertUnclassified = (v: string) => !!v && !v.startsWith("ok:") && v !== "err:42501" && !INSERT_CONSTRAINT.test(v);
+
 type J = Record<string, any>;
-let A: SeededStudio;
-let M: { userId: string; practitionerId: string };
-let S: string;
+let A: SeededStudio; // a real studio, so membership-gated functions reach their gate
+let M: { userId: string; practitionerId: string }; // member control
+let S: string; // the no-studio stranger
 const real: J = {};
+
 async function newUser(label: string): Promise<string> {
   const id = randomUUID();
   await adminQuery("insert into auth.users (id,email) values ($1,$2)", [id, `${label}-${id.slice(0, 8)}@harness.local`]);
   return id;
 }
+
 async function outcome(q: (t: string, p?: unknown[]) => Promise<any>, sql: string): Promise<string> {
   await q("savepoint probe");
   try {
@@ -69,9 +155,12 @@ async function outcome(q: (t: string, p?: unknown[]) => Promise<any>, sql: strin
     return "err:" + ((e as { code?: string }).code ?? "?");
   }
 }
+
 async function asJwt<T>(userId: string, fn: (q: (t: string, p?: unknown[]) => Promise<any>) => Promise<T>): Promise<T> {
+  // asUser commits; we only ever run savepoint-rolled-back probes inside it.
   return asUser(userId, (q) => fn(q as any));
 }
+
 beforeAll(async () => {
   A = await seedStudio("nsu");
   M = await seedMember(A, "nsu-m");
@@ -83,6 +172,10 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
+
+// ---------------------------------------------------------------------------
+// 1) FUNCTIONS
+// ---------------------------------------------------------------------------
 async function functionCensus() {
   const fns = (
     await adminQuery(
@@ -121,6 +214,7 @@ async function functionCensus() {
     const stranger = await asJwt(S, (q) => outcome(q, sql));
     const member = await asJwt(M.userId, (q) => outcome(q, sql));
     const src: string = f.src ?? "";
+    // Heuristic for "body checks identity or membership"; a SIGNAL for review, not proof.
     const checksIdentity = /auth\.uid\(\)|is_studio_member|is_studio_owner|request\.jwt|current_setting\(/.test(src);
     rows.push({
       fn: `${f.sch}.${f.proname}(${f.a})`.slice(0, 140),
@@ -133,6 +227,10 @@ async function functionCensus() {
   }
   return rows;
 }
+
+// ---------------------------------------------------------------------------
+// 2) TABLES + POLICIES
+// ---------------------------------------------------------------------------
 async function tableCensus() {
   const tables = (
     await adminQuery(
@@ -165,6 +263,8 @@ async function tableCensus() {
       probes.update = await asJwt(S, (q) => outcome(q, `update ${fq} set ${col} = ${col}`));
     }
     if (t.d) probes.delete = await asJwt(S, (q) => outcome(q, `delete from ${fq}`));
+    // BEFORE INSERT row triggers run BEFORE the RLS WITH CHECK, so a 23xxx error on a table
+    // that has one says nothing about whether the policy would have admitted the row.
     const beforeInsertTriggers = Number(
       (
         await adminQuery(
@@ -176,6 +276,7 @@ async function tableCensus() {
     );
     const nonMembership = pol.filter((p: J) => {
       const e = `${p.qual ?? ""} ${p.with_check ?? ""}`;
+      // A policy whose only identity term is `auth.uid() is not null` admits every signed-in account.
       return uidOnlyPolicyRow(p.qual, p.with_check) || !/auth\.uid\(\)|is_studio_member|is_studio_owner|studio_id|current_studio/.test(e);
     });
     out.push({
@@ -198,6 +299,10 @@ async function firstCol(sch: string, t: string): Promise<string> {
     )
   ).rows[0].c as string;
 }
+
+// ---------------------------------------------------------------------------
+// 3) STORAGE
+// ---------------------------------------------------------------------------
 async function storageCensus() {
   const buckets = (await adminQuery(`select id, public, file_size_limit, allowed_mime_types from storage.buckets order by 1`)).rows;
   const pol = (
@@ -211,6 +316,12 @@ async function storageCensus() {
     localObjectPolicies: pol.map((p: J) => ({ name: p.policyname, cmd: p.cmd, roles: p.roles, qual: String(p.qual).slice(0, 200) })),
   };
 }
+
+// ---------------------------------------------------------------------------
+// 4) OWN-IDENTITY RPCs (the real question, per OPS): a user with NO practitioner
+//    row calls set_own_* / update_own_*. Each must RAISE, or succeed while
+//    leaving no row owned by that user in ANY table with a user_id column.
+// ---------------------------------------------------------------------------
 async function ownIdentityCensus() {
   const fns = (
     await adminQuery(
@@ -232,6 +343,9 @@ async function ownIdentityCensus() {
   const typeName = async (oid: number) => (await adminQuery("select format_type($1,null) t", [oid])).rows[0].t as string;
   const lit = (t: string): string =>
     t === "uuid" ? `'${randomUUID()}'::uuid` : t === "text" ? "'x'::text" : t === "boolean" ? "true" : ["integer", "smallint", "bigint"].includes(t) ? `1::${t}` : t === "jsonb" ? "'{}'::jsonb" : `null::${t}`;
+  // VALID-shape arguments against a REAL studio, so the call reaches its identity logic
+  // (own_practitioner_in_studio) instead of failing on argument shape. A member control
+  // must get a non-null result with the same arguments, which proves the shape is valid.
   const validArgs: Record<string, string[]> = {
     set_own_calendar_feed_token_hash: [`'${A.studioId}'::uuid`, `'${"a".repeat(64)}'::text`],
     set_own_default_machine_frequency: [`'${A.studioId}'::uuid`, `'13.56 MHz'::text`],
@@ -269,6 +383,9 @@ async function ownIdentityCensus() {
         await q("rollback to savepoint own");
         return "raised:" + ((e as { code?: string }).code ?? "?");
       }
+      // The call succeeded. Count rows the stranger now owns, as the OWNER role
+      // (the stranger has no SELECT on some of these tables, which would otherwise
+      // be mistaken for the function raising). The rollback restores the role.
       try {
         await q("reset role");
         let leaked = 0;
@@ -286,17 +403,28 @@ async function ownIdentityCensus() {
   }
   return results;
 }
+
+// ---------------------------------------------------------------------------
+// the census run
+// ---------------------------------------------------------------------------
 let report: J = {};
+
 describe("no-studio authenticated user: what can be reached", () => {
   it("builds the census (functions, tables, storage)", async () => {
     const fns = await functionCensus();
     const tables = await tableCensus();
     const storage = await storageCensus();
     const ownIdentity = await ownIdentityCensus();
+
+    // Positive controls: the probes can distinguish a member from a stranger.
     expect(fns.length, "census saw too few functions to be meaningful").toBeGreaterThan(40);
     expect(fns.filter((f) => f.memberDiffers).length, "a member must reach functions the stranger cannot, or the probe proves nothing").toBeGreaterThan(5);
     expect(tables.length).toBeGreaterThan(80);
+
     const reachableFns = fns.filter((f) => f.strangerOk);
+    // A table is reachable only if the stranger SEES a row, or a write statement
+    // succeeds and affects a row / an insert lands. An empty SELECT that merely runs
+    // is privilege+RLS working, not reach.
     const rowsSeen = (v: string) => /"n":"?([1-9]\d*)/.test(v);
     const wroteRows = (v: string) => v.startsWith("ok:") && !/:0$/.test(v) && !/:$/.test(v);
     const literalTrueSelect = new Set<string>(
@@ -309,22 +437,39 @@ describe("no-studio authenticated user: what can be reached", () => {
         )
       ).rows.map((r: J) => r.t as string),
     );
+    // Data-dependent facts (a row another suite happened to seed) are NOT pinned: the db lane
+    // runs every file on one database. They are asserted instead: a stranger may see rows only
+    // in a table whose SELECT policy is a literal true (itself pinned below), and no UPDATE or
+    // DELETE may land a row anywhere.
     const leaks = tables
       .filter((t) => {
         const p = t.strangerProbes as Record<string, string>;
         return (rowsSeen(p.select ?? "") && !literalTrueSelect.has(t.table)) || wroteRows(p.update ?? "") || wroteRows(p.delete ?? "");
       })
       .map((t) => t.table as string);
+    // Structural, fixture-independent: the insert reached the table's own constraints, i.e. the
+    // policy admitted it (no BEFORE INSERT trigger ran ahead of RLS), or it simply landed.
     const reachableTables = tables.filter((t) => {
       const p = t.strangerProbes as Record<string, string>;
       return (p.insert ?? "").startsWith("ok:") || (t.beforeInsertTriggers === 0 && INSERT_CONSTRAINT.test(p.insert ?? ""));
     });
+    // A constraint error on insert where a BEFORE trigger exists: neither reached nor refused.
     const insertIndeterminate = tables
       .filter((t) => t.beforeInsertTriggers > 0 && INSERT_CONSTRAINT.test((t.strangerProbes as Record<string, string>).insert ?? ""))
       .map((t) => t.table as string);
+    // Anything else the insert probe returned (a code we have not classified) must be listed, not ignored.
     const insertOther = tables
       .filter((t) => insertUnclassified((t.strangerProbes as Record<string, string>).insert ?? ""))
       .map((t) => `${t.table} ${(t.strangerProbes as Record<string, string>).insert}`);
+    // Z-4. Insert outcomes that a BEFORE trigger answered ahead of RLS are resolved at TWO layers.
+    //  (a) trigger layer: a VALID row naming a REAL parent from the seeded studio. The stranger is expected to
+    //      get P0001 (the parent is invisible to the invoker trigger); a studio MEMBER's identical row must LAND
+    //      (rolled-back savepoint). Only if the member control lands is it classed "refused at the parent
+    //      lookup"; otherwise the probe is wrong and the table stays unclassified.
+    //  (b) policy layer: in a ROLLED-BACK transaction, as the owner role, disable the user triggers, then run
+    //      the same valid row as the stranger (expect 42501 from the policy) and as the member (must LAND).
+    //      pg_trigger.tgenabled is asserted restored afterwards. LOCAL OWNED STACK ONLY.
+    // Tables with no valid-row builder keep a weaker default-values probe, labelled as such.
     assertOwnedLocalPair();
     const toResolve = Array.from(new Set([...insertIndeterminate, ...insertOther.map((x) => x.split(" ")[0])])).sort();
     const planId = randomUUID();
@@ -336,6 +481,8 @@ describe("no-studio authenticated user: what can be reached", () => {
       "public.clients": { sql: "insert into public.clients (studio_id, name) values ($1,'census scratch client')", args: [A.studioId] },
       "public.treatment_plan_stages": { sql: "insert into public.treatment_plan_stages (plan_id, studio_id, how_often_unit, visit_length_minutes, stage_length_value, stage_length_unit) values ($1,$2,'weekly',30,4,'weeks')", args: [planId, A.studioId] },
     };
+    // Returns the SQLSTATE; the exception MESSAGE (never row text: uuids and quoted values are masked) is kept
+    // in `lastMessage` so a trigger-layer refusal is evidence, not inference (Insurance Y-2).
     let lastMessage = "";
     const maskMessage = (m: string) =>
       m.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, "<uuid>").replace(/\(.*?\)=\(.*?\)/g, "(<cols>)=(<values>)").slice(0, 140);
@@ -352,8 +499,11 @@ describe("no-studio authenticated user: what can be reached", () => {
         await q("rollback to savepoint ins");
       }
     };
+    // V-1/H-1: the guard trigger's own sentence per table. client_clinical_notes words it "a visible clients row" (its parent lookup is
+    // visibility-based); the other three say "an existing ... row". A different P0001 stays unclassified instead of passing as this one.
     const PARENT_LOOKUP_SENTENCE: Record<string, RegExp> = { "public.client_clinical_notes": /does not reference a visible clients row/ };
     const insertResolved: J[] = [];
+    // N-2: the scratch plan is removed even when a probe throws mid-loop.
     try {
       for (const fq of toResolve) {
         const [sch, tbl] = fq.split(".");
@@ -366,10 +516,13 @@ describe("no-studio authenticated user: what can be reached", () => {
         ).rows.map((r: J) => String(r.with_check ?? ""));
         const valid = VALID[fq];
         if (!valid) {
+          // No INSERT/ALL policy applicable to authenticated or public means RLS default-denies every insert,
+          // whatever the row: assert that from pg_policies (Privacy W-1). Otherwise fall back to a weak probe.
           if (checks.length === 0) {
             insertResolved.push({ table: fq, verdict: "no-insert-policy(RLS default-deny)", rawWithTriggersOff: "n/a", insertWithCheck: [] });
             continue;
           }
+          // Weak probe: a default-values row names no studio, so a refusal says only "refused for a null-studio row".
           let raw = "";
           const c = new Client({ connectionString: resolveLocalDbUrl() });
           await c.connect();
@@ -387,14 +540,19 @@ describe("no-studio authenticated user: what can be reached", () => {
           insertResolved.push({ table: fq, verdict, rawWithTriggersOff: raw, insertWithCheck: checks.map((w) => w.slice(0, 160)) });
           continue;
         }
+        // (a) trigger layer, triggers ENABLED.
         const aStranger = await asJwt(S, (q) => tryInsert(q, valid.sql, valid.args));
         const aStrangerMessage = lastMessage;
+        // Control = the studio OWNER: a plain practitioner is refused by some of these tables' policies, which
+        // would make the probe look invalid for the wrong reason.
         const aMember = await asJwt(A.userId, (q) => tryInsert(q, valid.sql, valid.args));
         const layerA =
           aStranger === "42501" && aMember === "landed" ? "refused-by-policy-with-triggers-enabled"
+          // V-1/H-1: the SPECIFIC trigger sentence, not merely a non-empty message, so another P0001 cannot pass as this refusal.
         : aStranger === "P0001" && (PARENT_LOOKUP_SENTENCE[fq] ?? /does not reference an existing/).test(aStrangerMessage) && aMember === "landed" ? "refused-at-parent-lookup"
           : aMember !== "landed" ? `unclassified(member-control:${aMember})`
           : `unclassified(stranger:${aStranger})`;
+        // (b) policy layer, triggers DISABLED in a scratch transaction.
         let bStranger = "";
         let bMember = "";
         const c = new Client({ connectionString: resolveLocalDbUrl() });
@@ -427,8 +585,9 @@ describe("no-studio authenticated user: what can be reached", () => {
         });
       }
     } finally {
-      await adminQuery("delete from public.treatment_plans where id = $1", [planId]);
+      await adminQuery("delete from public.treatment_plans where id = $1", [planId]); // scratch row, not left behind
     }
+    // Policies that grant to authenticated with no predicate at all.
     const unconditional = (
       await adminQuery(
         `select schemaname||'.'||tablename||' '||policyname||' ['||cmd||']' p from pg_policies
@@ -438,6 +597,8 @@ describe("no-studio authenticated user: what can be reached", () => {
           order by 1`,
       )
     ).rows.map((r: J) => r.p as string);
+    // Policies naming NO membership helper and NO auth.uid() at all (this list does not catch a policy whose
+    // only identity term is `auth.uid() is not null`; that is the separate uidonly detector below).
     const noHelper = (
       await adminQuery(
         `select schemaname||'.'||tablename||' '||policyname||' ['||cmd||']' p from pg_policies
@@ -471,10 +632,14 @@ describe("no-studio authenticated user: what can be reached", () => {
       storage,
       ownIdentity,
     };
+    // "Present" = the stack actually exposes functions in that schema to authenticated.
+    // (storage.objects/realtime.messages tables are NOT a safe signal: a stack started
+    // without storage-api/realtime can still carry the schemas' helper functions.)
     report.servicesPresent = {
       storage: fns.some((f) => String(f.fn).startsWith("storage.")),
       realtime: fns.some((f) => String(f.fn).startsWith("realtime.")),
     };
+    // H-2: checked here, on the object that is about to be saved, so it cannot depend on another test having run first.
     const serialised = JSON.stringify(report);
     expect(serialised.length, "empty report: the scrub check would prove nothing").toBeGreaterThan(1000);
     expect(serialised.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) ?? [], "the saved report must carry no uuid").toEqual([]);
@@ -484,6 +649,7 @@ describe("no-studio authenticated user: what can be reached", () => {
     if (out) writeFileSync(out, JSON.stringify(report, null, 1));
     console.log(`NO-STUDIO CENSUS counts: ${JSON.stringify(report.counts)}`);
   });
+
   it("service_practitioners has no INSERT policy for authenticated/public, and an owner insert is refused by RLS, not by a later constraint (V-2)", async () => {
     const pol = (
       await adminQuery(
@@ -492,6 +658,9 @@ describe("no-studio authenticated user: what can be reached", () => {
       )
     ).rows;
     expect(pol, "an INSERT/ALL policy appeared on service_practitioners: the default-deny pin is stale").toEqual([]);
+    // service_practitioners has a BEFORE INSERT guard trigger that answers (23514) ahead of RLS, so as in the census the trigger is
+    // disabled inside a rolled-back transaction to reach the policy layer. Random service/practitioner ids: if RLS admitted the row the
+    // FK would answer 23503; 42501 means RLS refused first. LOCAL OWNED STACK ONLY.
     assertOwnedLocalPair();
     let code = "";
     let message = "";
@@ -518,18 +687,23 @@ describe("no-studio authenticated user: what can be reached", () => {
     );
     expect(notRestored, "the guard trigger must be restored after the scratch run").toBe(0);
     expect(code).toBe("42501");
+    // L1-1: 42501 is also what a missing table privilege answers. Pin that the refusal is the POLICY layer: the privilege is held, and the
+    // message is the row-level-security one, not "permission denied for table".
     expect(
       (await adminQuery("select has_table_privilege('authenticated', 'public.service_practitioners', 'INSERT') p")).rows[0].p,
       "authenticated must hold INSERT here, or 42501 proves nothing about RLS",
     ).toBe(true);
     expect(message).toMatch(/row-level security/);
   });
+
   it("every own-identity RPC raises, or leaves no row owned by a no-studio user", () => {
     expect(report.ownIdentity.length, "the own-identity family must be non-empty or this proves nothing").toBeGreaterThan(2);
     const bad = report.ownIdentity.filter((r: J) => /^(LEAK|CHECK-ERROR)/.test(String(r.verdict)));
     expect(bad, "own-identity RPCs that keep data for a user with no studio, or a check that could not run").toEqual([]);
+    // Anti-vacuity: at least one must have actually run to completion and been counted.
     expect(report.ownIdentity.some((r: J) => r.verdict === "ok-no-owned-rows"), "no own-identity call ran to the leak check").toBe(true);
   });
+
   it("the auth.uid()-only detector can fire, and does not fire on real membership checks", () => {
     for (const bad of ["auth.uid() IS NOT NULL", "(auth.uid() IS NOT NULL)", "( SELECT auth.uid() AS uid) IS NOT NULL"]) {
       expect(uidOnlyPolicy(bad), bad).toBe(true);
@@ -538,16 +712,19 @@ describe("no-studio authenticated user: what can be reached", () => {
       expect(uidOnlyPolicy(ok), ok).toBe(false);
     }
   });
+
   it("USING and WITH CHECK are judged separately: a mixed pair is flagged (Z-1)", () => {
-    expect(uidOnlyPolicyRow("auth.uid() IS NOT NULL", "(user_id = auth.uid())")).toBe(true);
-    expect(uidOnlyPolicyRow("(user_id = auth.uid())", "auth.uid() IS NOT NULL")).toBe(true);
+    expect(uidOnlyPolicyRow("auth.uid() IS NOT NULL", "(user_id = auth.uid())")).toBe(true); // USING uid-only
+    expect(uidOnlyPolicyRow("(user_id = auth.uid())", "auth.uid() IS NOT NULL")).toBe(true); // WITH CHECK uid-only
     expect(uidOnlyPolicyRow("is_studio_member(studio_id)", "is_studio_member(studio_id)")).toBe(false);
     expect(uidOnlyPolicyRow(null, "(user_id = auth.uid())")).toBe(false);
+    // R-2: the OR form (strict misses it by design: the helper exemption), caught by the bare-term scan.
     expect(uidOnlyPolicyRow("is_studio_member(studio_id) OR auth.uid() IS NOT NULL", null)).toBe(false);
     expect(uidBareTermRow("is_studio_member(studio_id) OR auth.uid() IS NOT NULL", null)).toBe(true);
     expect(uidBareTermRow("(user_id = auth.uid())", "( SELECT auth.uid() AS uid) IS NOT NULL")).toBe(true);
     expect(uidBareTermRow("user_id = auth.uid()", "is_studio_member(studio_id)")).toBe(false);
   });
+
   it("the census scan flags a REAL scratch policy `using (auth.uid() is not null)` (created and rolled back inside the test) (Z-3)", async () => {
     assertOwnedLocalPair();
     const c = new Client({ connectionString: resolveLocalDbUrl() });
@@ -562,6 +739,7 @@ describe("no-studio authenticated user: what can be reached", () => {
       const hits = await scanUidOnly((sql) => c.query(sql));
       expect(hits.strict.some((h) => h.includes("zz_census_scratch zz_uid_only")), `strict scan: ${hits.strict.join(" | ")}`).toBe(true);
       expect(hits.strict.some((h) => h.includes("zz_member"))).toBe(false);
+      // R-2: the OR form slips past the strict detector (helper exemption) but the bare-term scan catches it.
       expect(hits.strict.some((h) => h.includes("zz_or"))).toBe(false);
       expect(hits.bare.some((h) => h.includes("zz_census_scratch zz_or")), `bare scan: ${hits.bare.join(" | ")}`).toBe(true);
       expect(hits.bare.some((h) => h.includes("zz_member"))).toBe(false);
@@ -572,12 +750,14 @@ describe("no-studio authenticated user: what can be reached", () => {
     const gone = (await adminQuery("select to_regclass('public.zz_census_scratch') t")).rows[0].t;
     expect(gone, "the scratch table must not survive the rollback").toBeNull();
   });
+
   it("payment_charge_attempts and stripe_account_provisioning_attempts have NO authenticated INSERT policy (RLS default-deny)", () => {
     const by = Object.fromEntries(report.insertResolved.map((r: J) => [r.table, r.verdict]));
     for (const t of ["public.payment_charge_attempts", "public.stripe_account_provisioning_attempts"]) {
       expect(by[t], t).toBe("no-insert-policy(RLS default-deny)");
     }
   });
+
   it("insert outcomes: a class-23 code of any kind is recognised; an unknown code is listed, never ignored", () => {
     for (const c of ["err:23502", "err:23503", "err:23505", "err:23514", "err:23P01"]) expect(INSERT_CONSTRAINT.test(c), c).toBe(true);
     for (const c of ["err:42501", "err:22P02", "err:42P01", "err:0A000"]) expect(INSERT_CONSTRAINT.test(c), c).toBe(false);
@@ -586,9 +766,11 @@ describe("no-studio authenticated user: what can be reached", () => {
     expect(insertUnclassified("err:23P01")).toBe(false);
     expect(insertUnclassified('ok:[]:1')).toBe(false);
   });
+
   it("no table leaks a row or accepts an update/delete for a no-studio user (fixture-independent)", () => {
     expect(report.tableLeaks, "a no-studio user saw rows in a table without a literal-true SELECT policy, or an UPDATE/DELETE landed").toEqual([]);
   });
+
   it("pins the reachable set (skipped in report mode)", () => {
     if (process.env.HONE_CENSUS_REPORT === "1") return;
     const names = [
@@ -602,6 +784,8 @@ describe("no-studio authenticated user: what can be reached", () => {
       ...report.tablesWithoutRls.map((t: string) => `rls-off ${t}`),
       ...report.tablesNonMembershipPolicies.flatMap((t: J) => t.policies.map((p: string) => `nonmember ${t.table} ${p}`)),
     ].sort();
+    // Services the CI db lane does not start (-x realtime,storage-api in ci.yml) have no
+    // such functions; their pin is asserted only when the service is present.
     const present = report.servicesPresent as Record<string, boolean>;
     const svcOf = (n: string) => (/^fn storage\./.test(n) ? "storage" : /^fn realtime\./.test(n) ? "realtime" : null);
     const skipped = Object.entries(present).filter(([, v]) => !v).map(([k]) => k);
@@ -610,6 +794,19 @@ describe("no-studio authenticated user: what can be reached", () => {
     expect(names.filter(inScope), "reachable-by-a-no-studio-user set changed; review every added item").toEqual(PINNED.filter(inScope).sort());
   });
 });
+
+// Core set (always asserted) plus storage/realtime entries (asserted only when that service
+// is in the stack; CI starts Supabase with -x ...,realtime,...,storage-api).
+// Recorded from the reviewed first run (report NO-STUDIO-SURFACE-*.json in the lane
+// handoff, 7 Nov, production chain through 0300, local stack). Every entry is a
+// function that RAN for a no-studio user (almost all return false/null/not_authorized
+// or an empty result by design) or a policy that grants with no predicate. Two tables
+// (waitlist, demo_requests) accept an anonymous insert by their literal-true policies;
+// four more returned a constraint error on insert from a table with a BEFORE INSERT
+// trigger, which runs ahead of the RLS check and so is INDETERMINATE, not reached.
+// Four more raised P0001 (a custom exception from a guard) on insert: unclassified, listed, not read as
+// refused or admitted. No other table showed a visible or writable row in the seeded local fixture. Storage is deferred to the
+// hosted catalog read. A NEW entry fails this test and must be reviewed.
 const PINNED: string[] = [
   "fn graphql_public.graphql(\"operationName\" text, query text, variables jsonb, extensions jsonb)",
   "fn public.appointment_transition_allowed(p_old_status text, p_new_status text)",
@@ -617,6 +814,11 @@ const PINNED: string[] = [
   "fn public.audit_actor_is_caller(target_actor_id uuid, target_studio_id uuid)",
   "fn public.can_read_client_legal_identity(target_studio_id uuid)",
   "fn public.can_use_client_legal_identity(target_studio_id uuid)",
+  // 0375 (client identification photo store). Classification: GATED HELPER, CONSTANT REFUSAL. Each is gated on
+  // client_id_photo_actor(studio), an ACTIVE owner or practitioner of THAT studio, and answers the same refusal for everyone else, in
+  // every studio state (tests/db/client-id-photo.db.test.ts pins it per actor): can_read (the RLS predicate) is false, enabled is false,
+  // wording_current returns zero rows. wording_current serves the one GLOBAL approved consent text, never a draft, and only to an
+  // active owner or practitioner; it is not studio data. The five commands that write all refuse a no-studio user and are not listed.
   "fn public.client_id_photo_can_read(p_studio_id uuid, p_client_id uuid)",
   "fn public.client_id_photo_enabled(p_studio_id uuid)",
   "fn public.client_id_photo_wording_current(p_studio_id uuid)",
@@ -624,7 +826,9 @@ const PINNED: string[] = [
   "fn public.discard_client_note_draft(p_studio_id uuid, p_client_id uuid, p_kind text, p_target text, p_generation uuid)",
   "fn public.dismiss_attention_item(p_studio uuid, p_item_key text, p_instance_token text)",
   "fn public.edit_client_pinned_note(p_studio_id uuid, p_client_id uuid, p_note_id uuid, p_original_text text, p_text text)",
+  // 0394 (HON-123): returns ZERO rows for anyone who is not the studio owner (proved in visit-payment-hardening F1), so a no-studio user reaches an empty read, nothing more.
   "fn public.get_visit_payment_position(p_studio_id uuid, p_appointment_id uuid)",
+  // 0394 (r4): the batch read and the review acknowledgement are owner-only inside the database: a no-studio user gets zero rows / not_found (proved in payment-refund-reviews).
   "fn public.get_visit_payment_positions(p_studio_id uuid, p_appointment_ids uuid[])",
   "fn public.is_studio_member(target_studio_id uuid)",
   "fn public.is_studio_owner(target_studio_id uuid)",
@@ -636,6 +840,10 @@ const PINNED: string[] = [
   "fn public.receptionist_create_appointment(p_studio_id uuid, p_target_practitioner_id uuid, p_client_id uuid, p_service_id uuid, p_starts_at tim",
   "fn public.receptionist_move_appointment(p_studio_id uuid, p_appointment_id uuid, p_target_practitioner_id uuid, p_expected_starts_at timestamp ",
   "fn public.reconcile_my_pending_invitation()",
+  // record_adjusted_appointment_settlement is deliberately NOT listed. It resolves the caller's studio membership FIRST
+  // (session_actor_practitioner raises for a stranger) and validates input afterwards, so the probe's placeholder arguments
+  // never complete for a no-studio user. record_appointment_settlement (below) validates first and returns an
+  // invalid_input row to anyone, which is why that one counts as reachable. S4 pins the adjusted command's refusal.
   "fn public.record_appointment_settlement(p_studio_id uuid, p_appointment_id uuid, p_method text, p_amount_cents integer, p_note text, p_livemode",
   "fn public.resolve_payment_refund_review(p_review_id uuid)",
   "fn public.restore_attention_item(p_studio uuid, p_item_key text)",
@@ -701,6 +909,15 @@ const PINNED: string[] = [
   "insert-resolved public.service_practitioners no-insert-policy(RLS default-deny)",
   "insert-resolved public.stripe_account_provisioning_attempts no-insert-policy(RLS default-deny)"
 ];
+
+// S4: three functions returned a VALIDATION result for the census's fixture args,
+// so the census alone did not prove they refuse a stranger. Here the arguments
+// are valid in shape (a real studio with a real owner). The two settlement
+// commands have TWO layers: session_actor_practitioner (raises for a non-member)
+// and then is_studio_owner (closed 'owner_only' / 'not_owner'). The admission-mode
+// command has the owner layer only ('not_authorized'). Each layer is proven by a
+// rolled-back scratch copy of the function with that layer removed.
+// ---------------------------------------------------------------------------
 describe("S4: the settlement and admission-mode commands refuse a no-studio user at the membership/role check", () => {
   type Call = { name: string; args: string; ownerCode: string; layers: Array<{ label: string; re: RegExp }>; scalar?: boolean; noControl?: boolean; coreAlsoRefuses?: boolean };
   const CALLS: Call[] = [
@@ -710,6 +927,9 @@ describe("S4: the settlement and admission-mode commands refuse a no-studio user
       layers: [{ label: "membership", re: /v_practitioner := public\.session_actor_practitioner\(p_studio_id\);/ }, { label: "owner", re: /if not public\.is_studio_owner\(p_studio_id\) then/ }] },
     { name: "supersede_appointment_settlement", args: `'%S'::uuid, '${randomUUID()}'::uuid, 'paid_cash', 1000, 'valid reason', null, false`, ownerCode: "not_owner",
       layers: [{ label: "membership", re: /v_practitioner := public\.session_actor_practitioner\(p_studio_id\);/ }, { label: "owner", re: /if not public\.is_studio_owner\(p_studio_id\) then/ }] },
+    // Receptionist desk commands: gate is receptionist_actor_id(). No receptionist fixture exists
+    // here, so there is no "authorised caller passes" control; the proof is that the stranger is
+    // refused and that removing the gate changes the outcome.
     { name: "receptionist_cancel_appointment", scalar: true, noControl: true, coreAlsoRefuses: true, args: `'%S'::uuid, '${randomUUID()}'::uuid, 'valid reason'`, ownerCode: "not_authorized",
       layers: [{ label: "desk", re: /if v_desk is null then/ }] },
     { name: "receptionist_create_appointment", noControl: true, coreAlsoRefuses: true, args: `'%S'::uuid, '%P'::uuid, '%C'::uuid, '${randomUUID()}'::uuid, now() + interval '3 days'`, ownerCode: "not_authorized",
@@ -735,6 +955,8 @@ describe("S4: the settlement and admission-mode commands refuse a no-studio user
     let scratch = def;
     for (const re of remove) {
       expect(scratch, `layer ${re} must be present (else this probe is stale)`).toMatch(re);
+      // The membership layer is an assignment to whatever the function calls its actor variable (v_practitioner in the older
+      // settlement commands, actor in the adjusted checkout): keep the matched variable and null only the right-hand side.
       scratch = scratch.replace(re, (m) => (m.startsWith("if ") ? "if false then" : m.replace(/:=[\s\S]*$/, ":= null;")));
     }
     const client = new Client({ connectionString: resolveLocalDbUrl() });
@@ -751,6 +973,7 @@ describe("S4: the settlement and admission-mode commands refuse a no-studio user
       await client.end();
     }
   };
+
   for (const c of CALLS) {
     it(`${c.name}: a stranger is refused by the membership/role check, the owner is not`, async () => {
       const stranger = await run(S, c);
@@ -762,23 +985,52 @@ describe("S4: the settlement and admission-mode commands refuse a no-studio user
         expect(owner).not.toMatch(/^invalid/);
       }
     });
+
     it(`${c.name}: scratch copies with the check(s) removed no longer refuse the stranger (can fail)`, async () => {
       const owner = c.layers.find((l) => l.label === "owner")!;
       const membership = c.layers.find((l) => l.label === "membership");
       if (membership) {
+        // Membership layer removed alone: the owner layer must still refuse (defence in depth).
         expect(await scratchRun(c, [membership.re])).toBe(c.ownerCode);
       }
+      // All layers removed: the stranger is no longer refused.
       const none = await scratchRun(c, c.layers.map((l) => l.re));
       if (c.coreAlsoRefuses) {
+        // Defence in depth: create/cancel hand the actor to a shared core that re-checks the actor
+        // against practitioners/receptionists and refuses too. Removing the desk gate alone does NOT
+        // turn this red; that is recorded, not hidden. (The core's own check is not mutated here.)
         expect(none, "the shared core must still refuse when the desk gate is removed").toBe(c.ownerCode);
       } else {
         expect(isRefusal(c, none), `with every check removed the stranger got: ${none}`).toBe(false);
       }
+      // The real function is unchanged after the rollback.
       expect(isRefusal(c, await run(S, c))).toBe(true);
       void owner;
     });
   }
 });
+
+// ---------------------------------------------------------------------------
+// S5: the four 0298 dashboard-dismissal functions are reachable by a no-studio user (they are
+// SECURITY DEFINER and granted to authenticated) but each stops at the same first check,
+// `v_user is null or p_studio is null or not public.is_studio_owner(p_studio)` (0298 lines 77-80,
+// 112-115, 148-151, 181-184), and answers only {ok:false, code:'refused'}. Proven here:
+//   1. the stranger gets exactly that answer for the owner's real studio, a random studio and a
+//      NULL studio (so the answer is no oracle for which studios exist, and echoes no studio id);
+//   2. the stranger's calls add no event row in ANY studio (the whole table is counted before and after), on the SAME
+//      connection inside the transaction (reset role, count, back to the savepoint), so a call that did insert would be seen; the scratch
+//      probe below shows the count moving when the ownership check is removed from dismiss_attention_item;
+//   3. after the OWNER dismissed an item (same transaction, claims then switched to the stranger),
+//      the stranger gets the refused answer and no item key or token. The refused answer is the
+//      discriminating assertion here: events are scoped to the caller, so a stranger without the gate
+//      would see an empty list too and the absence of the key alone would not tell the cases apart;
+//   4. a member who is not an owner, and the owner of a different studio, are refused the same way; the owner is not (control);
+//   5. a rolled-back scratch copy of each function without the ownership check no longer refuses the
+//      stranger (the probe can fail);
+//   6. anon, public and service_role cannot execute them.
+// The scratch-copy probe (5) runs CREATE OR REPLACE FUNCTION inside a transaction it always rolls back. It is
+// local-stack only: this file must never be pointed at a hosted database (the harness refuses a non-loopback pair).
+// ---------------------------------------------------------------------------
 describe("S5: the 0298 dismissal functions refuse a no-studio user at the ownership check and leak nothing", () => {
   const KEY = "unpaid:s5-probe";
   const REFUSED = JSON.stringify({ ok: false, code: "refused" });
@@ -794,6 +1046,9 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
     await c.query("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userId, role: "authenticated" })]);
   };
   const call = async (c: Client, f: Fn, studio: string | null) => (await callCounting(c, f, studio)).answer;
+  // The answer plus how many rows the call added to dashboard_attention_events in ALL studios (not only the
+  // named one), counted on the same connection before the savepoint is rolled back. The table is closed to
+  // authenticated, so both counts run as the owner role and the call runs as authenticated in between.
   const countAllEvents = async (c: Client) =>
     Number((await c.query("select count(*)::int n from public.dashboard_attention_events")).rows[0].n);
   const callCounting = async (c: Client, f: Fn, studio: string | null) => {
@@ -819,6 +1074,7 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
       await c.end();
     }
   };
+
   it("the stranger gets exactly {ok:false, code:refused} for a real, a random and a NULL studio, and no studio id is echoed", async () => {
     await withTx(async (c) => {
       await as(c, S);
@@ -832,6 +1088,7 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
       }
     });
   });
+
   it("an item the owner dismissed is not visible to the stranger, and the stranger's restores change nothing", async () => {
     await withTx(async (c) => {
       await as(c, A.userId);
@@ -851,6 +1108,7 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
       expect(JSON.stringify(after.rows[0].r), "the stranger's restores left the owner's dismissal in place").toContain(KEY);
     });
   });
+
   it("a member who is not an owner is refused the same way; the owner is not (control)", async () => {
     await withTx(async (c) => {
       for (const f of FNS) {
@@ -861,6 +1119,7 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
       }
     });
   });
+
   it("the owner of a DIFFERENT studio, calling with this studio's id, is refused and leaves no event", async () => {
     const B = await seedStudio("nsu-other-owner");
     await withTx(async (c) => {
@@ -872,6 +1131,7 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
       }
     });
   });
+
   for (const f of FNS) {
     it(`${f.name}: a scratch copy without the ownership check no longer refuses the stranger (can fail)`, async () => {
       const def = (await adminQuery(`select pg_get_functiondef(p.oid) d from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname=$1`, [f.name])).rows[0].d as string;
@@ -885,9 +1145,12 @@ describe("S5: the 0298 dismissal functions refuse a no-studio user at the owners
         return callCounting(c, f, A.studioId);
       });
       expect(out.answer, "with the ownership check removed the stranger is no longer refused").not.toBe(REFUSED);
+      // The event count moves too, for the command that writes unconditionally (the restores have nothing to restore).
       if (f.name === "dismiss_attention_item") expect(out.added, "the stranger's dismissal is written once the check is gone").toBe(1);
+      // the real function is unchanged after the rollback
       await withTx(async (c) => { await as(c, S); expect(await call(c, f, A.studioId)).toBe(REFUSED); });
     });
+
     it(`${f.name}: not executable by anon, public or service_role`, async () => {
       const r = await adminQuery(
         `select has_function_privilege('anon', p.oid, 'execute') a, has_function_privilege('service_role', p.oid, 'execute') s, has_function_privilege('authenticated', p.oid, 'execute') u,

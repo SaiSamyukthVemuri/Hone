@@ -1,4 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// PR: resolved-row stripe_livemode guard for payment_intent.payment_failed.
+// Behavioral proof (mock-based — the db harness is raw pg and cannot invoke a
+// handler that uses the supabase-js admin client). Mocks the three module
+// deps (admin client, ops alerts, inferStripeLivemode) and drives the real
+// handler so we can prove: a WRONG-mode resolved row is NOT mutated, and a
+// MATCHING-mode row still flips to failed.
+
 const h = vi.hoisted(() => {
   const state = {
     livemode: true,
@@ -8,6 +16,9 @@ const h = vi.hoisted(() => {
     rpcCalls: [] as Record<string, unknown>[],
     alerts: [] as Record<string, unknown>[],
   };
+  // Fluent builder: chainable for the resolver (.select().eq().maybeSingle())
+  // and awaitable for the update terminal (.update().eq().in().select() then
+  // awaited). `.update()` marks the chain so awaiting it yields updateResult.
   const makeBuilder = () => {
     let isUpdate = false;
     const b: Record<string, unknown> = {
@@ -49,12 +60,14 @@ const h = vi.hoisted(() => {
   };
   return { state, makeBuilder };
 });
+
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => h.makeBuilder(),
 }));
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => h.state.livemode,
 }));
+// The decline cleanup has its own suite (cancel-declined-session-intent.test.ts); this file is about the row guard.
 vi.mock("@/lib/billing/cancel-declined-session-intent", () => ({
   cancelDeclinedSessionIntent: async () => ({ outcome: "not_applicable" }),
 }));
@@ -63,9 +76,11 @@ vi.mock("@/lib/ops/alerts", () => ({
     h.state.alerts.push(a);
   },
 }));
+
 const { handlePaymentIntentPaymentFailed } = await import(
   "@/lib/billing/payment-webhook-reconciliation"
 );
+
 function attemptRow(over: Record<string, unknown> = {}) {
   return {
     id: "att_1",
@@ -88,6 +103,10 @@ function attemptRow(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
+
+// Event whose livemode MATCHES the deployment + metadata matching the row's
+// studio/client/reason (so the event-mode + metadata guards both PASS and we
+// reach the row-mode guard).
 function failedEvent(over: Record<string, unknown> = {}) {
   return {
     id: "evt_1",
@@ -99,6 +118,7 @@ function failedEvent(over: Record<string, unknown> = {}) {
         id: "pi_row",
         customer: "cus_row",
         status: "requires_payment_method",
+        // A real PaymentIntent states its money (PAY-CCY-01).
         amount: 2500,
         currency: "cad",
         metadata: {
@@ -113,7 +133,9 @@ function failedEvent(over: Record<string, unknown> = {}) {
     ...over,
   } as never;
 }
+
 const CTX = { studioId: "stud_1", stripeAccountId: "acct_row", livemode: true };
+
 beforeEach(() => {
   h.state.livemode = true;
   h.state.selectResult = { data: null, error: null };
@@ -122,15 +144,21 @@ beforeEach(() => {
   h.state.rpcCalls = [];
   h.state.alerts = [];
 });
+
 describe("payment_intent.payment_failed — resolved-row livemode guard", () => {
   it("WRONG-mode row: does NOT mutate, fires the published mode-specific refusal before any command", async () => {
+    // Deployment is LIVE; the resolved row is TEST-mode (same studio/client/reason).
     h.state.livemode = true;
     h.state.selectResult = {
       data: attemptRow({ stripe_livemode: false, status: "ready" }),
       error: null,
     };
+
     const result = await handlePaymentIntentPaymentFailed(failedEvent(), CTX);
+
+    // No row mutation.
     expect(h.state.updateCalls).toHaveLength(0);
+    // Critical mismatch alert with the exact event name + no-mutation message.
     const alert = h.state.alerts.find(
       (a) => a.event === "payment_intent_failed_livemode_row_mismatch",
     );
@@ -139,9 +167,11 @@ describe("payment_intent.payment_failed — resolved-row livemode guard", () => 
     expect(String(alert!.message)).toMatch(/Row was NOT mutated/);
     expect(alert).toMatchObject({ safeDetails: { attempt_id: "att_1" } });
     expect(h.state.rpcCalls).toHaveLength(0);
+    // Structured return.
     expect(result).toMatchObject({ livemodeRowMismatch: true, attemptId: "att_1" });
     expect(result).not.toHaveProperty("identityMismatch");
   });
+
   it("MATCHING-mode row (regression): still flips ready → failed with sanitized error fields", async () => {
     h.state.livemode = true;
     h.state.selectResult = {
@@ -149,7 +179,10 @@ describe("payment_intent.payment_failed — resolved-row livemode guard", () => 
       error: null,
     };
     h.state.updateResult = { data: [{ id: "att_1" }], error: null };
+
     const result = await handlePaymentIntentPaymentFailed(failedEvent(), CTX);
+
+    // Exactly one bound-command ledger update, with original identity/mode/money.
     expect(h.state.rpcCalls[0]).toMatchObject({ p_stripe_account_id: "acct_row", p_livemode: true,
       p_object: { customer_id: "cus_row", payment_intent_id: "pi_row", amount_cents: 2500, currency: "cad" } });
     expect(h.state.updateCalls).toHaveLength(1);
@@ -158,6 +191,7 @@ describe("payment_intent.payment_failed — resolved-row livemode guard", () => 
       failure_code: "card_declined",
     });
     expect(h.state.updateCalls[0].failed_at).toBeTruthy();
+    // No mismatch alert on the happy path.
     expect(
       h.state.alerts.find(
         (a) => a.event === "payment_intent_failed_livemode_row_mismatch",
@@ -165,6 +199,7 @@ describe("payment_intent.payment_failed — resolved-row livemode guard", () => 
     ).toBeUndefined();
     expect(result).not.toHaveProperty("livemodeRowMismatch");
   });
+
   it("MATCHING-mode pending_stripe row also flips to failed (unchanged behavior)", async () => {
     h.state.selectResult = {
       data: attemptRow({ stripe_livemode: true, status: "pending_stripe" }),
@@ -176,6 +211,8 @@ describe("payment_intent.payment_failed — resolved-row livemode guard", () => 
     expect(h.state.updateCalls[0].status).toBe("failed");
   });
 });
+
+
 for (const status of ["ready", "pending_stripe"]) {
   it(`${status}: failed-event RPC evidence excludes private provider prose`, async () => {
     const privateText = "synthetic-private@example.invalid token=synthetic-secret";

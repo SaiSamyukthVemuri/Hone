@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
 const h = vi.hoisted(() => ({ enabled: vi.fn(), save: vi.fn(), refresh: vi.fn(), guard: vi.fn() }));
 vi.mock("@/app/(app)/settings/payments/fee-settings-actions", () => ({
   setManualFeeEnabledAction: (...a: unknown[]) => h.enabled(...a),
@@ -7,6 +8,7 @@ vi.mock("@/app/(app)/settings/payments/fee-settings-actions", () => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
 vi.mock("@/components/settings/unsaved-changes", () => ({ useUnsavedChangesGuard: (...a: unknown[]) => h.guard(...a) }));
+
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { FeeAmountsCard } = await import("@/app/(app)/settings/payments/FeeAmountsCard");
@@ -16,6 +18,7 @@ const saved = { enabled: false, mode: "fixed", cents: 5000, percentBp: null };
 const roots: Array<ReturnType<typeof createRoot>> = [];
 beforeEach(() => { vi.clearAllMocks(); h.enabled.mockReset().mockResolvedValue({ ok: true }); h.save.mockReset().mockResolvedValue({ ok: true }); });
 afterEach(async () => { for (const root of roots.splice(0)) await act(async () => root.unmount()); document.body.replaceChildren(); });
+
 async function mount(currencyLabel: "CAD" | "USD" | null = "CAD") {
   const host = document.createElement("div");
   document.body.appendChild(host);
@@ -33,6 +36,7 @@ async function typeValue(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
 it("confirmation is required, and the next toggle uses the saved async result rather than re-reading the controlled input", async () => {
   let release!: (v: { ok: true }) => void;
   h.enabled.mockImplementationOnce(() => new Promise((r) => { release = r; }));
@@ -50,6 +54,7 @@ it("confirmation is required, and the next toggle uses the saved async result ra
   expect(h.enabled).toHaveBeenLastCalledWith({ feeType: "late_cancel", enabled: false, expectedEnabled: true });
   expect(box().checked).toBe(false);
 });
+
 it("cancelling confirmation writes nothing; a refused enable leaves the saved switch off and shows the failure", async () => {
   const { box, get, confirm, host } = await mount();
   await act(async () => box().click());
@@ -61,6 +66,7 @@ it("cancelling confirmation writes nothing; a refused enable leaves the saved sw
   expect(box().checked).toBe(false);
   expect(host.querySelector('[role="alertdialog"] [role="alert"]')?.textContent).toContain("changed elsewhere");
 });
+
 it("mode changes stay local, keep independent drafts, and one Save rule never enables a fee or changes the other fee", async () => {
   const { get, box, host, root, props } = await mount();
   await act(async () => get("late-cancel-fee-mode-percent").click());
@@ -76,11 +82,13 @@ it("mode changes stay local, keep independent drafts, and one Save rule never en
   expect(h.enabled).not.toHaveBeenCalled();
   expect(box().checked).toBe(false);
   expect(host.textContent).toContain("Rule saved. The fee is still off.");
+  // Revalidation with the new saved rule preserves an independent no-show draft.
   await act(async () => get("no-show-configure").click());
   await typeValue(get("no-show-fee-amount"), "25");
   await act(async () => root.render(createElement(FeeAmountsCard, { ...props, lateCancel: { ...props.lateCancel, mode: "percent", percentBp: 7500 } })));
   expect(get<HTMLInputElement>("no-show-fee-amount").value).toBe("25");
 });
+
 it("invalid text is quiet until submit, keeps the draft on refusal, and a failed request does not claim success", async () => {
   const { get, host } = await mount();
   await typeValue(get("late-cancel-fee-amount"), "999");
@@ -95,6 +103,7 @@ it("invalid text is quiet until submit, keeps the draft on refusal, and a failed
   expect(host.textContent).toContain("changed elsewhere");
   expect(host.textContent).not.toContain("Rule saved.");
 });
+
 it("an unconfigured no-show is collapsed; unknown currency cannot save or enable fixed amounts", async () => {
   const { get, box, host } = await mount(null);
   expect(get("no-show-fee-amount")).toBeNull();
@@ -106,12 +115,14 @@ it("an unconfigured no-show is collapsed; unknown currency cannot save or enable
   expect(box().disabled).toBe(true);
   expect(host.textContent).toContain("Confirm your studio's payment currency");
 });
+
 it("saving a rule does not optimistically claim charging is active while server availability is unconfirmed", async () => {
   const { box, confirm, get } = await mount();
   await act(async () => box().click()); await confirm();
   expect(get("late-cancel-fee-enabled-status").textContent).toContain("Checking availability");
   expect(get("late-cancel-fee-enabled-status").textContent).not.toContain("Active.");
 });
+
 it("a new server snapshot updates the saved switch and keeps the owner's unfinished draft", async () => {
   const { root, props, get, box, host } = await mount();
   await typeValue(get("late-cancel-fee-amount"), "30");
@@ -127,6 +138,7 @@ it("a new server snapshot updates the saved switch and keeps the owner's unfinis
   expect(h.save).toHaveBeenLastCalledWith({ feeType: "late_cancel", mode: "fixed", valueText: "30", expected: { ...saved, enabled: true, cents: 2500 } });
   expect(h.enabled).not.toHaveBeenCalled();
 });
+
 it("a new server rule replaces a clean draft instead of leaving an out-of-date saved value", async () => {
   const { root, props, get, box } = await mount();
   await act(async () => root.render(createElement(FeeAmountsCard, {
@@ -136,6 +148,7 @@ it("a new server rule replaces a clean draft instead of leaving an out-of-date s
   expect(get<HTMLInputElement>("late-cancel-fee-amount").value).toBe("25.00");
   expect(get<HTMLButtonElement>("late-cancel-fee-save").disabled).toBe(true);
 });
+
 it.each(["fixed", "percent"] as const)("saving the other calculation preserves an edited %s draft through the server refresh", async (draftMode) => {
   const { root, props, get, box, host } = await mount();
   const startProps = { ...props, lateCancel: { ...props.lateCancel, mode: draftMode, percentBp: 7500 } };
@@ -150,6 +163,7 @@ it.each(["fixed", "percent"] as const)("saving the other calculation preserves a
   expect(h.save).toHaveBeenCalledTimes(1);
   expect(box().checked).toBe(false);
   expect(h.enabled).not.toHaveBeenCalled();
+  // The successful save refreshes only the submitted mode/value. The hidden draft was never submitted.
   const newProps = { ...startProps, initialLateCancelCents: saveMode === "fixed" ? 2500 : 5000,
     lateCancel: { ...startProps.lateCancel, mode: saveMode, percentBp: saveMode === "percent" ? 8000 : 7500 } };
   await act(async () => root.render(createElement(FeeAmountsCard, newProps)));
@@ -163,6 +177,7 @@ it.each(["fixed", "percent"] as const)("saving the other calculation preserves a
   expect(get<HTMLButtonElement>("late-cancel-fee-save").disabled).toBe(false);
   expect(h.save).toHaveBeenCalledTimes(1);
 });
+
 it("formatting an unchanged amount does not leave a navigation warning with no saveable change", async () => {
   const { get } = await mount();
   await typeValue(get("late-cancel-fee-amount"), "50.0");

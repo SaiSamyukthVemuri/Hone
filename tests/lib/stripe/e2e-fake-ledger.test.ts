@@ -10,6 +10,11 @@ import {
   resetFakeStripeLedger,
   cleanupFakeStripeFiles,
 } from "@/lib/stripe/e2e-fake-ledger";
+
+// Security + behaviour proof for the guarded cross-process fake-Stripe ledger.
+// Every operation requires the fake-Stripe activation guard to pass; paths are
+// tmpdir + validated-run-id only; stored data is test-safe.
+
 const RUN = () => `run-${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 const savedEnv = { ...process.env };
 function enableFake(runId: string) {
@@ -27,6 +32,7 @@ beforeEach(() => {
 afterEach(() => {
   process.env = { ...savedEnv };
 });
+
 const call = (over = {}) => ({
   method: "pi_create" as const,
   idempotencyKey: "hone:session_payment:att1:v1",
@@ -37,9 +43,10 @@ const call = (over = {}) => ({
   replay: false,
   ...over,
 });
+
 describe("ledger is fail-closed (guard required for every op)", () => {
   it("append/read/config/cleanup all throw when fake mode is OFF", () => {
-    const r = RUN();
+    const r = RUN(); // fake mode not enabled
     expect(() => appendFakeCallToLedger(r, call())).toThrow();
     expect(() => readFakeStripeCalls(r)).toThrow();
     expect(() => setFakeStripeBehavior(r, null, "decline")).toThrow();
@@ -64,20 +71,24 @@ describe("ledger is fail-closed (guard required for every op)", () => {
     expect(readFakeOutcome(RUN(), "sel")).toBe("success");
   });
 });
+
 describe("path safety", () => {
   it("uses only tmpdir + the validated run id (no traversal)", () => {
     const r = RUN();
     enableFake(r);
     try {
       appendFakeCallToLedger(r, call());
+      // The written file must live directly under tmpdir with the fixed prefix.
       const calls = readFakeStripeCalls(r);
       expect(calls).toHaveLength(1);
+      // Sanity: tmpdir is where we operate.
       expect(tmpdir().length).toBeGreaterThan(0);
     } finally {
       cleanupFakeStripeFiles(r);
     }
   });
 });
+
 describe("append + read + behaviour", () => {
   it("records a call with only test-safe fields; roundtrips", () => {
     const r = RUN();
@@ -94,6 +105,7 @@ describe("append + read + behaviour", () => {
         currency: "cad",
         resultId: "pi_test_e2e_x_1",
       });
+      // No forbidden fields anywhere in the serialized ledger.
       const raw = JSON.stringify(calls);
       for (const bad of ["email", "@", "last4", "name", "signature", "secret", "sk_"]) {
         expect(raw.toLowerCase()).not.toContain(bad);
@@ -102,15 +114,16 @@ describe("append + read + behaviour", () => {
       cleanupFakeStripeFiles(r);
     }
   });
+
   it("behaviour config: default success; per-selector decline; clear resets", () => {
     const r = RUN();
     enableFake(r);
     try {
-      expect(readFakeOutcome(r, "sel-A")).toBe("success");
+      expect(readFakeOutcome(r, "sel-A")).toBe("success"); // no config yet
       setFakeStripeBehavior(r, "sel-A", "decline");
-      setFakeStripeBehavior(r, null, "processing");
+      setFakeStripeBehavior(r, null, "processing"); // default
       expect(readFakeOutcome(r, "sel-A")).toBe("decline");
-      expect(readFakeOutcome(r, "sel-B")).toBe("processing");
+      expect(readFakeOutcome(r, "sel-B")).toBe("processing"); // falls to default
       clearFakeStripeBehavior(r);
       expect(readFakeOutcome(r, "sel-A")).toBe("success");
     } finally {
@@ -118,6 +131,7 @@ describe("append + read + behaviour", () => {
     }
   });
 });
+
 describe("run isolation + cleanup", () => {
   it("one run cannot read another run's ledger; cleanup is run-scoped", () => {
     const a = RUN();
@@ -130,6 +144,7 @@ describe("run isolation + cleanup", () => {
       expect(readFakeStripeCalls(a)).toHaveLength(1);
       expect(readFakeStripeCalls(b)).toHaveLength(1);
       expect(readFakeStripeCalls(a)[0].resultId).toBe("pi_a");
+      // Cleaning A leaves B.
       enableFake(a);
       cleanupFakeStripeFiles(a);
       expect(readFakeStripeCalls(a)).toHaveLength(0);

@@ -2,11 +2,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement as h, type ReactNode } from "react";
 import { act } from "react";
+
 const { createRoot } = await import("react-dom/client");
 const { ChartingStateProvider, useRetainedState, useDiscardRetained, createRetainedStore } = await import(
   "@/components/charting-state-provider"
 );
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -15,6 +17,7 @@ afterEach(() => {
   root = null;
   host = null;
 });
+
 type Api = { value: { a: string; n: number }; set: (u: (d: { a: string; n: number }) => { a: string; n: number }) => void };
 function Probe({ k, api, init }: { k: string | null; api: { current: Api | null }; init: () => { a: string; n: number } }) {
   const [value, set] = useRetainedState(k, init);
@@ -27,6 +30,7 @@ function mount(node: ReactNode) {
   root = createRoot(host);
   act(() => root!.render(node));
 }
+
 describe("useRetainedState", () => {
   it("is plain useState when no key is given, even under a provider", () => {
     const api = { current: null as Api | null };
@@ -37,12 +41,14 @@ describe("useRetainedState", () => {
     expect(api.current!.value.n).toBe(2);
     expect(init).toHaveBeenCalledTimes(1);
   });
+
   it("is plain useState with a key but no provider", () => {
     const api = { current: null as Api | null };
     mount(h(Probe, { k: "b1", api, init: () => ({ a: "x", n: 1 }) }));
     act(() => api.current!.set((d) => ({ ...d, a: "y" })));
     expect(api.current!.value.a).toBe("y");
   });
+
   it("composes two functional updates in one tick, as useState does", () => {
     const api = { current: null as Api | null };
     mount(h(ChartingStateProvider, null, h(Probe, { k: "b1", api, init: () => ({ a: "x", n: 0 }) })));
@@ -52,6 +58,7 @@ describe("useRetainedState", () => {
     });
     expect(api.current!.value.n).toBe(2);
   });
+
   it("keeps the value when the child is removed and re-added under one provider", () => {
     const api = { current: null as Api | null };
     function Shell({ show }: { show: boolean }) {
@@ -63,6 +70,7 @@ describe("useRetainedState", () => {
     act(() => root!.render(h(Shell, { show: true })));
     expect(api.current!.value.a).toBe("typed");
   });
+
   it("keys are independent, and discard returns an editor to its initial values", () => {
     const a = { current: null as Api | null };
     const b = { current: null as Api | null };
@@ -79,6 +87,7 @@ describe("useRetainedState", () => {
     act(() => disc.current!("b1"));
     expect(a.current!.value.a).toBe("one");
   });
+
   it("discard of a key also drops its ':' entries, and nothing else", () => {
     const store = createRetainedStore();
     store.set("b1:draft", 1);
@@ -91,6 +100,7 @@ describe("useRetainedState", () => {
     expect(store.get("b1")).toBeUndefined();
     expect(store.get("b10:draft")?.v).toBe(3);
   });
+
   it("a missing or EMPTY key under a provider never shares an entry", () => {
     for (const k of [null, undefined, ""] as Array<string | null | undefined>) {
       const a = { current: null as Api | null };

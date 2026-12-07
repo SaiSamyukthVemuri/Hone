@@ -3,6 +3,16 @@ import {
   buildLastSessionSummary,
   type ClinicalSummaryBlock,
 } from "@/lib/sessions/clinical-summary";
+
+// PR #190 introduced this helper; PR #191 reshaped it to PER-AREA
+// summaries after Chloe's smoke (a first-area-only line made
+// multi-area sessions useless). Contract under test: each treatment
+// area gets its own mini-summary; per-area cautions plus the
+// session-level next note are lifted into watchLines /
+// nextSessionNote for the ONE combined "From last visit, for today"
+// box; every line is null/absent when its data is absent so old
+// records render without empty labels.
+
 function block(
   overrides: Partial<ClinicalSummaryBlock> = {},
 ): ClinicalSummaryBlock {
@@ -25,6 +35,7 @@ function block(
     ...overrides,
   };
 }
+
 describe("old records render without empty labels", () => {
   it("a pre-#190 block yields settings memory but no response lines", () => {
     const s = buildLastSessionSummary({
@@ -42,12 +53,14 @@ describe("old records render without empty labels", () => {
     expect(s.watchLines).toEqual([]);
     expect(s.nextSessionNote).toBeNull();
   });
+
   it("a session with no blocks yields no areas and no watch lines", () => {
     const s = buildLastSessionSummary({ blocks: [], nextSessionNote: null });
     expect(s.areas).toEqual([]);
     expect(s.watchLines).toEqual([]);
     expect(s.nextSessionNote).toBeNull();
   });
+
   it("whitespace-only notes collapse to nothing", () => {
     const s = buildLastSessionSummary({
       blocks: [block({ caution_note: "   ", reaction_notes: " " })],
@@ -58,6 +71,7 @@ describe("old records render without empty labels", () => {
     expect(s.nextSessionNote).toBeNull();
   });
 });
+
 describe("per-area summaries (the Chloe fix)", () => {
   it("a two-area session shows BOTH areas, each with its own settings and response", () => {
     const s = buildLastSessionSummary({
@@ -96,7 +110,12 @@ describe("per-area summaries (the Chloe fix)", () => {
     expect(s.areas[1].toleranceLine).toBe("3/5 - Moderate discomfort");
     expect(s.areas[1].reactionLine).toBe("Mild redness. Settled quickly.");
   });
+
   it("structured multi-area block shows EVERY area + laterality (never just one)", () => {
+    // The exact Chloe blocker: one settings block treats Left cheek + Right
+    // sideburn. The summary must show BOTH, in order, with laterality — the
+    // legacy projection here (primary_area='Cheeks', side=null for mixed) must
+    // NOT collapse the record to a single area.
     const s = buildLastSessionSummary({
       blocks: [
         block({
@@ -115,6 +134,7 @@ describe("per-area summaries (the Chloe fix)", () => {
     expect(s.areas).toHaveLength(1);
     expect(s.areas[0].name).toBe("Left Cheeks · Right Sideburns");
   });
+
   it("structured rows OVERRIDE the legacy primary_area", () => {
     const s = buildLastSessionSummary({
       blocks: [
@@ -130,6 +150,7 @@ describe("per-area summaries (the Chloe fix)", () => {
     });
     expect(s.areas[0].name).toBe("Neck");
   });
+
   it("legacy block with NO structured rows still renders its single area", () => {
     const s = buildLastSessionSummary({
       blocks: [block({ primary_area: "Upper lip", side: "center" })],
@@ -137,6 +158,7 @@ describe("per-area summaries (the Chloe fix)", () => {
     });
     expect(s.areas[0].name).toBe("Midline Upper lip");
   });
+
   it("areas keep block order via sort_order", () => {
     const s = buildLastSessionSummary({
       blocks: [
@@ -147,6 +169,7 @@ describe("per-area summaries (the Chloe fix)", () => {
     });
     expect(s.areas.map((a) => a.name)).toEqual(["Upper lip", "Chin"]);
   });
+
   it("legacy areas fall back to block_name, then 'Treatment area N'", () => {
     const s = buildLastSessionSummary({
       blocks: [
@@ -158,6 +181,7 @@ describe("per-area summaries (the Chloe fix)", () => {
     expect(s.areas[0].name).toBe("Main");
     expect(s.areas[1].name).toBe("Treatment area 2");
   });
+
   it("long reaction notes are dropped from the compact line", () => {
     const s = buildLastSessionSummary({
       blocks: [
@@ -167,6 +191,7 @@ describe("per-area summaries (the Chloe fix)", () => {
     });
     expect(s.areas[0].reactionLine).toBe("Swelling");
   });
+
   it("a reaction note without a coded reaction still surfaces", () => {
     const s = buildLastSessionSummary({
       blocks: [block({ reaction_notes: "Pinpoint scab on one follicle." })],
@@ -175,6 +200,7 @@ describe("per-area summaries (the Chloe fix)", () => {
     expect(s.areas[0].reactionLine).toBe("Pinpoint scab on one follicle.");
   });
 });
+
 describe("the combined From last visit box inputs", () => {
   it("each caution becomes one area-prefixed watch line", () => {
     const s = buildLastSessionSummary({
@@ -194,6 +220,7 @@ describe("the combined From last visit box inputs", () => {
     ]);
     expect(s.nextSessionNote).toBe("Start with chin first.");
   });
+
   it("a caution flag without a note still produces a watch line", () => {
     const s = buildLastSessionSummary({
       blocks: [
@@ -203,6 +230,7 @@ describe("the combined From last visit box inputs", () => {
     });
     expect(s.watchLines).toEqual(["Chin: flagged to watch."]);
   });
+
   it("a caution note implies a watch line even without the flag", () => {
     const s = buildLastSessionSummary({
       blocks: [
@@ -212,6 +240,7 @@ describe("the combined From last visit box inputs", () => {
     });
     expect(s.watchLines).toEqual(["Chin: Avoid the scar."]);
   });
+
   it("the next-session note passes through trimmed", () => {
     const s = buildLastSessionSummary({
       blocks: [],

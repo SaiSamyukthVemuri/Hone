@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { bellStatusLine, DECLINE_CARD_SAVED, emailStatusLine, emptyOutboxCounts } from "@/lib/waitlist/decline-status-lines";
+
 const c = (over: Partial<ReturnType<typeof emptyOutboxCounts>>) => ({ ...emptyOutboxCounts(), ...over });
 const FORBIDDEN_WHEN_OFF = /queued|pending|waiting|scheduled|will be sent|delivered/i;
+
 describe("the follow-up card's status lines", () => {
   it("the card text is Sam's own words", () => {
     expect(DECLINE_CARD_SAVED).toBe("Response saved. Review the follow-up below.");
@@ -39,6 +41,7 @@ describe("the follow-up card's status lines", () => {
     expect(emailStatusLine(true, null)).toBe("Email: status unavailable.");
   });
 });
+
 describe("held rows the sweep will never claim read 'not sent', never 'sending'", () => {
   it("a held row that is not eligible is 'Email: not sent.'", () => {
     expect(emailStatusLine(true, c({ notSent: 1 }))).toBe("Email: not sent.");

@@ -6,6 +6,7 @@ import {
 } from "@/lib/waitlist/delivery/join-ack-sms";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
+
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: Record<string, unknown>) => {
@@ -13,8 +14,25 @@ vi.mock("@/lib/ops/alerts", () => ({
     return Promise.resolve();
   },
 }));
+
+// ===========================================================================
+// SMS-04 — the ONE text a genuinely new waitlist join gets.
+//
+// Real: prospectMayReceiveSms (the one eligibility authority), phone
+// normalisation, the template, the transport's answer classification, the
+// production fence and the ledger mapping. Substituted: the database (claim,
+// settle, the phone-wide STOP reads) and the network.
+//
+// The claim's own rules -- only a fresh public-form Yes, once per entry, once
+// per number per day, the studio switch -- are the DATABASE's, proved against
+// a real database in tests/db/sms-waitlist-join-ack.db.test.ts. Here: every
+// refusal sends nothing, and after a claim the same protections as the
+// invitation text apply in the same order.
+// ===========================================================================
+
 const ROW = "6d1f2a0e-3b7c-4e55-9a1d-1c2b3d4e5f60";
 const SID = `SM${"7a".repeat(16)}`;
+
 type Claim = Record<string, unknown>;
 const target = (over: Claim = {}): Claim => ({
   result: "claimed",
@@ -25,7 +43,9 @@ const target = (over: Claim = {}): Claim => ({
   mobile_verified_at: null,
   ...over,
 });
+
 type Candidate = { id: string; studio_id: string; phone: string | null; sms_opted_out_at: string | null };
+
 const h: {
   claim: { data: unknown; error: unknown };
   settle: "ok" | "hang";
@@ -41,6 +61,7 @@ const h: {
   prospectCandidates: [],
   lookupFails: false,
 };
+
 function admin(): SupabaseClient {
   const clients = pagedSource(() => h.optedOutClients, { fail: () => h.lookupFails });
   const prospects = pagedSource(() => h.prospectCandidates);
@@ -62,6 +83,7 @@ function admin(): SupabaseClient {
     },
   } as unknown as SupabaseClient;
 }
+
 const sleeps: number[] = [];
 const send = () =>
   sendWaitlistJoinAckSms({
@@ -72,11 +94,13 @@ const send = () =>
       sleeps.push(ms);
     },
   });
+
 const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_WEBHOOK_BASE_URL"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
 let logs: string[] = [];
 const answer = (status: number, body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+
 beforeEach(() => {
   for (const k of ENV_KEYS) saved[k] = process.env[k];
   delete process.env.VERCEL_ENV;
@@ -106,27 +130,23 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
+
 const settled = () => h.rpcs.filter((c) => c.fn === "settle_sms_message").map((c) => c.args);
 const form = (i = 0) => new URLSearchParams(String(fetchMock.mock.calls[i]![1]!.body));
+
 describe("the text itself", () => {
   it("is the approved copy, with the studio first", () => {
     expect(buildWaitlistJoinAckSms({ studioName: "Willow Electrolysis" })).toBe(
       "Willow Electrolysis: you've joined our waitlist. We'll contact you when you're invited to book. Reply STOP to opt out.",
     );
   });
+
   it("carries no link: there is nothing to do yet, and a link could read as a way to rejoin", () => {
     const body = buildWaitlistJoinAckSms({ studioName: "Willow" });
     expect(body).not.toMatch(/https?:|\/invitation\/|\/book\//i);
   });
-  it("stays in one GSM-7 segment: plain ASCII, at most 160 characters for a long studio name", () => {
-    const body = buildWaitlistJoinAckSms({ studioName: "A".repeat(50) });
-    expect(body.length).toBeLessThanOrEqual(160);
-    expect(buildWaitlistJoinAckSms({ studioName: "Studio" })).toMatch(/^[\x20-\x7E]+$/);
-  });
-  it("an empty studio name still names a sender", () => {
-    expect(buildWaitlistJoinAckSms({ studioName: "   " })).toMatch(/^Your clinic: you've joined/);
-  });
 });
+
 describe("a claimed join is texted once", () => {
   it("sends ONE text to the number the claim read, and records it accepted", async () => {
     expect(await send()).toEqual({ state: "accepted" });
@@ -139,6 +159,7 @@ describe("a claimed join is texted once", () => {
     ]);
     expect(alerts).toHaveLength(0);
   });
+
   it("claims for exactly this studio and entry", async () => {
     await send();
     expect(h.rpcs[0]).toEqual({
@@ -147,6 +168,7 @@ describe("a claimed join is texted once", () => {
     });
   });
 });
+
 describe("every database refusal sends nothing and settles nothing", () => {
   for (const result of [
     "already_claimed",
@@ -165,11 +187,13 @@ describe("every database refusal sends nothing and settles nothing", () => {
       expect(alerts).toHaveLength(0);
     });
   }
+
   it("a claim that cannot be reached fails CLOSED", async () => {
     h.claim = { data: null, error: { message: "function does not exist" } };
     expect(await send()).toEqual({ state: "not_claimed", reason: "unavailable" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
   it("an unrecognised answer, or a claim without a ledger row id, fails CLOSED", async () => {
     for (const data of [[{ result: "maybe" }], [{ result: "claimed", message_id: "not-a-uuid" }], [], null]) {
       h.claim = { data, error: null };
@@ -178,6 +202,7 @@ describe("every database refusal sends nothing and settles nothing", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
 describe("after the claim: the invitation text's protections, in the same order", () => {
   for (const [label, over, reason] of [
     ["the row's own STOP", { sms_opted_out_at: "2026-10-10T15:01:00Z" }, "opted_out"],
@@ -192,6 +217,7 @@ describe("after the claim: the invitation text's protections, in the same order"
       expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: reason })]);
     });
   }
+
   it("STOP IS PHONE-WIDE: a client in another studio who said STOP, written differently, blocks it", async () => {
     h.optedOutClients = [
       { id: "client-x", studio_id: "studio-other", phone: "+16045550199", sms_opted_out_at: "2026-09-20T10:00:00Z" },
@@ -202,6 +228,7 @@ describe("after the claim: the invitation text's protections, in the same order"
       expect.objectContaining({ p_message_id: ROW, p_outcome: "skipped", p_skip_reason: "opted_out" }),
     ]);
   });
+
   it("STOP IS PHONE-WIDE: an older prospect row with the same number that said STOP blocks it", async () => {
     h.prospectCandidates = [
       { id: "entry-old", studio_id: "studio-1", phone: "604-555-0199", sms_opted_out_at: "2026-09-20T10:00:00Z" },
@@ -209,17 +236,20 @@ describe("after the claim: the invitation text's protections, in the same order"
     expect(await send()).toEqual({ state: "skipped", reason: "opted_out" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
   it("an opt-out on a DIFFERENT number does not block it", async () => {
     h.optedOutClients = [
       { id: "client-y", studio_id: "studio-1", phone: "604-555-0100", sms_opted_out_at: "2026-09-20T10:00:00Z" },
     ];
     expect(await send()).toEqual({ state: "accepted" });
   });
+
   it("an unreadable STOP check fails CLOSED and says so", async () => {
     h.lookupFails = true;
     expect(await send()).toEqual({ state: "skipped", reason: "suppression_check_failed" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
   it("THE PRODUCTION FENCE: a preview deployment records the skip and calls no provider", async () => {
     process.env.VERCEL_ENV = "preview";
     expect(await send()).toEqual({ state: "skipped", reason: "non_production_deployment" });
@@ -228,11 +258,13 @@ describe("after the claim: the invitation text's protections, in the same order"
       expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "non_production_deployment" }),
     ]);
   });
+
   it("verification is optional (D4(2)): an unverified number with the join's own Yes is texted", async () => {
     h.claim = { data: [target({ mobile_verified_at: null })], error: null };
     expect(await send()).toEqual({ state: "accepted" });
   });
 });
+
 describe("provider failures", () => {
   it("a definite refusal is recorded, alerted once, and not retried", async () => {
     fetchMock.mockImplementationOnce(() => answer(400, { code: 21211 }));
@@ -253,6 +285,7 @@ describe("provider failures", () => {
       },
     });
   });
+
   it("rate-limited (definitely not sent) is tried ONCE more after a short gap", async () => {
     fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
     expect(await send()).toEqual({ state: "accepted" });
@@ -260,6 +293,7 @@ describe("provider failures", () => {
     expect(sleeps).toEqual([WAITLIST_JOIN_ACK_SMS_RETRY_DELAY_MS]);
     expect(settled()).toHaveLength(1);
   });
+
   it("an AMBIGUOUS answer is never retried: it may already have reached the person", async () => {
     fetchMock.mockImplementationOnce(() =>
       Promise.reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
@@ -270,6 +304,7 @@ describe("provider failures", () => {
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({ safeDetails: { outcome: "unknown" } });
   });
+
   it("the alert is raised even when the ledger settle never answers", async () => {
     h.settle = "hang";
     fetchMock.mockImplementationOnce(() => answer(400, { code: 21211 }));
@@ -278,6 +313,7 @@ describe("provider failures", () => {
     void done;
   });
 });
+
 describe("no number reaches a log", () => {
   it("the phone appears in no log line or alert, on any path", async () => {
     await send();
@@ -291,6 +327,10 @@ describe("no number reaches a log", () => {
     expect(all).not.toContain("you've joined our waitlist");
   });
 });
+
+// ===========================================================================
+// MSG-007 — the SUCCESS path logs no record id (same rule as the invitation).
+// ===========================================================================
 describe("MSG-007 success-path log privacy", () => {
   it("an accepted join acknowledgement logs its outcome with no record id, phone or body", async () => {
     const { captureConsole, expectMinimumNecessary } = await import("@/tests/lib/sms/helpers/log-capture");

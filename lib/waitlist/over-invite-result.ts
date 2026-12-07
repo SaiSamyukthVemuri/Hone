@@ -1,5 +1,3 @@
-// What the over-invite actions return to the page. Fixed sentences and counts only: never a name, an email, a token or provider text.
-
 export const OVER_INVITE_NOTICES = {
   stopped: (n: number) => `${n} stopped: ${n === 1 ? "that invitation" : "those invitations"} will not be sent. Any already being sent will finish.`,
   nothingToStop: "There is nothing left waiting to stop.",
@@ -31,7 +29,6 @@ export type OverInviteResult =
       state: "progress";
       quantity: number;
       extraRequested: number;
-      /** Confirmed recipients not yet processed. They stay queued and the background route sends them; this is pagination, never a cap. */
       pending: number;
       sent: number;
       skipped: number;

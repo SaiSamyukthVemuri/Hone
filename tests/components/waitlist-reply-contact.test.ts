@@ -19,6 +19,7 @@ function render(el: ReturnType<typeof createElement>) {
   return host;
 }
 afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); vi.restoreAllMocks(); });
+
 it("email and phone present: shows both, with mailto, tel, copy and the entry link", () => {
   const h = render(createElement(ReplyContactDetails, { entryId: ID, contact: { kind: "entry", email: "a@example.test", phone: "+1 555 0100" } }));
   expect(h.textContent).toContain("a@example.test");
@@ -26,29 +27,35 @@ it("email and phone present: shows both, with mailto, tel, copy and the entry li
   expect(h.querySelector('a[href="mailto:a@example.test"]')).not.toBeNull();
   expect(h.querySelector('a[href="tel:+15550100"]')).not.toBeNull();
   expect(h.querySelector(`a[href="/waitlist#entry-${ID}"]`)).not.toBeNull();
+  // Visible label is just "Copy"; the accessible name says which one.
   expect(h.querySelector('button[aria-label="Copy email"]')?.textContent).toBe("Copy");
   expect(h.querySelector('button[aria-label="Copy phone"]')?.textContent).toBe("Copy");
 });
+
 it("phone missing says so and offers no call link", () => {
   const h = render(createElement(ReplyContactDetails, { entryId: ID, contact: { kind: "entry", email: "a@example.test", phone: null } }));
   expect(h.textContent).toContain("No phone number on this entry");
   expect(h.querySelector('a[href^="tel:"]')).toBeNull();
   expect(h.querySelector('a[href^="mailto:"]')).not.toBeNull();
 });
+
 it("email missing says so and offers no mail link", () => {
   const h = render(createElement(ReplyContactDetails, { entryId: ID, contact: { kind: "entry", email: null, phone: "555 0101" } }));
   expect(h.textContent).toContain("No email on this entry");
   expect(h.querySelector('a[href^="mailto:"]')).toBeNull();
 });
+
 it("a removed entry says so plainly and shows nothing guessed", () => {
   const h = render(createElement(ReplyContactDetails, { entryId: ID, contact: { kind: "gone" } }));
   expect(h.textContent).toContain("no longer exists");
   expect(h.querySelector("a")).toBeNull();
 });
+
 it("a failed read says so instead of showing empty details", () => {
   const h = render(createElement(ReplyContactDetails, { entryId: ID, contact: null }));
   expect(h.textContent).toContain("couldn’t load");
 });
+
 it("two cards with the same name each show their own entry's contact", () => {
   const A = "00000000-0000-4000-8000-00000000000a", B = "00000000-0000-4000-8000-00000000000b";
   const h = render(createElement("div", null,
@@ -60,6 +67,7 @@ it("two cards with the same name each show their own entry's contact", () => {
   expect(cards[0].textContent).not.toContain("second@example.test");
   expect(cards[1].textContent).toContain("second@example.test");
 });
+
 it("copying writes to the clipboard and changes no state: no form, no fetch", async () => {
   const write = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
@@ -73,11 +81,14 @@ it("copying writes to the clipboard and changes no state: no form, no fetch", as
   expect(h.textContent).toContain("Copied");
   expect(fetchSpy).not.toHaveBeenCalled();
 });
+
 it("the phone Copy button writes the STORED value, not the formatted display text", async () => {
   const write = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", { value: { writeText: write }, configurable: true });
   const h = render(createElement(ReplyContactDetails, { entryId: ID, contact: { kind: "entry", email: null, phone: "4165550123" } }));
+  // The card SHOWS it formatted for reading...
   expect(h.textContent).toContain("(416) 555-0123");
+  // ...but Copy and Call keep the stored dialable digits.
   await act(async () => { h.querySelector<HTMLButtonElement>('button[aria-label="Copy phone"]')!.click(); });
   expect(write).toHaveBeenCalledTimes(1);
   expect(write).toHaveBeenCalledWith("4165550123");

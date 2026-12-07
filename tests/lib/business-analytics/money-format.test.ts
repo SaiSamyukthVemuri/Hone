@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+
 import { formatExact, formatWhole } from "@/lib/business-analytics/money-format";
+
 const plain = (s: string): number => Number(s.split("$").join("").split(",").join(""));
+
 describe("analytics money display", () => {
   it("exact keeps every cent and groups thousands", () => {
     expect(formatExact(146170)).toBe("$1,461.70");

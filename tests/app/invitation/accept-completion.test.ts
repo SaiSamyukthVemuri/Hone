@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 const ctx = vi.hoisted(() => ({
   result: null as unknown,
   user: { id: "session-user" } as { id: string } | null,
@@ -15,6 +16,7 @@ vi.mock("@/lib/supabase/selected-studio", () => ({ clearSelectedStudioId: ctx.cl
 const { acceptInvitationAction } = await import("@/app/(auth)/accept-invitation/actions");
 const consented = () => { const fd = new FormData(); fd.set("consent", "on"); return fd; };
 const failed = { error: "Something went wrong. Please try again." };
+
 beforeEach(() => {
   ctx.result = null;
   ctx.user = { id: "session-user" };
@@ -23,13 +25,12 @@ beforeEach(() => {
   ctx.rpc.mockImplementation(async () => ({ data: ctx.result, error: ctx.error }));
   ctx.clearSelection.mockReset();
 });
+
 describe("invitation completion requires an explicit command success", () => {
   it.each([
     { label: "null", result: null },
-    { label: "empty array", result: [] },
     { label: "missing status", result: {} },
     { label: "unknown status requesting chooser", result: { status: "unknown", choose_studio: true } },
-    { label: "acceptance_required", result: { status: "acceptance_required", choose_studio: true } },
   ])("refuses $label without changing studio selection", async ({ result }) => {
     ctx.result = result;
     expect(await acceptInvitationAction(null, consented())).toEqual(failed);

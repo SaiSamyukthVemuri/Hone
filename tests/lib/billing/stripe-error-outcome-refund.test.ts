@@ -2,7 +2,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import Stripe from "stripe";
+
+// HON-11 #1, REFUND. Same split as the charge: only a Stripe error that PROVES
+// Stripe refused the refund may be recorded as refund_status='failed'. A
+// connection or API error may mean the money already went back, so the row stays
+// 'pending_stripe' (the card says "Refund pending", never "Refund failed") until
+// it is reconciled with the deterministic refund idempotency key.
+//
+// Drives the real refundPaymentChargeAttempt against one modelled row (same
+// predicate-evaluating fake as payment-refund-receipt-mutual-serialization), and
+// a negative control restores the retired "every StripeError is terminal" rule.
+
 type Filter = { col: string; val: unknown };
+
 const db = vi.hoisted(() => ({
   row: {} as Record<string, unknown>,
   aux: {} as Record<string, { data: unknown; error: unknown }>,
@@ -13,6 +25,7 @@ const db = vi.hoisted(() => ({
   legacyRule: false,
   clientThrows: false,
 }));
+
 vi.mock("@/lib/billing/stripe-error-outcome", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/billing/stripe-error-outcome")>();
   const { default: S } = await import("stripe");
@@ -41,6 +54,7 @@ vi.mock("@/lib/stripe/session-payment-stripe", () => ({
   };
   },
 }));
+
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -84,10 +98,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
+
 const { refundPaymentChargeAttempt } = await import("@/lib/billing/payment-refund");
+
 const ATTEMPT = "att-1";
 const STUDIO = "studio-1";
 const CLIENT = "client-1";
+
 beforeEach(() => {
   db.refundError = null;
   db.refundKeys = [];
@@ -120,9 +137,12 @@ beforeEach(() => {
     receipt_status: null,
   };
 });
+
 const refund = () =>
   refundPaymentChargeAttempt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p-1" });
+
 const raw = (over: Record<string, unknown> = {}) => ({ message: "synthetic", ...over });
+
 const AMBIGUOUS: Array<[string, () => unknown]> = [
   ["StripeConnectionError", () => new Stripe.errors.StripeConnectionError(raw())],
   ["StripeAPIError (5xx)", () => new Stripe.errors.StripeAPIError(raw({ statusCode: 500, type: "api_error" }))],
@@ -130,6 +150,7 @@ const AMBIGUOUS: Array<[string, () => unknown]> = [
   ["a bare StripeError", () => new Stripe.errors.StripeError(raw())],
   ["StripeIdempotencyError (key reused; the earlier request may have succeeded)", () => new Stripe.errors.StripeIdempotencyError(raw({ type: "idempotency_error", statusCode: 400 }))],
 ];
+
 const DEFINITIVE: Array<[string, () => unknown]> = [
   ["StripeCardError", () => new Stripe.errors.StripeCardError(raw({ code: "card_declined", statusCode: 402 }))],
   ["StripeInvalidRequestError (e.g. charge already refunded)", () => new Stripe.errors.StripeInvalidRequestError(raw({ code: "charge_already_refunded", statusCode: 400 }))],
@@ -137,6 +158,7 @@ const DEFINITIVE: Array<[string, () => unknown]> = [
   ["StripePermissionError", () => new Stripe.errors.StripePermissionError(raw({ statusCode: 403 }))],
   ["StripeRateLimitError", () => new Stripe.errors.StripeRateLimitError(raw({ statusCode: 429 }))],
 ];
+
 describe("HON-11 #1 refund: an UNKNOWN outcome is never shown as 'refund failed'", () => {
   for (const [name, make] of AMBIGUOUS) {
     it(`${name}: needs_manual_review, refund_status stays pending_stripe, critical alert`, async () => {
@@ -149,6 +171,7 @@ describe("HON-11 #1 refund: an UNKNOWN outcome is never shown as 'refund failed'
     });
   }
 });
+
 describe("HON-11 #1 refund: a DEFINITIVE refusal is still terminal (unchanged)", () => {
   for (const [name, make] of DEFINITIVE) {
     it(`${name}: failed, refund_status='failed'`, async () => {
@@ -160,6 +183,7 @@ describe("HON-11 #1 refund: a DEFINITIVE refusal is still terminal (unchanged)",
     });
   }
 });
+
 describe("HON-11 #1 refund: the pending row keeps the deterministic key", () => {
   it("the refund call used the attempt-scoped key a reconciliation re-queries with", async () => {
     db.refundError = new Stripe.errors.StripeConnectionError(raw());
@@ -167,6 +191,7 @@ describe("HON-11 #1 refund: the pending row keeps the deterministic key", () => 
     expect(db.refundKeys).toHaveLength(1);
     expect(db.refundKeys[0]).toContain(ATTEMPT);
   });
+
   it("a second refund request on the pending row is refused before Stripe is called", async () => {
     db.refundError = new Stripe.errors.StripeConnectionError(raw());
     await refund();
@@ -174,13 +199,16 @@ describe("HON-11 #1 refund: the pending row keeps the deterministic key", () => 
     expect(second.ok).toBe(false);
     expect(db.refundKeys, "no second Stripe refund call").toHaveLength(1);
   });
+
   it("the card renders a pending refund as 'Refund pending', not 'Refund failed'", () => {
     const card = readFileSync(join(__dirname, "../../../components/session-payment-prepare-card.tsx"), "utf8");
+    // R1: the card reads our column AND the provider's through refundDisplayState; pending_stripe maps to "pending".
     expect(card).toMatch(/const persistedPending = display\.kind === "pending";/);
     expect(card).toMatch(/\{persistedPending && !localRefunded && \([\s\S]{0,400}Refund pending\./);
     expect(card).toMatch(/const persistedFailed = display\.kind === "failed";/);
   });
 });
+
 describe("Sam, 12 Nov: the person who reviews an unresolved refund is 'the studio owner' on every screen-bound message", () => {
   it("a provider trace on the row refuses a new attempt with a message that names the studio owner (this string reaches the practitioner's screen)", async () => {
     db.row.stripe_refund_status = "failed";
@@ -198,6 +226,7 @@ describe("Sam, 12 Nov: the person who reviews an unresolved refund is 'the studi
     expect((code.match(/studio owner/g) ?? []).length).toBeGreaterThanOrEqual(8);
   });
 });
+
 describe("NEGATIVE CONTROL: the retired rule fails these tests", () => {
   for (const [name, make] of AMBIGUOUS.slice(0, 2)) {
     it(`with every StripeError terminal again, ${name} is written refund_status='failed'`, async () => {
@@ -209,6 +238,7 @@ describe("NEGATIVE CONTROL: the retired rule fails these tests", () => {
     });
   }
 });
+
 describe("source shape: the refund runner consults the classifier in its terminal branch", () => {
   const src = readFileSync(join(__dirname, "../../../lib/billing/payment-refund.ts"), "utf8");
   it("the terminal branch is gated on isDefinitiveStripeRefusal", () => {
@@ -218,6 +248,9 @@ describe("source shape: the refund runner consults the classifier in its termina
     expect(src.match(/instanceof Stripe\.errors\.StripeError/g)).toHaveLength(1);
   });
 });
+
+
+// Same privacy contract as charges, without weakening definitive/unknown state.
 describe("provider message privacy on refunds", () => {
   it("definitive refusal excludes provider prose from result, ledger, alerts and diagnostics", async () => {
     const privateText = "synthetic-private@example.invalid token=synthetic-secret";
@@ -237,6 +270,7 @@ describe("provider message privacy on refunds", () => {
       diagnostic.mockRestore();
     }
   });
+
   it("unknown outcome stays pending with one SDK call and excludes provider prose", async () => {
     const privateText = "synthetic-private@example.invalid token=synthetic-secret";
     const diagnostic = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -254,6 +288,7 @@ describe("provider message privacy on refunds", () => {
     }
   });
 });
+
 describe("HON-90 (Codex P1) refund: the Stripe client is resolved BEFORE the claim", () => {
   it("a failed client/jurisdiction read leaves the attempt UNCLAIMED and a retry is possible (never refund_in_flight with nothing sent)", async () => {
     db.clientThrows = true;

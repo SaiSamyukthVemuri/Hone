@@ -9,6 +9,7 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { buildPolicySnapshot } from "@/lib/booking/policy-acknowledgement";
+
 let studio: SeededStudio;
 let other: SeededStudio;
 let member: { userId: string; practitionerId: string };
@@ -44,6 +45,7 @@ const current = async () =>
       [studio.studioId],
     )
   ).rows[0];
+
 beforeAll(async () => {
   studio = await seedStudio("cancellation-tiers");
   other = await seedStudio("cancellation-other");
@@ -59,6 +61,7 @@ afterAll(async () => {
       await adminQuery(`delete from public.studios where id=$1`, [s.studioId]);
   await closePool();
 });
+
 describe("owner-configured cancellation fees on the full migrated chain", () => {
   it("has no enrollment by default; owner role alone never enables a fee", async () => {
     expect(await current()).toBeUndefined();

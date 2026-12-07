@@ -26,6 +26,7 @@ export function tierStudio(row: unknown) {
       }
     : row;
 }
+/** Translate this historical harness's editable flat-rate fixture into the equivalent configured tier row. */
 export function tierRules(row: unknown) {
   if (!row || typeof row !== "object") return null;
   const s = row as Record<string, unknown>;

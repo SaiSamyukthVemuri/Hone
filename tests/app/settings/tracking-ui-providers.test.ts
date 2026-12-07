@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
+// Provider selector: where the token input and sender code may NOT appear
+// (source pins; vitest env is "node", no DOM).
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const PAGE = read("app/(app)/settings/integrations/marketing/page.tsx");
 const SELECTOR = read("app/(app)/settings/tracking/TrackingProviderSelector.tsx");
 const FORM = read("app/(app)/settings/tracking/TrackingProviderForm.tsx");
+
 describe("tracking page — provider-agnostic intro + delegates to the selector", () => {
   it("intro says studio-owned providers, Meta available now, not Meta-only", () => {
     expect(PAGE).toMatch(/studio-owned marketing and analytics providers/);
@@ -25,6 +29,7 @@ describe("tracking page — provider-agnostic intro + delegates to the selector"
     expect(PAGE).not.toMatch(/dispatchBookingConversion|token-crypto|graph\.facebook|fbq\(/);
   });
 });
+
 describe("selector — renders every provider; Meta editable, others read-only", () => {
   it("maps the whole registry into the provider <select>", () => {
     expect(SELECTOR).toMatch(/PROVIDER_REGISTRY\.map\(\(p\) =>/);
@@ -38,18 +43,20 @@ describe("selector — renders every provider; Meta editable, others read-only",
   });
   it("the Meta panel has 'How to get your Meta details' + the editable token form", () => {
     expect(SELECTOR).toMatch(/How to get your Meta details/);
+    // MetaPanel renders the token form; ComingSoonPanel does not.
     const metaPanel = SELECTOR.slice(SELECTOR.indexOf("function MetaPanel"), SELECTOR.indexOf("function ComingSoonPanel"));
     expect(metaPanel).toMatch(/<TrackingProviderForm/);
     expect(metaPanel).toMatch(/provider="meta"/);
   });
 });
+
 describe("selector — coming-soon panels are INERT (no fields/forms/actions)", () => {
   const comingSoon = SELECTOR.slice(
     SELECTOR.indexOf("function ComingSoonPanel"),
     SELECTOR.indexOf("export function TrackingProviderSelector"),
   );
   it("has NO token input, NO form, NO save/clear action", () => {
-    expect(comingSoon).toMatch(/Coming soon/);
+    expect(comingSoon).toMatch(/Coming soon/); // non-vacuity: the slice found the panel
     expect(comingSoon).not.toMatch(/<TrackingProviderForm/);
     expect(comingSoon).not.toMatch(/<input/);
     expect(comingSoon).not.toMatch(/type="password"/);
@@ -66,6 +73,7 @@ describe("selector — coming-soon panels are INERT (no fields/forms/actions)", 
     expect(SELECTOR).not.toMatch(/type="password"/);
   });
 });
+
 describe("selector — no sender code", () => {
   it("no sender/dispatch/crypto in the selector", () => {
     expect(SELECTOR).not.toMatch(/dispatchBookingConversion|token-crypto|encryptTrackingProviderToken|graph\.facebook|fbq\(|gtag\(/);

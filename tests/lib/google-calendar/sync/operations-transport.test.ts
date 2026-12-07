@@ -5,12 +5,20 @@ import type { SyncOperationContext } from "@/lib/google-calendar/sync/handler";
 import type { ClaimedJob } from "@/lib/google-calendar/sync/job-result";
 import type { AppointmentState, LinkRow, OpsLinkStore, TransitionArgs, TransitionResult } from "@/lib/google-calendar/sync/link-transition-store";
 import { createCalendarSyncOperations } from "@/lib/google-calendar/sync/operations";
+
+// Phase B2.3-c1 — ACTUAL REST transport-composition tests. The c1 operations run
+// through the REAL createGoogleRestClient over a guarded FAKE fetch (never a real
+// Google call). This exercises URL construction, sendUpdates=none, the caller-
+// supplied id + marker in the body, If-Match, and status-code lifecycle — the
+// wire behaviour the mocked-method unit tests in operations.test.ts do NOT cover.
+
 const STUDIO = "s1";
 const CONN = "c1";
 const APPT = "a1";
 const LINK_ID = "l1";
 const CAL = "cal";
 const EVENT_ID = deriveEventId(STUDIO, LINK_ID);
+
 type Req = { method: string; url: string; headers: Record<string, string>; body: unknown };
 function fakeFetch(handler: (req: Req) => { status: number; body?: unknown; headers?: Record<string, string> }) {
   const calls: Req[] = [];
@@ -28,6 +36,7 @@ function fakeFetch(handler: (req: Req) => { status: number; body?: unknown; head
   });
   return { impl, calls };
 }
+
 function link(over: Partial<LinkRow> = {}): LinkRow {
   return { id: LINK_ID, studioId: STUDIO, connectionId: CONN, honeEntityType: "appointment", honeEntityId: APPT, googleCalendarId: CAL, googleEventId: null, googleIcalUid: null, googleEtag: null, lastHoneVersion: 0, syncStatus: "pending", deletedAt: null, ...over };
 }
@@ -59,6 +68,7 @@ function ctx(over: Partial<ClaimedJob> = {}): SyncOperationContext {
   };
 }
 const marker = (linkId: string, extra: Record<string, unknown> = {}) => ({ id: deriveEventId(STUDIO, linkId), status: "confirmed", etag: "e-srv", extendedProperties: { private: buildEventMarker(linkId) }, ...extra });
+
 describe("REST transport composition", () => {
   it("create: POST …/events?sendUpdates=none with the deterministic id + marker in the body", async () => {
     const f = fakeFetch((req) => (req.method === "POST" ? { status: 200, body: marker(LINK_ID) } : { status: 404 }));
@@ -73,6 +83,7 @@ describe("REST transport composition", () => {
     expect((post.body as { extendedProperties: { private: unknown } }).extendedProperties.private).toEqual(buildEventMarker(LINK_ID));
     expect(post.headers.authorization).toBe("Bearer AT-SECRET");
   });
+
   it("real update: PATCH carries If-Match; delete: DELETE carries If-Match + sendUpdates=none", async () => {
     const l = link({ googleEventId: EVENT_ID, googleEtag: "e-old", lastHoneVersion: 2 });
     const f = fakeFetch((req) => (req.method === "PATCH" ? { status: 200, body: marker(LINK_ID) } : { status: 404 }));
@@ -81,6 +92,7 @@ describe("REST transport composition", () => {
     const patch = f.calls.find((c) => c.method === "PATCH")!;
     expect(patch.headers["if-match"]).toBe("e-old");
     expect(patch.url).toContain("sendUpdates=none");
+
     const f2 = fakeFetch((req) => (req.method === "DELETE" ? { status: 204 } : { status: 404 }));
     const rest2 = createGoogleRestClient({ fetchImpl: f2.impl as never });
     await createCalendarSyncOperations({ invalidateAccessToken: () => {}, rest: rest2, store: store(l).store })["event.delete"]!(ctx({ opType: "event.delete", payload: { sync_version: 3 } }));
@@ -88,6 +100,7 @@ describe("REST transport composition", () => {
     expect(del.headers["if-match"]).toBe("e-old");
     expect(del.url).toContain("sendUpdates=none");
   });
+
   it("409 duplicate -> GET the id (ownership reconciliation) before any further write", async () => {
     let posts = 0;
     const f = fakeFetch((req) => {
@@ -99,22 +112,24 @@ describe("REST transport composition", () => {
     const rest = createGoogleRestClient({ fetchImpl: f.impl as never });
     const res = await createCalendarSyncOperations({ invalidateAccessToken: () => {}, rest, store: store(link()).store })["event.create"]!(ctx());
     expect(res).toEqual({ code: "ok" });
-    expect(f.calls.some((c) => c.method === "GET")).toBe(true);
-    expect(posts).toBe(1);
+    expect(f.calls.some((c) => c.method === "GET")).toBe(true); // reconciled via GET
+    expect(posts).toBe(1); // never blind-re-inserted
   });
+
   it("412 PATCH -> GET verifies marker; a FOREIGN marker aborts with terminal_conflict (no reapply)", async () => {
     const l = link({ googleEventId: EVENT_ID, googleEtag: "e-old", lastHoneVersion: 2 });
     let patches = 0;
     const f = fakeFetch((req) => {
       if (req.method === "PATCH") { patches++; return { status: 412, body: { error: { errors: [{ reason: "conditionNotMet" }] } } }; }
-      if (req.method === "GET") return { status: 200, body: marker("foreign-link") };
+      if (req.method === "GET") return { status: 200, body: marker("foreign-link") }; // marker for a different link
       return { status: 404 };
     });
     const rest = createGoogleRestClient({ fetchImpl: f.impl as never });
     const res = await createCalendarSyncOperations({ invalidateAccessToken: () => {}, rest, store: store(l).store })["event.update"]!(ctx({ opType: "event.update" }));
     expect(res.code).toBe("terminal_conflict");
-    expect(patches).toBe(1);
+    expect(patches).toBe(1); // never reapplied over a foreign event
   });
+
   it("412 DELETE -> GET verifies marker before deleting; foreign marker -> terminal_conflict (no delete)", async () => {
     const l = link({ googleEventId: EVENT_ID, googleEtag: "e-old" });
     let deletes = 0;
@@ -126,8 +141,9 @@ describe("REST transport composition", () => {
     const rest = createGoogleRestClient({ fetchImpl: f.impl as never });
     const res = await createCalendarSyncOperations({ invalidateAccessToken: () => {}, rest, store: store(l).store })["event.delete"]!(ctx({ opType: "event.delete", payload: { sync_version: 3 } }));
     expect(res.code).toBe("terminal_conflict");
-    expect(deletes).toBe(1);
+    expect(deletes).toBe(1); // GET-verified before a second delete; foreign -> no delete
   });
+
   it("404/410 on delete is converged; no token or payload is ever logged", async () => {
     const logs: string[] = [];
     const spy = vi.spyOn(console, "log").mockImplementation((...a) => { logs.push(a.map(String).join(" ")); });
@@ -146,7 +162,7 @@ describe("REST transport composition", () => {
   it("update PATCH 2xx missing marker -> GET reconciliation over the real client -> update_confirmed with the GET ETag", async () => {
     const l = link({ googleEventId: EVENT_ID, googleEtag: "e-old", lastHoneVersion: 2 });
     const f = fakeFetch((req) => {
-      if (req.method === "PATCH") return { status: 200, body: { id: EVENT_ID, status: "confirmed", etag: "e-srv" } };
+      if (req.method === "PATCH") return { status: 200, body: { id: EVENT_ID, status: "confirmed", etag: "e-srv" } }; // no marker -> needs_get
       if (req.method === "GET") return { status: 200, body: marker(LINK_ID, { etag: "e-get" }) };
       return { status: 404 };
     });
@@ -157,6 +173,7 @@ describe("REST transport composition", () => {
     expect(f.calls.some((c) => c.method === "GET")).toBe(true);
     expect(st.calls.find((c) => c.action === "update_confirmed")?.googleEtag).toBe("e-get");
   });
+
   it("update PATCH 2xx mismatched id -> terminal_conflict (never persisted)", async () => {
     const l = link({ googleEventId: EVENT_ID, googleEtag: "e-old", lastHoneVersion: 2 });
     const f = fakeFetch((req) => (req.method === "PATCH" ? { status: 200, body: { id: "WRONG", status: "confirmed", etag: "e" } } : { status: 404 }));

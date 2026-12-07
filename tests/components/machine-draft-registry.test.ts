@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 const actions = vi.hoisted(() => ({
   recordSetupSubmissionAction: vi.fn(async () => ({ ok: true })),
   readingsForBlockAction: vi.fn(async () => ({ ok: true, readings: [], unitNames: {} })),
@@ -8,8 +9,10 @@ const actions = vi.hoisted(() => ({
   clearMachineSelectionAction: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => actions);
+
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
+
 const PROFILE: MachineProfile = {
   profileId: "fixture:mounted",
   version: 1,
@@ -51,6 +54,7 @@ const PROFILE: MachineProfile = {
     },
   ],
 };
+
 const DEVICE: StudioDevice = {
   deviceId: "room-9",
   studioId: "studio-synthetic",
@@ -61,13 +65,22 @@ const DEVICE: StudioDevice = {
   retiredAt: null,
 };
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
+
+// THE LEVEL-BASED DRAFT REGISTRY, MOUNTED. The sibling suites render with react-dom/server,
+// which never runs effects; this mounts the real components in jsdom under a host stand-in that owns a registry the way block-setup-form
+// does (draft-registry.tsx) and reads what the HOST derives: `anyDraft` (the leave guard / "Unsaved" label) and `anyUnresolved` (the
+// host's Cancel and the identity controls). (a)-(e) are the regression tests, red on the edge-triggered model; T1-T6 follow.
+// Synthetic records.
+
 const { createElement, StrictMode } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { MachineFirstSetupConnected } = await import("@/components/machines/machine-first-setup-connected");
 const { MachineSettingDraft } = await import("@/components/machines/machine-setting-draft");
 const { DraftRegistryProvider, useDraftRegistryState, useReportDraft } = await import("@/components/machines/draft-registry");
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 const CTX = {
   scope: SCOPE,
   devices: [DEVICE],
@@ -87,6 +100,7 @@ const CTX = {
   legacyMachine: { profileId: "dectro-apilus:xcell", label: "Dectro xCell" },
 };
 const SAVED = { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" };
+
 type View = { anyDraft: boolean; anyUnresolved: boolean };
 const NONE: View = { anyDraft: false, anyUnresolved: false };
 let host: HTMLElement | null = null;
@@ -100,6 +114,8 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
+
+/** The host stand-in: its registry, a Cancel gated on any(unresolved) as block-setup-form's is, and the children inside the provider. */
 function Host({ children }: { children?: unknown }) {
   const reg = useDraftRegistryState();
   view = reg.view;
@@ -112,6 +128,7 @@ function Host({ children }: { children?: unknown }) {
 }
 const hostCancelDisabled = () => host!.querySelector<HTMLButtonElement>('[data-testid="host-cancel"]')!.disabled;
 const pickerDisabled = () => host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!.disabled;
+
 function create(strict: boolean) {
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -143,7 +160,9 @@ const typeReadings = () => {
   fill("reading-duration", "1.5");
 };
 const press = (testId: string) => act(async () => host!.querySelector<HTMLButtonElement>(`[data-testid="${testId}"]`)!.click());
+
 type Opts = { strict?: boolean; record?: unknown; deferWrite?: boolean; remembered?: boolean };
+/** Mount Host > Connected, open the panel and (unless `remembered`) pick the unit. Returns a re-render with a new savedIdentity. */
 async function setup(o: Opts = {}) {
   let release: (v: { ok: boolean }) => void = () => {};
   if (o.deferWrite) actions.recordBlockMachineIdentityAction.mockImplementationOnce(() => new Promise<{ ok: boolean }>((r) => { release = r; }) as never);
@@ -161,6 +180,7 @@ async function setup(o: Opts = {}) {
   return { rerender: (s: typeof SAVED | null, mountConnected = true) => render(tree(s, mountConnected)), release: () => act(async () => release({ ok: true })) };
 }
 const inFlight = () => vi.fn(() => new Promise<never>(() => {}));
+
 for (const strict of [false, true]) {
   const tag = strict ? "StrictMode" : "plain";
   describe(`the saved-identity flip while the reading entry is mounted [${tag}] (regression (a)-(e), T1, T4)`, () => {
@@ -173,6 +193,7 @@ for (const strict of [false, true]) {
       expect(host!.querySelector<HTMLInputElement>('[data-testid="reading-current"]')!.value, "the entry survived the flip with its value").toBe("120");
       expect(view.anyDraft, "the host still derives an unsaved draft (leave guard stays armed)").toBe(true);
     });
+
     it("(b) + T4: a save in flight stays unresolved after the flip, the picker stays frozen AND the HOST Cancel stays disabled", async () => {
       const record = inFlight();
       const { rerender } = await setup({ strict, record });
@@ -187,6 +208,7 @@ for (const strict of [false, true]) {
       expect(pickerDisabled(), "the picker stays frozen").toBe(true);
       expect(hostCancelDisabled(), "the HOST Cancel stays disabled: one click would unmount the entry and drop the retry key").toBe(true);
     });
+
     it("(c) the area's own identity write: the entry mounts only once it confirms, and its draft survives the host's flip", async () => {
       const { rerender, release } = await setup({ strict, deferWrite: true });
       expect(host!.querySelector('[data-testid="machine-reading-entry"]'), "no entry while the write is pending").toBeNull();
@@ -198,6 +220,7 @@ for (const strict of [false, true]) {
       expect(host!.querySelector<HTMLInputElement>('[data-testid="reading-current"]')!.value).toBe("120");
       expect(view.anyDraft, "still a draft after the host supplies the written identity").toBe(true);
     });
+
     it("(d) an entry auto-selected from a remembered unit (NO identity write) keeps its draft across the later flip", async () => {
       const { rerender } = await setup({ strict, remembered: true });
       expect(host!.querySelector('[data-testid="machine-reading-entry"]'), "mounted with no identity saved").not.toBeNull();
@@ -207,6 +230,7 @@ for (const strict of [false, true]) {
       await rerender(SAVED);
       expect(view.anyDraft, "draft survives the host supplying the saved identity").toBe(true);
     });
+
     it("(e) + T4: a save in flight on an auto-selected entry: the hold, the frozen picker and the HOST Cancel survive the flip", async () => {
       const { rerender } = await setup({ strict, remembered: true, record: inFlight() });
       typeReadings();
@@ -219,6 +243,9 @@ for (const strict of [false, true]) {
     });
   });
 }
+
+// T2: a same-key remount of an OWNER. Each instance has its own useId, so the departing instance removes only ITS key and the arriving one
+// writes its own - whether both land in one commit or across two.
 function Owner({ draft, unresolved }: { draft: boolean; unresolved: boolean }) {
   useReportDraft({ draft, unresolved });
   return null;
@@ -230,7 +257,7 @@ describe("T2 a same-key remount of an owner", () => {
     await render(at("same"));
     expect(view, "control").toEqual({ anyDraft: true, anyUnresolved: true });
     if (mode === "one-commit") {
-      await render(at("other"));
+      await render(at("other")); // old instance unmounts and a new one mounts in the same commit
     } else {
       await render(at(null));
       expect(view, "after the unmount alone, nothing is held").toEqual(NONE);
@@ -241,6 +268,8 @@ describe("T2 a same-key remount of an owner", () => {
   for (const strict of [false, true])
     for (const mode of ["one-commit", "two-commits"] as const) it(`${mode}${strict ? " (StrictMode)" : ""}`, () => run(strict, mode));
 });
+
+// T3: a save that answers AFTER its entry unmounted must not re-register, warn, or reach the host.
 describe("T3 a late save answer after the entry unmounted", () => {
   it("registers nothing, warns nothing, calls nothing", async () => {
     const warn = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -250,7 +279,7 @@ describe("T3 a late save answer after the entry unmounted", () => {
     typeReadings();
     await press("machine-reading-save");
     expect(view.anyUnresolved, "control: in flight").toBe(true);
-    await rerender(null, false);
+    await rerender(null, false); // the whole connected tree goes away mid-save
     expect(view, "the departed entry removed its own keys").toEqual(NONE);
     await act(async () => answer({ ok: true }));
     await act(async () => {});
@@ -259,6 +288,8 @@ describe("T3 a late save answer after the entry unmounted", () => {
     expect(record).toHaveBeenCalledTimes(1);
   });
 });
+
+// T5: the create form's setting draft is an owner too.
 describe("T5 the setting draft is a registry owner", () => {
   it("typing registers a draft; unmounting removes exactly it", async () => {
     const render = create(false);
@@ -277,6 +308,7 @@ describe("T5 the setting draft is a registry owner", () => {
     await render(at(false));
     expect(view.anyDraft, "unmounting the draft removes its entry").toBe(false);
   });
+
   it("block-setup-form: identityDirty is a registry owner, and the early return precedes BOTH writes", async () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
@@ -289,6 +321,9 @@ describe("T5 the setting draft is a registry owner", () => {
     expect((src.match(/setIdentityDirty\(/g) ?? []).length, "one writer of the flag").toBe(1);
   });
 });
+
+// T6: a randomized oracle. The expected view is computed from the test's OWN action log (which owners are mounted and what they last
+// wrote), never from the registry, across StrictMode and parent re-render churn (fresh props and element identities every step).
 describe("T6 randomized oracle", () => {
   type Slot = { mounted: boolean; draft: boolean; unresolved: boolean };
   function Slotted({ slot }: { slot: Slot; churn: number }) {
@@ -322,6 +357,9 @@ describe("T6 randomized oracle", () => {
         }
       });
 });
+
+// The provider is what makes every report count. Without it useReportDraft silently does nothing and the leave guard
+// and the Cancel gate fail open while every other test stays green.
 describe("C1 the host provides the registry", () => {
   it("block-setup-form wraps its ONLY MachineFirstSetupConnected in DraftRegistryProvider, api and view from the same useDraftRegistryState", async () => {
     const { readFileSync } = await import("node:fs");
@@ -338,6 +376,7 @@ describe("C1 the host provides the registry", () => {
     expect(close, "and the provider closes after it").toBeGreaterThan(at);
     expect((code.match(/<DraftRegistryProvider\b/g) ?? []).length, "one provider").toBe(1);
   });
+
   it("useReportDraft with no registry is loud outside tests and quiet in tests and production", async () => {
     const { useReportDraft: hook } = await import("@/components/machines/draft-registry");
     const bare = () => {
@@ -362,6 +401,9 @@ describe("C1 the host provides the registry", () => {
     vi.unstubAllEnvs();
   });
 });
+
+// SPELLING TRIPWIRE: nothing outside the hook may write the host's draft or hold. The only writers are `useReportDraft` and the registry's
+// own api; a component that takes or calls a draft/hold setter again reintroduces the edge-triggered model.
 describe("no writer outside useReportDraft", () => {
   it("no component takes or calls a host draft/hold callback", async () => {
     const { readFileSync, readdirSync } = await import("node:fs");

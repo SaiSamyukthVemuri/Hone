@@ -6,6 +6,14 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
+
+// PR #280 (migration 0096): record_keeping_disinfectants gains discard_due_date.
+// Proven on the REAL migrated local database. Additive + nullable so legacy rows
+// (no due date) read safely.
+
+// Normalize a Postgres `date` column to YYYY-MM-DD. The pg driver returns a
+// `date` as a JS Date (at local midnight for that calendar day); a `::text`
+// cast or a different driver returns a string. Support both.
 function ymd(v: unknown): string {
   if (v instanceof Date) {
     const y = v.getFullYear();
@@ -15,13 +23,17 @@ function ymd(v: unknown): string {
   }
   return String(v).slice(0, 10);
 }
+
 let s: SeededStudio;
+
 beforeAll(async () => {
   s = await seedStudio("rk-discard-due");
 });
+
 afterAll(async () => {
   await closePool();
 });
+
 describe("discard_due_date column", () => {
   it("stores and round-trips a discard/replace-by date", async () => {
     const id = randomUUID();
@@ -39,6 +51,7 @@ describe("discard_due_date column", () => {
     expect(ymd(r.rows[0].date_prepared)).toBe("2026-06-01");
     expect(r.rows[0].date_discarded).toBeNull();
   });
+
   it("is nullable — a legacy-style row without a due date is valid", async () => {
     const id = randomUUID();
     const ins = await adminQuery(

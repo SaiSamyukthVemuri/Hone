@@ -1,8 +1,16 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+
 vi.mock("server-only", () => ({}));
 const { MONEY_FORMS } = await import("@/lib/dashboard/other-money-forms");
+
+// Privacy AO2 / Insurance U2 on #1356: the inventory of money forms must stay complete. A migration that adds a table with a money-like
+// column fails here until the table is classified in lib/dashboard/other-money-forms.ts (counted, unavailable, quote, not_money or
+// not_checked), so a new way to record money can never silently sit outside "the amount Hone can see".
+
+// Whole underscore-separated words only: `fee` must not match `calendar_feed_token_hash`.
 const MONEY_COLUMN = /^\s*"?((?:[a-z]+_)*(?:cents|amount|fee|refund|price|deposit|tip|credit|paid|currency)(?:_[a-z]+)*)"?\s+(?:integer|int|bigint|numeric|text|smallint)\b/im;
+
 function tablesWithMoneyColumns(): Set<string> {
   const found = new Set<string>();
   for (const file of readdirSync("supabase/migrations").filter((f) => f.endsWith(".sql"))) {
@@ -14,6 +22,7 @@ function tablesWithMoneyColumns(): Set<string> {
   }
   return found;
 }
+
 describe("the money-form inventory", () => {
   const inventoried = new Set(MONEY_FORMS.map((f) => f.table));
   it("classifies every table whose migrations declare a money-like column", () => {

@@ -2,6 +2,22 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// HON-140. Staff can VIEW a card payment's receipt inside Hone, and viewing sends
+// nothing. Proven on the lane's own fake email transport: the REAL email path
+// (lib/email/send-appointment -> lib/email/client) runs with the fake armed and a
+// capture ledger, so a send anywhere in the process appends one ledger line.
+//
+// The ledger is shown to be LIVE in this same process: after the view, the
+// existing Send receipt path runs on the same attempt and appends exactly one
+// line. A "0 sends" result therefore means the view sent nothing, not that the
+// counter was disconnected.
+//
+// Who may view follows the payment card's rule (HON-44, Sam decision 12): the
+// payment card, card charges and Send receipt are owner-only. A practitioner who
+// is not the owner, and a receptionist identity, are refused before any read.
+// Synthetic data only.
+
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => h.deploymentLive }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
@@ -10,6 +26,7 @@ vi.mock("@/lib/supabase/server", () => ({
     throw new Error("no request scope");
   },
 }));
+
 const h = vi.hoisted(() => ({
   deploymentLive: false,
   froms: [] as string[],
@@ -21,6 +38,7 @@ const h = vi.hoisted(() => ({
   eqs: [] as Array<{ table: string; col: string; val: unknown }>,
   selects: [] as Array<{ table: string; cols: string }>,
 }));
+
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -33,6 +51,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         if (table === "payment_charge_attempts") {
           const a = h.attempt;
           if (!a) return { data: null, error: null };
+          // Honour the scoping filters the caller applied, so a wrong-studio or
+          // wrong-client read really does find nothing.
           for (const [col, val] of Object.entries(filters)) if (col in a && a[col] !== val) return { data: null, error: null };
           return { data: a, error: null };
         }
@@ -57,15 +77,19 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
+
 const DEPLOY_SIGNALS = ["VERCEL", "VERCEL_ENV", "AWS_REGION", "AWS_EXECUTION_ENV", "KUBERNETES_SERVICE_HOST"];
 const saved = { ...process.env };
 let dir: string;
 let ledgerFile: string;
+
 const ledger = () =>
   existsSync(ledgerFile) ? readFileSync(ledgerFile, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : [];
+
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "22222222-2222-4222-8222-222222222222";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
+
 function seed(over: { attempt?: Record<string, unknown>; client?: Record<string, unknown> } = {}) {
   h.attempt = {
     id: ATTEMPT, studio_id: STUDIO, client_id: CLIENT, charge_reason: "session_payment",
@@ -78,6 +102,7 @@ function seed(over: { attempt?: Record<string, unknown>; client?: Record<string,
   h.client = { id: CLIENT, studio_id: STUDIO, name: "Avery Tremblay", preferred_name: null, email: "success+view@harness.local", ...over.client };
   h.studio = { id: STUDIO, name: "Maple Test Studio", owner_email: "owner@harness.local", postcare_contact_email: null };
 }
+
 beforeEach(() => {
   vi.resetModules();
   dir = mkdtempSync(path.join(os.tmpdir(), "hone-receipt-view-"));
@@ -102,6 +127,7 @@ afterEach(() => {
   Object.assign(process.env, saved);
   vi.restoreAllMocks();
 });
+
 const view = async (role: string | null, over: Partial<{ clientId: string; attemptId: string; studioId: string }> = {}) => {
   const { loadPaymentReceiptView } = await import("@/lib/billing/payment-receipt-view");
   return loadPaymentReceiptView({
@@ -112,10 +138,12 @@ const view = async (role: string | null, over: Partial<{ clientId: string; attem
     legalNameReader: async () => null,
   });
 };
+
 const rowsOf = (r: Awaited<ReturnType<typeof view>>) => {
   if (!r.ok) throw new Error(`expected a receipt, got ${r.reason}`);
   return Object.fromEntries(r.document.detailRows.map((row) => [row.label, row.value]));
 };
+
 describe("HON-140 viewing a card payment receipt", () => {
   it("the owner sees the receipt the email would carry, and the fake transport records NO send", async () => {
     const r = await view("owner");
@@ -129,7 +157,11 @@ describe("HON-140 viewing a card payment receipt", () => {
       Charge: "ch_test_view_1",
     });
     expect(ledger()).toHaveLength(0);
+    // Viewing writes nothing: no receipt claim, no status change.
     expect(h.writes).toEqual([]);
+
+    // Control: the existing Send receipt path, on the same attempt and the same
+    // armed transport, DOES record one send. The counter above was live.
     const { sendPaymentChargeReceipt } = await import("@/lib/billing/payment-receipt");
     const sent = await sendPaymentChargeReceipt({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: "p-owner", legalNameReader: async () => null });
     expect(sent).toMatchObject({ ok: true, status: "sent" });
@@ -137,6 +169,7 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0].to).toBe("success+view@harness.local");
   });
+
   it("is the same document the email is built from (one renderer)", async () => {
     const r = await view("owner");
     const { buildPaymentReceiptEmail } = await import("@/lib/email/templates/payment-receipt");
@@ -151,6 +184,7 @@ describe("HON-140 viewing a card payment receipt", () => {
     for (const row of r.document.detailRows) expect(email.text).toContain(`${row.label}: ${row.value}`);
     expect(ledger()).toHaveLength(0);
   });
+
   it("a live receipt shows the card's last four only, and never a Stripe id", async () => {
     h.deploymentLive = true;
     seed({ attempt: { stripe_livemode: true, stripe_payment_intent_id: "pi_live_view_1", stripe_charge_id: "ch_live_view_1" } });
@@ -160,15 +194,18 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(JSON.stringify(r)).not.toMatch(/pi_live_view_1|ch_live_view_1/);
     expect(ledger()).toHaveLength(0);
   });
+
   it("works when the client has no email address, and still sends nothing", async () => {
     seed({ client: { email: null } });
     const r = await view("owner");
     expect(r.ok).toBe(true);
     expect(rowsOf(r).Amount).toBe("$225.00 CAD");
+    // The view never even reads the client's email: it is not part of a viewed receipt.
     expect(h.selects.filter((x) => x.table === "clients").map((x) => x.cols).join(" ")).not.toMatch(/email/);
     expect(ledger()).toHaveLength(0);
     expect(h.writes).toEqual([]);
   });
+
   it("shows nothing the emailed receipt does not: no client email, no receipt address, no card id", async () => {
     seed({ attempt: { receipt_status: "sent", receipt_email_to: "success+view@harness.local", receipt_sent_at: "2026-11-30T22:10:00.000Z" } });
     const r = await view("owner");
@@ -178,12 +215,14 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(wire).not.toContain("cpm-1");
     expect(ledger()).toHaveLength(0);
   });
+
   it.each([["practitioner"], ["receptionist"], [null]])("refuses a %s viewer before reading anything", async (role) => {
     const r = await view(role);
     expect(r).toEqual({ ok: false, reason: "not_authorized" });
     expect(h.froms).toEqual([]);
     expect(ledger()).toHaveLength(0);
   });
+
   it("is scoped to the studio and the client: another client's id finds nothing", async () => {
     const r = await view("owner", { clientId: "44444444-4444-4444-8444-444444444444" });
     expect(r).toEqual({ ok: false, reason: "not_found" });
@@ -192,6 +231,7 @@ describe("HON-140 viewing a card payment receipt", () => {
     );
     expect(ledger()).toHaveLength(0);
   });
+
   it.each([
     ["a charge that did not succeed", { status: "failed" }],
     ["a charge with no PaymentIntent", { stripe_payment_intent_id: null }],

@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
 import { act, createElement as h } from "react";
+
 const { createRoot } = await import("react-dom/client");
 const { useChartingViewPreference } = await import("@/components/use-charting-view-preference");
 const { NOT_REMEMBERED_MESSAGE } = await import("@/lib/charting/view-preference");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 type Api = ReturnType<typeof useChartingViewPreference>;
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
@@ -24,6 +26,7 @@ function mount(initial: "current" | "new", save: (v: "current" | "new") => Promi
   act(() => root!.render(h(P)));
   return api;
 }
+
 describe("useChartingViewPreference", () => {
   it("starts on the given view with no notice", () => {
     const api = mount("current", async () => ({ ok: true }));
@@ -57,9 +60,9 @@ describe("useChartingViewPreference", () => {
     const api = mount("current", () => new Promise((r) => pending.push(r)));
     await act(async () => api.current.setView("new"));
     await act(async () => api.current.setView("current"));
-    await act(async () => pending[1]!({ ok: true }));
+    await act(async () => pending[1]!({ ok: true })); // newest succeeds
     expect(api.current.notice).toBeNull();
-    await act(async () => pending[0]!({ ok: false }));
+    await act(async () => pending[0]!({ ok: false })); // an older one fails late
     expect(api.current.notice).toBeNull();
   });
   it("ignores a value that is not one of the two views", async () => {

@@ -14,7 +14,9 @@ import {
   tabHref,
   finderOptionLine,
 } from "@/lib/finance/statement-screen";
+
 const fmt = (c: number) => `$${(c / 100).toFixed(2)}`;
+
 describe("links keep the selected month", () => {
   it("both tabs and the client statement carry the month, so going to a client and back restores it", () => {
     expect(tabHref("studio", "2026-11")).toBe("/financials/statement?month=2026-11");
@@ -28,6 +30,7 @@ describe("links keep the selected month", () => {
     expect(clientStatementHref("a/b?x=1", "2026-11")).toBe("/financials/statements/a%2Fb%3Fx%3D1?month=2026-11");
   });
 });
+
 describe("parameters", () => {
   it("an unknown month falls back with a notice flag; the page is a positive whole number, else 1", () => {
     expect(parseClientsParams({ month: "2026-11", page: "2" }, "2026-11")).toMatchObject({ month: "2026-11", fellBack: false, page: 2 });
@@ -40,6 +43,7 @@ describe("parameters", () => {
     for (const v of [undefined, "", "month", "HISTORY", "all"]) expect(parseClientView(v)).toBe("month");
   });
 });
+
 describe("same-name clients are told apart by a non-identifying detail", () => {
   it("lists exactly the ids that share a shown name (case and accents folded), preferred name included", () => {
     const c = (id: string, name: string, preferredName: string | null = null) => ({ id, name, preferredName, archived: false });
@@ -52,6 +56,7 @@ describe("same-name clients are told apart by a non-identifying detail", () => {
     expect(lastVisitDetail(undefined)).toBe("No visits");
   });
 });
+
 describe("what the screen says about money", () => {
   it("an established balance is shown; otherwise it is plainly not shown, with how it clears", () => {
     expect(balanceText({ kind: "established", cents: 4000 }, fmt)).toEqual({ text: "Balance due $40.00", hint: null });
@@ -80,6 +85,7 @@ describe("what the screen says about money", () => {
     }
   });
 });
+
 describe("the Find a client option line", () => {
   const base = { monthLabel: "November 2026", sameNameAsAnother: true, lastVisitsLoaded: true } as const;
   it("a same-name client with NO visit this month and none ever says so once, never \"No visits\" twice", () => {

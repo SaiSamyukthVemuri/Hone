@@ -1,9 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ISSUED_QUESTIONNAIRE } from "@/lib/intake/questionnaire";
+
+// #1035 Codex P2 4354364701. A non-NULL snapshot the page cannot verify
+// (questionnaireForRow -> kind "invalid", empty steps) already withholds the
+// labelled answers and the Fitzpatrick summary behind the "could not be
+// verified" disclosure. The derived review-flag card still applied the current
+// hard-coded clinical rules to the stored response keys, so the page showed
+// authorization / precaution guidance for answers whose meaning it had just
+// said it could not verify.
+//
+// Behavioural: the real page renders against stubbed data sources. Client
+// components are stubbed out; they are not under test here.
+
 const h = vi.hoisted(() => ({
   intake: null as Record<string, unknown> | null,
 }));
+
 vi.mock("next/navigation", () => ({
   notFound: () => { throw new Error("notFound"); },
   useRouter: () => ({ refresh: () => {}, push: () => {} }),
@@ -37,10 +50,14 @@ vi.mock("@/app/(app)/clients/[id]/intake/IntakeReviewForm", () => ({ IntakeRevie
 vi.mock("@/app/(app)/clients/[id]/intake/IntakeReissueCard", () => ({ IntakeReissueCard: Stub }));
 vi.mock("@/app/(app)/clients/[id]/intake/IntakeResendCard", () => ({ IntakeResendCard: Stub }));
 vi.mock("@/app/(app)/clients/[id]/intake/IntakeHistoryList", () => ({ IntakeHistoryList: Stub }));
+
 const { default: ClientIntakePage } = await import("@/app/(app)/clients/[id]/intake/page");
+
+// Answers that raise an authorization-level flag under the current rules.
 const FLAGGING_RESPONSES = { medical_conditions: ["pacemaker"] };
 const FLAG_CARD = "Intake review needed";
 const UNVERIFIED = "The original questionnaire could not be verified.";
+
 function intakeRow(questionnaire_snapshot: unknown) {
   return {
     id: "intake-1",
@@ -57,6 +74,7 @@ function intakeRow(questionnaire_snapshot: unknown) {
     questionnaire_snapshot,
   };
 }
+
 async function render(snapshot: unknown): Promise<string> {
   h.intake = intakeRow(snapshot);
   const element = await ClientIntakePage({
@@ -65,9 +83,11 @@ async function render(snapshot: unknown): Promise<string> {
   });
   return renderToStaticMarkup(element);
 }
+
 beforeEach(() => {
   h.intake = null;
 });
+
 describe("P2 4354364701: an unverifiable questionnaire derives no review flags", () => {
   it.each([
     ["a forged object", { forged: true }],
@@ -80,12 +100,14 @@ describe("P2 4354364701: an unverifiable questionnaire derives no review flags",
     expect(html).not.toContain(FLAG_CARD);
   });
 });
+
 describe("CONTROLS: verifiable rows keep their flags", () => {
   it("a known (issued) snapshot shows the flag card", async () => {
     const html = await render(structuredClone(ISSUED_QUESTIONNAIRE));
     expect(html).toContain(FLAG_CARD);
     expect(html).not.toContain(UNVERIFIED);
   });
+
   it("a legacy (NULL) snapshot shows the flag card", async () => {
     const html = await render(null);
     expect(html).toContain(FLAG_CARD);

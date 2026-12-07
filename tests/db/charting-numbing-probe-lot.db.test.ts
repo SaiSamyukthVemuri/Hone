@@ -7,15 +7,23 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
+
+// PR #279 (migration 0095): session_blocks gains numbing_status + probe_lot_confirmed.
+// Proven on the REAL migrated local database. Additive + safely defaulted so every
+// legacy row reads correctly (numbing NULL = Not recorded; not confirmed).
+
 let s: SeededStudio;
 let sess: { sessionId: string; blockId: string };
+
 beforeAll(async () => {
   s = await seedStudio("charting0095");
   sess = await seedSession(s);
 });
+
 afterAll(async () => {
   await closePool();
 });
+
 describe("numbing_status (NULL = Not recorded)", () => {
   it("a new block defaults to NULL numbing + not-confirmed lot (legacy-safe)", async () => {
     const id = randomUUID();
@@ -30,6 +38,7 @@ describe("numbing_status (NULL = Not recorded)", () => {
     expect(r.rows[0].numbing_status).toBeNull();
     expect(r.rows[0].probe_lot_confirmed).toBe(false);
   });
+
   it("accepts 'none' and 'used'", async () => {
     for (const v of ["none", "used"]) {
       const id = randomUUID();
@@ -40,6 +49,7 @@ describe("numbing_status (NULL = Not recorded)", () => {
       expect(r.rowCount).toBe(1);
     }
   });
+
   it("rejects an unknown numbing_status (CHECK backstop)", async () => {
     await expect(
       adminQuery(
@@ -49,6 +59,7 @@ describe("numbing_status (NULL = Not recorded)", () => {
     ).rejects.toThrow();
   });
 });
+
 describe("probe_lot_confirmed", () => {
   it("can be set true and round-trips alongside the lot number", async () => {
     const id = randomUUID();

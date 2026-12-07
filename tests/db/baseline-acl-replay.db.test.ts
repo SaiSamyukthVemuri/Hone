@@ -3,11 +3,21 @@ import { Pool } from "pg";
 import { closePool, resolveLocalDbUrl } from "./helpers/harness";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { ACL_SQL } from "../../scripts/db-baseline/sql.mjs";
+
+// The baseline restore replays explicit grants generated from the chain (scripts/db-baseline/sql.mjs, ACL_SQL).
+// Proven here on the real stack, over EVERY table, view, sequence, function, type and the schemas (public and supabase_migrations, incl. the migration history's tables) and column ACLs:
+//   1. the full replay changes nothing on the chain it was generated from (aclexplode identical before and after);
+//   2. after extra access is given to an owner-only table, a function and the schema (what a target's default
+//      privileges do to an object whose ACL equals the built-in default), the replay returns EVERY ACL to the
+//      chain's, so no role keeps an extra grant. Negative control: the extra grants are visible before the replay.
+// Each case runs in a transaction that is rolled back.
+
 const superPool = new Pool({ connectionString: resolveLocalDbUrl().replace("//postgres:", "//supabase_admin:") });
 afterAll(async () => {
   await superPool.end();
   await closePool();
 });
+
 const SNAPSHOT = `
   select x from (
     select 'rel|' || c.relname || '|' || pg_get_userbyid(c.relowner) || '|' || coalesce(a.grantee::regrole::text, 'PUBLIC') || '|' || a.privilege_type || '|' || a.is_grantable::text as x
@@ -32,7 +42,9 @@ const SNAPSHOT = `
       from pg_attribute t join pg_class c on c.oid = t.attrelid, lateral aclexplode(t.attacl) a
      where c.relnamespace = 'public'::regnamespace and t.attacl is not null
   ) s order by x`;
+
 class Rollback extends Error {}
+
 async function inRolledBackTx(fn: (q: (t: string) => Promise<Record<string, unknown>[]>) => Promise<void>) {
   const client = await superPool.connect();
   try {
@@ -46,8 +58,10 @@ async function inRolledBackTx(fn: (q: (t: string) => Promise<Record<string, unkn
     client.release();
   }
 }
+
 const lines = (rows: Record<string, unknown>[]) => rows.map((r) => String(r.x));
 const script = (rows: Record<string, unknown>[]) => rows.map((r) => String(Object.values(r)[0])).join("\n");
+
 describe("baseline ACL replay: no role gains access", () => {
   it("replaying the chain's own script changes no table, function or schema ACL", async () => {
     await inRolledBackTx(async (q) => {
@@ -60,6 +74,7 @@ describe("baseline ACL replay: no role gains access", () => {
       expect(before.filter((x) => !after.includes(x)), "grants the replay REMOVED").toEqual([]);
     });
   });
+
   it("returns every ACL to the chain's after extra access was given, and the extra access was real", async () => {
     await inRolledBackTx(async (q) => {
       const before = lines(await q(SNAPSHOT));

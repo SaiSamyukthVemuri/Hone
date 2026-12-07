@@ -5,11 +5,19 @@ import {
 } from "@/lib/google-calendar/sync/worker-runtime";
 import type { WorkerHeartbeat } from "@/lib/google-calendar/sync/worker-heartbeat";
 import type { ClaimedJob } from "@/lib/google-calendar/sync/job-result";
+
+// Google Calendar — Phase B2.3-c2: the /api/cron/calendar-sync route contract
+// (§21). Exercised through the server-only seam handleWorkerRoute with an INJECTED
+// runtime + observers — no Supabase, no Redis, no Google. Plus the route module's
+// GET wrapper (runtime/dynamic/no-store) via its unauthorized path.
+
 const SECRET = "test-cron-secret-value";
 const URL_BASE = "https://hone.care/api/cron/calendar-sync";
+
 function authed(path = URL_BASE): Request {
   return new Request(path, { headers: { authorization: `Bearer ${SECRET}` } });
 }
+
 function job(id: string, over: Partial<ClaimedJob> = {}): ClaimedJob {
   return {
     id,
@@ -28,6 +36,8 @@ function job(id: string, over: Partial<ClaimedJob> = {}): ClaimedJob {
     ...over,
   };
 }
+
+// A runtime whose ports are spies; defaults to a no-work drain.
 function fakeRuntime(over: Partial<WorkerRoutePorts> = {}) {
   return {
     claim: vi.fn(async () => [] as ClaimedJob[]),
@@ -36,6 +46,7 @@ function fakeRuntime(over: Partial<WorkerRoutePorts> = {}) {
     ...over,
   };
 }
+
 const savedSecret = process.env.CRON_SECRET;
 beforeEach(() => {
   process.env.CRON_SECRET = SECRET;
@@ -45,6 +56,7 @@ afterEach(() => {
   else process.env.CRON_SECRET = savedSecret;
   vi.restoreAllMocks();
 });
+
 describe("worker route — authentication (§21)", () => {
   it("missing Authorization -> 401 and NEVER builds/claims", async () => {
     const rt = fakeRuntime();
@@ -52,18 +64,21 @@ describe("worker route — authentication (§21)", () => {
     expect(res.status).toBe(401);
     expect(rt.claim).not.toHaveBeenCalled();
   });
+
   it("malformed bearer -> 401", async () => {
     const rt = fakeRuntime();
     const res = await handleWorkerRoute(new Request(URL_BASE, { headers: { authorization: "Basic zzz" } }), { runtime: rt });
     expect(res.status).toBe(401);
     expect(rt.claim).not.toHaveBeenCalled();
   });
+
   it("wrong bearer value -> 401", async () => {
     const rt = fakeRuntime();
     const res = await handleWorkerRoute(new Request(URL_BASE, { headers: { authorization: "Bearer nope" } }), { runtime: rt });
     expect(res.status).toBe(401);
     expect(rt.claim).not.toHaveBeenCalled();
   });
+
   it("missing CRON_SECRET -> fail closed (401)", async () => {
     delete process.env.CRON_SECRET;
     const rt = fakeRuntime();
@@ -71,6 +86,7 @@ describe("worker route — authentication (§21)", () => {
     expect(res.status).toBe(401);
     expect(rt.claim).not.toHaveBeenCalled();
   });
+
   it("correct bearer -> proceeds; the secret never appears in the response", async () => {
     const rt = fakeRuntime();
     const res = await handleWorkerRoute(authed(), { runtime: rt });
@@ -79,17 +95,19 @@ describe("worker route — authentication (§21)", () => {
     expect(JSON.stringify(res.body)).not.toContain(SECRET);
   });
 });
+
 describe("worker route — no caller-controlled targeting (§7/§21)", () => {
   for (const q of ["studio_id=s", "connection_id=c", "appointment_id=a", "event_id=e", "link_id=l", "calendar_id=cal", "batch_size=999", "limit=999", "deadline=1"]) {
     it(`rejects ?${q} with a PHI-free 400 before claiming`, async () => {
       const rt = fakeRuntime();
       const res = await handleWorkerRoute(authed(`${URL_BASE}?${q}`), { runtime: rt });
       expect(res.status).toBe(400);
-      expect(rt.claim).not.toHaveBeenCalled();
+      expect(rt.claim).not.toHaveBeenCalled(); // cannot alter claim selection
       expect(JSON.stringify(res.body)).not.toContain("studio");
     });
   }
 });
+
 describe("worker route — no-work (§20/§21)", () => {
   it("claim returns zero -> truthful no-work; no handle/record; heartbeat records no-work", async () => {
     const rt = fakeRuntime();
@@ -105,6 +123,7 @@ describe("worker route — no-work (§20/§21)", () => {
     expect(hbs).toHaveLength(1);
     expect(hbs[0]).toMatchObject({ no_work: true, outcome: "ok" });
   });
+
   it("a heartbeat write failure does not change the response", async () => {
     const rt = fakeRuntime();
     const res = await handleWorkerRoute(authed(), {
@@ -119,6 +138,7 @@ describe("worker route — no-work (§20/§21)", () => {
     expect(res.body).toMatchObject({ ok: true, no_work: true });
   });
 });
+
 describe("worker route — one successful job returns PHI-free aggregates only (§18/§21)", () => {
   it("records durable done; response carries no identifiers", async () => {
     const rt = fakeRuntime({ claim: vi.fn(async () => [job("1")]) });
@@ -131,6 +151,7 @@ describe("worker route — one successful job returns PHI-free aggregates only (
     }
   });
 });
+
 describe("worker route — observability sabotage cannot alter correctness (§21)", () => {
   const scenarios: Array<[string, () => Partial<import("@/lib/google-calendar/sync/worker-runtime").WorkerRouteObservers>]> = [
     ["heartbeat throws", () => ({ recordHeartbeat: async () => { throw new Error("hb"); } })],
@@ -139,6 +160,8 @@ describe("worker route — observability sabotage cannot alter correctness (§21
   ];
   for (const [name, obs] of scenarios) {
     it(`${name}: claim/handle/record counts + truthful result preserved`, async () => {
+      // A degraded run (record_rejected) so an alert would fire — proving a
+      // throwing alert/heartbeat cannot corrupt the outcome.
       const rt = fakeRuntime({ claim: vi.fn(async () => [job("1")]), record: vi.fn(async () => "stale_token") });
       const res = await handleWorkerRoute(authed(), { runtime: rt, observers: obs() });
       expect(res.status).toBe(200);
@@ -149,6 +172,7 @@ describe("worker route — observability sabotage cannot alter correctness (§21
     });
   }
 });
+
 describe("worker route — record failure surfaces truthfully, not hidden by heartbeat (§10/§19)", () => {
   it("record transport failure -> 500 error even if a heartbeat is written", async () => {
     const rt = fakeRuntime({
@@ -161,15 +185,16 @@ describe("worker route — record failure surfaces truthfully, not hidden by hea
     const res = await handleWorkerRoute(authed(), { runtime: rt, observers: { recordHeartbeat: async (hb) => void hbs.push(hb) } });
     expect(res.status).toBe(500);
     expect(res.body).toMatchObject({ ok: false, outcome: "error", record_errors: 1 });
-    expect(hbs[0]).toMatchObject({ outcome: "error", record_errors: 1 });
+    expect(hbs[0]).toMatchObject({ outcome: "error", record_errors: 1 }); // heartbeat is truthful, not concealing
   });
 });
+
 describe("route module GET wrapper", () => {
   it("declares node runtime + force-dynamic and returns no-store on the unauthorized path", async () => {
     const mod = await import("@/app/api/cron/calendar-sync/route");
     expect(mod.runtime).toBe("nodejs");
     expect(mod.dynamic).toBe("force-dynamic");
-    delete process.env.CRON_SECRET;
+    delete process.env.CRON_SECRET; // force 401 so GET builds no real runtime
     const res = await mod.GET(new Request(URL_BASE));
     expect(res.status).toBe(401);
     expect(res.headers.get("Cache-Control")).toBe("no-store");

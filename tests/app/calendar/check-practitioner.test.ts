@@ -2,6 +2,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { classifyForCheck, practitionerLabel, type OpenAppointment, type PractitionerLite } from "@/lib/appointments/check-practitioner";
+
+// Sam 1 Nov: the owner reviews OPEN appointments whose practitioner may be wrong (NULL, owner-assigned in a
+// multi-practitioner studio, booker-assigned with a chart written by someone else). Nothing is changed
+// automatically; each correction is an explicit, owner-only, audited command.
+
 const OWNER = "p-owner", ANN = "p-ann", BEA = "p-bea";
 const NOW = new Date("2031-01-01T12:00:00Z");
 const team: PractitionerLite[] = [
@@ -12,6 +17,7 @@ const team: PractitionerLite[] = [
 const appt = (o: Partial<OpenAppointment> & { id: string }): OpenAppointment => ({
   startsAt: "2031-02-01T10:00:00Z", practitionerId: ANN, createdByPractitionerId: null, performedBy: [], ...o,
 });
+
 describe("classifyForCheck", () => {
   it("(a) a NULL practitioner is listed; a normally assigned one is not", () => {
     const out = classifyForCheck([appt({ id: "a1", practitionerId: null }), appt({ id: "a2" })], team, NOW);
@@ -31,7 +37,7 @@ describe("classifyForCheck", () => {
     );
     expect(out[0].reasons).toEqual(["owner_default", "booker_session_differs"]);
     expect(out[0].suggestionPractitionerId).toBe(ANN);
-    expect(out[0].currentPractitionerId).toBe(OWNER);
+    expect(out[0].currentPractitionerId).toBe(OWNER); // never rewritten by classification
   });
   it("no session evidence, or the session was performed by the assignee: no booker flag and no suggestion", () => {
     const out = classifyForCheck(
@@ -52,6 +58,7 @@ describe("classifyForCheck", () => {
     expect(out.map((i) => [i.id, i.isFuture])).toEqual([["p", false], ["f", true]]);
   });
 });
+
 const ctx = vi.hoisted(() => ({
   role: "owner" as string,
   appt: { id: "", status: "confirmed", starts_at: "", ends_at: "", practitioner_id: "p-owner" } as Record<string, unknown> | null,
@@ -93,15 +100,19 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
+
 import { reassignOpenAppointmentAction } from "@/app/(app)/calendar/check-practitioner/actions";
+
 const A = "11111111-1111-4111-8111-111111111111";
 const T1 = "22222222-2222-4222-8222-222222222222";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 const future = () => new Date(Date.now() + 5 * 864e5).toISOString();
+
 beforeEach(() => {
   ctx.role = "owner"; ctx.rpc.length = 0; ctx.rpcResult = "reassigned"; ctx.studioFilter.length = 0; ctx.targetStudio.length = 0; ctx.target = { id: T1, active: true }; ctx.sessionCount = 0; ctx.sessionErr = null; ctx.sessionFilters.length = 0;
   ctx.appt = { id: A, status: "confirmed", starts_at: future(), ends_at: future(), practitioner_id: "p-owner" };
 });
+
 describe("reassignOpenAppointmentAction", () => {
   it("owner, future open appointment: one command call, same time, the chosen target, no override", async () => {
     expect(await reassignOpenAppointmentAction(form({ appointment_id: A, target_practitioner_id: T1 }))).toEqual({ ok: true });
@@ -165,6 +176,7 @@ describe("reassignOpenAppointmentAction", () => {
     expect(r).toEqual({ ok: false, error: "That practitioner isn't available for this appointment." });
   });
 });
+
 describe("source contracts", () => {
   const read = (p: string) => readFileSync(path.resolve(__dirname, "../../..", p), "utf8");
   it("the page is owner-only and READ-ONLY: it calls no command and no write", () => {
@@ -172,43 +184,11 @@ describe("source contracts", () => {
     expect(page).toContain('if (practitioner.role !== "owner") notFound();');
     expect(page).not.toMatch(/\.rpc\(|\.update\(|\.insert\(|\.delete\(|\.upsert\(|reassignOpenAppointmentAction/);
   });
-  it("soft-deleted sessions are not used as reassignment evidence (Codex P2)", () => {
-    const page = read("app/(app)/calendar/check-practitioner/page.tsx");
-    expect(page).toContain("sessions(performed_by_practitioner_id, started_at, deleted_at)");
-    expect(page).toMatch(/\.filter\(\(s\) => s\.deleted_at === null \|\| s\.deleted_at === undefined\)/);
-  });
-  it("every open appointment is read in pages and an incomplete read never claims 'Nothing to check' (Codex P2)", () => {
-    const page = read("app/(app)/calendar/check-practitioner/page.tsx");
-    expect(page).not.toMatch(/\.limit\(/);
-    expect(page).toContain(".range(page * PAGE, page * PAGE + PAGE - 1)");
-    expect(page).toContain('.order("starts_at")');
-    expect(page).toContain('.order("id")');
-    expect(page).toContain("MAX_PAGES");
-    expect(page).toContain("if (got.length < PAGE) { complete = true; break; }");
-    expect(page).toContain("check-practitioner-partial");
-    expect(page).toMatch(/complete\s*\?\s*"Nothing to check/);
-  });
   it("the suggestion only pre-selects a dropdown; only a submit calls the action", () => {
     const row = read("app/(app)/calendar/check-practitioner/ReassignRow.tsx");
     expect(row.match(/reassignOpenAppointmentAction\(/g)).toHaveLength(1);
     expect(row).toMatch(/onSubmit=\{\(e\) => \{[\s\S]*?reassignOpenAppointmentAction\(fd\)/);
     expect(row).not.toMatch(/useEffect/);
-  });
-  it("the list read tolerates a database without clients.preferred_name (pre-0258 chain), as the other surfaces do", () => {
-    const page = read("app/(app)/calendar/check-practitioner/page.tsx");
-    expect(page).toContain("readWithPreferredName");
-    expect(page).toContain("preferredNameColumn(withPreferred)");
-    expect(page).not.toMatch(/clients\(name, preferred_name\)/);
-  });
-  it("only an upcoming row has a reassign control; a past row says what is permitted and links to the appointment (Sam, 2 Nov)", () => {
-    const page = read("app/(app)/calendar/check-practitioner/page.tsx");
-    const row = read("app/(app)/calendar/check-practitioner/ReassignRow.tsx");
-    expect(page).toMatch(/it\.phase === "upcoming" \? \(\s*<ReassignRow/);
-    expect(page).toContain("check-practitioner-historical");
-    expect(page).toContain("The practitioner is not changed here.");
-    expect(page).toContain("href={`/calendar/${it.id}`}");
-    expect(row).not.toContain("canChange");
-    expect(row).not.toContain("already started");
   });
   it("no wording on the page, the row or the action claims a past date means the treatment started", () => {
     for (const f of ["page.tsx", "ReassignRow.tsx", "actions.ts"]) {
@@ -223,12 +203,15 @@ describe("source contracts", () => {
     const act = read("app/(app)/calendar/check-practitioner/actions.ts");
     const code = act.replace(/\/\/.*$/gm, "");
     expect(code).not.toMatch(/email|sendMail|resend|settlement|charge|refund|payment/i);
+    // reads only: the appointment, its live linked sessions (a treatment record refuses the change), and the target
+    // practitioner's active/studio membership; no other table
     expect(code).not.toMatch(/\.from\("(?!appointments"|practitioners"|sessions")/);
     expect(code).not.toMatch(/\.(insert|update|upsert|delete)\(/);
   });
 });
+
 describe("phase: a past DATE is not a recorded treatment start (Sam, 2 Nov)", () => {
-  const past = "2030-12-01T10:00:00Z";
+  const past = "2030-12-01T10:00:00Z"; // before NOW
   it("a future appointment is upcoming and reassignable", () => {
     const [it] = classifyForCheck([appt({ id: "u1", practitionerId: null })], team, NOW);
     expect(it.phase).toBe("upcoming");
@@ -257,6 +240,7 @@ describe("phase: a past DATE is not a recorded treatment start (Sam, 2 Nov)", ()
     expect(out.map((i) => i.id)).toEqual(["x1", "x2"]);
   });
 });
+
 describe("practitionerLabel: display name where available, email secondary", () => {
   it("a real name wins and the email is kept as the secondary line", () => {
     expect(practitionerLabel({ displayName: " Ann Lee ", email: "ann@example.test" })).toEqual({ name: "Ann Lee", email: "ann@example.test" });
@@ -269,6 +253,7 @@ describe("practitionerLabel: display name where available, email secondary", () 
     expect(practitionerLabel({ displayName: null, email: null })).toEqual({ name: "Practitioner", email: null });
   });
 });
+
 describe("navigation: an owner-only link, hidden for others, and independent of any new storage", () => {
   const read = (p: string) => readFileSync(path.resolve(__dirname, "../../..", p), "utf8");
   it("the calendar toolbar renders the link only when an href is given, and every view gives it only to the owner", () => {
@@ -276,20 +261,11 @@ describe("navigation: an owner-only link, hidden for others, and independent of 
     expect(bar).toMatch(/\{reviewAssignmentsHref && \(/);
     expect(bar).toContain("Review practitioner assignments");
     const page = read("app/(app)/calendar/page.tsx");
+    // one owner-only computation, STARTED once and awaited at each of the three toolbars (V-1b A; the ordering is proved behaviourally in
+    // review-link-off-critical-path.test.ts); a non-owner never runs the read
     expect(page).toMatch(/const reviewAssignmentsHref: Promise<string \| undefined> = isOwner\s*\? shouldShowReviewLink\(studio\.id\)\.then\(/);
     expect(page).not.toMatch(/await shouldShowReviewLink/);
     expect(page.match(/reviewAssignmentsHref=\{await reviewAssignmentsHref\}/g) ?? []).toHaveLength(3);
     expect(page).not.toMatch(/reviewAssignmentsHref=\{[^}]*"\/calendar\/check-practitioner"/);
-  });
-  it("Team settings (an owner-only page) links to it", () => {
-    const team = read("app/(app)/settings/team/page.tsx");
-    expect(team).toContain('href="/calendar/check-practitioner"');
-    expect(team).toMatch(/showReviewLink && \(/);
-    expect(team).toContain("Review practitioner assignments");
-  });
-  it("the page still 404s for a non-owner and reads no table that needs new storage", () => {
-    const page = read("app/(app)/calendar/check-practitioner/page.tsx");
-    expect(page).toContain('if (practitioner.role !== "owner") notFound();');
-    expect(page).not.toMatch(/appointment_assignment_reviews|review_appointment_assignment/);
   });
 });

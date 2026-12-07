@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
+
+// 0352: claimed_at is stamped once, at ready -> pending_stripe, and is immutable. Real database, synthetic ids only.
+
 let s: SeededStudio;
 let slot = 0;
 beforeAll(async () => { s = await seedStudio("claimed-at"); });
 afterAll(async () => { await closePool(); });
+
 async function sessionAttempt(status = "ready"): Promise<string> {
   const { sessionId } = await seedSession(s);
   const id = randomUUID();
@@ -35,6 +39,7 @@ const claimedAt = async (id: string) =>
   (await adminQuery(`select claimed_at, status, updated_at from public.payment_charge_attempts where id = $1`, [id])).rows[0];
 const claim = (id: string) =>
   adminQuery(`select result, attempt_id, status_before_claim from public.claim_session_payment_charge_attempt($1, $2, $3)`, [id, s.practitionerId, `hone:x:${id}:v1`]);
+
 describe("the column", () => {
   it("is nullable timestamptz with no default, and a new attempt has none", async () => {
     const c = (await adminQuery(`select data_type, is_nullable, column_default from information_schema.columns where table_schema='public' and table_name='payment_charge_attempts' and column_name='claimed_at'`)).rows[0];
@@ -42,6 +47,7 @@ describe("the column", () => {
     expect((await claimedAt(await feeAttempt())).claimed_at).toBeNull();
   });
 });
+
 describe.each([["fee attempt", feeAttempt], ["session payment", sessionAttempt]] as const)("%s", (_label, make) => {
   it("the claim RPC stamps claimed_at once, and its result is the same as before", async () => {
     const id = await make();
@@ -50,6 +56,7 @@ describe.each([["fee attempt", feeAttempt], ["session payment", sessionAttempt]]
     const row = await claimedAt(id);
     expect(row.status).toBe("pending_stripe");
     expect(row.claimed_at).not.toBeNull();
+    // a second claim reports already_pending and does not move the stamp
     const again = (await claim(id)).rows[0];
     expect(again.result).toBe("already_pending");
     expect((await claimedAt(id)).claimed_at).toEqual(row.claimed_at);
@@ -92,10 +99,12 @@ describe.each([["fee attempt", feeAttempt], ["session payment", sessionAttempt]]
     const id = await make();
     await adminQuery(`update public.payment_charge_attempts set status = 'pending_stripe' where id = $1`, [id]);
     expect((await claimedAt(id)).claimed_at).not.toBeNull();
+    // a row inserted directly as pending_stripe was never claimed here: no stamp
     const direct = await sessionAttempt("pending_stripe");
     expect((await claimedAt(direct)).claimed_at).toBeNull();
   });
 });
+
 describe("privileges and untouched neighbours", () => {
   it("the guard function cannot be executed by any role", async () => {
     for (const role of ["anon", "authenticated", "service_role"]) {

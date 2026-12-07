@@ -4,6 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { VisitMoneyBlock } from "@/components/visit-money-block";
 import { visitMoneySummary } from "@/lib/billing/visit-money";
 import { historyLines, TEST_EXCLUDED_NOTE, type VisitLedger } from "@/lib/billing/visit-payments-core";
+
+// Sam, 27 Nov 2026: a Stripe TEST-mode entry is labelled ON THE ENTRY ("Test payment" for a card charge, "Test refund" for a refund) with "Excluded from statements and
+// analytics."; real cash and transfers on the same visit stay unlabelled. The totals count REAL money only (Sam, 28 Nov 2026).
 const bill = { id: "b", totalCents: 22500, currency: "cad" as const, referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" };
 const mixed: VisitLedger = {
   bill,
@@ -16,6 +19,7 @@ const mixed: VisitLedger = {
 };
 const html = (l: VisitLedger) => renderToStaticMarkup(createElement(VisitMoneyBlock, { summary: visitMoneySummary(l), currency: "cad", entries: historyLines(l) } as never));
 const entries = (h: string) => [...h.matchAll(/<li data-testid="visit-money-entry" data-test-mode="(true|false)"[^>]*>(.*?)<\/li>/g)].map((m) => ({ test: m[1] === "true", text: m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() }));
+
 describe("per-entry Stripe TEST-mode labels on the visit", () => {
   it("lists all four entries; only the card and its refund say Test, each with the excluded note", () => {
     const e = entries(html(mixed));

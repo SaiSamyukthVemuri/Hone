@@ -24,8 +24,10 @@ import {
 import { buildSidebarModel } from "@/lib/calendar/sidebar-model";
 import { practitionerInitials } from "@/lib/calendar/practitioner-identity";
 import { calendarUsesFullWidth } from "@/lib/calendar/page-width";
+
 const LISTED = ["p1", "p2", "p3", "p4", "p5"];
 const row = (id: string | null) => ({ practitioner_id: id, n: String(id) });
+
 describe("the selection model", () => {
   it("no param = everyone: no filter, unassigned rows included", () => {
     const s = parseSelection(undefined, LISTED);
@@ -33,6 +35,7 @@ describe("the selection model", () => {
     const rows = [row("p1"), row(null), row("former")];
     expect(filterBySelection(rows, s)).toEqual(rows);
   });
+
   it("0 selected: mode none, nothing is drawn and nobody is silently restored", () => {
     for (const raw of ["none", "  none ", "ghost1,ghost2"]) {
       const s = parseSelection(raw, LISTED);
@@ -42,6 +45,7 @@ describe("the selection model", () => {
     }
     expect(EMPTY_SELECTION_MESSAGE).toBe("Select a practitioner to view their calendar.");
   });
+
   it("1, 2 and 5+ selected: exactly those, in list order, rows of others and unassigned rows hidden", () => {
     const one = parseSelection("p3", LISTED);
     expect(one.mode).toBe("some");
@@ -52,16 +56,19 @@ describe("the selection model", () => {
     expect(four.mode).toBe("some");
     expect(four.ids.size).toBe(4);
   });
+
   it("every listed id selected collapses to everyone (the unfiltered view)", () => {
     expect(parseSelection("p1,p2,p3,p4,p5", LISTED).mode).toBe("all");
     expect(serializeSelection(LISTED, LISTED)).toBeUndefined();
   });
+
   it("can only narrow: an id the viewer is not offered is dropped, never selected", () => {
     const s = parseSelection("p2,not-listed", LISTED);
     expect([...s.ids]).toEqual(["p2"]);
     expect(isSelected(s, "not-listed")).toBe(false);
     expect(isSelected(s, null)).toBe(false);
   });
+
   it("round-trips: serialize then parse gives the same selection", () => {
     for (const picked of [[], ["p2"], ["p5", "p1"], ["p1", "p2", "p3", "p4"], LISTED]) {
       const param = serializeSelection(picked, LISTED);
@@ -70,11 +77,13 @@ describe("the selection model", () => {
     }
     expect(serializeSelection([], LISTED)).toBe("none");
   });
+
   it("repeated params use the first value; blank means everyone", () => {
     expect(parseSelection(["p2", "p3"], LISTED).ids.has("p2")).toBe(true);
     expect(parseSelection("", LISTED).mode).toBe("all");
   });
 });
+
 describe("the sidebar model lists only who the page already loaded", () => {
   const active = [
     { id: "a", display_name: "Ann", color: "sky" },
@@ -98,6 +107,7 @@ describe("the sidebar model lists only who the page already loaded", () => {
     expect(m.param).toBe("a");
   });
 });
+
 describe("persistence: URL param plus a per-viewer local preference, no DB write", () => {
   const mem = () => {
     const m = new Map<string, string>();
@@ -109,25 +119,27 @@ describe("persistence: URL param plus a per-viewer local preference, no DB write
     expect(s.m.get(SELECTION_STORAGE_PREFIX + "studio-1:viewer-d")).toBe("p1,p2");
     expect(readStoredSelection(s, "studio-1", "viewer-d")).toBe("p1,p2");
     expect(readStoredSelection(s, "studio-2", "viewer-d")).toBeNull();
-    writeStoredSelection(s, "studio-1", "viewer-d", undefined);
+    writeStoredSelection(s, "studio-1", "viewer-d", undefined); // everyone
     expect(readStoredSelection(s, "studio-1", "viewer-d")).toBe("all");
   });
   it("a second viewer on the same browser never reads the first viewer's choice (Photos O4)", () => {
     const s = mem();
     writeStoredSelection(s, "studio-1", "viewer-d", "p-d");
     expect(readStoredSelection(s, "studio-1", "viewer-e")).toBeNull();
+    // First visit for E: nothing stored, so E lands on E's own column, not D's.
     expect(firstVisitParam(readStoredSelection(s, "studio-1", "viewer-e"), "p-e", ["p-d", "p-e"])).toBe("p-e");
+    // E's own later choice is E's alone and D's is untouched.
     writeStoredSelection(s, "studio-1", "viewer-e", "p-d,p-e");
     expect(readStoredSelection(s, "studio-1", "viewer-e")).toBe("p-d,p-e");
     expect(readStoredSelection(s, "studio-1", "viewer-d")).toBe("p-d");
   });
   it("the pre-fix per-studio key is never read or written, so nobody inherits it and D's later choice is unaffected", () => {
     const s = mem();
-    s.setItem(SELECTION_STORAGE_PREFIX + "studio-1", "p-d");
+    s.setItem(SELECTION_STORAGE_PREFIX + "studio-1", "p-d"); // left by an older build
     expect(readStoredSelection(s, "studio-1", "viewer-e")).toBeNull();
     expect(readStoredSelection(s, "studio-1", "viewer-d")).toBeNull();
     writeStoredSelection(s, "studio-1", "viewer-d", "p-x");
-    expect(s.m.get(SELECTION_STORAGE_PREFIX + "studio-1")).toBe("p-d");
+    expect(s.m.get(SELECTION_STORAGE_PREFIX + "studio-1")).toBe("p-d"); // untouched
     expect(readStoredSelection(s, "studio-1", "viewer-d")).toBe("p-x");
   });
   it("without a usable viewer id nothing is read or written (no shared fallback key)", () => {
@@ -165,6 +177,7 @@ describe("persistence: URL param plus a per-viewer local preference, no DB write
     expect(withSelection("/calendar", "p1")).toBe("/calendar?people=p1");
   });
 });
+
 describe("the mini calendar navigates the CURRENT view to the picked date", () => {
   it("day, week and month", () => {
     expect(miniCalendarHref("day", "2026-11-18")).toBe("/calendar?view=day&day=2026-11-18");
@@ -172,6 +185,7 @@ describe("the mini calendar navigates the CURRENT view to the picked date", () =
     expect(miniCalendarHref("month", "2026-11-18")).toBe("/calendar?view=month&month=2026-11-01&day=2026-11-18");
   });
 });
+
 describe("small helpers", () => {
   it("initials for the column avatar", () => {
     expect(practitionerInitials("Sam Vemuri")).toBe("SV");
@@ -189,6 +203,9 @@ describe("small helpers", () => {
     expect(calendarUsesFullWidth(null)).toBe(false);
   });
 });
+
+// The selection is VIEW-ONLY: pin that it is never imported by slot generation, conflict checks,
+// booking or any server action.
 describe("view-only invariant", () => {
   function files(dir: string, out: string[] = []): string[] {
     for (const name of readdirSync(dir)) {
@@ -216,6 +233,7 @@ describe("view-only invariant", () => {
     expect(page).not.toMatch(/<DayColumn[^>]*(selection|sidebar)/i);
   });
 });
+
 describe("duplicate ids never widen a selection (Y1)", () => {
   it("?people=a,a with two listed is one person, not everyone", () => {
     const s = parseSelection("p1,p1", ["p1", "p2"]);
@@ -226,27 +244,33 @@ describe("duplicate ids never widen a selection (Y1)", () => {
     expect(sanitizeStoredSelection("p1,p1,p2")).toBe("p1,p2");
   });
 });
+
 describe("first visit opens on the viewer's own column (a default, never an access control)", () => {
   it("never chosen + a listed practitioner + others to see = the viewer's own id", () => {
     expect(firstVisitParam(null, "p2", LISTED)).toBe("p2");
   });
+
   it("a stored preference always wins: 'all' stays everyone, a list is restored, none is kept", () => {
     expect(firstVisitParam("all", "p2", LISTED)).toBeNull();
     expect(firstVisitParam("p3,p4", "p2", LISTED)).toBe("p3,p4");
     expect(firstVisitParam("none", "p2", LISTED)).toBe("none");
   });
+
   it("an owner or a viewer with no practitioner record stays on everyone", () => {
     expect(firstVisitParam(null, null, LISTED)).toBeNull();
     expect(firstVisitParam(null, undefined, LISTED)).toBeNull();
     expect(firstVisitParam(null, "", LISTED)).toBeNull();
   });
+
   it("an id that is not listed (deactivated, foreign) never becomes a selection", () => {
     expect(firstVisitParam(null, "ghost", LISTED)).toBeNull();
   });
+
   it("a studio with only the viewer listed has nothing to narrow: everyone", () => {
     expect(firstVisitParam(null, "p1", ["p1"])).toBeNull();
     expect(firstVisitParam(null, "p1", [])).toBeNull();
   });
+
   it("the result round-trips: parsing it selects exactly the viewer, and every other person is one tap away", () => {
     const param = firstVisitParam(null, "p2", LISTED);
     const sel = parseSelection(param, LISTED);
@@ -255,9 +279,11 @@ describe("first visit opens on the viewer's own column (a default, never an acce
     expect(serializeSelection([...sel.ids, "p3"], LISTED)).toBe("p2,p3");
   });
 });
+
 describe("an explicit choice in this mount is never undone by the first-visit default, even with storage blocked (Codex P2, #1424)", () => {
   const LISTED = ["p1", "p2", "p3"];
   const blocked = { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } };
+  // The caller's in-memory flag, driven the way the sidebar effect drives it.
   function mount() {
     let decided = false;
     return (hasParam: boolean, ownFirstId: string | null) => {
@@ -268,14 +294,14 @@ describe("an explicit choice in this mount is never undone by the first-visit de
   }
   it("explicit ?people= link, then ticking everyone removes the param: nothing is reinstated", () => {
     const effect = mount();
-    expect(effect(true, "p1")).toBeNull();
-    expect(effect(false, "p1")).toBeNull();
+    expect(effect(true, "p1")).toBeNull(); // the link carries the selection
+    expect(effect(false, "p1")).toBeNull(); // everyone ticked, param removed, storage unreadable
   });
   it("a plain first visit applies the own default once; unticking back to everyone then stays everyone", () => {
     const effect = mount();
-    expect(effect(false, "p1")).toBe("p1");
-    expect(effect(true, "p1")).toBeNull();
-    expect(effect(false, "p1")).toBeNull();
+    expect(effect(false, "p1")).toBe("p1"); // first visit, nothing stored (blocked)
+    expect(effect(true, "p1")).toBeNull(); // the URL now carries it
+    expect(effect(false, "p1")).toBeNull(); // viewer chose everyone: no re-apply
   });
   it("a new mount (reload) with storage blocked applies the default again: that is the first visit, by design", () => {
     expect(mount()(false, "p1")).toBe("p1");
@@ -293,6 +319,7 @@ describe("an explicit choice in this mount is never undone by the first-visit de
     expect(reads).toBe(0);
   });
 });
+
 describe("the pre-fix per-studio key is removed once, unread (Privacy N1, #1424)", () => {
   function store(initial: Record<string, string>) {
     const m = new Map(Object.entries(initial));
@@ -314,7 +341,7 @@ describe("the pre-fix per-studio key is removed once, unread (Privacy N1, #1424)
         SELECTION_STORAGE_PREFIX + "studio-2",
       ].sort(),
     );
-    expect(s.reads).toEqual([]);
+    expect(s.reads).toEqual([]); // never inspected
   });
   it("does not widen what the per-viewer key stores, and a later choice still round-trips", () => {
     const s = store({ [SELECTION_STORAGE_PREFIX + "studio-1"]: "p-d" });

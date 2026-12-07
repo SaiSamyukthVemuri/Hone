@@ -1,17 +1,34 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// HON-58 slice 2: staff client create warns about a probable duplicate before
+// it inserts. Until now the only guard was the email unique index, so two
+// records for one person (no email, or a different one) were created silently.
+// The CSV import already treats "same phone" and "same name + date of birth"
+// as confident duplicates (lib/import/quick-import.ts matchExisting); staff
+// create now asks first, using the same existing fields and no schema.
+//
+// A warning is advisory: "Save as a new client anyway" resubmits with the
+// matched clients' ids. A confirmation covers only the clients it names, so a
+// changed form that matches someone else warns again, and (Team L1) EVERY
+// probable duplicate is shown and must be confirmed, not only the first.
+
 type Row = {
   id: string; studio_id: string; name: string; phone: string | null; sms_phone: string | null;
   date_of_birth: string | null; archived_at: string | null; normalized_email: string | null;
 };
+
 const db = vi.hoisted(() => ({
   rows: [] as Row[],
   inserts: [] as Record<string, unknown>[],
   failSelect: false,
   selects: [] as string[],
+  // PostgREST's server-side row cap (db-max-rows); a page never returns more.
   cap: 1000,
   reads: 0,
+  // Fail every read from this 1-based read number on (Infinity = never).
   failFrom: Infinity,
 }));
+
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`NEXT_REDIRECT:${to}`); },
 }));
@@ -33,6 +50,7 @@ vi.mock("@/lib/supabase/server", () => ({
       const run = () => {
         db.reads++;
         if (db.failSelect || db.reads >= db.failFrom) return { data: null, error: { code: "57014", message: "synthetic" } };
+        // Unordered reads return rows in storage order, as PostgreSQL may.
         let rows = db.rows.filter((r) => filters.every(([k, v]) => (r as Record<string, unknown>)[k] === v));
         if (after !== null) rows = rows.filter((r) => r.id > (after as string));
         if (ordered) rows = [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -56,20 +74,25 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+
 import { createClientAction } from "@/app/(app)/clients/new/actions";
+
 const JANE: Row = {
   id: "client-jane", studio_id: "studio-A", name: "Jane Smith", phone: "(604) 555-0199",
   sms_phone: "+16045550199", date_of_birth: "1990-01-02", archived_at: null, normalized_email: null,
 };
+
 const JANET: Row = {
   id: "client-janet", studio_id: "studio-A", name: "Janet Lee", phone: null,
   sms_phone: null, date_of_birth: "1985-05-06", archived_at: null, normalized_email: null,
 };
+
 function form(fields: Record<string, string>): FormData {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields)) fd.set(k, v);
   return fd;
 }
+
 async function create(fields: Record<string, string>) {
   try {
     return { result: await createClientAction(form(fields)), redirected: null as string | null };
@@ -79,6 +102,7 @@ async function create(fields: Record<string, string>) {
     return { result: undefined, redirected: m[1] };
   }
 }
+
 beforeEach(() => {
   db.rows = [JANE];
   db.inserts = [];
@@ -88,6 +112,7 @@ beforeEach(() => {
   db.reads = 0;
   db.failFrom = Infinity;
 });
+
 describe("HON-58 staff create warns about a probable duplicate before inserting", () => {
   it("same phone in another format: warns, names the existing client, inserts nothing", async () => {
     const { result } = await create({ name: "J. Smith", phone: "604.555.0199" });
@@ -97,45 +122,53 @@ describe("HON-58 staff create warns about a probable duplicate before inserting"
     });
     expect(db.inserts).toHaveLength(0);
   });
+
   it("same name (spacing and case aside) and same date of birth: warns, inserts nothing", async () => {
     const { result } = await create({ name: "  jane   SMITH ", date_of_birth: "1990-01-02" });
     expect(result).toMatchObject({ ok: false, possibleDuplicates: [{ reason: "name_dob", clientId: "client-jane" }] });
     expect(db.inserts).toHaveLength(0);
   });
+
   it("an archived match still warns, and says it is archived", async () => {
     db.rows = [{ ...JANE, archived_at: "2026-09-01T00:00:00Z" }];
     const { result } = await create({ name: "Someone", phone: "+1 604 555 0199" });
     expect(result).toMatchObject({ possibleDuplicates: [{ clientId: "client-jane", archived: true }] });
     expect(db.inserts).toHaveLength(0);
   });
+
   it("same name alone, or same date of birth alone, is not a probable duplicate", async () => {
     expect((await create({ name: "Jane Smith" })).redirected).toBe("/clients/new-client");
     expect((await create({ name: "Jane Smith", date_of_birth: "1991-01-02" })).redirected).toBe("/clients/new-client");
     expect((await create({ name: "Other Person", date_of_birth: "1990-01-02" })).redirected).toBe("/clients/new-client");
     expect(db.inserts).toHaveLength(3);
   });
+
   it("another studio's client never matches", async () => {
     db.rows = [{ ...JANE, studio_id: "studio-B" }];
     expect((await create({ name: "Jane Smith", phone: "604-555-0199", date_of_birth: "1990-01-02" })).redirected)
       .toBe("/clients/new-client");
   });
+
   it("'save anyway' with the matched client's id creates the record", async () => {
     const { redirected } = await create({ name: "J. Smith", phone: "604.555.0199", confirm_possible_duplicate: "client-jane" });
     expect(redirected).toBe("/clients/new-client");
     expect(db.inserts).toHaveLength(1);
     expect(db.inserts[0]).not.toHaveProperty("confirm_possible_duplicate");
   });
+
   it("a confirmation for a different client does not cover this match", async () => {
     const { result } = await create({ name: "J. Smith", phone: "604.555.0199", confirm_possible_duplicate: "client-other" });
     expect(result).toMatchObject({ possibleDuplicates: [{ clientId: "client-jane" }] });
     expect(db.inserts).toHaveLength(0);
   });
+
   it("a failed duplicate read refuses the create rather than claiming there is no duplicate", async () => {
     db.failSelect = true;
     const { result } = await create({ name: "J. Smith", phone: "604.555.0199" });
     expect(result).toEqual({ ok: false, error: "Couldn't save the client. Please try again." });
     expect(db.inserts).toHaveLength(0);
   });
+
   it("the warning carries only the existing client's id and name, never their phone or date of birth", async () => {
     const { result } = await create({ name: "J. Smith", phone: "604.555.0199" });
     const text = JSON.stringify(result);
@@ -143,6 +176,7 @@ describe("HON-58 staff create warns about a probable duplicate before inserting"
     expect(text).not.toContain("1990");
     expect(db.selects.every((s) => s === "id, name, archived_at")).toBe(true);
   });
+
   it("L1: two different probable duplicates are both shown, once each", async () => {
     db.rows = [JANE, JANET];
     const { result } = await create({ name: "Janet Lee", phone: "604.555.0199", date_of_birth: "1985-05-06" });
@@ -155,6 +189,7 @@ describe("HON-58 staff create warns about a probable duplicate before inserting"
     });
     expect(db.inserts).toHaveLength(0);
   });
+
   it("L1: confirming only the first does not pass the second", async () => {
     db.rows = [JANE, JANET];
     const { result } = await create({
@@ -164,6 +199,7 @@ describe("HON-58 staff create warns about a probable duplicate before inserting"
     expect(result).toMatchObject({ possibleDuplicates: [{ clientId: "client-jane" }, { clientId: "client-janet" }] });
     expect(db.inserts).toHaveLength(0);
   });
+
   it("L1: confirming every shown duplicate creates the record", async () => {
     db.rows = [JANE, JANET];
     const fd: Record<string, string> = { name: "Janet Lee", phone: "604.555.0199", date_of_birth: "1985-05-06" };
@@ -173,35 +209,44 @@ describe("HON-58 staff create warns about a probable duplicate before inserting"
     await expect(createClientAction(f)).rejects.toThrow("NEXT_REDIRECT:/clients/new-client");
     expect(db.inserts).toHaveLength(1);
   });
+
   it("L1: one client matching by both phone and name+DOB is shown once", async () => {
     const { result } = await create({ name: "Jane Smith", phone: "604-555-0199", date_of_birth: "1990-01-02" });
     expect((result as { possibleDuplicates: unknown[] }).possibleDuplicates).toHaveLength(1);
   });
+
+  // Codex P2 4365730664 / Team L2: the reads used to take at most 50 unordered
+  // rows, so a duplicate stored after 50 same-DOB (or same-phone) clients was
+  // never seen. Every candidate is now read, page by page.
   const many = (n: number, over: Partial<Row>) =>
     Array.from({ length: n }, (_, i): Row => ({
       ...JANET, id: `client-${String(i).padStart(3, "0")}`, name: `Other Person ${i}`, ...over,
     }));
+
   it("P2: a name + DOB duplicate stored after 60 other same-DOB clients is found", async () => {
     db.rows = [...many(60, { date_of_birth: "1990-01-02" }), { ...JANE, id: "client-zz-jane" }];
     const { result } = await create({ name: "Jane Smith", date_of_birth: "1990-01-02" });
     expect(result).toMatchObject({ possibleDuplicates: [{ reason: "name_dob", clientId: "client-zz-jane" }] });
     expect(db.inserts).toHaveLength(0);
   });
+
   it("P2: every same-phone client is listed, not only the first 50", async () => {
     db.rows = many(60, { phone: "604-555-0199", sms_phone: "+16045550199" });
     const { result } = await create({ name: "Somebody", phone: "604.555.0199" });
     expect((result as { possibleDuplicates: unknown[] }).possibleDuplicates).toHaveLength(60);
   });
+
   it("P2: a server row cap below the candidate count does not end the read early", async () => {
     db.cap = 7;
     db.rows = [...many(20, { date_of_birth: "1990-01-02" }), { ...JANE, id: "client-zz-jane" }];
     const { result } = await create({ name: "Jane Smith", date_of_birth: "1990-01-02" });
     expect(result).toMatchObject({ possibleDuplicates: [{ clientId: "client-zz-jane" }] });
   });
+
   it("P2: a failed later page refuses the create rather than ruling a duplicate out", async () => {
     db.cap = 7;
     db.rows = [...many(20, { date_of_birth: "1990-01-02" }), { ...JANE, id: "client-zz-jane" }];
-    db.failFrom = 2;
+    db.failFrom = 2; // the first page succeeds, the second fails
     const { result } = await create({ name: "Jane Smith", date_of_birth: "1990-01-02" });
     expect(result).toEqual({ ok: false, error: "Couldn't save the client. Please try again." });
     expect(db.inserts).toHaveLength(0);

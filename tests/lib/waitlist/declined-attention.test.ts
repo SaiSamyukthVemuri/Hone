@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { DECLINED_SHOW_LIMIT, loadDeclinedAttention } from "@/lib/waitlist/declined-attention";
 import { statusMeaning } from "@/lib/waitlist/admission-model";
+
 function fakeDb(
   tables: Record<string, { data: unknown; count?: number | null; error?: unknown }>,
   selects: string[] = [],
@@ -19,9 +20,11 @@ function fakeDb(
     },
   } as unknown as SupabaseClient;
 }
+
 const T1 = "2026-11-01T10:00:00.000Z";
 const T2 = "2026-11-02T10:00:00.000Z";
 const rel = (id: string, released_at: string | null = T1) => ({ id, name: `N-${id}`, released_at });
+
 describe("loadDeclinedAttention", () => {
   it("counts only entries released at the very instant their invitation was declined", async () => {
     const db = fakeDb({
@@ -37,6 +40,7 @@ describe("loadDeclinedAttention", () => {
     const r = await loadDeclinedAttention(db, "s");
     expect(r).toEqual({ kind: "ok", total: 1, shown: [{ id: "a", name: "N-a" }], ids: new Set(["a"]) });
   });
+
   it("reads only ids and names: no invitation or reply text is selected", async () => {
     const selects: string[] = [];
     const db = fakeDb(
@@ -46,6 +50,7 @@ describe("loadDeclinedAttention", () => {
     await loadDeclinedAttention(db, "s");
     expect(selects).toEqual(["new_client_waitlist_entries:id,name,released_at", "new_client_waitlist_invitations:entry_id,declined_at"]);
   });
+
   it("reports the true total beyond the shown limit", async () => {
     const many = Array.from({ length: DECLINED_SHOW_LIMIT + 3 }, (_, i) => rel(`e${i}`));
     const db = fakeDb({
@@ -56,6 +61,7 @@ describe("loadDeclinedAttention", () => {
     expect(r.kind === "ok" && r.total).toBe(DECLINED_SHOW_LIMIT + 3);
     expect(r.kind === "ok" && r.shown.length).toBe(DECLINED_SHOW_LIMIT);
   });
+
   it("is unknown, never zero, on a read error or an incomplete count", async () => {
     expect(
       (await loadDeclinedAttention(fakeDb({ new_client_waitlist_entries: { data: null, error: { message: "x" } } }), "s")).kind,
@@ -75,11 +81,13 @@ describe("loadDeclinedAttention", () => {
       ).kind,
     ).toBe("unknown");
   });
+
   it("ok with zero when nothing is released", async () => {
     const r = await loadDeclinedAttention(fakeDb({ new_client_waitlist_entries: { data: [], count: 0 } }), "s");
     expect(r).toMatchObject({ kind: "ok", total: 0 });
   });
 });
+
 describe("statusMeaning for a released entry that declined", () => {
   it("says the times didn’t work and that returning restores the original place", () => {
     const s = statusMeaning("released", { declinedByRecipient: true });

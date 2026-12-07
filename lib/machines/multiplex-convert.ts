@@ -1,16 +1,5 @@
-// HON-8: an area saved WITHOUT a machine identity (a legacy area: the whole-session copy writes one, and so did every area charted before MultiPlex was native)
-// holds the older machine's readings, and the database refuses to give such an area a native identity (0310: "This area already holds xCell Pur readings").
-// So MultiPlex is chosen in a saved legacy area by an EXPLICIT conversion: a new native area is created from what the practitioner entered, and the old
-// area is retired, this visit only. These are the pure pieces of it: the retry key, the words, the list of readings that will be replaced, and the input the
-// existing create command receives. Nothing here talks to the database.
-
 export const MULTIPLEX_CONVERT_KEY_PREFIX = "mpx-convert-";
 
-/**
- * THE RETRY KEY IS THE OLD AREA'S ID, so it is stable for exactly one conversion. A retry of a press whose answer was lost presents the same key and the create
- * command answers it with the area it already made (no second new area). Another conversion needs another old area, which has another id and so another key.
- * A canonical retry key: letters, digits and `-`, 8 to 128 characters (lib/machines/retry-key.ts).
- */
 export function multiplexConvertKey(oldBlockId: string, generation = 0): string {
   return generation > 0 ? `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}-g${generation}` : `${MULTIPLEX_CONVERT_KEY_PREFIX}${oldBlockId}`;
 }
@@ -26,7 +15,6 @@ export const MULTIPLEX_CONVERT_CANCEL = "Keep this area as it is";
 export const MULTIPLEX_CONVERT_PENDING = "Switching…";
 export const MULTIPLEX_CONVERT_PHOTOS_CHECKING = "Checking for photos on this area…";
 export const MULTIPLEX_CONVERT_PHOTOS_UNKNOWN = "Any photos on this area are not removed or changed.";
-/** The panel's line about photos. A photo is never removed: it stays in this visit's photos, named for this area (its link stays on the retired area). */
 export function multiplexConvertPhotosLine(count: number): string | null {
   if (count < 0) return MULTIPLEX_CONVERT_PHOTOS_UNKNOWN;
   if (count === 0) return null;
@@ -41,7 +29,6 @@ export const MULTIPLEX_CONVERT_PARTIAL =
 export const MULTIPLEX_CONVERT_FAILED = "Could not switch this area to MultiPlex. Nothing was changed. Try again.";
 export const MULTIPLEX_CONVERT_RETIRE_REASON = "Replaced by a MultiPlex area (explicit switch from this chart).";
 
-// The reader of a legacy area (preview and carry-forward) lives in legacy-area-shape.ts so both come from ONE function.
 export { legacyReadingRows, legacyReadingGroups, legacyPassCount, legacyCarriedRows, finishCarriedSplit, normalizeLegacyArea, LEGACY_KEPT_TITLE, MULTIPLEX_CARRIED_TITLE, MULTIPLEX_HISTORY_TITLE } from "./legacy-area-shape";
 export type { LegacyReadingGroup } from "./legacy-area-shape";
 
@@ -53,7 +40,6 @@ export const MULTIPLEX_CONVERT_CHANGED =
   "This area was changed after you pressed Switch, so that attempt cannot be repeated. Press Switch again to start a fresh switch. If a MultiPlex area from the earlier attempt is already in this visit, remove the extra one afterwards.";
 export const MULTIPLEX_CONVERT_LATE_PASS = "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it.";
 
-// The offer on a legacy area that has a MultiPlex look-alike in the same visit. It RETIRES ONLY: it never makes an area.
 export const MULTIPLEX_PENDING_TITLE = "A MultiPlex area like this one is already in this visit.";
 export const MULTIPLEX_PENDING_BODY =
   "If you were switching this area to MultiPlex and it was not finished, finish by removing this earlier copy. If this is a second area on purpose, keep both areas.";
@@ -80,11 +66,6 @@ type PendingBlock = {
   structured_areas?: ReadonlyArray<{ area: string; laterality: string }> | null;
 };
 import { areaSignature, carriedProbeKey } from "./legacy-area-shape";
-/**
- * A switch whose create committed but whose retire did not (the practitioner closed the tab): a LIVE legacy area (no machine identity) with a LATER live native
- * MultiPlex area carrying the same body areas, probe and lot. The create key is not readable (block_write_receipts grants nothing to any role), so this is read
- * from the visit's own areas, so a look-alike may be a genuine second area: it only ever OFFERS (with Keep both) "Finish switching this area"; it never retires anything by itself, so a look-alike cannot lose an area.
- */
 export function pendingMultiplexConversions(blocks: ReadonlyArray<PendingBlock>): Map<string, string> {
   const live = blocks.filter((b) => !b.deleted_at);
   const out = new Map<string, string>();

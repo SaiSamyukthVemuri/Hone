@@ -4,7 +4,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { groupMonthAppointmentsByDate, MonthView } from "@/app/(app)/calendar/MonthView";
 import type { AppointmentWithPractitionerColor } from "@/lib/booking/queries";
+
 const selected = "2030-03-04";
+
 function visit(id: string, name: string, hour: number, status = "confirmed"): AppointmentWithPractitionerColor {
   const instant = `${selected}T${hour}:00:00.000Z`;
   return {
@@ -13,6 +15,7 @@ function visit(id: string, name: string, hour: number, status = "confirmed"): Ap
     service: { name: "Consultation" },
   } as AppointmentWithPractitionerColor;
 }
+
 function render() {
   const late = visit("late", "Second client", 22);
   const early = visit("early", "First client", 12);
@@ -26,6 +29,7 @@ function render() {
   }));
   return document;
 }
+
 describe("selecting a date in Month", () => {
   it("counts visits on the studio-local date and lists the selected clients chronologically", () => {
     const page = render();

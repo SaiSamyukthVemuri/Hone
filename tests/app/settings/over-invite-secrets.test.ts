@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The admit and replace results carry a delivery email, a name and the raw token. Prove none of the three reaches a logger, an error reporter, a
+// redirect, a thrown error or a returned result, on success and on every failure path.
+
 const h = vi.hoisted(() => ({
   mode: "success" as string,
   unknownRun: false,
@@ -7,6 +11,7 @@ const h = vi.hoisted(() => ({
   SECRET: { token: "RAWTOKEN-s3cr3t-xyz", email: "private.person@example.test", name: "Privatename Surname" },
 }));
 const SECRET = h.SECRET;
+
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/navigation", () => ({ redirect: (u: string) => { h.spied.push(`redirect:${u}`); throw new Error("NEXT_REDIRECT"); } }));
 vi.mock("@sentry/nextjs", () => ({ captureException: (...a: unknown[]) => h.spied.push(`sentry:${JSON.stringify(a)}`), captureMessage: (...a: unknown[]) => h.spied.push(`sentry:${JSON.stringify(a)}`) }));
@@ -35,6 +40,7 @@ vi.mock("@/lib/waitlist/send-time-fit", () => ({ computeConsultationFit: async (
 vi.mock("@/lib/waitlist/over-invite-deliver", () => ({
   mayStillSend: async () => "sendable" as const,
   deliverIssued: async (_s: string, issued: { rawToken: string; deliveryEmail: string | null; deliveryName: string | null }) => {
+    // The deliverer holds the secrets; a failing mode throws an error that CARRIES them, as a careless provider error might.
     if (h.mode === "deliver_throws") throw new Error(`provider failed for ${issued.deliveryEmail} ${issued.rawToken} ${issued.deliveryName}`);
     return h.mode === "delivery_refused" ? "refused" : "accepted";
   },
@@ -65,7 +71,9 @@ vi.mock("@/lib/waitlist/over-invite-port", async () => {
   };
 });
 vi.spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void) => { fn(); return 0; }) as never);
+
 import { retryFailedDeliveriesAction as retryOverInviteDeliveriesAction, retryUnknownDeliveriesAction, sendOverInviteAction } from "@/app/(app)/settings/waitlist/over-invite/actions";
+
 const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 function sendForm() {
   const f = new FormData();
@@ -79,6 +87,7 @@ function sendForm() {
   return f;
 }
 const MODES = ["success", "admit_refused", "admit_throws", "deliver_throws", "delivery_refused", "settle_fails", "claim_fails"];
+
 beforeEach(() => {
   h.spied = [];
   h.replaces = 0;
@@ -86,6 +95,7 @@ beforeEach(() => {
   for (const m of ["log", "error", "warn", "info", "debug"] as const) vi.spyOn(console, m).mockImplementation((...a) => { h.spied.push(`console.${m}:${a.map((x) => (x instanceof Error ? `${x.message}${x.stack}` : String(typeof x === "object" ? JSON.stringify(x) : x))).join(" ")}`); });
 });
 const leaked = (text: string) => Object.values(SECRET).filter((s) => text.includes(s));
+
 describe("no secret reaches a logger, reporter, redirect or result", () => {
   for (const mode of MODES) {
     it(`send: ${mode}`, async () => {

@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// CHARACTERIZATION of confirmImportAction on partial failure. Every test is named for what the code does TODAY, so a later fix flips a test on purpose
+// instead of by accident. In-memory fake of the three tables the action writes; no database, no real import.
 type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({
   clients: [] as Row[],
@@ -9,6 +12,7 @@ const db = vi.hoisted(() => ({
   batchCompleteZeroRows: false,
   next: 1,
 }));
+
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -68,9 +72,11 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+
 const CSV = "client_name,email,treatment_area\nSynthetic One,one@example.test,Upper lip\nSynthetic Two,two@example.test,Chin";
 const reset = () => Object.assign(db, { clients: [], batches: [], memories: [], memoryFailures: 0, batchCompleteFails: false, batchCompleteZeroRows: false, next: 1 });
 beforeEach(() => reset());
+
 describe("confirmImportAction on partial failure (today's behaviour)", () => {
   it("a happy import creates the clients, their memories, and marks the batch completed", async () => {
     const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
@@ -81,6 +87,7 @@ describe("confirmImportAction on partial failure (today's behaviour)", () => {
     expect(db.batches[0].completed_at).toBeTruthy();
     expect(db.batches[0].voided_at).toBeUndefined();
   });
+
   it("when the memory insert fails twice: the batch is voided, the CLIENTS REMAIN, no memories exist, the answer is an error (rollback voids history only)", async () => {
     db.memoryFailures = 2;
     const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
@@ -92,6 +99,7 @@ describe("confirmImportAction on partial failure (today's behaviour)", () => {
     expect(db.clients).toHaveLength(2);
     expect(db.memories).toHaveLength(0);
   });
+
   it("when the memory insert fails once: the single retry succeeds and the import completes", async () => {
     db.memoryFailures = 1;
     const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
@@ -99,6 +107,7 @@ describe("confirmImportAction on partial failure (today's behaviour)", () => {
     expect(r.ok).toBe(true);
     expect(db.memories).toHaveLength(2);
   });
+
   it("a retry after a memory failure SKIPS the already-created clients as duplicates, so their history is never imported (lost partial-import history)", async () => {
     db.memoryFailures = 2;
     const { confirmImportAction } = await import("@/app/(app)/settings/import/actions");
@@ -108,8 +117,9 @@ describe("confirmImportAction on partial failure (today's behaviour)", () => {
     expect(again.ok === false && again.error).toContain("Every row matched an existing client");
     expect(db.clients).toHaveLength(2);
     expect(db.memories).toHaveLength(0);
-    expect(db.batches).toHaveLength(1);
+    expect(db.batches).toHaveLength(1); // the retry never even opened a batch
   });
+
   it("when only the final completed_at update fails: the import is reported as NOT complete (with a do-not-rerun sentence), the data stays, and the batch is neither completed nor voided", async () => {
     db.batchCompleteFails = true;
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -126,6 +136,7 @@ describe("confirmImportAction on partial failure (today's behaviour)", () => {
     expect(db.batches[0].completed_at).toBeUndefined();
     expect(db.batches[0].voided_at).toBeUndefined();
   });
+
   it("when the completed_at update matches ZERO rows (no error): treated as a failed completion mark, with the same sentence and a distinct 'no_rows' code in the log", async () => {
     db.batchCompleteZeroRows = true;
     const log = vi.spyOn(console, "error").mockImplementation(() => {});

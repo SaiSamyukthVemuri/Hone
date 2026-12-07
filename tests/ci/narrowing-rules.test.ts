@@ -6,8 +6,12 @@ import path from "node:path";
 import { classify } from "../../scripts/classify-changes.mjs";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { dbHelperReach } from "../../scripts/import-graph.mjs";
+
+// CI-SELECT-02 R1 and R2. Both used to force the FULL matrix. Each is narrowed only where the claim "nothing else can run this" is PROVED, and
+// every case the proof cannot cover keeps the full matrix.
 type R = { full_matrix_required: boolean; database: boolean; payment: boolean; mobile: boolean; google_calendar: boolean; ci_workflows: boolean; browser_core: boolean };
 const c = (...f: string[]) => classify(f) as R;
+
 describe("R1: a DB test helper selects the lanes that can run it, not the full matrix", () => {
   it("harness.ts and payment-seed.ts reach only the DB suites, the dependency tests and the payment and mobile e2e fixtures", () => {
     for (const f of ["tests/db/helpers/harness.ts", "tests/db/helpers/payment-seed.ts"]) {
@@ -34,6 +38,7 @@ describe("R1: a DB test helper selects the lanes that can run it, not the full m
   it("FAIL-SAFE: a helper the checkout does not contain (deleted) keeps the full matrix", () => {
     expect(c("tests/db/helpers/no-such-helper.ts").full_matrix_required).toBe(true);
   });
+
   const fixture = (files: Record<string, string>) => {
     const root = mkdtempSync(path.join(tmpdir(), "helper-"));
     for (const [f, src] of Object.entries(files)) {
@@ -70,6 +75,7 @@ describe("R1: a DB test helper selects the lanes that can run it, not the full m
     }
   });
 });
+
 describe("R2: a test of the selector is a unit test, not a CI-system change", () => {
   it("tests/ci/*.test.ts runs the unit lane and nothing wider", () => {
     for (const f of ["tests/ci/classify-changes.test.ts", "tests/ci/browser-selection.test.ts", "tests/ci/graph-selection.test.ts"]) {
@@ -81,7 +87,7 @@ describe("R2: a test of the selector is a unit test, not a CI-system change", ()
   it("FAIL-SAFE: anything else under tests/ci, the selector itself and the workflows still force the full matrix", () => {
     for (const f of ["tests/ci/fixtures/plan.json", "tests/ci/helpers/x.ts", "scripts/classify-changes.mjs", "scripts/test-dependencies.mjs", "scripts/import-graph.mjs", ".github/workflows/ci.yml"]) {
       const r = c(f);
-      if (f === "scripts/import-graph.mjs") continue;
+      if (f === "scripts/import-graph.mjs") continue; // asserted below
       expect(r.ci_workflows, f).toBe(true);
       expect(r.full_matrix_required, f).toBe(true);
     }

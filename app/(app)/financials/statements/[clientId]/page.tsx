@@ -11,11 +11,6 @@ import { ClientStatementView } from "../client-statement-view";
 import { loadFinderState } from "../finder-data";
 import { StatementsTabs } from "../statements-chrome";
 
-// ===========================================================================
-// One client's statement: a month or the full history. Owner-only, READ-ONLY; viewing never charges and never messages anyone.
-// ===========================================================================
-// The client comes from the URL as an id and is VERIFIED to belong to the signed-in owner's studio by the read module before anything else is read;
-// another studio's id and an unknown id are the same "not found". THE GATE IS ON THE PAGE, before any read. FINANCIAL TRUTH IS NEVER CACHED.
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Client statement" };
@@ -46,7 +41,6 @@ export default async function ClientStatementPage({
     );
   }
   const { month, view, currency } = result;
-  // The tabs and "Find a client", as on the other statements screens. The finder is read only AFTER the owner gate above.
   const finder = await loadFinderState(practitioner, studio);
 
   return (

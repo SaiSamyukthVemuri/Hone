@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The action decides whether the owner's "Invite anyway" reaches the command. The service and the dates stay what the existing flow sends; only the one
+// explicit field, from an owner, lifts the estimate.
+
 const estimate = vi.fn();
 const getCurrentPractitionerWithStudio = vi.fn();
 const getNewClientAdmissionMode = vi.fn();
 const inviteToBook = vi.fn();
+
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/app/(app)/settings/waitlist/window-capacity-actions", () => ({ estimateWindowCapacityAction: (...a: unknown[]) => estimate(...a) }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: (...a: unknown[]) => getCurrentPractitionerWithStudio(...a) }));
@@ -16,7 +21,9 @@ vi.mock("@/lib/waitlist/invite-to-book-adapter", async (orig) => ({
   ...((await orig()) as object),
   admissionCommandAdapter: { inviteToBook: (...a: unknown[]) => inviteToBook(...a) },
 }));
+
 const { inviteToBookAction } = await import("@/app/(app)/settings/waitlist/invite-actions");
+
 const form = (extra: Record<string, string> = {}) => {
   const f = new FormData();
   f.set("entry_id", "11111111-1111-4111-8111-111111111111");
@@ -29,6 +36,7 @@ const form = (extra: Record<string, string> = {}) => {
 const asRole = (role: string) => getCurrentPractitionerWithStudio.mockResolvedValue({ studio: { id: "s", slug: "a" }, practitioner: { role } });
 const room = (open: number) => ({ ok: true, fit: 5, outstanding: 5 - open, open, outstandingScope: "window" });
 const sentInput = () => inviteToBook.mock.calls[0][0] as { beyondEstimate?: boolean; scope: { serviceId: string; windowDays: number } };
+
 beforeEach(() => {
   for (const m of [getCurrentPractitionerWithStudio, getNewClientAdmissionMode, inviteToBook, estimate]) m.mockReset();
   estimate.mockResolvedValue(room(5));
@@ -36,6 +44,7 @@ beforeEach(() => {
   getNewClientAdmissionMode.mockResolvedValue({ ok: true, mode: "waitlist" });
   inviteToBook.mockResolvedValue({ state: "refused", code: "no_capacity" });
 });
+
 describe("a plain invitation is unchanged", () => {
   it("sends the command no override, and the command's own refusal comes back unchanged", async () => {
     const r = await inviteToBookAction(form());
@@ -48,7 +57,9 @@ describe("a plain invitation is unchanged", () => {
     expect(sentInput().scope).toMatchObject({ serviceId: "22222222-2222-4222-8222-222222222222", windowDays: 14 });
   });
 });
+
 const FLAG = { allow_beyond_estimate: "true" };
+
 describe("the server works out the estimate itself", () => {
   it("asks for the estimate of exactly this scope", async () => {
     await inviteToBookAction(form());
@@ -66,6 +77,7 @@ describe("the server works out the estimate itself", () => {
     expect(inviteToBook).not.toHaveBeenCalled();
   });
 });
+
 describe("at an estimate of zero", () => {
   beforeEach(() => estimate.mockResolvedValue(room(0)));
   it("without the override sends nothing and asks for confirmation (the page thought there was room)", async () => {
@@ -96,6 +108,7 @@ describe("at an estimate of zero", () => {
     expect(await inviteToBookAction(form(FLAG))).toEqual({ outcome: { state: "refused", code: "already_invited" } });
   });
 });
+
 describe("with room in the estimate", () => {
   it("a plain invitation takes the normal path", async () => {
     await inviteToBookAction(form());
@@ -108,6 +121,7 @@ describe("with room in the estimate", () => {
     expect(sentInput().beyondEstimate).toBeUndefined();
   });
 });
+
 describe("what is unchanged", () => {
   it("closed or unreadable admission still refuses before anything else", async () => {
     getNewClientAdmissionMode.mockRejectedValue(new Error("boom"));

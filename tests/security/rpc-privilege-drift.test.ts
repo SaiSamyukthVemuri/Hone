@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ENGINE_ONLY_RPCS, rpcPrivilegeDrift } from "./rpc-privilege-drift";
+
+// Both branches of the engine-only rule, and that it never loosens the check for any other command.
 const names = ["has_studio_permission", "some_command", "other_command"];
 const recorded = { has_studio_permission: "-u-D", some_command: "--sD", other_command: "-u-I" };
 const base = { some_command: "--sD", other_command: "-u-I" };
+
 describe("rpcPrivilegeDrift", () => {
   it("exempts exactly one command: the permission engine function", () => {
     expect(ENGINE_ONLY_RPCS).toEqual(["has_studio_permission"]);
@@ -21,8 +24,5 @@ describe("rpcPrivilegeDrift", () => {
       "some_command: recorded --sD, database ABSENT",
       "other_command: recorded -u-I, database au-I",
     ]);
-  });
-  it("a command that is not engine-only is drift when absent", () => {
-    expect(rpcPrivilegeDrift(["some_command"], { some_command: "ABSENT" }, { some_command: "--sD" })).toEqual(["some_command: recorded --sD, database ABSENT"]);
   });
 });

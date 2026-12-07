@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isMissingColumnError } from "@/lib/db/missing-column";
+
 type CalendarRow = { id: string; starts_at: string; studio_id: string; practitioner: unknown; client: unknown; service: unknown };
 const calendar = vi.hoisted(() => ({ rows: [] as CalendarRow[], cap: 1000, missingColor: false, failFrom: Infinity, onRead: null as null | ((page: number) => void), ignoreCursor: false, requests: [] as Array<{ from: number; studio: unknown; orders: string[]; start: string; end: string; columns: string }> }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("privileged client must not be used"); } }));
@@ -34,13 +35,16 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () 
   return query;
 } }) }));
 import { getAppointmentsForRange } from "@/lib/booking/queries";
+
 beforeEach(() => { calendar.rows = []; calendar.cap = 1000; calendar.missingColor = false; calendar.failFrom = Infinity; calendar.requests = []; calendar.onRead = null; calendar.ignoreCursor = false; });
+
 const START = "2026-10-20T00:00:00Z";
 const END = "2026-10-21T00:00:00Z";
 function seedAppointments(n: number) {
   calendar.rows = Array.from({ length: n }, (_, i) => ({ id: String(i).padStart(5, "0"), starts_at: START, studio_id: "A", practitioner: [{ id: "P", color: "blue" }], client: [{ id: "C", name: "Synthetic" }], service: [{ id: "S", name: "Service", modality: "electrolysis" }] })).reverse();
   calendar.rows.push({ ...calendar.rows[0], id: "foreign", studio_id: "B" }, { ...calendar.rows[0], id: "exclusive-end", starts_at: END });
 }
+
 describe("SCH-005 calendar range completeness", () => {
   it("includes all appointments past the API ceiling, preserving studio, range and deterministic ties", async () => {
     seedAppointments(1305);
@@ -68,6 +72,10 @@ describe("SCH-005 calendar range completeness", () => {
     expect((result as Error).message).toBe("Failed to load appointments");
   });
 });
+
+// Migration-order safety: the missing-column detector is column-scoped so the
+// calendar read + settings write fall back ONLY when calendar_color is genuinely
+// absent (app deployed before 0153), and NEVER swallow unrelated DB errors.
 describe("isMissingColumnError — column-scoped, migration-order safe", () => {
   it("detects a missing SELECT column (42703) that names the column", () => {
     expect(isMissingColumnError({ code: "42703", message: 'column services.calendar_color does not exist' }, "calendar_color")).toBe(true);
@@ -91,6 +99,8 @@ describe("isMissingColumnError — column-scoped, migration-order safe", () => {
     }
   });
 });
+
+
 describe("SCH-005 moving appointments cannot shift an unread row behind an offset", () => {
   it.each(["move outside view", "delete", "move later"])("preserves unread appointments when a prior-page row changes: %s", async (change) => {
     seedAppointments(9); calendar.cap = 3;
@@ -101,10 +111,13 @@ describe("SCH-005 moving appointments cannot shift an unread row behind an offse
       else prior.starts_at = change === "move outside view" ? END : "2026-10-20T23:00:00Z";
     };
     const rows = await getAppointmentsForRange("A", START, END);
+    // Captured rows are snapshots, not a whole-range transaction. A change to
+    // an already-read row must not drop an untouched later appointment.
     expect(rows.map((row) => row.id).sort()).toEqual(Array.from({ length: 9 }, (_, i) => String(i).padStart(5, "0")));
     expect(calendar.requests.every((q) => q.studio === "A" && q.start === START && q.end === END
       && q.columns.includes("appointments_practitioner_same_studio_fk") && q.columns.includes("client:clients"))).toBe(true);
   });
+
   it("includes an unread appointment moved before the prior time boundary and sorts captured instants for display", async () => {
     seedAppointments(9); calendar.cap = 3;
     calendar.rows.filter((row) => row.studio_id === "A" && row.starts_at === START).forEach((row) => { row.starts_at = "2026-10-20T12:00:00Z"; });
@@ -112,12 +125,14 @@ describe("SCH-005 moving appointments cannot shift an unread row behind an offse
     const rows = await getAppointmentsForRange("A", START, END);
     expect(rows.map((row) => row.id)).toEqual(["00007", "00000", "00001", "00002", "00003", "00004", "00005", "00006", "00008"]);
   });
+
   it("retains chronological display ordering and stable id ties separately from traversal", async () => {
     seedAppointments(3); calendar.cap = 1;
     calendar.rows.find((row) => row.id === "00000")!.starts_at = "2026-10-20T15:00:00Z";
     for (const id of ["00001", "00002"]) calendar.rows.find((row) => row.id === id)!.starts_at = "2026-10-20T09:00:00Z";
     expect((await getAppointmentsForRange("A", START, END)).map((row) => row.id)).toEqual(["00001", "00002", "00000"]);
   });
+
   it("refuses a repeated server page rather than silently ending with a partial range", async () => {
     seedAppointments(9); calendar.cap = 3; calendar.ignoreCursor = true;
     await expect(getAppointmentsForRange("A", START, END)).rejects.toThrow("Failed to load appointments");

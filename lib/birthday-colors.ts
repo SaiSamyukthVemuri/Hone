@@ -1,17 +1,5 @@
 import type { BirthdayReminderColor } from "@/lib/types/database";
 
-// Birthday reminder accent palette (migration 0040).
-//
-// Five safe presets only. This is an accent preference, not a theming
-// system, and deliberately excludes red/rose (reserved for allergies /
-// cautions per the dashboard color convention). Class strings are written
-// out in full literal form so Tailwind's content scanner keeps them; never
-// build a color class by string-concatenating the preset name.
-//
-// resolveBirthdayColor() is total: any unknown / null / legacy value falls
-// back to purple (the studios column default), so callers never need to
-// branch on a missing setting.
-
 export const BIRTHDAY_REMINDER_COLORS: ReadonlyArray<{
   value: BirthdayReminderColor;
   label: string;
@@ -24,15 +12,10 @@ export const BIRTHDAY_REMINDER_COLORS: ReadonlyArray<{
 ];
 
 export type BirthdayColorClasses = {
-  // Card / callout container.
   card: string;
-  // Muted secondary text (e.g. the "March 14" date).
   mutedText: string;
-  // Emphasis text used on tinted callouts (client profile).
   strongText: string;
-  // "Today" badge.
   badge: string;
-  // Small filled swatch for the settings picker.
   swatch: string;
 };
 
@@ -96,7 +79,6 @@ function isBirthdayReminderColor(
   );
 }
 
-// Total resolver: falls back to purple for any unknown/missing value.
 export function resolveBirthdayColor(
   value: string | null | undefined,
 ): BirthdayColorClasses {

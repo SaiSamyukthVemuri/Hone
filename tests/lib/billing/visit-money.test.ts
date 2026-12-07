@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { MONEY_LABELS, REFUND_PENDING_LABEL, moneyRows, statementMoneySummary, visitMoneySummary } from "@/lib/billing/visit-money";
 import type { LedgerCard, LedgerExternal, LedgerRefund, VisitLedger } from "@/lib/billing/visit-payments-core";
+
 const bill = { id: "b", totalCents: 22500, currency: "cad" as const, referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" };
 const card = (cents: number, status = "succeeded"): LedgerCard => ({ kind: "card", id: `c${cents}${status}`, amountCents: cents, status, at: "t", platformFeeCents: null });
 const ext = (cents: number, state: LedgerExternal["state"], method: LedgerExternal["method"] = "paid_cash"): LedgerExternal => ({ kind: "external", id: `e${cents}${state}`, method, amountCents: cents, state, at: "t", note: null });
 const refund = (cents: number, status: LedgerRefund["status"]): LedgerRefund => ({ id: `r${cents}${status}`, amountCents: cents, kind: "payment_reversal", status, attemptId: "c", externalPaymentId: null, reason: "x", at: "t", platformFeeReturnedCents: null });
 const ledger = (o: Partial<VisitLedger>): VisitLedger => ({ bill, cards: [], externals: [], refunds: [], ...o });
+
+// Sam's acceptance: the $225 visit, $100 card + $50 cash + $75 transfer, then a $40 card refund: Collected $225.00, Refunded $40.00, Net $185.00.
 describe("visitMoneySummary: Collected / Refunded / Net", () => {
   const cases: Array<[string, VisitLedger, { collected: number; refunded: number; net: number; refundPending: number; waiting: number; final: boolean }]> = [
     ["gross: card + cash + confirmed transfer, no refund", ledger({ cards: [card(10000)], externals: [ext(5000, "confirmed"), ext(7500, "confirmed", "paid_e_transfer")] }), { collected: 22500, refunded: 0, net: 22500, refundPending: 0, waiting: 0, final: true }],
@@ -30,6 +33,7 @@ describe("visitMoneySummary: Collected / Refunded / Net", () => {
     expect(m).toMatchObject({ collectedCents: 0, cardPendingCents: 10000, final: false });
   });
 });
+
 describe("moneyRows: the labels every screen shares", () => {
   it("always Collected, Refunded, Net, in that order, with Sam's exact words", () => {
     const { rows, notFinalNote } = moneyRows(visitMoneySummary(ledger({ cards: [card(10000)], externals: [ext(12500, "confirmed")], refunds: [refund(4000, "succeeded")] })));
@@ -53,6 +57,7 @@ describe("moneyRows: the labels every screen shares", () => {
     expect(moneyRows(m, { statement: true }).rows.map((r) => r.key)).not.toContain("waiting");
   });
 });
+
 describe("statementMoneySummary: the same three figures from a statement's totals", () => {
   it("split ledger: a part-refunded payment stays inside paid, so Collected adds nothing back", () => {
     const m = statementMoneySummary({ paidCents: 22500, refundedCents: 4000 }, 4000, 0);
@@ -66,6 +71,7 @@ describe("statementMoneySummary: the same three figures from a statement's total
     expect(statementMoneySummary({ paidCents: 100, refundedCents: 0 }, 0, 1).final).toBe(false);
   });
 });
+
 describe("the statement and checkout agree on the $225 case", () => {
   it("both read Collected 225.00, Refunded 40.00, Net 185.00", () => {
     const a = visitMoneySummary(ledger({ cards: [card(10000)], externals: [ext(5000, "confirmed"), ext(7500, "confirmed", "paid_e_transfer")], refunds: [refund(4000, "succeeded")] }));
@@ -73,6 +79,8 @@ describe("the statement and checkout agree on the $225 case", () => {
     expect([a.collectedCents, a.refundedCents, a.netCents]).toEqual([b.collectedCents, b.refundedCents, b.netCents]);
   });
 });
+
+// Sam, 28 Nov 2026: the visit's Collected / Refunded / Net are REAL money only, in EVERY studio; test entries stay listed (labelled) but are in no total.
 describe("visitMoneySummary: the mixed example ($100 test charge, $40 test refund, $50 cash, $75 transfer)", () => {
   const bill = { id: "b", totalCents: 12500, currency: "cad" as const, referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "t" };
   const mixed = (studioLive?: boolean): VisitLedger => ({

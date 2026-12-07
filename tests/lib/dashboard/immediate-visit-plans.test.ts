@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { immediateVisitPlans, planTargetOnPage } from "@/lib/dashboard/immediate-visit-plans";
 import type { AppointmentPrepLoad } from "@/lib/sessions/last-treatment-loader";
+
 const target = { id: "b", client_id: "client", starts_at: "2026-11-24T15:00:00Z", service: { modality: "electrolysis" }, status: "confirmed" };
 const plan = { sessionId: "source-session", startedAt: "2026-11-05T09:59:59.000000Z", text: "Ask about the last visit." };
 const visit = (id: string, starts_at: string, modality = "electrolysis", sessions: { id: string }[] = []) =>
@@ -9,7 +10,9 @@ const current = visit(target.id, target.starts_at);
 const later = visit("future", "2026-12-14T09:00:00Z");
 const source = visit("first", "2026-11-05T10:00:00Z", "electrolysis", [{ id: plan.sessionId }]);
 const second = visit("second", "2026-11-11T13:45:00Z");
+
 const isImmediatePlanTarget = (...args: Parameters<typeof planTargetOnPage>) => planTargetOnPage(...args) === "target";
+
 describe("a plan is only for the first eligible treatment appointment", () => {
   it("does not consume a plan on the same source appointment, even when treatment started early", () => {
     expect(isImmediatePlanTarget(target, plan, [source, current, later])).toBe(true);
@@ -30,6 +33,7 @@ describe("a plan is only for the first eligible treatment appointment", () => {
     const earlier = visit("z", "2026-11-24T10:00:00.000001-05:00");
     expect(isImmediatePlanTarget(closeTarget, plan, [earlier, visit(closeTarget.id, closeTarget.starts_at)])).toBe(false);
   });
+
   const load = (latest = plan.sessionId): AppointmentPrepLoad => ({
     treatment: null, unavailable: false, narrative: { plan, legacySessionNotes: null, latestVisit: { id: latest, at: plan.startedAt } },
   });

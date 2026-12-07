@@ -9,12 +9,24 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-let s: SeededStudio;
+
+// PR #276 (migration 0093): treatment image storage trust-boundary hardening,
+// proven on the REAL migrated local database.
+//   * objects are service-role only (no authenticated storage.objects policy);
+//   * metadata path/bucket are bound to the row's studio_id/client_id (CHECK);
+//   * parent rows (client/session/block) must be same-studio (trigger);
+//   * identity columns are immutable post-insert (trigger);
+//   * soft-archive + service-mediated valid inserts still work.
+
+let s: SeededStudio; // studio A (owner)
 let member: { userId: string; practitionerId: string };
-let foreign: SeededStudio;
+let foreign: SeededStudio; // studio B
 let aSession: { sessionId: string; blockId: string };
 let bSession: { sessionId: string; blockId: string };
 let baseId: string;
+
+// Insert as the studio-A owner (RLS authenticated). Defaults are a VALID row;
+// override individual fields to exercise a specific rejection.
 function insertAsOwner(overrides: Record<string, unknown> = {}) {
   const id = (overrides.id as string) ?? randomUUID();
   const row = {
@@ -29,6 +41,9 @@ function insertAsOwner(overrides: Record<string, unknown> = {}) {
     uploaded_by: s.practitionerId,
     ...overrides,
   };
+  // Fixture only — after 0169 `authenticated` holds no direct INSERT on this
+  // table. The properties under test below are the identity-column freezes,
+  // which are trigger-enforced and role-independent.
   return adminQuery(
     `insert into public.treatment_images
        (id, studio_id, client_id, session_id, session_block_id,
@@ -48,6 +63,7 @@ function insertAsOwner(overrides: Record<string, unknown> = {}) {
     ],
   );
 }
+
 beforeAll(async () => {
   s = await seedStudio("harden");
   member = await seedMember(s, "harden-member");
@@ -57,9 +73,11 @@ beforeAll(async () => {
   baseId = randomUUID();
   await insertAsOwner({ id: baseId });
 });
+
 afterAll(async () => {
   await closePool();
 });
+
 describe("bucket privacy + no direct object access", () => {
   it("treatment-images bucket is private", async () => {
     const r = await adminQuery(
@@ -67,6 +85,7 @@ describe("bucket privacy + no direct object access", () => {
     );
     expect(r.rows[0]?.public).toBe(false);
   });
+
   it("no authenticated treatment-images storage.objects policy remains", async () => {
     const r = await adminQuery(
       `select policyname from pg_policies
@@ -75,6 +94,7 @@ describe("bucket privacy + no direct object access", () => {
     );
     expect(r.rowCount).toBe(0);
   });
+
   it("an authenticated member cannot directly insert a treatment-images object", async () => {
     await expect(
       userQuery(
@@ -84,7 +104,10 @@ describe("bucket privacy + no direct object access", () => {
       ),
     ).rejects.toThrow();
   });
+
   it("an authenticated member cannot directly select/list treatment-images objects", async () => {
+    // Seed an object as service-role so the read policy is genuinely exercised
+    // (a member must still see zero).
     await adminQuery(
       "insert into storage.objects (bucket_id, name) values ('treatment-images', $1) on conflict do nothing",
       [`${s.studioId}/${s.clientId}/${randomUUID()}.jpg`],
@@ -96,6 +119,7 @@ describe("bucket privacy + no direct object access", () => {
     expect(r.rowCount).toBe(0);
   });
 });
+
 describe("metadata bucket/path CHECK constraints", () => {
   it("rejects a wrong bucket", async () => {
     await expect(insertAsOwner({ storage_bucket: "public-bucket" })).rejects.toThrow();
@@ -123,6 +147,7 @@ describe("metadata bucket/path CHECK constraints", () => {
     ).rejects.toThrow();
   });
 });
+
 describe("parent consistency (trigger)", () => {
   it("rejects a cross-studio client", async () => {
     await expect(
@@ -156,6 +181,7 @@ describe("parent consistency (trigger)", () => {
     expect(r.rowCount).toBe(1);
   });
 });
+
 describe("identity immutability (trigger) + soft archive", () => {
   it("cannot update storage_path", async () => {
     await expect(
@@ -186,6 +212,7 @@ describe("identity immutability (trigger) + soft archive", () => {
     expect(r.rows[0].archive_treatment_image).toBe(baseId);
   });
 });
+
 describe("FK detach (ON DELETE SET NULL) is allowed; re-point is blocked", () => {
   it("clearing session/block to NULL via parent delete passes; re-pointing is blocked", async () => {
     const sess = await seedSession(s);
@@ -195,6 +222,7 @@ describe("FK detach (ON DELETE SET NULL) is allowed; re-point is blocked", () =>
       session_id: sess.sessionId,
       session_block_id: sess.blockId,
     });
+    // Re-pointing to a DIFFERENT non-null session is blocked (immutability).
     await expect(
       userQuery(
         s.userId,
@@ -202,6 +230,8 @@ describe("FK detach (ON DELETE SET NULL) is allowed; re-point is blocked", () =>
         [aSession.sessionId, id],
       ),
     ).rejects.toThrow();
+    // Hard-deleting the parent session SET-NULLs session_id + session_block_id
+    // (cascade through session_blocks) — the trigger must allow the detach.
     await adminQuery("delete from public.sessions where id = $1", [sess.sessionId]);
     const r = await adminQuery(
       "select session_id, session_block_id from public.treatment_images where id = $1",
@@ -211,6 +241,7 @@ describe("FK detach (ON DELETE SET NULL) is allowed; re-point is blocked", () =>
     expect(r.rows[0]?.session_block_id).toBeNull();
   });
 });
+
 describe("service-mediated path still works", () => {
   it("service-role can create a valid metadata row", async () => {
     const id = randomUUID();

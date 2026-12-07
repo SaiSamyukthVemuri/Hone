@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getClientIdsWithUpcomingVisits } from "@/lib/dashboard/upcoming-visit-clients";
+
+// Synthetic ids only.
 function fake(rows: Array<{ client_id: string | null }>, error = false) {
   const seen = { eq: [] as Array<[string, unknown]>, ranges: [] as number[] };
   const q: Record<string, unknown> = {};
@@ -17,6 +19,7 @@ function fake(rows: Array<{ client_id: string | null }>, error = false) {
     resolve(error ? { data: null, error: { message: "x" } } : { data: q.slice, error: null });
   return { client: { from: () => q } as never, seen };
 }
+
 describe("getClientIdsWithUpcomingVisits", () => {
   it("returns distinct client ids, studio-scoped to confirmed visits", async () => {
     const { client, seen } = fake([{ client_id: "a" }, { client_id: "a" }, { client_id: "b" }, { client_id: null }]);
@@ -25,6 +28,7 @@ describe("getClientIdsWithUpcomingVisits", () => {
     expect(seen.eq).toContainEqual(["studio_id", "studio-1"]);
     expect(seen.eq).toContainEqual(["status", "confirmed"]);
   });
+
   it("pages past 1000 rows", async () => {
     const rows = Array.from({ length: 1200 }, (_, i) => ({ client_id: `c${i}` }));
     const { client, seen } = fake(rows);
@@ -32,6 +36,7 @@ describe("getClientIdsWithUpcomingVisits", () => {
     expect(ids.size).toBe(1200);
     expect(seen.ranges).toEqual([0, 1000]);
   });
+
   it("refuses on a read error and past the page ceiling rather than return a partial set", async () => {
     await expect(
       getClientIdsWithUpcomingVisits(fake([], true).client, "studio-1", "2026-11-01T12:00:00Z"),

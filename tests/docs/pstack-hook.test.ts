@@ -3,6 +3,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
+// pstack is required for ALL work (docs/engineering/pstack.md, operator rule 3 Dec 2026). The Claude Code hook restates it on every
+// prompt and after a compaction. These tests pin the wiring, the pinned version, and what the hook says with and without the install.
+
 const ROOT = path.resolve(__dirname, "../..");
 const HOOK = path.join(ROOT, ".claude/hooks/pstack-required.sh");
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
@@ -21,6 +25,7 @@ function fakeInstall(version: string): string {
   writeFileSync(path.join(base, "docs/harness/claude-code.md"), "# fake");
   return home;
 }
+
 describe("pstack-required hook", () => {
   it("is registered for every prompt and for startup, resume, clear and compact, next to the unchanged plugin pin", () => {
     const s = JSON.parse(read(".claude/settings.json"));
@@ -30,10 +35,12 @@ describe("pstack-required hook", () => {
     expect(s.enabledPlugins).toEqual({ "pstack@cursor-plugins": true });
     expect(s.extraKnownMarketplaces["cursor-plugins"]).toEqual({ source: { source: "github", repo: "cursor/plugins", ref: "7a583913eb1b8d1a0ee76753d1a2cf072e7b54f9" }, autoUpdate: false });
   });
+
   it("uses exactly the version pinned in docs/engineering/pstack.md", () => {
     expect(docVersion()).toBe("0.15.46");
     expect(readFileSync(HOOK, "utf8")).toContain(`PSTACK_VERSION="${docVersion()}"`);
   });
+
   it.each(["UserPromptSubmit", "SessionStart"])("%s with the pinned install: valid hook JSON naming the entry point, adapter, playbooks and worker brief", (event) => {
     const home = fakeInstall(docVersion()!);
     try {
@@ -48,6 +55,7 @@ describe("pstack-required hook", () => {
       expect(ctx).toContain("docs/engineering/pstack.md");
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
+
   it("another installed version does not count: the hook reports the pinned one missing and points to setup", () => {
     const home = fakeInstall("9.9.9");
     try {
@@ -57,6 +65,7 @@ describe("pstack-required hook", () => {
       expect(ctx).not.toContain("Before acting");
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
+
   it("AGENTS.md keeps the pstack default and the DRAFT-DEFERRED instructions", () => {
     const a = read("AGENTS.md");
     expect(a).toContain("Use pstack for all Hone development work.");

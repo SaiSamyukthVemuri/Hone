@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { assembleClientInputs, statementCollectedCents, type AssembleAppointment, type AssembleInput } from "@/lib/finance/statement-document-assemble";
 import { buildStatementDocument } from "@/lib/finance/statement-document";
 import type { StatementCardRow } from "@/lib/finance/statement";
+
+// Synthetic rows only. Amounts are chosen per test.
 const NOW = "2026-11-19T18:00:00Z";
 const TZ = "America/Toronto";
 let n = 0;
@@ -18,6 +20,7 @@ const base = (over: Partial<AssembleInput> = {}): AssembleInput => ({
   serviceNames: new Map([["svc1", "Service A"]]), practitionerNames: new Map([["p1", "Practitioner One"]]), ...over,
 });
 const settle = (appointmentId: string, over = {}) => ({ appointmentId, method: "paid_cash", amountCents: 4000, currency: "cad", quotedAmountCents: 4000, ...over });
+
 describe("eligibility on real rows (the one function, applied)", () => {
   it("completed visits, a fee-bearing no-show, a Not completed booking and a future booking land where the rules say", () => {
     const done = appt({ status: "completed" });
@@ -84,6 +87,7 @@ describe("eligibility on real rows (the one function, applied)", () => {
     expect(r.feeItems[0].feeCandidates).toEqual([{ source: "legacy_fee", cents: 2500 }]);
   });
 });
+
 describe("fee candidates come only from stored records", () => {
   it("a settlement quote is a candidate; with a card part AND a cash part the card amount is NOT the fee", () => {
     const a = appt();
@@ -106,9 +110,10 @@ describe("fee candidates come only from stored records", () => {
     expect(assembleClientInputs(base({ appointments: [a], cardRows: [card(a.id, { currency: "usd", amountCents: 9000 })] })).visits[0].feeCandidates).toEqual([]);
   });
 });
+
 describe("local date and time use the STUDIO timezone", () => {
   it("23:30 on 30 Nov local is still 30 Nov, though it is 1 Dec in UTC; DST edges follow the zone", () => {
-    const late = appt({ startsAt: "2026-12-01T04:30:00Z" });
+    const late = appt({ startsAt: "2026-12-01T04:30:00Z" }); // 23:30 Toronto, 30 Nov
     const r = assembleClientInputs(base({ appointments: [late] }));
     expect(r.visits[0].localDate).toBe("2026-11-30");
     expect(r.visits[0].localTime).toBe("23:30");
@@ -116,7 +121,9 @@ describe("local date and time use the STUDIO timezone", () => {
     expect(other.visits[0].localDate).toBe("2026-12-01");
   });
 });
+
 describe("studio reconcile: the clients' documents add up to the studio statement", () => {
+  // Three clients, split payments, a fee, a refund, a waiver, other currency, a no-payment visit.
   const rows = () => {
     const a1 = appt({ clientId: "c1" }), a2 = appt({ clientId: "c1", startsAt: "2026-11-04T15:00:00Z" });
     const b1 = appt({ clientId: "c2", startsAt: "2026-11-05T15:00:00Z" }), b2 = appt({ clientId: "c2", status: "no_show", startsAt: "2026-11-06T15:00:00Z" });
@@ -152,6 +159,7 @@ describe("studio reconcile: the clients' documents add up to the studio statemen
     expect(whole.offDocumentWithMoney).toBe(0);
   });
 });
+
 describe("Sam's rule end to end: one unfinished booking with a confirmed payment", () => {
   const ident = { studioName: "S", legalEntityName: null, address: null, contactEmail: null };
   const docFor = (r: ReturnType<typeof assembleClientInputs>) => {
@@ -175,6 +183,7 @@ describe("Sam's rule end to end: one unfinished booking with a confirmed payment
     expect(done.notCompleted).toEqual([]);
   });
 });
+
 describe("only REAL rows are fee candidates", () => {
   it("a failed session-payment attempt followed by a successful retry is ONE card payment, so its amount is the recorded fee", () => {
     const a = appt();

@@ -10,8 +10,10 @@ import {
   type Candidate,
   type ChooserState,
 } from "@/lib/waitlist/recipient-chooser";
+
 const many = (n: number): Candidate[] => Array.from({ length: n }, (_, i) => ({ entryId: `e${i}`, name: `Person ${i}`, email: `p${i}@example.test` }));
 const run = (s: ChooserState, ...a: Parameters<typeof chooserReducer>[1][]) => a.reduce(chooserReducer, s);
+
 describe("pagination bounds what renders", () => {
   it("5,000 candidates give a page of at most the page size, with a correct range", () => {
     const v = pageOf(many(5000), 0);
@@ -31,6 +33,7 @@ describe("pagination bounds what renders", () => {
     expect(pageOf([], 0)).toMatchObject({ items: [], pageCount: 1, total: 0, from: 0, to: 0 });
   });
 });
+
 describe("search narrows the list, never the selection", () => {
   it("matches every word against the name or the email, case-insensitively", () => {
     const all: Candidate[] = [
@@ -49,6 +52,7 @@ describe("search narrows the list, never the selection", () => {
     expect([...s.selected]).toEqual(["e7", "e900"]);
   });
 });
+
 describe("selection survives paging and searching and has no ceiling", () => {
   it("nobody is selected by default", () => {
     expect(initialChooserState().selected.size).toBe(0);

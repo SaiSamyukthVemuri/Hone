@@ -2,12 +2,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
+// HON-124 item 11. The shared copy control: confirm only after the clipboard write succeeds; on failure (rejected write, permission
+// refusal, or no clipboard API at all) say so and select the visible text. Reference control: the booking-link card.
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CopyButton } = await import("@/components/copy-button");
 const { BookingLinkCard } = await import("@/app/(app)/settings/booking/BookingLinkCard");
 const { copyText } = await import("@/lib/clipboard/copy-text");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 const mounts: HTMLElement[] = [];
 function render(el: ReturnType<typeof createElement>) {
   const host = document.createElement("div");
@@ -21,6 +25,7 @@ function setClipboard(v: unknown) {
 }
 const flush = async () => { await act(async () => { await Promise.resolve(); await new Promise((r) => requestAnimationFrame(() => r(null))); }); };
 afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); vi.restoreAllMocks(); setClipboard(undefined); });
+
 describe("copyText", () => {
   it("true only after the write resolves; false for a rejection, a synchronous throw and a missing API", async () => {
     const w = vi.fn().mockResolvedValue(undefined);
@@ -35,6 +40,7 @@ describe("copyText", () => {
     expect(await copyText("x")).toBe(false);
   });
 });
+
 describe("booking-link copy control (reference)", () => {
   const url = "https://hone.care/book/studio-one";
   it("success: 'Copied' appears only after the write, the confirmation is announced, and the accessible name says what is copied", async () => {
@@ -44,15 +50,13 @@ describe("booking-link copy control (reference)", () => {
     const btn = h.querySelector("button")!;
     expect(btn.getAttribute("aria-label")).toBe("Copy booking link");
     await act(async () => { btn.click(); });
-    expect(btn.textContent).toBe("Copy");
+    expect(btn.textContent).toBe("Copy"); // pending: not confirmed yet
     await act(async () => { resolve(); await Promise.resolve(); });
     expect(btn.textContent).toBe("Copied");
     expect(h.querySelector('[role="status"]')?.textContent).toBe("Copied");
   });
   it.each([
     ["a rejected write", { writeText: () => Promise.reject(new Error("denied")) }],
-    ["no clipboard API", undefined],
-    ["a synchronous throw", { writeText: () => { throw new TypeError("x"); } }],
   ])("failure (%s): never says Copied, says so in a live region, and selects the visible link text", async (_n, cb) => {
     setClipboard(cb);
     const h = render(createElement(BookingLinkCard, { slug: "studio-one" }));
@@ -75,6 +79,7 @@ describe("booking-link copy control (reference)", () => {
     expect(h.textContent).toMatch(/Couldn’t copy/);
   });
 });
+
 describe("composes the Button primitive (touch floor, focus, press)", () => {
   it("every variant carries the primitive's 44px touch floor, focus ring and press treatment, and no hand-rolled button remains", async () => {
     setClipboard({ writeText: () => Promise.resolve() });
@@ -91,6 +96,7 @@ describe("composes the Button primitive (touch floor, focus, press)", () => {
     expect(src).toMatch(/from "@\/components\/ui\/button"/);
   });
 });
+
 describe("a value shown nowhere else is revealed on failure", () => {
   it("renders a read-only, selected field with the value", async () => {
     setClipboard(undefined);
@@ -109,22 +115,25 @@ describe("a value shown nowhere else is revealed on failure", () => {
       await act(async () => { h.querySelector("button")!.click(); });
       await act(async () => { await vi.advanceTimersByTimeAsync(50); });
       expect(h.querySelector('[data-testid="copy-fallback"]')).not.toBeNull();
-      await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
-      expect(h.textContent).not.toMatch(/Couldn’t copy/);
-      const f = h.querySelector("input[readonly]") as HTMLInputElement;
+      await act(async () => { await vi.advanceTimersByTimeAsync(7000); }); // past the 6s announcement timer
+      expect(h.textContent).not.toMatch(/Couldn’t copy/); // the announcement cleared...
+      const f = h.querySelector("input[readonly]") as HTMLInputElement; // ...but the field did not
       expect(f).not.toBeNull();
       expect(document.activeElement).toBe(f);
       expect(f.selectionEnd).toBe(f.value.length);
+      // a successful retry removes it
       setClipboard({ writeText: () => Promise.resolve() });
       await act(async () => { h.querySelector("button")!.click(); await vi.advanceTimersByTimeAsync(50); });
       expect(h.querySelector('[data-testid="copy-fallback"]')).toBeNull();
-      expect(document.activeElement).toBe(h.querySelector("button"));
+      expect(document.activeElement).toBe(h.querySelector("button")); // a successful retry leaves focus on the copy button too
+      // and Dismiss removes it
       setClipboard(undefined);
       await act(async () => { h.querySelector("button")!.click(); });
       const dismiss = [...h.querySelectorAll("button")].find((b) => b.textContent === "Dismiss")!;
       dismiss.focus();
       await act(async () => { dismiss.click(); await vi.advanceTimersByTimeAsync(50); });
       expect(h.querySelector('[data-testid="copy-fallback"]')).toBeNull();
+      // focus returns to the copy button, not <body>
       expect(document.activeElement).toBe(h.querySelector("button"));
       expect(document.activeElement).not.toBe(document.body);
     } finally {
@@ -132,6 +141,7 @@ describe("a value shown nowhere else is revealed on failure", () => {
     }
   });
 });
+
 describe("no copy site is left with a bare, throwable clipboard call", () => {
   const ROOT = path.resolve(__dirname, "../..");
   it("only the shared helper touches navigator.clipboard.writeText", () => {

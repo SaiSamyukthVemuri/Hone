@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { shouldInterceptClick } from "@/lib/sessions/use-unsaved-guard";
+
 const click = { defaultPrevented: false, button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
 const here = { origin: "https://app.test", pathname: "/clients/1", search: "" };
 const a = (href: string, extra: Record<string, string> = {}) => ({ href, target: "", download: "", ...extra });
+
 describe("shouldInterceptClick", () => {
   it("holds a same-origin link to another page while dirty", () => {
     expect(shouldInterceptClick(true, click, a("https://app.test/clients"), here)).toBe(true);

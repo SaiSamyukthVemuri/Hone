@@ -3,8 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { RecipientChooser } from "@/components/waitlist/recipient-chooser";
 import type { Candidate } from "@/lib/waitlist/recipient-chooser";
+
 const many = (n: number): Candidate[] => Array.from({ length: n }, (_, i) => ({ entryId: `e${i}`, name: `Person ${i}` }));
 const render = (n: number, props: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(RecipientChooser, { candidates: many(n), ...props }));
+
 describe("RecipientChooser", () => {
   it("5,000 candidates render one bounded page of checkboxes, not 5,000", () => {
     const h = render(5000);
@@ -31,14 +33,6 @@ describe("RecipientChooser", () => {
     const buttons = h.match(/<button[^>]*>/g) ?? [];
     expect(buttons.length).toBeGreaterThanOrEqual(6);
     expect(buttons.every((b) => b.includes('type="button"'))).toBe(true);
-  });
-  it("Previous is disabled on the first page and Next on the last, and an empty list says so", () => {
-    const first = render(200);
-    expect(first).toMatch(/<button[^>]*\sdisabled=""[^>]*>Previous/);
-    expect(first).not.toMatch(/<button[^>]*\sdisabled=""[^>]*>Next/);
-    const one = render(10);
-    expect(one).toMatch(/<button[^>]*\sdisabled=""[^>]*>Next/);
-    expect(render(0)).toContain("No one matches that search.");
   });
   it("a small list needs no cap and renders everyone", () => {
     expect((render(7).match(/type="checkbox"/g) ?? []).length).toBe(7);

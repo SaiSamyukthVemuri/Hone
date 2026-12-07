@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs without types
 import { evaluateReserved } from "../../scripts/migration-state.mjs";
+
+// reserved_unallocated_above_hosted: numbers deliberately absent from the repo between the hosted max and a pending migration.
+// The declaration is valid only strictly between hosted and the repo max, ascending, four digits, and with no repo file.
 const base = { numbers: [248, 252], hostedMaxNumber: 248, repoMaxNumber: 252 };
+
 describe("evaluateReserved", () => {
   it("absent declaration: nothing reserved, nothing invalid", () => {
     expect(evaluateReserved({ ...base, declared: undefined })).toEqual({ reserved: [], invalid: [] });

@@ -7,9 +7,11 @@ import { validateReading } from "../../../lib/machines/validate-reading";
 import { listableProfiles } from "../../../lib/machines/listable-profiles";
 import { activeProfiles } from "../../../lib/machines/profile-contract";
 import { sliceViolations } from "../../../lib/machines/slice-gate";
+
 describe("HON-8 first-slice activation candidate (software profile only)", () => {
   const junior = APILUS_3G_TEXT_PROFILES.find((p) => p.profileId === "dectro-apilus:junior-3g")!;
   const senior = APILUS_3G_TEXT_PROFILES.find((p) => p.profileId === "dectro-apilus:senior-3g")!;
+
   it("offers exactly the named modes and nothing else", () => {
     for (const p of [junior, senior]) {
       const active = p.modes.filter((m) => m.availability === "active").map((m) => m.key);
@@ -27,6 +29,7 @@ describe("HON-8 first-slice activation candidate (software profile only)", () =>
   });
   it("publishes only active, fully verified modes, and only v3", () => {
     const plan = planContractPublication();
+    // Scoped to the 3G models: xCell Pur publishes its own single v1 row (pinned in xcell-pur-profile.test.ts).
     const threeG = plan.publish.filter((m) => m.p_machine_profile_id.match(/apilus:(senior|junior)-3g/));
     expect(threeG.every((m) => m.p_machine_profile_version === 3)).toBe(true);
     expect(threeG).toHaveLength(10);
@@ -41,6 +44,7 @@ describe("HON-8 first-slice activation candidate (software profile only)", () =>
     }
     expect([...new Set(sliceViolations(junior).map((v) => v.modeKey))].sort()).toEqual(["omniblend", "thermolysis"]);
   });
+
   describe("the allowlist can never override a hold (intersected with the slice gate)", () => {
     const fresh = () => structuredClone(APILUS_3G_PROFILES.find((p) => p.profileId === "dectro-apilus:senior-3g")!);
     const allKeys = ["flash", "microflash", "multiplex", "electrolysis"];
@@ -68,6 +72,7 @@ describe("HON-8 first-slice activation candidate (software profile only)", () =>
       expect(activeOf(p)).not.toContain("multiplex");
     });
   });
+
   describe("the real reversal: a catalogue release that blocks the modes (published rows are immutable and stay)", () => {
     const reading = (p: { profileId: string; version: number }, modeKey: string) => ({
       profileId: p.profileId, version: p.version, modeKey, fieldKey: "program_identifier",

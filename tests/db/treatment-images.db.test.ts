@@ -10,17 +10,30 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
-let s: SeededStudio;
+
+// PR #271 (migration 0092): treatment_images RLS, proven on the REAL migrated
+// local database.
+//   treatment_images
+//     SELECT  any active member        INSERT  any active member (own studio)
+//     UPDATE  any active member (soft-delete)   DELETE  nobody (no policy)
+//   Cross-studio isolation; TRUNCATE/DELETE revoked from authenticated.
+
+let s: SeededStudio; // owner studio
 let member: { userId: string; practitionerId: string };
 let foreign: SeededStudio;
 let imageId: string;
 let sessionRefs: { sessionId: string; blockId: string };
+
 beforeAll(async () => {
   s = await seedStudio("timg");
   member = await seedMember(s, "timg-member");
   foreign = await seedStudio("timg-foreign");
   sessionRefs = await seedSession(s);
   imageId = randomUUID();
+
+  // Owner inserts a treatment image metadata row for the studio's client.
+  // Fixture only — after 0169 `authenticated` holds no direct INSERT, and this
+  // seed is not the property under test.
   await adminQuery(
     `insert into public.treatment_images
        (id, studio_id, client_id, session_id, session_block_id,
@@ -39,9 +52,11 @@ beforeAll(async () => {
     ],
   );
 });
+
 afterAll(async () => {
   await closePool();
 });
+
 describe("read access", () => {
   it("same-studio members can read the studio's images", async () => {
     const owner = await userQuery(
@@ -57,6 +72,7 @@ describe("read access", () => {
     );
     expect(mem.rowCount).toBeGreaterThanOrEqual(1);
   });
+
   it("cross-studio reads are blocked (by studio_id and by row id)", async () => {
     await asUser(foreign.userId, async (q) => {
       const byStudio = await q(
@@ -72,8 +88,13 @@ describe("read access", () => {
     });
   });
 });
+
 describe("write access", () => {
   it("a member can create image metadata for their own studio (via the 0168 command)", async () => {
+    // After 0169 the direct INSERT is revoked; the member reaches this through
+    // create_treatment_image_metadata, which derives studio and uploader from
+    // auth.uid(). The capability under test — a member CAN record an image for
+    // their own studio — is unchanged.
     const id = randomUUID();
     const res = await userQuery(
       member.userId,
@@ -92,13 +113,16 @@ describe("write access", () => {
     );
     expect(res.rows[0].create_treatment_image_metadata).toBe(id);
   });
+
   it("cross-studio insert is blocked (privilege after 0169; the command refuses it too)", async () => {
+    // The command path refuses a foreign studio's client explicitly.
     await expect(
       userQuery(foreign.userId,
         `select public.create_treatment_image_metadata($1,$2,null,null,$3,$4,null,$5,$6)`,
         [randomUUID(), s.clientId, "treatment-images",
          `${s.studioId}/${s.clientId}/x.png`, "image/png", 10]),
     ).rejects.toThrow();
+    // ...and the direct path is gone entirely.
     await expect(
       userQuery(
         foreign.userId,
@@ -116,6 +140,7 @@ describe("write access", () => {
     ).rejects.toThrow();
   });
 });
+
 describe("correction posture: soft-delete only", () => {
   it("a member can soft-delete their studio's image (via the 0168 command)", async () => {
     const res = await userQuery(
@@ -125,6 +150,7 @@ describe("correction posture: soft-delete only", () => {
     );
     expect(res.rows[0].archive_treatment_image).toBe(imageId);
   });
+
   it("no authenticated user can hard-delete or truncate", async () => {
     await expect(
       userQuery(s.userId, "delete from public.treatment_images where id = $1", [

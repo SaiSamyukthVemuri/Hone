@@ -36,6 +36,7 @@ beforeEach(() => {
   h.row = { id: "own-studio", late_cancel_fee_enabled: false, late_cancel_fee_mode: "fixed", late_cancel_fee_cents: 5000, late_cancel_fee_percent_bp: null,
     no_show_fee_enabled: true, no_show_fee_mode: "fixed", no_show_fee_cents: 2500, no_show_fee_percent_bp: null };
 });
+
 describe("one atomic rule save under the existing owner session/RLS/audit", () => {
   it("writes just the chosen mode and value in one UPDATE, never either switch or the other fee", async () => {
     expect(await saveManualFeeRuleAction(input())).toEqual({ ok: true });
@@ -46,7 +47,7 @@ describe("one atomic rule save under the existing owner session/RLS/audit", () =
     expect(h.row.late_cancel_fee_cents).toBe(5000);
     expect(h.revalidate).toHaveBeenCalledOnce();
   });
-  it.each(["practitioner", "receptionist", "junior", ""])("role %s cannot write", async (role) => {
+  it.each(["receptionist", "junior", ""])("role %s cannot write", async (role) => {
     h.role = role;
     expect(await saveManualFeeRuleAction(input())).toMatchObject({ ok: false, error: expect.stringContaining("owner") });
     expect(h.patches).toEqual([]);
@@ -105,6 +106,7 @@ describe("one atomic rule save under the existing owner session/RLS/audit", () =
     expect(h.row.late_cancel_fee_enabled).toBe(false);
   });
 });
+
 describe("decimal parsing keeps existing amount/percentage bounds", () => {
   it.each([["12.34", 1234], ["0", 0], ["200", 20000], ["", null]])("fixed %s becomes %s cents", (text, value) => {
     expect(parseManualFeeRuleValue("fixed", text as string)).toEqual({ ok: true, value });

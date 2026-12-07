@@ -2,15 +2,22 @@ import { describe, expect, it, vi } from "vitest";
 import { createReconcileContinuationStore, type ContinuationRedis } from "@/lib/google-calendar/sync/reconcile-continuation";
 import { reconcileLockKey } from "@/lib/google-calendar/sync/reconcile-lock";
 import type { ReconcileContinuation } from "@/lib/google-calendar/sync/reconcile";
+
+// Phase B2.3-b §3 — the OWNERSHIP-ATOMIC continuation store. write/clear are Lua
+// compare-token scripts (guarded by the per-studio lock key); read distinguishes an
+// I/O error (fail-closed) from an absent record.
+
 const CONT: ReconcileContinuation = {
   snapshotStartedAtIso: "2026-07-14T12:00:00.000Z",
   activationStartedAtIso: "2026-07-14T12:00:00.000Z",
   pass: "appointments",
   cursor: "appt-42",
 };
+
 function okRedis(over: Partial<ContinuationRedis> = {}): ContinuationRedis {
   return { get: vi.fn(async () => null), eval: vi.fn(async () => 1), ...over };
 }
+
 describe("read (fail-closed vs absent)", () => {
   it("no backend -> {ok:false}", async () => {
     expect(await createReconcileContinuationStore(null).read("s")).toEqual({ ok: false });
@@ -25,14 +32,15 @@ describe("read (fail-closed vs absent)", () => {
     expect(await createReconcileContinuationStore(okRedis({ get: async () => { throw new Error("x"); } })).read("s")).toEqual({ ok: false });
   });
 });
+
 describe("write — token-atomic, no arbitrary expiry", () => {
   it("evals a compare-token SET guarded by the per-studio LOCK key; true when owned (eval->1)", async () => {
     const redis = okRedis();
     const store = createReconcileContinuationStore(redis);
     expect(await store.write("studio-9", "tok", CONT)).toBe(true);
     const call = (redis.eval as ReturnType<typeof vi.fn>).mock.calls[0];
-    expect(call[0]).toContain("redis.call('get', KEYS[1]) == ARGV[1]");
-    expect(call[0]).not.toContain("EX");
+    expect(call[0]).toContain("redis.call('get', KEYS[1]) == ARGV[1]"); // guards on the lock token
+    expect(call[0]).not.toContain("EX"); // NO arbitrary expiry — durable correctness state
     expect(call[1]).toEqual([reconcileLockKey("studio-9"), "gcal_reconcile:cursor:studio-9"]);
     expect(call[2][0]).toBe("tok");
   });
@@ -44,6 +52,7 @@ describe("write — token-atomic, no arbitrary expiry", () => {
     expect(await createReconcileContinuationStore(okRedis({ eval: async () => { throw new Error("x"); } })).write("s", "t", CONT)).toBe(false);
   });
 });
+
 describe("clear — token-atomic", () => {
   it("evals a compare-token DEL; true when owned (eval->1), false when not (eval->0)", async () => {
     const redis = okRedis();

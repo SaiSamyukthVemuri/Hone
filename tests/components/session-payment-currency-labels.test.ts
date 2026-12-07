@@ -1,18 +1,35 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
+
+// #1035 Codex P1 #4369182087. WHAT THE CHECKOUT CARD PRINTS FOR THE CHARGE
+// CURRENCY, run through react-dom/server (output, not a source grep).
+//
+//   * the amount-entry label and its accessible name come from the SERVER-
+//     resolved jurisdiction (eligibility.jurisdiction.currency), never a literal;
+//   * every prepared / run / refund panel prints the PERSISTED attempt currency;
+//   * an attempt whose stored currency is unreadable prints it as unknown and its
+//     money-moving controls are disabled (refuse, never default);
+//   * the currency the form shows is posted back as expected_currency so the
+//     server can refuse a mismatch (payment-actions tests pin the refusal).
+// The card is shared by session checkout and quick checkout.
+
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("next/link", async () => {
   const react = await import("react");
+  // useLinkStatus: the receipt panel's View receipt link is a PendingLink (HON-140).
   return { default: (props: { href: string; children?: ReactNode }) => react.createElement("a", { href: props.href }, props.children), useLinkStatus: () => ({ pending: false }) };
 });
+
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { SessionPaymentPrepareCard } = await import("@/components/session-payment-prepare-card");
+
 const REFERENCE = {
   kind: "resolved" as const, amountCents: 12_000, source: "service_price" as const,
   serviceName: "Electrolysis 60 min", durationMinutes: 60, customPricingNote: null,
 };
 const noop = async () => ({ ok: false as const, error: "not called" });
+
 function attempt(over: Record<string, unknown> = {}) {
   return {
     id: "att-1", status: "ready", amountCents: 12_000, currency: "cad", createdAt: "2026-08-01T00:00:00.000Z",
@@ -47,12 +64,15 @@ function render(elig: unknown): string {
 }
 const hidden = (html: string, name: string) =>
   html.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0] ?? "";
+
 describe("amount entry prints the verified jurisdiction currency", () => {
   it("US studio: USD label, US-dollars accessible name, usd posted back, no CAD wording anywhere", () => {
     const html = render(eligibility("usd"));
     expect(html).toContain("Final charge (USD)");
     expect(html).toContain('aria-label="Final charge in US dollars"');
     expect(hidden(html, "expected_currency")).toContain('value="usd"');
+    // The booked reference and the adjustment line print a plain "$": they make
+    // no currency claim, and the currency sits on the label above the field.
     expect(html).toMatch(/data-testid="authoritative-amount"[^>]*>\$120\.00</);
     expect(html).not.toMatch(/Canadian dollars|\(CAD\)|\bCAD\b/);
   });
@@ -65,6 +85,7 @@ describe("amount entry prints the verified jurisdiction currency", () => {
     expect(html).not.toMatch(/US dollars|\(USD\)|\bUSD\b/);
   });
 });
+
 describe("a prepared attempt prints the PERSISTED attempt currency", () => {
   it("usd attempt: 'will be charged $120.00 USD', never CAD", () => {
     const html = render(eligibility("usd", [attempt({ currency: "usd" })]));
@@ -86,8 +107,12 @@ describe("a prepared attempt prints the PERSISTED attempt currency", () => {
     expect(html).not.toMatch(/\bCAD\b/);
   });
 });
+
 describe("an unreadable stored currency refuses rather than defaults", () => {
   it("attempt currency null: printed as unknown and Run charge is disabled", () => {
+    // The eligibility mapper parses the stored value (parsePaymentCurrency), so
+    // the card receives null for anything but cad/usd (pinned in
+    // tests/lib/billing/session-payment-eligibility-currency.test.ts).
     const html = render(eligibility("usd", [attempt({ currency: null })]));
     expect(html).toContain("currency unknown");
     expect(html).toContain('data-testid="attempt-currency-unknown"');

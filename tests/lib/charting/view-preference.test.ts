@@ -7,8 +7,10 @@ import {
   strictChartingView,
   withChartingView,
 } from "@/lib/charting/view-preference";
+
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
+
 describe("the default is Current for anything unexpected", () => {
   it.each([undefined, null, "", "New", "NEW", " new", "new ", "current ", "old", 1, true, {}, ["new"], "new\n"])(
     "reads %j as current",
@@ -28,12 +30,13 @@ describe("the default is Current for anything unexpected", () => {
     expect(chartingViewFromMetadata({ [CHARTING_VIEW_KEY]: "new" })).toBe("new");
   });
 });
+
 describe("the write merges: every other profile key survives", () => {
   it("keeps all other keys, including nested values, and sets only the one key", () => {
     const existing = { full_name: "Avery Example", nested: { a: [1, 2], b: null }, flag: false };
     const out = withChartingView(existing, "new");
     expect(out).toEqual({ ...existing, [CHARTING_VIEW_KEY]: "new" });
-    expect(existing).not.toHaveProperty(CHARTING_VIEW_KEY);
+    expect(existing).not.toHaveProperty(CHARTING_VIEW_KEY); // the input is not mutated
   });
   it("replaces only its own previous value", () => {
     expect(withChartingView({ x: 1, [CHARTING_VIEW_KEY]: "new" }, "current")).toEqual({
@@ -54,6 +57,7 @@ describe("the write merges: every other profile key survives", () => {
     expect(out.keep).toBe(1);
   });
 });
+
 describe("who sees the toggle: the server's rollout answer, passed in", () => {
   it("resolves the view: a hidden toggle always means Current, even when the profile says new", () => {
     const meta = { [CHARTING_VIEW_KEY]: "new" };

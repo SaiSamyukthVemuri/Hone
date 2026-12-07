@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+
+// HON-123 (Codex P1): a card payment on a split bill is refunded through the split refund command. The older whole-payment refund writes only the attempt's own columns (the
+// 0393 mirror then makes a legacy row), so the action refuses a billed attempt and never reaches Stripe. A legacy single-payment attempt is unchanged.
+
 const practitioner = { id: "prac-1", role: "owner", active: true };
 const studio = { id: "studio-1", timezone: "America/Toronto" };
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner, studio }) }));
@@ -13,8 +17,10 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 const refund = vi.fn(async (_a: Record<string, unknown>) => ({ ok: true as const, attemptId: "att-1", stripeRefundId: "re_1", refundedAt: "2026-08-02T00:00:00.000Z", refundAmountCents: 10000 }));
 vi.mock("@/lib/billing/payment-refund", () => ({ refundPaymentChargeAttempt: (a: Record<string, unknown>) => refund(a) }));
 import { refundPaymentChargeAttemptAction } from "@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions";
+
 const form = () => { const fd = new FormData(); fd.set("attempt_id", "att-1"); fd.set("client_id", "c"); fd.set("session_id", "s"); fd.set("expected_currency", "cad"); return fd; };
 beforeEach(() => { refund.mockClear(); lookup.row = { currency: "cad", visit_bill_id: null }; lookup.error = null; });
+
 describe("the whole-payment refund is withdrawn for a billed card payment", () => {
   it("a billed attempt is refused with a plain sentence and Stripe is never asked", async () => {
     lookup.row = { currency: "cad", visit_bill_id: "bill-1" };

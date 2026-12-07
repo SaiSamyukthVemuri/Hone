@@ -2,8 +2,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
+
+// The opt-in is opt-in only: rendered as the form renders it, the box is unticked, not required and not pre-checked.
+// (A source grep for useState(false) cannot see a `required` or a defaultChecked added on the input; this can.)
+
 const html = (checked: boolean, preview = false) =>
   renderToStaticMarkup(createElement(AppointmentSmsConsent, { studioName: "Example Studio", checked, preview }));
+
 describe("the rendered consent checkbox", () => {
   it("is unticked, not required and not pre-checked when the form state is false", () => {
     const out = html(false);

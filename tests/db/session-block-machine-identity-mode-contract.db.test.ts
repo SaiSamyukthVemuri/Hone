@@ -1,25 +1,40 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { Client } from "pg";
+
 import { adminQuery, asUser, closePool, resolveLocalDbUrl, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 import { expectBlockedOn } from "./helpers/waitlist-concurrency";
 import { uniqueMachineName } from "./helpers/machine-names";
+
+// ===========================================================================
+// THE IDENTITY FUNCTION ACCEPTS ONLY MODES THE PUBLISHED CONTRACT LISTS.
+//
+// The rule: the identity core function `apply_block_machine_identity` accepts only a mode that
+// `machine_profile_mode_contract` lists for the unit's profile AND version, only an option that is fitted on the unit, and a
+// unit-less identity only for the supported legacy machine. Behaviour is exercised through signed-in practitioner sessions.
+// SYNTHETIC PROFILE IDS ONLY. Service-role writers are unaffected.
+// ===========================================================================
+
 const PROFILE = `fixture:mode-contract-${randomUUID().slice(0, 8)}`;
 const XCELL = "dectro-apilus:xcell";
 const OPTION = "opt-fitted";
+
 afterAll(async () => {
   await closePool();
 });
+
 async function publish(): Promise<void> {
   const fields = JSON.stringify([{ field_key: "current", native_unit: "µA", decimals: 0, quantity: "current", optional: true }]);
   await adminQuery(`select public.sync_machine_profile_contract($1,1,$2,4::smallint,null,$3::jsonb)`, [PROFILE, "galvanic", fields]);
   await adminQuery(`select public.sync_machine_profile_contract($1,1,$2,4::smallint,$3,$4::jsonb)`, [PROFILE, "gated", OPTION, fields]);
 }
+
 const register = (s: SeededStudio, options: string[]) =>
   asUser(s.userId, async (q) => {
     const r = await q(`select public.register_studio_machine($1,$2,1,$3,$4) as id`, [s.studioId, PROFILE, uniqueMachineName(), options]);
     return r.rows[0].id as string;
   });
+
 type Reply = { updated_at: string; reused: boolean; machine_profile_id: string | null; studio_machine_id: string | null; machine_mode_key: string | null };
 const stamp = (s: SeededStudio, sessionId: string, blockId: string, over: { profile?: string | null; machine?: string | null; mode?: string | null; key?: string | null }) =>
   asUser(s.userId, async (q) => {
@@ -28,6 +43,7 @@ const stamp = (s: SeededStudio, sessionId: string, blockId: string, over: { prof
     ]);
     return r.rows[0].r as Reply;
   });
+
 const refused = async (p: Promise<unknown>) => {
   try {
     await p;
@@ -36,8 +52,10 @@ const refused = async (p: Promise<unknown>) => {
   }
   return null;
 };
+
 const stored = async (blockId: string) =>
   (await adminQuery(`select machine_profile_id, studio_machine_id, machine_mode_key from public.session_blocks where id = $1`, [blockId])).rows[0];
+
 describe("record_block_machine_identity validates the mode (real JWT)", () => {
   it("a mode the unit's contract publishes is accepted and stored", async () => {
     await publish();
@@ -48,6 +66,7 @@ describe("record_block_machine_identity validates the mode (real JWT)", () => {
     expect(r.machine_mode_key).toBe("galvanic");
     expect((await stored(blockId)).machine_mode_key).toBe("galvanic");
   });
+
   it("an unknown mode key is refused and nothing is stored", async () => {
     await publish();
     const s = await seedStudio("mc-unk");
@@ -60,6 +79,7 @@ describe("record_block_machine_identity validates the mode (real JWT)", () => {
     }
     expect((await stored(blockId)).machine_mode_key).toBeNull();
   });
+
   it("an option-gated mode is refused on a unit without the option and accepted on one with it", async () => {
     await publish();
     const s = await seedStudio("mc-opt");
@@ -73,6 +93,7 @@ describe("record_block_machine_identity validates the mode (real JWT)", () => {
     const r = await stamp(s, b.sessionId, b.blockId, { machine: fitted, mode: "gated" });
     expect(r.machine_mode_key).toBe("gated");
   });
+
   it("a mode published only for another version of the profile is refused for this unit's version", async () => {
     await publish();
     const fields = JSON.stringify([{ field_key: "current", native_unit: "µA", decimals: 0, quantity: "current", optional: true }]);
@@ -84,6 +105,7 @@ describe("record_block_machine_identity validates the mode (real JWT)", () => {
     expect(e?.code).toBe("23514");
     expect((await stored(blockId)).machine_mode_key).toBeNull();
   });
+
   it("a unitless identity is accepted for the legacy xCell and refused for any other profile", async () => {
     await publish();
     const s = await seedStudio("mc-unitless");
@@ -96,6 +118,7 @@ describe("record_block_machine_identity validates the mode (real JWT)", () => {
     expect(e?.message).toMatch(/xCell/);
     expect((await stored(b.blockId)).machine_profile_id).toBeNull();
   });
+
   it("a committed receipt replays its stored answer even if the unit has since lost the option", async () => {
     await publish();
     const s = await seedStudio("mc-replay");
@@ -110,6 +133,7 @@ describe("record_block_machine_identity validates the mode (real JWT)", () => {
     expect(second.updated_at).toBe(first.updated_at);
   });
 });
+
 describe("the other identity entrypoints go through the same validation", () => {
   it("record_setup_submission_with_identity and create_block_with_initial_setup_and_identity call apply_block_machine_identity", async () => {
     for (const fn of ["record_setup_submission_with_identity", "create_block_with_initial_setup_and_identity", "record_block_machine_identity"]) {
@@ -118,6 +142,7 @@ describe("the other identity entrypoints go through the same validation", () => 
       expect(def[0].d, fn).toMatch(/apply_block_machine_identity/);
     }
   });
+
   it("a setup submission with an option-gated mode on a unit without the option is refused and records nothing", async () => {
     await publish();
     const s = await seedStudio("mc-sub");
@@ -137,10 +162,13 @@ describe("the other identity entrypoints go through the same validation", () => 
     expect(n).toBe(0);
   });
 });
+
+// Builds the 31-argument call of create_block_with_initial_setup_and_identity: only the identity-bearing positions are named.
 const CREATE_SQL = `select public.create_block_with_initial_setup_and_identity(
   $1,$2,$3::jsonb,$4::jsonb,$5::jsonb,$6,$7,$8::text[],$9,$10,$11,$12,$13,$14,
   $15::jsonb,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,
   $27,$28,$29,$30::jsonb,$31) as r`;
+
 const create = (s: SeededStudio, sessionId: string, over: { machine?: string | null; mode?: string | null; key?: string | null; profile?: string | null; readings?: boolean }) =>
   asUser(s.userId, async (q) => {
     const args: unknown[] = new Array(31).fill(null);
@@ -153,11 +181,14 @@ const create = (s: SeededStudio, sessionId: string, over: { machine?: string | n
     args[26] = over.machine ?? null;
     args[27] = over.mode ?? null;
     args[28] = over.key ?? null;
+    // Readings are off by default: with readings, 0223's own per-mode field contract refuses an unpublished mode first and the
+    // identity check is never what refuses (observed on the 0301 definition), so an identity-only call is what isolates 0310.
     args[29] = over.readings === false || over.readings === undefined ? null : JSON.stringify([{ new_group_ref: "g1", channels: [1], readings: [{ field_key: "current", value: "9", observation_source: "practitioner-entered" }] }]);
     args[30] = over.profile ?? null;
     const r = await q(CREATE_SQL, args);
     return r.rows[0].r as { block_id: string; reused: boolean };
   });
+
 describe("the create and setup-submission entrypoints refuse a mode the contract does not publish", () => {
   it("create_block_with_initial_setup_and_identity refuses an unknown mode and leaves no block behind", async () => {
     await publish();
@@ -170,6 +201,9 @@ describe("the create and setup-submission entrypoints refuse a mode the contract
     const after = (await adminQuery(`select count(*)::int as n from public.session_blocks where session_id = $1`, [sessionId])).rows[0].n;
     expect(after).toBe(before);
   });
+
+  // NOT a 0310 discriminator: a submission always carries readings, and 0223's field contract refuses an unpublished mode before the
+  // identity step runs (the case passes on the 0301 definition too). It pins that the end-to-end answer stays a refusal.
   it("record_setup_submission_with_identity refuses an unknown mode and records nothing", async () => {
     await publish();
     const s = await seedStudio("mc-sub-unknown");
@@ -188,6 +222,7 @@ describe("the create and setup-submission entrypoints refuse a mode the contract
     const n = (await adminQuery(`select count(*)::int as n from public.treatment_setup_captures where session_block_id = $1`, [blockId])).rows[0].n;
     expect(n).toBe(0);
   });
+
   it("a committed create-kind receipt replays its stored answer after the unit loses the option", async () => {
     await publish();
     const s = await seedStudio("mc-create-replay");
@@ -203,6 +238,7 @@ describe("the create and setup-submission entrypoints refuse a mode the contract
     expect((await stored(first.block_id)).machine_mode_key).toBe("gated");
   });
 });
+
 describe("only apply_block_machine_identity writes machine_mode_key", () => {
   it("no other function in the public schema assigns the column", async () => {
     const rows = (
@@ -213,16 +249,25 @@ describe("only apply_block_machine_identity writes machine_mode_key", () => {
             and pg_get_functiondef(p.oid) ~* 'machine_mode_key'`,
       )
     ).rows as { proname: string; d: string }[];
+    // A write is an assignment target (`machine_mode_key =` after set/comma) or an insert column list entry on session_blocks.
     const writes = rows.filter((r) => {
       const body = r.d.replace(/--[^\n]*/g, "");
       return /(\bset|,)\s*machine_mode_key\s*=/i.test(body) || /insert\s+into\s+(public\.)?session_blocks\b[^;]*machine_mode_key/i.test(body);
     });
+    // block_write_receipts keeps its own copy of the column; that insert is not a block write and is excluded above by the table name.
     expect(writes.map((w) => w.proname)).toEqual([]);
     const own = (await adminQuery(`select pg_get_functiondef(p.oid) as d from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'apply_block_machine_identity'`)).rows;
     expect(own).toHaveLength(1);
     expect(own[0].d).toMatch(/update\s+public\.session_blocks[\s\S]*machine_mode_key\s*=\s*v_mode/i);
   });
 });
+
+// ===========================================================================
+// THE UNIT IS LOCKED BEFORE IT IS ACCEPTED.
+// retire_studio_machine serialises only through its UPDATE row lock, so an UNLOCKED read of `retired_at` in the core could see the unit
+// live, lose the race to a committed retire, and then record a retired unit on the block. The core takes the unit FOR SHARE after the
+// session and block locks, so a concurrent retire either goes first (the unit is refused) or waits.
+// ===========================================================================
 async function party(userId: string): Promise<{ c: Client; pid: number }> {
   const c = new Client({ connectionString: resolveLocalDbUrl() });
   await c.connect();
@@ -232,16 +277,20 @@ async function party(userId: string): Promise<{ c: Client; pid: number }> {
   const pid = Number((await c.query("select pg_backend_pid() as pid")).rows[0].pid);
   return { c, pid };
 }
+
 type Settled = { ok: true } | { ok: false; code: string; message: string };
+// The handler is attached at creation so a rejection that lands while the test is waiting is never an unhandled rejection.
 const settle = (p: Promise<unknown>): Promise<Settled> =>
   p.then(
     () => ({ ok: true as const }),
     (e: { code?: string; message?: string }) => ({ ok: false as const, code: e.code ?? "?", message: e.message ?? String(e) }),
   );
+
 const recordOn = (c: Client, s: SeededStudio, sessionId: string, blockId: string, machine: string) =>
   c.query(`select public.record_block_machine_identity($1,$2,$3,$4,$5,$6,$7,$8::timestamptz) as r`, [
     blockId, sessionId, s.clientId, null, machine, "galvanic", `race-${randomUUID()}`, null,
   ]);
+
 describe("the unit is locked before it is accepted: a concurrent retire serialises with the identity write", () => {
   it("RETIRE the unit (uncommitted), then record: the write PARKS on the unit, then is REFUSED", async () => {
     await publish();
@@ -267,6 +316,7 @@ describe("the unit is locked before it is accepted: a concurrent retire serialis
       await rec.c.end();
     }
   });
+
   it("POSITIVE CONTROL: a retirement that ROLLS BACK does not refuse the write", async () => {
     await publish();
     const s = await seedStudio("mc-race-roll");

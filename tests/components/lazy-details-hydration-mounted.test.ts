@@ -3,8 +3,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement, startTransition } from "react";
 import { hydrateRoot, type Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
+
 import { LazyDetails } from "@/components/waitlist/lazy-details";
+
+// HON-109. The other LazyDetails tests render to a string and read source text, so nothing there hydrates on a client. This one does: it renders the
+// server HTML, hydrates it with hydrateRoot in a real DOM (jsdom), and asks the DOM which nodes React has attached to. React marks every node it has
+// hydrated with a `__reactProps$…` key, so "no React props on the row's controls" IS "the row body was left dehydrated".
+// The control for that claim is the <summary>, which sits OUTSIDE the lazy body and must be hydrated: a check that passes while the whole tree is
+// unhydrated proves nothing.
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 const props = (p: Record<string, unknown>) => p as unknown as Parameters<typeof LazyDetails>[0];
 const tree = () =>
   createElement(
@@ -17,7 +26,9 @@ const tree = () =>
       createElement("button", { type: "submit", "data-testid": "body-button" }, "Record"),
     ),
   );
+
 const isHydrated = (el: Element | null) => !!el && Object.keys(el).some((k) => k.startsWith("__reactProps"));
+
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -26,6 +37,8 @@ afterEach(() => {
   root = null;
   host = null;
 });
+
+/** Server HTML as the SERVER makes it (no `window`, so the gate is a settled promise and the render never suspends), then hydrated in the DOM. */
 async function hydrate() {
   vi.stubGlobal("window", undefined);
   let html: string;
@@ -45,6 +58,7 @@ async function hydrate() {
 }
 const q = (h: HTMLElement, id: string) => h.querySelector(`[data-testid="${id}"]`);
 const bodyHydrated = (h: HTMLElement) => ["body-form", "body-select", "body-button"].map((id) => isHydrated(q(h, id)));
+
 describe("LazyDetails leaves the row body dehydrated until the row is reached (hydrated for real in jsdom)", () => {
   it("baseline: the row's own <details> and <summary> ARE hydrated, the body's controls are NOT, and nothing is hidden", async () => {
     const h = await hydrate();
@@ -53,6 +67,7 @@ describe("LazyDetails leaves the row body dehydrated until the row is reached (h
     expect(bodyHydrated(h), "form, select and button carry no React props").toEqual([false, false, false]);
     expect(q(h, "body-button")?.textContent, "the body is still on the page, never replaced by a fallback").toBe("Record");
   });
+
   const reach: [string, (h: HTMLElement) => void][] = [
     ["pointerenter", (h) => q(h, "row")!.dispatchEvent(new MouseEvent("pointerover", { bubbles: true, relatedTarget: null }))],
     ["focus", (h) => q(h, "sum")!.dispatchEvent(new FocusEvent("focusin", { bubbles: true }))],
@@ -72,6 +87,10 @@ describe("LazyDetails leaves the row body dehydrated until the row is reached (h
     });
   }
 });
+
+// A server action revalidates the page, and Next applies the new tree in a TRANSITION. If any row that nobody has reached is still gated (a promise that
+// never settles), that row suspends the transition and the page keeps showing the old tree: the action ran, the stored result is right, and the screen
+// never says so (the owner-records-SMS-consent regression, e2e/new-client-waitlist.spec.ts).
 describe("a refreshed page still commits while another row has not been reached", () => {
   const rows = (v: string) =>
     createElement(
@@ -85,6 +104,7 @@ describe("a refreshed page still commits while another row has not been reached"
         ),
       ),
     );
+
   it("row A (reached) shows the new server result although row B was never reached", async () => {
     vi.stubGlobal("window", undefined);
     let html: string;
@@ -106,6 +126,8 @@ describe("a refreshed page still commits while another row has not been reached"
       await new Promise((r) => setTimeout(r, 0));
     });
     expect(q(host!, "status-a")?.textContent).toBe("a: before");
+
+    // The refresh: the same page, new server output, applied in a transition (what Next does with a server action's response).
     await act(async () => {
       startTransition(() => root!.render(rows("after")));
     });
@@ -116,6 +138,9 @@ describe("a refreshed page still commits while another row has not been reached"
     expect(q(host!, "status-b")?.textContent, "the unreached row shows the new server output too").toBe("b: after");
   });
 });
+
+// A row that MOUNTS on the client (a new entry, a filter soft-navigation) has no server HTML to leave dehydrated, so it must show its body and have its
+// controls live at once. The gate belongs to hydration only.
 describe("a row mounted on the client after hydration renders its body at once", () => {
   const row = (id: string) =>
     createElement(
@@ -124,6 +149,7 @@ describe("a row mounted on the client after hydration renders its body at once",
       createElement("form", { "data-testid": `form-${id}` }, createElement("button", { type: "button", "data-testid": `btn-${id}` }, "Record")),
     );
   const list = (ids: string[]) => createElement("div", null, ids.map(row));
+
   it("a new row added in a transition has its body, and its controls are hydrated, without being reached", async () => {
     vi.stubGlobal("window", undefined);
     let html: string;
@@ -139,6 +165,7 @@ describe("a row mounted on the client after hydration renders its body at once",
       root = hydrateRoot(host!, list(["a"]));
     });
     expect(isHydrated(q(host!, "btn-a")), "the server-rendered row stays dehydrated until reached (control)").toBe(false);
+
     await act(async () => {
       startTransition(() => root!.render(list(["a", "b"])));
     });

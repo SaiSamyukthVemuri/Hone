@@ -5,6 +5,7 @@ import {
   placeFocusedRecord,
   resolveFocusedDisinfectantId,
 } from "@/lib/record-keeping/disinfectant-focus";
+
 describe("disinfectant notice target (HON-12)", () => {
   it("the link carries the record and the anchor the page renders", () => {
     expect(disinfectantNoticeHref("abc")).toBe(
@@ -20,6 +21,7 @@ describe("disinfectant notice target (HON-12)", () => {
     expect(resolveFocusedDisinfectantId(undefined, ["r1"])).toBeNull();
     expect(resolveFocusedDisinfectantId("", ["r1"])).toBeNull();
   });
+
   describe("a record older than the newest 200 (Codex P2 on #1172)", () => {
     const listed = Array.from({ length: 200 }, (_, i) => ({ id: `new-${i}` }));
     it("is placed first with the listed rows after it, and then focuses", () => {

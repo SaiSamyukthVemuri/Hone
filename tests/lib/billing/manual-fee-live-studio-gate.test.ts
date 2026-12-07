@@ -11,10 +11,16 @@ import {
   liveChargeReasonBlockMessage,
   parseManualFeeLiveStudios,
 } from "@/lib/billing/live-charge-reason-allowlist";
+
+// Per-studio, per-reason live enablement for the two manual fees (route (a): env
+// allowlists, no migration). Synthetic ids only. The default is EMPTY, so a held fee stays held.
+
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
 const FEES = ["no_show_fee", "late_cancellation_fee"] as const;
+
 afterEach(() => vi.unstubAllEnvs());
+
 describe("parseManualFeeLiveStudios", () => {
   it("unset, blank and non-string values give the empty set", () => {
     for (const v of [undefined, null, "", "   ", ",,,"]) {
@@ -32,7 +38,9 @@ describe("parseManualFeeLiveStudios", () => {
     }
   });
 });
+
 const HELD = LIVE_MANUAL_FEE_HOLD_MESSAGE;
+
 describe("self-service cancellations and independent no-show release", () => {
   it("all studios may configure cancellation fees without an operator list", () => {
     for (const studio of [A, B, undefined]) expect(liveChargeReasonBlockMessage("late_cancellation_fee", true, studio)).toBeNull();
@@ -62,9 +70,11 @@ describe("self-service cancellations and independent no-show release", () => {
     for (const r of FEES) expect(liveChargeReasonBlockMessage(r, false, B)).toBeNull();
   });
 });
+
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
+
 describe("both call sites pass the studio, and the list never reaches the browser", () => {
   it("prepare (eligibility) passes the studio id", () => {
     expect(read("lib/billing/manual-fee-eligibility.ts")).toMatch(/liveChargeReasonBlockMessage\(feeChargeReason, livemode, args\.studioId\)/);
@@ -91,6 +101,7 @@ describe("both call sites pass the studio, and the list never reaches the browse
     expect(read("lib/billing/live-charge-reason-allowlist.ts")).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
   });
 });
+
 describe("G1: the shared runner enforces the live gate itself", () => {
   const SRC = readFileSync(path.resolve(__dirname, "../../../lib/billing/session-payment-charge.ts"), "utf8");
   const RUN = SRC.slice(SRC.indexOf("export async function runSessionPaymentCharge"));

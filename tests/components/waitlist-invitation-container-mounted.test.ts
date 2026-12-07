@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// MOUNTED (jsdom, this file only). The container's background refresh and the
+// reply note: a half-typed note must survive a tab-return refresh and the pending
+// state, a failed background read must keep the offer, and the refresh is
+// throttled. The actions module is mocked; no server, no database.
+
 const load = vi.fn();
 const timesDontWork = vi.fn();
 const bookAction = vi.fn();
@@ -11,12 +17,15 @@ vi.mock("@/app/invitation/[token]/actions", () => ({
   submitInvitationProofAction: vi.fn(),
   timesDontWorkAction: (...a: unknown[]) => timesDontWork(...a),
 }));
+
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { InvitationContainer, REFRESH_MIN_INTERVAL_MS, REFRESH_TIMEOUT_MS } = await import(
   "@/app/invitation/[token]/InvitationContainer"
 );
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 const PRESENTATION = {
   studioName: "Studio",
   serviceName: "Consultation",
@@ -32,9 +41,11 @@ const offer = (extra: Record<string, unknown> = {}) =>
     windowDescription: "Mondays",
     ...extra,
   }) as never;
+
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 let now = 1_000_000;
+
 beforeEach(() => {
   load.mockReset();
   timesDontWork.mockReset();
@@ -50,6 +61,7 @@ afterEach(() => {
   host.remove();
   vi.restoreAllMocks();
 });
+
 async function mount() {
   await act(async () => {
     root.render(createElement(InvitationContainer, { token: "t".repeat(64), initial: offer(), timesFeedback: true }));
@@ -69,6 +81,7 @@ async function returnToTab() {
     document.dispatchEvent(new Event("visibilitychange"));
   });
 }
+
 describe("InvitationContainer background refresh", () => {
   it("keeps a half-typed reply note across a tab-return refresh", async () => {
     await mount();
@@ -79,6 +92,7 @@ describe("InvitationContainer background refresh", () => {
     expect(note()?.value).toBe("Weekday evenings");
     expect(host.textContent).toContain("Nothing is open on: Tue, Sep 8.");
   });
+
   it("keeps the note while the reply is pending, and after a refused save", async () => {
     await mount();
     await type("Mornings only");
@@ -97,6 +111,7 @@ describe("InvitationContainer background refresh", () => {
     expect(note()?.disabled).toBe(false);
     expect(host.textContent).toContain("Nothing has changed");
   });
+
   it("a FAILED background read keeps the offer; it does not swap to the error screen", async () => {
     await mount();
     await type("keep me");
@@ -106,18 +121,21 @@ describe("InvitationContainer background refresh", () => {
     expect(host.textContent).not.toContain("couldn");
     expect(host.querySelector('[data-testid="availability-note"]')).not.toBeNull();
   });
+
   it("a thrown background read also keeps the offer", async () => {
     await mount();
     load.mockRejectedValueOnce(new Error("network"));
     await returnToTab();
     expect(host.querySelector('[data-testid="availability-note"]')).not.toBeNull();
   });
+
   it("a read that began BEFORE a booking and lands AFTER it does not overwrite the booked screen", async () => {
     await mount();
     let landLate!: (v: unknown) => void;
     load.mockReturnValueOnce(new Promise((r) => (landLate = r)));
-    await returnToTab();
+    await returnToTab(); // background read begins, unresolved
     expect(load).toHaveBeenCalledTimes(1);
+
     const slotBtn = host.querySelector('button[aria-label="Mon, Sep 7 at 10:00 AM"]') as HTMLButtonElement;
     await act(async () => {
       slotBtn.click();
@@ -133,13 +151,15 @@ describe("InvitationContainer background refresh", () => {
       book.click();
     });
     expect(host.textContent).toContain("10:00 AM");
-    expect(host.querySelector("textarea")).toBeNull();
+    expect(host.querySelector("textarea")).toBeNull(); // no longer an offer
+
     await act(async () => {
       landLate(offer({ noTimeDays: ["Tue, Sep 8"] }));
     });
     expect(host.querySelector("textarea")).toBeNull();
     expect(host.querySelector('[data-testid="availability-note"]')).toBeNull();
   });
+
   it("a read that began BEFORE a decline and lands AFTER it does not overwrite the declined screen", async () => {
     await mount();
     let landLate!: (v: unknown) => void;
@@ -157,6 +177,7 @@ describe("InvitationContainer background refresh", () => {
     expect(host.textContent).toContain("Thanks. Your reply is saved for the studio");
     expect(host.querySelector("textarea")).toBeNull();
   });
+
   it("a read that began BEFORE a refused save and lands AFTER it keeps the refusal on screen", async () => {
     await mount();
     await type("Evenings");
@@ -170,20 +191,22 @@ describe("InvitationContainer background refresh", () => {
     });
     expect(host.textContent).toContain("Nothing has changed");
     await act(async () => {
-      landLate(offer());
+      landLate(offer()); // an offer WITHOUT the refusal
     });
     expect(host.textContent).toContain("Nothing has changed");
     expect(note()?.value).toBe("Evenings");
   });
+
   it("a failed read does not start the interval: the next return reads again", async () => {
     await mount();
     load.mockResolvedValueOnce({ kind: "error", retryable: true });
     await returnToTab();
     expect(load).toHaveBeenCalledTimes(1);
     load.mockResolvedValueOnce(offer());
-    await returnToTab();
+    await returnToTab(); // same instant: only a SUCCESS starts the interval
     expect(load).toHaveBeenCalledTimes(2);
   });
+
   it("is throttled: a second return inside the interval does not read again", async () => {
     await mount();
     load.mockResolvedValue(offer());
@@ -196,6 +219,7 @@ describe("InvitationContainer background refresh", () => {
     await returnToTab();
     expect(load).toHaveBeenCalledTimes(2);
   });
+
   it("a read that never answers is abandoned after the timeout: the offer stays and a later return reads again", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
@@ -203,6 +227,7 @@ describe("InvitationContainer background refresh", () => {
       load.mockReturnValueOnce(new Promise(() => {}));
       await returnToTab();
       expect(load).toHaveBeenCalledTimes(1);
+      // Still in flight: another return must not start a second read.
       await returnToTab();
       expect(load).toHaveBeenCalledTimes(1);
       await act(async () => {
@@ -210,7 +235,7 @@ describe("InvitationContainer background refresh", () => {
       });
       expect(host.textContent).toContain("Mondays");
       load.mockResolvedValueOnce(offer());
-      await returnToTab();
+      await returnToTab(); // a timeout is not a success, so no throttle interval was started
       expect(load).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();

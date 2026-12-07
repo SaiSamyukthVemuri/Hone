@@ -14,6 +14,11 @@ import {
   validateWaitlistJoinProfile,
   type RawJoinProfileInput,
 } from "@/lib/waitlist/join-profile";
+
+// Waitlist single legal name (HON-58). A person with ONE legal name is supported without a made-up
+// family name. The answer is an explicit flag, never inferred from a blank last name, and the
+// two-name path is unchanged.
+
 function input(over: Partial<RawJoinProfileInput> = {}): RawJoinProfileInput {
   return {
     firstName: "Cher",
@@ -27,6 +32,7 @@ function input(over: Partial<RawJoinProfileInput> = {}): RawJoinProfileInput {
     ...over,
   };
 }
+
 describe("validation", () => {
   it("accepts one legal name with the flag and no last name; nothing is invented", () => {
     const r = validateWaitlistJoinProfile(input());
@@ -70,6 +76,7 @@ describe("validation", () => {
     expect(emptyJoinProfileDraft().singleLegalName).toBe(false);
   });
 });
+
 describe("completeness and invitation eligibility", () => {
   const base = { firstName: "Cher", email: "c@example.com", mobile: "07700 900123", treatmentAreaIds: ["chin"], availabilityPreference: "both" };
   it("a stored single-name profile is complete", () => {
@@ -83,6 +90,7 @@ describe("completeness and invitation eligibility", () => {
     expect(assessProfileCompleteness({ ...base, lastName: null }).status).toBe(PROFILE_INCOMPLETE);
   });
   it("the flag does not excuse a stored last name that is also present (flag needs an absent last name)", () => {
+    // A row with both is complete through the normal two-name rule, not through the flag.
     expect(assessProfileCompleteness({ ...base, lastName: "Jones", singleLegalName: true }).status).toBe(PROFILE_COMPLETE);
   });
   it("legacy rows (no flag) behave exactly as before", () => {
@@ -98,6 +106,7 @@ describe("completeness and invitation eligibility", () => {
     expect(completionDraftFromStored({ ...base, lastName: null }).singleLegalName).toBe(false);
   });
 });
+
 describe("completion patch", () => {
   it("carries the flag and an empty last name", () => {
     const v = validateWaitlistJoinProfile(input());
@@ -107,6 +116,8 @@ describe("completion patch", () => {
     expect(patch.lastName).toBe("");
   });
 });
+
+// ---- the adapter -----------------------------------------------------------
 type Call = { fn: string; args: Record<string, unknown> };
 const h: { calls: Call[] } = { calls: [] };
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -118,6 +129,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 const server = await import("@/lib/waitlist/profile-completion-server");
+
 const TOKEN = "tok_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const SINGLE = {
   firstName: "Cher",
@@ -127,6 +139,7 @@ const SINGLE = {
   availabilityPreference: "weekdays" as const,
   mobileDisposition: "unchanged" as const,
 };
+
 describe("adapter (migration 0286 is held, so the option is dark)", () => {
   beforeEach(() => {
     h.calls = [];
@@ -172,6 +185,7 @@ describe("adapter (migration 0286 is held, so the option is dark)", () => {
     expect(h.calls[0].fn).toBe("complete_waitlist_profile_by_grant");
   });
 });
+
 describe("adapter routing once enabled", () => {
   it("every completion goes through v2, two-name with p_single_name false", async () => {
     h.calls = [];
@@ -194,6 +208,8 @@ describe("adapter routing once enabled", () => {
     }
   });
 });
+
+// Privacy C1/C2: the option cannot be switched on early, and no join form can offer it.
 function walk(dir: string, out: string[] = []): string[] {
   for (const n of readdirSync(dir)) {
     if (n === "node_modules" || n === ".next" || n.startsWith(".")) continue;
@@ -221,6 +237,7 @@ describe("the option cannot be enabled early", () => {
     expect(offenders).toEqual([]);
   });
 });
+
 describe("dark path: the v2 command is never called while the capability is false (it does not exist on hosted)", () => {
   beforeEach(() => {
     h.calls = [];

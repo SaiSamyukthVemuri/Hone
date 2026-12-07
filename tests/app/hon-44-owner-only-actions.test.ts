@@ -1,14 +1,32 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// HON-44 / Sam decision 12 (2026-10-25): finances, card charges and price
+// changes are OWNER-ONLY; a practitioner adds pinned cautions and edits their
+// own, only the owner deletes them. This file runs every affected server action
+// for real against RECORDING stubs for the database, and asserts two things:
+//
+//   NON-OWNER  -> a closed refusal, and ZERO database access of any kind. The
+//                 recorder counts every property read and call on both the
+//                 user-session client and the service-role client, so a gate
+//                 placed after a read fails here.
+//   OWNER      -> the gate lets the action through to its first database access
+//                 (positive control: a refusal for everyone would also satisfy
+//                 the first assertion).
+//
+// The role is flipped per test and the action must derive the decision from the
+// authenticated practitioner alone; no form field carries it. Synthetic data.
+
 const state = vi.hoisted(() => ({
   role: "practitioner" as string,
   touched: [] as string[],
   eqs: [] as Array<[string, unknown]>,
 }));
+
 function recorder(label: string): unknown {
   const target = function () {};
   const proxy: unknown = new Proxy(target, {
     get(_t, prop) {
-      if (prop === "then") return undefined;
+      if (prop === "then") return undefined; // never look like a thenable
       state.touched.push(`${label}.${String(prop)}`);
       return proxy;
     },
@@ -19,6 +37,7 @@ function recorder(label: string): unknown {
   });
   return proxy;
 }
+
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
     practitioner: { id: "prac-2", role: state.role, active: true },
@@ -45,6 +64,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: async () => {} }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
+
 import {
   prepareSessionPaymentChargeAction,
   executeSessionPaymentChargeAction,
@@ -64,18 +84,22 @@ import {
   editClientPinnedNoteAction,
   removeClientPinnedNoteAction,
 } from "@/app/(app)/clients/[id]/pinned-notes-actions";
+
 const ID_A = "00000000-0000-4000-8000-00000000000a";
 const ID_B = "00000000-0000-4000-8000-00000000000b";
+
 function form(fields: Record<string, string>): FormData {
   const f = new FormData();
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 }
+
 beforeEach(() => {
   state.role = "practitioner";
   state.touched = [];
   state.eqs = [];
 });
+
 async function settled(run: () => Promise<unknown>): Promise<{ value?: unknown; error?: string }> {
   try {
     return { value: await run() };
@@ -83,13 +107,17 @@ async function settled(run: () => Promise<unknown>): Promise<{ value?: unknown; 
     return { error: error instanceof Error ? error.message : String(error) };
   }
 }
+
 type Case = {
   name: string;
   run: () => Promise<unknown>;
+  /** True when the (already settled) outcome is the closed refusal. */
   refused: (outcome: { value?: unknown; error?: string }) => boolean;
 };
+
 const notAuthorized = (o: { value?: unknown; error?: string }) =>
   typeof o.value === "object" && o.value !== null && (o.value as { ok?: unknown }).ok === false;
+
 const CASES: Case[] = [
   {
     name: "prepareSessionPaymentChargeAction",
@@ -167,6 +195,7 @@ const CASES: Case[] = [
     refused: (o) => (o.value as { ok?: boolean; error?: string } | undefined)?.ok === false && /Only the studio owner/.test((o.value as { error: string }).error), // HON-124 item 19: a RETURNED refusal
   },
 ];
+
 describe("a non-owner is refused, with zero database access", () => {
   it.each(CASES)("$name", async ({ run, refused }) => {
     state.role = "practitioner";
@@ -174,6 +203,7 @@ describe("a non-owner is refused, with zero database access", () => {
     expect(refused(outcome), JSON.stringify(outcome)).toBe(true);
     expect(state.touched, "no database client may be created or used for a non-owner").toEqual([]);
   });
+
   it("a forged owner claim in the form changes nothing: the role is never read from the request", async () => {
     state.role = "practitioner";
     const outcome = await settled(() =>
@@ -184,6 +214,7 @@ describe("a non-owner is refused, with zero database access", () => {
     expect((outcome.value as { code?: string }).code).toBe("not_owner");
     expect(state.touched).toEqual([]);
   });
+
   it("an inactive-looking or unknown role is not an owner either", async () => {
     for (const role of ["receptionist", "admin", ""]) {
       state.role = role;
@@ -194,10 +225,14 @@ describe("a non-owner is refused, with zero database access", () => {
     }
   });
 });
+
 describe("positive control: the owner passes the gate and reaches the database", () => {
   it.each(CASES)("$name", async ({ run }) => {
     state.role = "owner";
     const outcome = await settled(run);
+    // The action may still stop for another reason (the stub database is a
+    // recorder, not a studio), but it must NOT stop at the owner gate, and it must
+    // have reached a database client.
     expect(state.touched.length, JSON.stringify(outcome)).toBeGreaterThan(0);
     expect(outcome.error ?? "").not.toMatch(/Only the studio owner/);
     if (outcome.value && typeof outcome.value === "object") {
@@ -208,10 +243,13 @@ describe("positive control: the owner passes the gate and reaches the database",
     }
   });
 });
+
 describe("pinned cautions: edit own only, owner edits any", () => {
   function editForm() {
     return form({ note_id: ID_A, client_id: ID_B, text: "new text", original_text: "old text" });
   }
+
+  // A scripted service-role builder that records every .eq(column, value).
   async function withAdminBuilder<T>(run: () => Promise<T>): Promise<T> {
     const builder: Record<string, unknown> = {};
     const chain = () => builder;
@@ -230,6 +268,7 @@ describe("pinned cautions: edit own only, owner edits any", () => {
       vi.restoreAllMocks();
     }
   }
+
   it("a practitioner's update is scoped to cautions THEY created", async () => {
     state.role = "practitioner";
     const outcome = await withAdminBuilder(() => settled(() => editClientPinnedNoteAction(editForm())));
@@ -237,12 +276,14 @@ describe("pinned cautions: edit own only, owner edits any", () => {
     expect(state.eqs).toContainEqual(["created_by_practitioner_id", "prac-2"]);
     expect(state.eqs).toContainEqual(["studio_id", "studio-1"]);
   });
+
   it("the owner's update is NOT narrowed by author", async () => {
     state.role = "owner";
     await withAdminBuilder(() => settled(() => editClientPinnedNoteAction(editForm())));
     expect(state.eqs.map(([c]) => c)).not.toContain("created_by_practitioner_id");
     expect(state.eqs).toContainEqual(["studio_id", "studio-1"]);
   });
+
   it("a foreign or author-less caution gives a non-owner the same refusal as a missing one (no author disclosure)", async () => {
     state.role = "practitioner";
     const outcome = await withAdminBuilder(() => settled(() => editClientPinnedNoteAction(editForm())));

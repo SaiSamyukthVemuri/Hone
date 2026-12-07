@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { loadStudioListSignIns } from "@/lib/admin/studio-list-sign-in";
 import { loadAccountSignIns, STAFF_LOOKUP_TIMEOUT_MS } from "@/lib/admin/staff-sign-in";
+
 const older = "2026-10-10T12:00:00Z";
 const newer = "2026-11-10T12:00:00Z";
 type Member = { id: string; studio_id: string; user_id: string | null; active: boolean };
 const member = (id: string, studio_id: string, user_id: string | null, active = true): Member => ({ id, studio_id, user_id, active });
 type Query = { table: string; studioIds: string[]; after?: string };
+
 function fixture(options: {
   practitioners?: Member[];
   studio_receptionists?: Member[];
@@ -73,6 +75,7 @@ function fixture(options: {
   };
   return { client: client as never, getUserById, queries };
 }
+
 describe("Studios list last sign-in", () => {
   it("uses every active account, pages past a small API cap, and looks up shared staff once across roles and studios", async () => {
     const f = fixture({
@@ -95,6 +98,7 @@ describe("Studios list last sign-in", () => {
     expect(f.getUserById.mock.calls.map(([id]) => id).sort()).toEqual(["never", "newest", "older", "shared"]);
     expect(f.queries.some((q) => q.after)).toBe(true);
   });
+
   it("keeps a complete studio's time but shows unknown when any of a studio's account timestamps is unavailable", async () => {
     const f = fixture({
       practitioners: [member("01", "a", "fine"), member("02", "b", "fine"), member("03", "c", "invalid")],
@@ -105,6 +109,7 @@ describe("Studios list last sign-in", () => {
       a: { state: "unknown" }, b: { state: "signed_in", at: older }, c: { state: "unknown" },
     });
   });
+
   it("discards an incomplete page sequence and isolates a failed membership batch from other studios", async () => {
     const ids = Array.from({ length: 51 }, (_, index) => String(index));
     const f = fixture({
@@ -117,12 +122,14 @@ describe("Studios list last sign-in", () => {
     expect(result.get("50")).toEqual({ state: "signed_in", at: older });
     expect(f.getUserById.mock.calls).toEqual([["ok"]]);
   });
+
   it("makes no calls for an empty list", async () => {
     const f = fixture();
     expect((await loadStudioListSignIns(f.client, [])).size).toBe(0);
     expect(f.queries).toEqual([]);
     expect(f.getUserById).not.toHaveBeenCalled();
   });
+
   it("keeps the auth concurrency bound even when the SDK request outlives the timeout", async () => {
     vi.useFakeTimers();
     try {

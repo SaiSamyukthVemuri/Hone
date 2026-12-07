@@ -6,6 +6,7 @@ import { QuickBookDrawer } from "@/app/(app)/calendar/QuickBookDrawer";
 import { DashboardRebookContext } from "@/app/(app)/calendar/dashboard-rebook-context";
 import type { DashboardRebook } from "@/lib/calendar/dashboard-rebook";
 import type { Service } from "@/lib/types/database";
+
 const calls = vi.hoisted(() => ({
   book: vi.fn(), slots: vi.fn(), target: vi.fn(), last: vi.fn(), replace: vi.fn(), refresh: vi.fn(), close: vi.fn(),
 }));
@@ -16,6 +17,7 @@ vi.mock("@/app/(app)/calendar/actions", () => ({
 vi.mock("@/app/(app)/clients/[id]/booking-actions", () => ({
   fetchSlotsForClientBookingAction: calls.slots, fetchEligiblePractitionersAction: calls.target,
 }));
+
 const id = "ec1f43d5-3d33-4096-a3d1-3f37ebd4fa65";
 const origin: DashboardRebook = {
   appointmentId: id, dashboardHref: `/dashboard?day=2030-01-16#appointment-${id}`, clientId: "person",
@@ -26,6 +28,7 @@ const services = ["consultation", "treatment"].map((id) => ({id, name: id, modal
 let root: Root;
 let host: HTMLDivElement;
 const button = (label: string) => [...host.querySelectorAll("button")].find(b => b.textContent === label)!;
+
 async function mount(context: DashboardRebook = origin) {
   await act(async () => root.render(createElement(DashboardRebookContext.Provider, {value: context},
     createElement(QuickBookDrawer, {
@@ -34,6 +37,7 @@ async function mount(context: DashboardRebook = origin) {
       isOwner: true, currentPractitionerId: "owner", currentPractitionerName: "Owner", onClose: calls.close,
     }))));
 }
+
 beforeEach(() => {
   vi.resetAllMocks();
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -42,6 +46,7 @@ beforeEach(() => {
   host = document.createElement("div"); document.body.appendChild(host); root = createRoot(host);
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
+
 describe("booking another visit from the dashboard", () => {
   it("fills in the client, service and eligible practitioner, then returns to the exact source row only on success", async () => {
     calls.book.mockResolvedValue({ok: true});
@@ -56,6 +61,7 @@ describe("booking another visit from the dashboard", () => {
     expect(calls.replace).toHaveBeenCalledWith(origin.dashboardHref);
     expect(calls.refresh).not.toHaveBeenCalled();
   });
+
   it("keeps a lost slot in the drawer, shows the error, and clears the attempted time", async () => {
     calls.book.mockResolvedValue({ok: false, error: "That time was just taken."});
     await mount();
@@ -66,6 +72,7 @@ describe("booking another visit from the dashboard", () => {
     expect(calls.replace).not.toHaveBeenCalled();
     expect(calls.close).not.toHaveBeenCalled();
   });
+
   it("prefills a previous custom duration and requires explicit override confirmation", async () => {
     await mount({...origin, durationMinutes: 45});
     expect(host.querySelector<HTMLInputElement>("#override-duration")?.value).toBe("45");

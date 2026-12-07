@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { evaluateSetup, SUPPORTED_JURISDICTIONS, validateProposal, type SetupInput } from "@/lib/billing/jurisdiction-setup";
+
 const base = (over: Partial<SetupInput> = {}): SetupInput => ({
   entered: { payment_country: "US", payment_currency: "usd" },
   hasConnectedAccount: true,
@@ -9,6 +10,7 @@ const base = (over: Partial<SetupInput> = {}): SetupInput => ({
   statedCurrencies: [],
   ...over,
 });
+
 describe("validateProposal: explicit values, supported pairs only", () => {
   it("lists exactly the two pairs 0214 admits", () => {
     expect(SUPPORTED_JURISDICTIONS).toEqual([
@@ -31,6 +33,7 @@ describe("validateProposal: explicit values, supported pairs only", () => {
     expect(validateProposal(input)).toEqual({ ok: false, reason });
   });
 });
+
 describe("evaluateSetup: payments stay blocked until all three facts agree", () => {
   it("ready only when confirmed, observed and consistent", () => {
     expect(evaluateSetup(base())).toMatchObject({ state: "ready", paymentsMayBeEnabled: true });
@@ -70,6 +73,7 @@ describe("evaluateSetup: payments stay blocked until all three facts agree", () 
     for (const s of states) expect(s.explanation).toMatch(/^[A-Z].*\.$/);
   });
 });
+
 describe("NEGATIVE CONTROL and source guard", () => {
   it("a rule that trusted the account country alone would call a mismatched price currency ready", () => {
     const naive = (i: SetupInput) => i.observedAccountCountry === "US";

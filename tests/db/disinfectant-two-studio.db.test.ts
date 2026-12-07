@@ -7,11 +7,37 @@ import {
   E2E_WEB_SERVER_ENV,
 } from "@/e2e/helpers/local-env";
 import { adminQuery, seedStudio, type SeededStudio } from "@/tests/db/helpers/harness";
+
+// ===========================================================================
+// #1172 (HON-12) two-studio regression, through the ACTUAL authenticated paths.
+//
+// Studio A's member holds a REAL GoTrue session (password sign-in, session in
+// the cookie jar that the app's own createClient() reads). Studio B has a
+// disinfectant record. Supplying B's record id must neither read nor edit it:
+//   - getDisinfectantRecordForNotice (the Records page's notice read),
+//   - the RLS-scoped select/update with the same createClient the page and the
+//     action use, WITHOUT any studio filter (RLS alone), and
+//   - updateDisinfectantRecordAction itself, driven with A's session.
+//
+// EXISTING RLS EVIDENCE this builds on (reused, not duplicated):
+//   - policies: supabase/migrations/0085_record_keeping_and_probe_lot_numbers.sql
+//     "record_keeping_disinfectants: members select / insert / update" (all
+//     is_studio_member(studio_id); no delete policy; update has USING + WITH CHECK).
+//   - tests/migrations/0087-clinical-rls-delete-hardening.test.ts (no FOR ALL
+//     policy after 0087; every UPDATE policy has USING and WITH CHECK).
+//   - tests/db/cross-studio-isolation.db.test.ts ("practitioner A cannot read
+//     studio B rows": exposure incidents and audit events, the same helpers).
+//   Missing until this file: the disinfectants table itself read/edited by id.
+// Synthetic data only.
+// ===========================================================================
+
 if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
+
 const ANON = E2E_WEB_SERVER_ENV.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const jar = vi.hoisted(() => new Map<string, string>());
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => [...jar.entries()].map(([name, value]) => ({ name, value })),
@@ -20,7 +46,9 @@ vi.mock("next/headers", () => ({
   }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {}, revalidateTag: () => {} }));
+
 const B_NAME = `B-private-jar-${randomUUID().slice(0, 8)}`;
+
 let a: SeededStudio;
 let b: SeededStudio;
 let aRec: string;
@@ -39,6 +67,7 @@ let serverClient: () => Promise<{
     };
   };
 }>;
+
 const bRowJson = async () =>
   (await adminQuery(`select row_to_json(t)::text as j from public.record_keeping_disinfectants t where id = $1`, [bRec]))
     .rows[0]?.j as string;
@@ -47,6 +76,7 @@ const bAuditCount = async () =>
     (await adminQuery(`select count(*)::int as n from public.record_keeping_audit_events where studio_id = $1`, [b.studioId]))
       .rows[0].n,
   );
+
 function form(recordId: string, name: string): FormData {
   const fd = new FormData();
   fd.set("record_id", recordId);
@@ -55,10 +85,12 @@ function form(recordId: string, name: string): FormData {
   fd.set("date_discarded", "2026-10-20");
   return fd;
 }
+
 beforeAll(async () => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = E2E_SUPABASE_URL;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = ANON;
   process.env.SUPABASE_SERVICE_ROLE_KEY = E2E_SERVICE_ROLE_KEY;
+
   a = await seedStudio(`dis-a-${randomUUID().slice(0, 6)}`);
   b = await seedStudio(`dis-b-${randomUUID().slice(0, 6)}`);
   aRec = randomUUID();
@@ -74,6 +106,8 @@ beforeAll(async () => {
       [id, studio.studioId, name],
     );
   }
+
+  // A's member: a real GoTrue user whose session is what the app's createClient() reads.
   const email = `dis2-${randomUUID().slice(0, 8)}@harness.local`;
   const password = `Pw-${randomUUID()}`;
   const created = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
@@ -111,16 +145,19 @@ beforeAll(async () => {
     refresh_token: session.refresh_token,
   });
   if (jar.size === 0) throw new Error("no auth cookie was written");
+
   getForNotice = (await import("@/lib/record-keeping/queries")).getDisinfectantRecordForNotice as typeof getForNotice;
   updateAction = (await import("@/app/(app)/records/actions")).updateDisinfectantRecordAction as typeof updateAction;
   serverClient = (await import("@/lib/supabase/server")).createClient as unknown as typeof serverClient;
 }, 120_000);
+
 describe("ground truth: the absence below is RLS, not a missing row", () => {
   it("B's record exists and belongs to B", async () => {
     const r = await adminQuery(`select studio_id from public.record_keeping_disinfectants where id = $1`, [bRec]);
     expect(r.rows[0]?.studio_id).toBe(b.studioId);
   });
 });
+
 describe("READ: A's member supplying B's record id", () => {
   it("getDisinfectantRecordForNotice(A's studio, B's id) is null", async () => {
     expect(await getForNotice(a.studioId, bRec)).toBeNull();
@@ -144,6 +181,7 @@ describe("READ: A's member supplying B's record id", () => {
     expect((await getForNotice(a.studioId, aRec))?.id).toBe(aRec);
   });
 });
+
 describe("EDIT: A's member supplying B's record id", () => {
   it("the RLS-scoped update by B's id (no studio filter) matches nothing and B is byte-identical", async () => {
     const before = await bRowJson();

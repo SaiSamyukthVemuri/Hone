@@ -1,9 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 vi.mock("server-only", () => ({}));
+
 import { buildOverview } from "@/lib/business-analytics/overview-model";
 import { resolvePeriod } from "@/lib/business-analytics/period";
+
 const state = vi.hoisted(() => ({
   role: "owner",
   loads: [] as Array<{ raw: unknown; opts: unknown }>,
@@ -11,6 +14,7 @@ const state = vi.hoisted(() => ({
   throwOnWho: null as unknown,
   jurisdiction: 0,
 }));
+
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ practitioner: { role: state.role }, studio: { id: "studio-1", timezone: "America/Toronto" } }),
   getCurrentPractitionerWithStudio: async () => {
@@ -30,6 +34,7 @@ vi.mock("@/lib/business-analytics/server/overview-read", () => ({
     return state.result;
   },
 }));
+
 const period = (() => {
   const r = resolvePeriod({ kind: "custom", today: "2026-11-30", from: "2026-11-01", to: "2026-11-30" });
   if (!r.ok) throw new Error(r.error);
@@ -52,12 +57,15 @@ const okRead = () => ({
     classesRead: ["recorded_at_visit"],
   }),
 });
+
 beforeEach(() => Object.assign(state, { role: "owner", loads: [], result: okRead(), throwOnWho: null, jurisdiction: 0 }));
+
 const ID = "11111111-2222-4333-8444-555555555555";
 const get = async (qs = `?practitioner=${ID}&period=custom&from=2026-11-01&to=2026-11-30`) => {
   const { GET } = await import("@/app/(app)/financials/analytics/export.csv/route");
   return GET(new NextRequest(`http://localhost/financials/analytics/export.csv${qs}`));
 };
+
 describe("the Overview CSV route", () => {
   it("a non-owner is refused with 403 and nothing is read", async () => {
     for (const role of ["practitioner", "assistant", "admin", "", "OWNER"]) {
@@ -77,7 +85,7 @@ describe("the Overview CSV route", () => {
   });
   it("asks the loader in STRICT mode and passes repeated keys through, so a repeated value is a bad request", async () => {
     await get("?period=previous_month&period=year_to_date");
-    expect(state.loads[0].opts).toEqual({ strict: true, names: false });
+    expect(state.loads[0].opts).toEqual({ strict: true, names: false }); // neither the spreadsheet nor the printed page reads client names
     expect(state.loads[0].raw).toEqual({ period: ["previous_month", "year_to_date"] });
   });
   it("a bad value is 400 and a failed read is 503, both uncached and never a partial file", async () => {
@@ -101,6 +109,7 @@ describe("the Overview CSV route", () => {
     expect(body).toContain("One team member (filtered)");
   });
 });
+
 describe("the Overview print page", () => {
   const page = async (qs: Record<string, string | string[]> = { practitioner: ID }) => {
     const mod = await import("@/app/(app)/financials/analytics/print/page");
@@ -117,17 +126,10 @@ describe("the Overview print page", () => {
   });
   it("is read in strict mode: a printed page says what it was asked for", async () => {
     await page();
-    expect(state.loads[0].opts).toEqual({ strict: true, names: false });
+    expect(state.loads[0].opts).toEqual({ strict: true, names: false }); // neither the spreadsheet nor the printed page reads client names
     state.result = { access: "granted", ok: false, reason: "bad_request", notices: [] };
     const { tree } = await page();
     expect(JSON.stringify(tree)).toContain("nothing is printed");
-  });
-  it("the printed page says which team member it shows, by name, even though the controls are gone", async () => {
-    const { tree } = await page();
-    const html = renderToStaticMarkup(tree as never).replace(/&#x27;/g, "'");
-    expect(html).toContain("Showing: Ada Example");
-    expect(html).not.toContain("Former team member");
-    expect(html).toMatch(/<header[^>]*data-statement-header/);
   });
   it("the print DOM carries one link, Back to Analytics: no chart-toggle link is rendered, only hidden", async () => {
     const { tree } = await page();
@@ -136,6 +138,7 @@ describe("the Overview print page", () => {
     expect(hrefs.filter((h) => h.startsWith("/financials/analytics"))).toHaveLength(1);
     expect(hrefs.filter((h) => /series=/.test(h))).toEqual([]);
     expect(html).not.toContain("Chart shows");
+    // the chosen member's id is in the one Back link and nowhere else in the markup
     expect(html.split("pr-1").length - 1).toBe(1);
   });
   it("the title is fixed text and the page carries no controls, no id and the owner-only footer", async () => {

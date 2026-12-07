@@ -1,38 +1,60 @@
+// ===========================================================================
+// HON-7 — a client's cancellation through the public cancel link must reach the
+// practitioner bell exactly once, whatever the joined reads return.
+// ===========================================================================
+//
+// The recorder and the action are REAL here; only the database client, the
+// rate limiter, the token helpers and the email sender are faked. Synthetic data only.
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 const TOKEN = "raw-url-token";
 const APPT = "11111111-1111-4111-8111-111111111111";
 const STUDIO = "22222222-2222-4222-8222-222222222222";
 const CLIENT = "33333333-3333-4333-8333-333333333333";
 const SERVICE = "44444444-4444-4444-8444-444444444444";
+// 2026-11-09 19:30 UTC is 2:30 PM in New York (EST).
 const STARTS_AT = "2026-11-09T19:30:00.000Z";
 const OWNER_A = "bbbbbbbb-0000-4000-8000-00000000000a";
 const OWNER_B = "bbbbbbbb-0000-4000-8000-00000000000b";
+// 2026-11-08T15:00:00.123Z as epoch milliseconds
 const OCCURRENCE = "1794150000123";
 const STAFF = "bbbbbbbb-0000-4000-8000-0000000000cc";
+
 type Insert = Record<string, unknown>;
 const inserts: Insert[] = [];
 const rpcCalls: string[] = [];
 const alerts: unknown[] = [];
+
 const scenario = {
   cancelResult: "cancelled" as string,
   rpcStudioId: STUDIO as string | null,
+  // The old joined read (appointments + studios(*) + clients(name)) returns nothing.
   joinedReadNull: false,
+  // The new minimal reads return nothing.
   appointmentReadNull: false,
   clientReadNull: false,
   serviceReadNull: false,
   studioReadNull: false,
   seenKeys: new Set<string>(),
+  // the appointment's committed cancelled_at (a restore clears it; the next cancel stamps a new one)
   cancelledAt: "2026-11-08T15:00:00.123456+00:00" as string | null,
+  // active owners of the studio (ids), and the active actor's display name for staff cancels
   owners: [OWNER_A] as string[],
+  // emails of the studio's active owners, as the owner-email read sees them
   ownerEmails: ["owner-a@example.invalid"] as string[],
   ownerEmailReadError: false,
   ownersError: false,
+  // the staff member has no display name, only an email
   actorNoName: false,
+  // the insert completes only after this many ms (proves the writer waits for it)
   insertDelayMs: 0,
 };
+
 function studioRow() {
   return { id: STUDIO, name: "Test Studio", slug: "test-studio", timezone: "America/New_York", cancellation_policy_text: null, no_show_policy_text: null, send_confirmation_emails: false };
 }
+
 function makeQuery(table: string) {
   let columns = "";
   let pending: Insert | null = null;
@@ -50,6 +72,7 @@ function makeQuery(table: string) {
         );
       }
       if (table === "practitioners" && columns === "display_name, email") {
+        // The plural read: every active owner's row, or a read error when the scenario says so.
         return resolve(
           (scenario.ownerEmailReadError
             ? { data: null, error: { code: "XX000", message: "PRIVATE owner read" } }
@@ -86,6 +109,7 @@ function makeQuery(table: string) {
       }
       if (table === "clients") return { data: scenario.clientReadNull ? null : { name: "Test Client" }, error: null };
       if (table === "services") return { data: scenario.serviceReadNull ? null : { name: "Full Face" }, error: null };
+      // Only the bell's own timezone read is emptied; the self-service gate reads the full studio row.
       if (table === "studios") return { data: scenario.studioReadNull && columns === "timezone" ? null : studioRow(), error: null };
       if (table === "practitioners" && columns === "display_name") return { data: { display_name: scenario.actorNoName ? null : "Syn Staff" }, error: null };
       return { data: null, error: null };
@@ -94,6 +118,7 @@ function makeQuery(table: string) {
   };
   return chain;
 }
+
 const admin = {
   from(table: string) { return makeQuery(table); },
   async rpc(fn: string) {
@@ -101,6 +126,7 @@ const admin = {
     return { data: [{ result: scenario.cancelResult, appointment_id: APPT, studio_id: scenario.rpcStudioId }], error: null };
   },
 };
+
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/rate-limit/public", () => ({ limitTokenRoute: async () => ({ allowed: true }), RATE_LIMIT_MESSAGE: "rate limited" }));
@@ -110,16 +136,20 @@ const emails: Array<{ to: string }> = [];
 const failFor = new Set<string>();
 vi.mock("@/lib/email/send-appointment", () => ({ sendCancellationEmail: async (p: { to: string }) => { emails.push({ to: p.to }); return failFor.has(p.to) ? { ok: false, error: "x", retryable: true } : { ok: true }; } }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: unknown) => { alerts.push(a); } }));
+
 const { publicCancelAppointmentAction } = await import("@/app/cancel/[token]/actions");
 const { recordPractitionerNotification } = await import("@/lib/notifications/practitioner-notifications");
 const { recordAppointmentCancelNotifications } = await import("@/lib/notifications/appointment-cancel-notification");
+
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 function cancelForm(): FormData {
   const fd = new FormData();
   fd.set("token", TOKEN);
   fd.set("presented_policy_hash", "b".repeat(64));
   return fd;
 }
+
 beforeEach(() => {
   inserts.length = 0;
   rpcCalls.length = 0;
@@ -128,6 +158,9 @@ beforeEach(() => {
   failFor.clear();
   Object.assign(scenario, { cancelResult: "cancelled", owners: [OWNER_A], ownerEmails: ["owner-a@example.invalid"], ownerEmailReadError: false, seenKeys: new Set<string>() });
 });
+
+// HON-13: a client's cancel through the link emails the studio owner. The in-app bell already notifies EVERY
+// active owner; the schema does not guarantee a single owner (the invite form can add a second one).
 describe("owner cancellation email: who receives it", () => {
   it("control: one active owner is emailed once", async () => {
     const r = await publicCancelAppointmentAction(cancelForm());
@@ -135,6 +168,7 @@ describe("owner cancellation email: who receives it", () => {
     expect(r.ok).toBe(true);
     expect(emails.map((e) => e.to)).toEqual(["owner-a@example.invalid"]);
   });
+
   it("two active owners: the email is not silently dropped (the bell reaches both)", async () => {
     scenario.owners = [OWNER_A, OWNER_B];
     scenario.ownerEmails = ["owner-a@example.invalid", "owner-b@example.invalid"];
@@ -144,6 +178,7 @@ describe("owner cancellation email: who receives it", () => {
     expect(inserts).toHaveLength(2);
     expect(emails.map((e) => e.to).sort()).toEqual(["owner-a@example.invalid", "owner-b@example.invalid"]);
   });
+
   it("an unreadable owner list is 'unconfirmed' (fail closed), sends nothing, and the cancel still succeeds", async () => {
     scenario.ownerEmailReadError = true;
     const r = await publicCancelAppointmentAction(cancelForm());
@@ -152,6 +187,7 @@ describe("owner cancellation email: who receives it", () => {
     expect(emails).toEqual([]);
     expect(JSON.stringify(alerts)).not.toMatch(/PRIVATE|@example/);
   });
+
   it("one owner's email failing marks the notification unconfirmed but still tells the other owner, once", async () => {
     scenario.ownerEmails = ["owner-a@example.invalid", "owner-b@example.invalid"];
     failFor.add("owner-a@example.invalid");
@@ -160,12 +196,14 @@ describe("owner cancellation email: who receives it", () => {
     expect(r).toEqual({ ok: true, notification: "unconfirmed" });
     expect(emails.map((e) => e.to).sort()).toEqual(["owner-a@example.invalid", "owner-b@example.invalid"]);
   });
+
   it("two owners sharing one address receive one email, not two", async () => {
     scenario.ownerEmails = ["Shared@Example.invalid", "shared@example.invalid"];
     await publicCancelAppointmentAction(cancelForm());
     await flush();
     expect(emails).toHaveLength(1);
   });
+
   it("the same address in a different case, or with stray spaces, is still one email", async () => {
     scenario.ownerEmails = ["Owner@Example.invalid ", "owner@example.invalid"];
     await publicCancelAppointmentAction(cancelForm());

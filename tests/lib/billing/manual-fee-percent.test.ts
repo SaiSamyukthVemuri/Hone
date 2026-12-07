@@ -14,7 +14,12 @@ import {
   roundHalfUpPercentCents,
 } from "@/lib/billing/manual-fee-percent";
 import { MANUAL_FEE_AMOUNT_CEILING_CENTS } from "@/lib/billing/manual-fee-types";
+
+// The rule under test (stated once, in the module and the PR body): fee = floor((basis * bp + 5000) / 10000), integer
+// arithmetic, rounded ONCE to the cent, half-up. Cents are never rounded to whole dollars.
+
 describe("rounding: half-up to the cent, in integer arithmetic", () => {
+  // [basis cents, bp, expected cents, exact value]
   const cases: Array<[number, number, number, string]> = [
     [1, 7500, 1, "0.75 -> 1"],
     [2, 7500, 2, "1.5 -> 2 (the .5 boundary rounds UP)"],
@@ -38,7 +43,7 @@ describe("rounding: half-up to the cent, in integer arithmetic", () => {
   });
   it("is exact for every .5 boundary a float would risk (no Math.round, no floating point)", () => {
     for (let basis = 1; basis <= 4000; basis++) {
-      const exact = (basis * 7500) / 10000;
+      const exact = (basis * 7500) / 10000; // may be fractional but 7500 has few binary issues; compare to integer rule
       const viaInteger = Math.floor((basis * 7500 + 5000) / 10000);
       expect(roundHalfUpPercentCents(basis, 7500)).toBe(viaInteger);
       expect(Math.abs(viaInteger - exact)).toBeLessThanOrEqual(0.5);
@@ -50,6 +55,7 @@ describe("rounding: half-up to the cent, in integer arithmetic", () => {
     expect(src).toMatch(/Math\.floor\(\(basisCents \* percentBp \+ 5000\) \/ 10000\)/);
   });
 });
+
 describe("refusals: no fallback, no cap, no substitution", () => {
   it("basis 0 (an explicit $0 price) is a ZERO FEE, not an error", () => {
     expect(computePercentFee(0, 7500)).toEqual({ ok: false, reason: "no_fee_owed", basisCents: 0, percentBp: 7500 });
@@ -68,15 +74,17 @@ describe("refusals: no fallback, no cap, no substitution", () => {
     expect(computePercentFee(MAX_PERCENT_BASIS_CENTS + 1, 10000)).toEqual({ ok: false, reason: "invalid_basis" });
     expect(computePercentFee(Number.MAX_SAFE_INTEGER, 7500)).toEqual({ ok: false, reason: "invalid_basis" });
     expect(Number.isSafeInteger(MAX_PERCENT_BASIS_CENTS * 10000 + 5000)).toBe(true);
+    // at the bound it is computed (and refused only by the ceiling), not mis-multiplied
     expect(computePercentFee(MAX_PERCENT_BASIS_CENTS, 10000)).toEqual({ ok: false, reason: "at_or_above_ceiling" });
   });
   it("no_fee_owed never exposes an amount", () => {
     expect(computePercentFee(0, 7500)).not.toHaveProperty("amountCents");
   });
   it("a result at or above the ceiling is refused (not capped)", () => {
+    // 20000 = 200.00: 26667 cents at 75% = 20000.25 -> 20000 -> refused
     expect(computePercentFee(26667, 7500)).toEqual({ ok: false, reason: "at_or_above_ceiling" });
     expect(computePercentFee(30000, 7500)).toEqual({ ok: false, reason: "at_or_above_ceiling" });
-    const justUnder = computePercentFee(26665, 7500);
+    const justUnder = computePercentFee(26665, 7500); // 19998.75 -> 19999
     expect(justUnder).toMatchObject({ ok: true, amountCents: MANUAL_FEE_AMOUNT_CEILING_CENTS - 1 });
   });
   it("an invalid percentage is refused", () => {
@@ -91,6 +99,7 @@ describe("refusals: no fallback, no cap, no substitution", () => {
     }
   });
 });
+
 describe("percentage text", () => {
   it.each([
     ["75", 7500], ["75%", 7500], [" 12.5 ", 1250], ["12.34", 1234], ["100", 10000], ["0.01", 1], ["0.1", 10],
@@ -104,6 +113,7 @@ describe("percentage text", () => {
     expect(formatBasisPoints(1234)).toBe("12.34%");
   });
 });
+
 describe("configuration validity: one validator", () => {
   const base = { late_cancel_fee_cents: 5000, no_show_fee_cents: 5000, late_cancel_fee_mode: "fixed", no_show_fee_mode: "fixed", late_cancel_fee_percent_bp: null, no_show_fee_percent_bp: null };
   it("fixed mode needs a usable amount; percent mode needs a valid percentage; an unknown mode fails closed", () => {
@@ -128,6 +138,7 @@ describe("configuration validity: one validator", () => {
     expect(fixedFeeCentsIssue(0)).toBe("not_configured");
   });
 });
+
 describe("what the owner sees before confirming", () => {
   it("percent: the basis, the percentage and the final amount, in the studio currency", () => {
     expect(describeFeeAmount({ calcMode: "percent", basisCents: 12000, percentBp: 7500, amountCents: 9000, currency: "cad" })).toBe("75% of $120.00 session price = $90.00 CAD");

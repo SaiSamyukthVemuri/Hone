@@ -2,23 +2,33 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
+
+// HON-45 G1. An owner can record a payment received after "Still owes". Output-level
+// proof through react-dom/server (the repo has no jsdom, so a click-through cannot run here;
+// the command's own rules are covered by tests/db/appointment-settlement.db.test.ts).
+// Synthetic ids only.
+
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
   recordAppointmentSettlementAction: async () => ({ ok: true }),
   waiveAppointmentFeeAction: async () => ({ ok: true }),
   supersedeAppointmentSettlementAction: async () => ({ ok: true }),
 }));
+
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { AppointmentSettlementControls } = await import("@/components/appointment-settlement-controls");
 const { createElement } = await import("react");
+
 const APPT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const SET = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
 function render(props: Record<string, unknown>): string {
   return renderToStaticMarkup(
     createElement(AppointmentSettlementControls, { appointmentId: APPT, isOwner: false, ...props } as never) as ReactNode,
   );
 }
 const OWES = { settledMethod: "still_owes", settledId: SET, settledAmountCents: 15000 };
+
 describe("who sees the control", () => {
   it("the owner sees it on a live 'Still owes' record, with the record still shown as Still owes", () => {
     const html = render({ ...OWES, isOwner: true });
@@ -48,6 +58,7 @@ describe("who sees the control", () => {
     expect(html).toContain("settlement-open-still_owes");
   });
 });
+
 describe("wiring and source", () => {
   const read = (p: string) => readFileSync(path.join(__dirname, "../..", p), "utf8");
   it("the live record id reaches the controls from both sources", () => {

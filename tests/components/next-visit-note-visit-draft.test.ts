@@ -7,6 +7,7 @@ import { ChartingVisitDraftProvider, useVisitDraftSummary } from "@/components/c
 import { NextVisitNoteForm } from "@/app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm";
 import { readingsSaveNeedsAttention } from "@/components/machines/machine-reading-entry";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 function Reader() {
   const s = useVisitDraftSummary();
   return createElement("output", { "data-u": String(s.unsaved), "data-a": String(s.attention), "data-all": JSON.stringify(s) });
@@ -14,6 +15,7 @@ function Reader() {
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; });
+
 async function mount(action: (fd: FormData) => Promise<unknown>) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -27,6 +29,7 @@ const type = (v: string) => act(async () => {
 });
 const saveBtn = () => Array.from(host!.querySelectorAll("button")).find((b) => /Save note|Saving/.test(b.textContent ?? ""))!;
 const press = () => act(async () => void saveBtn().click());
+
 describe("the next-visit note reports to This visit", () => {
   it("untouched: nothing unsaved, no attention", async () => {
     await mount(vi.fn());
@@ -63,6 +66,7 @@ describe("the next-visit note reports to This visit", () => {
     expect(src).not.toMatch(/activity: note\b/);
   });
 });
+
 describe("readingsSaveNeedsAttention: the truth table", () => {
   const base = { pending: false, unresolved: false, recorded: false, message: null as string | null };
   it.each([

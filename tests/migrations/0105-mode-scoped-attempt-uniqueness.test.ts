@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
 describe("0105 companions: eligibility existing-attempt reads are mode-scoped", () => {
   function read(rel: string): string {
     return readFileSync(path.resolve(__dirname, "../../", rel), "utf8");

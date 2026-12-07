@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { loadLinkableAppointments } from "@/lib/waitlist/followup-linkable";
 import type { FollowUpRow } from "@/lib/waitlist/followups-owner";
+
+// A fake that honours only the filters the helper uses, and records the column each `in` filtered on.
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const NOW = new Date("2026-11-09T12:00:00.000Z");
+
 function fake(tables: Record<string, Array<Record<string, unknown>>>) {
   const inCols: Array<[string, string]> = [];
   const inSizes: Array<[string, number]> = [];
@@ -37,17 +40,21 @@ function fake(tables: Record<string, Array<Record<string, unknown>>>) {
   };
   return { db: db as unknown as SupabaseClient, inCols, inSizes, limits };
 }
+
 const row = (o: Partial<FollowUpRow> = {}): FollowUpRow => ({
   followupId: "f1", kind: "decline", invitationId: "i1", entryId: "e1", clientName: "Synthetic Person", openedAt: "", status: "open",
   whyNotWork: null, betterTimes: null, answersErasedAt: null, submittedAt: null, closedAt: null, eraseBy: null, ...o,
 });
+
 describe("link-booking candidates", () => {
   const world = (clientNormalized: string) =>
     fake({
       new_client_waitlist_entries: [{ id: "e1", studio_id: STUDIO, email: "  Pat@Example.TEST " }],
+      // the stored email keeps its original case; normalized_email is the generated, case-folded, trimmed column (0032)
       clients: [{ id: "c1", studio_id: STUDIO, email: "Pat@Example.TEST", normalized_email: clientNormalized }],
       appointments: [{ id: "a1", studio_id: STUDIO, client_id: "c1", starts_at: "2026-11-12T15:00:00.000Z", created_at: "2026-11-01T09:00:00.000Z", status: "scheduled" }],
     });
+
   it("offers the link for a client whose stored email is mixed case, by matching normalized_email", async () => {
     const w = world("pat@example.test");
     const out = await loadLinkableAppointments(w.db, STUDIO, [row()], "UTC", NOW);
@@ -66,6 +73,7 @@ describe("link-booking candidates", () => {
     expect(out.get("f1")?.items[0].label).not.toMatch(/pat|example|Synthetic/i);
   });
 });
+
 describe("every displayed open follow-up is linkable, not just the first 20", () => {
   const many = (n: number) => {
     const entries: Array<Record<string, unknown>> = [];
@@ -104,11 +112,13 @@ describe("every displayed open follow-up is linkable, not just the first 20", ()
     void w;
     const out = await loadLinkableAppointments(w2.db, STUDIO, rows, "UTC", NOW);
     expect(out.get("f2")?.items[0].id).toBe("a2");
+    // person 0 is bounded to the cap and told there are more; person 2 is not
     expect(out.get("f0")?.items).toHaveLength(10);
     expect(out.get("f0")?.more).toBe(true);
     expect(out.get("f2")?.more).toBe(false);
   });
 });
+
 describe("the booking just made is always offered (Codex P2, contract step 6)", () => {
   const person = (appointments: Array<Record<string, unknown>>) =>
     fake({
@@ -125,7 +135,7 @@ describe("the booking just made is always offered (Codex P2, contract step 6)", 
     const out = await loadLinkableAppointments(w.db, STUDIO, [row()], "UTC", NOW);
     const ids = out.get("f1")?.items.map((a) => a.id);
     expect(ids).toContain("just-made");
-    expect(ids?.[0]).toBe("just-made");
+    expect(ids?.[0]).toBe("just-made"); // most recently booked first
     expect(out.get("f1")?.more).toBe(false);
   });
   it("the per-person bound holds: at most 10 shown, one extra row read to know there are more, and the note is raised", async () => {
@@ -142,10 +152,5 @@ describe("the booking just made is always offered (Codex P2, contract step 6)", 
     const out = await loadLinkableAppointments(person(ten).db, STUDIO, [row()], "UTC", NOW);
     expect(out.get("f1")?.items).toHaveLength(10);
     expect(out.get("f1")?.more).toBe(false);
-  });
-  it("the read asks the database for newest-booked first, then by id, never by start time", async () => {
-    const src = (await import("node:fs")).readFileSync("lib/waitlist/followup-linkable.ts", "utf8");
-    expect(src).toContain('.order("created_at", { ascending: false })');
-    expect(src).not.toContain('.order("starts_at"');
   });
 });

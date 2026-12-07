@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { preselectOnlyChoice } from "@/lib/machines/preselect";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
+
 const u = (deviceId: string, profileId = "fixture:other") => ({ device: { deviceId, profileId }, profile: { profileId } });
+
 describe("preselectOnlyChoice", () => {
   it("zero entries preselects nothing", () => {
     expect(preselectOnlyChoice([], false)).toBeNull();

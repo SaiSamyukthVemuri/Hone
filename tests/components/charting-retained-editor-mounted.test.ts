@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// P1 of the charting New view: an editor opted in with `retainKey` keeps its unsaved values across an unmount/mount under one
+// provider (a layout switch), and a switch sends nothing. Without `retainKey` nothing is retained.
+// (Header mocks copied from the leave-guard mounted test.)
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push, refresh: vi.fn() }),
@@ -19,12 +23,16 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", (
   rememberMachineSelectionAction: vi.fn(async () => ({ ok: true })),
   clearMachineSelectionAction: vi.fn(async () => ({ ok: true })),
 }));
+
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+
 const { ChartingStateProvider } = await import("@/components/charting-state-provider");
+
 const BLOCK = {
   id: "b1",
   studio_id: "st1",
@@ -48,6 +56,8 @@ const BLOCK = {
   updated_at: "2026-11-06T10:00:00.000Z",
   deleted_at: null,
 };
+
+
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -55,6 +65,7 @@ afterEach(() => {
   host?.remove();
   root = host = null;
 });
+
 function form(retainKey: string | undefined) {
   return createElement(BlockSetupForm, {
     sessionId: "s1",
@@ -86,6 +97,7 @@ async function type(text: string) {
     notes().dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
 describe("retained editor state across a layout switch", () => {
   it("with retainKey, an unsaved note survives the editor being unmounted and mounted again, and nothing is sent", async () => {
     blockActions.updateTreatmentAreaWithEntryAction.mockReset();
@@ -99,6 +111,7 @@ describe("retained editor state across a layout switch", () => {
     expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
     expect(blockActions.createTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
   });
+
   it("CONTROL: without retainKey the same switch loses the value (today's behaviour is unchanged)", async () => {
     await render(true, undefined);
     await type("unsaved note");
@@ -107,12 +120,14 @@ describe("retained editor state across a layout switch", () => {
     expect(notes().value).toBe("");
   });
 });
+
 function leaveIsHeld() {
   const ev = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(ev);
   return ev.defaultPrevented;
 }
 const hasText = (t: string) => (host!.textContent ?? "").includes(t);
+
 describe("the dirty baseline is retained with the draft", () => {
   it("after an edit, an unmount and a remount the form is still unsaved, says so, and the leave guard is armed", async () => {
     await render(true, "block:b9");
@@ -127,6 +142,7 @@ describe("the dirty baseline is retained with the draft", () => {
     expect(hasText("Unsaved changes"), "must not turn into Saved").toBe(true);
     expect(leaveIsHeld(), "the leave guard must still protect the edit").toBe(true);
   });
+
   it("an untouched form stays clean across a remount (the baseline is the original, not a rebuilt one)", async () => {
     await render(true, "block:b8");
     await render(false, "block:b8");
@@ -134,6 +150,7 @@ describe("the dirty baseline is retained with the draft", () => {
     expect(hasText("Unsaved changes")).toBe(false);
     expect(leaveIsHeld()).toBe(false);
   });
+
   it("typing the original value back makes it clean again after a remount", async () => {
     await render(true, "block:b7");
     await type("x");

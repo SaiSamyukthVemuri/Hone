@@ -4,7 +4,13 @@ import { planContractPublication } from "../../lib/machines/contract-publication
 import { publishedModesFor, type MachineDb } from "../../lib/machines/machine-queries";
 import { publicationFixture } from "../fixtures/machine-publication";
 import { asRole, closePool, seedStudio, type UserQuery } from "./helpers/harness";
+
 afterAll(closePool);
+
+// The owner settings page and registerMachineAction decide what an owner may register from `publishedModesFor`. Its unit tests mock the
+// database; this runs the REAL function against the REAL migrated table and RLS policy (0223: select for authenticated, none for anon).
+// The adapter below turns the exact PostgREST chain the function issues (from/select/eq/order/limit) into SQL on a transaction that
+// is running as the given role, so a permission failure surfaces as the same { error } the function sees in production.
 function dbOver(q: UserQuery): MachineDb {
   return {
     rpc: async () => ({ data: null, error: null }),
@@ -30,6 +36,7 @@ function dbOver(q: UserQuery): MachineDb {
     },
   } as unknown as MachineDb;
 }
+
 describe("publishedModesFor against the real table and RLS", () => {
   it("an authenticated studio owner reads exactly the published modes, per version; an unpublished profile reads empty", async () => {
     const studio = await seedStudio("published-read");
@@ -45,6 +52,7 @@ describe("publishedModesFor against the real table and RLS", () => {
       expect(await publishedModesFor(db, `synthetic:never-published-${randomUUID()}`, 1)).toEqual({ ok: true, value: [] });
     });
   });
+
   it("a role the policy does not grant (anon) gets a FAILED read, not an empty one", async () => {
     await asRole("anon", async (q) => {
       const res = await publishedModesFor(dbOver(q), "dectro-apilus:senior-3g", 3);

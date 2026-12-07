@@ -1,4 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// WHAT A THROWN DECLINE LEAVES BEHIND, AND WHAT THE DECLINE EVENT THEN DOES.
+// When the charge call THROWS a card error that carries a PaymentIntent which is not canceled, runSessionPaymentCharge
+// records a critical alert and returns needs_manual_review WITHOUT storing the intent id on the attempt (only a RETURNED
+// non-canceled intent goes through retainNonterminalPaymentIntent). The attempt therefore stays pending_stripe with
+// stripe_payment_intent_id NULL. This drives the real payment_failed handler against exactly that row, mock-based like
+// payment-failed-livemode-row-guard.test.ts, to show what the event does to it.
+
 const h = vi.hoisted(() => {
   const state = {
     livemode: true,
@@ -8,6 +16,9 @@ const h = vi.hoisted(() => {
     rpcCalls: [] as Record<string, unknown>[],
     alerts: [] as Record<string, unknown>[],
   };
+  // Fluent builder: chainable for the resolver (.select().eq().maybeSingle())
+  // and awaitable for the update terminal (.update().eq().in().select() then
+  // awaited). `.update()` marks the chain so awaiting it yields updateResult.
   const makeBuilder = () => {
     let isUpdate = false;
     const b: Record<string, unknown> = {
@@ -49,12 +60,14 @@ const h = vi.hoisted(() => {
   };
   return { state, makeBuilder };
 });
+
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => h.makeBuilder(),
 }));
 vi.mock("@/lib/stripe/server", () => ({
   inferStripeLivemode: () => h.state.livemode,
 }));
+// The decline cleanup has its own suites (cancel-declined-session-intent.test.ts, the cleanup lane spec); this file is about binding.
 vi.mock("@/lib/billing/cancel-declined-session-intent", () => ({
   cancelDeclinedSessionIntent: async () => ({ outcome: "not_applicable" }),
 }));
@@ -63,9 +76,11 @@ vi.mock("@/lib/ops/alerts", () => ({
     h.state.alerts.push(a);
   },
 }));
+
 const { handlePaymentIntentPaymentFailed } = await import(
   "@/lib/billing/payment-webhook-reconciliation"
 );
+
 function attemptRow(over: Record<string, unknown> = {}) {
   return {
     id: "att_1",
@@ -88,6 +103,10 @@ function attemptRow(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
+
+// Event whose livemode MATCHES the deployment + metadata matching the row's
+// studio/client/reason (so the event-mode + metadata guards both PASS and we
+// reach the row-mode guard).
 function failedEvent(over: Record<string, unknown> = {}) {
   return {
     id: "evt_1",
@@ -99,6 +118,7 @@ function failedEvent(over: Record<string, unknown> = {}) {
         id: "pi_row",
         customer: "cus_row",
         status: "requires_payment_method",
+        // A real PaymentIntent states its money (PAY-CCY-01).
         amount: 2500,
         currency: "cad",
         metadata: {
@@ -113,7 +133,11 @@ function failedEvent(over: Record<string, unknown> = {}) {
     ...over,
   } as never;
 }
+
 const CTX = { studioId: "stud_1", stripeAccountId: "acct_row", livemode: true };
+
+
+
 const event = (over: Record<string, unknown> = {}, objOver: Record<string, unknown> = {}) =>
   ({
     id: "evt_1", type: "payment_intent.payment_failed", account: "acct_row", livemode: true,
@@ -131,6 +155,7 @@ const row = (over: Record<string, unknown> = {}) => ({
   refund_amount_cents: null, refunded_at: null, stripe_refund_id: null, ...over,
 });
 const { PaymentOriginalBindingPendingError } = await import("@/lib/billing/payment-webhook-reconciliation");
+
 beforeEach(() => {
   h.state.livemode = true;
   h.state.selectResult = { data: null, error: null };
@@ -139,6 +164,7 @@ beforeEach(() => {
   h.state.rpcCalls = [];
   h.state.alerts = [];
 });
+
 describe("the payment_failed event against the row a thrown decline leaves", () => {
   it("CONTROL: a pending_stripe attempt whose intent id IS stored becomes failed", async () => {
     h.state.selectResult = { data: row({ stripe_payment_intent_id: "pi_thrown" }), error: null };

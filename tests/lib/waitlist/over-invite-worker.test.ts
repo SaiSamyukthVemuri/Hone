@@ -2,14 +2,17 @@ import { describe, expect, it } from "vitest";
 import { runBatchChunk, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
 import { retryDeliveries } from "@/lib/waitlist/over-invite-retry";
 import type { ClaimedItem, IssuedInvitation } from "@/lib/waitlist/over-invite-port";
+
 const item = (n: number): ClaimedItem => ({
   itemId: `i${n}`, batchId: "b", studioId: "s", entryId: `e${n}`, actorUserId: "a", serviceId: "svc",
   startDate: "2026-12-01", endDate: "2026-12-07", allowedWeekdays: null, ttlHours: 48,
 });
 const issued: IssuedInvitation = { invitationId: "inv", rawToken: "TOKEN", issuedAt: new Date(), expiresAt: new Date(), deliveryEmail: "x@example.test", deliveryName: "N" };
+
 function deps(over: Partial<WorkerDeps> & { items?: ClaimedItem[] } = {}) {
   const calls: string[] = [];
   const seen: { itemId: string; studioId: string; entryId: string }[] = [];
+  // Like the real claim, a leased item is not handed out again: the first call returns the items, later calls find nothing.
   let served = false;
   const d: WorkerDeps = {
     claim: async () => {
@@ -26,6 +29,7 @@ function deps(over: Partial<WorkerDeps> & { items?: ClaimedItem[] } = {}) {
   };
   return { d, calls, seen };
 }
+
 const BG = { mode: "background" } as const;
 describe("over-invite worker", () => {
   it("admit -> deliver -> settle sent", async () => {
@@ -127,6 +131,7 @@ describe("over-invite worker", () => {
     expect(JSON.stringify(r)).not.toMatch(/TOKEN|example\.test|"N"/);
   });
 });
+
 describe("retry through replace", () => {
   const t = [{ entryId: "e1", itemId: "i1", studioId: "s" }];
   it("replaces (never admits) and settles sent", async () => {
@@ -156,7 +161,9 @@ describe("retry through replace", () => {
     expect(r[0]).toMatchObject({ status: "skipped", reason: "invitation_redeemed" });
   });
 });
+
 import { replaceInvitation, admitBatchItem, type ClaimedItem as CI } from "@/lib/waitlist/over-invite-port";
+
 describe("closed result sets (free text never flows onward)", () => {
   const rpcWith = (row: Record<string, unknown>) => ({ rpc: async () => ({ data: [row], error: null }) }) as never;
   it("replace answering 'refused:' plus text maps to the closed value 'refused', text dropped", async () => {
@@ -169,6 +176,7 @@ describe("closed result sets (free text never flows onward)", () => {
     expect(await admitBatchItem(rpcWith({ result: "no_capacity" }), item, null)).toEqual({ ok: true, result: "no_capacity" });
   });
 });
+
 import { DEFAULT_LIMITS, ITEM_BUDGET_MS, SPACING_MS } from "@/lib/waitlist/over-invite-worker";
 describe("lease covers a whole round", () => {
   it("lease > chunk x (spacing + slowest admit+send) with at least 25% margin", () => {

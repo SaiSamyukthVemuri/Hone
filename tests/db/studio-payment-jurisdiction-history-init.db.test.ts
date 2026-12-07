@@ -10,16 +10,40 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+
+// ===========================================================================
+// J9 — T-0214-1 (R-2(c1)): initialize_studio_payment_jurisdiction_from_history
+// ===========================================================================
+//
+// Validates draft v3 (v3.1 changes only its placement notes). The faithful
+// run is the assembled amended 0214
+// (general/T0214-1-AMENDED/0214_studio_payment_jurisdiction.sql) applied IN
+// CHAIN ORDER on a disposable stack; the repository 0214 is not amended (P-2
+// is unruled). Plan: general/F1-TESTMODE-DESIGN-NOTE.md groups A-F.
+// Synthetic data only.
+//
+// History has to exist BEFORE any jurisdiction row, which the live guards
+// forbid, so fixtures write it as the owner role with
+// session_replication_role = replica (FK and trigger enforcement off, CHECKs
+// still on). That is exactly the state a pre-0214 studio is in at S1.
+
 const created: SeededStudio[] = [];
+
 afterAll(async () => {
+  // Rows written under replica mode are left for the stack teardown (OPS):
+  // this stack is single-use and the ids are random.
   await closePool();
 });
+
 async function studio(label: string): Promise<SeededStudio> {
   const s = await seedStudio(`j9-${label}`, { verifiedPaymentJurisdiction: false });
   created.push(s);
   return s;
 }
+
 const rid = () => randomUUID().replace(/-/g, "").slice(0, 14);
+
+/** Insert one row with FK/trigger enforcement off (CHECKs stay on). */
 async function raw(table: string, row: Record<string, unknown>): Promise<void> {
   const cols = Object.keys(row);
   await adminTx(async (q) => {
@@ -30,7 +54,9 @@ async function raw(table: string, row: Record<string, unknown>): Promise<void> {
     );
   });
 }
+
 type Mode = { acct: string; live: boolean };
+
 async function bind(s: SeededStudio, live: boolean, country: string | null): Promise<Mode> {
   const acct = `acct_${live ? "L" : "T"}${rid()}`;
   await raw("studio_payment_settings", {
@@ -42,6 +68,7 @@ async function bind(s: SeededStudio, live: boolean, country: string | null): Pro
   });
   return { acct, live };
 }
+
 async function conflict(acct: string, other: string) {
   await adminQuery(
     `update public.studio_payment_settings set stripe_account_country_conflict=$2,
@@ -49,6 +76,8 @@ async function conflict(acct: string, other: string) {
     [acct, other],
   );
 }
+
+// One factory per account-naming table: the minimum CHECK-valid row.
 const NAMING: Record<string, (s: SeededStudio, acct: string | null, live: boolean, currency?: string) => Record<string, unknown>> = {
   stripe_account_provisioning_attempts: (s, acct, live) => ({
     studio_id: s.studioId, status: acct ? "succeeded" : "failed", idempotency_key: `idem_${rid()}`,
@@ -108,24 +137,29 @@ const NAMING: Record<string, (s: SeededStudio, acct: string | null, live: boolea
   }),
 };
 const NAMING_TABLES = Object.keys(NAMING);
+// 0065: manual_fee_charge_attempts is CHECK-pinned to test mode.
 const LIVE_NAMING_TABLES = NAMING_TABLES.filter((t) => t !== "manual_fee_charge_attempts");
 const CURRENCY_TABLES = [
   "payment_charge_attempts", "manual_fee_charge_attempts", "stripe_charge_attempts",
   "stripe_refunds", "stripe_refund_attempts", "stripe_disputes", "stripe_payment_audit",
 ];
+
 async function name(table: string, s: SeededStudio, acct: string | null, live: boolean, currency?: string) {
   await raw(table, NAMING[table](s, acct, live, currency));
 }
+
 async function settlement(s: SeededStudio, currency: string) {
   await raw("appointment_settlements", {
     studio_id: s.studioId, appointment_id: randomUUID(), method: "paid_cash", amount_cents: 4500,
     recorded_by_practitioner_id: s.practitionerId, currency,
   });
 }
+
 type Opts = {
   country?: string; currency?: string; ackPrices?: boolean;
   accounts?: string[] | null; attempts?: string[] | null; actor?: string; reference?: string | null;
 };
+
 const INIT = `select * from public.initialize_studio_payment_jurisdiction_from_history($1,$2,$3,$4,$5,$6,$7,$8::text[],$9::uuid[])`;
 function initArgs(studioId: string, o: Opts = {}) {
   return [
@@ -134,19 +168,23 @@ function initArgs(studioId: string, o: Opts = {}) {
     o.accounts ?? null, o.attempts ?? null,
   ];
 }
+
 async function init(studioId: string, o: Opts = {}): Promise<string> {
   const r = await adminQuery(INIT, initArgs(studioId, o));
   return r.rows[0].out_result as string;
 }
+
 async function jurisdiction(studioId: string) {
   return (await adminQuery(`select payment_country, payment_currency from public.studio_payment_jurisdictions where studio_id=$1`, [studioId])).rows[0];
 }
+
 async function audit(studioId: string) {
   return (await adminQuery(
     `select from_country, to_country, to_currency, history_verified,
             unobserved_test_accounts_acknowledged, unbound_test_attempts_acknowledged
        from public.studio_payment_jurisdiction_changes where studio_id=$1`, [studioId])).rows;
 }
+
 async function moneyHash(studioId: string): Promise<string> {
   const parts: string[] = [];
   for (const t of [...CURRENCY_TABLES, "appointment_settlements"]) {
@@ -155,10 +193,13 @@ async function moneyHash(studioId: string): Promise<string> {
   }
   return parts.join(",");
 }
+
 async function rejection(p: Promise<unknown>): Promise<string> {
   try { await p; } catch (e) { return (e as Error).message; }
   throw new Error("expected the statement to be refused");
 }
+
+/** A clean payment-active CA studio: live account observed CA, cad history. */
 async function activeCa(label: string) {
   const s = await studio(label);
   const live = await bind(s, true, "CA");
@@ -166,6 +207,8 @@ async function activeCa(label: string) {
   await settlement(s, "cad");
   return { s, live };
 }
+
+// ---------------------------------------------------------------------------
 describe("J9-A outcomes", () => {
   it("A1 CA studio with cad history and an observed CA account initializes, rewriting nothing", async () => {
     const { s } = await activeCa("a1");
@@ -178,21 +221,25 @@ describe("J9-A outcomes", () => {
     }]);
     expect(await moneyHash(s.studioId)).toBe(before);
   });
+
   it("A2 a usd row refuses CA/cad", async () => {
     const s = await studio("a2");
     await name("payment_charge_attempts", s, null, false, "usd");
     expect(await init(s.studioId)).toBe("refused_currency_history");
     expect(await jurisdiction(s.studioId)).toBeUndefined();
   });
+
   it("A3 cad history refuses US/usd", async () => {
     const { s } = await activeCa("a3");
     expect(await init(s.studioId, { country: "US", currency: "usd" })).toBe("refused_currency_history");
   });
+
   it("A4 a NULL-currency audit row refuses", async () => {
     const s = await studio("a4");
     await raw("stripe_payment_audit", { ...NAMING.stripe_payment_audit(s, null, false), currency: null });
     expect(await init(s.studioId)).toBe("refused_currency_history");
   });
+
   it.each(["stripe_refunds", "stripe_refund_attempts", "stripe_disputes", "stripe_charge_attempts", "appointment_settlements"])(
     "A5 a foreign-currency row in %s refuses", async (table) => {
       const s = await studio(`a5-${table}`);
@@ -200,6 +247,7 @@ describe("J9-A outcomes", () => {
       else await name(table, s, `acct_T${rid()}`, false, "eur");
       expect(await init(s.studioId)).toBe("refused_currency_history");
     });
+
   it.each(["appointment_payments", "pending_booking_payment_sessions"])("A6 any %s row is unverifiable", async (table) => {
     const s = await studio(`a6-${table}`);
     const starts = new Date(Date.now() + 86_400_000);
@@ -216,6 +264,7 @@ describe("J9-A outcomes", () => {
     await raw(table, row);
     expect(await init(s.studioId)).toBe("refused_unverifiable_history");
   });
+
   it("A7 a live account observed US, or with a recorded conflict, refuses as a mismatch", async () => {
     const s1 = await studio("a7-us");
     await bind(s1, true, "US");
@@ -225,11 +274,13 @@ describe("J9-A outcomes", () => {
     await conflict(a.acct, "US");
     expect(await init(s2.studioId)).toBe("refused_account_mismatch");
   });
+
   it("A8 a test account observed US refuses even with a correct acknowledgement", async () => {
     const { s } = await activeCa("a8");
     const t = await bind(s, false, "US");
     expect(await init(s.studioId, { accounts: [t.acct] })).toBe("refused_account_mismatch");
   });
+
   it("A9 an initialized studio: same pair unchanged, different pair refused, one audit row", async () => {
     const { s } = await activeCa("a9");
     expect(await init(s.studioId)).toBe("initialized");
@@ -237,12 +288,14 @@ describe("J9-A outcomes", () => {
     expect(await init(s.studioId, { country: "US", currency: "usd" })).toBe("refused_already_initialized");
     expect(await audit(s.studioId)).toHaveLength(1);
   });
+
   it("A10 prices refuse unless acknowledged", async () => {
     const { s } = await activeCa("a10");
     await adminQuery(`update public.studios set no_show_fee_cents=2500 where id=$1`, [s.studioId]);
     expect(await init(s.studioId)).toBe("refused_priced_configuration");
     expect(await init(s.studioId, { ackPrices: true })).toBe("initialized");
   });
+
   it("A11 not_found, invalid input and a missing reference", async () => {
     expect(await init(randomUUID())).toBe("not_found");
     const s = await studio("a11");
@@ -254,6 +307,8 @@ describe("J9-A outcomes", () => {
     expect(await jurisdiction(s.studioId)).toBeUndefined();
   });
 });
+
+// ---------------------------------------------------------------------------
 describe("J9-B live or unknown mode is never waived", () => {
   it("B1 an unobserved LIVE account refuses even when listed in the acknowledgement", async () => {
     const s = await studio("b1");
@@ -261,6 +316,7 @@ describe("J9-B live or unknown mode is never waived", () => {
     expect(await init(s.studioId)).toBe("refused_account_unverified");
     expect(await init(s.studioId, { accounts: [l.acct] })).toBe("refused_account_unverified");
   });
+
   it("B2 a NULL-mode bound account cannot exist (0032 pairing CHECK)", async () => {
     const s = await studio("b2");
     const msg = await rejection(raw("studio_payment_settings", {
@@ -268,6 +324,7 @@ describe("J9-B live or unknown mode is never waived", () => {
     }));
     expect(msg).toMatch(/studio_payment_settings_account_mode_pair_check/);
   });
+
   it("B3 a provisioning attempt with NULL mode refuses, with or without an account id", async () => {
     for (const withAcct of [false, true]) {
       const s = await studio(`b3-${withAcct}`);
@@ -279,12 +336,14 @@ describe("J9-B live or unknown mode is never waived", () => {
       expect(await init(s.studioId, { attempts: [] })).toBe("refused_account_unverified");
     }
   });
+
   it.each(LIVE_NAMING_TABLES)("B4 a LIVE %s row naming an unbound account refuses", async (table) => {
     const s = await studio(`b4-${table}`);
     await bind(s, true, "CA");
     await name(table, s, `acct_L${rid()}`, true);
     expect(await init(s.studioId)).toBe("refused_account_unverified");
   });
+
   it("B4 manual_fee_charge_attempts cannot hold a live row (0065 CHECK)", async () => {
     const s = await studio("b4-manual");
     const msg = await rejection(name("manual_fee_charge_attempts", s, `acct_L${rid()}`, true));
@@ -301,35 +360,44 @@ describe("J9-B live or unknown mode is never waived", () => {
     expect(r.rows[0]).toEqual({ live_ok: false, live_strict: false });
   });
 });
+
+// ---------------------------------------------------------------------------
 describe("J9-C test mode (F-1, F2, F3, F6)", () => {
   async function withTest(label: string) {
     const { s, live } = await activeCa(label);
     const test = await bind(s, false, null);
     return { s, live, test };
   }
+
   it("C1 an unobserved test account with no acknowledgement", async () => {
     const { s } = await withTest("c1");
     expect(await init(s.studioId)).toBe("refused_test_account_unobserved");
   });
+
   it("C2 acknowledging exactly that account initializes and audits it", async () => {
     const { s, test } = await withTest("c2");
     expect(await init(s.studioId, { accounts: [test.acct] })).toBe("initialized");
     expect((await audit(s.studioId))[0].unobserved_test_accounts_acknowledged).toEqual([test.acct]);
   });
+
   it("C3 a different, superset or subset acknowledgement is stale", async () => {
     const { s, test } = await withTest("c3");
     const other = await bind(s, false, null).catch(() => null);
+    // A studio holds one row per mode, so a second test account is a naming
+    // row instead; the computed set is still {test}.
     expect(other).toBeNull();
     expect(await init(s.studioId, { accounts: [`acct_T${rid()}`] })).toBe("refused_test_acknowledgement_stale");
     expect(await init(s.studioId, { accounts: [test.acct, `acct_T${rid()}`] })).toBe("refused_test_acknowledgement_stale");
     expect(await init(s.studioId, { accounts: [test.acct], attempts: [randomUUID()] })).toBe("refused_test_acknowledgement_stale");
     expect(await jurisdiction(s.studioId)).toBeUndefined();
   });
+
   it("C4 an acknowledgement given while nothing needs one is stale", async () => {
     const { s } = await activeCa("c4");
     expect(await init(s.studioId, { accounts: [`acct_T${rid()}`] })).toBe("refused_test_acknowledgement_stale");
     expect(await init(s.studioId, { attempts: [randomUUID()] })).toBe("refused_test_acknowledgement_stale");
   });
+
   it("C5 an unbound test-mode provisioning attempt: none / exact / wrong", async () => {
     const { s } = await activeCa("c5");
     const attemptId = randomUUID();
@@ -342,21 +410,26 @@ describe("J9-C test mode (F-1, F2, F3, F6)", () => {
     expect(await init(s.studioId, { attempts: [attemptId] })).toBe("initialized");
     expect((await audit(s.studioId))[0].unbound_test_attempts_acknowledged).toEqual([attemptId]);
   });
+
   it.each(NAMING_TABLES)("C6 a TEST %s row naming an UNBOUND account refuses as unverified, never unobserved", async (table) => {
     const { s } = await activeCa(`c6-${table}`);
     await name(table, s, `acct_T${rid()}`, false);
     expect(await init(s.studioId)).toBe("refused_account_unverified");
   });
+
   it.each(NAMING_TABLES)("C7 a TEST %s row naming the acknowledged test account initializes", async (table) => {
     const { s, test } = await withTest(`c7-${table}`);
     await name(table, s, test.acct, false);
     expect(await init(s.studioId, { accounts: [test.acct] })).toBe("initialized");
   });
+
   it("C8 duplicate ids in the acknowledgement are a set", async () => {
     const { s, test } = await withTest("c8");
     expect(await init(s.studioId, { accounts: [test.acct, test.acct] })).toBe("initialized");
   });
 });
+
+// ---------------------------------------------------------------------------
 let slot = 0;
 describe("J9-D after initialization the 0214 guard still governs", () => {
   async function attempt(s: SeededStudio, acct: string, currency: string) {
@@ -378,12 +451,14 @@ describe("J9-D after initialization the 0214 guard still governs", () => {
       [s.studioId, s.clientId, appt, s.practitionerId, currency, acct],
     );
   }
+
   it("D1 CA: a test cad attempt on the acknowledged unobserved account is accepted", async () => {
     const { s } = await activeCa("d1");
     const t = await bind(s, false, null);
     expect(await init(s.studioId, { accounts: [t.acct] })).toBe("initialized");
     await expect(attempt(s, t.acct, "cad")).resolves.toBeTruthy();
   });
+
   it("D1 US: a test usd attempt on an acknowledged unobserved account is refused", async () => {
     const s = await studio("d1-us");
     await bind(s, true, "US");
@@ -391,6 +466,7 @@ describe("J9-D after initialization the 0214 guard still governs", () => {
     expect(await init(s.studioId, { country: "US", currency: "usd", accounts: [t.acct] })).toBe("initialized");
     expect(await rejection(attempt(s, t.acct, "usd"))).toMatch(/payment_account_country_unverified/);
   });
+
   it("D2 a later test-mode observation that disagrees is enforced", async () => {
     const { s } = await activeCa("d2");
     const t = await bind(s, false, null);
@@ -400,12 +476,15 @@ describe("J9-D after initialization the 0214 guard still governs", () => {
     expect(await rejection(attempt(s, t.acct, "cad"))).toMatch(/payment_account_country_mismatch/);
   });
 });
+
+// ---------------------------------------------------------------------------
 describe("J9-E privileges (F1)", () => {
   const CMD = "public.initialize_studio_payment_jurisdiction_from_history(uuid,text,text,text,text,text,boolean,text[],uuid[])";
   const HELPERS = [
     "public.studio_account_acceptable_for_jurisdiction(uuid,text,boolean,text,boolean)",
     "public.studio_named_stripe_accounts(uuid)",
   ];
+
   it("E1 only service_role may execute the command; PUBLIC holds nothing", async () => {
     const r = await adminQuery(`select role_name, has_function_privilege(role_name, $1, 'EXECUTE') ok
       from unnest(array['anon','authenticated','service_role']) role_name`, [CMD]);
@@ -413,8 +492,9 @@ describe("J9-E privileges (F1)", () => {
       { role_name: "anon", ok: false }, { role_name: "authenticated", ok: false }, { role_name: "service_role", ok: true },
     ]);
     const acl = await adminQuery(`select array_to_string(proacl, ',') acl from pg_proc where oid = $1::regprocedure`, [CMD]);
-    expect(acl.rows[0].acl).not.toMatch(/(^|,)=X/);
+    expect(acl.rows[0].acl).not.toMatch(/(^|,)=X/); // no PUBLIC entry
   });
+
   it("E2 no role may execute either helper", async () => {
     for (const fn of HELPERS) {
       const r = await adminQuery(`select bool_or(has_function_privilege(role_name, $1, 'EXECUTE')) any_ok
@@ -424,11 +504,13 @@ describe("J9-E privileges (F1)", () => {
       expect(acl.rows[0].acl, fn).toBe("postgres=X/postgres");
     }
   });
+
   it.each(["anon", "authenticated"] as const)("E3 %s cannot call the command", async (role) => {
     const msg = await rejection(asRole(role, (q) => q(
       `select * from public.initialize_studio_payment_jurisdiction_from_history(gen_random_uuid(),'CA','cad','a','r','ref',false,null,null)`)));
     expect(msg).toMatch(/permission denied/);
   });
+
   it("E4 service_role can call it but cannot write either table directly", async () => {
     await asRole("service_role", (q) => q(
       `select * from public.initialize_studio_payment_jurisdiction_from_history(gen_random_uuid(),'CA','cad','a','r','ref',false,null,null)`));
@@ -440,6 +522,10 @@ describe("J9-E privileges (F1)", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// F: two real connections. A holds the command's transaction open; B's
+// statement must be seen WAITING on a lock (pg_stat_activity), never a sleep.
 describe("J9-F concurrency", () => {
   const pools: Pool[] = [];
   afterAll(async () => { for (const p of pools) await p.end(); });
@@ -448,6 +534,7 @@ describe("J9-F concurrency", () => {
     pools.push(p);
     return p.connect();
   }
+  /** pid is waiting on a lock, and `by` is one of the sessions blocking it. */
   async function waitUntilBlocked(pid: number, by: number) {
     for (let i = 0; i < 200; i++) {
       const r = await adminQuery(
@@ -462,6 +549,11 @@ describe("J9-F concurrency", () => {
     }
     throw new Error(`pid ${pid} never blocked on a lock`);
   }
+  /**
+   * The waiter holds the tuple lock on a studio_payment_settings row and waits
+   * only for the holder's transaction: it is queued behind the holder's ROW
+   * lock on settings, not a relation, advisory or other lock the holder has.
+   */
   async function expectWaitingOnSettingsRow(waiter: number, holder: number) {
     const r = await adminQuery(
       `select
@@ -479,6 +571,7 @@ describe("J9-F concurrency", () => {
   async function pidOf(c: PoolClient): Promise<number> {
     return (await c.query(`select pg_backend_pid() pid`)).rows[0].pid as number;
   }
+
   it("F1 a binding committed by a writer that held the studio first is seen by the command", async () => {
     const { s } = await activeCa("f1");
     const a = await conn();
@@ -495,6 +588,7 @@ describe("J9-F concurrency", () => {
       expect((await pending).rows[0].out_result).toBe("refused_test_account_unobserved");
     } finally { a.release(); b.release(); }
   });
+
   it("F1b a writer arriving while the command holds the studio waits, then commits after it", async () => {
     const { s } = await activeCa("f1b");
     const a = await conn();
@@ -511,9 +605,10 @@ describe("J9-F concurrency", () => {
       expect(await jurisdiction(s.studioId)).toEqual({ payment_country: "CA", payment_currency: "cad" });
     } finally { a.release(); b.release(); }
   });
+
   it.each([["same pair", "CA", "cad", "unchanged"], ["different pair", "US", "usd", "changed"]])(
     "F2 set_studio_payment_jurisdiction racing the command (%s) never yields two rows", async (_l, country, currency, expected) => {
-      const s = await studio(`f2-${country}`);
+      const s = await studio(`f2-${country}`); // clean studio: both commands can initialize it
       const a = await conn();
       const b = await conn();
       try {
@@ -529,6 +624,7 @@ describe("J9-F concurrency", () => {
         expect(n.rows[0].n).toBe(1);
       } finally { a.release(); b.release(); }
     });
+
   it("F3/F4 an observation of a settings row waits for the command's commit (rows stay share-locked)", async () => {
     const { s } = await activeCa("f4");
     const t = await bind(s, false, null);
@@ -547,6 +643,12 @@ describe("J9-F concurrency", () => {
       expect((await audit(s.studioId))[0].unobserved_test_accounts_acknowledged).toEqual([t.acct]);
     } finally { a.release(); b.release(); }
   });
+
+  // F5 (Willow's F3 request): the one case only the SECOND settings share lock
+  // covers. B's settings row is uncommitted when A takes the first share lock,
+  // so only the share lock after the studio FOR UPDATE can hold it. Without
+  // that lock (mutant H5) A still sees the row and initializes, but C's
+  // observation of it does not wait.
   it("F5 a settings row committed while the command waits for the studio stays share-locked until the command commits", async () => {
     const { s } = await activeCa("f5");
     const acct = `acct_T${rid()}`;
@@ -572,6 +674,8 @@ describe("J9-F concurrency", () => {
     } finally { a.release(); b.release(); c.release(); }
   });
 });
+
+// ---------------------------------------------------------------------------
 describe("J9-G the money-table universe fails closed (F5)", () => {
   it("an unlisted public table with a currency column refuses initialization", async () => {
     const { s } = await activeCa("g-unlisted");
@@ -584,6 +688,14 @@ describe("J9-G the money-table universe fails closed (F5)", () => {
     }
     expect(await init(s.studioId)).toBe("initialized");
   });
+
+  // THE NAMED EXEMPTION, EXERCISED AGAINST THE REAL COMMAND. The source-contract
+  // test (tests/migrations/0214-history-init-source-contract.test.ts) exempts
+  // `stripe_events` from the checked tables by reading text; that proves what the
+  // list says, not what the function does. stripe_events carries a
+  // stripe_account_id column, so it is money-SHAPED, and the claim is that a
+  // provider report naming an account the studio holds no binding for neither
+  // refuses nor changes the outcome. Only the database can show that.
   it("a stripe_events row naming an unrelated account does not refuse (the exemption is real)", async () => {
     const { s } = await activeCa("g-stripe-events");
     await adminQuery(

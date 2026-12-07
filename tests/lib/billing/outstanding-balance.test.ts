@@ -4,6 +4,7 @@ import {
   outstandingFromLoad,
   type OutstandingInput,
 } from "@/lib/billing/outstanding-balance";
+
 const base: OutstandingInput = {
   status: "completed",
   endsAt: "2026-10-01T15:00:00Z",
@@ -21,6 +22,7 @@ const card = (o: Partial<OutstandingInput["cards"][number]> = {}) => ({
   currency: "cad",
   ...o,
 });
+
 describe("outstandingForAppointment", () => {
   it("unpaid: the whole quote, studio currency", () => {
     expect(outstandingForAppointment(base)).toMatchObject({
@@ -56,6 +58,7 @@ describe("outstandingForAppointment", () => {
       }),
     ).toMatchObject({ kind: "owed", outstandingCents: 10000 });
   });
+  // AO1 (Privacy, #1356): a refund we cannot read is NOT "no refund". It must never let the visit read as fully paid.
   it("a succeeded refund with an unreadable amount is 'amount unavailable', not paid", () => {
     for (const refundAmountCents of [null, undefined as unknown as null, -5]) {
       expect(
@@ -74,6 +77,7 @@ describe("outstandingForAppointment", () => {
       expect(outstandingForAppointment({ ...base, cards: [c] })).toEqual({ kind: "amount_unavailable" });
     }
   });
+  // V-1 (Insurance, #1356): our refund_status and the provider's stripe_refund_status are separate columns; they must agree.
   it("the provider says a refund succeeded (or anything unknown) while ours is not succeeded: 'amount unavailable'", () => {
     for (const ours of [null, "failed"]) {
       for (const provider of ["succeeded", "pending", "requires_action", "some_new_value"]) {
@@ -112,11 +116,13 @@ describe("outstandingForAppointment", () => {
     }
     expect(outstandingForAppointment({ ...base, cards: [card({ status: "pending_stripe" })] })).toEqual({ kind: "amount_unavailable" });
   });
+  // AO2 / U2: every other money form the caller found makes the amount unavailable, never a guess.
   it("any money form this function does not subtract makes the amount unavailable", () => {
     for (const form of ["fee_charge", "booking_charge", "appointment_refund", "dispute", "deleted_session_charge", "session_price_recorded"]) {
       expect(outstandingForAppointment({ ...base, unprovenMoney: [form] })).toEqual({ kind: "amount_unavailable" });
     }
     expect(outstandingForAppointment({ ...base, unprovenMoney: [] })).toMatchObject({ kind: "owed" });
+    // A waived visit is owner-attested as owing nothing, whatever else is recorded.
     expect(outstandingForAppointment({ ...base, unprovenMoney: ["dispute"], settlements: [{ method: "waived", amountCents: 0 }] })).toEqual({ kind: "paid" });
   });
   it("waived owes nothing; still_owes changes no amount", () => {
@@ -137,6 +143,7 @@ describe("outstandingForAppointment", () => {
   it("unknown currency shows no amount", () => {
     expect(outstandingForAppointment({ ...base, studioCurrency: null })).toEqual({ kind: "amount_unavailable" });
   });
+  // U3 (Insurance, #1356): money in two currencies, or in a currency other than the studio's, is never summed.
   it("card money in a currency other than the studio's is 'amount unavailable'", () => {
     expect(outstandingForAppointment({ ...base, studioCurrency: "CAD", cards: [card({ currency: "usd" })] })).toEqual({ kind: "amount_unavailable" });
   });
@@ -165,6 +172,7 @@ describe("outstandingForAppointment", () => {
     expect(outstandingFromLoad({ ok: true, input: base })).toMatchObject({ kind: "owed" });
   });
 });
+
 describe("quoteIsCurrentPrice (OPS ruling, #1356)", () => {
   const base = { status: "completed", endsAt: "2026-11-01T15:00:00Z", now: "2026-11-04T12:00:00Z", studioCurrency: "cad", settlements: [] };
   const card = { status: "succeeded", amountCents: 10000, refundStatus: null, refundAmountCents: null, providerRefundStatus: null, currency: "cad" };

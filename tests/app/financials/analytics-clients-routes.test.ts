@@ -1,9 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 vi.mock("server-only", () => ({}));
+
 import { buildOverview } from "@/lib/business-analytics/overview-model";
 import { resolvePeriod } from "@/lib/business-analytics/period";
+
 const state = vi.hoisted(() => ({
   role: "owner",
   loads: [] as Array<{ raw: unknown; opts: unknown }>,
@@ -11,6 +14,7 @@ const state = vi.hoisted(() => ({
   throwOnWho: null as unknown,
   jurisdiction: 0,
 }));
+
 vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ practitioner: { role: state.role }, studio: { id: "studio-1", timezone: "America/Toronto" } }),
   getCurrentPractitionerWithStudio: async () => {
@@ -30,6 +34,7 @@ vi.mock("@/lib/business-analytics/server/overview-read", () => ({
     return state.result;
   },
 }));
+
 const period = (() => {
   const r = resolvePeriod({ kind: "custom", today: "2026-11-30", from: "2026-11-01", to: "2026-11-30" });
   if (!r.ok) throw new Error(r.error);
@@ -54,12 +59,15 @@ const okRead = () => ({
     clients: { sort: "spend", chip: "all", page: 1, lifetimeHistory: { ok: true, value: { appointments: [], money: { ok: true, value: { cardRows: [], settlementRows: [], legacyFeeRows: [] } as never } } } },
   }),
 });
+
 beforeEach(() => Object.assign(state, { role: "owner", loads: [], result: okRead(), throwOnWho: null, jurisdiction: 0 }));
+
 const ID = "11111111-2222-4333-8444-555555555555";
 const get = async (qs = `?practitioner=${ID}&period=custom&from=2026-11-01&to=2026-11-30`) => {
   const { GET } = await import("@/app/(app)/financials/analytics/clients/export.csv/route");
   return GET(new NextRequest(`http://localhost/financials/analytics/clients/export.csv${qs}`));
 };
+
 describe("the Clients CSV route", () => {
   it("a non-owner is refused with 403 and nothing is read", async () => {
     for (const role of ["practitioner", "assistant", "admin", "", "OWNER"]) {
@@ -96,6 +104,7 @@ describe("the Clients CSV route", () => {
     expect(body).toContain("Clients seen in this period,1");
   });
 });
+
 describe("the Clients CSV route: refusals are 403, failures are 503", () => {
   it("a signed-out or inactive caller is 403, and a failed identity read is 503, not a refusal", async () => {
     const { IdentityRefusalError } = await import("@/lib/supabase/identity-refusal");
@@ -124,6 +133,7 @@ describe("the Clients CSV route: refusals are 403, failures are 503", () => {
     }
   });
 });
+
 describe("the Clients page", () => {
   const page = async (qs: Record<string, string | string[]> = {}) => {
     const mod = await import("@/app/(app)/financials/analytics/clients/page");

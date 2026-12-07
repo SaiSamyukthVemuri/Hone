@@ -18,35 +18,6 @@ import {
   WAITLIST_CONTACT_PROMISE,
 } from "@/lib/waitlist/join-copy";
 
-// ===========================================================================
-// WAIT-04A — THE NEW-JOIN EXPERIENCE
-// ===========================================================================
-//
-// UNWIRED, AND ON PURPOSE. `onSubmit` is a required prop with no default and no
-// server action behind it in this slice. There is no migration here and no
-// column for treatment areas, availability or consent to be written to, so a
-// form that posted them would either drop them silently — the exact fake
-// completeness this slice forbids — or write a shape the database does not
-// have. WAIT-04B binds this after the DB authority exists; until then the only
-// caller is a test.
-//
-// THE SHIPPED FORM IS UNTOUCHED. app/book/[slug]/NewClientWaitlistForm.tsx keeps
-// taking name/email/optional-phone into `join_new_client_waitlist`, exactly as
-// production does today. Replacing it before its commit point can store the new
-// answers would break a live studio's intake to ship a shape.
-//
-// WHAT IS DIFFERENT FROM #683's B4 PROTOTYPE, DELIBERATELY: every control here
-// has a real handler. A presentational component with no `onClick` anywhere
-// looks finished, tests green, and then costs a second pass to make clickable.
-// The seam that matters is DATA — no fetch, no action, no server import — not
-// interaction.
-//
-// COPY DISCIPLINE INHERITED FROM THE SHIPPED FORM AND EXTENDED. Nothing says
-// "fully booked". Nothing exposes utilization, capacity, queue size, lead
-// times or workload. Nothing promises a date, a position, priority or
-// acceptance. And this slice adds one more: nothing ASKS how urgent it is.
-// ===========================================================================
-
 const CARD_BG = "#FAFAF7";
 const CARD_BORDER = "#E5E2D9";
 const INK = "#0A0A0A";
@@ -54,16 +25,6 @@ const MUTED = "#6B6B6B";
 
 export type JoinSubmitResult = { ok: true } | { ok: false; error: string };
 
-/**
- * The confirmation surface.
- *
- * Separated and prop-thin for the same structural reason the shipped form
- * separates its own: it receives ONLY the studio name, so no rendering of it
- * can vary with which database outcome occurred. A newly created entry and an
- * already-waiting duplicate must be indistinguishable here — on a public,
- * unauthenticated form, copy that told them apart would let anyone type an
- * address and learn whether that person had asked this studio for treatment.
- */
 export function WaitlistJoinedPanel({ studioName }: { studioName: string }) {
   return (
     <div
@@ -79,10 +40,6 @@ export function WaitlistJoinedPanel({ studioName }: { studioName: string }) {
       >
         {JOINED_HEADING}
       </h2>
-      {/* The promise is rendered VERBATIM from the copy module. An earlier
-          revision lower-cased its first word to splice it after the studio
-          name, which made the one sentence this feature is judged on a product
-          of two string operations. The studio name gets its own line instead. */}
       <p className="text-[15px] leading-[1.6]" style={{ color: INK }}>
         {WAITLIST_CONTACT_PROMISE}
       </p>
@@ -103,18 +60,8 @@ export function WaitlistJoinForm({
   collectsSmsConsent,
 }: {
   studioName: string;
-  /** Bound in WAIT-04B. Receives a VALIDATED profile — never a raw draft. */
   onSubmit: (profile: WaitlistJoinProfile) => Promise<JoinSubmitResult>;
-  /** Test seam. Production opens blank. */
   initialDraft?: JoinProfileDraft;
-  /**
-   * Whether this surface may ASK for operational-SMS consent.
-   *
-   * REQUIRED and passed straight to `ProfileFields`. It is a property of the
-   * BINDING, not of the form: consent is askable only where an inbound STOP
-   * can reach this row. The server that renders the page decides it from
-   * `ProfileAdapterCapabilities.recordsSmsConsent`; the client never infers it.
-   */
   collectsSmsConsent: boolean;
 }) {
   const [draft, setDraft] = useState<JoinProfileDraft>(
@@ -127,14 +74,9 @@ export function WaitlistJoinForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
-    // Belt and braces against a double submit, matching the shipped form: the
-    // CTA is disabled while pending AND the handler refuses a second transition.
     if (submitting) return;
     setFormError(null);
 
-    // CLIENT VALIDATION IS A COURTESY, NOT THE AUTHORITY. It exists so someone
-    // is told about a blank field without a round trip. The server revalidates
-    // the same submission independently; nothing downstream may trust this.
     const validated = validateJoinProfileDraft(draft);
     if (!validated.ok) {
       setErrors(validated.errors);
@@ -179,19 +121,10 @@ export function WaitlistJoinForm({
         errors={errors}
         onChange={setDraft}
         disabled={submitting}
-        // A JOIN-SUPPLIED NUMBER IS A CANDIDATE TOO. This form proves no
-        // possession of what is typed into it, so treating its mobile as
-        // verified would not remove the wrong-recipient defect — it would move
-        // it here, where anyone could enrol a victim against a phone they
-        // control. The copy says so rather than implying a text will follow.
         collectsSmsConsent={collectsSmsConsent}
         showMobileCandidateNote
       />
 
-      {/* CTA AND DISCLOSURE ARRIVE TOGETHER. This surface no longer owns either
-          one separately — the previous revision hand-rolled the button and then
-          hand-rolled a notice beside it, which is exactly how the sibling surface
-          came to have one without the other. */}
       <PublicCollectionSubmit
         collectsSmsConsent={collectsSmsConsent}
         studioName={studioName}

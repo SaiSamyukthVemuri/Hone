@@ -4,7 +4,9 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { OverInviteConfirm } from "@/components/waitlist/over-invite-confirm";
 import { buildOverInvitePreview } from "@/lib/waitlist/over-invite-preview";
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -30,6 +32,7 @@ const enter = (el: Element) => {
   act(() => void el.dispatchEvent(ev));
   return ev.defaultPrevented;
 };
+
 describe("OverInviteConfirm form-level Enter guard", () => {
   it("Enter on a checkbox, a text box or the confirmation box is blocked", () => {
     const h = mount();

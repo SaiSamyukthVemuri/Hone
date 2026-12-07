@@ -2,12 +2,17 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { weekRangeLabel } from "@/app/(app)/calendar/calendar-format";
+
+// Desktop PR A: a Google/Apple-style calendar toolbar (Today · ‹ › · visible
+// date range · Week/Month toggle) shared by the week + month renders.
+// Presentational only — no booking/view-resolution/param changes.
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const PAGE = read("app/(app)/calendar/page.tsx");
 const TOOLBAR = read("app/(app)/calendar/CalendarToolbar.tsx");
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
+
 describe("weekRangeLabel — Google-style visible date range", () => {
   it("same month", () => {
     expect(weekRangeLabel("2026-07-07", "2026-07-13")).toBe("Jul 7 – 13, 2026");
@@ -23,6 +28,7 @@ describe("weekRangeLabel — Google-style visible date range", () => {
     );
   });
 });
+
 describe("toolbar renders Today, prev/next, date range, and the view toggle", () => {
   it("shows Today + accessible previous/next controls", () => {
     expect(TOOLBAR).toMatch(/>\s*Today\s*</);
@@ -40,12 +46,15 @@ describe("toolbar renders Today, prev/next, date range, and the view toggle", ()
     expect(TOOLBAR).toMatch(/hideStepNavOnMobile \? "hidden md:flex" : "flex"/);
   });
 });
+
 describe("page wires the toolbar for both views with existing params", () => {
   it("week view passes the week range + week/month hrefs + hides step nav on mobile", () => {
     expect(PAGE).toMatch(
       /<CalendarToolbar[\s\S]*?view="week"[\s\S]*?rangeLabel=\{weekRangeLabel\(weekStart, weekEnd\)\}[\s\S]*?hideStepNavOnMobile/,
     );
     expect(PAGE).toMatch(/prevHref=\{withSelection\(`\/calendar\?week=\$\{prevWeek\}\$\{gridParam\}`, sidebar\.param\)\}/);
+    // Explicit view=week: a bare /calendar is the initial entry, which opens the
+    // Day view on a team studio (HON-48), so "Today" must name the week.
     expect(PAGE).toMatch(/todayHref=\{withSelection\(`\/calendar\?view=week\$\{gridParam\}`, sidebar\.param\)\}/);
   });
   it("month view passes the month label + month nav, step nav visible", () => {
@@ -56,6 +65,7 @@ describe("page wires the toolbar for both views with existing params", () => {
     expect(PAGE).toMatch(/hideStepNavOnMobile=\{false\}/);
   });
 });
+
 describe("nothing else changed", () => {
   it("mobile #380 day view + desktop week grid + month still render", () => {
     expect(PAGE).toMatch(/<CalendarMobileDayView/);

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 vi.mock("server-only", () => ({}));
+
 const h = vi.hoisted(() => ({
   studio: { id: "s", name: "S", postcare_contact_email: null, owner_email: null } as unknown,
   deliveries: [] as { recipientEmail: string }[],
@@ -7,6 +9,7 @@ const h = vi.hoisted(() => ({
   readerCalls: [] as string[],
   retryDeliver: [] as unknown[],
 }));
+
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     const q: Record<string, unknown> = {};
@@ -22,7 +25,9 @@ vi.mock("@/lib/waitlist/invite-to-book-adapter", () => ({
   },
   recordObservedDelivery: async () => {},
 }));
+
 const { deliverIssued } = await import("@/lib/waitlist/over-invite-deliver");
+
 const issued = (deliveryEmail: string | null) => ({ invitationId: "inv", rawToken: "tok", issuedAt: new Date("2026-01-01T00:00:00Z"), expiresAt: new Date("2026-01-02T00:00:00Z"), deliveryEmail, deliveryName: null });
 const reader = (answer: { data: unknown; error: unknown }) => {
   const q: Record<string, unknown> = {};
@@ -30,7 +35,10 @@ const reader = (answer: { data: unknown; error: unknown }) => {
   q.maybeSingle = async () => answer;
   return { from: (t: string) => { h.readerCalls.push(t); return q; } } as never;
 };
+
 beforeEach(() => { h.deliveries = []; h.readerCalls = []; h.deliverState = "accepted"; h.studio = { id: "s", name: "S", postcare_contact_email: null, owner_email: null }; });
+
+// deliverIssued is mocked in every other unit test, so these are the only ones that pin where the recipient address comes from.
 describe("deliverIssued: where the recipient address comes from", () => {
   it("uses the address the admit command returned, and reads nothing else", async () => {
     expect(await deliverIssued("s", issued("a@b.co"), "e", reader({ data: { email: "other@b.co" }, error: null }))).toBe("accepted");

@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 import { getNextVisitsForRoster, type NextRosterVisit } from "@/lib/dashboard/next-visit-for-roster";
+
 const studio = "test-studio";
 const time = (hours: number, minutes = 0) => new Date(Date.UTC(2026, 10, 24, hours, minutes)).toISOString();
 type VisitFixture = NextRosterVisit & { client_id: string; status: string; studio_id: string };
@@ -10,6 +11,9 @@ function visit(id: string, client_id: string, starts_at: string, status = "confi
     service: { name: "Test treatment" }, practitioner: { display_name: "Test practitioner" },
   };
 }
+
+// Exercise the PostgREST builder as well as the selection rule. Its embedded order and limit belong
+// to each client; setting a limit on the parent query would discard entire clients instead.
 function database(records: ReturnType<typeof visit>[], failOnRequest = 0) {
   const requests: URL[] = [];
   const supabase = createClient("http://example.test", "fixture-key", { global: { fetch: async url => {
@@ -32,6 +36,7 @@ function database(records: ReturnType<typeof visit>[], failOnRequest = 0) {
   } } });
   return { supabase, requests };
 }
+
 describe("next visit for each dashboard appointment", () => {
   it("chooses the next confirmed visit by client after now and the viewed visit, with stable simultaneous starts", async () => {
     const early = visit("past", "a", time(8));
@@ -62,6 +67,7 @@ describe("next visit for each dashboard appointment", () => {
       id: "unassigned", starts_at: time(15), duration_minutes: 30, service: null, practitioner: null,
     });
   });
+
   it("still finds a following visit for a later source past a full first page", async () => {
     const first = visit("am", "a", time(8));
     const late = visit("pm", "a", time(16));

@@ -3,7 +3,30 @@ import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
 import { renderToReadableStream } from "react-dom/server";
 import type { ReactElement } from "react";
+
+// SEC-002 request level: a document request and an RSC request for every
+// /admin page that reads through the service-role client, for an ordinary
+// member of each of two synthetic studios, a deactivated member, a former
+// platform admin and the current platform admin.
+//
+// tests/app/admin/ops-alerts-page.test.ts proves the loaders with the guard
+// itself mocked. Here the REAL pieces run in request order: the middleware
+// matcher (unstable_doesMiddlewareMatch), the real middleware, then, for a
+// request the middleware lets through, the real /admin layout and page as Next
+// starts them. A document request starts the layout and page concurrently; an
+// RSC request for a soft navigation reuses the already-rendered layout, so only
+// the page runs and its own gate is the only one. lib/admin.ts isAdmin runs
+// with a synthetic ADMIN_EMAILS under NODE_ENV=production, and
+// lib/supabase/server.ts and next/navigation are real.
+//
+// Stubbed: the external boundaries (@supabase/ssr, next/headers) and the
+// service-role constructor, which counts every construction and serves only
+// rows carrying PRIVILEGED. A refusal must leave that count at 0, and the
+// response it produces must not contain the marker. The admin control proves
+// the counter and the marker are live (both observed on the same harness).
+
 const PRIVILEGED = "PRIVILEGED-SENTINEL-7f3a";
+
 const h = vi.hoisted(() => ({
   user: null as { id: string; email: string } | null,
   memberships: [] as { studio_id: string }[],
@@ -12,6 +35,7 @@ const h = vi.hoisted(() => ({
   createServerClient: vi.fn(),
   cookies: vi.fn(),
 }));
+
 vi.mock("@supabase/ssr", () => ({ createServerClient: h.createServerClient }));
 vi.mock("next/headers", () => ({ cookies: h.cookies }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -20,8 +44,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     return privilegedClient();
   },
 }));
+
 import { config as middlewareConfig, middleware } from "@/middleware";
 import AdminLayout from "@/app/admin/layout";
+
+// Every row the service-role client serves carries the marker in its text
+// fields, so any privileged read that reached a response body would show it.
 function privilegedRow(table: string): Record<string, unknown> {
   const now = new Date("2026-10-24T00:00:00Z").toISOString();
   return {
@@ -46,6 +74,7 @@ function privilegedRow(table: string): Record<string, unknown> {
     resolved_at: null,
   };
 }
+
 function privilegedClient() {
   const from = (table: string) => {
     h.tables.push(table);
@@ -69,6 +98,10 @@ function privilegedClient() {
   };
   return { from, rpc: () => Promise.resolve({ data: null, error: null }) };
 }
+
+// The RLS-scoped client the middleware and lib/supabase/server.ts build. The
+// practitioners read returns the caller's ACTIVE memberships, which is what the
+// real `.eq("user_id", ...).eq("active", true)` under RLS yields.
 function rlsClient() {
   const query = {
     select: () => query,
@@ -83,15 +116,19 @@ function rlsClient() {
     from: () => query,
   };
 }
+
 const ORIGIN = "https://hone.test";
 const OPERATOR = "operator@platform.test";
+
 type Identity = {
   label: string;
   email: string;
   memberships: { studio_id: string }[];
 };
+
 const STUDIO_A = "synthetic-studio-a";
 const STUDIO_B = "synthetic-studio-b";
+
 const ORDINARY_A: Identity = {
   label: "ordinary member of studio A",
   email: "member@studio-a.test",
@@ -102,11 +139,15 @@ const ORDINARY_B: Identity = {
   email: "member@studio-b.test",
   memberships: [{ studio_id: STUDIO_B }],
 };
+// Deactivated: practitioners.active = false, so the active-membership read is empty.
 const DEACTIVATED: Identity = {
   label: "deactivated member",
   email: "deactivated@studio-a.test",
   memberships: [],
 };
+// Former platform admin: removed from ADMIN_EMAILS, still an active member of
+// studio B, so the middleware lets them through and only the layout and the
+// page can refuse.
 const FORMER_ADMIN_MEMBER: Identity = {
   label: "former platform admin who is still a studio member",
   email: "former-operator@platform.test",
@@ -122,12 +163,15 @@ const ADMIN: Identity = {
   email: OPERATOR,
   memberships: [],
 };
+
 type PageCase = {
   path: string;
   load: () => Promise<{ default: (props: never) => Promise<ReactElement> }>;
   props: () => unknown;
+  // How the page's own gate refuses.
   refusal: "not-found" | "redirect:/no-access";
 };
+
 const PAGES: PageCase[] = [
   {
     path: "/admin",
@@ -172,7 +216,9 @@ const PAGES: PageCase[] = [
     refusal: "not-found",
   },
 ];
+
 type Kind = "document" | "rsc";
+
 function headersFor(kind: Kind, path: string): Record<string, string> {
   if (kind === "document") {
     return {
@@ -181,6 +227,7 @@ function headersFor(kind: Kind, path: string): Record<string, string> {
       "sec-fetch-mode": "navigate",
     };
   }
+  // What the App Router client sends for a soft navigation to `path`.
   return {
     accept: "*/*",
     rsc: "1",
@@ -190,6 +237,7 @@ function headersFor(kind: Kind, path: string): Record<string, string> {
     "next-url": path.split("?")[0],
   };
 }
+
 function requestFor(kind: Kind, path: string): NextRequest {
   const url = new URL(path, ORIGIN);
   if (kind === "rsc") url.searchParams.set("_rsc", "sec002");
@@ -197,9 +245,11 @@ function requestFor(kind: Kind, path: string): NextRequest {
     headers: headersFor(kind, path),
   });
 }
+
 type Outcome =
   | { stage: "middleware"; status: number; location: string | null; body: string }
   | { stage: "render"; status: number; location: string | null; body: string };
+
 function refusalFromThrown(error: unknown): { status: number; location: string | null } | null {
   const digest = (error as { digest?: unknown } | null)?.digest;
   if (typeof digest !== "string") return null;
@@ -210,6 +260,9 @@ function refusalFromThrown(error: unknown): { status: number; location: string |
   }
   return null;
 }
+
+// Runs one request through the real matcher, the real middleware and, when the
+// middleware passes it on, the real layout and page as Next would start them.
 async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
   const request = requestFor(kind, page.path);
   expect(
@@ -219,6 +272,7 @@ async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
       headers: headersFor(kind, page.path),
     }),
   ).toBe(true);
+
   const res = await middleware(request);
   if (res.headers.get("x-middleware-next") !== "1") {
     return {
@@ -228,11 +282,16 @@ async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
       body: await res.text(),
     };
   }
+
   const { default: Page } = await page.load();
   const pageRun = Page(page.props() as never);
   const runs: Promise<ReactElement>[] =
     kind === "document" ? [AdminLayout({ children: null }), pageRun] : [pageRun];
   const settled = await Promise.allSettled(runs);
+
+  // Next answers with the first refusal any started segment throws. The page's
+  // own outcome is always reported too, because on a soft navigation it is the
+  // only gate.
   for (const s of settled) {
     if (s.status === "rejected") {
       const refusal = refusalFromThrown(s.reason);
@@ -249,9 +308,13 @@ async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
     stage: "render",
     status: 200,
     location: null,
+    // Include streamed sections and finish this request before simulating revocation.
     body: await new Response(await renderToReadableStream(pageResult.value)).text(),
   };
 }
+
+// Page-only gate, independent of the layout: what the page itself throws when
+// the layout's redirect is not in the request at all.
 async function pageGate(page: PageCase): Promise<{ status: number; location: string | null }> {
   const { default: Page } = await page.load();
   try {
@@ -263,11 +326,14 @@ async function pageGate(page: PageCase): Promise<{ status: number; location: str
   }
   return { status: 200, location: null };
 }
+
 function signIn(identity: Identity) {
   h.user = { id: `user-${identity.label.replace(/\W+/g, "-")}`, email: identity.email };
   h.memberships = identity.memberships;
 }
+
 let consoleError: ReturnType<typeof vi.spyOn>;
+
 beforeEach(() => {
   h.user = null;
   h.memberships = [];
@@ -283,11 +349,14 @@ beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key-not-used");
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   consoleError.mockRestore();
 });
+
 const KINDS: Kind[] = ["document", "rsc"];
+
 describe("SEC-002 request level: refused before the middleware lets the request reach /admin", () => {
   for (const identity of [DEACTIVATED, FORMER_ADMIN_NO_STUDIO]) {
     for (const page of PAGES) {
@@ -304,6 +373,7 @@ describe("SEC-002 request level: refused before the middleware lets the request 
       }
     }
   }
+
   for (const page of PAGES) {
     for (const kind of KINDS) {
       it(`signed out: ${kind} ${page.path} -> 307 /login, no privileged read`, async () => {
@@ -317,6 +387,7 @@ describe("SEC-002 request level: refused before the middleware lets the request 
     }
   }
 });
+
 describe("SEC-002 request level: studio members pass the middleware and are refused by layout and page", () => {
   for (const identity of [ORDINARY_A, ORDINARY_B, FORMER_ADMIN_MEMBER]) {
     for (const page of PAGES) {
@@ -324,12 +395,14 @@ describe("SEC-002 request level: studio members pass the middleware and are refu
         signIn(identity);
         const out = await serve("document", page);
         expect(out.stage).toBe("render");
+        // The layout's redirect to /dashboard is the first segment to settle.
         expect(out.status).toBe(307);
         expect(out.location).toBe("/dashboard");
         expect(out.body).not.toContain(PRIVILEGED);
         expect(h.adminConstructions).toBe(0);
         expect(h.tables).toEqual([]);
       });
+
       it(`${identity.label}: RSC ${page.path} is refused by the page alone, no privileged read`, async () => {
         signIn(identity);
         const out = await serve("rsc", page);
@@ -347,6 +420,7 @@ describe("SEC-002 request level: studio members pass the middleware and are refu
       });
     }
   }
+
   it("the page gate alone also refuses for a document request, so the layout is not load-bearing", async () => {
     for (const identity of [ORDINARY_A, ORDINARY_B, FORMER_ADMIN_MEMBER]) {
       signIn(identity);
@@ -358,6 +432,7 @@ describe("SEC-002 request level: studio members pass the middleware and are refu
     expect(h.adminConstructions).toBe(0);
   });
 });
+
 describe("SEC-002 request level: the current platform admin (positive control)", () => {
   for (const page of PAGES) {
     for (const kind of KINDS) {
@@ -371,6 +446,7 @@ describe("SEC-002 request level: the current platform admin (positive control)",
       });
     }
   }
+
   it.each(["/admin/ops-alerts", "/admin/audit", `/admin/studios/${STUDIO_B}`])(
     "the privileged marker reaches the %s body for the admin, so the absence checks are not vacuous",
     async (path) => {
@@ -381,8 +457,16 @@ describe("SEC-002 request level: the current platform admin (positive control)",
     },
   );
 });
+
+// E-GAP (SEC-002): ONE session, minted while its holder is a platform operator,
+// then revoked. The identities above are separate users, so none of them
+// proves that the SAME signed-in session (same user id, same cookies) loses
+// admin access on its next request. Revocation is removing the address from
+// ADMIN_EMAILS (lib/admin.ts reads it on every call), or ADMIN_EMAILS becoming
+// empty in production, which fails closed. Nothing about the session changes.
 describe("SEC-002 request level: a session minted while operator is refused after revocation", () => {
   const SAME_SESSION_USER = { id: "user-revoked-operator-session", email: OPERATOR };
+
   function mintOperatorSession(memberships: { studio_id: string }[]) {
     h.user = SAME_SESSION_USER;
     h.memberships = memberships;
@@ -391,10 +475,12 @@ describe("SEC-002 request level: a session minted while operator is refused afte
     h.adminConstructions = 0;
     h.tables = [];
   }
+
   const revocations: Array<[string, () => void]> = [
     ["removed from ADMIN_EMAILS", () => vi.stubEnv("ADMIN_EMAILS", "second-operator@platform.test")],
     ["ADMIN_EMAILS emptied in production", () => vi.stubEnv("ADMIN_EMAILS", "")],
   ];
+
   for (const [revocation, revoke] of revocations) {
     for (const page of PAGES) {
       for (const kind of KINDS) {
@@ -403,6 +489,7 @@ describe("SEC-002 request level: a session minted while operator is refused afte
           const before = await serve(kind, page);
           expect(before.status).toBe(200);
           expect(h.adminConstructions).toBeGreaterThan(0);
+
           revoke();
           resetPrivilegedCounters();
           expect(h.user).toBe(SAME_SESSION_USER);
@@ -414,11 +501,13 @@ describe("SEC-002 request level: a session minted while operator is refused afte
           expect(h.adminConstructions).toBe(0);
           expect(h.tables).toEqual([]);
         });
+
         it(`still a studio member, ${revocation}: ${kind} ${page.path} is served before, refused after, by layout and page`, async () => {
           mintOperatorSession([{ studio_id: STUDIO_B }]);
           const before = await serve(kind, page);
           expect(before.status).toBe(200);
           expect(h.adminConstructions).toBeGreaterThan(0);
+
           revoke();
           resetPrivilegedCounters();
           expect(h.user).toBe(SAME_SESSION_USER);
@@ -440,6 +529,7 @@ describe("SEC-002 request level: a session minted while operator is refused afte
       }
     }
   }
+
   it("covers EVERY admin page on disk, both request kinds, both revocations", async () => {
     const { readdirSync } = await import("node:fs");
     const { join, relative, resolve } = await import("node:path");

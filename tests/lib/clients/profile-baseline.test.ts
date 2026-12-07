@@ -22,6 +22,10 @@ import {
   CONFLICT_CONTEXT_CHARS,
   type ProfileBaseline,
 } from "@/lib/clients/profile-baseline";
+
+// Identity readiness (Privacy R1/R2, Insurance C-3/C-4/C-5): the profile save writes only what the staff member
+// changed, and only while the stored value is still what their page loaded. Synthetic values only.
+
 const LOADED: ProfileBaseline = {
   name: "Dana Reyes", preferred_name: "Dee", pronouns: "she/her", date_of_birth: "1990-01-02", phone: "604-555-0100",
   email: "dana@example.test", address: "1 Test St", fitzpatrick_type: 3, allergies: "none", emergency_contact_name: "Sam",
@@ -32,6 +36,7 @@ const fd = (fields: Record<string, string>) => {
   for (const [k, v] of Object.entries(fields)) f.set(k, v);
   return f;
 };
+
 describe("baseline wire format", () => {
   it("round-trips the loaded row and refuses anything that is not a complete baseline", () => {
     expect(parseBaseline(JSON.stringify(baselineFromRow({ ...LOADED, skin_notes: "legacy", id: "x" })))).toEqual(LOADED);
@@ -41,41 +46,50 @@ describe("baseline wire format", () => {
     }
   });
 });
+
 describe("planProfileUpdate writes only submitted, changed fields", () => {
   it("an omitted field is never a candidate: nothing is written for it", () => {
     const plan = planProfileUpdate(fd({ pronouns: "they/them" }), LOADED);
     expect(plan).toEqual({ ok: true, patch: { pronouns: "they/them" }, conditions: [{ key: "pronouns", value: "she/her" }] });
   });
+
   it("a submission equal to the loaded values changes nothing", () => {
     const same = fd({ name: "Dana Reyes", preferred_name: "Dee", phone: "604-555-0100", fitzpatrick_type: "3", email: " dana@example.test " });
     expect(planProfileUpdate(same, LOADED)).toEqual({ ok: true, patch: {}, conditions: [] });
   });
+
   it("a stale tab cannot blank a value that a newer edit set: its blank is a change against ITS baseline only", () => {
+    // The tab loaded phone = null; someone else then stored a phone. This tab submits phone "" (unchanged for it).
     const stale: ProfileBaseline = { ...LOADED, phone: null };
     expect(planProfileUpdate(fd({ phone: "", address: "2 New Rd" }), stale)).toEqual({
       ok: true, patch: { address: "2 New Rd" }, conditions: [{ key: "address", value: "1 Test St" }],
     });
   });
+
   it("each changed column carries the value it must still hold", () => {
     const plan = planProfileUpdate(fd({ phone: "778-555-0123", fitzpatrick_type: "4", allergies: "" }), LOADED);
     expect(plan).toMatchObject({ ok: true, patch: { phone: "778-555-0123", fitzpatrick_type: 4, allergies: null } });
     if (plan.ok) {
       expect(plan.conditions).toEqual([
         { key: "phone", value: "604-555-0100" }, { key: "fitzpatrick_type", value: 3 }, { key: "allergies", value: "none" },
+        // phone is an identity field: the other two identity fields are guarded for the duplicate check
         { key: "name", value: "Dana Reyes", guard: true }, { key: "date_of_birth", value: "1990-01-02", guard: true },
       ]);
     }
   });
+
   it("name is required when submitted, and a too-long preferred name is refused, never cut", () => {
     expect(planProfileUpdate(fd({ name: "   " }), LOADED)).toEqual({ ok: false, error: "Name is required." });
     expect(planProfileUpdate(fd({ preferred_name: "x".repeat(201) }), LOADED)).toMatchObject({ ok: false });
   });
+
   it("an old tab's name field never touches the preferred or legal names; those are other keys entirely", () => {
     const plan = planProfileUpdate(fd({ name: "Dana R. Reyes", legal_given_name: "Injected", legal_family_name: "Name" }), LOADED);
     expect(plan).toMatchObject({ ok: true, patch: { name: "Dana R. Reyes" } });
     if (plan.ok) expect(Object.keys(plan.patch)).toEqual(["name"]);
   });
 });
+
 describe("clearing the preferred name is an explicit action", () => {
   it("a blank without the explicit flag is refused", () => {
     expect(planProfileUpdate(fd({ preferred_name: "" }), LOADED)).toEqual({ ok: false, error: CLEAR_PREFERRED_ERROR });
@@ -92,6 +106,7 @@ describe("clearing the preferred name is an explicit action", () => {
     expect(planProfileUpdate(fd({ clear_preferred_name: "yes" }), LOADED)).toMatchObject({ ok: true, patch: {} });
   });
 });
+
 describe("conflict review after a zero-row write", () => {
   it("names only the fields that no longer hold the loaded value, with both sides", () => {
     const plan = planProfileUpdate(fd({ phone: "778-555-0123", address: "2 New Rd" }), LOADED);
@@ -106,6 +121,7 @@ describe("conflict review after a zero-row write", () => {
     expect(adoptCurrent(LOADED, [{ key: "allergies", label: "Allergies", current: "", yours: "x" }]).allergies).toBeNull();
   });
 });
+
 describe("identity fields are guarded together (Codex P2: the checked combination is the saved one)", () => {
   it("changing only the name also guards the stored phone and date of birth", () => {
     const plan = planProfileUpdate(fd({ name: "Dana R. Reyes" }), LOADED);
@@ -130,14 +146,17 @@ describe("identity fields are guarded together (Codex P2: the checked combinatio
     ]);
   });
 });
+
 describe("guard conflict, then Save again (Insurance Q-3)", () => {
   it("after the guard field is adopted, the same edit saves with no conflict against the stored row", () => {
     const edit = { name: "Dana R. Reyes" };
     const plan = planProfileUpdate(fd(edit), LOADED);
     if (!plan.ok) throw new Error("plan");
+    // Someone else moved the phone after this page loaded.
     const stored = { name: "Dana Reyes", phone: "604-555-0199", date_of_birth: "1990-01-02" };
     const conflicts = describeConflicts(plan, stored);
     expect(conflicts).toEqual([{ key: "phone", label: "Phone", current: "604-555-0199", yours: "604-555-0100", guard: true }]);
+    // The form adopts the current value (never writes the old one back) and the person presses Save again.
     const adopted = adoptCurrent(LOADED, conflicts);
     expect(adopted.phone).toBe("604-555-0199");
     const again = planProfileUpdate(fd({ ...edit, phone: "604-555-0199" }), adopted);
@@ -147,6 +166,7 @@ describe("guard conflict, then Save again (Insurance Q-3)", () => {
     expect(describeConflicts(again, stored)).toEqual([]);
   });
 });
+
 describe("a large stored profile stays editable (Codex P2: the old 20,000-character cap)", () => {
   it("round-trips a baseline with a >20k allergies field and a >20k address, and a small edit still plans", () => {
     const big = { ...LOADED, allergies: "a".repeat(25_000), address: "b".repeat(30_000) };
@@ -160,6 +180,7 @@ describe("a large stored profile stays editable (Codex P2: the old 20,000-charac
     expect(parseBaseline(JSON.stringify({ ...LOADED, allergies: "a".repeat(MAX_BASELINE_CHARS) }))).toBeNull();
   });
 });
+
 describe("a long field changed underneath is a conflict, not a silent overwrite (Privacy R1)", () => {
   const big = { ...LOADED, allergies: "a".repeat(25_000) };
   const plan = (() => {
@@ -167,6 +188,7 @@ describe("a long field changed underneath is a conflict, not a silent overwrite 
     if (!p.ok) throw new Error("plan");
     return p;
   })();
+  // The long field is compared by value (inside the 0281 function in production); here only the conflict wording.
   const unconditioned = plan.conditions.filter((c) => c.key === "allergies");
   const check = (stored: Record<string, unknown>) => describeConflicts({ ...plan, conditions: unconditioned }, stored);
   it("only the long field is checked by reading; the short field keeps its URL condition", () => {
@@ -181,6 +203,7 @@ describe("a long field changed underneath is a conflict, not a silent overwrite 
     expect(check({ allergies: null })).toHaveLength(1);
   });
 });
+
 describe("the conflict panel shows the DIFFERING region of a long value (Insurance M-4, M-6)", () => {
   const base = "x".repeat(10_000);
   it("short pairs are shown whole, empty as (empty)", () => {
@@ -237,16 +260,19 @@ describe("the conflict panel shows the DIFFERING region of a long value (Insuran
     expect(CONFLICT_FULL_CHARS).toBeLessThan(base.length);
   });
 });
+
 describe("two distant edits cannot hide the second one (Insurance M-8, M-9, M-10, M-11)", () => {
   const mid = "m".repeat(3_000);
   const now = "FIRST-EDIT" + mid + "tail";
   const yours = "first" + mid + "tail-SECOND-EDIT";
   const conflict = { key: "allergies" as const, current: now, yours };
+
   it("edits further apart than the cap produce a clipped, truncated region on both sides", () => {
     const p = conflictPreview(now, yours);
     expect(p.current.clipped && p.yours.clipped).toBe(true);
     expect(p.current.regionTruncated).toBe(true);
     expect(p.yours.regionTruncated).toBe(true);
+    // the second edit is NOT in the preview: that is exactly why the person must open the full text
     expect(p.yours.text).not.toContain("SECOND-EDIT");
     expect(p.yours.full).toContain("SECOND-EDIT");
     expect(needsFullTextOpen(conflict)).toBe(true);
@@ -262,7 +288,7 @@ describe("two distant edits cannot hide the second one (Insurance M-8, M-9, M-10
     const yrs = conflictOpenedKey("allergies", "yours");
     expect(sidesToOpen(conflict)).toEqual(["current", "yours"]);
     expect(applyMineAllowed([conflict], new Set())).toBe(false);
-    expect(applyMineAllowed([conflict], new Set([conflictOpenedKey("pronouns", "current")]))).toBe(false);
+    expect(applyMineAllowed([conflict], new Set([conflictOpenedKey("pronouns", "current")]))).toBe(false); // another field's expand does not release it
     expect(applyMineAllowed([conflict], new Set([cur]))).toBe(false);
     expect(applyMineAllowed([conflict], new Set([yrs]))).toBe(false);
     expect(applyMineAllowed([conflict], new Set([cur, yrs]))).toBe(true);
@@ -276,12 +302,13 @@ describe("two distant edits cannot hide the second one (Insurance M-8, M-9, M-10
   });
   it("clips on code points: an emoji at the cut is never split into a lone surrogate", () => {
     const emoji = "😀";
+    // put astral characters across the region boundaries
     const a = emoji.repeat(2_000) + "A" + emoji.repeat(2_000);
     const b = emoji.repeat(2_000) + "B" + emoji.repeat(2_000);
     const p = conflictPreview(a, b);
     for (const side of [p.current, p.yours]) {
-      expect(side.text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
-      expect(side.text).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+      expect(side.text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/); // no lone high surrogate
+      expect(side.text).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/); // no lone low surrogate
     }
     expect(p.current.text).toContain("A");
     expect(p.yours.text).toContain("B");
@@ -296,9 +323,12 @@ describe("two distant edits cannot hide the second one (Insurance M-8, M-9, M-10
     expect(p.current.text).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
   });
 });
+
 describe("asymmetric conflicts are never a dead end (Insurance N-1, Privacy Z1)", () => {
+  // "now" is short and shown whole; "your change" is long, far-apart, and clipped. A side shown whole counts as seen.
   const yours = "FIRST" + "m".repeat(3_000) + "LAST";
   const conflict = { key: "allergies" as const, current: "latex", yours };
+
   it("only the clipped side must be opened; the whole side is already seen", () => {
     const p = previewFor(conflict);
     expect(p.current.clipped).toBe(false);
@@ -322,6 +352,7 @@ describe("asymmetric conflicts are never a dead end (Insurance N-1, Privacy Z1)"
     expect(p.yours.full.slice(p.yours.diffStart, p.yours.diffEnd)).toBe("BBB");
   });
 });
+
 describe("whitespace-only conflicts are labelled (Insurance N-3)", () => {
   it("flags a pair that differs only in spaces or line breaks, short or long", () => {
     expect(conflictPreview("a b", "a  b").whitespaceOnly).toBe(true);
@@ -333,11 +364,12 @@ describe("whitespace-only conflicts are labelled (Insurance N-3)", () => {
   });
   it("does not flag a real difference or an identical pair", () => {
     expect(conflictPreview("a b", "a c").whitespaceOnly).toBe(false);
-    expect(conflictPreview("a b", "ab").whitespaceOnly).toBe(false);
+    expect(conflictPreview("a b", "ab").whitespaceOnly).toBe(false); // N5-2: removing the only space is a real change
     expect(conflictPreview("a b", "a b").whitespaceOnly).toBe(false);
     expect(conflictPreview("latex", "").whitespaceOnly).toBe(false);
   });
 });
+
 describe("preview memoisation (N-4/Z2)", () => {
   it("returns the same object for the same conflict and recomputes if its text changes", () => {
     const c = { key: "allergies" as const, current: "x".repeat(400), yours: "y".repeat(400) };
@@ -347,6 +379,7 @@ describe("preview memoisation (N-4/Z2)", () => {
     expect(previewFor(changed)).not.toBe(first);
   });
 });
+
 describe("scroll arithmetic and the first differing run (W-1/N5-1, W-2)", () => {
   it("the mark's offsetTop is box-relative: scrollTop is that minus the pad, never negative, and never subtracts the box", () => {
     expect(scrollTopForMark(500)).toBe(500 - CONFLICT_SCROLL_PAD_PX);
@@ -366,8 +399,12 @@ describe("scroll arithmetic and the first differing run (W-1/N5-1, W-2)", () => 
     expect(conflictPreview("x".repeat(400), "x".repeat(400) + "!").moreChanges).toBe(false);
   });
 });
+
 describe("bounded re-sync search (P-1/R6-1)", () => {
+  // Distinct, non-repeating text so an anchor can only match where it truly re-appears.
   const unique = (tag: string, n: number) => Array.from({ length: n }, (_, i) => `${tag}${String(i).padStart(5, "0")} `).join("");
+
+  /** Runs conflictPreview while counting String.prototype.indexOf calls: the work bound, independent of machine speed. */
   function withIndexOfCount<T>(fn: () => T): { result: T; calls: number } {
     const original = String.prototype.indexOf;
     let calls = 0;
@@ -381,6 +418,7 @@ describe("bounded re-sync search (P-1/R6-1)", () => {
       String.prototype.indexOf = original;
     }
   }
+
   it("30,000-character values with edits at both ends do a bounded number of searches", () => {
     const mid = "m".repeat(29_900);
     const { result: p, calls } = withIndexOfCount(() => conflictPreview("FIRST" + mid + "tail-A", "first" + mid + "tail-B"));
@@ -392,17 +430,19 @@ describe("bounded re-sync search (P-1/R6-1)", () => {
     const t0 = performance.now();
     const { result: p, calls } = withIndexOfCount(() => conflictPreview("a".repeat(30_000), "b".repeat(30_000)));
     expect(calls).toBeLessThanOrEqual(CONFLICT_RESYNC_WINDOW_POINTS + 1);
-    expect(performance.now() - t0).toBeLessThan(2_000);
+    expect(performance.now() - t0).toBeLessThan(2_000); // generous ceiling only; the call count above is the real bound
     expect(p.moreChanges).toBe(true);
     expect(Array.from(p.current.full.slice(p.current.diffStart, p.current.diffEnd)).length).toBe(CONFLICT_RESYNC_WINDOW_POINTS);
   });
   it("a re-sync only PAST the window is not found: the run ends exactly at the window and more changes are reported", () => {
+    // Both sides differ for far more than 4,000 code points, then share a unique tail that could re-sync them.
     const common = unique("tail", 40);
     const a = unique("a", 800) + common;
     const b = unique("b", 800) + common;
     expect(Array.from(unique("a", 800)).length).toBeGreaterThan(CONFLICT_RESYNC_WINDOW_POINTS);
     const { result: p, calls } = withIndexOfCount(() => conflictPreview(a, b));
     expect(calls).toBeLessThanOrEqual(CONFLICT_RESYNC_WINDOW_POINTS + 1);
+    // Only the window-end path returns a run of exactly the window length on both sides.
     expect(Array.from(p.current.full.slice(p.current.diffStart, p.current.diffEnd)).length).toBe(CONFLICT_RESYNC_WINDOW_POINTS);
     expect(Array.from(p.yours.full.slice(p.yours.diffStart, p.yours.diffEnd)).length).toBe(CONFLICT_RESYNC_WINDOW_POINTS);
     expect(p.moreChanges).toBe(true);

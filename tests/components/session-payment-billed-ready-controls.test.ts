@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
+
+// Codex P2 on #1827: on a BILLED visit the chart card shows Collected / Refunded / Net instead of ONE succeeded card payment's "Paid", but a READY (prepared, not charged) or
+// pending attempt keeps its controls: hiding them would strand a prepared payment that nothing else can run. Rendered through react-dom/server on the real card.
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({ recordAppointmentSettlementAction: async () => ({ ok: true }), waiveAppointmentFeeAction: async () => ({ ok: true }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("next/link", async () => { const react = await import("react"); return { default: (p: { href: string; children?: ReactNode }) => react.createElement("a", { href: p.href }, p.children) }; });
+
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { SessionPaymentPrepareCard } = await import("@/components/session-payment-prepare-card");
 const { visitMoneySummary } = await import("@/lib/billing/visit-money");
+
 const REFERENCE = { kind: "resolved" as const, amountCents: 12_000, source: "service_price" as const, serviceName: "Electrolysis 60 min", durationMinutes: 60, customPricingNote: null };
 const noop = async () => ({ ok: false as const, error: "not called" });
 const attempt = (over: Record<string, unknown>) => ({
@@ -27,6 +32,7 @@ function render(a: Record<string, unknown>): string {
     sendReceiptAction: noop as never, refundAction: noop as never, visitBilled: true, billedMoney: visitMoneySummary(ledger), billedCurrency: "cad", billedStillToCollectCents: 10_000,
   } as never));
 }
+
 describe("a billed visit's chart card", () => {
   it("a READY attempt keeps its Run charge control next to the Collected / Refunded / Net block", () => {
     const html = render({ status: "ready" });

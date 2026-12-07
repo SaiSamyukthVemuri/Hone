@@ -2,7 +2,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// Not-yet-live studio, $100 bill fully covered by a $100 TEST card, on a LIVE deployment. A real card is offered the full $100 (the card wall judges a live row as if the studio had
+// gone live); cash and transfers use the database's own position, so they are offered $0 and the screen says why, instead of letting the database refuse them.
 vi.mock("@/app/(app)/visit-payment-actions", () => ({
   prepareSplitCardPaymentAction: vi.fn(), recordExternalPaymentAction: vi.fn(), refundExternalPaymentAction: vi.fn(), runSplitCardPaymentAction: vi.fn(), confirmTransferAction: vi.fn(),
   sendSplitCardReceiptAction: vi.fn(), refundCardPaymentAction: vi.fn(), voidTransferAction: vi.fn(), cancelSplitCardAttemptAction: vi.fn(), recheckCardRefundAction: vi.fn(), resolveRefundReviewAction: vi.fn(),
@@ -10,6 +14,7 @@ vi.mock("@/app/(app)/visit-payment-actions", () => ({
 import { SplitVisitPayments } from "@/components/split-visit-payments";
 import { visitBalance, type VisitLedger } from "@/lib/billing/visit-payments-core";
 import type { SplitState } from "@/app/(app)/visit-payment-actions";
+
 const ledger = (over: Partial<VisitLedger>): VisitLedger => ({
   bill: { id: "b1", totalCents: 10000, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "2026-11-27T00:00:00Z" },
   cards: [{ kind: "card", id: "t", amountCents: 10000, status: "succeeded", at: "2026-11-27T00:00:00Z", platformFeeCents: null, test: true }],
@@ -24,6 +29,7 @@ const mount = (l: VisitLedger) => {
 const pick = (name: RegExp) => act(() => { [...host!.querySelectorAll("label")].find((l) => name.test(l.textContent ?? ""))!.querySelector("input")!.click(); });
 const help = () => host!.querySelector("#split-amount-help")?.textContent ?? "";
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; host = null; });
+
 describe("an old test card never blocks genuine cash or a transfer (Sam, 28 Nov 2026)", () => {
   it("Still to collect is the full $100 (a test card never counts, in any studio) and REAL money is offered the full $100 (was Balance due $0 before Sam's 28 Nov rule)", () => {
     mount(ledger({}));
@@ -56,6 +62,7 @@ describe("an old test card never blocks genuine cash or a transfer (Sam, 28 Nov 
     expect(help()).toMatch(/Up to \$100\.00/);
   });
 });
+
 describe("the refund selector in a live deployment (Codex P2: a test payment cannot be refunded from the live account)", () => {
   const toggle = () => [...host!.querySelectorAll("button")].find((b) => /Refund or reduce a payment/.test(b.textContent ?? ""));
   const refundOptions = () => {
@@ -66,7 +73,7 @@ describe("the refund selector in a live deployment (Codex P2: a test payment can
     const live = { kind: "card" as const, id: "l", amountCents: 5000, status: "succeeded", at: "2026-11-27T00:00:00Z", platformFeeCents: null };
     const test = { ...live, id: "t", test: true };
     mount(ledger({ cards: [test], cardAssumesLive: true }));
-    expect(toggle()).toBeUndefined();
+    expect(toggle()).toBeUndefined();                                                // nothing refundable: no refund control at all
     act(() => root?.unmount()); host?.remove();
     mount(ledger({ cards: [test, live], cardAssumesLive: true }));
     expect(refundOptions().filter((t) => /Card/.test(t))).toHaveLength(1);

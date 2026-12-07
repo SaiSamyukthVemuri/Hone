@@ -4,15 +4,24 @@ import { AUTO_ROUND_ALLOWANCE } from "@/lib/waitlist/auto-round";
 import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+
 const q = async <T = any>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
+
+// ===========================================================================
+// 0325 -- decline answers, withdrawal requests and the owner follow-up.
+// Synthetic markers prove NO name/email/answer text reaches the bell or the outbox.
+// ===========================================================================
+
 afterAll(async () => {
   await closePool();
 });
+
 const NAME_MARK = "NameMarkQ7";
 const EMAIL_MARK = "emailmarkq7";
 const WHY = "WhyMarkQ7 the times clash with school pickup";
 const TIMES = "TimesMarkQ7 weekday mornings";
+
 async function seed(label: string) {
   const s = await seedStudio(`fu-${label}`);
   const svc = await q<{ id: string }>(
@@ -25,6 +34,7 @@ async function seed(label: string) {
   return { studioId: s.studioId, userId: s.userId, serviceId: svc[0].id, clientId: s.clientId, practitionerId: s.practitionerId };
 }
 type F = Awaited<ReturnType<typeof seed>>;
+
 async function entry(f: F, label: string) {
   const email = `${EMAIL_MARK}-${label}-${f.studioId.slice(0, 8)}@example.com`;
   const e = await q(`select * from public.create_practitioner_waitlist_entry($1,$2,$3,$4,null,null)`, [
@@ -33,6 +43,7 @@ async function entry(f: F, label: string) {
   expect(e[0].result).toBe("created");
   return { id: e[0].entry_id as string, email };
 }
+
 async function invite(f: F, entryId: string, days = 30) {
   const from = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
   const to = new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
@@ -44,10 +55,13 @@ async function invite(f: F, entryId: string, days = 30) {
   const c = await q(`select * from public.complete_waitlist_invitation_proof($1,$2)`, [a[0].raw_token, b[0].raw_challenge]);
   return { token: a[0].raw_token as string, cap: c[0].raw_capability as string };
 }
+
 const decline = (t: { token: string; cap: string }, why = WHY, times = TIMES) =>
   q(`select * from public.decline_waitlist_invitation_with_answers($1,$2,$3,$4)`, [t.token, t.cap, why, times]);
+
 const entryRow = (id: string) =>
   q(`select id, status, joined_at from public.new_client_waitlist_entries where id=$1`, [id]).then((r) => r[0]);
+
 describe("decline with answers", () => {
   it("D3: returns the SAME entry to waiting, opens one follow-up, one bell row, one outbox row per verified owner", async () => {
     const f = await seed("a");
@@ -57,12 +71,16 @@ describe("decline with answers", () => {
     const d = await decline(t);
     expect(d[0].result).toBe("declined");
     expect(d[0].invitation_id).toBeTruthy();
+
     const after = await entryRow(e.id);
     expect(after.status).toBe("waiting");
     expect(new Date(after.joined_at).getTime()).toBe(new Date(before.joined_at).getTime());
+
     const fu = await q(`select * from public.waitlist_followups where entry_id=$1`, [e.id]);
     expect(fu).toHaveLength(1);
     expect(fu[0]).toMatchObject({ kind: "decline", status: "open", invitation_id: d[0].invitation_id });
+
+    // Bell: EVERY column, synthetic markers prove no client text.
     const bell = await q(`select * from public.practitioner_notifications where studio_id=$1`, [f.studioId]);
     expect(bell).toHaveLength(1);
     expect(bell[0]).toMatchObject({
@@ -83,6 +101,8 @@ describe("decline with answers", () => {
       expect(s).not.toContain("WhyMarkQ7");
       expect(s).not.toContain("TimesMarkQ7");
     }
+
+    // Outbox: ids/status/counts only.
     const ob = await q(`select * from public.waitlist_decline_owner_emails where studio_id=$1`, [f.studioId]);
     expect(ob).toHaveLength(1);
     for (const row of ob) {
@@ -92,6 +112,7 @@ describe("decline with answers", () => {
       }
     }
   });
+
   it("a repeat writes nothing and answers already_declined", async () => {
     const f = await seed("b");
     const e = await entry(f, "b");
@@ -102,6 +123,7 @@ describe("decline with answers", () => {
     expect((await q(`select 1 from public.waitlist_followups where entry_id=$1`, [e.id])).length).toBe(1);
     expect((await q(`select 1 from public.practitioner_notifications where studio_id=$1`, [f.studioId])).length).toBe(1);
   });
+
   it("refuses bad answers before any write, with a value-free code", async () => {
     const f = await seed("c");
     const e = await entry(f, "c");
@@ -113,6 +135,7 @@ describe("decline with answers", () => {
     expect((await entryRow(e.id)).status).toBe("invited");
     expect((await q(`select 1 from public.waitlist_followups where entry_id=$1`, [e.id])).length).toBe(0);
   });
+
   it("refuses a bad capability without writing", async () => {
     const f = await seed("d");
     const e = await entry(f, "d");
@@ -124,6 +147,7 @@ describe("decline with answers", () => {
     expect((await entryRow(e.id)).status).toBe("invited");
   });
 });
+
 describe("owner reads and resolution", () => {
   it("F3: lists the open follow-up with answers, submitted_at, closed_at and the computed erase_by; a non-owner and another studio get zero rows", async () => {
     const f = await seed("e");
@@ -137,6 +161,7 @@ describe("owner reads and resolution", () => {
     const sub = new Date(rows[0].submitted_at).getTime();
     expect(rows[0].closed_at).toBeNull();
     expect(new Date(rows[0].erase_by).getTime()).toBe(sub + 90 * 86_400_000);
+    // Once handled, erase_by is the EARLIER of closed_at + 30d and submitted_at + 90d.
     const fid0 = (await q(`select id from public.waitlist_followups where entry_id=$1`, [e.id]))[0].id;
     await q(`select * from public.mark_waitlist_decline_handled($1,$2,$3)`, [f.studioId, f.userId, fid0]);
     const closed = (await q(`select * from public.read_waitlist_followups($1,$2,$3)`, [f.studioId, f.userId, d[0].invitation_id]))[0];
@@ -144,10 +169,12 @@ describe("owner reads and resolution", () => {
     expect(new Date(closed.erase_by).getTime()).toBe(new Date(closed.closed_at).getTime() + 30 * 86_400_000);
     expect(await q(`select * from public.read_waitlist_followups($1,$2,null)`, [f.studioId, other.userId])).toHaveLength(0);
     expect(await q(`select * from public.read_waitlist_followups($1,$2,null)`, [other.studioId, f.userId])).toHaveLength(0);
+
     const st = await q(`select * from public.read_waitlist_followup_status($1,$2,$3::uuid[])`, [f.studioId, f.userId, [d[0].invitation_id]]);
     expect(st).toEqual([{ invitation_id: d[0].invitation_id, status: "handled" }]);
     expect(await q(`select * from public.read_waitlist_followup_status($1,$2,$3::uuid[])`, [other.studioId, other.userId, [d[0].invitation_id]])).toHaveLength(0);
   });
+
   it("mark handled is idempotent and touches nothing on the entry", async () => {
     const f = await seed("f");
     const e = await entry(f, "f");
@@ -161,6 +188,7 @@ describe("owner reads and resolution", () => {
     const other = await seed("f2");
     expect((await q(`select * from public.mark_waitlist_decline_handled($1,$2,$3)`, [other.studioId, other.userId, fid]))[0].result).toBe("not_found");
   });
+
   it("owner erase deletes the text, leaves a marker and an ids-and-dates record, and is idempotent", async () => {
     const f = await seed("g");
     const e = await entry(f, "g");
@@ -178,6 +206,7 @@ describe("owner reads and resolution", () => {
     expect(JSON.stringify(rec[0])).not.toMatch(/MarkQ7/);
   });
 });
+
 describe("withdrawal", () => {
   it("records once, releases the invitation, returns the entry to waiting, rings the bell", async () => {
     const f = await seed("h");
@@ -195,11 +224,13 @@ describe("withdrawal", () => {
     expect(bell[0]).toMatchObject({ event_type: "waitlist_withdrawal_requested", body: "", href: "/settings/waitlist#follow-up" });
     expect((await q(`select * from public.waitlist_decline_owner_emails where studio_id=$1`, [f.studioId]))).toHaveLength(0);
   });
+
   it("puts the person back in their ORIGINAL place in the owner's queue, and Keep changes nothing about the entry", async () => {
     const f = await seed("q");
     const e1 = await entry(f, "q1");
     const e2 = await entry(f, "q2");
     const e3 = await entry(f, "q3");
+    // The owner's waiting queue is ordered by joined_at, then id (the same order the settings page reads).
     const queue = () =>
       q<{ id: string }>(
         `select id from public.new_client_waitlist_entries where studio_id=$1 and status='waiting' order by joined_at asc, id asc`,
@@ -208,16 +239,21 @@ describe("withdrawal", () => {
     const before = await queue();
     expect(before).toHaveLength(3);
     expect(new Set(before)).toEqual(new Set([e1.id, e2.id, e3.id]));
+    // e2 must NOT be last, so a reset to the back of the queue cannot go unseen.
     expect(before.indexOf(e2.id)).toBeLessThan(before.length - 1);
     const joinedBefore = (await entryRow(e2.id)).joined_at;
+
     const t = await invite(f, e2.id);
     expect((await entryRow(e2.id)).status).not.toBe("waiting");
     expect(await queue()).toEqual(before.filter((id) => id !== e2.id));
+
     expect((await q(`select * from public.request_waitlist_withdrawal($1,$2)`, [t.token, t.cap]))[0].result).toBe("recorded");
     const afterWithdraw = await entryRow(e2.id);
     expect(afterWithdraw.status).toBe("waiting");
     expect(afterWithdraw.joined_at).toEqual(joinedBefore);
     expect(await queue()).toEqual(before);
+
+    // Keep closes the follow-up row and writes nothing to the entry.
     const full = (id: string) =>
       q(`select status, joined_at, claimed_at, claimed_by_practitioner_id, invited_at, released_at, expired_at from public.new_client_waitlist_entries where id=$1`, [id]).then((r) => r[0]);
     const entryBeforeKeep = await full(e2.id);
@@ -227,10 +263,12 @@ describe("withdrawal", () => {
     expect(await queue()).toEqual(before);
     expect((await q(`select status from public.waitlist_followups where id=$1`, [fid]))[0].status).toBe("kept");
   });
+
   it("an unknown token gets the same neutral answer", async () => {
     const r = await q(`select * from public.request_waitlist_withdrawal($1,$2)`, ["a".repeat(64), "b".repeat(64)]);
     expect(r[0].result).toBe("recorded");
   });
+
   it("keep resolves it once", async () => {
     const f = await seed("i");
     const e = await entry(f, "i");
@@ -241,6 +279,7 @@ describe("withdrawal", () => {
     expect((await q(`select * from public.keep_waitlist_withdrawal($1,$2,$3)`, [f.studioId, f.userId, fid]))[0].result).toBe("already_resolved");
   });
 });
+
 describe("Remove erases", () => {
   it("D1: Remove erases in the same transaction; closes the follow-up as removed and erases the answers, including a withdrawal's earlier answers; replay writes nothing", async () => {
     const f = await seed("j");
@@ -248,6 +287,7 @@ describe("Remove erases", () => {
     const t = await invite(f, e.id);
     await decline(t);
     const t2 = await invite(f, e.id).catch(() => null);
+    // A second admit is refused while a follow-up is open once the hold lands; here the withdrawal is raised from the declined invitation's entry directly.
     if (t2) await q(`select * from public.request_waitlist_withdrawal($1,$2)`, [t2.token, t2.cap]);
     const r = await q(`select public.remove_new_client_waitlist_entry($1,$2,$3) as r`, [f.studioId, e.id, f.userId]);
     expect(r[0].r).toBe("removed");
@@ -261,6 +301,7 @@ describe("Remove erases", () => {
     expect((await q(`select count(*)::int n from public.waitlist_erase_records where studio_id=$1`, [f.studioId]))[0].n).toBe(n1);
   });
 });
+
 describe("D4: owner functions refuse non-owners and other studios", () => {
   it("practitioner, inactive owner and cross-tenant callers are refused by every owner function", async () => {
     const f = await seed("k");
@@ -288,11 +329,16 @@ describe("D4: owner functions refuse non-owners and other studios", () => {
       const l = await q(`select * from public.link_waitlist_followup_appointment($1,$2,$3,$4)`, [c.studio, c.user, fid, "00000000-0000-4000-8000-000000000001"]);
       expect(["not_owner", "not_found"]).toContain(l[0].result);
     }
+    // Nothing changed.
     expect((await q(`select status from public.waitlist_followups where id=$1`, [fid]))[0].status).toBe("open");
     expect((await q(`select erased_at from public.waitlist_decline_answers where followup_id=$1`, [fid]))[0].erased_at).toBeNull();
   });
 });
+
 describe("link a booking (the narrow waiting -> converted edge)", () => {
+  // Each appointment gets its OWN day, from a counter, so two appointments of one studio can never overlap: the studio-wide
+  // exclusion constraint (no_overlapping_appointments_studio_wide) is left exactly as it is. A random hour offset collided
+  // whenever two draws in one test matched (CI run 44375993388).
   let aptSeq = 0;
   async function apt(f: F, email: string, status = "confirmed") {
     const c = await q(`select id from public.clients where studio_id=$1 and lower(btrim(email))=lower($2)`, [f.studioId, email]).then(async (r) =>
@@ -304,6 +350,7 @@ describe("link a booking (the narrow waiting -> converted edge)", () => {
     );
     return a[0].id as string;
   }
+
   it("converts the waiting entry, closes the follow-up as booked, and refuses mismatch / cancelled / reuse / other studio", async () => {
     const f = await seed("l");
     const other = await seed("l2");
@@ -313,10 +360,12 @@ describe("link a booking (the narrow waiting -> converted edge)", () => {
     const fid = (await q(`select id from public.waitlist_followups where entry_id=$1`, [e.id]))[0].id;
     const link = (id: string, studio = f.studioId, user = f.userId) =>
       q(`select * from public.link_waitlist_followup_appointment($1,$2,$3,$4)`, [studio, user, fid, id]).then((r) => r[0].result);
+
     expect(await link(await apt(f, "someone-else@example.com"))).toBe("appointment_mismatch");
     expect(await link(await apt(f, e.email, "cancelled"))).toBe("appointment_not_bookable");
     expect(await link(await apt(other, e.email))).toBe("appointment_not_found");
     expect((await entryRow(e.id)).status).toBe("waiting");
+
     const good = await apt(f, e.email);
     expect(await link(good)).toBe("booked");
     expect((await entryRow(e.id)).status).toBe("converted");
@@ -325,6 +374,7 @@ describe("link a booking (the narrow waiting -> converted edge)", () => {
     expect(fu.closed_at).toBeTruthy();
     expect(await link(good)).toBe("already_booked");
   });
+
   it("no other path produces waiting -> converted: a direct UPDATE is refused, and the setting is unset after the link", async () => {
     const f = await seed("m");
     const e = await entry(f, "m");
@@ -332,10 +382,12 @@ describe("link a booking (the narrow waiting -> converted edge)", () => {
       q(`update public.new_client_waitlist_entries set status='converted', converted_at=now(), converted_client_id=$2,
                 claimed_at=now(), claimed_by_practitioner_id=$3, invited_at=now() where id=$1`, [e.id, f.clientId, f.practitionerId]),
     ).rejects.toThrow(/illegal lifecycle transition/);
+    // Setting the key by hand inside a plain session does not survive the transaction boundary.
     const rows = await q(`select current_setting('hone.waitlist_manual_link', true) as v`);
     expect([null, "", "off"]).toContain(rows[0].v);
   });
 });
+
 describe("the 0324 competing count is not narrowed to one round", () => {
   it("a live offer left behind in a CLOSED round still counts", async () => {
     const f = await seed("n");
@@ -346,6 +398,7 @@ describe("the 0324 competing count is not narrowed to one round", () => {
     const count = async () =>
       Number((await q(`select public.count_waitlist_competing_invitations_internal($1,$2,$3,null) as n`, [f.studioId, from, to]))[0].n);
     expect(await count()).toBeGreaterThanOrEqual(1);
+    // Close the round the offer was issued in (direct write: the owner command refuses while offers are live) and open a new one.
     await q(`update public.studio_waitlist_admission_rounds set closed_at = now(), closed_by_practitioner_id=$2 where studio_id=$1 and closed_at is null`, [f.studioId, f.practitionerId]);
     await q(`insert into public.studio_waitlist_admission_rounds (studio_id, allowance, opened_by_practitioner_id) values ($1, 100, $2)`, [f.studioId, f.practitionerId]);
     expect(await count()).toBeGreaterThanOrEqual(1);
@@ -354,6 +407,7 @@ describe("the 0324 competing count is not narrowed to one round", () => {
     expect(src).not.toMatch(/competing[\s\S]{0,200}round_id\s*=\s*v_round_id/);
   });
 });
+
 describe("read_waitlist_followup_status takes an array", () => {
   it("mixed own and foreign ids return only own rows; unknown ids return nothing; more than 500 ids is refused", async () => {
     const f = await seed("s1");
@@ -372,6 +426,7 @@ describe("read_waitlist_followup_status takes an array", () => {
     expect(await q(`select * from public.read_waitlist_followup_status($1,$2,$3::uuid[])`, [f.studioId, f.userId, many.slice(0, 500)])).toHaveLength(0);
   });
 });
+
 describe("S1: closed follow-ups whose answers still exist stay readable and erasable", () => {
   it("handled-with-answers is returned with its status; once erased it is not", async () => {
     const f = await seed("t");
@@ -388,6 +443,7 @@ describe("S1: closed follow-ups whose answers still exist stay readable and eras
     expect(await list()).toHaveLength(0);
   });
 });
+
 describe("T1: the no-id read lists open rows first, newest first, then closed rows with answers", () => {
   it("orders open before closed and open newest-first; the cap cannot drop an open row before a closed one", async () => {
     const f = await seed("w");
@@ -405,6 +461,7 @@ describe("T1: the no-id read lists open rows first, newest first, then closed ro
     expect(src).toMatch(/order by \(f\.status <> 'open'\), f\.opened_at desc, f\.id\s+limit 500;/);
   });
 });
+
 describe("S3: a hard delete leaves a cascade erase record that survives the cascade", () => {
   it("deleting the entry removes the answers and writes ids-and-dates only", async () => {
     const f = await seed("u");
@@ -412,19 +469,23 @@ describe("S3: a hard delete leaves a cascade erase record that survives the casc
     await decline(await invite(f, e.id));
     const fid = (await q(`select id from public.waitlist_followups where entry_id=$1`, [e.id]))[0].id;
     await q(`delete from public.new_client_waitlist_entries where id=$1`, [e.id]).catch(async () => {
+      // Entries refuse delete outside a studio cascade; delete the studio instead.
       await q(`delete from public.studios where id=$1`, [f.studioId]);
     });
     expect(await q(`select 1 from public.waitlist_decline_answers where followup_id=$1`, [fid])).toHaveLength(0);
     const rec = await q(`select * from public.waitlist_erase_records where followup_id=$1`, [fid]);
     expect(rec).toHaveLength(1);
     expect(rec[0]).toMatchObject({ reason: "cascade", studio_id: f.studioId });
+    // D8: the kind is the follow-up's actual kind where it is still visible during the cascade, else 'unknown'; never a silent default.
     expect(["decline", "withdrawal", "unknown"]).toContain(rec[0].kind);
     expect(JSON.stringify(rec[0])).not.toMatch(/MarkQ7/);
   });
 });
+
 describe("H2: export of decline answers and client erasure", () => {
   const exp = (f: F, u: string, after: string | null = null, limit = 1000) =>
     q(`select * from public.export_waitlist_decline_answers($1,$2,$3,$4)`, [f.studioId, u, after, limit]);
+
   it("owner gets this studio's rows only, with the client link; a non-owner and another studio get zero; bad limits are refused value-free", async () => {
     const f = await seed("x1");
     const other = await seed("x2");
@@ -443,6 +504,7 @@ describe("H2: export of decline answers and client erasure", () => {
       await expect(exp(f, f.userId, null, bad)).rejects.toMatchObject({ code: "22023" });
     }
   });
+
   it("an erased answer is a marker row with null text; a person who is not a client has a null client_id", async () => {
     const f = await seed("x3");
     const e = await entry(f, "x3");
@@ -454,6 +516,7 @@ describe("H2: export of decline answers and client erasure", () => {
     expect(rows[0]).toMatchObject({ client_id: null, why_not_work: null, better_times: null });
     expect(rows[0].answers_erased_at).not.toBeNull();
   });
+
   it("paging covers all rows exactly once", async () => {
     const f = await seed("x4");
     const ids: string[] = [];
@@ -475,6 +538,7 @@ describe("H2: export of decline answers and client erasure", () => {
     expect(new Set(seen).size).toBe(5);
     expect([...seen].sort()).toEqual(seen);
   });
+
   it("erasing the client record deletes that person's answers only, leaves a client_erased record with no text, and not another client's", async () => {
     const f = await seed("x5");
     const e = await entry(f, "x5");
@@ -496,11 +560,13 @@ describe("H2: export of decline answers and client erasure", () => {
     expect(rows.filter((r: any) => r.answers_erased_at === null)).toHaveLength(1);
   });
 });
+
 describe("H2: client erasure is studio-scoped and idempotent", () => {
   it("a client with the same email in ANOTHER studio is untouched; an already-erased answer writes no second record and nothing fails", async () => {
     const f = await seed("y1");
     const g = await seed("y2");
     const e = await entry(f, "y1");
+    // The other studio's person shares the SAME email as the first studio's client.
     const e2 = await q(`select * from public.create_practitioner_waitlist_entry($1,$2,$3,$4,null,null)`, [g.studioId, g.userId, "Other studio person", e.email]);
     expect(e2[0].result).toBe("created");
     await decline(await invite(f, e.id));
@@ -509,16 +575,20 @@ describe("H2: client erasure is studio-scoped and idempotent", () => {
     await q(`update public.clients set email = $2 where id = $1`, [g.clientId, e.email]);
     const fidF = (await q(`select id from public.waitlist_followups where entry_id=$1`, [e.id]))[0].id;
     const fidG = (await q(`select id from public.waitlist_followups where entry_id=$1`, [e2[0].entry_id]))[0].id;
+    // Already erased by the owner: the client erasure must not write a second record or fail.
     await q(`select * from public.erase_waitlist_decline_answers($1,$2,$3)`, [f.studioId, f.userId, fidF]);
     await q(`delete from public.clients where id=$1`, [f.clientId]);
     expect(await q(`select 1 from public.waitlist_erase_records where followup_id=$1 and reason='client_erased'`, [fidF])).toHaveLength(0);
     expect(await q(`select 1 from public.waitlist_erase_records where followup_id=$1 and reason='owner_erase'`, [fidF])).toHaveLength(1);
+    // The other studio's answer survives with its text.
     const g1 = await q(`select why_not_work, erased_at from public.waitlist_decline_answers where followup_id=$1`, [fidG]);
     expect(g1[0]).toMatchObject({ why_not_work: WHY, erased_at: null });
+    // Erasing the other studio's client erases only that studio's answer, once.
     await q(`delete from public.clients where id=$1`, [g.clientId]);
     expect(await q(`select 1 from public.waitlist_erase_records where followup_id=$1 and reason='client_erased'`, [fidG])).toHaveLength(1);
   });
 });
+
 describe("H2: the export audit command accepts waitlist-decline-answers.csv", () => {
   const audit = async (f: F, files: string[], counts: Record<string, number>) => {
     const st = await q(`select name from public.studios where id=$1`, [f.studioId]);
@@ -539,6 +609,7 @@ describe("H2: the export audit command accepts waitlist-decline-answers.csv", ()
     expect(await audit(f, ["clients.csv", "manifest.json", "README.txt"], { clients: 0 })).toBe(true);
   });
 });
+
 describe("Codex :534: withdrawal after expires_at does not strand the person", () => {
   it("a lapsed-but-unmarked invitation is closed; Keep then a new invite is admitted", async () => {
     const f = await seed("v");
@@ -557,17 +628,20 @@ describe("Codex :534: withdrawal after expires_at does not strand the person", (
     expect((await q(`select * from public.keep_waitlist_withdrawal($1,$2,$3)`, [f.studioId, f.userId, fid]))[0].result).toBe("kept");
     const again = await invite(f, e.id);
     expect(again.token).toBeTruthy();
+    // Privacy: the lapsed invitation is explicitly RELEASED (not merely closed some other way).
     const lapsed = await q(`select released_at, declined_at from public.new_client_waitlist_invitations where id = (select invitation_id from public.waitlist_followups where id=$1)`, [fid]);
     expect(lapsed[0].released_at).toBeTruthy();
     expect(lapsed[0].declined_at).toBeNull();
   });
 });
+
 describe("admit: the owner-review hold", () => {
   const admit = (f: F, entryId: string, who: string, fit = 5) => {
     const from = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
     const to = new Date(Date.now() + 45 * 86_400_000).toISOString().slice(0, 10);
     return q(`select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,$5,$6,null,72,$7)`, [f.studioId, who, entryId, f.serviceId, from, to, fit]).then((r) => r[0].result as string);
   };
+
   it("an entry with an open follow-up is refused as pending_owner_review until the owner handles it", async () => {
     const f = await seed("o");
     const e = await entry(f, "o");
@@ -577,6 +651,7 @@ describe("admit: the owner-review hold", () => {
     await q(`select * from public.mark_waitlist_decline_handled($1,$2,$3)`, [f.studioId, f.userId, fid]);
     expect(await admit(f, e.id, f.userId)).toBe("admitted");
   });
+
   it("N1: a non-owner on an entry with an open follow-up gets the membership refusal, never pending_owner_review", async () => {
     const f = await seed("p");
     const e = await entry(f, "p");
@@ -585,6 +660,7 @@ describe("admit: the owner-review hold", () => {
     expect(await admit(f, e.id, prac.userId)).toBe("not_owner");
     expect(await admit(f, e.id, randomUUID())).toBe("not_a_member");
   });
+
   it("no_capacity keeps its precedence over pending_owner_review", async () => {
     const f = await seed("q");
     const e = await entry(f, "q");
@@ -592,6 +668,7 @@ describe("admit: the owner-review hold", () => {
     expect(await admit(f, e.id, f.userId, 0)).toBe("no_capacity");
   });
 });
+
 describe("source pins", () => {
   const sql = readFileSync(join(__dirname, "..", "..", "supabase", "migrations", "0325_waitlist_decline_followups.sql"), "utf8");
   it("E4: the SQL literal for a fresh round's allowance equals AUTO_ROUND_ALLOWANCE", () => {
@@ -603,6 +680,7 @@ describe("source pins", () => {
     expect(sql).toContain("'/settings/waitlist#follow-up'");
   });
 });
+
 describe("C8: admit is built from the final 0324 bytes", () => {
   const root = join(__dirname, "..", "..", "supabase");
   const fn = (text: string) => {
@@ -611,6 +689,7 @@ describe("C8: admit is built from the final 0324 bytes", () => {
   };
   const a24 = fn(readFileSync(join(root, "migrations", "0324_waitlist_atomic_send_allowance.sql"), "utf8"));
   const a25 = fn(readFileSync(join(root, "migrations", "0325_waitlist_decline_followups.sql"), "utf8"));
+
   it("0325's admit is 0324's with exactly one inserted region, and the guard and rotation survive in order", () => {
     const start = a25.indexOf("  -- 3d. THE OWNER-REVIEW HOLD");
     const end = a25.indexOf("  -- 4-9. THE MUTATING HALF");
@@ -623,6 +702,7 @@ describe("C8: admit is built from the final 0324 bytes", () => {
     expect(guard).toBeLessThan(hold);
     expect(hold).toBeLessThan(rotate);
   });
+
   it("the 0325 down file restores 0324's admit exactly", () => {
     const down = readFileSync(join(root, "rollbacks", "0325_waitlist_decline_followups.down.sql"), "utf8");
     expect(fn(down)).toBe(a24);

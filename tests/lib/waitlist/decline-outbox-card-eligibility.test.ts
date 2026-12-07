@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({ rows: [] as Array<Record<string, unknown>>, calls: [] as string[][], fail: false }));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -24,6 +25,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 import { loadOutboxCounts } from "@/lib/waitlist/decline-owner-email";
 import { declineOwnerEmailRowEligible } from "@/lib/waitlist/decline-owner-email-gate";
 import { emailStatusLine } from "@/lib/waitlist/decline-status-lines";
+
+// The card and the sweep share ONE eligibility rule (declineOwnerEmailRowEligible). These are the card's side of it.
 const NOW = new Date("2026-11-09T12:00:00.000Z");
 const SINCE = "2026-11-09T00:00:00.000Z";
 afterEach(() => {
@@ -41,6 +44,7 @@ const line = async (status: string, created: string) => {
   const counts = (await loadOutboxCounts("s", ["i1"], NOW))?.get("i1") ?? null;
   return emailStatusLine(true, counts);
 };
+
 describe("the card's email line for a held row", () => {
   it("activation AFTER the response: 'not sent', never 'sending'", async () => {
     on(SINCE);
@@ -69,6 +73,7 @@ describe("the card's email line for a held row", () => {
     expect(await line("failed", "2026-11-08T23:00:00.000Z")).toContain("could not be sent");
   });
 });
+
 describe("every invitation is read, never silently skipped", () => {
   const many = (n: number) => Array.from({ length: n }, (_, i) => `inv-${i}`);
   it("250 invitations are read in chunks, and the 201st still gets its real counts", async () => {

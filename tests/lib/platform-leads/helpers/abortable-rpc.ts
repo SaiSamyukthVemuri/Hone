@@ -1,4 +1,8 @@
+// A fake `admin.rpc` that behaves like PostgREST's builder where the worker
+// relies on it: lazy until awaited, and `.abortSignal(signal)` makes an
+// aborted call answer with an error (postgrest-js never throws for it).
 type RpcAnswer = { data: unknown; error: { code?: string; message?: string } | null };
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- each fake declares its own rpc arguments
 export function abortableRpc<A extends any[]>(impl: (...args: A) => unknown) {
   return (...args: A) => {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { ensureOpenRound, tryOpenRound } from "@/lib/waitlist/auto-round";
+
 const rpcReturning = (v: unknown) => ({ rpc: async () => v }) as never;
+
 describe("tryOpenRound tells a refusal from a lost answer", () => {
   it("opened and round_already_open are `open`", async () => {
     for (const r of ["opened", "round_already_open"]) {
@@ -19,6 +21,7 @@ describe("tryOpenRound tells a refusal from a lost answer", () => {
     expect(await tryOpenRound(rpcReturning({ data: null, error: null }), "s", "a")).toBe("unknown");
   });
 });
+
 describe("the single invitation's ensureOpenRound is unchanged", () => {
   it("true only when a round is open; a refusal, an error and an unreadable answer are all false", async () => {
     expect(await ensureOpenRound(rpcReturning({ data: [{ result: "opened" }], error: null }), "s", "a")).toBe(true);

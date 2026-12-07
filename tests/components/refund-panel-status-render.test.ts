@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
+
+// R1. WHAT THE REFUND PANEL PRINTS, run through react-dom/server on the real checkout card (output, not a source
+// grep). The panel must read OUR refund column AND the provider's (stripe_refund_status, 0240) through
+// refundDisplayState: a provider failure is never shown as "succeeded", an in-flight or disagreeing refund is never
+// shown as "failed", and none of those offers a new refund.
+
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
   recordAppointmentSettlementAction: async () => ({ ok: true }),
   waiveAppointmentFeeAction: async () => ({ ok: true }),
@@ -7,16 +13,20 @@ vi.mock("@/app/(app)/appointment-settlement-actions", () => ({
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("next/link", async () => {
   const react = await import("react");
+  // useLinkStatus: the receipt panel's View receipt link is a PendingLink (HON-140).
   return { default: (props: { href: string; children?: ReactNode }) => react.createElement("a", { href: props.href }, props.children), useLinkStatus: () => ({ pending: false }) };
 });
+
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { SessionPaymentPrepareCard } = await import("@/components/session-payment-prepare-card");
+
 const REFERENCE = {
   kind: "resolved" as const, amountCents: 12_000, source: "service_price" as const,
   serviceName: "Electrolysis 60 min", durationMinutes: 60, customPricingNote: null,
 };
 const noop = async () => ({ ok: false as const, error: "not called" });
+
 function attempt(over: Record<string, unknown> = {}) {
   return {
     id: "att-1", status: "succeeded", amountCents: 12_000, currency: "cad", createdAt: "2026-08-01T00:00:00.000Z",
@@ -49,6 +59,7 @@ function render(a: Record<string, unknown>, isOwner = true): string {
   );
 }
 const canRetry = (html: string) => html.includes("Refund charge");
+
 describe("refund panel: the provider's state is read, not only ours", () => {
   it("ours says succeeded, the provider says FAILED or CANCELED: unclear, never 'succeeded', no retry", () => {
     for (const p of ["failed", "canceled"]) {
@@ -92,9 +103,11 @@ describe("refund panel: the provider's state is read, not only ours", () => {
     expect(render({ stripeRefundStatus: "weird" })).toContain("Our record and Stripe do not agree.");
   });
 });
+
 const REVIEW = "Refund needs review";
 const panelHeading = (html: string) => html.match(/<p class="font-medium">(Refund needs [^<]*?)\.<\/p>/)?.[1] ?? null;
 const headerHeading = (html: string) => html.match(/data-testid="payment-summary-(?:refund_review|refund_action)"[\s\S]*?<span>([^<]*?)(?: · [^<]*)?<\/span><\/p>/)?.[1] ?? null;
+
 describe("Sam, 12 Nov: ONE heading 'Refund needs review' in the header AND the panel, for every unresolved state", () => {
   const unresolved: Array<[string, Record<string, unknown>]> = [
     ["unclear: disagreement", { refundStatus: "succeeded", refundAmountCents: 12_000, stripeRefundStatus: "failed" }],
@@ -137,17 +150,19 @@ describe("Sam, 12 Nov: ONE heading 'Refund needs review' in the header AND the p
     expect(render({ refundStatus: "failed", stripeRefundId: ID }, false)).not.toContain(ID);
   });
 });
+
 describe("Insurance N1: the card container is keyed on the summary kind, not styled as paid", () => {
   const emerald = (html: string) => html.includes("border-emerald-200 bg-emerald-50/60");
   it("paid -> emerald; refunded / pending / unresolved / action -> never emerald", () => {
     expect(emerald(render({}))).toBe(true);
     expect(emerald(render({ refundStatus: "succeeded", refundAmountCents: 12_000 }))).toBe(false);
     expect(emerald(render({ refundStatus: "pending_stripe" }))).toBe(false);
-    expect(emerald(render({ refundStatus: "succeeded" }))).toBe(false);
+    expect(emerald(render({ refundStatus: "succeeded" }))).toBe(false); // no readable amount -> review
     expect(emerald(render({ refundStatus: "succeeded", refundAmountCents: 12_000, stripeRefundStatus: "requires_action" }))).toBe(false);
     expect(emerald(render({ refundStatus: null, stripeRefundStatus: "failed" }))).toBe(false);
   });
 });
+
 describe("refund panel: a provider trace blocks a new attempt (Insurance F1; the runner refuses it as needs_manual_review)", () => {
   it("ours failed or null + provider failed/canceled: 'needs review' for the studio owner, never 'failed', NO retry button", () => {
     for (const o of [null, "failed"]) {
@@ -168,6 +183,7 @@ describe("refund panel: a provider trace blocks a new attempt (Insurance F1; the
     expect(canRetry(html)).toBe(false);
   });
 });
+
 describe("refund panel: the agreed states still read as before", () => {
   it("both sides succeeded: 'Refund succeeded.', amount shown, no retry", () => {
     const html = render({ refundStatus: "succeeded", refundAmountCents: 12_000, stripeRefundStatus: "succeeded", refundedAt: "2026-08-02T00:00:00.000Z" });
@@ -185,6 +201,8 @@ describe("refund panel: the agreed states still read as before", () => {
     expect(canRetry(render({}, false))).toBe(false);
   });
 });
+
+// Insurance F2 / F3: the header and the settlement gate use the SAME reading as the panel.
 function renderWithAppointment(a: Record<string, unknown>): string {
   const elig = {
     eligible: true as const,
@@ -207,6 +225,7 @@ function renderWithAppointment(a: Record<string, unknown>): string {
   );
 }
 const FULL = { refundStatus: "succeeded", refundAmountCents: 12_000 };
+
 describe("header (F2): never 'Refunded' beside a panel that says the status is unclear", () => {
   it("agreed full refund: header Refunded", () => {
     const html = render({ ...FULL, stripeRefundStatus: "succeeded", refundedAt: "2026-08-02T00:00:00.000Z" });
@@ -231,12 +250,14 @@ describe("header (F2): never 'Refunded' beside a panel that says the status is u
     expect(action).not.toContain("Refund processing");
     expect(action).not.toMatch(/>Refunded</);
   });
+
 });
+
 describe("settlement gate (F3): cash-replacement controls open only when BOTH columns agree the whole charge went back", () => {
   const controls = (html: string) => html.includes("appointment-settlement-controls");
   it("agreed full refund: controls offered (the money went back)", () => {
     expect(controls(renderWithAppointment({ ...FULL, stripeRefundStatus: "succeeded" }))).toBe(true);
-    expect(controls(renderWithAppointment({ ...FULL }))).toBe(true);
+    expect(controls(renderWithAppointment({ ...FULL }))).toBe(true); // provider silent
   });
   it("ours succeeded but the provider failed/canceled/pending/requires_action: the card money stays HELD, no controls", () => {
     for (const p of ["failed", "canceled", "pending", "requires_action"]) {
@@ -250,6 +271,9 @@ describe("settlement gate (F3): cash-replacement controls open only when BOTH co
     expect(controls(renderWithAppointment({ refundStatus: "succeeded", refundAmountCents: null }))).toBe(false);
   });
 });
+
+// Pre-existing disclosure (Privacy): the refund id appears in the technical-details row. WHO sees it is decided by
+// TechnicalPaymentDetails, which returns null for a non-owner, so the id is not in a non-owner's DOM.
 describe("the refund id is owner-only in the DOM (technicalRowsForAttempt -> TechnicalPaymentDetails)", () => {
   const ID = "re_SECRET_REFUND_ID";
   it("owner: the id appears only inside the collapsed technical-payment-details disclosure", () => {
@@ -259,7 +283,7 @@ describe("the refund id is owner-only in the DOM (technicalRowsForAttempt -> Tec
     const open = html.lastIndexOf("technical-payment-details", at);
     expect(open, "inside the disclosure").toBeGreaterThan(-1);
     expect(html.slice(open, at)).not.toContain("</details>");
-    expect(html.split(ID)).toHaveLength(2);
+    expect(html.split(ID)).toHaveLength(2); // exactly once
   });
   it("non-owner: the id is nowhere in the rendered HTML", () => {
     const html = render({ refundStatus: "succeeded", refundAmountCents: 12_000, stripeRefundId: ID }, false);

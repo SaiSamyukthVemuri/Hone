@@ -4,7 +4,9 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { ProbeLotSelect } from "@/components/probe-lot-select";
 import { buildProbeLotOptions } from "@/lib/record-keeping/probe-lot-inventory";
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 it.each(["first", null])("browses other active lots without editing the current lot (link %s)", (linkedId) => {
   const options = buildProbeLotOptions([
     { id: "first", lotNumber: "LOT-A", dateDiscarded: null },

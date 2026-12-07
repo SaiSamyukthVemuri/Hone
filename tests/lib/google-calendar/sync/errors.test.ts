@@ -5,6 +5,9 @@ import {
   classifyThrown,
   parseRetryAfter,
 } from "@/lib/google-calendar/sync/errors";
+
+// Phase B2.1 — Google error taxonomy + Retry-After parsing.
+
 describe("classifyGoogleResponse — full matrix", () => {
   const cases: Array<[number, unknown, string]> = [
     [200, {}, "success"],
@@ -24,11 +27,13 @@ describe("classifyGoogleResponse — full matrix", () => {
   it.each(cases)("status %i -> kind %s", (status, body, kind) => {
     expect(classifyGoogleResponse({ status, parsedBody: body }).kind).toBe(kind);
   });
+
   it("permanent 4xx (400/405) never retries indefinitely (permanent_error, retryAfter null)", () => {
     const c = classifyGoogleResponse({ status: 400, parsedBody: { error: {} } });
     expect(c.kind).toBe("permanent_error");
     expect(c.retryAfterSeconds).toBeNull();
   });
+
   it("403 rateLimitExceeded -> rate_limited; insufficientPermissions -> insufficient_scope", () => {
     expect(
       classifyGoogleResponse({ status: 403, parsedBody: { error: { errors: [{ reason: "rateLimitExceeded" }] } } }).kind,
@@ -37,18 +42,22 @@ describe("classifyGoogleResponse — full matrix", () => {
       classifyGoogleResponse({ status: 403, parsedBody: { error: { errors: [{ reason: "insufficientPermissions" }] } } }).kind,
     ).toBe("insufficient_scope");
   });
+
   it("unclassified 403 fails toward insufficient_scope (never infinite retry)", () => {
     expect(classifyGoogleResponse({ status: 403, parsedBody: { error: {} } }).kind).toBe("insufficient_scope");
   });
+
   it("non-2xx with an unparseable body is transient", () => {
     expect(classifyGoogleResponse({ status: 502, parsedBody: null, bodyParseFailed: true }).kind).toBe("transient");
   });
+
   it("carries a parsed Retry-After on rate limits", () => {
     const c = classifyGoogleResponse({ status: 429, parsedBody: { error: {} }, retryAfterHeader: "120" });
     expect(c.kind).toBe("rate_limited");
     expect(c.retryAfterSeconds).toBe(120);
   });
 });
+
 describe("classifyRefreshResponse", () => {
   it("400 invalid_grant -> invalid_grant", () => {
     expect(classifyRefreshResponse({ status: 400, parsedBody: { error: "invalid_grant" } }).kind).toBe("invalid_grant");
@@ -61,6 +70,7 @@ describe("classifyRefreshResponse", () => {
     expect(classifyRefreshResponse({ status: 503, parsedBody: {} }).kind).toBe("transient");
   });
 });
+
 describe("classifyThrown", () => {
   it("AbortError -> network_timeout; other -> network_error; both transient", () => {
     const t = classifyThrown(Object.assign(new Error("x"), { name: "AbortError" }));
@@ -71,6 +81,7 @@ describe("classifyThrown", () => {
     expect(n.code).toBe("network_error");
   });
 });
+
 describe("parseRetryAfter", () => {
   it("delta-seconds form", () => {
     expect(parseRetryAfter("30")).toBe(30);

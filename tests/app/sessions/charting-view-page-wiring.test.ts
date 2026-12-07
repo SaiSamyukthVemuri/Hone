@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+
 const page = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
 const code = page
   .split("\n")
   .filter((l) => !l.trim().startsWith("//"))
   .join("\n");
+
 describe("the charting page's Current / New switch wiring", () => {
   it("puts the switch beside the session title, in the same row", () => {
     expect(code).toMatch(/<\/h1>\s*\{chartingToggleVisible \? <ChartingViewToggle \/> : null\}/);

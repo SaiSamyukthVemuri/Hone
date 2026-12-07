@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { currentSettingCount } from "@/lib/machines/recorded-count";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
+
 const r = (groupKey: string, fieldKey: string, revision: number, absent = false) =>
   ({ groupKey, fieldKey, revision, value: absent ? { kind: "absent", reason: "not-shown" } : { kind: "value", value: 1 } }) as unknown as RecordedReading;
+
 describe("currentSettingCount", () => {
   it("is zero for no rows", () => expect(currentSettingCount([])).toBe(0));
   it("counts one per field at the highest revision of each group", () => {
@@ -20,6 +22,7 @@ describe("currentSettingCount", () => {
     expect(currentSettingCount([r("g1", "a", 1), r("g1", "a", 1)])).toBe(1);
   });
 });
+
 import { recordedSummary } from "@/lib/machines/recorded-count";
 describe("recordedSummary", () => {
   it("flags earlier versions only when a superseded revision exists", () => {

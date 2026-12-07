@@ -10,10 +10,15 @@ import {
   isHarnessRecipient,
   fakeResendLedgerBodiesEnabled,
 } from "@/lib/email/e2e-fake-resend";
+
+// HON-7 acceptance. The ledger can additionally carry the BODIES of a fake send, behind a second explicit switch, so a browser spec can prove what
+// an email says and links to. Synthetic data only.
+
 const env = (o: Record<string, string>): NodeJS.ProcessEnv => o as unknown as NodeJS.ProcessEnv;
 let dir: string;
 let file: string;
 const saved = { ...process.env };
+
 beforeEach(() => {
   dir = mkdtempSync(path.join(os.tmpdir(), "hone-resend-bodies-test-"));
   file = path.join(dir, "ledger.jsonl");
@@ -23,6 +28,7 @@ afterEach(() => {
   for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
   Object.assign(process.env, saved);
 });
+
 function arm(extra: Record<string, string> = {}) {
   process.env.HONE_E2E_FAKE_RESEND = "1";
   process.env.HONE_E2E_FAKE_RESEND_LEDGER = file;
@@ -35,6 +41,7 @@ const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const HTML = '<p>Hello</p><a href="https://app.example.invalid/settings/waitlist?followup=1&amp;x=2">Review response</a>';
 const TEXT = "Hello. Review response: https://app.example.invalid/settings/waitlist?followup=1&x=2";
 const PAYLOAD = { from: "Hone <hello@hone.care>", to: "success+o@harness.local", subject: "Subject A", html: HTML, text: TEXT };
+
 describe("the bodies switch", () => {
   it("is off unless the fake marker, a valid ledger path AND the bodies switch are all present", () => {
     const base = { HONE_E2E_FAKE_RESEND: "1", HONE_E2E_FAKE_RESEND_LEDGER: file };
@@ -50,6 +57,7 @@ describe("the bodies switch", () => {
     }
   });
 });
+
 describe("what the fake writes", () => {
   it("with the bodies switch OFF a line is exactly {t, pid, mode, to, subject}: no body, no hash, no link", async () => {
     arm();
@@ -57,6 +65,7 @@ describe("what the fake writes", () => {
     expect(Object.keys(rows()[0]).sort()).toEqual(["mode", "pid", "subject", "t", "to"]);
     expect(readFileSync(file, "utf8").includes("Review response")).toBe(false);
   });
+
   it("with the switch ON and a harness recipient it adds text, html, the link targets and a sha256 of each full body (asserted by marker and hash, never by printing a body)", async () => {
     arm({ HONE_E2E_FAKE_RESEND_LEDGER_BODIES: "1" });
     await createFakeResendTransport().emails.send(PAYLOAD);
@@ -69,6 +78,7 @@ describe("what the fake writes", () => {
     expect(r.hrefs).toEqual(["https://app.example.invalid/settings/waitlist?followup=1&x=2"]);
     expect(r.subject).toBe("Subject A");
   });
+
   it("truncates a long body but hashes the FULL one, and still records a refused send", async () => {
     arm({ HONE_E2E_FAKE_RESEND_LEDGER_BODIES: "1" });
     const long = "x".repeat(LEDGER_BODY_MAX_CHARS + 500);
@@ -78,6 +88,7 @@ describe("what the fake writes", () => {
     expect(r.html_sha256).toBe(sha(long));
     expect(r.mode).toBe("reject");
   });
+
   it("writes nothing at all when the ledger is not armed, whatever the bodies switch says", async () => {
     process.env.HONE_E2E_FAKE_RESEND = "1";
     delete process.env.HONE_E2E_FAKE_RESEND_LEDGER;
@@ -86,6 +97,7 @@ describe("what the fake writes", () => {
     expect(existsSync(file)).toBe(false);
   });
 });
+
 describe("the isolated portal recovery mailbox", () => {
   it("keeps only a loopback portal URL for the selected synthetic recipient", async () => {
     arm({ HONE_E2E_PORTAL_RECOVERY_MAILBOX: PAYLOAD.to });
@@ -105,6 +117,7 @@ describe("the isolated portal recovery mailbox", () => {
     expect(external).not.toHaveProperty("hrefs");
   });
 });
+
 describe("bodies are stored for harness recipients only", () => {
   it("a recipient off @harness.local gets the hashes ONLY: no text, no html, no hrefs", async () => {
     arm({ HONE_E2E_FAKE_RESEND_LEDGER_BODIES: "1" });
@@ -143,6 +156,7 @@ describe("bodies are stored for harness recipients only", () => {
     expect(isHarnessRecipient("a@notharness.local")).toBe(false);
   });
 });
+
 describe("the ledger is private to the user", () => {
   it("creates the directory 0700 and the file 0600", async () => {
     const nested = path.join(dir, "hone-e2e-resend-private");
@@ -153,6 +167,7 @@ describe("the ledger is private to the user", () => {
     expect((statSync(path.join(nested, "l.jsonl")).mode & 0o777).toString(8)).toBe("600");
   });
 });
+
 describe("extractLedgerHrefs", () => {
   it("finds attribute hrefs and bare urls once each, in first-seen order", () => {
     expect(extractLedgerHrefs('<a href="https://a.example.invalid/x">x</a><a href=\'https://b.example.invalid/\'>y</a>', "see https://a.example.invalid/x and https://c.example.invalid/z")).toEqual([
@@ -162,6 +177,8 @@ describe("extractLedgerHrefs", () => {
     ]);
   });
 });
+
+// A TRIPWIRE, not a proof: it reads source text for names of the new switch and fields. It says nothing about behaviour. Assertions are booleans so a failure never prints a source file.
 describe("tripwire: the real Resend path does not mention the body capture", () => {
   const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
   it("nothing outside the fake module mentions the bodies switch or the new ledger fields", () => {

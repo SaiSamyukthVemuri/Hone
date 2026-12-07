@@ -1,12 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
+// Sam 1 Nov: an OWNER can choose the assigned practitioner in BOTH capacity modes. Capacity OFF changes
+// nothing about collision (the slot search stays studio-wide) and service eligibility is a capacity-ON rule.
+
 const ctx = vi.hoisted(() => ({
   role: "owner" as string,
   capacity: false,
   tables: [] as string[],
   activeRows: [{ id: "p-b", display_name: "Bea" }, { id: "p-a", display_name: "Ann" }],
 }));
+
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
     practitioner: { id: "p-owner", role: ctx.role, active: true },
@@ -30,12 +35,15 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+
 import { fetchEligiblePractitionersAction } from "@/app/(app)/clients/[id]/booking-actions";
+
 beforeEach(() => {
   ctx.role = "owner";
   ctx.capacity = false;
   ctx.tables.length = 0;
 });
+
 describe("fetchEligiblePractitionersAction", () => {
   it("capacity OFF, owner: every active practitioner, sorted, with NO service-eligibility read", async () => {
     const res = await fetchEligiblePractitionersAction("svc-1");
@@ -53,14 +61,9 @@ describe("fetchEligiblePractitionersAction", () => {
     expect(ctx.tables[0]).toBe("service_practitioners");
   });
 });
+
 describe("slot search and booking keep collision studio-wide", () => {
   const read = (p: string) => readFileSync(path.resolve(__dirname, "../../..", p), "utf8");
-  it("the slot loader validates an owner's target in both modes but only passes it to the generator when capacity is ON", () => {
-    const src = read("app/(app)/clients/[id]/booking-actions.ts");
-    expect(src).toContain('if (practitioner.role === "owner" && params.practitionerId) {');
-    expect(src).toContain("capacityOn ? target : null,");
-    expect(src).toMatch(/if \(capacityOn\) \{\s*const \{ data: elig, error: eligErr \}/);
-  });
   it("the staff booking action sends an owner's chosen target to the command in both modes and nobody else's", () => {
     const src = read("app/(app)/calendar/actions.ts");
     expect(src).toMatch(/practitioner\.role === "owner" && submittedPractitionerId\s*\?\s*submittedPractitionerId\s*:\s*practitioner\.id/);

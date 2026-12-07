@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DeskBooking } from "@/app/(desk)/desk/DeskBooking";
+
 const api = vi.hoisted(() => ({
   getDeskBookingOptionsAction: vi.fn(),
   findDeskOpeningsAction: vi.fn(),
@@ -22,6 +23,7 @@ const options = {
 };
 let el: HTMLDivElement;
 let root: Root;
+
 beforeEach(() => {
   vi.resetAllMocks();
   api.getDeskBookingOptionsAction.mockResolvedValue(options);
@@ -37,6 +39,7 @@ afterEach(() => {
   act(() => root.unmount());
   el.remove();
 });
+
 async function click(name: RegExp) {
   const btn = [...el.querySelectorAll("button")].find(b => name.test(b.textContent ?? ""));
   expect(btn, name.toString()).toBeDefined();
@@ -59,6 +62,7 @@ async function chooseClient() {
   await click(/^Find client$/);
   await click(/^Name on file · •••1234$/);
 }
+
 describe("booking from the receptionist desk", () => {
   it("previews the exact opening, searches on demand, and books only after explicit client selection", async () => {
     expect(api.getDeskBookingOptionsAction).not.toHaveBeenCalled();
@@ -75,6 +79,7 @@ describe("booking from the receptionist desk", () => {
     expect(el.textContent).toContain("No booking confirmation was sent");
     expect(el.textContent).not.toContain("•••1234");
   });
+
   it("starts with the selected date, time and visible staff and compares each practitioner's earliest match", async () => {
     const choices = { ...options, practitioners: [...options.practitioners, { id: "colleague", name: "Jo" }, { id: "hidden", name: "Kelly" }] };
     const second = { ...slot, start: "2099-07-23T18:00:00Z", end: "2099-07-23T18:45:00Z" };
@@ -91,6 +96,7 @@ describe("booking from the receptionist desk", () => {
     expect(el.querySelector("details")?.textContent).toContain("Maya");
     expect(el.textContent).toContain("Jo");
   });
+
   it("invalidates a selected client when the user changes the lookup", async () => {
     await chooseTime();
     await chooseClient();
@@ -98,6 +104,7 @@ describe("booking from the receptionist desk", () => {
     expect(el.textContent).not.toMatch(/Book appointment for/);
     expect(api.bookDeskOpeningAction).not.toHaveBeenCalled();
   });
+
   it("withholds indistinguishable matches until the lookup is refined", async () => {
     api.searchDeskBookingClientsAction.mockResolvedValue({ ok: true, clients: ["c1", "c2"].map(id => ({ id, displayName: "Name on file", contactHint: "" })) });
     await chooseTime();
@@ -108,6 +115,7 @@ describe("booking from the receptionist desk", () => {
     expect(ambiguous.every(b => b.disabled)).toBe(true);
     expect(el.textContent).not.toContain("Book appointment for");
   });
+
   it("resets a stale opening before another attempt", async () => {
     api.bookDeskOpeningAction.mockResolvedValue({ ok: false, error: "That time was taken. Search again." });
     await chooseTime();
@@ -116,6 +124,7 @@ describe("booking from the receptionist desk", () => {
     expect(el.querySelector('[role="alert"]')?.textContent).toMatch(/time was taken/);
     expect(el.textContent).not.toMatch(/Book appointment for/);
   });
+
   it("rejects options from a studio selected in another tab", async () => {
     api.getDeskBookingOptionsAction.mockResolvedValue({ ...options, studioId: "other" });
     await click(/^Find an opening$/);

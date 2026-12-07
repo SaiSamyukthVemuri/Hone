@@ -12,10 +12,16 @@ import {
   GOOGLE_TOKENINFO_ENDPOINT,
   GOOGLE_USERINFO_ENDPOINT,
 } from "@/lib/google-calendar/config";
+
+// Focused unit tests for the guarded fake Google provider. We enable the fake
+// markers on process.env for the duration of the test (a valid, unique run id +
+// no deployed signal), exercise the real fakeGoogleFetch + ledger, then restore.
+
 const RUN_ID = "run-providertest01";
 const OWNED = "https://www.googleapis.com/auth/calendar.events.owned";
 const APP_CREATED = "https://www.googleapis.com/auth/calendar.app.created";
 const DISCOVERY = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
+
 const saved: Record<string, string | undefined> = {};
 beforeEach(() => {
   saved.flag = process.env.HONE_E2E_FAKE_GOOGLE;
@@ -29,12 +35,14 @@ afterEach(() => {
   process.env.HONE_E2E_FAKE_GOOGLE = saved.flag;
   process.env.HONE_E2E_RUN_ID = saved.rid;
 });
+
 async function postForm(url: string, body: string) {
   return fakeGoogleFetch(url, { method: "POST", body });
 }
 async function postJson(url: string, obj: unknown) {
   return fakeGoogleFetch(url, { method: "POST", body: JSON.stringify(obj) });
 }
+
 describe("fakeGoogleFetch — token / tokeninfo / userinfo", () => {
   it("code exchange returns the scenario's granted scopes + a refresh token", async () => {
     setFakeGoogleScenario(RUN_ID, { grantedScopes: [DISCOVERY, OWNED] });
@@ -58,6 +66,7 @@ describe("fakeGoogleFetch — token / tokeninfo / userinfo", () => {
     expect(info).toEqual({ sub: "sub-9", email: "a@b.co" });
   });
 });
+
 describe("fakeGoogleFetch — calendarList + calendars.insert scenarios", () => {
   it("calendarList returns the configured calendars (with roles)", async () => {
     setFakeGoogleScenario(RUN_ID, {
@@ -69,6 +78,7 @@ describe("fakeGoogleFetch — calendarList + calendars.insert scenarios", () => 
     const items = (await (await fakeGoogleFetch(`${GOOGLE_CALENDAR_LIST_ENDPOINT}?minAccessRole=writer`)).json()).items;
     expect(items.map((c: { id: string }) => c.id)).toEqual(["own1", "wr1"]);
   });
+
   it("normal provisioning: insert creates exactly one calendar, then reconciliation finds it", async () => {
     setFakeGoogleScenario(RUN_ID, { provisioning: "normal" });
     const desc = "hone-provisioning-attempt:TOKENAAA1234567";
@@ -79,6 +89,7 @@ describe("fakeGoogleFetch — calendarList + calendars.insert scenarios", () => 
     const matches = list.filter((c: { description?: string }) => c.description?.includes("TOKENAAA1234567"));
     expect(matches).toHaveLength(1);
   });
+
   it("ambiguous_multi: insert records TWO calendars for the same token (fail-closed reconcile)", async () => {
     setFakeGoogleScenario(RUN_ID, { provisioning: "ambiguous_multi" });
     const desc = "hone-provisioning-attempt:TOKENBBB1234567";
@@ -87,6 +98,7 @@ describe("fakeGoogleFetch — calendarList + calendars.insert scenarios", () => 
     const matches = list.filter((c: { description?: string }) => c.description?.includes("TOKENBBB1234567"));
     expect(matches).toHaveLength(2);
   });
+
   it("insert_error_orphan: insert returns 500 but the orphan is reconcilable next time", async () => {
     setFakeGoogleScenario(RUN_ID, { provisioning: "insert_error_orphan" });
     const desc = "hone-provisioning-attempt:TOKENCCC1234567";
@@ -95,6 +107,7 @@ describe("fakeGoogleFetch — calendarList + calendars.insert scenarios", () => 
     const list = (await (await fakeGoogleFetch(`${GOOGLE_CALENDAR_LIST_ENDPOINT}?minAccessRole=owner`)).json()).items;
     expect(list.filter((c: { description?: string }) => c.description?.includes("TOKENCCC1234567"))).toHaveLength(1);
   });
+
   it("records authorize/token/insert events for test assertions", async () => {
     await postForm(GOOGLE_TOKEN_ENDPOINT, "grant_type=authorization_code&code=x");
     await postJson(GOOGLE_CALENDARS_ENDPOINT, { summary: "Hone Appointments", description: "hone-provisioning-attempt:TOKZ1234567890" });

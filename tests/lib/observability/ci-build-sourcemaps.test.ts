@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { ciBuildSkipsSourcemaps } from "@/lib/observability/ci-build-sourcemaps";
+
 describe("CI-BUILD-8GB: only a GitHub Actions build skips source maps", () => {
   it.each([
     ["a GitHub Actions build", { GITHUB_ACTIONS: "true" }, true],
@@ -12,6 +13,7 @@ describe("CI-BUILD-8GB: only a GitHub Actions build skips source maps", () => {
   ])("%s", (_name, env, expected) => {
     expect(ciBuildSkipsSourcemaps(env)).toBe(expected);
   });
+
   it("next.config.ts feeds it to Sentry's sourcemaps.disable, beside the upload-and-delete posture", () => {
     const config = readFileSync(join(process.cwd(), "next.config.ts"), "utf8");
     expect(config).toMatch(/sourcemaps:\s*\{\s*deleteSourcemapsAfterUpload:\s*true,[\s\S]*?disable:\s*ciBuildSkipsSourcemaps\(process\.env\),\s*\}/);

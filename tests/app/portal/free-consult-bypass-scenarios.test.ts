@@ -1,5 +1,34 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
+
+// ===========================================================================
+// FREE-CONSULTATION BYPASS SCENARIOS — the whole story, through the real doors.
+// ===========================================================================
+//
+// One studio, one in-memory database, and the REAL entry points a person can
+// use to book: the public /book action (`publicBookAppointmentAction`, with its
+// admission gate, its invitation route and its SEC-004 identity gate) and the
+// client portal (`bookAnotherAppointmentAction` plus the shared service loader
+// `getPortalBookableServices`). The admission authority is the REAL
+// `getNewClientAdmissionMode`, reading the stored mode and set_at off the fake
+// studios row, so "closed and not on the env list" is the actual resolution,
+// not a stub.
+//
+// What is replaced: the database (an in-memory fake whose booking commands
+// create rows, link an invitation and convert an entry the way 0204/0195 do),
+// the invitation token check and consume (by a fake that honours issue,
+// scope, recipient and single use), and the network edges (email, SMS,
+// analytics, intake, rate limits).
+//
+// The CANCELLATION in scenario 2 is a state change on the fake (the appointment
+// becomes cancelled, the entry stays converted, nothing joins a waitlist),
+// which is exactly what the public-token cancel does to these rows; the cancel
+// action itself is pinned by tests/app/cancel/free-consult-waitlist-only.test.ts.
+// Neither booking door reads a past appointment's status, so the cancellation
+// cannot change the answers below — which is the point of the scenario.
+//
+// All data is synthetic.
+
 const STUDIO_ID = "11111111-1111-4111-8111-111111111111";
 const SLUG = "scenario-studio";
 const FREE_CONSULT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -13,7 +42,11 @@ const START = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
 START.setUTCHours(15, 0, 0, 0);
 const START_ISO = START.toISOString();
 const STAMPED = "2026-01-01T00:00:00Z";
+
 type Row = Record<string, unknown>;
+
+// --- the in-memory database ------------------------------------------------
+
 const db = {
   studios: [] as Row[],
   services: [] as Row[],
@@ -27,6 +60,7 @@ const writes: Array<{ table: string; op: string }> = [];
 const rpcs: Array<{ fn: string; args: Row }> = [];
 let seq = 0;
 const uuid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
+
 const BOOKING_COMMANDS = new Set([
   "create_public_appointment",
   "create_public_appointment_for_new_client",
@@ -34,6 +68,7 @@ const BOOKING_COMMANDS = new Set([
   "redeem_and_book_waitlist_invitation",
 ]);
 const bookingCommands = () => rpcs.filter((r) => BOOKING_COMMANDS.has(r.fn));
+
 function tableRows(table: string): Row[] {
   switch (table) {
     case "studios":
@@ -59,6 +94,7 @@ function tableRows(table: string): Row[] {
       return [];
   }
 }
+
 function makeChain(table: string) {
   const filters: Array<(r: Row) => boolean> = [];
   let columns = "";
@@ -110,6 +146,7 @@ function makeChain(table: string) {
   });
   return chain;
 }
+
 function createdRow(appointmentId: string, clientId: string, result = "created") {
   return [
     {
@@ -124,11 +161,13 @@ function createdRow(appointmentId: string, clientId: string, result = "created")
     },
   ];
 }
+
 function book(clientId: string, serviceId: string, source: string) {
   const id = uuid();
   db.appointments.push({ id, studio_id: STUDIO_ID, client_id: clientId, service_id: serviceId, status: "confirmed", starts_at: START_ISO, source });
   return id;
 }
+
 function convertEntry(entryId: string, clientId: string, appointmentId: string) {
   const entry = db.entries.find((e) => e.id === entryId);
   if (!entry) throw new Error("fake: unknown entry");
@@ -137,6 +176,7 @@ function convertEntry(entryId: string, clientId: string, appointmentId: string) 
   const inv = db.invitations.find((i) => i.entry_id === entryId && i.redeemed_at != null && !db.invitationBookings.some((b) => b.invitation_id === i.id));
   if (inv) db.invitationBookings.push({ invitation_id: inv.id, appointment_id: appointmentId });
 }
+
 const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string, args: Row = {}) => {
@@ -158,6 +198,8 @@ const admin = {
         }
       }
       const appointmentId = book(clientId, args.p_service_id as string, "public_booking");
+      // 0195: with an entry id the booking and the conversion commit together and
+      // answer `created_and_converted`.
       if (args.p_entry_id) {
         convertEntry(args.p_entry_id as string, clientId, appointmentId);
         return { data: createdRow(appointmentId, clientId, "created_and_converted"), error: null };
@@ -167,11 +209,15 @@ const admin = {
     return { data: null, error: null };
   },
 };
+
+// --- scenario state ---------------------------------------------------------
+
 const scenario = {
   session: null as null | { id: string; studioId: string; clientId: string; expiresAt: string },
   studioReadFails: false,
   admissionReadFails: false,
 };
+
 function seedStudio(mode: "open" | "waitlist" | "closed") {
   db.studios.length = 0;
   db.studios.push({
@@ -190,6 +236,7 @@ function seedStudio(mode: "open" | "waitlist" | "closed") {
     new_client_admission_mode_set_at: STAMPED,
   });
 }
+
 function issueInvitation(email: string) {
   const entryId = uuid();
   const invitationId = uuid();
@@ -198,11 +245,16 @@ function issueInvitation(email: string) {
   db.invitations.push({ id: invitationId, entry_id: entryId, token, email, scope_service_id: FREE_CONSULT, redeemed_at: null });
   return { entryId, invitationId, token };
 }
+
+// --- module edges ----------------------------------------------------------
+
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
   const actual = await orig<typeof import("@/lib/booking/waitlist-invitation")>();
   return {
     ...actual,
+    // Honours issue, recipient, scope and single use, which is what the real
+    // token check proves against its own tables.
     authorizeInvitationForBooking: vi.fn(async (input: { rawToken: string; requestedServiceId: string; submittedEmail: string }) => {
       const inv = db.invitations.find((i) => i.token === input.rawToken);
       if (!inv || inv.redeemed_at != null) return { kind: "refused", reason: "invalid" } as never;
@@ -265,9 +317,13 @@ vi.mock("@/lib/sms/send-appointment", () => ({
 vi.mock("@/lib/conversion/dispatch", () => ({ dispatchBookingConversion: async () => {} }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: () => {} }));
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({ recordPractitionerNotification: () => {} }));
+
 const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
 const { bookAnotherAppointmentAction } = await import("@/app/portal/rebook-actions");
 const { getPortalBookableServices } = await import("@/lib/portal/queries");
+
+// --- the doors --------------------------------------------------------------
+
 function bookForm(over: Record<string, string>): FormData {
   const fd = new FormData();
   fd.set("slug", SLUG);
@@ -279,9 +335,11 @@ function bookForm(over: Record<string, string>): FormData {
   for (const [k, v] of Object.entries(over)) fd.set(k, v);
   return fd;
 }
+
 function viaPublicBook(over: Record<string, string>) {
   return publicBookAppointmentAction(bookForm(over));
 }
+
 function viaPortal(clientId: string, serviceId: string) {
   scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
   const fd = new FormData();
@@ -289,10 +347,13 @@ function viaPortal(clientId: string, serviceId: string) {
   fd.set("startsAt", START_ISO);
   return bookAnotherAppointmentAction(fd);
 }
+
 async function portalMenu(clientId: string) {
   scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
   return ((await getPortalBookableServices(STUDIO_ID)) ?? []).map((s) => s.id);
 }
+
+/** A refusal that wrote nothing and issued no booking command. */
 async function expectRefusedWithNothingWritten(attempt: () => Promise<{ ok: boolean }>) {
   const appointmentsBefore = db.appointments.length;
   const clientsBefore = db.clients.length;
@@ -306,6 +367,8 @@ async function expectRefusedWithNothingWritten(attempt: () => Promise<{ ok: bool
   expect(db.clients).toHaveLength(clientsBefore);
   return out;
 }
+
+/** The invitee, booked through a valid invitation (scenario 1). */
 async function inviteAndBook(): Promise<{ clientId: string; appointmentId: string }> {
   const inv = issueInvitation(INVITEE_EMAIL);
   const out = await viaPublicBook({ email: INVITEE_EMAIL, invitation_token: inv.token, invitation_capability: "cap" });
@@ -318,11 +381,15 @@ async function inviteAndBook(): Promise<{ clientId: string; appointmentId: strin
   expect(appointment.service_id).toBe(FREE_CONSULT);
   return { clientId: entry.converted_client_id as string, appointmentId: appointment.id as string };
 }
+
+/** What the public-token cancel does to these rows: nothing else moves. */
 function cancelThroughPublicToken(appointmentId: string) {
   const a = db.appointments.find((x) => x.id === appointmentId)!;
   a.status = "cancelled";
 }
+
 const SEC_004_COPY = "We couldn't complete this booking with those details. Please contact Scenario Studio or use a different email.";
+
 beforeEach(() => {
   for (const t of Object.values(db)) t.length = 0;
   writes.length = 0;
@@ -337,20 +404,26 @@ beforeEach(() => {
     { id: PAID_CONSULT, studio_id: STUDIO_ID, name: "Consultation", modality: "consultation", price_cents: 5_000, default_duration_minutes: 45, active: true, sort_order: 2 },
     { id: TREATMENT, studio_id: STUDIO_ID, name: "Treatment", modality: "electrolysis", price_cents: 9_000, default_duration_minutes: 45, active: true, sort_order: 3 },
   );
+  // A long-standing client who never came through the waitlist, with a past treatment.
   db.clients.push({ id: REGULAR_CLIENT, studio_id: STUDIO_ID, name: "Regular Client", email: REGULAR_EMAIL, normalized_email: REGULAR_EMAIL, phone: "+15550111", archived_at: null, sms_consent_at: null, sms_opted_out_at: null });
   db.appointments.push({ id: uuid(), studio_id: STUDIO_ID, client_id: REGULAR_CLIENT, service_id: TREATMENT, status: "completed", starts_at: "2026-06-01T15:00:00Z", source: "staff" });
 });
 afterEach(() => {
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
 });
+
+// The studio shapes: stored CLOSED with the slug NOT on the env list (the
+// configuration that motivated this), and a stored WAITLIST variant.
 for (const mode of ["closed", "waitlist"] as const) {
   describe(`stored ${mode.toUpperCase()}, slug not on the env list`, () => {
     beforeEach(() => seedStudio(mode));
+
     it("1. invited new client: a valid invitation books the free consultation through /book -> ALLOWED (invitation linked, entry converted, no portal involved)", async () => {
       await inviteAndBook();
       expect(rpcs.map((r) => r.fn)).toContain("create_public_appointment_for_new_client");
       expect(scenario.session, "the portal plays no part").toBeNull();
     });
+
     describe("2. that client cancels the free consultation through the public token, then tries again", () => {
       let clientId = "";
       beforeEach(async () => {
@@ -359,20 +432,24 @@ for (const mode of ["closed", "waitlist"] as const) {
         cancelThroughPublicToken(booked.appointmentId);
         expect(db.entries.every((e) => e.status === "converted"), "cancel leaves the entry converted; nothing rejoins").toBe(true);
       });
+
       it("2a. the portal free consultation -> REFUSED, before any appointment command, nothing written, and absent from the menu", async () => {
         const out = await expectRefusedWithNothingWritten(() => viaPortal(clientId, FREE_CONSULT));
         expect((out as { code?: string }).code).toBe("service_unavailable");
         expect(await portalMenu(clientId)).not.toContain(FREE_CONSULT);
       });
+
       it("2b. /book with the same email and no invitation -> REFUSED (SEC-004 as a returning client; the admission gate as a 'new' one)", async () => {
         const asExisting = await expectRefusedWithNothingWritten(() => viaPublicBook({ email: INVITEE_EMAIL, client_type: "existing" }));
         expect(asExisting).toEqual({ ok: false, error: SEC_004_COPY });
         await expectRefusedWithNothingWritten(() => viaPublicBook({ email: INVITEE_EMAIL }));
       });
+
       it("2b'. the SPENT invitation cannot be replayed -> REFUSED", async () => {
         const spent = db.invitations[0].token as string;
         await expectRefusedWithNothingWritten(() => viaPublicBook({ email: INVITEE_EMAIL, invitation_token: spent, invitation_capability: "cap" }));
       });
+
       it("2c. a NEW invitation -> ALLOWED, on the same client record", async () => {
         const inv = issueInvitation(INVITEE_EMAIL);
         const out = await viaPublicBook({ email: INVITEE_EMAIL, invitation_token: inv.token, invitation_capability: "cap" });
@@ -383,18 +460,21 @@ for (const mode of ["closed", "waitlist"] as const) {
         expect(db.invitationBookings).toContainEqual({ invitation_id: inv.invitationId, appointment_id: appointment.id });
       });
     });
+
     it("3. returning treatment client: the portal books an ordinary treatment and a paid consultation -> ALLOWED", async () => {
       expect((await viaPortal(REGULAR_CLIENT, TREATMENT)).ok).toBe(true);
       expect((await viaPortal(REGULAR_CLIENT, PAID_CONSULT)).ok).toBe(true);
       expect(bookingCommands().map((r) => r.fn)).toEqual(["create_public_appointment", "create_public_appointment"]);
       expect(await portalMenu(REGULAR_CLIENT)).toEqual(expect.arrayContaining([TREATMENT, PAID_CONSULT]));
     });
+
     it("4. existing client (never waitlisted, past treatments) asking for a free consultation: portal -> REFUSED [current rule; the open product question], /book without an invitation -> REFUSED", async () => {
       await expectRefusedWithNothingWritten(() => viaPortal(REGULAR_CLIENT, FREE_CONSULT));
       expect(await portalMenu(REGULAR_CLIENT)).not.toContain(FREE_CONSULT);
       const viaBook = await expectRefusedWithNothingWritten(() => viaPublicBook({ email: REGULAR_EMAIL, client_type: "existing" }));
       expect(viaBook).toEqual({ ok: false, error: SEC_004_COPY });
     });
+
     it("an unreadable admission mode -> the portal answers unavailable, never a menu", async () => {
       scenario.admissionReadFails = true;
       scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId: REGULAR_CLIENT, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
@@ -402,14 +482,17 @@ for (const mode of ["closed", "waitlist"] as const) {
     });
   });
 }
+
 describe("5. CONTROL: stored OPEN, slug not on the env list", () => {
   beforeEach(() => seedStudio("open"));
+
   it("5. the existing client's portal free consultation -> ALLOWED", async () => {
     const out = await viaPortal(REGULAR_CLIENT, FREE_CONSULT);
     expect(out.ok, JSON.stringify(out)).toBe(true);
     expect(bookingCommands().map((r) => r.fn)).toEqual(["create_public_appointment"]);
     expect(await portalMenu(REGULAR_CLIENT)).toContain(FREE_CONSULT);
   });
+
   it("5'. CONTROL: the same studio named on the env list -> the portal free consultation is REFUSED", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
     await expectRefusedWithNothingWritten(() => viaPortal(REGULAR_CLIENT, FREE_CONSULT));

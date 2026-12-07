@@ -4,11 +4,21 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import pg from "pg";
 import { adminQuery, asRole, closePool, resolveLocalDbUrl, seedMember, seedStudio, userQuery, type SeededStudio } from "./helpers/harness";
-let A: SeededStudio;
-let member: { userId: string; practitionerId: string };
-let B: SeededStudio;
+
+// Portal messages and replies (migration 0341). Real migrated chain, synthetic text only.
+//
+// Part 1 holds with or without 0341: the statements the shipped server actions issue through the service role,
+// the member read, and the callers who are refused either way.
+// Part 2 is 0341 itself: no member can write either table directly, reads are unchanged.
+// Part 3 applies the rollback INSIDE a transaction that is rolled back, and checks it restores exactly the
+// pre-change grants and the three 0055 policies. Local stack only; never run against a hosted database.
+
+let A: SeededStudio; // owner of studio A (also the message author)
+let member: { userId: string; practitionerId: string }; // active non-owner practitioner of A
+let B: SeededStudio; // owner of another studio
 let messageId: string;
 let replyId: string;
+
 beforeAll(async () => {
   A = await seedStudio("portal-msg-a");
   member = await seedMember(A, "portal-msg-m");
@@ -28,18 +38,22 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
+
 const RLS = "42501";
-const DENIED = [0, RLS];
+const DENIED = [0, RLS]; // no row matched, or refused outright; either way nothing is stored
 const storedMessage = async () =>
   (await adminQuery(`select created_by_practitioner_id, subject, body, status, client_reviewed_at, archived_at, client_id from public.client_portal_messages where id = $1`, [messageId])).rows[0];
 const storedReply = async () =>
   (await adminQuery(`select body, practitioner_seen_at, archived_at, client_id from public.client_portal_message_replies where id = $1`, [replyId])).rows[0];
 const messageCount = async () => (await adminQuery(`select count(*)::int n from public.client_portal_messages where studio_id = $1`, [A.studioId])).rows[0].n as number;
+
+// Writes a signed-in member's client would issue directly; the database must refuse them.
 const INSERT_MESSAGE = `insert into public.client_portal_messages (studio_id, client_id, created_by_practitioner_id, subject, body, status)
   values ($1, $2, $3, 'Synthetic subject', 'Synthetic body', 'published')`;
 const UPDATE_MESSAGE = `update public.client_portal_messages set subject = 'Rewritten', body = 'Rewritten', client_reviewed_at = now() where id = $1`;
 const UPDATE_REPLY = `update public.client_portal_message_replies set body = 'Rewritten reply', practitioner_seen_at = now() where id = $1`;
 const INSERT_REPLY = `insert into public.client_portal_message_replies (studio_id, client_id, message_id, body) values ($1, $2, $3, 'Synthetic reply')`;
+
 describe("portal messages: true before and after 0341", () => {
   it("the shipped actions' own statements succeed as the service role (send, stamp, client review, client reply, mark seen, archive)", async () => {
     await asRole("service_role", async (q) => {
@@ -65,15 +79,17 @@ describe("portal messages: true before and after 0341", () => {
         [reply.rows[0].id, A.studioId, A.clientId],
       )).rowCount).toBe(1);
       expect((await q(`update public.client_portal_messages set archived_at = now(), status = 'archived' where id = $1 and studio_id = $2 and client_id = $3`, [id, A.studioId, A.clientId])).rowCount).toBe(1);
-    });
+    }); // asRole rolls back
     expect(await messageCount()).toBe(1);
   });
+
   it("an active member of the studio reads its messages and replies", async () => {
     for (const uid of [A.userId, member.userId]) {
       expect((await userQuery(uid, `select id from public.client_portal_messages where id = $1`, [messageId])).rowCount).toBe(1);
       expect((await userQuery(uid, `select id from public.client_portal_message_replies where id = $1`, [replyId])).rowCount).toBe(1);
     }
   });
+
   it("another studio's owner and an anonymous caller neither read nor write; stored rows are unchanged", async () => {
     const before = { m: await storedMessage(), r: await storedReply() };
     const outcome = (p: Promise<{ rowCount: number | null }>) => p.then((r) => r.rowCount ?? 0, (e: { code?: string }) => e.code ?? "no-code");
@@ -94,6 +110,7 @@ describe("portal messages: true before and after 0341", () => {
     expect({ m: await storedMessage(), r: await storedReply() }).toEqual(before);
     expect(await messageCount()).toBe(1);
   });
+
   it("no member, owner included, can insert a reply directly (0055 never granted it)", async () => {
     for (const uid of [A.userId, member.userId]) {
       const code = await userQuery(uid, INSERT_REPLY, [A.studioId, A.clientId, messageId]).then(() => "no-error", (e: { code?: string }) => e.code);
@@ -101,6 +118,7 @@ describe("portal messages: true before and after 0341", () => {
     }
   });
 });
+
 const TABLES = ["client_portal_message_replies", "client_portal_messages"];
 const grants = (q: (text: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>) =>
   q(
@@ -115,6 +133,7 @@ const policies = (q: (text: string, params?: unknown[]) => Promise<{ rows: Recor
       where schemaname = 'public' and tablename = any($1::text[]) order by 1, 2`,
     [TABLES],
   ).then((x) => x.rows);
+
 describe("portal messages: after 0341", () => {
   it("no member, owner included, can write either table directly; reads are unchanged; nothing is stored", async () => {
     const before = { m: await storedMessage(), r: await storedReply() };
@@ -130,6 +149,7 @@ describe("portal messages: after 0341", () => {
     expect({ m: await storedMessage(), r: await storedReply() }).toEqual(before);
     expect(await messageCount()).toBe(1);
   });
+
   it("catalog: only the two member reads remain; anon and authenticated hold no INSERT or UPDATE; SELECT and service_role are as before", async () => {
     expect((await policies(adminQuery)).map((p) => [p.tablename, p.policyname, p.cmd])).toEqual([
       ["client_portal_message_replies", "client_portal_message_replies_studio_member_select", "SELECT"],
@@ -141,6 +161,7 @@ describe("portal messages: after 0341", () => {
     }
   });
 });
+
 describe("portal messages: 0341 rollback (applied in a rolled-back transaction, local stack only)", () => {
   it("restores exactly INSERT and UPDATE for anon and authenticated and the three 0055 policies, and nothing for PUBLIC", async () => {
     const down = readFileSync(join(__dirname, "..", "..", "supabase/rollbacks/0341_portal_message_member_write_policies.down.sql"), "utf8")
@@ -154,6 +175,7 @@ describe("portal messages: 0341 rollback (applied in a rolled-back transaction, 
         await client.query(down);
         const q = (text: string, params?: unknown[]) => client.query(text, params);
         for (const g of await grants(q)) expect([g.t, g.r, g.ins, g.upd, g.sel]).toEqual([g.t, g.r, true, true, true]);
+        // nothing was granted to PUBLIC
         const pub = await q(
           `select count(*)::int n from pg_class c join pg_namespace n on n.oid = c.relnamespace, aclexplode(c.relacl) a
             where n.nspname = 'public' and c.relname = any($1::text[]) and a.grantee = 0`,
@@ -161,6 +183,7 @@ describe("portal messages: 0341 rollback (applied in a rolled-back transaction, 
         );
         expect(pub.rows[0].n).toBe(0);
         const member = "is_studio_member(studio_id)";
+        // pg_get_expr may or may not schema-qualify the function, depending on search_path
         const bare = (v: unknown) => (typeof v === "string" ? v.replace(/^\(?public\./, "").replace(/^\((.*)\)$/, "$1") : v);
         expect((await policies(q)).map((p) => ({ ...p, qual: bare(p.qual), with_check: bare(p.with_check) }))).toEqual([
           { tablename: "client_portal_message_replies", policyname: "client_portal_message_replies_studio_member_select", cmd: "SELECT", roles: "{authenticated}", qual: member, with_check: null },
@@ -176,6 +199,7 @@ describe("portal messages: 0341 rollback (applied in a rolled-back transaction, 
       client.release();
       await pool.end();
     }
+    // the rollback did not persist: 0341 still holds
     expect((await policies(adminQuery)).length).toBe(2);
   });
 });

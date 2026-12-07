@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+
 import { clientsQuery, parseClientsParams } from "@/lib/business-analytics/clients-params";
+
 describe("clients params", () => {
   it("defaults to spend, all, page 1", () => {
     expect(parseClientsParams({}, { strict: true })).toEqual({ ok: true, params: { sort: "spend", chip: "all", page: 1 }, notices: [] });

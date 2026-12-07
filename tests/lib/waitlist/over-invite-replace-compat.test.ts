@@ -1,10 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
+
 vi.mock("server-only", () => ({}));
+
 import { replaceInvitation, type SettleOutcome } from "@/lib/waitlist/over-invite-port";
 import { retryDeliveries } from "@/lib/waitlist/over-invite-retry";
 import { SENDING_WINDOW_MS, tallyItems } from "@/lib/waitlist/over-invite-progress";
+
+// The current replace command differs from the older one in three ways this app must follow: (1) two new closed refusal codes, invitation_ended and
+// invitation_expired; (2) a replaced FAILED item starts a new attempt, so it goes back to `issued` with its old outcome cleared (the older one left it `failed`);
+// (3) the lock order, which is invisible here. These tests pin what the app does with (1) and (2), and that it works with the older and the current command.
+
 const issued = { invitationId: "inv-2", rawToken: "t", issuedAt: new Date(), expiresAt: new Date(), deliveryEmail: "a@b.test", deliveryName: null };
 const target = [{ entryId: "e", itemId: "i", studioId: "s" }];
+
 describe("the port's closed refusal set knows the ended and expired codes", () => {
   const rpc = (result: string) => ({ rpc: async () => ({ data: [{ result }], error: null }) }) as never;
   const input = { studioId: "s", actorUserId: "a", entryId: "e", expectedInvitationId: "inv-1" };
@@ -17,6 +25,7 @@ describe("the port's closed refusal set knows the ended and expired codes", () =
     expect(await replaceInvitation(rpc("invitation_vaporised"), input)).toEqual({ ok: true, result: "refused" });
   });
 });
+
 describe("a retry that finds the invitation over", () => {
   for (const code of ["invitation_ended", "invitation_expired"]) {
     it(`${code}: nothing is delivered, the item is recorded under its own reason, and the owner is told it was not sent`, async () => {
@@ -54,6 +63,8 @@ describe("a retry that finds the invitation over", () => {
     expect(settled).toEqual(["failed:retry_started", "failed:retry_not_possible"]);
   });
 });
+
+// A database model of the item, with the compare-and-swap rules settle_waitlist_batch_item has, and the two behaviours of replace.
 function world(replaceLeavesState: "failed" | "issued") {
   const item = { state: "failed", invitation: "inv-1", reason: "delivery_refused" as string | null };
   const log: string[] = [];
@@ -75,6 +86,7 @@ function world(replaceLeavesState: "failed" | "issued") {
   };
   return { item, log, settle, replace };
 }
+
 describe("a retry settles the replacement whether the item is `failed` (older replace) or `issued` (current replace) after the replace", () => {
   for (const after of ["failed", "issued"] as const) {
     it(`accepted delivery is recorded sent (item ${after} after replace)`, async () => {
@@ -158,6 +170,7 @@ describe("a retry settles the replacement whether the item is `failed` (older re
     expect(calls).toEqual([{ state: undefined, inv: "inv-2" }]);
   });
 });
+
 describe("the progress view of an item a replace has reset", () => {
   const now = Date.parse("2026-11-21T12:00:00Z");
   const iso = (msAgo: number) => new Date(now - msAgo).toISOString();
@@ -181,6 +194,7 @@ describe("the progress view of an item a replace has reset", () => {
     expect(t).toMatchObject({ ended: 2, otherFailed: 1, refused: 0 });
   });
 });
+
 describe("a transient replace failure puts the item back as the kind it was", () => {
   const rows = (kind: "refused" | "unknown") => {
     const calls: { outcome: string; reason: string | null; expected: string | null | undefined }[] = [];

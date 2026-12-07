@@ -2,11 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
+
 type Result = { data: unknown; error: unknown };
 type Call = { table: string; method: string; args: unknown[] };
 const ROOT = path.resolve(__dirname, "../../..");
+
 function recording(results: Record<string, Result | Result[]>) {
   const calls: Call[] = [];
   const queues = new Map<string, Result[]>();
@@ -46,6 +49,7 @@ const loadDir = async (role: string, client: SupabaseClient, currency: string | 
   const { loadStatementDirectory } = await import("@/lib/finance/statement-directory-read");
   return loadStatementDirectory({ role }, studio, currency, month, NOW, client);
 };
+
 describe("the Clients tab read: owner gate before any query", () => {
   it("every non-owner role is refused and NO query is made", async () => {
     for (const role of ["practitioner", "assistant", "admin", "", "OWNER"]) {
@@ -63,6 +67,7 @@ describe("the Clients tab read: owner gate before any query", () => {
     expect(b.calls).toEqual([]);
   });
 });
+
 describe("the Clients tab read: the studio's month, whole or nothing", () => {
   it("lists the client with a visit and no payment record, with name and counts", async () => {
     const r = await loadDir("owner", recording(healthy()).client);
@@ -107,6 +112,7 @@ describe("the Clients tab read: the studio's month, whole or nothing", () => {
     expect(await loadDir("owner", recording({ ...healthy(), appointments: ok([{ ...appt(1), client_id: null }]) }).client)).toMatchObject({ ok: false, reason: "read_failed" });
   });
 });
+
 describe("Find a client: the read", () => {
   const load = async (role: string, client: SupabaseClient) => {
     const { loadFinderClients } = await import("@/lib/finance/statement-directory-read");
@@ -138,7 +144,7 @@ describe("Find a client: the read", () => {
     const underCap = blocks.slice(0, 49);
     underCap.push(ok([row("zzz", "Tail")]));
     const r = await load("owner", recording({ clients: underCap }).client);
-    expect(r.access === "granted" && r.ok && r.clients.length).toBe(24501);
+    expect(r.access === "granted" && r.ok && r.clients.length).toBe(24501); // 49 full blocks + a short last one is read whole
   });
   it("keyset-pages by id across blocks, and a repeated row or an error is read_failed, never a shorter list", async () => {
     const block = (k: number) => Array.from({ length: 500 }, (_, i) => row(`${String(k).padStart(2, "0")}-${String(i).padStart(4, "0")}`, `C ${k}-${i}`));
@@ -150,10 +156,12 @@ describe("Find a client: the read", () => {
     expect(await load("owner", recording({ clients: { data: null, error: { message: "x" } } }).client)).toEqual({ access: "granted", ok: false, reason: "read_failed" });
   });
 });
+
 const loadLastVisitDates = async (...args: Parameters<typeof import("@/lib/finance/statement-directory-read").loadLastVisitDates>) => {
   const m = await import("@/lib/finance/statement-directory-read");
   return m.loadLastVisitDates(...args);
 };
+
 describe("last visit dates for same-name clients", () => {
   const studioTz = { id: "s1", timezone: "America/Toronto" };
   it("refuses a non-owner before any query", async () => {
@@ -164,7 +172,7 @@ describe("last visit dates for same-name clients", () => {
   it("reads each client's latest completed visit as a studio-local date, null when none, scoped by studio and client", async () => {
     const { client, calls } = recording({ appointments: [ok([{ starts_at: "2026-11-04T02:30:00Z" }]), ok([])] });
     const r = await loadLastVisitDates({ role: "owner" }, studioTz, ["c1", "c2"], client);
-    expect(r).toEqual({ access: "granted", ok: true, lastVisit: { c1: "2026-11-03", c2: null } });
+    expect(r).toEqual({ access: "granted", ok: true, lastVisit: { c1: "2026-11-03", c2: null } }); // 02:30Z is the evening of the 3rd in Toronto
     expect(calls.filter((c) => c.method === "eq").map((c) => c.args.join("="))).toEqual(["studio_id=s1", "client_id=c1", "status=completed", "studio_id=s1", "client_id=c2", "status=completed"]);
   });
   it("beyond the cap, or on any error, it is not-ok: never a partial answer", async () => {
@@ -173,6 +181,7 @@ describe("last visit dates for same-name clients", () => {
     expect(await loadLastVisitDates({ role: "owner" }, studioTz, ["c1"], recording({ appointments: { data: null, error: { message: "x" } } }).client)).toEqual({ access: "granted", ok: false });
   });
 });
+
 describe("source guard: read-only, no service role, no Stripe, no mail", () => {
   const strip = (f: string) => readFileSync(path.join(ROOT, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   for (const f of ["lib/finance/statement-money-read.ts", "lib/finance/statement-directory-read.ts"]) {

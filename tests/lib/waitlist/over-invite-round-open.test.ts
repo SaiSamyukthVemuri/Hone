@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { admitBatchItem, replaceInvitation, type ClaimedItem } from "@/lib/waitlist/over-invite-port";
 import { runBatchChunk, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
+
+// A studio with NO open admission round: the issuer needs one, and the owner never chooses it. These tests never seed an open round, which is exactly
+// what hid the gap: the first batch of a studio must open the round through the same command the single invitation uses, ask again once, and
+// otherwise stop under a closed reason.
+
 const item: ClaimedItem = {
   itemId: "i1", batchId: "b", studioId: "s", entryId: "e1", actorUserId: "a", serviceId: "svc",
   startDate: "2026-12-01", endDate: "2026-12-07", allowedWeekdays: null, ttlHours: 48,
 };
 const issuedRow = { invitation_id: "inv", raw_token: "TOKEN", issued_at: "2026-12-01T00:00:00Z", expires_at: "2026-12-04T00:00:00Z", delivery_email: "x@example.test", delivery_name: "N" };
+
+/** An rpc fake with a studio that starts with NO open round. `opens` is what the open command answers. */
 function studio(opts: { opens?: string; error?: boolean; afterOpen?: string } = {}) {
   const calls: string[] = [];
   let open = false;
@@ -23,6 +30,7 @@ function studio(opts: { opens?: string; error?: boolean; afterOpen?: string } = 
   };
   return { db: { rpc } as never, calls, isOpen: () => open };
 }
+/** Like the real claim: a leased item is not handed out again, so the first call returns the items and later calls find nothing. */
 const serveOnce = (items: ClaimedItem[]): WorkerDeps["claim"] => {
   let served = false;
   return async () => {
@@ -32,6 +40,7 @@ const serveOnce = (items: ClaimedItem[]): WorkerDeps["claim"] => {
   };
 };
 const count = (calls: string[], n: string) => calls.filter((c) => c === n).length;
+
 describe("admit for a studio with no open round", () => {
   it("opens the round through the single-invite command with the owner as actor, then admits once more", async () => {
     const s = studio();
@@ -89,6 +98,7 @@ describe("admit for a studio with no open round", () => {
     expect(settled).toEqual([]);
   });
   it("a temporary failure while opening the round, then a recovery round after the lease: the recipient is invited and mailed EXACTLY ONCE", async () => {
+    // A tiny queue: the item stays claimed while nothing settled it, and is claimable again once its lease has passed.
     let faulty = true;
     let open = false;
     const calls: string[] = [];
@@ -107,7 +117,7 @@ describe("admit for a studio with no open round", () => {
     const d: WorkerDeps = {
       claim: async () => {
         const out = state.claimable && !state.leased ? [item] : [];
-        if (out.length > 0) state.leased = true;
+        if (out.length > 0) state.leased = true; // leased until its lease passes or it is settled
         return { ok: true, items: out };
       },
       admit: (it) => admitBatchItem(db, it, null),
@@ -120,14 +130,14 @@ describe("admit for a studio with no open round", () => {
     expect(first.ok && first.outcomes[0]).toMatchObject({ status: "failed", reason: "settle_failed" });
     expect(state.settled).toEqual([]);
     expect(state.delivered).toBe(0);
-    expect(state.claimable).toBe(true);
-    faulty = false;
-    state.leased = false;
+    expect(state.claimable).toBe(true); // still claimed and eligible: nothing recorded it as over
+    faulty = false; // the fault is gone
+    state.leased = false; // and the lease has passed
     const second = await runBatchChunk(d, undefined, { mode: "background" });
     expect(second.ok && second.outcomes[0]).toMatchObject({ status: "sent" });
     expect(state.delivered).toBe(1);
     expect(state.settled).toEqual(["i1:sent:null"]);
-    expect(calls.filter((c) => c === "admit_new_client_waitlist_entry").length).toBe(3);
+    expect(calls.filter((c) => c === "admit_new_client_waitlist_entry").length).toBe(3); // refused, refused (round not open), admitted
     const third = await runBatchChunk(d, undefined, { mode: "background" });
     expect(third.ok && third.claimed).toBe(0);
     expect(state.delivered).toBe(1);
@@ -171,6 +181,7 @@ describe("admit for a studio with no open round", () => {
     expect(settled).toEqual(["i1:skipped:no_round_open"]);
   });
 });
+
 describe("replace for a studio with no open round (the retry path)", () => {
   const input = { studioId: "s", actorUserId: "a", entryId: "e", expectedInvitationId: "inv-1" };
   it("opens the round and asks again once", async () => {

@@ -7,6 +7,8 @@ import {
   type DirectoryAggregates,
 } from "@/lib/clients/directory-query";
 import { projectStaffRow, type DirectorySourceClient } from "@/lib/clients/directory-rules";
+
+// Privacy S4 (sort by shown name, ties by id), S5 (count == searched set).
 const src = (id: string, name: string, preferred: string | null = null, over: Partial<DirectorySourceClient> = {}) =>
   projectStaffRow({ id, name, preferred_name: preferred, pronouns: null, email: null, phone: null, archived_at: null, ...over });
 const agg = (next: Record<string, string> | null, intake: Record<string, "in_progress" | "submitted" | "reviewed"> | null): DirectoryAggregates => ({
@@ -14,6 +16,7 @@ const agg = (next: Record<string, string> | null, intake: Record<string, "in_pro
   intake: intake === null ? null : new Map(Object.entries(intake)),
 });
 const P = (over: Partial<ReturnType<typeof parseDirectoryParams>> = {}) => ({ ...parseDirectoryParams({}), ...over });
+
 describe("search lists the best match first (G2), from shown fields only", () => {
   const names = (p: { rows: { displayName: string }[] }) => p.rows.map((r) => r.displayName);
   it("exact, then starts-with, then word-start, then contains, alphabetical inside a tier", () => {
@@ -22,10 +25,12 @@ describe("search lists the best match first (G2), from shown fields only", () =>
     expect(names(p)).toEqual(["Ann", "Ann Brown", "Annie Zed", "Mary Ann Cole", "Hannah Lee", "Joann Ray"]);
   });
   it("an exact name beats a name that starts with it, which beats a later word-start match", () => {
+    // Alphabetical would put "Abe Smith" first; the exact name must come before the word-start match.
     const rows = [src("1", "Abe Smith"), src("2", "Smith"), src("3", "Smithson Abe")];
     expect(names(queryDirectory(rows, agg({}, {}), P({ q: "smith" })))).toEqual(["Smith", "Smithson Abe", "Abe Smith"]);
   });
   it("a name match ranks above an email-only match", () => {
+    // Alphabetical would put "Zed Quill" first.
     const rows = [{ ...src("1", "Zed Quill"), email: "ann@example.com" }, src("2", "Zoe Ann")];
     expect(names(queryDirectory(rows, agg({}, {}), P({ q: "ann" })))).toEqual(["Zoe Ann", "Zed Quill"]);
   });
@@ -46,23 +51,28 @@ describe("search lists the best match first (G2), from shown fields only", () =>
     expect(p.rows.map((r) => r.id)).toEqual(["2", "1"]);
   });
 });
+
 describe("directory sort (S4)", () => {
   it("sorts by the DISPLAYED name, not the stored name (control: opposite orders)", () => {
+    // Stored order: Alpha < Zulu.  Displayed order: "Bea" < "Yan".
     const rows = [src("1", "Alpha Stored", "Yan"), src("2", "Zulu Stored", "Bea")];
     const stored = [...rows].sort((a, b) => ("Alpha Stored" === (a.id === "1" ? "Alpha Stored" : "Zulu Stored") ? -1 : 1));
-    expect(stored.map((r) => r.id)).toEqual(["1", "2"]);
+    expect(stored.map((r) => r.id)).toEqual(["1", "2"]); // the control: the stored order is the opposite
     const page = queryDirectory(rows, agg({}, {}), P());
     expect(page.rows.map((r) => r.id)).toEqual(["2", "1"]);
   });
+
   it("breaks name ties by id and folds case and accents", () => {
     const rows = [src("b", "Émile"), src("a", "emile"), src("c", "Zed")];
     expect(queryDirectory(rows, agg({}, {}), P()).rows.map((r) => r.id)).toEqual(["a", "b", "c"]);
   });
+
   it("next-appointment sort: earliest first, none last, ties by displayed name then id", () => {
     const rows = [src("1", "Cy"), src("2", "Ann"), src("3", "Bo"), src("4", "Di")];
     const page = queryDirectory(rows, agg({ "1": "2030-01-02T10:00:00Z", "2": "2030-01-02T10:00:00Z", "3": "2030-01-01T10:00:00Z" }, {}), P({ sort: "next" }));
     expect(page.rows.map((r) => r.id)).toEqual(["3", "2", "1", "4"]);
   });
+
   it("archived default is most recently archived first", () => {
     const rows = [src("1", "A", null, { archived_at: "2030-01-01T00:00:00Z" }), src("2", "B", null, { archived_at: "2030-02-01T00:00:00Z" })];
     const p = parseDirectoryParams({}, "archived");
@@ -70,8 +80,10 @@ describe("directory sort (S4)", () => {
     expect(queryDirectory(rows, agg({}, {}), p).rows.map((r) => r.id)).toEqual(["2", "1"]);
   });
 });
+
 describe("count, filters and paging cover exactly the searched set (S5)", () => {
   const many = Array.from({ length: 60 }, (_, i) => src(String(1000 + i), `Client ${String(i).padStart(2, "0")}`));
+
   it("total is the whole set; a page is a slice of it; pages do not overlap or lose rows", () => {
     const seen: string[] = [];
     const first = queryDirectory(many, agg({}, {}), P());
@@ -82,21 +94,25 @@ describe("count, filters and paging cover exactly the searched set (S5)", () => 
     expect(new Set(seen).size).toBe(60);
     expect(seen).toHaveLength(60);
   });
+
   it("a page past the end clamps to the last page", () => {
     const p = queryDirectory(many, agg({}, {}), P({ page: 999 }));
     expect(p.page).toBe(p.pageCount);
     expect(p.rows.length).toBeGreaterThan(0);
   });
+
   it("search narrows the count itself, over rows beyond the first page", () => {
     const p = queryDirectory(many, agg({}, {}), P({ q: "client 59" }));
     expect(p.total).toBe(1);
     expect(p.rows[0].id).toBe("1059");
   });
+
   it("a query that matches nothing says no matches, not an empty directory; an empty directory says that", () => {
     const none = queryDirectory(many, agg({}, {}), P({ q: "zzzzzz" }));
     expect(none).toMatchObject({ total: 0, directoryEmpty: false });
     expect(queryDirectory([], agg({}, {}), P())).toMatchObject({ total: 0, directoryEmpty: true });
   });
+
   it("filters: awaiting review, and no upcoming appointment; search and filters combine", () => {
     const rows = [src("1", "Ann"), src("2", "Bea"), src("3", "Cat")];
     const a = agg({ "1": "2030-01-01T00:00:00Z" }, { "2": "submitted", "3": "reviewed", "1": "submitted" });
@@ -105,6 +121,7 @@ describe("count, filters and paging cover exactly the searched set (S5)", () => 
     expect(queryDirectory(rows, a, P({ filters: ["intake_review", "no_upcoming"], q: "bea" })).rows.map((r) => r.id)).toEqual(["2"]);
   });
 });
+
 describe("missing data is never a claim", () => {
   const rows = [src("1", "Ann")];
   it("an unavailable aggregate yields the unavailable state, never Reviewed or No upcoming", () => {
@@ -130,6 +147,7 @@ describe("missing data is never a claim", () => {
     expect(p.rows[0].next).toEqual({ state: "none" });
   });
 });
+
 describe("params and href", () => {
   it("parses and bounds the URL state; junk falls back to defaults", () => {
     expect(parseDirectoryParams({ q: "  ann ", filter: ["intake_review", "bogus"], sort: "next", page: "3" })).toEqual({

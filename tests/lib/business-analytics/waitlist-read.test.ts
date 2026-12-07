@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
 const h = vi.hoisted(() => ({
   create: vi.fn(), command: vi.fn(), outcomes: vi.fn(),
 }));

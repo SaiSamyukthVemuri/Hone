@@ -2,9 +2,28 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asRole, closePool, seedMember, seedStudio } from "./helpers/harness";
 import { prospectMayReceiveSms } from "@/lib/waitlist/prospect-sms-consent";
+
+// 0208 — BEHAVIOUR, against a real database.
+//
+// The source contract (the carried guard, privileges, statement inventory) is
+// pinned in tests/migrations/0208-*. This file proves what the commands write,
+// what they refuse, and what the guard and the evidence check make impossible:
+//   - only an ACTIVE OWNER of the entry's own studio may record;
+//   - a second recording, or one over a form consent, changes nothing;
+//   - a missing or malformed answer writes nothing;
+//   - STOP wins over every consent, recorded before or after it;
+//   - consent evidence and the stored phone are write-once.
+
 afterAll(closePool);
+
 const SCOPE = "waitlist_operational";
 const EVIDENCE = "Owner confirmation 2026-10-09: consent given directly to the studio";
+
+/**
+ * A studio whose new-client admission is a PERSISTED waitlist, so joins land.
+ * Set the way the supported command sets it: permit-armed, in one transaction,
+ * because the studios guard refuses any other writer of the admission fields.
+ */
 async function waitlistStudio(label: string) {
   const s = await seedStudio(label);
   await adminTx(async (q) => {
@@ -19,7 +38,10 @@ async function waitlistStudio(label: string) {
   });
   return s;
 }
+
 const uniqueEmail = (tag: string) => `${tag}-${randomUUID().slice(0, 8)}@example.com`;
+
+/** The live signup command (0208). */
 async function signup(
   studioId: string,
   over: Partial<{ name: string; email: string; phone: string | null; consent: boolean | null }> = {},
@@ -36,6 +58,8 @@ async function signup(
   );
   return r.rows[0] as { result: string; entry_id: string | null };
 }
+
+/** A legacy-shaped prospect: joined before any consent question existed. */
 async function legacyEntry(studioId: string, phone: string | null = "416-555-0102") {
   const r = await adminQuery(
     `select * from public.join_new_client_waitlist($1, $2, $3, $4)`,
@@ -44,6 +68,7 @@ async function legacyEntry(studioId: string, phone: string | null = "416-555-010
   expect(r.rows[0].result).toBe("created");
   return r.rows[0].entry_id as string;
 }
+
 async function record(
   studioId: string,
   entryId: string,
@@ -69,6 +94,7 @@ async function record(
   );
   return r.rows[0].r as string;
 }
+
 const consentRow = async (id: string) =>
   (
     await adminQuery(
@@ -81,6 +107,7 @@ const consentRow = async (id: string) =>
       [id],
     )
   ).rows[0];
+
 const NO_CONSENT = {
   sms_consent_at: null,
   sms_consent_source: null,
@@ -90,8 +117,12 @@ const NO_CONSENT = {
   sms_consent_evidence_ref: null,
   sms_consent_given_on: null,
 };
+
 const stopEntry = (id: string) =>
   adminQuery(`select * from public.suppress_waitlist_prospects($1::uuid[], now())`, [[id]]);
+
+// ---------------------------------------------------------------------------
+
 describe("an owner records consent given outside Hone", () => {
   it("records source practitioner, the recorder, scope, evidence and the recording instant", async () => {
     const s = await waitlistStudio("c08-rec");
@@ -100,18 +131,25 @@ describe("an owner records consent given outside Hone", () => {
     expect(await record(s.studioId, id, s.userId, { known: true, on: "2026-09-12" })).toBe("recorded");
     const after = new Date();
     const row = await consentRow(id);
+
     expect(row.sms_consent_source).toBe("practitioner");
     expect(row.sms_consent_recorded_by_practitioner_id).toBe(s.practitionerId);
     expect(row.sms_consent_scope).toBe(SCOPE);
     expect(row.sms_consent_evidence_ref).toBe(EVIDENCE);
     expect(row.sms_consent_given_on).toBe("2026-09-12");
+    // The recording instant, from the database clock, never back-dated to
+    // the day the person agreed.
     expect(row.sms_consent_at.getTime()).toBeGreaterThanOrEqual(before.getTime() - 2_000);
     expect(row.sms_consent_at.getTime()).toBeLessThanOrEqual(after.getTime() + 2_000);
+    // NO INVENTED WORDING: nobody was shown the public sentence.
     expect(row.sms_consent_text_version).toBeNull();
+    // Consent is not verification, and the binding is the stored number.
     expect(row.mobile_verified_at).toBeNull();
     expect(row.phone).toBe("416-555-0102");
+    // D4(2): the recorded consent makes the prospect eligible.
     expect(prospectMayReceiveSms(row)).toBe(true);
   });
+
   it("an unknown consent date is recorded as unknown, never guessed", async () => {
     const s = await waitlistStudio("c08-unknown");
     const id = await legacyEntry(s.studioId);
@@ -120,6 +158,7 @@ describe("an owner records consent given outside Hone", () => {
     expect(row.sms_consent_given_on).toBeNull();
     expect(row.sms_consent_source).toBe("practitioner");
   });
+
   it("stores the evidence reference trimmed", async () => {
     const s = await waitlistStudio("c08-trim");
     const id = await legacyEntry(s.studioId);
@@ -127,6 +166,7 @@ describe("an owner records consent given outside Hone", () => {
     expect((await consentRow(id)).sms_consent_evidence_ref).toBe("paper form, box 3");
   });
 });
+
 describe("authorization: only an active owner of the entry's own studio", () => {
   it("a non-owner member is refused and nothing is written", async () => {
     const s = await waitlistStudio("c08-member");
@@ -135,6 +175,7 @@ describe("authorization: only an active owner of the entry's own studio", () => 
     expect(await record(s.studioId, id, member.userId)).toBe("not_owner");
     expect(await consentRow(id)).toMatchObject(NO_CONSENT);
   });
+
   it("the owner of ANOTHER studio is not a member here", async () => {
     const s = await waitlistStudio("c08-other-a");
     const other = await waitlistStudio("c08-other-b");
@@ -142,6 +183,7 @@ describe("authorization: only an active owner of the entry's own studio", () => 
     expect(await record(s.studioId, id, other.userId)).toBe("not_a_member");
     expect(await consentRow(id)).toMatchObject(NO_CONSENT);
   });
+
   it("an entry of another studio is not found through this studio (tenancy)", async () => {
     const a = await waitlistStudio("c08-ten-a");
     const b = await waitlistStudio("c08-ten-b");
@@ -149,6 +191,7 @@ describe("authorization: only an active owner of the entry's own studio", () => 
     expect(await record(a.studioId, idInB, a.userId)).toBe("not_found");
     expect(await consentRow(idInB)).toMatchObject(NO_CONSENT);
   });
+
   it("an inactive owner and an unknown user are not members", async () => {
     const s = await waitlistStudio("c08-inactive");
     const id = await legacyEntry(s.studioId);
@@ -157,6 +200,7 @@ describe("authorization: only an active owner of the entry's own studio", () => 
     expect(await record(s.studioId, id, s.userId)).toBe("not_a_member");
     expect(await consentRow(id)).toMatchObject(NO_CONSENT);
   });
+
   it("no application role but service_role can execute either command", async () => {
     const recordSig =
       "public.record_waitlist_sms_consent_by_practitioner(uuid, uuid, uuid, text, text, boolean, date)";
@@ -176,6 +220,7 @@ describe("authorization: only an active owner of the entry's own studio", () => 
     }
   });
 });
+
 describe("repeat recording and existing evidence: nothing is ever replaced", () => {
   it("a second recording answers already_consented and the row is byte-identical", async () => {
     const s = await waitlistStudio("c08-repeat");
@@ -187,6 +232,7 @@ describe("repeat recording and existing evidence: nothing is ever replaced", () 
     ).toBe("already_consented");
     expect(await consentRow(id)).toEqual(first);
   });
+
   it("a consent the person gave on the public form is kept, never overwritten", async () => {
     const s = await waitlistStudio("c08-form");
     const out = await signup(s.studioId, { consent: true });
@@ -197,6 +243,7 @@ describe("repeat recording and existing evidence: nothing is ever replaced", () 
     expect(await consentRow(out.entry_id!)).toEqual(before);
   });
 });
+
 describe("missing or malformed answers write nothing", () => {
   const cases: Array<[string, Parameters<typeof record>[3]]> = [
     ["no scope", { scope: null }],
@@ -219,12 +266,14 @@ describe("missing or malformed answers write nothing", () => {
       expect(await consentRow(id)).toMatchObject(NO_CONSENT);
     });
   }
+
   it("refuses a null actor without reading the entry", async () => {
     const s = await waitlistStudio("c08-null-actor");
     const id = await legacyEntry(s.studioId);
     expect(await record(s.studioId, id, null)).toBe("invalid_input");
   });
 });
+
 describe("STOP precedence and the phone binding", () => {
   it("an opted-out prospect cannot be recorded as consenting", async () => {
     const s = await waitlistStudio("c08-stop-first");
@@ -235,6 +284,7 @@ describe("STOP precedence and the phone binding", () => {
     expect(row).toMatchObject(NO_CONSENT);
     expect(row.sms_opt_out_source).toBe("twilio_stop");
   });
+
   it("a STOP after a recorded consent wins, and the consent evidence is kept", async () => {
     const s = await waitlistStudio("c08-stop-after");
     const id = await legacyEntry(s.studioId);
@@ -247,12 +297,14 @@ describe("STOP precedence and the phone binding", () => {
     expect(row.sms_consent_source).toBe("practitioner");
     expect(prospectMayReceiveSms(row)).toBe(false);
   });
+
   it("refuses an entry with no stored number: consent binds to a number", async () => {
     const s = await waitlistStudio("c08-nophone");
     const id = await legacyEntry(s.studioId, null);
     expect(await record(s.studioId, id, s.userId)).toBe("no_phone");
     expect(await consentRow(id)).toMatchObject(NO_CONSENT);
   });
+
   it("refuses a removed entry: it can never be invited", async () => {
     const s = await waitlistStudio("c08-removed");
     const id = await legacyEntry(s.studioId);
@@ -264,6 +316,7 @@ describe("STOP precedence and the phone binding", () => {
     expect(await record(s.studioId, id, s.userId)).toBe("not_active");
     expect(await consentRow(id)).toMatchObject(NO_CONSENT);
   });
+
   it("the stored number stays bound: it can never be replaced once consent exists", async () => {
     const s = await waitlistStudio("c08-bind");
     const id = await legacyEntry(s.studioId);
@@ -273,6 +326,7 @@ describe("STOP precedence and the phone binding", () => {
     ).rejects.toThrow(/a stored mobile may not be replaced or cleared/);
   });
 });
+
 describe("consent evidence is write-once and correctly shaped (the database itself)", () => {
   async function consentedEntry(label: string) {
     const s = await waitlistStudio(label);
@@ -280,7 +334,9 @@ describe("consent evidence is write-once and correctly shaped (the database itse
     expect(await record(s.studioId, id, s.userId, { known: true, on: "2026-09-01" })).toBe("recorded");
     return { s, id };
   }
+
   const WRITE_ONCE = /consent evidence is write-once/;
+
   it("refuses re-timing the consent", async () => {
     const { id } = await consentedEntry("c08-wo-at");
     await expect(
@@ -290,6 +346,7 @@ describe("consent evidence is write-once and correctly shaped (the database itse
       ),
     ).rejects.toThrow(WRITE_ONCE);
   });
+
   it("refuses changing the evidence, the scope, the date or the recorder", async () => {
     const { s, id } = await consentedEntry("c08-wo-fields");
     const member = await seedMember(s, "c08-wo-fields");
@@ -303,6 +360,7 @@ describe("consent evidence is write-once and correctly shaped (the database itse
       ).rejects.toThrow(WRITE_ONCE);
     }
   });
+
   it("refuses removing the consent: withdrawal is a STOP, not an edit", async () => {
     const { id } = await consentedEntry("c08-wo-clear");
     await expect(
@@ -316,6 +374,7 @@ describe("consent evidence is write-once and correctly shaped (the database itse
       ),
     ).rejects.toThrow(WRITE_ONCE);
   });
+
   it("a practitioner record can never carry public-form wording", async () => {
     const s = await waitlistStudio("c08-shape-wording");
     const id = await legacyEntry(s.studioId);
@@ -332,6 +391,7 @@ describe("consent evidence is write-once and correctly shaped (the database itse
       ),
     ).rejects.toThrow(/sms_consent_evidence_check/);
   });
+
   it("a practitioner record without its recorder, scope or evidence is unrepresentable", async () => {
     const s = await waitlistStudio("c08-shape-missing");
     const id = await legacyEntry(s.studioId);
@@ -356,6 +416,7 @@ describe("consent evidence is write-once and correctly shaped (the database itse
       ).rejects.toThrow(/sms_consent_evidence_check/);
     }
   });
+
   it("the recorder can never be another studio's practitioner (same-studio actor FK)", async () => {
     const s = await waitlistStudio("c08-fk-a");
     const other = await waitlistStudio("c08-fk-b");
@@ -377,6 +438,7 @@ describe("consent evidence is write-once and correctly shaped (the database itse
     expect(code, "a cross-studio recorder must be a foreign_key_violation").toBe("23503");
     expect(await consentRow(id)).toMatchObject(NO_CONSENT);
   });
+
   it("a form consent can never carry practitioner provenance", async () => {
     const s = await waitlistStudio("c08-shape-form");
     const id = await legacyEntry(s.studioId);
@@ -392,6 +454,7 @@ describe("consent evidence is write-once and correctly shaped (the database itse
     ).rejects.toThrow(/sms_consent_evidence_check/);
   });
 });
+
 describe("the live signup requires an explicit Yes or No", () => {
   const entriesFor = async (studioId: string, email: string) =>
     (
@@ -401,12 +464,14 @@ describe("the live signup requires an explicit Yes or No", () => {
         [studioId, email],
       )
     ).rows[0].n as number;
+
   it("a missing answer is refused and NO entry is created", async () => {
     const s = await waitlistStudio("c08-su-missing");
     const email = uniqueEmail("missing");
     expect((await signup(s.studioId, { email, consent: null })).result).toBe("invalid_input");
     expect(await entriesFor(s.studioId, email)).toBe(0);
   });
+
   it("Yes without a usable number is refused and NO entry is created", async () => {
     const s = await waitlistStudio("c08-su-nophone");
     for (const phone of [null, "   ", "555-12"]) {
@@ -415,6 +480,7 @@ describe("the live signup requires an explicit Yes or No", () => {
       expect(await entriesFor(s.studioId, email)).toBe(0);
     }
   });
+
   it("Yes records the public sentence, from the database clock, bound to the stored number", async () => {
     const s = await waitlistStudio("c08-su-yes");
     const before = new Date();
@@ -430,6 +496,7 @@ describe("the live signup requires an explicit Yes or No", () => {
     expect(row.sms_consent_at.getTime()).toBeLessThanOrEqual(after.getTime() + 2_000);
     expect(prospectMayReceiveSms(row)).toBe(true);
   });
+
   it("No keeps the place on the waitlist and records no consent at all", async () => {
     const s = await waitlistStudio("c08-su-no");
     const out = await signup(s.studioId, { consent: false });
@@ -439,12 +506,14 @@ describe("the live signup requires an explicit Yes or No", () => {
     expect(row).toMatchObject(NO_CONSENT);
     expect(prospectMayReceiveSms(row)).toBe(false);
   });
+
   it("No without a phone is a normal join", async () => {
     const s = await waitlistStudio("c08-su-no-phone");
     const out = await signup(s.studioId, { phone: null, consent: false });
     expect(out.result).toBe("created");
     expect((await consentRow(out.entry_id!)).phone).toBeNull();
   });
+
   it("a later Yes from the public form cannot change an existing entry", async () => {
     const s = await waitlistStudio("c08-su-dup");
     const email = uniqueEmail("dup");
@@ -455,8 +524,9 @@ describe("the live signup requires an explicit Yes or No", () => {
     expect(again.entry_id).toBe(first.entry_id);
     expect(await consentRow(first.entry_id!)).toMatchObject(NO_CONSENT);
   });
+
   it("the admission gate still decides first: a studio not taking joins writes nothing", async () => {
-    const s = await seedStudio("c08-su-closed");
+    const s = await seedStudio("c08-su-closed"); // admission defaults to open, never waitlist
     const email = uniqueEmail("closed");
     const out = await signup(s.studioId, { email, consent: true });
     expect(out.result).toBe("new_client_admission_refused");

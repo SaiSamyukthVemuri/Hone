@@ -1,9 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// #1172 two-studio addendum: updateDisinfectantRecordAction filters on the record
+// id AND the caller's studio. When another studio's id is supplied, RLS plus that
+// filter match ZERO rows; the action used to report { ok: true } ("Record saved.")
+// for that no-op. A save that changed nothing must say so, without naming
+// anything about the other studio's row. Synthetic ids only.
+
 const state = vi.hoisted(() => ({
   matched: [] as Array<{ id: string }>,
   error: null as unknown,
   calls: [] as Array<[string, ...unknown[]]>,
 }));
+
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
@@ -34,7 +42,9 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+
 import { updateDisinfectantRecordAction } from "@/app/(app)/records/actions";
+
 function form(recordId: string): FormData {
   const fd = new FormData();
   fd.set("record_id", recordId);
@@ -43,11 +53,13 @@ function form(recordId: string): FormData {
   fd.set("date_discarded", "2026-10-20");
   return fd;
 }
+
 beforeEach(() => {
   state.matched = [];
   state.error = null;
   state.calls = [];
 });
+
 describe("updateDisinfectantRecordAction: a save that matched nothing", () => {
   it("reports failure when no row matched (another studio's id, or an unknown id)", async () => {
     const res = await updateDisinfectantRecordAction(form("record-of-another-studio"));

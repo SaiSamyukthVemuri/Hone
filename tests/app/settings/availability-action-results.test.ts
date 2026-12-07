@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
+// HON-124 item 19 (PR-2): the five availability actions behind AvailabilityClient RETURN a sentence instead of throwing (production redacts a
+// thrown message). A refusal writes nothing, no database text or code reaches the sentence, and the client keeps the typed input.
 const scenario = { role: "owner" as "owner" | "practitioner", rpc: "ok" as string | null, rpcError: null as null | { code: string; message: string }, deleteError: null as null | { code: string; message: string } };
 const rpcCalls: string[] = [];
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -13,12 +16,15 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ from: () => ({ delete: () => ({ eq: () => ({ eq: async () => ({ error: scenario.deleteError }) }) }) }) }),
 }));
+
 import { deleteBlockoutAction, deleteOverrideAction, saveWeeklyDefaultsAction, upsertDayDefaultAction, upsertOverrideAction } from "@/app/(app)/settings/availability/actions";
+
 const form = (e: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(e)) f.set(k, v); return f; };
 const week = (over: Record<string, string> = {}) => form({ ...Object.fromEntries([0, 1, 2, 3, 4, 5, 6].flatMap((d) => [[`is_open_${d}`, "true"], [`open_time_${d}`, "09:00"], [`close_time_${d}`, "17:00"]])), ...over });
 beforeEach(() => { scenario.role = "owner"; scenario.rpc = "ok"; scenario.rpcError = null; scenario.deleteError = null; rpcCalls.length = 0; vi.spyOn(console, "error").mockImplementation(() => {}); });
 const RAW = /Error:|PGRST|42501|23505|violates|rpc|admin|upsert_availability/i;
 const fail = (r: unknown) => { expect(r).toMatchObject({ ok: false }); const e = (r as { error: string }).error; expect(e.length).toBeGreaterThan(10); expect(e).not.toMatch(RAW); return e; };
+
 describe("a non-owner is refused with a sentence, and nothing is written", () => {
   it.each([
     ["upsertDayDefaultAction", () => upsertDayDefaultAction(form({ day_of_week: "1", is_open: "false" }))],
@@ -32,6 +38,7 @@ describe("a non-owner is refused with a sentence, and nothing is written", () =>
     expect(rpcCalls).toHaveLength(0);
   });
 });
+
 describe("validation names the fix and writes nothing", () => {
   it("day: open without times, bad format, close before open, bad weekday", async () => {
     expect(fail(await upsertDayDefaultAction(form({ day_of_week: "1", is_open: "true" })))).toMatch(/opening and a closing time/);
@@ -51,6 +58,7 @@ describe("validation names the fix and writes nothing", () => {
     expect(fail(await deleteBlockoutAction(form({})))).toMatch(/Reload the page/);
   });
 });
+
 describe("a failed write is a sentence with the next step and no database text", () => {
   it("rpc error, rpc non-ok result, delete error", async () => {
     scenario.rpcError = { code: "42501", message: "permission denied for function upsert_availability_day_locked" };
@@ -71,6 +79,7 @@ describe("a failed write is a sentence with the next step and no database text",
     expect(await deleteBlockoutAction(form({ id: "b1" }))).toEqual({ ok: true });
   });
 });
+
 describe("the client reads the result and keeps the typed input", () => {
   const src = readFileSync(path.resolve(__dirname, "../../../app/(app)/settings/availability/AvailabilityClient.tsx"), "utf8");
   it("each call site checks result.ok and no caught error's text is shown", () => {

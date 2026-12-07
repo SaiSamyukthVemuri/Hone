@@ -10,6 +10,7 @@ import { SettingDraftFields } from "../../components/machines/setting-draft-fiel
 import { MachinePriorSetup } from "../../components/machines/machine-prior-setup";
 import { MachineRecordedSetups } from "../../components/machines/machine-recorded-setups";
 import type { RecordedReading } from "../../lib/machines/machine-queries";
+
 describe.each(APILUS_3G_PROFILES)("$model real component static rendering (not browser proof)", (profile) => {
   it.each(profile.modes)("renders $key native controls with exact units, values and precision", (mode) => {
     const groups = firstGroup();
@@ -22,11 +23,13 @@ describe.each(APILUS_3G_PROFILES)("$model real component static rendering (not b
       expect(html).toContain(field.nativeLabel.replace(/&/g, "&amp;"));
       expect(html).toContain(`step="${field.decimals === 0 ? 1 : 1 / 10 ** field.decimals}"`);
     }
-    expect(html).not.toContain('data-testid="reading-preset_number"');
+    expect(html).not.toContain('data-testid="reading-preset_number"'); // identifiers must remain text
     expect(html).not.toContain("device-display");
     if (mode.captureHold) expect(html).toContain('data-testid="native-control-pending"');
   });
   it.each(profile.modes)("renders $key history and next-visit reference from supplied v2 rows unchanged", (mode) => {
+    // Supplied synthetic rows test display only. No database save, browser
+    // reload or next-session RPC is simulated or claimed here.
     const readings: RecordedReading[] = modeFields(mode).map(({ field, stageKey }) => ({
       blockId: "block", deviceId: "device", profileId: profile.profileId,
       profileVersion: 2, modeKey: mode.key, stageKey, fieldKey: field.key,
@@ -50,6 +53,7 @@ describe.each(APILUS_3G_PROFILES)("$model real component static rendering (not b
     expect(JSON.stringify(readings)).toBe(original);
   });
 });
+
 describe("retained Senior v1 next-visit and history rendering", () => {
   const readings: RecordedReading[] = [{
     blockId: "block", deviceId: "device", profileId: "dectro-apilus:senior-3g", profileVersion: 1,

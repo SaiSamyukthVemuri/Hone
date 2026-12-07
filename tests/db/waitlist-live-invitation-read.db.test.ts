@@ -1,3 +1,17 @@
+// 0198 — WAIT-LIVE-READ-01. The practitioner can evaluate the database's own
+// liveness predicate.
+//
+// `one_live_per_entry` defines a live invitation as
+//   redeemed_at IS NULL AND expired_at IS NULL
+//   AND released_at IS NULL AND declined_at IS NULL
+//
+// An authenticated owner could read three of those four. `declined_at` was added
+// by 0192 and granted to nobody, so the surface's (already correct) query raised
+// 42501 and a DECLINED invitation was indistinguishable from a LIVE one.
+//
+// These cases prove the predicate now resolves, and — just as importantly — that
+// nothing else became readable.
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
@@ -8,10 +22,13 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+
 let A: SeededStudio;
 let B: SeededStudio;
+
 const q = async <T>(text: string, params: unknown[] = []): Promise<T[]> =>
   (await adminQuery(text, params)).rows as T[];
+
 async function seedEntry(s: SeededStudio): Promise<string> {
   const id = randomUUID();
   await q(
@@ -22,6 +39,8 @@ async function seedEntry(s: SeededStudio): Promise<string> {
   );
   return id;
 }
+
+/** An invitation in a named lifecycle state. `live` closes nothing. */
 async function seedInvitation(
   s: SeededStudio,
   entryId: string,
@@ -45,6 +64,8 @@ async function seedInvitation(
   );
   return id;
 }
+
+/** THE DATABASE'S OWN PREDICATE, run as the authenticated owner. */
 const liveForEntry = (userId: string, entryId: string) =>
   asUser(userId, (query) =>
     query(
@@ -55,6 +76,7 @@ const liveForEntry = (userId: string, entryId: string) =>
       [entryId],
     ),
   );
+
 beforeAll(async () => {
   A = await seedStudio("s6-live-a");
   B = await seedStudio("s6-live-b");
@@ -62,6 +84,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
+
 describe("the owner can resolve the current cycle", () => {
   it("CASE 1 — one live invitation resolves to exactly that invitation", async () => {
     const entry = await seedEntry(A);
@@ -70,6 +93,7 @@ describe("the owner can resolve the current cycle", () => {
     expect(r.rows).toHaveLength(1);
     expect((r.rows[0] as { id: string }).id).toBe(live);
   });
+
   it("CASE 2 — declined A + live B: only B is current", async () => {
     const entry = await seedEntry(A);
     await seedInvitation(A, entry, "declined");
@@ -78,17 +102,20 @@ describe("the owner can resolve the current cycle", () => {
     expect(r.rows, "declined A leaked into the live set").toHaveLength(1);
     expect((r.rows[0] as { id: string }).id).toBe(liveB);
   });
+
   it("CASE 3 — declined A alone is NOT resurrected as current", async () => {
     const entry = await seedEntry(A);
     await seedInvitation(A, entry, "declined");
     const r = await liveForEntry(A.userId, entry);
     expect(r.rows).toHaveLength(0);
   });
+
   it("CASE 4 — a redeemed invitation never appears live", async () => {
     const entry = await seedEntry(A);
     await seedInvitation(A, entry, "redeemed");
     expect((await liveForEntry(A.userId, entry)).rows).toHaveLength(0);
   });
+
   it("CASE 5 — expired and released never appear live", async () => {
     for (const state of ["expired", "released"] as const) {
       const entry = await seedEntry(A);
@@ -96,6 +123,7 @@ describe("the owner can resolve the current cycle", () => {
       expect((await liveForEntry(A.userId, entry)).rows, state).toHaveLength(0);
     }
   });
+
   it("CASE 6 — another studio's owner learns nothing", async () => {
     const entry = await seedEntry(A);
     await seedInvitation(A, entry, "live");
@@ -103,12 +131,14 @@ describe("the owner can resolve the current cycle", () => {
     expect(theirs.rows, "cross-tenant read returned a row").toHaveLength(0);
   });
 });
+
 describe("nothing else became readable", () => {
   const entryOf = async () => {
     const e = await seedEntry(A);
     await seedInvitation(A, e, "live");
     return e;
   };
+
   for (const col of [
     "token_hash",
     "proof_challenge_hash",
@@ -131,6 +161,7 @@ describe("nothing else became readable", () => {
       ).rejects.toThrow();
     });
   }
+
   it("authenticated STILL cannot SELECT *", async () => {
     await entryOf();
     await expect(
@@ -139,6 +170,7 @@ describe("nothing else became readable", () => {
       ),
     ).rejects.toThrow();
   });
+
   it("anon cannot read declined_at either", async () => {
     await entryOf();
     await expect(
@@ -147,7 +179,16 @@ describe("nothing else became readable", () => {
       ),
     ).rejects.toThrow();
   });
+
   it("the granted inventory is EXACTLY the fourteen operational columns", async () => {
+    // TWELVE AT 0198, FOURTEEN AT 0200. WAIT-P1-EXIT grants `closed_at` and
+    // `closed_by_practitioner_id` — the operator close on a redeemed cycle that
+    // never became a booking. Same class as the four lifecycle stamps this file
+    // already lists, and this exact-set equality is precisely the guard that
+    // forces each widening to be a decision someone wrote down.
+    //
+    // 0198'S OWN CLAIM IS UNCHANGED: `declined_at` is still granted, and nothing
+    // credential-bearing joined it.
     const r = await q<{ column_name: string }>(
       `select column_name from information_schema.column_privileges
         where table_schema='public' and table_name='new_client_waitlist_invitations'
@@ -168,6 +209,7 @@ describe("nothing else became readable", () => {
     expect(granted.filter((c) => c.startsWith("proof_"))).toEqual([]);
     expect(granted.filter((c) => c.startsWith("scope_"))).toEqual([]);
   });
+
   it("anon and service_role hold NO column privilege on this table", async () => {
     const r = await q<{ n: number }>(
       `select count(*)::int as n from information_schema.column_privileges

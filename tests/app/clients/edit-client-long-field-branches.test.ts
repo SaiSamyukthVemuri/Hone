@@ -1,10 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// #1328 + 0281: the long-field save is ONE database call (update_client_profile_if_unchanged) that compares in the JSON body,
+// so there is no read-then-write gap. A NULL answer is "not saved" and the follow-up read says why. Synthetic values.
+
 const db = vi.hoisted(() => ({
   rpcCalls: [] as { name: string; args: Record<string, unknown> }[],
+  // What the row holds NOW (the colleague's write, if any). kind decides the follow-up read after a NULL answer.
   stored: { kind: "value" as "value" | "error" | "missing", value: null as string | null },
   rpcError: null as { code: string; message: string } | null,
   reads: 0,
 }));
+
 vi.mock("next/navigation", () => ({
   redirect: (to: string) => { throw new Error(`NEXT_REDIRECT:${to}`); },
 }));
@@ -19,6 +25,7 @@ vi.mock("@/lib/supabase/server", () => ({
       db.rpcCalls.push({ name, args });
       if (db.rpcError) return { data: null, error: db.rpcError };
       const expected = args.p_expected as Record<string, unknown>;
+      // The database compares every expected key; this fixture only models allergies.
       const same = !("allergies" in expected) || (expected.allergies ?? null) === db.stored.value;
       return { data: same ? "client-x" : null, error: null };
     },
@@ -47,7 +54,9 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+
 import { updateClientAction } from "@/app/(app)/clients/[id]/actions";
+
 const BIG = "a".repeat(25_000);
 const LOADED = {
   name: "Bob Lee", preferred_name: null, pronouns: null, date_of_birth: null, phone: null, email: null,
@@ -67,12 +76,14 @@ async function run(fields: Record<string, string>) {
     return { result: undefined, redirected: m[1] };
   }
 }
+
 beforeEach(() => {
   db.rpcCalls = [];
   db.stored = { kind: "value", value: BIG };
   db.rpcError = null;
   db.reads = 0;
 });
+
 describe("long-field save in updateClientAction (atomic, 0281)", () => {
   it("unchanged underneath: ONE function call carries the new value and the loaded value, with no read first", async () => {
     const { redirected } = await run({ allergies: BIG + "Y" });
@@ -87,22 +98,26 @@ describe("long-field save in updateClientAction (atomic, 0281)", () => {
     expect(db.reads).toBe(0);
     expect(redirected).toBe("/clients/client-x");
   });
+
   it("a database error on the write is a generic failure and no success", async () => {
     db.rpcError = { code: "XX000", message: "boom" };
     const { result, redirected } = await run({ allergies: BIG + "Y" });
     expect(result).toMatchObject({ ok: false });
     expect(redirected).toBeNull();
   });
+
   it("not saved and the follow-up read fails: 'not saved'", async () => {
     db.stored = { kind: "error", value: null };
     const { result } = await run({ allergies: BIG + "Y" });
     expect(result).toMatchObject({ ok: false, error: expect.stringMatching(/not saved/i) });
   });
+
   it("not saved and the row is gone: 'Client not found'", async () => {
     db.stored = { kind: "missing", value: null };
     const { result } = await run({ allergies: BIG + "Y" });
     expect(result).toEqual({ ok: false, error: "Client not found." });
   });
+
   it("a change underneath is the conflict review with the colleague's text", async () => {
     db.stored = { kind: "value", value: "latex (added by a colleague)" };
     const { result } = await run({ allergies: BIG + "Y" });
@@ -112,11 +127,13 @@ describe("long-field save in updateClientAction (atomic, 0281)", () => {
       conflicts: [{ key: "allergies", current: "latex (added by a colleague)", yours: BIG + "Y" }],
     });
   });
+
   it("a cleared field underneath is also a conflict", async () => {
     db.stored = { kind: "value", value: null };
     const { result } = await run({ allergies: BIG + "Y" });
     expect(result).toMatchObject({ ok: false, conflicts: [{ key: "allergies", current: "" }] });
   });
+
   it("a small-field edit sends only the changed key, and an unchanged long field is not compared", async () => {
     await run({ pronouns: "they/them", allergies: BIG });
     expect(db.rpcCalls).toHaveLength(1);

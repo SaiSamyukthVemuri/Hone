@@ -1,13 +1,28 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, closePool, seedMember, seedSession, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
+
+// RBAC Nov-20 matrix G6 (FD-5/FD-6/F-5/C12): a REAL receptionist login against every member-gated table and function.
+//
+// Where a receptionist lives (0001, 0216, 0218): practitioners.role is CHECKED to ('owner','practitioner') (0001:24), so a receptionist can NOT be a practitioners row;
+// the membership is a studio_receptionists row (0216), and a dual-membership trigger on practitioners refuses a user who is both. pending_invitations.role admits
+// 'receptionist' (0218) but acceptance writes studio_receptionists, never practitioners. is_studio_member() reads practitioners only, so it is false for a receptionist.
+// This file PROVES that (structure test) instead of assuming it, then checks the consequence on every object:
+//   TABLES  every public base table with a studio_id column: rows of studio A visible to the receptionist, and rows she can update or delete, must equal what a
+//           STRANGER (an authenticated user with no membership anywhere) gets. Positive controls: an owner sees rows in each seeded key table.
+//   RPCs    every public function executable by `authenticated` (not trigger functions, not extension functions, not the reviewed receptionist_* family) is called as the
+//           receptionist, as a stranger and as a practitioner (control) with arguments built from the fixture (rolled back). The receptionist outcome must equal the stranger's.
+//           Functions where even the practitioner's outcome equals the stranger's did not reach their gate with these arguments; they are LISTED, not counted as proof.
+// Anything the receptionist can do beyond a stranger fails the test and names the object: that would be a live gap. Synthetic ids only. Each probe runs in a rolled-back transaction.
+
 type J = Record<string, any>;
 let A: SeededStudio;
-let M: { userId: string; practitionerId: string };
-let R: { userId: string };
-let S: { userId: string };
+let M: { userId: string; practitionerId: string }; // practitioner (control)
+let R: { userId: string }; // receptionist
+let S: { userId: string }; // stranger
 const seeded: string[] = [];
-const real: J = {};
+const real: J = {}; // real fixture ids for function arguments
+
 const newUser = async (label: string): Promise<string> => {
   const id = randomUUID();
   await adminQuery("insert into auth.users (id,email) values ($1,$2)", [id, `${label}-${id.slice(0, 8)}@harness.local`]);
@@ -19,6 +34,7 @@ async function asJwt<T>(userId: string, fn: (q: UserQuery) => Promise<T>): Promi
     return fn(q);
   });
 }
+// outcome of a statement as a comparable string, in a savepoint so one failure does not poison the transaction
 async function outcome(q: UserQuery, sql: string, params: unknown[] = []): Promise<string> {
   await q("savepoint probe");
   try {
@@ -39,6 +55,7 @@ async function trySeed(label: string, sql: string, params: unknown[]): Promise<v
     console.log(`fixture seed FAILED, its checks are vacuous: ${label}: ${(e as Error).message}`);
   }
 }
+
 beforeAll(async () => {
   A = await seedStudio("rb-rec");
   const { sessionId, blockId } = await seedSession(A);
@@ -63,6 +80,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
+
 async function compareTables(who: string): Promise<string[]> {
   const tables = (
     await adminQuery(
@@ -79,7 +97,7 @@ async function compareTables(who: string): Promise<string[]> {
       ["delete", `delete from public.${t} where studio_id=$1`],
     ];
     for (const [kind, sql] of probes) {
-      if (t === "studio_receptionists" && kind === "select") continue;
+      if (t === "studio_receptionists" && kind === "select") continue; // her own membership row is read on purpose; asserted exactly in the next test
       const rec = await asJwt(who, (q) => outcome(q, sql, [A.studioId]));
       const str = await asJwt(S.userId, (q) => outcome(q, sql, [A.studioId]));
       if (rec !== str) diffs.push(`${t} ${kind}: ${rec.slice(0, 120)} vs stranger ${str.slice(0, 120)}`);
@@ -87,6 +105,7 @@ async function compareTables(who: string): Promise<string[]> {
   }
   return diffs;
 }
+
 describe("where a receptionist lives (structure, proven not assumed)", () => {
   it("practitioners.role cannot be 'receptionist'; a user cannot be both; is_studio_member/owner are false for her and true for a practitioner", async () => {
     const check = await adminQuery("select pg_get_constraintdef(c.oid) d from pg_constraint c where conrelid='public.practitioners'::regclass and contype='c' and pg_get_constraintdef(c.oid) ilike '%role%'");
@@ -101,10 +120,11 @@ describe("where a receptionist lives (structure, proven not assumed)", () => {
     const gate = async (u: string) => asJwt(u, async (q) => (await q("select public.is_studio_member($1) m, public.is_studio_owner($1) o", [A.studioId])).rows[0]);
     expect(await gate(R.userId)).toEqual({ m: false, o: false });
     expect(await gate(S.userId)).toEqual({ m: false, o: false });
-    expect(await gate(M.userId)).toEqual({ m: true, o: false });
-    expect(await gate(A.userId)).toEqual({ m: true, o: true });
+    expect(await gate(M.userId)).toEqual({ m: true, o: false }); // control
+    expect(await gate(A.userId)).toEqual({ m: true, o: true }); // control
   });
 });
+
 describe("every studio-scoped table: the receptionist gets what a stranger gets", () => {
   it("positive controls: the owner sees rows in the key tables this fixture seeded", async () => {
     expect(seeded, "fixture seeds that failed would make the checks below vacuous for those tables").toEqual(
@@ -115,22 +135,26 @@ describe("every studio-scoped table: the receptionist gets what a stranger gets"
       expect(n, `${t}: the owner must see seeded rows (positive control)`).toBeGreaterThan(0);
     }
   });
+
   it("read, update and delete reach nothing beyond the stranger's reach, table by table", async () => {
     expect(await compareTables(R.userId), "objects where a receptionist reaches more than a stranger (LIVE GAP)").toEqual([]);
   });
+
   it("NEGATIVE CONTROL: the same comparison run as a practitioner finds many differences (so it can fail)", async () => {
     const diffs = await compareTables(M.userId);
-    expect(diffs.length, "a practitioner must differ from a stranger on at least the seeded key tables, or the comparison proves nothing").toBeGreaterThanOrEqual(10);
+    expect(diffs.length, "a practitioner must differ from a stranger on at least the seeded key tables, or the comparison proves nothing").toBeGreaterThanOrEqual(10); // one per seeded key table at least (14 measured)
   });
 });
+
 describe("her own membership row, and nothing else of the desk table", () => {
   it("a receptionist reads exactly her own studio_receptionists row; a stranger and a practitioner read none of it", async () => {
     const mine = async (u: string) => asJwt(u, async (q) => (await q("select user_id from public.studio_receptionists where studio_id=$1", [A.studioId])).rows.map((r: J) => r.user_id));
     expect(await mine(R.userId)).toEqual([R.userId]);
     expect(await mine(S.userId)).toEqual([]);
-    expect(await mine(M.userId)).toEqual([]);
+    expect(await mine(M.userId)).toEqual([]); // a practitioner who is not the owner sees none; 0216 policy is the receptionist's own row only
   });
 });
+
 async function compareFns(who: string): Promise<{ diffs: string[]; reached: string[]; notExercised: string[]; total: number }> {
     const fns = (
       await adminQuery(
@@ -172,6 +196,7 @@ async function compareFns(who: string): Promise<{ diffs: string[]; reached: stri
     }
     return { diffs, reached, notExercised, total: fns.length };
 }
+
 describe("every callable function: the receptionist gets what a stranger gets", () => {
   it("calls each authenticated-executable public function with fixture arguments", async () => {
     const { diffs, reached, notExercised, total } = await compareFns(R.userId);
@@ -181,6 +206,7 @@ describe("every callable function: the receptionist gets what a stranger gets", 
     expect(reached.length, "too few functions reached their gate for the comparison to mean anything").toBeGreaterThan(10);
   });
 });
+
 describe("REMOVAL (G8/C6): a member removed while holding a valid JWT is refused on the next request, on every table and function", () => {
   it("control: while active the member differs from a stranger; after the real removal command, tables and functions equal the stranger's", async () => {
     const rm = await seedMember(A, "rb-removed");
@@ -189,6 +215,7 @@ describe("REMOVAL (G8/C6): a member removed while holding a valid JWT is refused
     expect(tablesBefore.length, "positive control: an active member reaches the seeded tables").toBeGreaterThanOrEqual(10);
     expect(fnsBefore.diffs.length, "positive control: an active member reaches functions a stranger cannot").toBeGreaterThan(5);
     expect((await adminQuery("select public.set_practitioner_active_locked($1,$2,$3,false) r", [A.studioId, A.practitionerId, rm.practitionerId])).rows[0].r).toBe("ok");
+    // the JWT is unchanged: the same user id, the same claims, the very next request
     expect(await compareTables(rm.userId), "tables a removed member still reaches (LIVE GAP)").toEqual([]);
     const after = await compareFns(rm.userId);
     expect(after.diffs, "functions a removed member still reaches (LIVE GAP)").toEqual([]);

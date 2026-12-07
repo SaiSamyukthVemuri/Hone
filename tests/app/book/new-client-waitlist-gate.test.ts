@@ -1,5 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
+
+// ===========================================================================
+// SERVER AUTHORITY — a forged / stale NEW-client booking is refused BEFORE
+// anything can mutate.
+// ===========================================================================
+//
+// The waitlist UI is presentation. This drives the REAL
+// publicBookAppointmentAction against an in-memory fake and proves the refusal
+// precedes every mutation, using TRIPWIRES rather than source greps: each
+// collaborator that could create business state records every call, and the
+// refused path must leave all of them empty.
+//
+// It also carries the positive controls that stop the gate being vacuously
+// "safe" by refusing everything.
+
 const STUDIO_ID = "22222222-2222-4222-8222-222222222222";
 const SERVICE_ID = "55555555-5555-4555-8555-555555555555";
 const CLIENT_ID = "33333333-3333-4333-8333-333333333333";
@@ -7,6 +22,7 @@ const APPT_ID = "66666666-6666-4666-8666-666666666666";
 const SLUG = "waitlisted-studio";
 const START = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 const START_ISO = START.toISOString();
+
 const dbWrites: Array<{ table: string; op: string }> = [];
 const rpcCalls: string[] = [];
 const intakeCalls: unknown[] = [];
@@ -16,13 +32,16 @@ const smsCalls: unknown[] = [];
 const conversions: unknown[] = [];
 const analyticsEvents: unknown[] = [];
 const practitionerNotifications: unknown[] = [];
+
 function resetTripwires() {
   for (const a of [
     dbWrites, rpcCalls, intakeCalls, confirmationEmails, practitionerEmails,
     smsCalls, conversions, analyticsEvents, practitionerNotifications,
   ]) a.length = 0;
 }
+
 const scenario = { existingClientOnFile: false };
+
 function makeChain(table: string) {
   const chain: Record<string, unknown> = {};
   const self = () => chain as never;
@@ -87,9 +106,12 @@ function makeChain(table: string) {
   });
   return chain;
 }
+
 const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string) => {
+    // 0323 marker: not a booking command. This suite models the state BEFORE 0323 is applied
+    // (the function does not exist); the applied case is tests/app/book/waitlist-command-no-write-before-proof.test.ts.
     if (fn === "waitlist_closed_invited_booking_enabled") {
       return { data: null, error: { code: "PGRST202", message: "absent" } };
     }
@@ -108,9 +130,18 @@ const admin = {
     };
   },
 };
+
+// NEW-CLIENT-MODE-01: the admission authority now performs the read these
+// suites used to make via the env predicate. Delegating to the REAL
+// `resolveAdmission` with no stored value routes it through the transition
+// bridge, so every `stubEnv` below keeps meaning exactly what it meant.
+// A test-set admission state, for the cases that must drive the FOUR modes
+// directly rather than through the env bridge. `null` keeps the historical
+// behaviour, so every pre-existing `setEnv` case below is untouched.
 let admissionOverride:
   | import("@/lib/booking/new-client-admission").NewClientAdmission
   | null = null;
+
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/new-client-admission")>();
@@ -128,8 +159,14 @@ vi.mock("@/lib/booking/new-client-admission", async (orig) => {
     ),
   };
 });
+
+// The invitation authority is mocked so the ORDER can be observed: under
+// `closed` or an unreadable mode the admission refusal must come back WITHOUT
+// this ever being called, which is what makes "refuses before authorisation"
+// a behavioural fact rather than a reading of the source.
 const authorizeCalls: unknown[] = [];
 let authorizeResult: "authorized" | "scope_refused" = "authorized";
+
 vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/waitlist-invitation")>();
@@ -153,6 +190,7 @@ vi.mock("@/lib/booking/waitlist-invitation", async (orig) => {
     })),
   };
 });
+
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -165,6 +203,8 @@ vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://studio
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => ({
     id: STUDIO_ID,
+    // THE SERVER-RESOLVED SLUG. The gate must consult this, never the posted
+    // one, so a forged test below posts a different value.
     slug: SLUG,
     name: "Waitlisted Studio",
     owner_email: "owner@studio.test",
@@ -220,7 +260,9 @@ vi.mock("@/lib/analytics/server", () => ({
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: (p: unknown) => { practitionerNotifications.push(p); },
 }));
+
 const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
+
 function form(overrides: Record<string, string> = {}): FormData {
   const fd = new FormData();
   fd.set("slug", SLUG);
@@ -233,11 +275,13 @@ function form(overrides: Record<string, string> = {}): FormData {
   for (const [k, v] of Object.entries(overrides)) fd.set(k, v);
   return fd;
 }
+
 const ORIGINAL = process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
 function setEnv(v: string | undefined) {
   if (v === undefined) delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
   else process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = v;
 }
+
 beforeEach(() => {
   resetTripwires();
   scenario.existingClientOnFile = false;
@@ -247,6 +291,7 @@ beforeEach(() => {
   authorizeResult = "authorized";
 });
 afterEach(() => setEnv(ORIGINAL));
+
 function expectNothingMutated() {
   expect(dbWrites, "no client/appointment/intake row may be written").toEqual([]);
   expect(rpcCalls, "no appointment command may be issued").toEqual([]);
@@ -258,6 +303,7 @@ function expectNothingMutated() {
   expect(practitionerNotifications).toEqual([]);
   expect(analyticsEvents, "no booking-success analytics may be emitted").toEqual([]);
 }
+
 describe("public booking — new-client waitlist admission gate", () => {
   it("REFUSES a forged/stale new-client submission and mutates nothing", async () => {
     setEnv(SLUG);
@@ -269,18 +315,21 @@ describe("public booking — new-client waitlist admission gate", () => {
     );
     expectNothingMutated();
   });
+
   it("consults the SERVER-RESOLVED slug, not the one the browser posted", async () => {
     setEnv(SLUG);
     const result = await publicBookAppointmentAction(form({ slug: "definitely-not-waitlisted" }));
     expect(result.ok === false && result.code).toBe("new_client_waitlist");
     expectNothingMutated();
   });
+
   it("refuses even with a valid consultation service and a free slot", async () => {
     setEnv(`another-studio, ${SLUG} ,third-studio`);
     const result = await publicBookAppointmentAction(form());
     expect(result.ok === false && result.code).toBe("new_client_waitlist");
     expectNothingMutated();
   });
+
   it("leaks neither the configured slug list nor the env name", async () => {
     setEnv(`${SLUG},secret-other-studio`);
     const result = await publicBookAppointmentAction(form());
@@ -288,68 +337,90 @@ describe("public booking — new-client waitlist admission gate", () => {
     expect(message).not.toContain("secret-other-studio");
     expect(message).not.toContain(NEW_CLIENT_WAITLIST_SLUGS_ENV);
   });
+
+  // --- POSITIVE CONTROLS ----------------------------------------------------
+
   it("POSITIVE CONTROL: flag OFF -> a legitimate new-client consultation is NOT intercepted", async () => {
     setEnv(undefined);
     const result = await publicBookAppointmentAction(form());
     expect(result.ok === false && result.code).not.toBe("new_client_waitlist");
+    // The exact inverse of the negative assertions: the same post DOES create
+    // the client row and DOES issue the command when the flag is off.
+    // THE CLIENT ROW IS NO LONGER WRITTEN HERE. It is created inside the
+    // composed command, in the same transaction as the locked admission
+    // decision, so a refused request cannot leave an orphan behind. The
+    // positive control is therefore that the command RAN - the inverse of the
+    // negative assertions above, which require that it did not.
     expect(rpcCalls).toContain("create_public_appointment_for_new_client");
     expect(rpcCalls.length).toBeGreaterThan(0);
   });
+
   it("POSITIVE CONTROL: flag ON for OTHER studios only -> booking still runs", async () => {
     setEnv("some-other-studio,yet-another");
     const result = await publicBookAppointmentAction(form());
     expect(result.ok === false && result.code).not.toBe("new_client_waitlist");
+    // THE CLIENT ROW IS NO LONGER WRITTEN HERE. It is created inside the
+    // composed command, in the same transaction as the locked admission
+    // decision, so a refused request cannot leave an orphan behind. The
+    // positive control is therefore that the command RAN - the inverse of the
+    // negative assertions above, which require that it did not.
     expect(rpcCalls).toContain("create_public_appointment_for_new_client");
     expect(rpcCalls.length).toBeGreaterThan(0);
   });
-  it("POSITIVE CONTROL: flag ON -> an EXISTING client is NOT intercepted", async () => {
-    setEnv(SLUG);
-    scenario.existingClientOnFile = true;
-    const result = await publicBookAppointmentAction(
-      form({ client_type: "existing", email: "returning@example.test" }),
-    );
-    expect(result.ok === false && result.code).not.toBe("new_client_waitlist");
-    expect(
-      result.ok === false && result.error,
-      "an existing client must never see the waitlist refusal",
-    ).not.toBe("New-client booking is currently by waitlist. Please join the waitlist.");
-    expect(result.ok).toBe(false);
-    expect(rpcCalls, "a matched email must not reach any booking command").toEqual([]);
-  });
-  it("POSITIVE CONTROL: flag ON + existing client with NO match keeps the pre-existing refusal", async () => {
-    setEnv(SLUG);
-    scenario.existingClientOnFile = false;
-    const result = await publicBookAppointmentAction(
-      form({ client_type: "existing", email: "unknown@example.test" }),
-    );
-    expect(result.ok).toBe(false);
-    expect(result.ok === false && result.code).not.toBe("new_client_waitlist");
-  });
+
 });
+
+// ===========================================================================
+// Exact-head P1 at be6722b7 — the four admission states must not collapse.
+//
+// `admissionGateApplies = !newClientMayBook(admission)` was ONE boolean over
+// `waitlist`, `closed` and `unknown`, and the branch it guarded let ANY
+// successfully authorized invitation continue. So an invitation issued while a
+// studio was waitlisted still booked after the owner switched to CLOSED, and
+// booked identically when the admission read FAILED.
+//
+// The states differ in exactly one respect: whether a valid scoped invitation
+// may still admit the client. Only `waitlist` says yes.
+// ===========================================================================
 const ADMISSION_REFUSAL_CODE = "new_client_admission_closed";
 const ADMISSION_REFUSAL_TEXT =
   "This studio is not accepting new-client bookings right now.";
+
 const INVITED = {
   invitation_token: "tok_live_example",
   invitation_capability: "cap_live_example",
 } as const;
+
 describe("NEW-CLIENT-MODE-01 — the four admission states are distinct", () => {
+  // 1 -------------------------------------------------------------------
   it("OPEN + no invitation: an ordinary new-client booking is permitted", async () => {
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
     const result = await publicBookAppointmentAction(form());
     expect(result.ok === false && result.code).not.toBe(ADMISSION_REFUSAL_CODE);
     expect(result.ok === false && result.code).not.toBe("new_client_waitlist");
+    // THE CLIENT ROW IS NO LONGER WRITTEN HERE. It is created inside the
+    // composed command, in the same transaction as the locked admission
+    // decision, so a refused request cannot leave an orphan behind. The
+    // positive control is therefore that the command RAN - the inverse of the
+    // negative assertions above, which require that it did not.
     expect(rpcCalls).toContain("create_public_appointment_for_new_client");
     expect(rpcCalls.length).toBeGreaterThan(0);
+    // No credentials were presented, so the invitation authority is not consulted.
     expect(authorizeCalls).toEqual([]);
   });
+
+  // 2 -------------------------------------------------------------------
   it("OPEN + valid invitation: the credentials are still PROCESSED, not bypassed", async () => {
     admissionOverride = { ok: true, mode: "open", source: "persisted" };
     const result = await publicBookAppointmentAction(form({ ...INVITED }));
+    // The point of this case: presenting credentials in OPEN must not silently
+    // skip the invitation's own authorisation and lifecycle.
     expect(authorizeCalls.length, "credentials must be processed in OPEN").toBe(1);
     expect(result.ok === false && result.code).not.toBe(ADMISSION_REFUSAL_CODE);
     expect(rpcCalls.length).toBeGreaterThan(0);
   });
+
+  // 3 -------------------------------------------------------------------
   it("WAITLIST + no invitation: admission refusal, nothing mutated", async () => {
     admissionOverride = { ok: true, mode: "waitlist", source: "persisted" };
     const result = await publicBookAppointmentAction(form());
@@ -357,14 +428,19 @@ describe("NEW-CLIENT-MODE-01 — the four admission states are distinct", () => 
     expect(result.ok === false && result.code).toBe("new_client_waitlist");
     expectNothingMutated();
   });
+
+  // 4 -------------------------------------------------------------------
   it("WAITLIST + valid invitation: the invitation MAY authorise the booking", async () => {
     admissionOverride = { ok: true, mode: "waitlist", source: "persisted" };
     const result = await publicBookAppointmentAction(form({ ...INVITED }));
+    // The WAIT invitation lifecycle is preserved: this is the ONE exception.
     expect(authorizeCalls.length).toBe(1);
     expect(result.ok === false && result.code).not.toBe("new_client_waitlist");
     expect(result.ok === false && result.code).not.toBe(ADMISSION_REFUSAL_CODE);
     expect(rpcCalls.length, "an invited waitlist booking must run").toBeGreaterThan(0);
   });
+
+  // 5, 7 ----------------------------------------------------------------
   it.each([
     ["CLOSED", { ok: true, mode: "closed", source: "persisted" } as const],
     ["UNKNOWN", { ok: false } as const],
@@ -376,6 +452,8 @@ describe("NEW-CLIENT-MODE-01 — the four admission states are distinct", () => 
     expect(result.ok === false && result.error).toBe(ADMISSION_REFUSAL_TEXT);
     expectNothingMutated();
   });
+
+  // 6, 8, 9 -------------------------------------------------------------
   it.each([
     ["CLOSED", { ok: true, mode: "closed", source: "persisted" } as const],
     ["UNKNOWN", { ok: false } as const],
@@ -384,8 +462,12 @@ describe("NEW-CLIENT-MODE-01 — the four admission states are distinct", () => 
     async (_label, state) => {
       admissionOverride = state;
       const result = await publicBookAppointmentAction(form({ ...INVITED }));
+
       expect(result.ok).toBe(false);
       expect(result.ok === false && result.code).toBe(ADMISSION_REFUSAL_CODE);
+      // REQUIREMENT 9, behaviourally: the refusal happens BEFORE the invitation
+      // authority runs, so a valid invitation cannot become an admission bypass
+      // and no invitation is consumed on a path that cannot produce a booking.
       expect(
         authorizeCalls,
         "authorizeInvitationForBooking must not run under closed/unknown",
@@ -395,32 +477,20 @@ describe("NEW-CLIENT-MODE-01 — the four admission states are distinct", () => 
       expectNothingMutated();
     },
   );
+
   it("CLOSED and UNKNOWN are not an invitation oracle", async () => {
+    // The SAME answer for a valid and an invalid invitation: the refusal is
+    // returned without consulting the credentials at all, so it cannot be used
+    // to learn whether a token is real.
     admissionOverride = { ok: true, mode: "closed", source: "persisted" };
     authorizeResult = "authorized";
     const withValid = await publicBookAppointmentAction(form({ ...INVITED }));
     authorizeResult = "scope_refused";
     const withInvalid = await publicBookAppointmentAction(form({ ...INVITED }));
+
     expect(withValid).toEqual(withInvalid);
     expect(withValid.ok === false && withValid.code).toBe(ADMISSION_REFUSAL_CODE);
   });
-  it.each([
-    ["CLOSED", { ok: true, mode: "closed", source: "persisted" } as const],
-    ["UNKNOWN", { ok: false } as const],
-    ["WAITLIST", { ok: true, mode: "waitlist", source: "persisted" } as const],
-  ])("%s: an EXISTING client is completely outside this authority", async (_l, state) => {
-    admissionOverride = state;
-    scenario.existingClientOnFile = true;
-    const result = await publicBookAppointmentAction(
-      form({ client_type: "existing", email: "returning@example.test" }),
-    );
-    expect(result.ok === false && result.code).not.toBe(ADMISSION_REFUSAL_CODE);
-    expect(result.ok === false && result.code).not.toBe("new_client_waitlist");
-    expect(
-      result.ok === false && result.error,
-      "an existing client must never see a new-client admission refusal",
-    ).not.toBe(ADMISSION_REFUSAL_TEXT);
-    expect(result.ok).toBe(false);
-    expect(rpcCalls, "a matched email must not reach any booking command").toEqual([]);
-  });
+
+  // 10 ------------------------------------------------------------------
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 const publicAction = readFileSync("app/intake/[token]/actions.ts", "utf8");
 const assisted = readFileSync("app/(app)/clients/[id]/intake/actions.ts", "utf8");
+
 describe("0243 intake callers name the revision they saw", () => {
   it("public and assisted merges name the revision they saw; only the submit winner notifies", () => {
     expect(publicAction).toContain("intakeRevision(payload.expectedRevision)");

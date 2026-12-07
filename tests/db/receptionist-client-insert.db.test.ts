@@ -1,10 +1,19 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, closePool, seedMember, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
+
+// HON-58: the calendar quick-create action checks only `practitioner.active` in the app, so whether a
+// receptionist can add a client through it rests on the row-level policy "clients: members insert" (0087), which is
+// is_studio_member(studio_id), true only for an ACTIVE practitioners row. A receptionist is a studio_receptionists row, never
+// a practitioners row. This file proves the consequence with a real login: the receptionist's INSERT into clients is refused
+// and writes nothing, a stranger's is too, and an active practitioner's succeeds (the positive control, so a refusal is not a
+// broken fixture). Synthetic ids only.
+
 let A: SeededStudio;
 let member: { userId: string };
 let receptionist: { userId: string };
 let stranger: { userId: string };
+
 async function newUser(label: string): Promise<string> {
   const id = randomUUID();
   await adminQuery("insert into auth.users (id,email) values ($1,$2)", [id, `${label}-${id.slice(0, 8)}@harness.local`]);
@@ -29,6 +38,7 @@ async function tryInsertClient(userId: string, name: string): Promise<{ code: st
     }
   });
 }
+
 beforeAll(async () => {
   A = await seedStudio("g1-ins");
   member = await seedMember(A, "g1-ins-m");
@@ -40,6 +50,7 @@ beforeAll(async () => {
   );
 });
 afterAll(async () => { await closePool(); });
+
 describe("clients INSERT row policy (0087) and the calendar quick-create", () => {
   it("an active practitioner can insert a client (positive control)", async () => {
     const r = await tryInsertClient(member.userId, "Synthetic Control Client");

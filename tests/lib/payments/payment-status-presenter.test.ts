@@ -9,6 +9,12 @@ import {
   modeBadgeForRow,
   portalCardCopy,
 } from "@/lib/payments/payment-status-presenter";
+
+// Presenter unit tests (PR A): every major state of the canonical payment
+// status model, plus the copy invariants ("ready" requires charges AND
+// payouts; available never says "becomes available"; live-ready copy never
+// contains the banned stale strings).
+
 const BANNED = [
   /client payments are not enabled/i,
   /future update/i,
@@ -16,11 +22,13 @@ const BANNED = [
   /test mode only/i,
   /no live charges/i,
 ];
+
 describe("ConnectCapability derivation", () => {
   it("no row → not_connected; read error → unknown", () => {
     expect(deriveConnectCapability(null)).toBe("not_connected");
     expect(deriveConnectCapability(undefined)).toBe("unknown");
   });
+
   it("ready ONLY when status enabled AND charges AND payouts", () => {
     expect(
       deriveConnectCapability({ accountStatus: "enabled", chargesEnabled: true, payoutsEnabled: true }),
@@ -39,6 +47,7 @@ describe("ConnectCapability derivation", () => {
     ).toBe("charges_disabled");
   });
 });
+
 describe("connectBannerCopy", () => {
   it("live + ready → 'Live payments are ready.'", () => {
     const c = connectBannerCopy("live", "ready");
@@ -49,11 +58,13 @@ describe("connectBannerCopy", () => {
     );
     for (const re of BANNED) expect(c.headline + " " + c.detail).not.toMatch(re);
   });
+
   it("test + ready → 'Test payment setup is ready.'", () => {
     const c = connectBannerCopy("test", "ready");
     expect(c.headline).toBe("Test payment setup is ready.");
     expect(c.detail).toContain("without moving real money");
   });
+
   it("charges enabled + payouts disabled → WARNING, never ready (both modes)", () => {
     for (const mode of ["test", "live"] as const) {
       const c = connectBannerCopy(mode, "charges_enabled_payouts_pending");
@@ -61,28 +72,35 @@ describe("connectBannerCopy", () => {
       expect(c.detail).toContain(
         "Charges may be enabled, but payouts are not ready. Finish payout setup before charging clients.",
       );
+      // Never a positive readiness claim.
       expect(c.headline + " " + c.detail).not.toMatch(/(payments|setup) (is|are) ready/i);
     }
   });
+
   it("unknown → never renders an all-clear", () => {
     const c = connectBannerCopy("live", "unknown");
     expect(c.tone).toBe("info");
     expect(c.headline).not.toMatch(/ready/i);
   });
+
   it("live + not connected → truthful setup copy without banned strings", () => {
     const c = connectBannerCopy("live", "not_connected");
     expect(c.headline).toBe("Live payments are not set up yet");
     for (const re of BANNED) expect(c.headline + " " + c.detail).not.toMatch(re);
   });
 });
+
 describe("PortalCardCapability", () => {
   const base = { hasActiveAuthorizationTemplate: true, publishableKeyOk: true };
+
   it("available when connect ok + template + publishable key", () => {
     expect(derivePortalCardCapability({ connect: "ready", ...base })).toBe("available");
+    // Card SAVE needs onboarded charges, not payouts.
     expect(
       derivePortalCardCapability({ connect: "charges_enabled_payouts_pending", ...base }),
     ).toBe("available");
   });
+
   it("first blocker wins: connect, then template, then publishable key", () => {
     expect(derivePortalCardCapability({ connect: "not_connected", ...base })).toBe("needs_connect");
     expect(
@@ -93,6 +111,7 @@ describe("PortalCardCapability", () => {
     ).toBe("needs_publishable_key");
     expect(derivePortalCardCapability({ connect: "unknown", ...base })).toBe("unknown");
   });
+
   it("available copy says AVAILABLE; blocked copy names the exact blocker", () => {
     expect(portalCardCopy("available")).toBe(
       "Portal card-on-file is available. Clients can sign the card authorization and save a card in the client portal.",
@@ -103,6 +122,7 @@ describe("PortalCardCapability", () => {
     expect(portalCardCopy("needs_publishable_key")).toContain("publishable key");
   });
 });
+
 describe("Booking-time card collection", () => {
   it("off copy: collection off, booking still works — never implies portal unavailability", () => {
     const copy = bookingCardCopy("off");
@@ -111,10 +131,12 @@ describe("Booking-time card collection", () => {
     );
     expect(copy).not.toMatch(/card-on-file/i);
   });
+
   it("on copy flips automatically", () => {
     expect(bookingCardCopy("on")).toBe("Booking-time card collection is on.");
   });
 });
+
 describe("Manual fee capability", () => {
   it("amounts set → configured_but_hold; never presented as automatic", () => {
     expect(
@@ -122,6 +144,7 @@ describe("Manual fee capability", () => {
     ).toBe("configured_but_hold");
     expect(manualFeeCopy("configured_but_hold")).toContain("never charged automatically");
   });
+
   it("no amounts → not_configured; settings save charges nothing", () => {
     expect(
       deriveManualFeeCapability({ lateCancelFeeCents: null, noShowFeeCents: 0 }),
@@ -129,6 +152,7 @@ describe("Manual fee capability", () => {
     expect(manualFeeCopy("not_configured")).toContain("does not charge anyone");
   });
 });
+
 describe("Per-row mode badge", () => {
   it("always the ROW's stripe_livemode; null is Unknown, never silently Test", () => {
     expect(modeBadgeForRow(true)).toBe("Live");

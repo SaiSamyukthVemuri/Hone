@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 vi.mock("server-only", () => ({}));
+
+// The reconciliation checks are only reachable with real data when the assembly itself is wrong, which cannot be built from honest rows. These tests
+// force each check to fail and pin that the model then shows NO money figure, so a removed or weakened check cannot go unnoticed.
 const force = vi.hoisted(() => ({ reconcile: true, buckets: true, filterTotal: null as number | null }));
+
 vi.mock("@/lib/business-analytics/reconcile", async (orig) => {
   const actual = await orig<typeof import("@/lib/business-analytics/reconcile")>();
   return { ...actual, reconcileWithStatement: (a: Parameters<typeof actual.reconcileWithStatement>[0]) => (force.reconcile ? actual.reconcileWithStatement(a) : { reconciled: false as const, reason: "clients_and_other_differ_from_statements" as const, differenceCents: 1 }) };
@@ -13,8 +18,10 @@ vi.mock("@/lib/business-analytics/money-metrics", async (orig) => {
     collectedForFilter: (s: Parameters<typeof actual.collectedForFilter>[0], f: Parameters<typeof actual.collectedForFilter>[1]) => (force.filterTotal === null ? actual.collectedForFilter(s, f) : force.filterTotal),
   };
 });
+
 import { buildOverview } from "@/lib/business-analytics/overview-model";
 import { resolvePeriod } from "@/lib/business-analytics/period";
+
 const appts = [
   { id: "a1", clientId: "c1", startsAt: "2026-11-05T15:00:00Z", status: "completed", practitionerId: "pr-1", serviceId: null, durationMinutes: 60 },
   { id: "a2", clientId: "c2", startsAt: "2026-11-06T15:00:00Z", status: "completed", practitionerId: "pr-2", serviceId: null, durationMinutes: 60 },
@@ -29,7 +36,9 @@ const run = (filter: { kind: "all" } | { kind: "one"; practitionerId: string }) 
     practitioners: [{ id: "pr-1", displayName: "Ada Example", active: true }, { id: "pr-2", displayName: "Grace Example", active: true }], classesRead: ["recorded_at_visit"],
   });
 const MONEY_KEYS = ["collected", "averagePaid", "series", "serviceValue", "reconciliation"] as const;
+
 beforeEach(() => Object.assign(force, { reconcile: true, buckets: true, filterTotal: null }));
+
 describe("each reconciliation check is wired in", () => {
   it("healthy: everything is available", () => {
     const v = run({ kind: "all" });
@@ -51,6 +60,6 @@ describe("each reconciliation check is wired in", () => {
     force.filterTotal = 1;
     const one = run({ kind: "one", practitionerId: "pr-1" });
     for (const k of MONEY_KEYS) expect(one[k], k).toEqual({ available: false, reason: "not_reconciled" });
-    expect(run({ kind: "all" }).collected.available).toBe(true);
+    expect(run({ kind: "all" }).collected.available).toBe(true); // the filter check applies only to a filter
   });
 });

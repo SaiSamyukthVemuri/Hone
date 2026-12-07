@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { classifyRetentionFailure, runRetentionCleanup, type RetentionRpcClient } from "@/lib/waitlist/retention-cleanup";
+
+// Synthetic only. The fake stands in for the 0326 database functions (contract v2); the DB suite proves the real ones.
+
 type Row = Partial<Record<string, unknown>>;
 const row = (o: Row = {}) => ({
   run_id: "r", outcome: "success", erased_answers: 0, failed_answers: 0, purge_failed: 0, purged_erase_records: 0, purged_outbox: 0, purged_runs: 0,
   remaining_answers: 0, remaining_erase_records: 0, remaining_outbox: 0, started_at: "t", finished_at: "t", ...o,
 });
+
 function fake(steps: Array<{ data?: unknown; error?: { code?: string } | null; throws?: unknown }>) {
   const calls: Array<{ fn: string; args?: Record<string, unknown> }> = [];
   let i = 0;
@@ -19,6 +23,7 @@ function fake(steps: Array<{ data?: unknown; error?: { code?: string } | null; t
   };
   return { client, calls };
 }
+
 describe("the cleanup loop", () => {
   it("calls the function with the batch size, and stops when nothing remains", async () => {
     const f = fake([{ data: [row({ erased_answers: 500, remaining_answers: 120 })] }, { data: [row({ erased_answers: 120 })] }]);
@@ -59,6 +64,7 @@ describe("the cleanup loop", () => {
     const out = await runRetentionCleanup(fake([{ data: [row({ outcome: "partial_failure", purge_failed: 2, erased_answers: 4 })] }]).client);
     expect(out).toMatchObject({ ok: true, partialFailure: true });
     expect(out.ok && "counts" in out && out.counts).toMatchObject({ purgeFailed: 2, failedAnswers: 0, erasedAnswers: 4 });
+    // success with a failed purge, or partial_failure with nothing failed, contradict each other and are not trusted
     expect(await runRetentionCleanup(fake([{ data: [row({ outcome: "success", purge_failed: 1 })] }]).client)).toMatchObject({ ok: false, errorClass: "unknown" });
     expect(await runRetentionCleanup(fake([{ data: [row({ outcome: "partial_failure" })] }]).client)).toMatchObject({ ok: false, errorClass: "unknown" });
   });
@@ -72,6 +78,7 @@ describe("the cleanup loop", () => {
     expect(out.ok && "counts" in out && out.counts).toMatchObject({ erasedAnswers: 499, failedAnswers: 1 });
   });
 });
+
 describe("a failure", () => {
   it("is recorded in the database by CLASS only, in a separate call, and returns no error text", async () => {
     const f = fake([{ error: { code: "XX000" } }]);
@@ -88,6 +95,7 @@ describe("a failure", () => {
     expect(thrown).toMatchObject({ ok: false, errorClass: "timeout" });
     expect(JSON.stringify(thrown)).not.toContain("PRIVATE");
     expect(await runRetentionCleanup(fake([{ data: [{ run_id: "r" }] }]).client)).toMatchObject({ ok: false, errorClass: "unknown" });
+    // an outcome that disagrees with the failed count is not trusted
     expect(await runRetentionCleanup(fake([{ data: [row({ outcome: "success", failed_answers: 2 })] }]).client)).toMatchObject({ ok: false, errorClass: "unknown" });
     expect(await runRetentionCleanup(fake([{ data: [row({ outcome: "weird" })] }]).client)).toMatchObject({ ok: false, errorClass: "unknown" });
   });

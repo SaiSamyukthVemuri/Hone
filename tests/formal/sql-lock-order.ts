@@ -1,10 +1,17 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
+
 const MIGRATIONS = path.resolve(__dirname, "../../supabase/migrations");
+
 interface Definition {
   file: string;
   body: string;
 }
+
+/**
+ * Every `public.<fn>` body defined by the migrations up to and including `throughFile`, latest definition wins.
+ * A definition the body pattern cannot parse is recorded, so a lookup of it fails instead of silently using an older body.
+ */
 function definitionsThrough(
   throughFile?: string,
   migrationsDir: string = MIGRATIONS,
@@ -34,11 +41,19 @@ function definitionsThrough(
   }
   return { defs, unparsed };
 }
+
 const withoutComments = (sql: string) =>
   sql
     .split("\n")
     .map((line) => line.replace(/--.*$/, ""))
     .join("\n");
+
+/**
+ * The order in which a SQL function first takes a row lock on each table, with
+ * every call to another `public.` function expanded in place. A row lock is a
+ * `select ... for update | no key update | share` or an `update`. Inserts are
+ * new rows and take no lock another transaction can hold.
+ */
 export function sqlFirstAcquisitionOrder(
   fnName: string,
   opts: { tables: readonly string[]; throughFile?: string; migrationsDir?: string },
@@ -53,6 +68,7 @@ export function sqlFirstAcquisitionOrder(
   const order: string[] = [];
   const event =
     /from\s+public\.(\w+)[^;]*?\bfor\s+(?:update|no key update|share|key share)\b|update\s+public\.(\w+)|public\.(\w+)\s*\(/gi;
+
   const visit = (body: string, stack: string[]) => {
     for (const m of withoutComments(body).matchAll(event)) {
       const table = m[1] ?? m[2];

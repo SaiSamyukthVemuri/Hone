@@ -1,4 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Split payments (HON-123): the trusted action wrappers. The 0394 commands are the authority (proved in tests/db); here we prove what the wrappers
+// themselves own: the owner gate before any read, strict amount parsing, the studio taken from the session, closed codes to plain copy, and — the
+// reserved-transfer rule — that a card refused by the database's card wall makes NO Stripe call and NO charge run.
+
 const S = vi.hoisted(() => ({
   role: "owner" as "owner" | "staff",
   enabled: true,
@@ -21,6 +26,7 @@ const S = vi.hoisted(() => ({
   liveDeployment: false,
 }));
 vi.mock("@/lib/billing/appointment-settlement", () => ({ resolveAppointmentQuotedAmountCents: async () => S.quote }));
+
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => S.liveDeployment, getStripe: () => { S.stripeCalls += 1; throw new Error("Stripe must not be called"); } }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -30,6 +36,7 @@ vi.mock("@/lib/billing/visit-payments", () => ({
   splitPaymentsEnabled: async () => S.enabled,
   loadVisitLedger: async () => {
     const l = S.ledger as { cards: unknown[] };
+    // the refund tests read the payment's persisted mode through the ledger (test = stripe_livemode is not true)
     return { ok: true, ledger: S.injectAttempt && S.attemptReadable ? { ...l, cards: [...l.cards, { kind: "card", id: "44444444-4444-4444-8444-444444444444", amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null, test: S.attemptMode !== true }] } : S.ledger };
   },
   readRefundRow: async (studioId: string, id: string) => ({ id, studioId, attemptId: "44444444-4444-4444-8444-444444444444", amountCents: 4000, status: "pending_stripe", source: "hone" }),
@@ -52,6 +59,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     from: (table: string) => {
       const chain: Record<string, unknown> = {};
       const self = () => chain;
+      // sessions behaves like the table: .is("deleted_at", null) keeps live rows, .order("created_at"/"id", desc) sorts, maybeSingle takes the first.
       let liveOnly = false; let cols = "";
       Object.assign(chain, {
         select: (c?: string) => { cols = c ?? ""; return chain; }, eq: self, not: self, limit: self, order: self,
@@ -67,21 +75,25 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
+
 import {
   confirmTransferAction, prepareSplitCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
   getSplitStateAction, startSplitBillAction, voidTransferAction, cancelSplitCardAttemptAction, refundCardPaymentAction, recheckCardRefundAction, resolveRefundReviewAction,
 } from "@/app/(app)/visit-payment-actions";
+
 import { commandNote } from "@/lib/billing/visit-payments-core";
 const APPT = "22222222-2222-4222-8222-222222222222";
 const SUB = "33333333-3333-4333-8333-333333333333";
 const PAY = "44444444-4444-4444-8444-444444444444";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
+
 beforeEach(() => {
   S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false;
   S.role = "owner"; S.enabled = true; S.command = { result: "recorded", id: "p1", state: "confirmed" }; S.commandCalls = [];
   S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
   S.ledger = { bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] };
 });
+
 describe("who may act", () => {
   it("a non-owner is refused every action before any read or command", async () => {
     S.role = "staff";
@@ -98,6 +110,7 @@ describe("who may act", () => {
     expect(S.inserts).toEqual([]);
   });
 });
+
 describe("amounts and ids are parsed strictly; the studio comes from the session, never the form", () => {
   it("records cash with the studio of the signed-in owner, whatever the form claims", async () => {
     const out = await recordExternalPaymentAction(form({ appointment_id: APPT, method: "paid_cash", amount_dollars: "50.00", submission_id: SUB, studio_id: "evil" }));
@@ -125,6 +138,7 @@ describe("amounts and ids are parsed strictly; the studio comes from the session
     expect(out.note.tone).toBe("info");
   });
 });
+
 describe("transfers and refunds", () => {
   it("confirm and void pass the payment id, and a void needs a reason", async () => {
     S.command = { result: "confirmed", id: PAY, state: "confirmed" };
@@ -143,8 +157,10 @@ describe("transfers and refunds", () => {
     expect(await refundExternalPaymentAction(form({ ...base, kind: "payment_reversal", reason: "" }))).toMatchObject({ ok: false, code: "invalid_input" });
   });
 });
+
 describe("a card for reserved money never reaches Stripe", () => {
   const prep = () => prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "75.00", submission_id: SUB, expected_currency: "cad" }));
+
   it("the database's card wall refuses (PY001): reserved message, no attempt, no charge run, ZERO Stripe calls", async () => {
     S.insertError = { code: "PY001" };
     const out = await prep();
@@ -178,7 +194,7 @@ describe("a card for reserved money never reaches Stripe", () => {
     expect(out).toMatchObject({ ok: true, attemptId: "att1", amountCents: 7500, currency: "cad" });
     expect(S.inserts).toHaveLength(1);
     expect(S.inserts[0]).toMatchObject({ amount_cents: 7500, submission_id: SUB, status: "ready", currency: "cad", charge_reason: "session_payment" });
-    expect(S.stripeCalls).toBe(0);
+    expect(S.stripeCalls).toBe(0);   // preparing never calls Stripe
   });
   it("a repeated prepare (same submission, same amount) returns the first attempt and inserts nothing", async () => {
     S.prior = { id: "first-attempt", amount_cents: 7500, currency: "cad", appointment_id: APPT, status: "ready" };
@@ -187,12 +203,14 @@ describe("a card for reserved money never reaches Stripe", () => {
     expect(S.inserts).toEqual([]);
     S.prior = { id: "first-attempt", amount_cents: 9999, currency: "cad", appointment_id: APPT, status: "ready" };
     expect(await prep()).toMatchObject({ ok: false, code: "submission_reused" });
+    // P3(d): the same submission id on ANOTHER visit, or on an attempt that was cancelled or failed, is a reused id, not "the first attempt".
     S.prior = { id: "first-attempt", amount_cents: 7500, currency: "cad", appointment_id: "99999999-9999-4999-8999-999999999999", status: "ready" };
     expect(await prep()).toMatchObject({ ok: false, code: "submission_reused" });
     S.prior = { id: "first-attempt", amount_cents: 7500, currency: "cad", appointment_id: APPT, status: "cancelled" };
     expect(await prep()).toMatchObject({ ok: false, code: "submission_reused" });
   });
 });
+
 describe("the chart a split card payment attaches to (Codex P2 on #1827)", () => {
   const prepCard = () => prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "50.00", expected_currency: "cad", submission_id: SUB }));
   it("a deleted chart is skipped: with a deleted chart and its live replacement, the attempt is attached to the replacement", async () => {
@@ -218,6 +236,7 @@ describe("the chart a split card payment attaches to (Codex P2 on #1827)", () =>
     expect(S.inserts[0]).toMatchObject({ session_id: "newer" });
   });
 });
+
 describe("running or re-checking a card payment", () => {
   it("only this studio's billed attempt on this visit is run; a non-uuid is unknown and runs nothing", async () => {
     expect(await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: "x" }))).toMatchObject({ outcome: "unknown" });
@@ -234,6 +253,7 @@ describe("running or re-checking a card payment", () => {
     expect(S.executeCalls).toBe(1);
   });
 });
+
 describe("a refused re-check is not proof of 'not charged' while Stripe may have the charge (Codex P1)", () => {
   const refusals = ["blocked", "authorization_not_current", "lineage_mismatch", "live_mode_blocked"] as const;
   it.each(refusals)("%s on a pending_stripe attempt stays UNKNOWN: no 'not charged', so no second charge is offered", async (outcome) => {
@@ -252,9 +272,11 @@ describe("a refused re-check is not proof of 'not charged' while Stripe may have
     expect(await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }))).toMatchObject({ outcome: "failed" });
   });
 });
+
 describe("partial card refund", () => {
   beforeEach(() => { S.injectAttempt = true; });
   const f = (o: Record<string, string> = {}) => form({ appointment_id: APPT, attempt_id: PAY, kind: "payment_reversal", amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, ...o });
+
   it("a non-owner never reaches the database or Stripe", async () => {
     S.role = "staff";
     expect(await refundCardPaymentAction(f())).toMatchObject({ ok: false, code: "not_owner" });
@@ -267,6 +289,7 @@ describe("partial card refund", () => {
     expect(out).toMatchObject({ ok: false, code: "exceeds_refundable" });
     expect(S.refundCalls).toEqual([]);
   });
+  // Codex P2 on #1827: a live deployment cannot refund a Stripe TEST payment; the refusal comes BEFORE any refund row exists (no pending row, no reserved capacity, no bill change).
   it("a live deployment and a TEST-card payment: refused with a fixed sentence, NO command (so no refund row, bill unchanged), Stripe never asked", async () => {
     S.liveDeployment = true; S.attemptMode = false;
     S.command = { result: "requested", id: "refund-row-1", state: "pending_stripe" };
@@ -278,8 +301,8 @@ describe("partial card refund", () => {
     }
     expect(S.commandCalls).toEqual([]);
     expect(S.refundCalls).toEqual([]);
-    expect(S.stripeCalls).toBe(0);
-    expect(JSON.stringify(S.ledger)).toBe(before);
+    expect(S.stripeCalls).toBe(0);                              // Stripe is never touched
+    expect(JSON.stringify(S.ledger)).toBe(before);              // the visit's ledger (balance, pending refunds, refundable) is byte-identical
   });
   it("a live deployment and a LIVE-card payment follows the existing path", async () => {
     S.liveDeployment = true; S.attemptMode = true;
@@ -326,6 +349,7 @@ describe("partial card refund", () => {
     expect(S.commandCalls).toEqual([]);
   });
 });
+
 describe("durable recheck of a pending card refund (Codex P1)", () => {
   const RID = "55555555-5555-4555-8555-555555555555";
   const f = (o: Record<string, string> = {}) => form({ appointment_id: APPT, refund_id: RID, ...o });
@@ -361,6 +385,7 @@ describe("durable recheck of a pending card refund (Codex P1)", () => {
     expect(await recheckCardRefundAction(f())).toMatchObject({ ok: true, checking: true });
   });
 });
+
 describe("cancelling a prepared, unsent card payment (P3b)", () => {
   it("is owner-only, validates ids, and calls the database command with the studio from the session", async () => {
     S.role = "staff";
@@ -375,6 +400,7 @@ describe("cancelling a prepared, unsent card payment (P3b)", () => {
     expect(await cancelSplitCardAttemptAction(form({ appointment_id: APPT, attempt_id: PAY }))).toMatchObject({ ok: false, code: "not_cancellable" });
   });
 });
+
 describe("resolveRefundReviewAction (a refund made in the Stripe dashboard)", () => {
   const REV = "55555555-5555-4555-8555-555555555555";
   it("a non-owner is refused before the database is asked", async () => {
@@ -399,6 +425,7 @@ describe("resolveRefundReviewAction (a refund made in the Stripe dashboard)", ()
     expect((await resolveRefundReviewAction(form({ appointment_id: APPT, review_id: "x" }))).code).toBe("invalid_input");
   });
 });
+
 describe("the split bill is made at the reviewed fee (Codex P2)", () => {
   it("adjusts $100 to $80: the command gets 8000 and the reason, so the bill is $80", async () => {
     S.command = { result: "created", id: "b1", state: null };
@@ -411,8 +438,9 @@ describe("the split bill is made at the reviewed fee (Codex P2)", () => {
     await startSplitBillAction(form({ appointment_id: APPT, reference_fee_cents: "10000" }));
     expect(S.commandCalls[0][1]).toMatchObject({ p_final_cents: null, p_fee_adjustment_reason: null });
   });
+  // Codex P2 on #1827: the price moved after checkout loaded. The bill must not be made at a price the owner never reviewed.
   it("the reviewed fee no longer matches the current quote: refused as fee_changed, no command, nothing recorded", async () => {
-    S.quote = 12000;
+    S.quote = 12000;                                    // the service price went up to $120 while checkout showed $100
     const out = await startSplitBillAction(form({ appointment_id: APPT, reference_fee_cents: "10000" }));
     expect(out).toMatchObject({ ok: false, code: "fee_changed" });
     expect(out.note.message).toMatch(/price changed/i);
@@ -432,6 +460,9 @@ describe("the split bill is made at the reviewed fee (Codex P2)", () => {
     expect(S.commandCalls).toEqual([]);
   });
 });
+
+// Codex P2 on #1827: switching the rollout off (or removing the studio from the pilot) must not hide an EXISTING bill's ledger, or a pending transfer, refund recheck and
+// review acknowledgement become unreachable. The gate stays on starting new bills and new collection.
 describe("rollout off keeps an existing bill reachable", () => {
   it("a studio with the rollout OFF and a bill still gets its ledger, with collection reported off", async () => {
     S.enabled = false;
@@ -453,6 +484,9 @@ describe("rollout off keeps an existing bill reachable", () => {
     expect(out.code).not.toBe("split_payments_off");
   });
 });
+
+// Insurance P3 on #1827: runSplitCardPaymentAction charges an attempt by id. With the rollout OFF a prepared-but-not-sent attempt must not be charged by a direct call;
+// the re-check of an attempt already sent to Stripe stays ungated (the card may already be charged).
 describe("rollout off: a not-sent card attempt is not charged, a sent one is still re-checked", () => {
   it.each(["ready", "requires_action"])("a %s attempt with the rollout off: refused with the closed split_payments_off copy, no charge run", async (status) => {
     S.enabled = false;

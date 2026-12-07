@@ -5,7 +5,13 @@ import {
   CALENDAR_EVENTS_OWNED_SCOPE,
 } from "@/lib/google-calendar/destination-scopes";
 import { buildAuthorizationUrl, fetchTokenInfoScopes } from "@/lib/google-calendar/oauth";
+
+// Phase B2.4 — the DESTINATION scope-upgrade authorization URL + the granted-scope
+// tokeninfo fallback. Broad calendar.events is fully retired: only the exact
+// destination scopes (calendar.app.created / calendar.events.owned) are ever
+// requested.
 const EVENTS_BROAD = "https://www.googleapis.com/auth/calendar.events";
+
 const saved = {
   cid: process.env.GOOGLE_OAUTH_CLIENT_ID,
   csec: process.env.GOOGLE_OAUTH_CLIENT_SECRET,
@@ -22,6 +28,7 @@ afterEach(() => {
   process.env.NEXT_PUBLIC_APP_ORIGIN = saved.origin;
   vi.restoreAllMocks();
 });
+
 function upgradeUrl(scope: string): URL {
   const raw = buildAuthorizationUrl({
     state: "st",
@@ -32,17 +39,19 @@ function upgradeUrl(scope: string): URL {
   expect(raw).not.toBeNull();
   return new URL(raw as string);
 }
+
 describe("destination scope-upgrade authorization URL", () => {
   it("dedicated: requests ONLY calendar.app.created (no broad calendar / events / readonly)", () => {
     const scope = upgradeUrl(CALENDAR_APP_CREATED_SCOPE).searchParams.get("scope");
     expect(scope).toBe(CALENDAR_APP_CREATED_SCOPE);
     expect(scope).not.toContain(EVENTS_BROAD);
     expect(scope).not.toContain("calendar.readonly");
-    expect(scope).not.toMatch(/auth\/calendar($|\s)/);
+    expect(scope).not.toMatch(/auth\/calendar($|\s)/); // no broad full-calendar scope
   });
   it("existing-owned: requests ONLY calendar.events.owned (and NOT broad calendar.events)", () => {
     const scope = upgradeUrl(CALENDAR_EVENTS_OWNED_SCOPE).searchParams.get("scope") ?? "";
     expect(scope).toBe(CALENDAR_EVENTS_OWNED_SCOPE);
+    // The exact-match: the broad prefix scope must NOT be requested on its own.
     expect(scope.split(" ")).not.toContain(EVENTS_BROAD);
   });
   it("preserves the Phase-A grant via include_granted_scopes=true + offline + prompt=consent", () => {
@@ -65,6 +74,7 @@ describe("destination scope-upgrade authorization URL", () => {
     expect(scope).not.toContain(CALENDAR_EVENTS_OWNED_SCOPE);
   });
 });
+
 describe("fetchTokenInfoScopes (fallback only)", () => {
   it("parses the scope field from tokeninfo", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(

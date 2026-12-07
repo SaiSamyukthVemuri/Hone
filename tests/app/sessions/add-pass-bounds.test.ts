@@ -1,4 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// A pass with a reading outside the form's own bounds is REFUSED with a clear message and nothing is written, instead of the value being nulled or
+// clamped and the pass reported as saved. Forged-form tests against the real action; the database command is a spy.
 const h = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
@@ -17,6 +20,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 const { addElectrolysisEntryAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/actions");
+
 const form = (o: Record<string, string>) => {
   const f = new FormData();
   const base: Record<string, string> = { session_id: "s1", client_id: "c1", block_id: "b1", areas: JSON.stringify(["Upper lip"]), observation_chips: "[]", mode: "blend", apilus_modality: "Picoblend", ...o };
@@ -25,7 +29,9 @@ const form = (o: Record<string, string>) => {
 };
 const args = () => h.rpc.mock.calls.at(-1)![1] as Record<string, unknown>;
 beforeEach(() => h.rpc.mockReset());
+
 const CASES: Array<[string, string, string, string]> = [
+  // field, bad value, mode that owns it, label fragment
   ["thermolysis_intensity_percent", "101", "thermo", "Thermolysis intensity"],
   ["thermolysis_intensity_percent", "-1", "thermo", "Thermolysis intensity"],
   ["thermolysis_intensity_percent", "55.5", "thermo", "Thermolysis intensity"],
@@ -51,6 +57,7 @@ describe("an out-of-range reading is refused, with the field named and nothing w
     });
   }
 });
+
 describe("the error never echoes the submitted value", () => {
   it("101 and 1441 are absent from the text", async () => {
     for (const [field, v] of [["thermolysis_intensity_percent", "101"], ["minutes_performed", "1441"], ["hairs_treated", "-4"]] as const) {
@@ -59,6 +66,7 @@ describe("the error never echoes the submitted value", () => {
     }
   });
 });
+
 describe("the energy-level check follows the SAME mode rule as the write", () => {
   it("a mode that stores EL refuses a bad one (thermolysis, blend)", async () => {
     for (const mode of ["thermo", "blend"]) {
@@ -84,6 +92,7 @@ describe("the energy-level check follows the SAME mode rule as the write", () =>
     expect(args().p_thermolysis_duration_seconds).toBe(0.733);
   });
 });
+
 describe("controls: the bounds themselves, blanks, and fields the mode does not own", () => {
   it("the edges are accepted: intensity 0 and 100, pulse count 1 and 10, zero minutes", async () => {
     for (const v of ["0", "100"]) {

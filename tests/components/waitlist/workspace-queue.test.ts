@@ -4,10 +4,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceQueue } from "@/components/waitlist/workspace-queue";
 import { workspaceView } from "@/lib/waitlist/workspace-view";
+
 const pending = vi.hoisted(() => ({ value: false }));
 vi.mock("@/components/waitlist/invite-pending-context", () => ({
   useInviteOutcomePending: () => pending.value,
 }));
+
 describe("workspace addresses", () => {
   it("opens the matching workspace view for each queue section, response action and historical link", () => {
     expect(workspaceView({})).toBe("waiting");
@@ -21,9 +23,11 @@ describe("workspace addresses", () => {
     expect(workspaceView({ tab: "bogus", section: "bogus", fu: "bogus" })).toBe("waiting");
   });
 });
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
+
 beforeEach(() => {
   window.history.replaceState(null, "", "/waitlist");
   pending.value = false;
@@ -32,10 +36,12 @@ beforeEach(() => {
   root = createRoot(host);
   Element.prototype.scrollIntoView = vi.fn();
 });
+
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
+
 function renderQueue() {
   act(() => {
     root.render(createElement(WorkspaceQueue, {
@@ -47,6 +53,7 @@ function renderQueue() {
     ));
   });
 }
+
 it("preserves old notification anchors and a subsequent entry link, including the active navigation label", () => {
   window.history.replaceState(null, "", "/waitlist#follow-up");
   renderQueue();
@@ -59,6 +66,7 @@ it("preserves old notification anchors and a subsequent entry link, including th
   expect(current()?.textContent).toBe("History");
   expect(host.querySelector("[data-view]")?.getAttribute("data-view")).toBe("history");
 });
+
 it("submits the existing owner name search and withholds navigation while an invite is in flight", () => {
   renderQueue();
   const search = host.querySelector('form[role="search"]');

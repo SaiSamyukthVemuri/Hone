@@ -3,22 +3,11 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { formatTimeForStudio, localLongDate, type TimeFormat } from "@/lib/booking/tz";
 import type { LastVisit, NextAppointment } from "@/lib/clients/profile-visits";
 
-// Three DISTINCT values at the top of the Overview, none replacing another:
-//   * Last visit: the later of the newest non-void past session and the newest completed past
-//     appointment (lib/clients/profile-visits);
-//   * Last charted treatment: the newest charted treatment, the one the detailed card below
-//     recaps (it can be older than the last visit, e.g. an appointment that was never charted);
-//   * Next appointment: the nearest confirmed appointment still ahead.
-// Dates are STUDIO time, never the viewer's browser clock. A value that does not exist reads
-// "No visit recorded in Hone" / "Not recorded" / "None booked", never a blank. When the charted-treatment
-// read FAILED the value reads "Unavailable", never "Not recorded" (that would be a clinical absence nobody read). Display only: opening this writes nothing.
-
 type Props = {
   clientId: string;
   lastVisit: LastVisit | null;
   lastChartedAt: string | null;
   lastChartedSessionId: string | null;
-  /** The read behind Last charted treatment FAILED. That is not "Not recorded": nobody read an absence. */
   lastChartedUnavailable?: boolean;
   next: NextAppointment | null;
   timezone: string;

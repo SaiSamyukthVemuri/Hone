@@ -1,7 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// ===========================================================================
+// "INVITE ANYWAY" LIFTS THE AVAILABILITY ESTIMATE AND NOTHING ELSE
+//
+// The command refuses no_capacity when the live competing invitations plus this one exceed the number it is given. The owner's explicit override gives it
+// the largest number it accepts, so that one refusal cannot happen; every other answer the command can give must still reach the owner unchanged.
+// ===========================================================================
+
 const calls: Array<{ name: string; args: Record<string, unknown> }> = [];
 let admitReplies: Array<{ data: unknown; error: unknown }> = [];
 let fitCalls = 0;
+
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
@@ -26,18 +35,22 @@ vi.mock("@/lib/supabase/queries", () => ({
 vi.mock("@/lib/booking/session-actor", () => ({
   sessionActor: async () => ({ studioId: "studio-1", actorUserId: "user-1" }),
 }));
+
 const { admissionCommandAdapter } = await import("@/lib/waitlist/invite-to-book-adapter");
+
 const PLAIN = {
   entryId: "11111111-1111-4111-8111-111111111111",
   scope: { serviceId: "svc-1", windowDays: 14, allowedWeekdays: null as number[] | null },
 };
 const ANYWAY = { ...PLAIN, beyondEstimate: true };
 const admits = () => calls.filter((c) => c.name === "admit_new_client_waitlist_entry");
+
 beforeEach(() => {
   calls.length = 0;
   admitReplies = [];
   fitCalls = 0;
 });
+
 describe("a plain invitation is unchanged", () => {
   it("uses the computed estimate, and the command's refusal at zero reaches the owner", async () => {
     admitReplies = [{ data: [{ result: "no_capacity" }], error: null }];
@@ -55,6 +68,7 @@ describe("a plain invitation is unchanged", () => {
     }
   });
 });
+
 describe("Invite anyway", () => {
   it("asks the command exactly once, with the largest accepted number, and does not compute the estimate", async () => {
     admitReplies = [{ data: [{ result: "no_capacity" }], error: null }];

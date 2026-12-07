@@ -1,4 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// The phone-wide STOP read has its own test (tests/lib/sms/appointment-sms-phone-wide-stop.test.ts). Here no number is on it.
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
+
+// ===========================================================================
+// SMS-02 — the reminder cron's INTAKE-LINK ACCOUNTING for SMS (Codex P2
+// 4232680581), driven through the real route and the real send helper.
+//
+// The cron stamps intake-link issue (stampIntakeLinkIssued: count + 1, expiry
+// refreshed, never `last_sent_at`, which means "emailed") exactly when the
+// link may be in the client's hands: the SMS that carried it was ACCEPTED, or
+// POSSIBLY accepted (an ambiguous answer: recorded sent, never retried, still
+// counted as a failed attempt). Never for a definite refusal or a skipped
+// send, where the link never left Hone, and never for a message that did not
+// carry it. What the message carried is reported by the send helper.
+//
+// Real: the route's passes, the send helper, the consent gate, the fence, the
+// reminder claim wrapper, the transport's classification, and the intake-link
+// minting and stamping helpers. Substituted: the database, cron auth, the
+// heartbeat writer, ops alerts and the network.
+// ===========================================================================
+
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
   const state = {
@@ -26,6 +48,7 @@ const h = vi.hoisted(() => {
       send_confirmation_sms: false,
       send_24h_sms_reminders: true,
       send_2h_sms_reminders: true,
+      // ON: the SMS reminder carries the intake CTA while the intake is open.
       send_intake_reminders: true,
     },
     client: {
@@ -37,6 +60,7 @@ const h = vi.hoisted(() => {
     },
     practitioner: null,
   };
+
   type Filter = [op: string, column: string, value: unknown];
   function query(table: string) {
     const filters: Filter[] = [];
@@ -47,6 +71,7 @@ const h = vi.hoisted(() => {
         state.intakeUpdates.push(patch);
         return { data: null, error: null };
       }
+      // Only the 24h SMS window has a row.
       const sms24 = filters.some(([op, c]) => op === "is" && c === "sms_reminder_24h_sent_at");
       return { data: table === "appointments" && sms24 ? [APPT] : [], error: null };
     };
@@ -74,7 +99,7 @@ const h = vi.hoisted(() => {
       }
       return Promise.resolve(
         table === "client_intake_forms"
-          ?
+          ? // The cron's live intake read (id, status) and the stamp's count read.
             { data: { id: "intake-1", status: state.intakeStatus, intake_link_send_count: 1 }, error: null }
           : { data: { status: "confirmed" }, error: null },
       );
@@ -83,6 +108,7 @@ const h = vi.hoisted(() => {
       Promise.resolve(answer()).then(resolve, reject);
     return b;
   }
+
   const admin = {
     from: (table: string) => query(table),
     rpc: (fn: string, args: Record<string, unknown>) => {
@@ -100,6 +126,8 @@ const h = vi.hoisted(() => {
   };
   return { state, admin };
 });
+
+
 vi.mock("@/lib/platform-leads/alert-delivery", () => ({
   recoverLeadAlertsOnReminderTrigger: async () => ({ ran: false, reason: "offline_fixture" }),
 }));
@@ -120,7 +148,9 @@ vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: () => Promise.resolve() }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
+
 import { GET } from "@/app/api/cron/appointment-reminders/route";
+
 const ENV_KEYS = [
   "VERCEL_ENV",
   "TWILIO_ACCOUNT_SID",
@@ -133,6 +163,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const SID = `SM${"3c".repeat(16)}`;
 const answer = (status: number, body: unknown) => () =>
   Promise.resolve(new Response(JSON.stringify(body), { status }));
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-10-08T17:00:00.000Z"));
@@ -141,6 +172,7 @@ beforeEach(() => {
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
   process.env.TWILIO_AUTH_TOKEN = "token";
   process.env.TWILIO_FROM_NUMBER = "+15550001111";
+  // A test fixture, not a credential: the intake link is minted for real.
   process.env.INTAKE_SIGNING_SECRET = "reminder-sms-intake-stamp-fixture".padEnd(48, "x");
   h.state.claim = "claimed";
   h.state.intakeStatus = "in_progress";
@@ -163,6 +195,7 @@ afterEach(() => {
     else process.env[k] = saved[k];
   }
 });
+
 async function run() {
   const res = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
   expect(res.status).toBe(200);
@@ -170,10 +203,12 @@ async function run() {
   const recorded = h.state.rpcs.filter((r) => r.fn === "record_sms_result").map((r) => r.args.p_success);
   return { sms24: body.sms_reminder_24h!, recorded };
 }
+
 function sentBody(): string {
   const init = fetchMock.mock.calls[0]?.[1] as { body?: unknown } | undefined;
   return new URLSearchParams(String(init?.body ?? "")).get("Body") ?? "";
 }
+
 function expectStampedOnce() {
   expect(h.state.intakeUpdates, "intake-link metadata left stale").toHaveLength(1);
   expect(h.state.intakeUpdates[0]).toMatchObject({ intake_link_send_count: 2 });
@@ -182,6 +217,7 @@ function expectStampedOnce() {
     "intake_link_last_sent_at",
   );
 }
+
 describe("STAMPED: the SMS carrying the link was accepted or possibly accepted", () => {
   it("accepted: stamped once", async () => {
     const { sms24, recorded } = await run();
@@ -190,6 +226,7 @@ describe("STAMPED: the SMS carrying the link was accepted or possibly accepted",
     expect(sms24).toMatchObject({ attempted: 1, succeeded: 1, failed: 0, intakeCtaIncluded: 1 });
     expectStampedOnce();
   });
+
   for (const [label, impl] of [
     ["a Twilio 5xx", answer(503, { message: "upstream" })],
     ["a success without a readable SID", answer(201, { sid: "not-a-sid" })],
@@ -200,11 +237,13 @@ describe("STAMPED: the SMS carrying the link was accepted or possibly accepted",
       expect(fetchMock, "an ambiguous attempt is never retried").toHaveBeenCalledTimes(1);
       expect(sentBody()).toContain("https://hone.care/intake/");
       expect(recorded, "recorded as sent: no later fire retries it").toEqual([true]);
+      // Provider-attempt counters are unchanged: an attempt, not proven delivered.
       expect(sms24).toMatchObject({ attempted: 1, succeeded: 0, failed: 1, skipped: 0, intakeCtaIncluded: 1 });
       expectStampedOnce();
     });
   }
 });
+
 describe("NOT stamped: the link never left Hone, or the message did not carry it", () => {
   it("a definite refusal carrying the link", async () => {
     fetchMock.mockImplementation(answer(400, { code: 21211, message: "invalid To" }));
@@ -214,6 +253,7 @@ describe("NOT stamped: the link never left Hone, or the message did not carry it
     expect(sms24).toMatchObject({ attempted: 1, failed: 1, intakeCtaIncluded: 0 });
     expect(h.state.intakeUpdates).toEqual([]);
   });
+
   for (const [label, claim] of [
     ["a claim refused (another run holds the slot)", "not_claimed"],
     ["a claim that could not be reached", "error"],
@@ -233,6 +273,7 @@ describe("NOT stamped: the link never left Hone, or the message did not carry it
       expect(h.state.intakeUpdates).toEqual([]);
     });
   }
+
   for (const [label, impl] of [
     ["accepted", answer(201, { sid: SID })],
     ["possibly sent", answer(503, {})],
@@ -248,6 +289,8 @@ describe("NOT stamped: the link never left Hone, or the message did not carry it
     });
   }
 });
+
+
 describe("MSG-005: queued SMS uses current recipient eligibility", () => {
   it.each(["STOP", "revoked consent", "missing phone", "switch disabled", "client reassigned", "read unavailable"] as const)("refuses %s after candidate selection, before claim/transport", async (change) => {
     if (change === "STOP") h.state.liveClient.sms_opted_out_at = "2026-10-09T16:00:00Z";
@@ -264,6 +307,7 @@ describe("MSG-005: queued SMS uses current recipient eligibility", () => {
     expect(sms24).toMatchObject({ attempted: 0, skipped: 1 });
     expect(h.state.liveReads).toEqual([[ ["eq", "id", "00000000-0000-4000-8000-000000000001"], ["eq", "studio_id", "studio-1"] ]]);
   });
+
   it("dispatches only to the current phone, never the queued destination", async () => {
     h.state.liveClient.phone = "+16045550188";
     const { sms24 } = await run();

@@ -1,8 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// #1035 Codex P1 #4369182087. THE CURRENCY SENT TO STRIPE IS THE PERSISTED
+// ATTEMPT CURRENCY. The real runSessionPaymentCharge runs against a faked Stripe
+// and admin client (same harness shape as stripe-error-outcome-charge.test.ts);
+// the oracle is the params the faked paymentIntents.create received.
+//   US studio: the USD amount is what Stripe is asked for.
+//   CA studio: CAD.
+//   An unreadable or unsupported stored currency is refused BEFORE any Stripe call.
+
 const h = vi.hoisted(() => ({
   createParams: [] as Array<Record<string, unknown>>,
   rows: {} as Record<string, unknown>,
 }));
+
 const fakeStripe = {
   paymentIntents: {
     create: async (params: Record<string, unknown>) => {
@@ -17,6 +27,7 @@ const fakeStripe = {
     cancel: async () => { throw new Error("cancel must not be reached"); },
   },
 };
+
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false, getStripe: () => fakeStripe }));
 vi.mock("@/lib/stripe/session-payment-stripe", () => ({ getSessionPaymentStripe: () => fakeStripe }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => {}, recordOpsAlertDurably: async () => true }));
@@ -25,6 +36,7 @@ vi.mock("@/lib/consent/current-card-authorization", () => {
   const signed = async () => ({ kind: "signed_current", signatureId: "sig-1", templateId: "tpl-1", templateVersion: 3, signedAt: "2026-08-01T00:00:00.000Z" });
   return { getChargeReadyCardAuthorizationStatus: signed, getCardAuthorizationStatus: signed };
 });
+
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const CLIENT = "22222222-2222-4222-8222-222222222222";
 const ATTEMPT = "33333333-3333-4333-8333-333333333333";
@@ -32,6 +44,7 @@ const PRACTITIONER = "44444444-4444-4444-8444-444444444444";
 const SESSION = "55555555-5555-4555-8555-555555555555";
 const APPOINTMENT = "66666666-6666-4666-8666-666666666666";
 const AMOUNT = 12000;
+
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
@@ -63,7 +76,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     },
   }),
 }));
+
 const { runSessionPaymentCharge } = await import("@/lib/billing/session-payment-charge");
+
 function setup(attemptCurrency: unknown, jurisdiction: { payment_country: string; payment_currency: string }) {
   h.createParams = [];
   h.rows = {
@@ -89,8 +104,11 @@ function setup(attemptCurrency: unknown, jurisdiction: { payment_country: string
     client_stripe_customers: { stripe_customer_id: "cus_test" },
   };
 }
+
 const run = () => runSessionPaymentCharge({ attemptId: ATTEMPT, studioId: STUDIO, practitionerId: PRACTITIONER } as never);
+
 beforeEach(() => { h.createParams = []; });
+
 describe("the currency sent to Stripe is the persisted attempt currency", () => {
   it("US studio, usd attempt: Stripe is asked for exactly 12000 usd", async () => {
     setup("usd", { payment_country: "US", payment_currency: "usd" });
@@ -99,6 +117,7 @@ describe("the currency sent to Stripe is the persisted attempt currency", () => 
     expect(h.createParams[0]).toMatchObject({ amount: AMOUNT, currency: "usd" });
     expect(r).toMatchObject({ ok: true });
   });
+
   it("CA studio, cad attempt: Stripe is asked for exactly 12000 cad", async () => {
     setup("cad", { payment_country: "CA", payment_currency: "cad" });
     const r = await run();
@@ -106,6 +125,7 @@ describe("the currency sent to Stripe is the persisted attempt currency", () => 
     expect(h.createParams[0]).toMatchObject({ amount: AMOUNT, currency: "cad" });
     expect(r).toMatchObject({ ok: true });
   });
+
   it.each([["eur"], [null], ["USD"], [""], [undefined]])(
     "stored currency %j: blocked before any Stripe call",
     async (stored) => {

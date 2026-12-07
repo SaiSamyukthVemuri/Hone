@@ -1,8 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// HON-45: the loader's read for "past, still CONFIRMED, has a chart". The pure builder is tested elsewhere; this exercises the
+// QUERY the loader actually issues (table, embed, filters) and how it folds the rows. Synthetic values only.
+
 type Rec = { table: string; n: number; columns: string; filters: string[] };
 const recs: Rec[] = [];
 const calls = new Map<string, number>();
 const data: Record<string, unknown[]> = {};
+
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
@@ -20,15 +25,19 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
+
 import { getMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
+
 const NOW = "2026-10-24T12:00:00.000Z";
 const client = (over: Record<string, unknown> = {}) => ({ id: "c1", name: "Rae T.", archived_at: null, ...over });
 const appt = (over: Record<string, unknown> = {}) => ({ id: "a1", client_id: "c1", starts_at: "2026-10-23T15:00:00.000Z", client: client(), sessions: [{ id: "s1" }], ...over });
+
 beforeEach(() => {
   recs.length = 0;
   calls.clear();
   for (const k of Object.keys(data)) delete data[k];
 });
+
 describe("the unfinished-visit read", () => {
   it("is ONE appointments read (sessions embedded inner): CONFIRMED, already ended, studio-scoped, live sessions only", async () => {
     await getMissingRecordsAssistant("studio-1", NOW);
@@ -40,14 +49,17 @@ describe("the unfinished-visit read", () => {
     expect(open!.filters.some((f) => f.startsWith("gte:starts_at="))).toBe(true);
     expect(open!.filters).toContain("eq:sessions.studio_id=studio-1");
     expect(open!.filters).toContain("is:sessions.deleted_at=null");
+    // It reads, and only reads: nothing about money, completion or sending.
     expect(open!.columns).not.toMatch(/payment|charge|stripe|postcare/i);
   });
+
   it("is bounded DETERMINISTICALLY: most recently ended first, id as the tie-break, THEN the cap (past the cap the newest are shown)", async () => {
     await getMissingRecordsAssistant("studio-1", NOW);
     const open = recs.find((r) => r.table === "appointments" && r.columns.includes("sessions!inner"))!;
     const tail = open.filters.filter((f) => /^(order|limit):/.test(f));
     expect(tail).toEqual(['order:ends_at={"ascending":false}', 'order:id={"ascending":false}', "limit:100"]);
   });
+
   it("turns the rows into Finish-visit items: one per appointment, archived clients skipped, either embed shape accepted", async () => {
     data["open"] = [
       appt(),
@@ -58,6 +70,7 @@ describe("the unfinished-visit read", () => {
     ];
     const out = await getMissingRecordsAssistant("studio-1", NOW);
     const finish = out.items.filter((i) => i.type === "unfinished");
+    // Order of the rows is preserved (the database orders them).
     expect(finish.map((i) => i.appointmentId)).toEqual(["a1", "a2"]);
     expect(finish.find((i) => i.appointmentId === "a1")).toMatchObject({
       href: "/clients/c1/sessions/s1",
@@ -65,11 +78,13 @@ describe("the unfinished-visit read", () => {
       chip: "Not finished",
     });
   });
+
   it("no matching rows: no unfinished items, and the rest of the assistant is unchanged", async () => {
     const out = await getMissingRecordsAssistant("studio-1", NOW);
     expect(out.items.filter((i) => i.type === "unfinished")).toEqual([]);
   });
 });
+
 describe("HON-48 B1: Mine scopes the Needs attention records to the viewer's own visits", () => {
   it("with a practitioner id, the session scan, the completed-visit read and the unfinished-visit read all narrow to it", async () => {
     await getMissingRecordsAssistant("studio-1", NOW, { practitionerId: "p-me" });
@@ -81,6 +96,7 @@ describe("HON-48 B1: Mine scopes the Needs attention records to the viewer's own
       expect(r.filters, r.table).toContain("eq:studio_id=studio-1");
     }
   });
+
   it("without one (Everyone), nothing is narrowed: the studio's records, as before", async () => {
     await getMissingRecordsAssistant("studio-1", NOW);
     expect(recs.some((r) => r.filters.some((f) => f.startsWith("eq:practitioner_id=")))).toBe(false);

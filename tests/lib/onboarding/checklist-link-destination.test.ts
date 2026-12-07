@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildGettingStarted, checklistLinkDestination, type GettingStartedSignals } from "@/lib/onboarding/getting-started";
+
+// The link on each checklist row names where it goes, never the status sentence beside it.
+
 describe("checklistLinkDestination", () => {
   it.each([
     ["/settings/profile", "profile settings"], ["/settings/services", "services"], ["/settings/booking", "booking settings"],

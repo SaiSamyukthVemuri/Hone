@@ -5,7 +5,12 @@ import {
   pruneMetricEvents,
 } from "@/lib/google-calendar/sync/reconcile-store";
 import type { StudioReconcileResult } from "@/lib/google-calendar/sync/reconcile";
+
+// Phase B2.3-b — the PostgREST-specific glue the raw-pg DB suite doesn't exercise:
+// the eligible-studio intersection, bounded metric prune, and PHI-free observability.
+
 type SelectResponses = Record<string, { data?: unknown[]; error?: unknown }>;
+
 function makeAdmin(select: SelectResponses = {}) {
   const inserts: { table: string; row: Record<string, unknown> }[] = [];
   const deletes: { table: string; ids: unknown[] }[] = [];
@@ -39,8 +44,10 @@ function makeAdmin(select: SelectResponses = {}) {
   };
   return { admin, inserts, deletes };
 }
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const asAdmin = (a: unknown) => a as any;
+
 describe("listEligibleStudioIds — flag ∩ (owner + write target)", () => {
   it("returns only studios that are BOTH flagged AND have an owner connection with a write calendar", async () => {
     const { admin } = makeAdmin({
@@ -50,12 +57,14 @@ describe("listEligibleStudioIds — flag ∩ (owner + write target)", () => {
     const store = createSupabaseReconcileStore(asAdmin(admin));
     expect(await store.listEligibleStudioIds()).toEqual(["s1"]);
   });
+
   it("empty flag set (production dormancy) -> no eligible studios", async () => {
     const { admin } = makeAdmin({ studios: { data: [] }, calendar_connections: { data: [{ studio_id: "s1" }] } });
     const store = createSupabaseReconcileStore(asAdmin(admin));
     expect(await store.listEligibleStudioIds()).toEqual([]);
   });
 });
+
 describe("getOpenJobsForEntities — op class + payload sync_version + status", () => {
   it("groups jobs per entity with the version read from payload", async () => {
     const { admin } = makeAdmin({
@@ -76,6 +85,7 @@ describe("getOpenJobsForEntities — op class + payload sync_version + status", 
     expect(m.get("a2")).toEqual([{ opType: "event.delete", syncVersion: null, status: "processing" }]);
   });
 });
+
 describe("isStudioIntentEligible — flag ∩ owner+write, one studio", () => {
   it("true only when the flag row AND an owner+write connection both exist", async () => {
     const eligible = createSupabaseReconcileStore(
@@ -88,6 +98,7 @@ describe("isStudioIntentEligible — flag ∩ owner+write, one studio", () => {
     expect(await noConn.isStudioIntentEligible("s1")).toBe(false);
   });
 });
+
 describe("pageStudiosWithDeadOutbox — bounded queue-health page", () => {
   it("reads the pre-aggregated view (dead>0) and maps studio_id + dead", async () => {
     const { admin } = makeAdmin({ calendar_sync_queue_health: { data: [{ studio_id: "s1", dead: 2 }, { studio_id: "s2", dead: 5 }] } });
@@ -98,6 +109,7 @@ describe("pageStudiosWithDeadOutbox — bounded queue-health page", () => {
     ]);
   });
 });
+
 describe("pruneMetricEvents — bounded select-then-delete", () => {
   it("deletes the selected id page and returns its count", async () => {
     const { admin, deletes } = makeAdmin({ calendar_sync_metric_events: { data: [{ id: "m1" }, { id: "m2" }] } });
@@ -110,6 +122,7 @@ describe("pruneMetricEvents — bounded select-then-delete", () => {
     expect(deletes).toEqual([]);
   });
 });
+
 describe("observability sink — records only notable studios, PHI-free", () => {
   function result(over: Partial<StudioReconcileResult>): StudioReconcileResult {
     return {
@@ -136,6 +149,7 @@ describe("observability sink — records only notable studios, PHI-free", () => 
       ...over,
     };
   }
+
   it("enqueued>0 -> 'reconcile_enqueued' metric, aggregate-only", async () => {
     const { admin, inserts } = makeAdmin();
     await createReconcileObservability(asAdmin(admin)).recordStudioResult!(result({ enqueued: 2, candidates: 5 }));
@@ -143,12 +157,14 @@ describe("observability sink — records only notable studios, PHI-free", () => 
     expect(inserts[0].row).toMatchObject({ studio_id: "s1", metric: "reconcile_enqueued" });
     expect(JSON.stringify(inserts[0].row)).not.toMatch(/@|client|name|email|phone|token|google_event/i);
   });
+
   it("degraded outcome -> 'reconcile_degraded' metric", async () => {
     const { admin, inserts } = makeAdmin();
     await createReconcileObservability(asAdmin(admin)).recordStudioResult!(result({ outcome: "degraded", truncated: true }));
     expect(inserts).toHaveLength(1);
     expect(inserts[0].row).toMatchObject({ metric: "reconcile_degraded" });
   });
+
   it("clean no-op studio -> no metric row", async () => {
     const { admin, inserts } = makeAdmin();
     await createReconcileObservability(asAdmin(admin)).recordStudioResult!(result({}));

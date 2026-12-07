@@ -17,9 +17,17 @@ import { loadStatementView } from "@/lib/finance/statement-read";
 import { localDateString } from "@/lib/booking/tz";
 import { yearMonthOf } from "@/lib/finance/statement-period";
 import type { SupabaseClient } from "@supabase/supabase-js";
+
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
+
+// HON-64 Slice A: the DB/RLS proof the unit tests cannot give. The REAL read module (lib/finance/statement-read.ts) runs against the real
+// migrated chain through a small client shim over a signed-in database connection, so every row it sees is filtered by RLS exactly as for
+// a signed-in user. Synthetic data only. Every studio created here is removed afterwards.
+
 type Result = { data: unknown[] | null; error: { message: string } | null };
+
+/** A just-enough SupabaseClient over one signed-in connection: from/select/eq/in/is/gte/lt/order/limit, plus the `clients(...)` embed. */
 function clientOver(q: UserQuery): SupabaseClient {
   const from = (table: string) => {
     let cols = "*";
@@ -63,17 +71,20 @@ function clientOver(q: UserQuery): SupabaseClient {
   };
   return { from } as unknown as SupabaseClient;
 }
+
 const created: string[] = [];
-let a: PaymentScenario;
+let a: PaymentScenario; // studio A: owner, a live cash settlement that was then corrected
 let aMember: { userId: string; practitionerId: string };
-let b: PaymentScenario;
+let b: PaymentScenario; // studio B: another studio's owner, with its own money
 let month: ReturnType<typeof yearMonthOf>;
 let tz: string;
+
 beforeAll(async () => {
   a = await seedEligibleQuickCheckoutScenario({ label: "stmt-a" });
   b = await seedEligibleQuickCheckoutScenario({ label: "stmt-b" });
   created.push(a.studioId, b.studioId);
   aMember = await seedMember({ studioId: a.studioId, userId: a.practitionerUserId, practitionerId: a.practitionerId, clientId: a.clientId }, "stmt-member");
+
   for (const s of [a, b]) {
     const rec = await asUser(s.practitionerUserId, async (q) => {
       const r = await q(`select * from public.record_appointment_settlement($1,$2,$3,$4,$5,$6)`, [s.studioId, s.appointmentId, "paid_cash", 4500, null, true]);
@@ -81,6 +92,7 @@ beforeAll(async () => {
     });
     expect(rec.result).toBe("recorded");
     if (s === a) {
+      // Correct A's cash record to e-transfer 4000: the original becomes superseded, the replacement is the only live row.
       const fix = await asUser(s.practitionerUserId, async (q) => {
         const r = await q(`select * from public.supersede_appointment_settlement($1,$2,$3,$4,$5,$6,$7)`, [s.studioId, rec.settlement_id, "paid_e_transfer", 4000, "synthetic correction", null, true]);
         return r.rows[0] as { result: string };
@@ -92,13 +104,16 @@ beforeAll(async () => {
   tz = (s.rows[0] as { timezone: string }).timezone;
   month = yearMonthOf(localDateString(new Date((s.rows[0] as { starts_at: string }).starts_at), tz));
 });
+
 afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
   await closePool();
 });
+
 const studioA = () => ({ id: a.studioId, timezone: tz });
 const viewAs = (userId: string, studio: { id: string; timezone: string }, role: string) =>
   asUser(userId, (q) => loadStatementView({ role }, studio, month, "cad", clientOver(q)));
+
 describe("owner reads the statement data under RLS", () => {
   it("the real read module returns the owner's own studio month, with the live settlement only", async () => {
     const view = await viewAs(a.practitionerUserId, studioA(), "owner");
@@ -109,6 +124,7 @@ describe("owner reads the statement data under RLS", () => {
     expect(s.reconciliation.rowsClassified).toBe(1);
   });
 });
+
 describe("a superseded settlement is NOT counted in Collected", () => {
   it("the database holds two rows for the visit (original superseded, replacement live), and the statement counts only the replacement", async () => {
     const raw = await adminQuery(
@@ -128,8 +144,10 @@ describe("a superseded settlement is NOT counted in Collected", () => {
     expect(COLLECTED_KINDS.reduce((n, kind) => n + k[kind].cents, 0)).toBe(4000);
   });
 });
+
 describe("a non-owner member is refused by RLS on the three money tables", () => {
   const tables = ["payment_charge_attempts", "manual_fee_charge_attempts", "appointment_settlements"] as const;
+
   it("the owner sees the settlement rows; the practitioner member of the same studio sees none, with no error", async () => {
     const owner = await asUser(a.practitionerUserId, (q) => q(`select count(*)::int n from public.appointment_settlements where studio_id = $1`, [a.studioId]));
     expect(owner.rows[0].n).toBe(2);
@@ -138,6 +156,7 @@ describe("a non-owner member is refused by RLS on the three money tables", () =>
       expect(member.rows[0].n, t).toBe(0);
     }
   });
+
   it("each table's read policy is the owner check, not a membership check", async () => {
     const pol = await adminQuery(
       `select tablename, cmd, qual from pg_policies where schemaname = 'public' and tablename = any($1) and cmd in ('SELECT','ALL')`,
@@ -152,13 +171,16 @@ describe("a non-owner member is refused by RLS on the three money tables", () =>
       }
     }
   });
+
   it("a member's client run through the real read module shows visits but NO money (the gate, not RLS, is what refuses it in the app)", async () => {
     const view = await viewAs(aMember.userId, studioA(), "owner");
     if (!("statement" in view)) throw new Error("expected a statement");
     expect(view.statement.all.collectedCents).toBe(0);
     expect(view.statement.reconciliation.rowsClassified).toBe(0);
+    // And the app's own gate refuses the role before any query exists.
     expect(await loadStatementView({ role: "practitioner" }, studioA(), month, "cad", clientOver(() => { throw new Error("no query may run"); }))).toEqual({ access: "refused" });
   });
+
   it("a receptionist role does not exist in this schema yet, so only the practitioner member is probed here", async () => {
     const roles = await adminQuery(
       `select pg_get_constraintdef(c.oid) def from pg_constraint c where c.conrelid = 'public.practitioners'::regclass and c.contype = 'c' and pg_get_constraintdef(c.oid) ilike '%role%'`,
@@ -166,16 +188,19 @@ describe("a non-owner member is refused by RLS on the three money tables", () =>
     expect(JSON.stringify(roles.rows)).not.toMatch(/receptionist/);
   });
 });
+
 describe("another studio's rows are never read", () => {
   it("studio A's owner pointed at studio B gets nothing, and A's view never contains B's visit", async () => {
     const wrong = await viewAs(a.practitionerUserId, { id: b.studioId, timezone: tz }, "owner");
     if (!("statement" in wrong)) throw new Error("expected a statement");
     expect(wrong.statement.all.collectedCents).toBe(0);
     expect(Object.keys(wrong.visitInfo)).toEqual([]);
+
     const own = await viewAs(a.practitionerUserId, studioA(), "owner");
     if (!("statement" in own)) throw new Error("expected a statement");
     expect(Object.keys(own.visitInfo)).not.toContain(b.appointmentId);
   });
+
   it("studio B's owner reads exactly B's own cash record, and none of A's", async () => {
     const view = await viewAs(b.practitionerUserId, { id: b.studioId, timezone: tz }, "owner");
     if (!("statement" in view)) throw new Error("expected a statement");
@@ -183,6 +208,7 @@ describe("another studio's rows are never read", () => {
     expect(view.statement.all.kinds.collected_e_transfer.count).toBe(0);
     expect(Object.keys(view.visitInfo)).toEqual([b.appointmentId]);
   });
+
   it("a studio created with no relation to either sees no rows from the three tables", async () => {
     const c = await seedStudio("stmt-c");
     created.push(c.studioId);

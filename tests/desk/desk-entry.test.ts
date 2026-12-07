@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { deskEntryAvailable, type EntrySupabase } from "@/lib/desk/entry";
+
 const db = (result: { data: unknown[] | null; error: unknown } | "throws") => {
   const reads: string[] = [];
   const supabase = {
@@ -20,6 +21,7 @@ const db = (result: { data: unknown[] | null; error: unknown } | "throws") => {
   return { supabase, reads };
 };
 afterEach(() => vi.unstubAllEnvs());
+
 describe("the /no-access way into the desk", () => {
   it("flag off: false and no read at all", async () => {
     vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "");

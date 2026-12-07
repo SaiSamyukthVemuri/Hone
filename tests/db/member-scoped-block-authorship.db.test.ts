@@ -2,14 +2,23 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, asUser, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioA, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
+
+// HON-48 F1 (migration 0253), decision 14: a non-owner creates, edits and deletes
+// blocks ONLY on their own schedule; owners may block any practitioner or the
+// whole studio. A member may no longer write a studio-wide block (any capacity)
+// or a full-day blockout. Synthetic studios only. Studio B = owner + two members;
+// Studio A = another tenant (owner only).
+
 let A: SynthStudio;
 let B: SynthStudio;
 const owner = (s: SynthStudio) => s.practitioners.find((p) => p.role === "owner")!;
 const members = () => B.practitioners.filter((p) => p.role === "practitioner");
 const bo = () => members()[0];
 const di = () => members()[1];
+
 const setCapacity = (s: SynthStudio, on: boolean) =>
   adminQuery(`update public.studios set practitioner_capacity_enabled = $2 where id = $1`, [s.studioId, on]);
+
 beforeEach(async () => {
   A = await seedSynthStudioA();
   B = await seedSynthStudioB();
@@ -21,12 +30,15 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
+
 let slot = 0;
 const nextSlot = () => {
   const hour = String(8 + (slot++ % 12)).padStart(2, "0");
   return [`2031-06-10T${hour}:00:00Z`, `2031-06-10T${hour}:30:00Z`] as const;
 };
 const code = (p: Promise<unknown>) => p.then(() => "ok", (e) => (e as { code?: string }).code ?? String(e));
+
+/** A block written by the admin path (the guard still runs); returns its id. */
 async function seedBlock(studio: SynthStudio, practitionerId: string | null) {
   const [s, e] = nextSlot();
   const id = randomUUID();
@@ -53,6 +65,7 @@ const deleteAs = (userId: string, id: string) =>
 const exists = async (id: string) => (await adminQuery(`select 1 from public.studio_timed_blocks where id = $1`, [id])).rowCount === 1;
 const reservationKeys = async (blockId: string) =>
   (await adminQuery(`select resource_key from public.studio_calendar_reservations where source_kind = 'timed_block' and source_id = $1 order by resource_key`, [blockId])).rows.map((r) => r.resource_key as string);
+
 describe("INSERT — a member blocks only their own schedule", () => {
   it("capacity ON: own accepted (one reservation keyed to them); colleague, owner and studio-wide refused (42501)", async () => {
     const r = await insertAs(bo().userId, B.studioId, bo().practitionerId);
@@ -92,6 +105,7 @@ describe("INSERT — a member blocks only their own schedule", () => {
     expect(await code(insertAs(owner(B).userId, B.studioId, di().practitionerId))).toBe("23514");
   });
 });
+
 describe("UPDATE and DELETE — a member edits only their OWN scoped block", () => {
   it("capacity ON: own block updates and deletes; the reservation stays keyed to them", async () => {
     const id = await seedBlock(B, bo().practitionerId);
@@ -155,6 +169,7 @@ describe("UPDATE and DELETE — a member edits only their OWN scoped block", () 
     }
   });
 });
+
 describe("studio_blockouts — studio-wide by construction, so owners only write", () => {
   const ins = (userId: string, studioId: string) =>
     asUser(userId, (q) => q(`insert into public.studio_blockouts (studio_id, starts_on, ends_on, reason) values ($1, '2031-07-01', '2031-07-02', 'synthetic') returning id`, [studioId]));
@@ -194,6 +209,7 @@ describe("studio_blockouts — studio-wide by construction, so owners only write
     expect((await asUser(owner(A).userId, (q) => q(`select id from public.studio_blockouts where id = $1`, [id]))).rowCount).toBe(0);
   });
 });
+
 describe("the decision function's privileges, measured", () => {
   const FN = "public.member_owns_scoped_timed_block(uuid, uuid)";
   const has = (role: string) => adminQuery(`select has_function_privilege($1, '${FN}', 'execute') as ok`, [role]).then((r) => r.rows[0].ok as boolean);

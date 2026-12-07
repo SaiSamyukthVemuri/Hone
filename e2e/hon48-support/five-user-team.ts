@@ -14,9 +14,15 @@ import {
   type E2eSeed,
 } from "../helpers/seed";
 import { loginByMagicLink } from "../helpers/flows";
+
+// HON-48 five-user proof: shared fixture. One synthetic team studio (owner + four members, capacity booking ON,
+// America/Los_Angeles, every practitioner open 06:00-22:00 every weekday, eligible for the seeded service), a client per
+// user, and FIVE separate browser contexts (five cookie jars, five authenticated sessions). Synthetic data only.
+
 export const TZ = "America/Los_Angeles";
 export const SLOT = /^\d{1,2}:\d{2}\s?(AM|PM)$/i;
 export const DRAWER = (page: Page) => page.getByRole("dialog", { name: "New appointment" });
+
 export type User = {
   key: string;
   practitionerId: string;
@@ -25,6 +31,7 @@ export type User = {
   clientId: string;
   clientName: string;
 };
+
 export type Team = {
   seed: E2eSeed;
   day: string;
@@ -32,10 +39,13 @@ export type Team = {
   users: User[];
   contexts: Array<{ ctx: BrowserContext; page: Page }>;
 };
+
 export async function clientNameOf(seed: E2eSeed, clientId: string): Promise<string> {
   const [row] = await sql<{ name: string }>("select name from public.clients where studio_id=$1 and id=$2", [seed.studioId, clientId]);
   return row.name;
 }
+
+/** `daysAhead` days from today in the studio's timezone, as YYYY-MM-DD. */
 export async function setupFiveUserTeam(browser: Browser, daysAhead = 3): Promise<Team> {
   const seed = await seedE2eStudio();
   await setStudioTimezone(seed.studioId, TZ);
@@ -59,6 +69,8 @@ export async function setupFiveUserTeam(browser: Browser, daysAhead = 3): Promis
     const { clientId } = await seedE2eClient(seed);
     users.push({ ...p, clientId, clientName: await clientNameOf(seed, clientId) });
   }
+  // Logins run one after another: magic links are single use and the inbox is shared, so this is setup, not the
+  // concurrency under test.
   const contexts: Team["contexts"] = [];
   for (const u of users) {
     const ctx = await browser.newContext();
@@ -68,10 +80,12 @@ export async function setupFiveUserTeam(browser: Browser, daysAhead = 3): Promis
   }
   return { seed, day: d.day, serviceId, users, contexts };
 }
+
 export async function closeTeam(t: Team | undefined): Promise<void> {
   if (!t) return;
   for (const c of t.contexts) await c.ctx.close();
 }
+
 export async function openDrawerForColumn(page: Page, day: string, u: User, yOffset = 6 * 60 + 5) {
   await page.goto(`/calendar?view=day&day=${day}`);
   const col = page.locator(`[data-testid="team-day-column"][data-practitioner-id="${u.practitionerId}"]`);
@@ -82,6 +96,8 @@ export async function openDrawerForColumn(page: Page, day: string, u: User, yOff
     .click({ position: { x: box.width / 2, y: yOffset } });
   await expect(DRAWER(page)).toBeVisible({ timeout: 20_000 });
 }
+
+/** Fill the drawer for `client` and pick a slot (the last one by default); returns the submit button (not yet clicked). */
 export async function prepareBooking(page: Page, client: string, serviceId: string, target?: User, slotIndex = -1) {
   const d = DRAWER(page);
   await d.getByPlaceholder("Find existing client").fill(client);
@@ -98,6 +114,7 @@ export async function prepareBooking(page: Page, client: string, serviceId: stri
   await expect(submit).toBeEnabled();
   return submit;
 }
+
 export async function rows(seed: E2eSeed, practitionerId: string, clientId?: string) {
   return sql<{ id: string; starts_at: string; ends_at: string; client_id: string }>(
     "select id, starts_at::text, ends_at::text, client_id from public.appointments where studio_id=$1 and practitioner_id=$2 " +
@@ -105,6 +122,7 @@ export async function rows(seed: E2eSeed, practitionerId: string, clientId?: str
     [seed.studioId, practitionerId, clientId ?? null],
   );
 }
+
 export async function reservationCount(appointmentId: string): Promise<number> {
   const [r] = await sql<{ n: number }>(
     "select count(*)::int as n from public.studio_calendar_reservations where source_kind='appointment' and source_id=$1",

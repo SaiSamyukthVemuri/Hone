@@ -5,23 +5,16 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PRODUCT_MENU } from "@/lib/marketing/content";
 
-// Desktop "Product" dropdown. Anchored directly beneath the trigger (relative
-// wrapper), restrained width. Closes on: link select, route change, outside
-// click, and Escape (returning focus to the trigger). While closed it is
-// `hidden`, so it is removed from the tab order and the a11y tree and never left
-// floating over content after navigation.
 export function ProductMenu() {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const pathname = usePathname();
 
-  // Close on route change (client navigation).
   useEffect(() => {
     setOpen(false);
   }, [pathname]);
 
-  // Close on outside click + Escape while open.
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {

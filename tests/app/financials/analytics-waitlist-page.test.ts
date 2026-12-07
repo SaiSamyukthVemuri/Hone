@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildWaitlistAnalytics } from "@/lib/business-analytics/waitlist-model";
+
 const h = vi.hoisted(() => ({ role: "owner", read: vi.fn(), capacity: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ practitioner: { role: h.role }, studio: { id: "session-studio", timezone: "UTC" } }) }));
 vi.mock("@/lib/business-analytics/server/waitlist-read", () => ({ loadWaitlistAnalytics: h.read }));

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// The summary is owner-only, read-only and counts only. Page-level pins on where it is read and what it may call.
 const root = join(__dirname, "..", "..", "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
 const PAGE = read("app/(app)/settings/waitlist/page.tsx");
@@ -8,6 +10,7 @@ const READ = read("lib/waitlist/invitation-booking-summary-read.ts");
 const VIEW = read("lib/waitlist/invitation-booking-summary.ts");
 const UI = read("components/waitlist/invitation-booking-summary.tsx");
 const code = (s: string) => s.split("\n").map((l) => l.replace(/\/\/.*$/, "")).join("\n");
+
 describe("the page reads the summary only after the owner check", () => {
   it("the summary reads come after the page's owner gate and nothing before it", () => {
     const gate = PAGE.indexOf('practitioner.role !== "owner"');
@@ -22,6 +25,7 @@ describe("the page reads the summary only after the owner check", () => {
     expect(PAGE).toMatch(/<InvitationBookingSummary summary=\{bookingSummary\} timeZone=\{studio\.timezone\} \/>/);
   });
 });
+
 describe("it only reads, with the owner's own session", () => {
   it("calls only the one command, and reads one table with head-only counts", () => {
     const r = code(READ);

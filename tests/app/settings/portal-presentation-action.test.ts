@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultPortalPresentation } from "@/lib/portal/presentation";
 import { editPortalPresentation } from "@/app/(app)/settings/studio/client-portal/actions";
+
 const { actor, client, rpc, invalidate } = vi.hoisted(() => ({
   actor: vi.fn(), client: vi.fn(), rpc: vi.fn(), invalidate: vi.fn(),
 }));
@@ -10,11 +11,13 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: client }));
 vi.mock("next/cache", () => ({ revalidatePath: invalidate }));
 const studioId = "55555555-1111-4444-8888-111111111111";
 const otherId = "55555555-1111-4444-8888-111111111112";
+
 beforeEach(() => {
   actor.mockResolvedValue({ practitioner: { role: "owner" }, studio: { id: studioId } });
   client.mockResolvedValue({ rpc });
 });
 afterEach(() => { vi.clearAllMocks(); });
+
 describe("studio portal editor server action", () => {
   it("refuses a tab left open for another studio and an ordinary staff member", async () => {
     expect((await editPortalPresentation(otherId, 1, "publish")).ok).toBe(false);

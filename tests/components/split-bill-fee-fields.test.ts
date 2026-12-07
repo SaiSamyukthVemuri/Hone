@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createCheckoutFeeDraft, splitBillFeeFields } from "@/components/checkout-fee-fields";
+
+// The quick checkout sends the REVIEWED fee with "Split this payment" (Codex P2): $100 adjusted to $80 must become an $80 bill, never a $100 one.
 describe("splitBillFeeFields", () => {
   const draft = (over: Partial<ReturnType<typeof createCheckoutFeeDraft>> = {}) => ({ ...createCheckoutFeeDraft(10000), ...over });
   it("adjusts $100 to $80 with a reason: sends 80.00 and the reason", () => {

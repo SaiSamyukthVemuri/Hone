@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+// AUTOMATIC SELECTION vs THE USER'S ENTERED LEGACY SETTINGS.
+// The REAL form, the real connected wrapper and panel, one mocked loader. Synthetic records.
 const nav = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace: nav.replace, push: nav.push, refresh: vi.fn() }),
@@ -21,8 +24,10 @@ vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", () => ({
   updateTreatmentAreaWithEntryAction: vi.fn(),
   createTreatmentAreaWithEntryAction: vi.fn(),
 }));
+
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import type { StudioDevice } from "@/lib/machines/selection";
+
 const PROFILE: MachineProfile = {
   profileId: "fixture:mounted",
   version: 1,
@@ -64,6 +69,7 @@ const PROFILE: MachineProfile = {
     },
   ],
 };
+
 const DEVICE: StudioDevice = {
   deviceId: "room-9",
   studioId: "studio-synthetic",
@@ -74,11 +80,13 @@ const DEVICE: StudioDevice = {
   retiredAt: null,
 };
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
+
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
 const CTX = {
   scope: SCOPE,
   devices: [DEVICE],
@@ -104,6 +112,7 @@ const BLOCK = {
   probe_lot_confirmed: false, block_notes: null, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null,
   updated_at: "2026-11-06T10:00:00.000Z", deleted_at: null,
 };
+
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => {
@@ -113,6 +122,7 @@ afterEach(() => {
   ctxBox.ctx = { ...CTX };
   vi.clearAllMocks();
 });
+
 async function mount(o: { existing: boolean; persistedFrequency?: string | null; defaultFrequency?: string | null }) {
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -144,7 +154,9 @@ const selectValue = () => host!.querySelector<HTMLSelectElement>('[data-testid="
 const legacyFieldsShown = () => host!.textContent!.includes("Machine frequency");
 const freqSelected = (f: string) =>
   Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === f)!.className.includes("bg-neutral-900");
+
 ctxBox.ctx = { ...CTX };
+
 describe("an EXISTING area with no saved unit: automatic selection yields to entered legacy settings", () => {
   it("entered frequency + remembered native machine: NOTHING is selected, the entered value stays, the legacy fields stay", async () => {
     await mount({ existing: true });
@@ -157,6 +169,7 @@ describe("an EXISTING area with no saved unit: automatic selection yields to ent
     expect(freqSelected("13.56 MHz"), "her entered value was not cleared").toBe(true);
     expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
   });
+
   it("F2: a PERSISTED frequency equal to the studio default counts as entered: nothing selected", async () => {
     await mount({ existing: true, persistedFrequency: "13.56 MHz", defaultFrequency: "13.56 MHz" });
     await openPanel();
@@ -164,6 +177,7 @@ describe("an EXISTING area with no saved unit: automatic selection yields to ent
     expect(legacyFieldsShown()).toBe(true);
     expect(freqSelected("13.56 MHz")).toBe(true);
   });
+
   it("F2 (remount): a fresh mount with the entered value persisted stays held", async () => {
     await mount({ existing: true, persistedFrequency: "13.56 MHz", defaultFrequency: "13.56 MHz" });
     await openPanel();
@@ -174,17 +188,20 @@ describe("an EXISTING area with no saved unit: automatic selection yields to ent
     expect(selectValue()).toBe("");
     expect(legacyFieldsShown()).toBe(true);
   });
+
   it("NOTHING entered: the remembered machine still auto-selects, as before (fallback unchanged)", async () => {
     await mount({ existing: true });
     await openPanel();
     expect(selectValue()).toBe("room-9");
     expect(legacyFieldsShown(), "a native machine in force hides the legacy fields").toBe(false);
   });
+
   it("a prefilled studio default that is NOT persisted is not entered work: the remembered machine still auto-selects", async () => {
     await mount({ existing: true, defaultFrequency: "13.56 MHz" });
     await openPanel();
     expect(selectValue()).toBe("room-9");
   });
+
   it("F3: while held the retired remembered-machine note is not shown (nothing was selected)", async () => {
     ctxBox.ctx = { ...CTX, remembered: null, rememberedUnavailable: { deviceId: "gone-1", reason: "That machine was retired." } };
     await mount({ existing: true });
@@ -193,6 +210,7 @@ describe("an EXISTING area with no saved unit: automatic selection yields to ent
     expect(host!.querySelector('[data-testid="machine-selection-not-remembered"]')).toBeNull();
   });
 });
+
 describe("a NEW area", () => {
   it("entered values hold the remembered machine too (regression)", async () => {
     await mount({ existing: false });
@@ -201,6 +219,7 @@ describe("a NEW area", () => {
     expect(selectValue()).toBe("");
     expect(freqSelected("13.56 MHz")).toBe(true);
   });
+
   it("F1: an EXPLICIT native pick with entered values still clears them, and the panel and the host AGREE (native, legacy fields gone)", async () => {
     await mount({ existing: false });
     await clickText("13.56 MHz");

@@ -1,9 +1,13 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool, seedStudio } from "./helpers/harness";
+
+// HON-75: the version-predicate update the action now uses, on the real schema. Two saves that both read version 1: exactly one updates; the other matches zero
+// rows and the first one's text is intact. Synthetic data.
 afterAll(async () => {
   await closePool();
 });
+
 describe("consent template edit: compare-and-swap on version", () => {
   it("of two concurrent saves that read the same version, only one lands", async () => {
     const studio = await seedStudio("hon75-tpl");

@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
 import { firstOfNextMonthString } from "@/lib/booking/month-grid";
 import { calendarLoadRange, isCalendarAnchor, isCalendarView } from "@/lib/calendar/calendar-load-range";
+
+// The one definition of "the range this view loads", shared by the page and the change probe.
+
 const TZ = "America/Los_Angeles";
+
 describe("calendarLoadRange", () => {
   it("day: local midnight to the next local midnight", () => {
     const { startUtc, endUtc } = calendarLoadRange("day", "2026-11-18", TZ);
@@ -29,6 +33,7 @@ describe("calendarLoadRange", () => {
     );
   });
 });
+
 describe("what a caller may send", () => {
   it("only the three views", () => {
     for (const v of ["day", "week", "month"]) expect(isCalendarView(v)).toBe(true);

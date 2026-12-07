@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { runBatchChunk, SPACING_MS, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
 import type { ClaimedItem, ClaimMode } from "@/lib/waitlist/over-invite-port";
-type Q = Record<string, number>;
+
+// The claim command walks studios OLDEST batch first, takes up to `perStudio` from each until `total` is reached, and does not rotate between calls.
+// This fake does exactly that, and never hands out an item twice. With `perStudio = total` the oldest studio takes every slot, round after round.
+
+type Q = Record<string, number>; // studio -> pending count, in oldest-first order
 function queue(pending: Q) {
   const left: Q = { ...pending };
   const order = Object.keys(pending);

@@ -3,6 +3,11 @@ import {
   normalizeNumbingNotes,
   numbingDisplay,
 } from "@/lib/sessions/clinical-response";
+
+// 0156 conditional numbing notes — pure server normalization + shared display.
+// The status/notes rules and the read-surface presenter both live in one module
+// so charting write, saved display, and any future summary can't drift.
+
 describe("normalizeNumbingNotes (server contract)", () => {
   it("used + text → trimmed text", () => {
     expect(normalizeNumbingNotes("used", "  EMLA cream applied 20 min  ")).toBe(
@@ -32,6 +37,7 @@ describe("normalizeNumbingNotes (server contract)", () => {
     );
   });
 });
+
 describe("numbingDisplay (shared read presenter)", () => {
   it("used + note → label + trimmed note", () => {
     expect(numbingDisplay("used", "  cream  ")).toEqual({

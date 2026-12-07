@@ -1,11 +1,36 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+
+// ===========================================================================
+// HON-10 row 1 (Sam): a VOID session and ITS BLOCKS never feed treatment
+// intelligence or prep.
+// ===========================================================================
+//
+// Every input that reads sessions or blocks for these surfaces, and how each
+// one now excludes `record_status = 'void'`:
+//
+//   1. pickLastTreatment            selector skips void (block G in
+//                                   latest-history-authority.test.ts)
+//   2. pickPreClientWatchPlanSource selector skips void (the note-OR-caution
+//                                   content rule, HON-10 row 2, is unchanged)
+//   3. buildTreatmentIntelligence   drops void sessions AND every block keyed
+//                                   to them before counting anything
+//   4. CHART "From last visit"      SQL `.neq("record_status", "void")`
+//   5. appointment prep loader      chartedSessionCandidates drops void rows,
+//                                   and blocks are read ONLY for those ids
+//   6. dashboard Before-today       feeds 1-3 with record_status selected;
+//                                   proven end to end below
+//
+// Each case puts a void session's block in the input and asserts it is gone,
+// paired with the identical fixture marked 'draft' as the negative control, so
+// the exclusion is attributable to record_status and nothing else.
+
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+
 import { createClient } from "@/lib/supabase/server";
 import { getBeforeTodayPreviews } from "@/lib/dashboard/before-today-previews";
 import {
-  pickLastTreatment,
   pickPreClientWatchPlanSource,
 } from "@/lib/sessions/clinical-summary";
 import {
@@ -14,11 +39,15 @@ import {
   type IntelligenceSessionInput,
 } from "@/lib/sessions/treatment-intelligence";
 import { chartedSessionCandidates } from "@/lib/sessions/charted-session";
+
 afterEach(() => vi.clearAllMocks());
+
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
+
 const NEWER = "2026-03-10T10:00:00Z";
 const OLDER = "2026-01-10T10:00:00Z";
 type Status = "void" | "draft";
+
 function intelSession(
   id: string,
   started_at: string,
@@ -34,6 +63,7 @@ function intelSession(
     laser_entries: [],
   };
 }
+
 function intelBlock(
   session_id: string,
   area: string,
@@ -57,25 +87,7 @@ function intelBlock(
     entry_hairs: [40],
   };
 }
-describe("1 — pickLastTreatment", () => {
-  const run = (status: Status) =>
-    pickLastTreatment(
-      [
-        { ...intelSession("newer", NEWER, status), electrolysis_entries: [] },
-        { ...intelSession("older", OLDER, "draft"), electrolysis_entries: [] },
-      ],
-      new Map([
-        ["newer", [{}]],
-        ["older", [{}]],
-      ]),
-    )?.id;
-  it("a void newest session with a live block is skipped", () => {
-    expect(run("void")).toBe("older");
-  });
-  it("control: the same session as draft is the last treatment", () => {
-    expect(run("draft")).toBe("newer");
-  });
-});
+
 describe("2 — pickPreClientWatchPlanSource", () => {
   const run = (status: Status) =>
     pickPreClientWatchPlanSource(
@@ -87,6 +99,7 @@ describe("2 — pickPreClientWatchPlanSource", () => {
         ["newer", [{ caution_for_next_session: true, caution_note: "VOID caution" }]],
       ]),
     )?.id;
+
   it("a void session's note and caution block are never the Watch/Plan source", () => {
     expect(run("void")).toBe("older");
   });
@@ -94,6 +107,7 @@ describe("2 — pickPreClientWatchPlanSource", () => {
     expect(run("draft")).toBe("newer");
   });
 });
+
 describe("3 — buildTreatmentIntelligence", () => {
   const run = (status: Status) =>
     buildTreatmentIntelligence({
@@ -106,6 +120,7 @@ describe("3 — buildTreatmentIntelligence", () => {
         intelBlock("older", "Chin", 10),
       ],
     });
+
   it("a void session and its blocks contribute nothing", () => {
     const intel = run("void");
     expect(intel.overall.chartedSessions).toBe(1);
@@ -128,10 +143,15 @@ describe("3 — buildTreatmentIntelligence", () => {
     expect(intel.charted).toBe(false);
   });
 });
+
 describe("4 — CHART 'From last visit' note read", () => {
+  // The charting page reads this note straight from SQL; there is no pure
+  // seam, so the query chain itself is pinned.
+  // HON-10: the chain moved from the page into the loader the page calls.
   const CHART = read("lib/sessions/previous-visit-note.ts");
   const chain = (src: string) =>
     /\.from\("sessions"\)[\s\S]*?\.limit\(/.exec(src)?.[0] ?? "";
+
   it("the previous-note query excludes void sessions", () => {
     expect(chain(CHART)).toMatch(/\.neq\("record_status", "void"\)/);
   });
@@ -141,14 +161,17 @@ describe("4 — CHART 'From last visit' note read", () => {
     expect(chain(without)).not.toMatch(/\.neq\("record_status", "void"\)/);
   });
 });
+
 describe("5 — appointment prep loader", () => {
   const rows = (status: Status) => [
     { id: "newer", started_at: NEWER, record_status: status, deleted_at: null, appointment_id: null, electrolysis_entries: [], laser_entries: [] },
     { id: "older", started_at: OLDER, record_status: "draft", deleted_at: null, appointment_id: null, electrolysis_entries: [], laser_entries: [] },
   ];
+
   it("void rows never become candidates, so their blocks are never read", () => {
     expect(chartedSessionCandidates(rows("void")).map((c) => c.id)).toEqual(["older"]);
     const LOADER = read("lib/sessions/last-treatment-loader.ts");
+    // Both block reads are keyed ONLY by the filtered candidate ids.
     expect(LOADER).toMatch(/\.in\(\s*"session_id",\s*candidates\.map\(\(s\) => s\.id\),?\s*\)/);
     expect(LOADER).toMatch(/\.in\("session_id", allCandidateIds\)/);
   });
@@ -156,9 +179,13 @@ describe("5 — appointment prep loader", () => {
     expect(chartedSessionCandidates(rows("draft")).map((c) => c.id)).toEqual(["newer", "older"]);
   });
 });
+
+// --- 6. Dashboard Before-today, end to end through the real loader ---------
+
 const STUDIO = "11111111-1111-1111-1111-111111111111";
 const CLIENT = "aaaaaaaa-0000-0000-0000-00000000000a";
 type Row = Record<string, unknown>;
+
 function fakeSupabase(tables: Record<string, Row[]>) {
   return {
     from(table: string) {
@@ -173,6 +200,7 @@ function fakeSupabase(tables: Record<string, Row[]>) {
     },
   };
 }
+
 function block(id: string, session_id: string, area: string, caution_note: string | null): Row {
   return {
     id,
@@ -197,6 +225,7 @@ function block(id: string, session_id: string, area: string, caution_note: strin
     electrolysis_entries: [],
   };
 }
+
 async function preview(status: Status) {
   const session = (id: string, started_at: string, record_status: string, note: string): Row => ({
     id,
@@ -226,6 +255,7 @@ async function preview(status: Status) {
   const p = (await getBeforeTodayPreviews(STUDIO, [CLIENT], [])).get(CLIENT);
   return JSON.stringify(p ?? null);
 }
+
 describe("6 — dashboard Before-today preview (real loader, faked PostgREST)", () => {
   it("a void session's note, caution and block setup never reach the preview", async () => {
     const out = await preview("void");

@@ -1,4 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// The capacity estimate's outstanding-invitation count (HON-7, 0323). The scope columns
+// have no API grant, so the narrowed count comes from an owner-gated function; until it is
+// applied the action falls back to counting every live invitation and says so.
+
 const h = vi.hoisted(() => ({
   role: "owner" as string,
   rpc: vi.fn(),
@@ -6,6 +11,7 @@ const h = vi.hoisted(() => ({
   liveCalls: 0,
   slots: [] as { start: string; end: string }[],
 }));
+
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: h.role }, studio: { id: "s-1" } }),
 }));
@@ -37,12 +43,15 @@ vi.mock("@/lib/supabase/server", () => {
     createClient: async () => ({ rpc: h.rpc, from: () => ({ select: () => chain }) }),
   };
 });
+
 import { estimateWindowCapacityAction } from "@/app/(app)/settings/waitlist/window-capacity-actions";
+
 const SERVICE = "11111111-1111-4111-8111-111111111111";
 const slot = (n: number) => ({
   start: new Date(Date.UTC(2030, 0, 1 + n, 9)).toISOString(),
   end: new Date(Date.UTC(2030, 0, 1 + n, 10)).toISOString(),
 });
+
 beforeEach(() => {
   h.role = "owner";
   h.rpc.mockReset();
@@ -50,6 +59,7 @@ beforeEach(() => {
   h.liveCalls = 0;
   h.slots = [slot(0), slot(1), slot(2), slot(3), slot(4)];
 });
+
 describe("capacity estimate — outstanding invitations", () => {
   it("uses the owner-gated function when it exists and reports a window-scoped count", async () => {
     h.rpc.mockResolvedValue({ data: 2, error: null });
@@ -62,11 +72,13 @@ describe("capacity estimate — outstanding invitations", () => {
     expect(args.p_to > args.p_from).toBe(true);
     expect(h.liveCalls).toBe(0);
   });
+
   it("passes null weekdays when every day is allowed", async () => {
     h.rpc.mockResolvedValue({ data: 0, error: null });
     await estimateWindowCapacityAction({ serviceId: SERVICE, windowDays: 7, allowedWeekdays: [] });
     expect(h.rpc.mock.calls[0][1].p_weekdays).toBeNull();
   });
+
   for (const code of ["PGRST202", "42883"]) {
     it(`falls back to counting every live invitation when the function is absent (${code})`, async () => {
       h.rpc.mockResolvedValue({ data: null, error: { code, message: "absent" } });
@@ -75,6 +87,7 @@ describe("capacity estimate — outstanding invitations", () => {
       expect(h.liveCalls).toBe(1);
     });
   }
+
   it("does NOT fall back on any other error: the estimate is unavailable", async () => {
     for (const code of ["42501", "22023", "57014", "XX000"]) {
       h.rpc.mockResolvedValue({ data: null, error: { code, message: "no" } });
@@ -83,11 +96,13 @@ describe("capacity estimate — outstanding invitations", () => {
     }
     expect(h.liveCalls).toBe(0);
   });
+
   it("is unavailable when the fallback count itself fails", async () => {
     h.rpc.mockResolvedValue({ data: null, error: { code: "PGRST202", message: "absent" } });
     h.liveCount = { count: null, error: { code: "42501" } };
     expect(await estimateWindowCapacityAction({ serviceId: SERVICE, windowDays: 14, allowedWeekdays: null })).toEqual({ ok: false });
   });
+
   it("never turns an unknown or malformed fallback count into an allowance", async () => {
     h.rpc.mockResolvedValue({ data: null, error: { code: "PGRST202" } });
     for (const count of [null, -1, 1.5, Number.NaN]) {
@@ -95,12 +110,14 @@ describe("capacity estimate — outstanding invitations", () => {
       expect(await estimateWindowCapacityAction({ serviceId: SERVICE, windowDays: 14, allowedWeekdays: null })).toEqual({ ok: false });
     }
   });
+
   it("rejects a malformed function answer", async () => {
     for (const data of [null, -1, 1.5, "2"]) {
       h.rpc.mockResolvedValue({ data, error: null });
       expect(await estimateWindowCapacityAction({ serviceId: SERVICE, windowDays: 14, allowedWeekdays: null })).toEqual({ ok: false });
     }
   });
+
   it("never asks a non-owner", async () => {
     h.role = "assistant";
     expect(await estimateWindowCapacityAction({ serviceId: SERVICE, windowDays: 14, allowedWeekdays: null })).toEqual({ ok: false });

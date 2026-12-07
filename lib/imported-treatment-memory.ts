@@ -5,29 +5,6 @@ import type {
   ImportSourceType,
 } from "@/lib/types/database";
 
-// Imported Treatment Memory read model (PR #252, migration 0089).
-//
-// A small, read-only, studio-scoped helper over the imported_treatment_
-// memories / import_batches tables. It is the destination for HISTORICAL
-// treatment memory migrated from paper cards / Jane / Fresha / spreadsheets
-// -- NOT live charting. Everything here is recorded-externally history;
-// the helper returns safe provenance labels and recorded-history wording
-// only (imported / source / not charted live in Hone / voided), never
-// advice (recommended / safe / unsafe / caused / diagnosis / verified /
-// complete compliance / performance).
-//
-// Safety posture (mirrors the missing-records / before-today loaders):
-// reads go through the RLS-backed server client (createClient); NO
-// service role, NO public route, NO model/provider call, NO write.
-// Voided rows are excluded by default. It exposes no audit JSON, no
-// payment data, no tokens, no exposure-incident details, and never
-// returns cross-studio rows (every query is studio-scoped and RLS-gated).
-//
-// This PR is schema + read-model only. Surfacing imported memory in
-// Before Today / Treatment Intelligence / the client page is a LATER PR.
-
-// --- Provenance labels (safe wording only) ---------------------------------
-
 const SOURCE_LABELS: Record<ImportSourceType, string> = {
   paper_card: "Imported from paper card",
   jane: "Imported from Jane",
@@ -36,8 +13,6 @@ const SOURCE_LABELS: Record<ImportSourceType, string> = {
   other: "Imported history",
 };
 
-// Always shown alongside imported memory so it can never be confused with
-// records charted live in Hone.
 export const IMPORTED_PROVENANCE_NOTE =
   "Imported history, not charted live in Hone.";
 
@@ -45,19 +20,13 @@ export function importedSourceLabel(sourceType: ImportSourceType): string {
   return SOURCE_LABELS[sourceType] ?? SOURCE_LABELS.other;
 }
 
-// --- View shapes -----------------------------------------------------------
-
 export type ImportedMemoryView = {
   id: string;
   clientId: string;
   importBatchId: string;
   sourceType: ImportSourceType;
-  // "Imported from paper card", etc.
   sourceLabel: string;
-  // Constant reminder this is not live charting.
   provenanceNote: string;
-  // Clean parsed date (YYYY-MM-DD) when available; the messy original is
-  // kept too; dateLabel picks the best available, else "Date not recorded".
   occurredOn: string | null;
   occurredOnText: string | null;
   dateLabel: string;
@@ -79,7 +48,6 @@ export type ImportedMemoryView = {
 export type ImportedMemoryList = {
   items: ImportedMemoryView[];
   hasItems: boolean;
-  // Count after void-filtering, before the display cap.
   totalFound: number;
 };
 
@@ -95,10 +63,6 @@ export type ImportBatchView = {
   createdAt: string;
 };
 
-// Display cap (items returned) vs DB scan cap (rows read so totalFound is
-// an honest pre-display-cap count). The scan cap bounds the read; the
-// builder applies the display cap. A single client's imported history is
-// not expected to exceed the scan cap.
 const DEFAULT_MEMORY_CAP = 200;
 const MEMORY_SCAN_CAP = 1000;
 const DEFAULT_BATCH_CAP = 100;
@@ -134,7 +98,6 @@ function toView(row: ImportedTreatmentMemory): ImportedMemoryView {
   };
 }
 
-// occurred_on desc NULLS LAST, then imported_at desc. Pure + deterministic.
 function newestFirst(
   a: ImportedTreatmentMemory,
   b: ImportedTreatmentMemory,
@@ -148,9 +111,6 @@ function newestFirst(
   return a.imported_at < b.imported_at ? 1 : -1;
 }
 
-// Pure: filter voided (unless asked), order newest-first, cap, map to safe
-// views. No I/O. The loader hands DB rows to this; tests exercise it
-// directly without a database.
 export function buildImportedTreatmentMemoryList(
   rows: ReadonlyArray<ImportedTreatmentMemory>,
   options: { includeVoided?: boolean; limit?: number } = {},
@@ -181,8 +141,6 @@ export function toImportBatchView(row: ImportBatch): ImportBatchView {
   };
 }
 
-// --- Loaders (RLS-backed, studio-scoped, read-only) ------------------------
-
 const MEMORY_COLUMNS =
   "id, studio_id, client_id, import_batch_id, source_type, source_system, " +
   "source_label, source_row_number, occurred_on, occurred_on_text, " +
@@ -191,9 +149,6 @@ const MEMORY_COLUMNS =
   "aftercare_marked, imported_note, imported_by, imported_at, voided_at, " +
   "voided_by, void_reason, created_at, updated_at";
 
-// Imported memory for ONE client in ONE studio. Both filters are
-// required; either missing returns an empty list (never an unscoped read).
-// Voided rows are excluded unless options.includeVoided is set.
 export async function getImportedTreatmentMemoriesForClient(
   studioId: string,
   clientId: string,
@@ -211,9 +166,6 @@ export async function getImportedTreatmentMemoriesForClient(
   if (!options.includeVoided) {
     query = query.is("voided_at", null);
   }
-  // The DB read is bounded by the SCAN cap (not the display cap), so the
-  // builder is the single capping authority and totalFound is an honest
-  // pre-display-cap count.
   const { data } = await query
     .order("occurred_on", { ascending: false, nullsFirst: false })
     .order("imported_at", { ascending: false })
@@ -229,8 +181,6 @@ const BATCH_COLUMNS =
   "created_by, created_at, completed_at, voided_at, voided_by, void_reason, " +
   "updated_at";
 
-// Import batches for a studio (e.g. a future "import history" admin view).
-// Voided batches are excluded unless options.includeVoided is set.
 export async function getImportBatchesForStudio(
   studioId: string,
   options: { includeVoided?: boolean; limit?: number } = {},

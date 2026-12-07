@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
+
 import { parseOverviewParams } from "@/lib/business-analytics/overview-params";
+
 const ids = new Set(["pr-1", "pr-2"]);
 const page = (raw: Record<string, string | string[] | undefined>) => parseOverviewParams(raw, { strict: false, practitionerIds: ids });
 const strict = (raw: Record<string, string | string[] | undefined>) => parseOverviewParams(raw, { strict: true, practitionerIds: ids });
+
 describe("overview query parameters", () => {
   it("nothing given: month to date, preceding comparison, all practitioners, money chart, no notices", () => {
     expect(page({})).toEqual({ ok: true, notices: [], params: { periodKind: "month_to_date", from: undefined, to: undefined, compare: "preceding", practitioner: { kind: "all" }, series: "money" } });
@@ -37,6 +40,7 @@ describe("overview query parameters", () => {
     expect(page({ period: "custom", from: "2026-02-30", to: "x" })).toMatchObject({ params: { from: "2026-02-30", to: "x" } });
   });
 });
+
 describe("links back to the Overview", () => {
   const base = { periodKind: "month_to_date", compare: "preceding", practitioner: { kind: "all" }, series: "money" } as const;
   it("defaults are left out, so a plain link is empty", async () => {

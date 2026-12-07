@@ -128,7 +128,7 @@ it("requires policy review, saves 50/100 separately and keeps the fee off until 
     expectedRevision: 1,
     enabled: true,
   });
-  expect(m.host.textContent).not.toMatch(/\bActive\b/);
+  expect(m.host.textContent).not.toMatch(/\bActive\b/); // wait for server-derived readiness
 });
 it("never enables a dirty rule and preserves drafts when another tab refreshes settings", async () => {
   const m = await mount(rules);

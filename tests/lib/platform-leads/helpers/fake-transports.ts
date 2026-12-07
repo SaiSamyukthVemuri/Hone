@@ -1,5 +1,18 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+
+// LEAD-ALERT-01 (Codex P2 4259034271): fake TRANSPORTS, not fake clients. The
+// worker talks to the real supabase-js client and the real Resend SDK; only
+// the fetch underneath each is faked. So a test proves the deadline's abort
+// reaches the request itself, through the same code production runs.
+//
+// Both fakes honour `init.signal` exactly as fetch does: a held request
+// rejects with an AbortError when its signal aborts, and a request with no
+// signal is held FOREVER (a missing signal shows up as a test timeout, never
+// as a pass). `inflight` counts requests not yet answered or cancelled.
+
+/** How a database call misbehaves: held before or after its effect is applied. */
 export type Stall = "before" | "after";
+
 type Alert = {
   id: string;
   key: string;
@@ -13,17 +26,25 @@ type Alert = {
   messageId: string | null;
   lastErrorCode: string | null;
 };
+
 function held(signal: AbortSignal | null | undefined): Promise<never> {
   return new Promise((_resolve, reject) => {
-    if (!signal) return;
+    if (!signal) return; // never answers
     const abort = () => reject(new DOMException("This operation was aborted", "AbortError"));
     if (signal.aborted) abort();
     else signal.addEventListener("abort", abort, { once: true });
   });
 }
+
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
 }
+
+/**
+ * The 0213 worker contract, in memory: claim leases one due alert (fenced by a
+ * fresh token, one counted attempt, at most five), freeze is first-writer-wins
+ * for the current claim, settle applies only for the current claim.
+ */
 export function fakeLeadAlertDb() {
   const alerts: Alert[] = [];
   const stalls: Partial<Record<string, Stall>> = {};
@@ -31,6 +52,7 @@ export function fakeLeadAlertDb() {
   const settles: Array<Record<string, unknown>> = [];
   let inflight = 0;
   let tokens = 0;
+
   function apply(fn: string, args: Record<string, unknown>): unknown {
     const now = Date.now();
     if (fn === "expire_platform_lead_alerts") return 0;
@@ -77,6 +99,7 @@ export function fakeLeadAlertDb() {
     }
     throw new Error(`unexpected rpc ${fn}`);
   }
+
   const fetch = async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
     const fn = new URL(String(input)).pathname.split("/rpc/")[1];
     const args = init.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
@@ -92,11 +115,14 @@ export function fakeLeadAlertDb() {
       inflight -= 1;
     }
   };
+
   const client: SupabaseClient = createClient("http://db.test", "service-role-test", {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch },
+    // Never connected; supplied so the client builds on any Node version.
     realtime: { transport: class {} as never },
   });
+
   return {
     client,
     calls,
@@ -117,17 +143,27 @@ export function fakeLeadAlertDb() {
     },
   };
 }
+
+/** How the provider behaves for the next requests. */
 export type ProviderMode =
+  /** Accepts and answers at once. */
   | "ok"
   /** Never answers; nothing is accepted. */
   | "hang"
   /** Accepts (the email WILL go out), then the answer never arrives. */
   | "accept-then-hang";
+
+/**
+ * Resend's /emails endpoint with idempotency: the first request under a key
+ * delivers; a later one under the same key replays the same id. `delivered`
+ * counts real deliveries.
+ */
 export function fakeResendFetch() {
   const byKey = new Map<string, string>();
   const requests: Array<{ key: string | null; signal: AbortSignal | null }> = [];
   let mode: ProviderMode = "ok";
   let inflight = 0;
+
   const fetch = async (_input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
     const key = new Headers(init.headers).get("Idempotency-Key");
     requests.push({ key, signal: init.signal ?? null });
@@ -145,6 +181,7 @@ export function fakeResendFetch() {
       inflight -= 1;
     }
   };
+
   return {
     fetch,
     requests,

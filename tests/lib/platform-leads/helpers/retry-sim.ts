@@ -1,4 +1,9 @@
 import { readFileSync } from "node:fs";
+
+// A FAKE-TIME model of lead-alert retries, built from 0213's own schedule and
+// the sweep's own constants, so a proof run on it cannot drift from either.
+// Minutes for schedule time; milliseconds for time inside one trigger run.
+
 const SQL = readFileSync("supabase/migrations/0213_platform_lead_alerts.sql", "utf8");
 const minutes = (lit: string) => {
   const [n, unit] = lit.split(" ");
@@ -9,6 +14,7 @@ export const CUTOFF = minutes(SQL.match(/first_attempted_at > v_now - interval '
 export const WINDOW = minutes(SQL.match(/coalesce\(a\.retry_requested_at, a\.event_at\) > v_now - interval '([^']+)'/)![1]);
 export const MAX_ATTEMPTS = Number(SQL.match(/a\.attempt_count < (\d+)/)![1]);
 export const FAIR_ORDER = /order by a\.next_attempt_at, a\.created_at/.test(SQL);
+
 export type Trigger = { everyMin: number; atMinuteOfDay?: number; budgetMs: number; max: number };
 export type SimConfig = {
   arrivals: number[];
@@ -22,6 +28,7 @@ export type SimConfig = {
 };
 type Alert = { id: number; arrival: number; first: number | null; attempts: number; due: number; status: "pending" | "accepted" | "failed" | "expired"; lastAttempt: number };
 export type SimResult = { accepted: number; failed: number; expired: number; pending: number; attempts: number; maxWaitMin: number; total: number };
+
 export function simulate(c: SimConfig): SimResult {
   const alerts: Alert[] = c.arrivals.map((t, id) => ({ id, arrival: t, first: null, attempts: 0, due: t, status: "pending", lastAttempt: t }));
   const up = (t: number) => t < c.outage[0] || t >= c.outage[1];
@@ -43,6 +50,7 @@ export function simulate(c: SimConfig): SimResult {
       if (t - a.arrival >= WINDOW || (a.first !== null && t - a.first >= CUTOFF)) a.status = "expired";
     }
   };
+  // Events: arrivals (the immediate post-save send, outside any sweep) and trigger ticks.
   const ticks: Array<{ t: number; trig: Trigger }> = [];
   for (const trig of c.triggers) {
     if (trig.atMinuteOfDay !== undefined) {
@@ -72,6 +80,7 @@ export function simulate(c: SimConfig): SimResult {
       const sendWindow = trig.budgetMs - c.settleReserveMs - used;
       const cutOff = c.sendMs > sendWindow;
       used += cutOff ? sendWindow : c.sendMs;
+      // A cut-off send is ambiguous: retried later under the same key.
       attempt(a, e.t, !cutOff && up(e.t));
       n += 1;
     }

@@ -1,3 +1,18 @@
+// TREATMENT IMAGE CAPTURE STAGE — 0232 (FETT photos, HON-43).
+//
+// A practitioner labels a VISIT photo as taken before or after treatment.
+// Proved here against a real database, with synthetic rows only:
+//   * set 'before', change to 'after', clear with null; area photos too;
+//   * the column admits only 'before' / 'after' (CHECK), even on a direct
+//     admin UPDATE, and the command refuses anything else;
+//   * a CLIENT-scoped photo (no visit) cannot carry a stage;
+//   * an archived photo, another client's id pairing, another studio, a
+//     DEACTIVATED practitioner and a RECEPTIONIST all get NULL and change
+//     nothing; anon cannot call it (EXECUTE revoked);
+//   * the new column never blocks the existing create / note / archive path;
+//   * a photo on a LEGACY finalized or void session (0159) gets NULL before any
+//     write, never the finalized guard's raise.
+
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
@@ -12,17 +27,22 @@ import {
   type SeededStudio,
   type UserQuery,
 } from "./helpers/harness";
+
 const CHECK_VIOLATION = "23514";
 const INSUFFICIENT_PRIVILEGE = "42501";
+
 const CREATE = `select public.create_treatment_image_metadata($1,$2,$3,$4,$5,$6,$7,$8,$9) id`;
 const ARCHIVE = `select public.archive_treatment_image($1,$2) id`;
 const NOTE = `select public.set_treatment_image_note($1,$2,$3) id`;
 const STAGE = `select public.set_treatment_image_capture_stage($1,$2,$3) id`;
+
 let A: SeededStudio;
 let B: SeededStudio;
 let otherClientInA: string;
 let visitA: { sessionId: string; blockId: string };
 let visitB: { sessionId: string; blockId: string };
+
+/** Create an image through the REAL write command, as the studio's owner. */
 async function image(
   s: SeededStudio,
   clientId: string,
@@ -42,10 +62,12 @@ async function image(
   ]);
   return res.rows[0].id as string;
 }
+
 async function stageOf(imageId: string): Promise<string | null> {
   const r = await adminQuery(`select capture_stage from public.treatment_images where id = $1`, [imageId]);
   return (r.rows[0]?.capture_stage as string | null) ?? null;
 }
+
 async function refusal(p: Promise<unknown>): Promise<{ code?: string; message: string }> {
   try {
     await p;
@@ -55,6 +77,7 @@ async function refusal(p: Promise<unknown>): Promise<{ code?: string; message: s
   }
   throw new Error("expected a refusal, but the call succeeded");
 }
+
 beforeAll(async () => {
   A = await seedStudio("stage-a");
   B = await seedStudio("stage-b");
@@ -69,11 +92,13 @@ beforeAll(async () => {
 afterAll(async () => {
   await closePool();
 });
+
 describe("0232: labelling a visit photo", () => {
   it("existing and new photos start UNLABELLED", async () => {
     const img = await image(A, A.clientId, { sessionId: visitA.sessionId });
     expect(await stageOf(img)).toBeNull();
   });
+
   it("an active practitioner sets before, changes it to after, and clears it", async () => {
     const img = await image(A, A.clientId, { sessionId: visitA.sessionId });
     expect((await userQuery(A.userId, STAGE, [img, A.clientId, "before"])).rows[0].id).toBe(img);
@@ -83,11 +108,13 @@ describe("0232: labelling a visit photo", () => {
     await userQuery(A.userId, STAGE, [img, A.clientId, null]);
     expect(await stageOf(img)).toBeNull();
   });
+
   it("a treatment-AREA photo of the visit can be labelled too", async () => {
     const img = await image(A, A.clientId, { sessionId: visitA.sessionId, blockId: visitA.blockId });
     await userQuery(A.userId, STAGE, [img, A.clientId, "after"]);
     expect(await stageOf(img)).toBe("after");
   });
+
   it("the existing note and archive commands still work on a labelled photo", async () => {
     const img = await image(A, A.clientId, { sessionId: visitA.sessionId });
     await userQuery(A.userId, STAGE, [img, A.clientId, "before"]);
@@ -96,6 +123,7 @@ describe("0232: labelling a visit photo", () => {
     expect(await stageOf(img), "archiving does not rewrite the label").toBe("before");
   });
 });
+
 describe("0232: only 'before' or 'after', only on a visit photo", () => {
   it("the command refuses any other value and writes nothing", async () => {
     const img = await image(A, A.clientId, { sessionId: visitA.sessionId });
@@ -105,6 +133,7 @@ describe("0232: only 'before' or 'after', only on a visit photo", () => {
     }
     expect(await stageOf(img)).toBeNull();
   });
+
   it("the column CHECK refuses it even on a direct admin UPDATE", async () => {
     const img = await image(A, A.clientId, { sessionId: visitA.sessionId });
     const r = await refusal(
@@ -113,6 +142,7 @@ describe("0232: only 'before' or 'after', only on a visit photo", () => {
     expect(r.code).toBe(CHECK_VIOLATION);
     expect(await stageOf(img)).toBeNull();
   });
+
   it("a CLIENT-scoped photo (no visit) cannot carry a stage; clearing it is a no-op", async () => {
     const img = await image(A, A.clientId);
     const r = await refusal(userQuery(A.userId, STAGE, [img, A.clientId, "before"]));
@@ -121,15 +151,18 @@ describe("0232: only 'before' or 'after', only on a visit photo", () => {
     expect(await stageOf(img)).toBeNull();
     expect((await userQuery(A.userId, STAGE, [img, A.clientId, null])).rows[0].id).toBe(img);
   });
+
   it("a signed-in practitioner cannot bypass the command with a direct UPDATE", async () => {
     const img = await image(A, A.clientId, { sessionId: visitA.sessionId });
     const r = await refusal(
       userQuery(A.userId, `update public.treatment_images set capture_stage = 'before' where id = $1`, [img]),
     );
+    // Direct clinical DML is revoked from authenticated (0169): never a write.
     expect(r.code).toBe(INSUFFICIENT_PRIVILEGE);
     expect(await stageOf(img)).toBeNull();
   });
 });
+
 describe("0232: every wrong target or actor gets NULL and changes nothing", () => {
   it("an archived photo", async () => {
     const img = await image(A, A.clientId, { sessionId: visitA.sessionId });
@@ -137,20 +170,25 @@ describe("0232: every wrong target or actor gets NULL and changes nothing", () =
     expect((await userQuery(A.userId, STAGE, [img, A.clientId, "before"])).rows[0].id).toBeNull();
     expect(await stageOf(img)).toBeNull();
   });
+
   it("the right photo paired with ANOTHER client's id", async () => {
     const img = await image(A, A.clientId, { sessionId: visitA.sessionId });
     expect((await userQuery(A.userId, STAGE, [img, otherClientInA, "before"])).rows[0].id).toBeNull();
     expect(await stageOf(img)).toBeNull();
   });
+
   it("a practitioner of ANOTHER studio, even for a client-scoped photo (no scope disclosed)", async () => {
     const visit = await image(A, A.clientId, { sessionId: visitA.sessionId });
     const clientScoped = await image(A, A.clientId);
     expect((await userQuery(B.userId, STAGE, [visit, A.clientId, "before"])).rows[0].id).toBeNull();
+    // Same NULL for a photo the caller would otherwise learn is client-scoped.
     expect((await userQuery(B.userId, STAGE, [clientScoped, A.clientId, "before"])).rows[0].id).toBeNull();
     expect(await stageOf(visit)).toBeNull();
+    // B's own visit photo still works: the refusal is about A's row, not B.
     const own = await image(B, B.clientId, { sessionId: visitB.sessionId });
     expect((await userQuery(B.userId, STAGE, [own, B.clientId, "after"])).rows[0].id).toBe(own);
   });
+
   it("a DEACTIVATED practitioner of the same studio (active positive control first)", async () => {
     const member = await seedMember(A, "stage-deact");
     const img = await image(A, A.clientId, { sessionId: visitA.sessionId });
@@ -159,6 +197,7 @@ describe("0232: every wrong target or actor gets NULL and changes nothing", () =
     expect((await userQuery(member.userId, STAGE, [img, A.clientId, "after"])).rows[0].id).toBeNull();
     expect(await stageOf(img)).toBe("before");
   });
+
   it("a RECEPTIONIST of the same studio (no practitioners row)", async () => {
     const userId = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [
@@ -174,24 +213,29 @@ describe("0232: every wrong target or actor gets NULL and changes nothing", () =
     expect((await userQuery(userId, STAGE, [img, A.clientId, "before"])).rows[0].id).toBeNull();
     expect(await stageOf(img)).toBeNull();
   });
+
   it("anon cannot even call it (EXECUTE revoked)", async () => {
     const r = await refusal(asRole("anon", (q) => q(STAGE, [randomUUID(), randomUUID(), null])));
     expect(r.code).toBe(INSUFFICIENT_PRIVILEGE);
   });
 });
+
 describe("0232: a LEGACY finalized or void session refuses cleanly (0159 retired finalization)", () => {
   for (const status of ["finalized", "void"] as const) {
     it(`a photo on a ${status} session gets NULL, unchanged, and never raises`, async () => {
       const visit = await seedSession(A);
       const img = await image(A, A.clientId, { sessionId: visit.sessionId });
+      // Positive control: labelable while the session is an ordinary record.
       expect((await userQuery(A.userId, STAGE, [img, A.clientId, "before"])).rows[0].id).toBe(img);
       await seedLegacyRecordStatus(visit.sessionId, status);
+      // Now immutable: the command refuses BEFORE the finalized guard can raise.
       expect((await userQuery(A.userId, STAGE, [img, A.clientId, "after"])).rows[0].id).toBeNull();
       expect((await userQuery(A.userId, STAGE, [img, A.clientId, null])).rows[0].id).toBeNull();
       expect(await stageOf(img)).toBe("before");
     });
   }
 });
+
 describe("0232: privilege matrix", () => {
   it("authenticated only; anon and service_role cannot execute; definer with empty search_path", async () => {
     const r = await adminQuery(
@@ -212,6 +256,10 @@ describe("0232: privilege matrix", () => {
     });
   });
 });
+
+// Codex 4309998087: privileged table INSERT is an allowed writer (0092).
+// Source tests pin event wiring; these cases must prove actual row behaviour
+// on a granted local DB slot, including a visit-linked positive control.
 describe("0232: direct INSERT cannot retain a label without a visit", () => {
   for (const role of ["postgres", "service_role"] as const) {
     for (const stage of ["before", "after"] as const) {
@@ -231,8 +279,11 @@ describe("0232: direct INSERT cannot retain a label without a visit", () => {
             expect(result.rowCount).toBe(1);
             return result.rows[0];
           }
+
           const client = await insert(null);
           expect(client).toEqual({ id: client.id, session_id: null, capture_stage: null });
+          // A trigger that clears EVERY label would falsely satisfy the first
+          // assertion. A real visit's label must survive the very same INSERT.
           const visit = await insert(visitA.sessionId);
           expect(visit).toEqual({ id: visit.id, session_id: visitA.sessionId, capture_stage: stage });
           const updated = await query(
@@ -242,7 +293,7 @@ describe("0232: direct INSERT cannot retain a label without a visit", () => {
           expect(updated.rows).toEqual([{ session_id: null, capture_stage: null }]);
         };
         if (role === "service_role") {
-          await asRole("service_role", probe);
+          await asRole("service_role", probe); // existing helper rolls this probe back
         } else {
           await probe(adminQuery);
         }
@@ -250,6 +301,12 @@ describe("0232: direct INSERT cannot retain a label without a visit", () => {
     }
   }
 });
+
+// Codex 4308037526: hard-deleting a visit runs 0092's ON DELETE SET NULL on
+// session_id. The photo becomes client-scoped, so its before/after label must
+// go too, and the delete must still SUCCEED (a CHECK would make the cascade
+// throw). Negative control: a photo of a visit that is NOT deleted keeps its
+// label and its session.
 describe("0232: a photo that loses its visit loses its label (and the visit delete succeeds)", () => {
   it("label → hard-delete the session → session_id and capture_stage are both NULL; the other visit's photo is untouched", async () => {
     const doomed = await seedSession(A);
@@ -259,17 +316,21 @@ describe("0232: a photo that loses its visit loses its label (and the visit dele
     expect((await userQuery(A.userId, STAGE, [goes, A.clientId, "before"])).rows[0].id).toBe(goes);
     expect((await userQuery(A.userId, STAGE, [stays, A.clientId, "after"])).rows[0].id).toBe(stays);
     expect(await stageOf(goes)).toBe("before");
-    await adminQuery("delete from public.sessions where id = $1", [doomed.sessionId]);
+
+    await adminQuery("delete from public.sessions where id = $1", [doomed.sessionId]); // must not throw
+
     expect((await adminQuery("select count(*)::int n from public.sessions where id = $1", [doomed.sessionId])).rows[0].n).toBe(0);
     const after = (
       await adminQuery(`select session_id, capture_stage, deleted_at from public.treatment_images where id = $1`, [goes])
     ).rows[0];
     expect(after).toEqual({ session_id: null, capture_stage: null, deleted_at: null });
+    // NEGATIVE CONTROL: the surviving visit's photo keeps both.
     const control = (
       await adminQuery(`select session_id, capture_stage from public.treatment_images where id = $1`, [stays])
     ).rows[0];
     expect(control).toEqual({ session_id: kept.sessionId, capture_stage: "after" });
   });
+
   it("an unlabelled photo of a deleted visit is simply client-scoped (nothing to clear, nothing refused)", async () => {
     const doomed = await seedSession(A);
     const plain = await image(A, A.clientId, doomed);
@@ -277,6 +338,7 @@ describe("0232: a photo that loses its visit loses its label (and the visit dele
     const row = (await adminQuery(`select session_id, capture_stage from public.treatment_images where id = $1`, [plain])).rows[0];
     expect(row).toEqual({ session_id: null, capture_stage: null });
   });
+
   it("the trigger function is not callable by any API role", async () => {
     const r = await adminQuery(
       `select has_function_privilege('authenticated', p.oid, 'EXECUTE') auth_x,

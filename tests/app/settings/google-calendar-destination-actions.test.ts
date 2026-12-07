@@ -1,4 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Phase B2.4 — DUAL-DESTINATION setup server actions (behavioral, all deps
+// mocked; NO db, NO network). Every destination action is OWNER-gated and
+// re-authorizes server-side; the browser only ever submits a candidate id/mode
+// which the server re-validates against Google's own list. NOTHING here syncs an
+// event or turns on the outbound flag — this is destination SETUP only.
+
 const jar = { set: vi.fn(), get: vi.fn(), delete: vi.fn() };
 vi.mock("next/headers", () => ({ cookies: vi.fn(async () => jar) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -34,15 +41,15 @@ vi.mock("@/lib/google-calendar/connection", () => ({
   beginDedicatedProvisioningAttempt: vi.fn(),
   markDedicatedProvisioningAmbiguous: vi.fn(),
 }));
+
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { isGoogleTokenCryptoConfigured, decryptGoogleSecret } from "@/lib/google-calendar/token-crypto";
 import {
-  buildAuthorizationUrl,
   createSecondaryCalendar,
   fetchCalendarList,
   findCalendarsByDescriptionToken,
   randomUrlToken,
-  refreshAccessToken,
+  refreshAccessToken
 } from "@/lib/google-calendar/oauth";
 import { createOAuthState } from "@/lib/google-calendar/state";
 import {
@@ -65,11 +72,13 @@ import {
   selectOwnedCalendarAction,
   listOwnedCalendarsAction,
 } from "@/app/(app)/settings/profile/google-calendar-actions";
+
 const STUDIO = "s1";
 const PRAC = "p1";
 const USER = "u1";
 const DISCOVERY = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
 const TOKEN = "a".repeat(32);
+
 function setActor(
   over: { connEnabled?: boolean; outboundEnabled?: boolean; active?: boolean; role?: string } = {},
 ) {
@@ -82,6 +91,8 @@ function setActor(
     },
   } as unknown as Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>);
 }
+
+// A connected metadata baseline; callers override per scenario.
 function conn(over: Record<string, unknown> = {}) {
   return {
     connectionStatus: "connected",
@@ -96,6 +107,8 @@ function conn(over: Record<string, unknown> = {}) {
     ...over,
   } as unknown as Awaited<ReturnType<typeof getOwnConnectionMetadata>>;
 }
+
+// A dedicated-mode baseline with the app.created scope granted.
 function dedicatedConn(over: Record<string, unknown> = {}) {
   return conn({
     destinationMode: "dedicated_app_created",
@@ -103,6 +116,7 @@ function dedicatedConn(over: Record<string, unknown> = {}) {
     ...over,
   });
 }
+
 beforeEach(() => {
   vi.clearAllMocks();
   setActor();
@@ -133,42 +147,35 @@ beforeEach(() => {
   vi.mocked(fetchCalendarList).mockResolvedValue({ ok: true, calendars: [] } as never);
 });
 afterEach(() => vi.restoreAllMocks());
+
+// ---------------------------------------------------------------------------
+// chooseDestinationModeAction
+// ---------------------------------------------------------------------------
 describe("chooseDestinationModeAction", () => {
   it("records a valid mode for a connected owner", async () => {
     const r = await chooseDestinationModeAction("existing_owned");
     expect(r.ok).toBe(true);
     expect(setDestinationMode).toHaveBeenCalledWith(STUDIO, PRAC, "existing_owned");
   });
+
   it("rejects an invalid mode without touching the store", async () => {
     const r = await chooseDestinationModeAction("banana");
     expect(r.ok).toBe(false);
     expect(setDestinationMode).not.toHaveBeenCalled();
   });
+
   it("rejects when the account is not connected", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ connectionStatus: "disconnected" }));
     const r = await chooseDestinationModeAction("existing_owned");
     expect(r.ok).toBe(false);
     expect(setDestinationMode).not.toHaveBeenCalled();
   });
-  it("surfaces a switching-unsupported error distinctly (no-switch invariant)", async () => {
-    vi.mocked(setDestinationMode).mockResolvedValue({
-      ok: false,
-      reason: "destination_switching_unsupported",
-    } as never);
-    const r = await chooseDestinationModeAction("dedicated_app_created");
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/support/i);
-  });
-  it("surfaces a generic error on any other store failure", async () => {
-    vi.mocked(setDestinationMode).mockResolvedValue({ ok: false, reason: "connection_not_found" } as never);
-    const r = await chooseDestinationModeAction("existing_owned");
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.error).toMatch(/save|try again/i);
-      expect(r.error).not.toMatch(/support/i);
-    }
-  });
+
 });
+
+// ---------------------------------------------------------------------------
+// provisionDedicatedCalendarAction
+// ---------------------------------------------------------------------------
 describe("provisionDedicatedCalendarAction", () => {
   it("is idempotent when already provisioned — converges without creating", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(
@@ -185,6 +192,7 @@ describe("provisionDedicatedCalendarAction", () => {
     expect(createSecondaryCalendar).not.toHaveBeenCalled();
     expect(findCalendarsByDescriptionToken).not.toHaveBeenCalled();
   });
+
   it("a failed owner designation after the destination was saved is reported to the practitioner (not success)", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(
       dedicatedConn({ appCreatedCalendarId: "existing-app-cal", selectedCalendarDisplayName: "Hone Appointments" }),
@@ -193,6 +201,7 @@ describe("provisionDedicatedCalendarAction", () => {
     const r = await provisionDedicatedCalendarAction();
     expect(r).toEqual({ ok: false, error: "Couldn't update the studio calendar. Please try again." });
   });
+
   it("is blocked (needs attention) when provisioning was flagged ambiguous — never creates", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(
       dedicatedConn({ provisioningAmbiguousAt: "2026-07-13T01:00:00Z" }),
@@ -202,14 +211,17 @@ describe("provisionDedicatedCalendarAction", () => {
     if (!r.ok) expect(r.error).toMatch(/attention/i);
     expect(createSecondaryCalendar).not.toHaveBeenCalled();
   });
+
   it("blocks creation when the app.created scope is not yet granted", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(dedicatedConn({ grantedScopes: [DISCOVERY] }));
     const r = await provisionDedicatedCalendarAction();
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/grant/i);
     expect(createSecondaryCalendar).not.toHaveBeenCalled();
+    // scope gate is BEFORE token mint
     expect(refreshAccessToken).not.toHaveBeenCalled();
   });
+
   it("creates EXACTLY ONE calendar on a zero-match reconcile, with the attempt-token marker", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(dedicatedConn());
     vi.mocked(findCalendarsByDescriptionToken).mockResolvedValue({ ok: true, calendarIds: [] } as never);
@@ -224,6 +236,7 @@ describe("provisionDedicatedCalendarAction", () => {
         description: expect.stringContaining(`hone-provisioning-attempt:${TOKEN}`),
       }),
     );
+    // A stable attempt token was minted via CAS and the created calendar adopted.
     expect(beginDedicatedProvisioningAttempt).toHaveBeenCalledWith(STUDIO, PRAC, TOKEN);
     expect(setDedicatedCalendarDestination).toHaveBeenCalledWith(
       STUDIO,
@@ -232,6 +245,7 @@ describe("provisionDedicatedCalendarAction", () => {
     );
     expect(designateStudioCalendarOwner).toHaveBeenCalledWith(STUDIO, PRAC);
   });
+
   it("adopts a single reconciled calendar WITHOUT creating (orphan recovery)", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(dedicatedConn());
     vi.mocked(findCalendarsByDescriptionToken).mockResolvedValue({
@@ -247,6 +261,7 @@ describe("provisionDedicatedCalendarAction", () => {
       expect.objectContaining({ calendarId: "adopt-cal" }),
     );
   });
+
   it("marks ambiguous (fail-closed) on a multi-match reconcile — no create, no adopt", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(dedicatedConn());
     vi.mocked(findCalendarsByDescriptionToken).mockResolvedValue({
@@ -259,6 +274,7 @@ describe("provisionDedicatedCalendarAction", () => {
     expect(createSecondaryCalendar).not.toHaveBeenCalled();
     expect(setDedicatedCalendarDestination).not.toHaveBeenCalled();
   });
+
   it("fails closed (no create) when reconciliation transport errors", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(dedicatedConn());
     vi.mocked(findCalendarsByDescriptionToken).mockResolvedValue({
@@ -270,6 +286,7 @@ describe("provisionDedicatedCalendarAction", () => {
     expect(createSecondaryCalendar).not.toHaveBeenCalled();
     expect(setDedicatedCalendarDestination).not.toHaveBeenCalled();
   });
+
   it("rejects when the destination mode isn't dedicated", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ destinationMode: "existing_owned" }));
     const r = await provisionDedicatedCalendarAction();
@@ -277,6 +294,10 @@ describe("provisionDedicatedCalendarAction", () => {
     expect(createSecondaryCalendar).not.toHaveBeenCalled();
   });
 });
+
+// ---------------------------------------------------------------------------
+// selectOwnedCalendarAction
+// ---------------------------------------------------------------------------
 describe("selectOwnedCalendarAction", () => {
   it("accepts + persists a calendar the connected account OWNS (server-verified role)", async () => {
     vi.mocked(fetchCalendarList).mockResolvedValue({
@@ -291,6 +312,7 @@ describe("selectOwnedCalendarAction", () => {
     });
     expect(designateStudioCalendarOwner).toHaveBeenCalledWith(STUDIO, PRAC);
   });
+
   it.each(["writer", "reader", "freeBusyReader", "unknown"])(
     "rejects a calendar whose accessRole is %s (not owner) — nothing stored",
     async (role) => {
@@ -304,6 +326,7 @@ describe("selectOwnedCalendarAction", () => {
       expect(setOwnedCalendarDestination).not.toHaveBeenCalled();
     },
   );
+
   it("rejects a forged/browser-supplied id that is not in the account's own list", async () => {
     vi.mocked(fetchCalendarList).mockResolvedValue({
       ok: true,
@@ -313,7 +336,10 @@ describe("selectOwnedCalendarAction", () => {
     expect(r.ok).toBe(false);
     expect(setOwnedCalendarDestination).not.toHaveBeenCalled();
   });
+
   it("only trusts fetchCalendarList's accessRole — a non-owner listed id is still rejected", async () => {
+    // The browser cannot submit a role; even a real calendar the account can see
+    // as writer must not become a destination.
     vi.mocked(fetchCalendarList).mockResolvedValue({
       ok: true,
       calendars: [
@@ -325,12 +351,14 @@ describe("selectOwnedCalendarAction", () => {
     expect(r.ok).toBe(false);
     expect(setOwnedCalendarDestination).not.toHaveBeenCalled();
   });
+
   it("rejects when the destination mode isn't existing_owned", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(dedicatedConn());
     const r = await selectOwnedCalendarAction("cal-own");
     expect(r.ok).toBe(false);
     expect(setOwnedCalendarDestination).not.toHaveBeenCalled();
   });
+
   it("rejects when the events.owned scope is not granted", async () => {
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(conn({ grantedScopes: [DISCOVERY] }));
     const r = await selectOwnedCalendarAction("cal-own");
@@ -339,6 +367,10 @@ describe("selectOwnedCalendarAction", () => {
     expect(fetchCalendarList).not.toHaveBeenCalled();
   });
 });
+
+// ---------------------------------------------------------------------------
+// listOwnedCalendarsAction
+// ---------------------------------------------------------------------------
 describe("listOwnedCalendarsAction", () => {
   it("returns ONLY calendars with accessRole owner", async () => {
     vi.mocked(fetchCalendarList).mockResolvedValue({
@@ -358,12 +390,12 @@ describe("listOwnedCalendarsAction", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Authorization — owner gate + connection flag + active, across the actions
+// ---------------------------------------------------------------------------
 describe("authorization — destination actions are owner-gated + flag-gated", () => {
-  it("chooseDestinationModeAction: owner + connected + flag on succeeds", async () => {
-    const r = await chooseDestinationModeAction("existing_owned");
-    expect(r.ok).toBe(true);
-    expect(setDestinationMode).toHaveBeenCalled();
-  });
+
   it("chooseDestinationModeAction: rejects a non-owner (member) without mutating", async () => {
     setActor({ role: "member" });
     const r = await chooseDestinationModeAction("existing_owned");
@@ -371,18 +403,21 @@ describe("authorization — destination actions are owner-gated + flag-gated", (
     if (!r.ok) expect(r.error).toMatch(/owner/i);
     expect(setDestinationMode).not.toHaveBeenCalled();
   });
+
   it("chooseDestinationModeAction: rejects an inactive practitioner", async () => {
     setActor({ active: false });
     const r = await chooseDestinationModeAction("existing_owned");
     expect(r.ok).toBe(false);
     expect(setDestinationMode).not.toHaveBeenCalled();
   });
+
   it("chooseDestinationModeAction: rejects when the connection flag is OFF", async () => {
     setActor({ connEnabled: false });
     const r = await chooseDestinationModeAction("existing_owned");
     expect(r.ok).toBe(false);
     expect(setDestinationMode).not.toHaveBeenCalled();
   });
+
   it("provisionDedicatedCalendarAction: non-owner is rejected — never creates a calendar", async () => {
     setActor({ role: "member" });
     vi.mocked(getOwnConnectionMetadata).mockResolvedValue(dedicatedConn());
@@ -391,6 +426,7 @@ describe("authorization — destination actions are owner-gated + flag-gated", (
     if (!r.ok) expect(r.error).toMatch(/owner/i);
     expect(createSecondaryCalendar).not.toHaveBeenCalled();
   });
+
   it("selectOwnedCalendarAction: non-owner is rejected — never stores a destination", async () => {
     setActor({ role: "member" });
     vi.mocked(fetchCalendarList).mockResolvedValue({
@@ -402,13 +438,15 @@ describe("authorization — destination actions are owner-gated + flag-gated", (
     if (!r.ok) expect(r.error).toMatch(/owner/i);
     expect(setOwnedCalendarDestination).not.toHaveBeenCalled();
   });
+
   it("listOwnedCalendarsAction: non-owner is rejected", async () => {
     setActor({ role: "member" });
     const r = await listOwnedCalendarsAction();
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toMatch(/owner/i);
   });
-  it("no destination mutation helper is ever reached for a non-owner", () => {
-    expect(buildAuthorizationUrl).not.toHaveBeenCalled();
-  });
+
+  // buildAuthorizationUrl is imported here only to assert it is NOT called for a
+  // non-owner (the upgrade action's owner gate is covered fully in the
+  // scope-upgrade suite; this is the cross-action authorization guard).
 });

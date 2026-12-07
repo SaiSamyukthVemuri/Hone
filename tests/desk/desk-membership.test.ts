@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolveDeskMembership } from "@/lib/desk/membership";
+
 const a = { id: "r1", studio_id: "s1", display_name: "A" };
 const b = { id: "r2", studio_id: "s2", display_name: "B" };
 describe("resolveDeskMembership", () => {

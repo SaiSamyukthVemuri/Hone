@@ -1,10 +1,19 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+
+// HON-109 (Records): the session chart's trailing reads joined its one wave. Two things Privacy did not check and the change must prove:
+//   (1) NO READ WAS DROPPED OR DUPLICATED: every read the page makes appears exactly once, and the list below is the list the page made BEFORE the change
+//       (the same 24 calls, counted from production e27044e10).
+//   (2) EACH CONSUMER STILL GETS ITS OWN RESULT: a destructured name is matched to its wave element by POSITION, so a swap (plans <-> previous note) would
+//       type-check only when the shapes happen to agree. The pairing is pinned name by name, and each result is checked at the place it is consumed.
 const RAW = readFileSync(path.resolve(__dirname, "../../../../app/(app)/clients/[id]/sessions/[sessionId]/page.tsx"), "utf8");
 const SRC = RAW.replace(/\{\/\*[\s\S]*?\*\/\}/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+
 const count = (needle: string | RegExp) =>
   typeof needle === "string" ? SRC.split(needle).length - 1 : (SRC.match(needle) ?? []).length;
+
+/** The wave's destructure names and its top-level elements, in order. */
 function wave() {
   const end = SRC.indexOf("] = await Promise.all([");
   const start = SRC.lastIndexOf("const [", end);
@@ -26,6 +35,8 @@ function wave() {
   if (cur.trim()) parts.push(cur);
   return { names, elements: parts.map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean) };
 }
+
+// name (as destructured, in order) -> what its wave element must contain
 const PAIRING: Array<[string, RegExp]> = [
   ["sessionPhotos", /signedSessionPhotos/],
   ["lastEntry", /getRecentEntryForClient/],
@@ -43,6 +54,7 @@ const PAIRING: Array<[string, RegExp]> = [
   ["lastTreatment", /loadLastChartedTreatment/],
   ["copyDescriptorResult", /"session-chart\.copy-descriptor", readCopyDescriptor/],
 ];
+
 describe("Records wave: each consumer gets its own result", () => {
   it("destructured names and wave elements are the same length and pair up one to one, in order", () => {
     const { names, elements } = wave();
@@ -50,6 +62,7 @@ describe("Records wave: each consumer gets its own result", () => {
     expect(elements.length).toBe(PAIRING.length);
     PAIRING.forEach(([name, re], i) => expect(elements[i], `${name} must come from its own read`).toMatch(re));
   });
+
   it("each result is consumed where it belongs", () => {
     expect(SRC).toMatch(/const \{ data: apptRow, error: apptErr \} = apptResult as NonNullable<typeof apptResult>;/);
     expect(SRC).toMatch(/const fromLastVisit = previousVisit\.note;/);
@@ -64,7 +77,9 @@ describe("Records wave: each consumer gets its own result", () => {
     expect(SRC).toMatch(/const multiplexOffer = electrolysisContext\?\.multiplexOffer \?\? null;/);
   });
 });
+
 describe("Records wave: no read dropped, none duplicated (the 24 reads the page made before)", () => {
+  // Each appears exactly once as a CALL in the page source (the declaration sites are imports, which are not calls).
   const CALLS = [
     "getClientById(", "getSessionForClient(", "signedSessionPhotos(", "getRecentEntryForClient(", "getLaserTreatmentCountsForClient(", "getSessionAudit(",
     "getClientTags(", "buildClinicalNoteSections(", "getSessionPaymentEligibility(", "getAuthoritativeSessionPaymentAmount(", "getAppointmentSettlements(",

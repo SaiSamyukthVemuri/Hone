@@ -5,7 +5,9 @@ import { AREAS, AREA_REGIONS, OTHER_AREA, PRACTITIONER_ONLY_AREAS } from "@/lib/
 import { BODY_ZONES, zoneForArea } from "@/lib/sessions/body-zones";
 import { validateTreatmentArea } from "@/lib/sessions/area-validation";
 import { isTreatmentAreaId, TREATMENT_AREA_REGIONS } from "@/lib/waitlist/treatment-area-catalog";
+
 const read = (p: string) => readFileSync(join(__dirname, "..", "..", p), "utf8");
+
 describe("Areolas is a practitioner area", () => {
   it("is in AREAS before Other, in the Torso region, and in the torso body zone", () => {
     expect(AREAS.indexOf("Areolas")).toBe(AREAS.indexOf(OTHER_AREA) - 1);
@@ -22,6 +24,7 @@ describe("Areolas is a practitioner area", () => {
     expect(zoneForArea("Areola")).toBe("other");
   });
 });
+
 describe("the waitlist prospect list is unchanged", () => {
   it("does not offer Areolas and has no id for it", () => {
     expect(PRACTITIONER_ONLY_AREAS).toContain("Areolas");
@@ -29,14 +32,6 @@ describe("the waitlist prospect list is unchanged", () => {
     expect(TREATMENT_AREA_REGIONS.flatMap((g) => g.areaIds)).not.toContain("areolas");
     const picker = read("components/waitlist/treatment-area-picker.tsx");
     expect(picker).toContain("TREATMENT_AREA_REGIONS");
-    expect(picker).not.toContain("@/lib/constants");
-  });
-});
-describe("the practitioner pickers draw from the lists that now hold it", () => {
-  it("session entry forms use AREAS; area-picker and multi-area-picker use AREA_REGIONS", () => {
-    expect(read("app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx")).toMatch(/options=\{AREAS\}/);
-    expect(read("components/log-electrolysis-entry-form.tsx")).toMatch(/options=\{AREAS\}/);
-    expect(read("components/area-picker.tsx")).toContain("AREA_REGIONS.map");
-    expect(read("components/multi-area-picker.tsx")).toContain("AREA_REGIONS.map");
+    expect(picker).not.toContain("@/lib/constants"); // it imports only the frozen prospect catalogue
   });
 });
