@@ -106,6 +106,9 @@ const scenario = {
   admissionMode: null as string | null,
   admissionSetAt: null as string | null,
   admissionReadError: null as { code: string } | null,
+  /** The session client's own appointments at this studio (none by default: a new client). */
+  visits: [] as Array<{ id: string; status: string; starts_at: string }>,
+  historyReadError: null as { code: string } | null,
   notifyPractitioner: true,
   serviceReadError: null as { code: string } | null,
   /** Makes the failure-aware range loader answer { ok: false }. */
@@ -241,6 +244,21 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     );
     return { data: rows, error: null, rows };
   }
+  if (table === "appointments") {
+    // The free-consultation eligibility read: this client's visits here that
+    // took place. Tenancy, client, status set and "in the past" are HONOURED.
+    if (scenario.historyReadError) return { data: null, error: scenario.historyReadError };
+    const statuses = (f["status in"] as string[] | undefined) ?? [];
+    const before = f["starts_at <"] as string | undefined;
+    const rows = scenario.visits.filter(
+      (v) =>
+        f.studio_id === SESSION_STUDIO &&
+        f.client_id === SESSION_CLIENT &&
+        statuses.includes(v.status) &&
+        (before === undefined || v.starts_at < before),
+    );
+    return { data: rows, error: null };
+  }
   if (table === "studio_availability_default") {
     if (scenario.availabilityReadError) {
       return { data: null, error: scenario.availabilityReadError };
@@ -289,6 +307,14 @@ function makeChain(table: string) {
     limit: self,
     is: (col: string, val: unknown) => {
       filters[col] = val;
+      return chain;
+    },
+    in: (col: string, vals: unknown[]) => {
+      filters[`${col} in`] = vals;
+      return chain;
+    },
+    lt: (col: string, val: unknown) => {
+      filters[`${col} <`] = val;
       return chain;
     },
     eq: (col: string, val: unknown) => {
@@ -554,6 +580,8 @@ beforeEach(() => {
     admissionMode: null,
     admissionSetAt: null,
     admissionReadError: null,
+    visits: [],
+    historyReadError: null,
     notifyPractitioner: true,
     serviceReadError: null,
     rangeReadFails: false,
@@ -1088,7 +1116,7 @@ describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable
   it("leaves it off the portal menu", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
     const { getPortalBookableServices } = await import("@/lib/portal/queries");
-    const ids = ((await getPortalBookableServices(SESSION_STUDIO)) ?? []).map((s) => s.id);
+    const ids = ((await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)) ?? []).map((s) => s.id);
     expect(ids).not.toContain(FREE_CONSULT_ID);
     expect(ids).not.toContain(NAMED_FREE_CONSULT_ID);
     // CONTROL: the rest of the menu is still there.
@@ -1123,7 +1151,7 @@ describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable
     expect(out.code).toBe("service_unavailable");
     expect(commits()).toHaveLength(0);
     const { getPortalBookableServices } = await import("@/lib/portal/queries");
-    const ids = ((await getPortalBookableServices(SESSION_STUDIO)) ?? []).map((s) => s.id);
+    const ids = ((await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)) ?? []).map((s) => s.id);
     expect(ids).not.toContain(FREE_CONSULT_ID);
     expect(ids).not.toContain(NAMED_FREE_CONSULT_ID);
   });
@@ -1164,7 +1192,7 @@ describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable
   it("an unreadable admission mode is 'unavailable', never a menu", async () => {
     scenario.admissionReadError = { code: "57014" };
     const { getPortalBookableServices } = await import("@/lib/portal/queries");
-    expect(await getPortalBookableServices(SESSION_STUDIO)).toBeNull();
+    expect(await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)).toBeNull();
     const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
     expect(out.ok).toBe(false);
     expect(commits()).toHaveLength(0);
@@ -1173,7 +1201,34 @@ describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable
   it("an unreadable studio row is 'unavailable', never a menu", async () => {
     scenario.studioReadError = { code: "57014" };
     const { getPortalBookableServices } = await import("@/lib/portal/queries");
-    expect(await getPortalBookableServices(SESSION_STUDIO)).toBeNull();
+    expect(await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)).toBeNull();
+  });
+
+  it("an ESTABLISHED client (a past completed visit) keeps the free consultation", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    scenario.visits = [{ id: "visit-1", status: "completed", starts_at: "2026-06-01T15:00:00Z" }];
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(true);
+    expect(commits()).toHaveLength(1);
+  });
+
+  it("only cancelled / no-show visits do not establish the client", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    scenario.visits = [
+      { id: "v1", status: "cancelled", starts_at: "2026-06-01T15:00:00Z" },
+      { id: "v2", status: "no_show", starts_at: "2026-06-02T15:00:00Z" },
+    ];
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    expect(commits()).toHaveLength(0);
+  });
+
+  it("an unreadable history is 'unavailable', never a menu", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    scenario.historyReadError = { code: "57014" };
+    const { getPortalBookableServices } = await import("@/lib/portal/queries");
+    expect(await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)).toBeNull();
+    expect(commits()).toHaveLength(0);
   });
 
   it("CONTROL: the free consultation still books at a studio that is not waitlisted", async () => {
@@ -1181,7 +1236,7 @@ describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable
     expect(out.ok).toBe(true);
     expect(commits()).toHaveLength(1);
     const { getPortalBookableServices } = await import("@/lib/portal/queries");
-    const ids = ((await getPortalBookableServices(SESSION_STUDIO)) ?? []).map((s) => s.id);
+    const ids = ((await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)) ?? []).map((s) => s.id);
     expect(ids).toContain(FREE_CONSULT_ID);
   });
 });

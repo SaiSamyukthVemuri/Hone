@@ -661,11 +661,25 @@ describe("P1-1. services come from the portal-authorized admin read", () => {
       queries.indexOf("export async function getPortalBookableServices"),
       queries.indexOf("export function pickPortalBookableService"),
     );
-    const canonical = /!isFreeConsultWaitlistOnlyReschedule\(/;
+    const canonical = /isFreeConsultWaitlistOnlyReschedule\(\{\s*studioSlug/;
     expect(loader).toMatch(canonical);
     expect(queries).toMatch(/from\s+["']@\/lib\/booking\/free-consult-reschedule-policy["']/);
     // NEGATIVE CONTROL.
     expect(`.filter((s) => s.price_cents !== 0)`).not.toMatch(canonical);
+  });
+
+  it("eligibility history is THIS session client's visits that took place, at THIS studio", () => {
+    const loader = queries.slice(
+      queries.indexOf("export async function getPortalBookableServices"),
+      queries.indexOf("export function pickPortalBookableService"),
+    );
+    const history = loader.slice(loader.indexOf('.from("appointments")'));
+    expect(history).toMatch(/\.eq\("studio_id",\s*studioId\)/);
+    expect(history).toMatch(/\.eq\("client_id",\s*clientId\)/);
+    expect(history).toMatch(/\.in\("status",\s*\["completed",\s*"confirmed"\]\)/);
+    expect(history).toMatch(/\.lt\("starts_at",/);
+    // And the portal page and actions pass the SESSION's client, never a form value.
+    expect(codeOnly(portalPage)).toMatch(/getPortalBookableServices\(session\.studioId,\s*session\.clientId\)/);
   });
 
   it("the loader also asks the canonical new-client admission reader", () => {

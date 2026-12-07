@@ -339,7 +339,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   // up shown a booking surface with nothing in it. See
   // lib/portal/queries.ts:getPortalBookableServices.
   const [rebookServices, bookingWindow, rebookBookable] = await Promise.all([
-    getPortalBookableServices(session.studioId),
+    getPortalBookableServices(session.studioId, session.clientId),
     getPortalBookingWindow(session.studioId),
     // The SAME public-readiness predicate the actions and the appointment
     // command enforce. Without it this page can render a booking card for a

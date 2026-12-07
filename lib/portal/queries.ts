@@ -629,12 +629,24 @@ export type PortalBookableService = {
  * The mode is read only when the menu holds a free consultation, and an
  * unreadable mode returns null, never a menu that might offer one.
  *
+ * ESTABLISHED CLIENTS KEEP IT. The rule exists to stop a NEW client (one who
+ * came in through the waitlist and cancelled) re-booking the front door
+ * without a fresh invitation. A client with at least one appointment at this
+ * studio that TOOK PLACE is established and keeps the free consultation in the
+ * portal. "Took place" is read from `appointments` for this session's client
+ * and studio only: status `completed`, or status `confirmed` whose start is in
+ * the past (Hone does not auto-complete visits, so an attended visit often stays
+ * `confirmed`). `cancelled` and `no_show` never count, nor does a future
+ * booking. The history is read only when a service is actually in scope, and
+ * an unreadable history returns null, never a menu.
+ *
  * RETURNS NULL ON A READ FAILURE, never an empty array. "This studio offers
  * nothing" and "the query did not answer" are different facts, and only the
  * first one may ever be shown as an empty menu.
  */
 export async function getPortalBookableServices(
   studioId: string,
+  clientId: string,
 ): Promise<PortalBookableService[] | null> {
   const admin = createAdminClient();
   const [{ data, error }, studioRead] = await Promise.all([
@@ -695,12 +707,33 @@ export async function getPortalBookableServices(
     }
     admissionOpen = newClientMayBook(admission);
   }
+  const inScope = (s: (typeof rows)[number]) =>
+    isFreeConsultWaitlistOnlyReschedule({ studioSlug, service: policyService(s) }) ||
+    (isFreeConsultation(s) && !admissionOpen);
+  let established = false;
+  if (rows.some(inScope)) {
+    const history = await admin
+      .from("appointments")
+      .select("id")
+      .eq("studio_id", studioId)
+      .eq("client_id", clientId)
+      .in("status", ["completed", "confirmed"])
+      .lt("starts_at", new Date().toISOString())
+      .limit(1);
+    if (history.error || !history.data) {
+      console.error(
+        JSON.stringify({
+          event: "portal_bookable_services_failed",
+          code: dbErrorCode(history.error),
+          timestamp: new Date().toISOString(),
+        }),
+      );
+      return null;
+    }
+    established = history.data.length > 0;
+  }
   return rows
-    .filter(
-      (s) =>
-        !isFreeConsultWaitlistOnlyReschedule({ studioSlug, service: policyService(s) }) &&
-        !(isFreeConsultation(s) && !admissionOpen),
-    )
+    .filter((s) => established || !inScope(s))
     .map((s) => ({
     id: s.id as string,
     name: ((s.name as string | null) ?? "").trim() || "Appointment",
