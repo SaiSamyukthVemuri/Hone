@@ -756,3 +756,76 @@ describe("B3: an SDK resend that is refused never frees an attempt whose first s
     }).toEqual({ outcome: "failed", wroteFailed: true, recordedNoIntent: true });
   });
 });
+
+describe("B3 review: each guard of the refused-resend rule is needed", () => {
+  const JSON_HEADERS = { "content-type": "application/json", "request-id": "req_test" };
+  const lostThen = (status: number, body: unknown) => {
+    let sends = 0;
+    const fetchFn = async () => {
+      sends += 1;
+      if (sends === 1) throw new TypeError("fetch failed: the connection closed after Stripe accepted the request");
+      return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+    };
+    return new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+  };
+  const AUTH_401 = { error: { type: "invalid_request_error", message: "Invalid API Key provided" } };
+
+  it("key filter: another request on the same shared client during this send does not turn a plain refusal into manual review", async () => {
+    let client: Stripe | null = null;
+    const fetchFn = async (_url: unknown, init?: { headers?: HeadersInit }) => {
+      const key = new Headers(init?.headers).get("idempotency-key");
+      if (key === `hone:session_payment:${ATTEMPT}:v1`) {
+        await client!.customers.create({}, { idempotencyKey: "an-unrelated-request" }).catch(() => undefined);
+      }
+      return new Response(JSON.stringify(AUTH_401), { status: 401, headers: JSON_HEADERS });
+    };
+    client = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch), maxNetworkRetries: 0 });
+    let otherSends = 0;
+    client.on("request", (e: Stripe.RequestEvent) => { if (e.idempotency_key === "an-unrelated-request") otherSends += 1; });
+    h.sdk = client;
+    const result = await run();
+    expect(otherSends, "the unrelated request really went out during this send").toBe(1);
+    expect({ outcome: result.outcome, wroteFailed: wroteFailed() }).toEqual({ outcome: "failed", wroteFailed: true });
+  });
+
+  it("PaymentIntent exemption: a refused resend that carries a live intent still stores the intent id on the row", async () => {
+    const body = { error: { type: "invalid_request_error", message: "synthetic", payment_intent: { id: "pi_on_resend", status: "requires_payment_method" } } };
+    h.sdk = lostThen(400, body);
+    const result = await run();
+    expect(result).toMatchObject({ outcome: "needs_manual_review", stripePaymentIntentId: "pi_on_resend" });
+    expect(h.updates.some((u) => u.stripe_payment_intent_id === "pi_on_resend")).toBe(true);
+    expect(wroteFailed()).toBe(false);
+  });
+
+  it("card-decline exemption: a card decline on the resend is Stripe's stored answer and still writes failed", async () => {
+    h.sdk = lostThen(402, { error: { type: "card_error", code: "card_declined", message: "Your card was declined." } });
+    const result = await run();
+    expect({ outcome: result.outcome, wroteFailed: wroteFailed() }).toEqual({ outcome: "failed", wroteFailed: true });
+  });
+
+  it("listener removal: the runner leaves no request listener on the shared client after each call", async () => {
+    const client = lostThen(401, AUTH_401);
+    const emitter = (client as unknown as { _emitter: { listenerCount: (e: string) => number } })._emitter;
+    h.sdk = client;
+    for (let i = 0; i < 3; i += 1) {
+      h.claimResult = i === 0 ? "claimed" : "already_pending";
+      await run();
+      expect(emitter.listenerCount("request")).toBe(0);
+    }
+  });
+
+  it("retry window: a later call's ONLY send refused (401/403) keeps the attempt pending, because an earlier call's send may have charged", async () => {
+    for (const status of [401, 403]) {
+      h.updates = [];
+      h.alerts = [];
+      h.claimResult = "already_pending";
+      h.claimUpdatedAt = new Date(Date.now() - 10 * 60_000).toISOString();
+      h.rows.payment_charge_attempts = { ...ATTEMPT_ROW, status: "pending_stripe" };
+      const fetchFn = async () => new Response(JSON.stringify(AUTH_401), { status, headers: JSON_HEADERS });
+      h.sdk = new Stripe("sk_test_synthetic", { httpClient: Stripe.createFetchHttpClient(fetchFn as unknown as typeof fetch) });
+      const result = await run();
+      expect({ status, outcome: result.outcome, wroteFailed: wroteFailed(), manualReview: raisedManualReview() })
+        .toEqual({ status, outcome: "needs_manual_review", wroteFailed: false, manualReview: true });
+    }
+  });
+});
