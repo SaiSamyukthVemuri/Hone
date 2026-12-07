@@ -288,75 +288,56 @@ export async function sweepCalendarDeadRowAlerts(
       // Read I/O error: do NOT run from an unknown position (distinct from absent).
       return { ...empty, outcome: "unavailable", coordinatorStatus: "unavailable" };
     }
-    let after = cur.cursor; // absent (null) => start at the beginning
-    let studios = 0;
-    let alerted = 0;
-    let deduped = 0;
-    let deferred = false;
-    let lastProcessed: string | null = cur.cursor;
-    let cursorPersistFailed = false;
+    let after = cur.cursor; // absent (null) => start at the beginning; always the last fully-processed studio
+    const tally = { studios: 0, alerted: 0, deduped: 0 };
+    const budgetLeft = () => now() < deadlineMs && tally.studios < maxStudios;
 
-    try {
-      while (true) {
-        if (now() >= deadlineMs || studios >= maxStudios) {
-          deferred = true;
-          break;
-        }
-        if (!(await coordinator.renew(token))) {
-          deferred = true; // lost the lease -> stop; last persisted cursor stands
-          break;
-        }
+    const drain = async (): Promise<"drained" | "deferred" | "cursor_persist_failed"> => {
+      for (;;) {
+        // Out of budget, or lost the lease -> stop; the last persisted cursor stands.
+        if (!budgetLeft() || !(await coordinator.renew(token))) return "deferred";
         const page = await store.pageStudiosWithDeadOutbox(after, pageSize);
-        if (page.length === 0) break; // fully drained
-        let broke = false;
         for (const r of page) {
-          if (now() >= deadlineMs || studios >= maxStudios) {
-            deferred = true;
-            broke = true;
-            break;
-          }
+          if (!budgetLeft()) return "deferred";
           // The alert decision finishes BEFORE the cursor advances.
           const res = await recordCalendarDeadRowAlert(r.studioId, r.deadCount, now());
-          if (res.alerted) alerted++;
-          if (res.deduped) deduped++;
-          studios++;
+          if (res.alerted) tally.alerted++;
+          if (res.deduped) tally.deduped++;
+          tally.studios++;
           // Ownership-atomically persist ONLY after the studio is fully processed.
-          if (!(await coordinator.writeCursor(token, r.studioId))) {
-            cursorPersistFailed = true;
-            broke = true;
-            break;
-          }
+          if (!(await coordinator.writeCursor(token, r.studioId))) return "cursor_persist_failed";
           after = r.studioId;
-          lastProcessed = r.studioId;
         }
-        if (broke) break;
-        if (page.length < pageSize) break; // drained
+        if (page.length < pageSize) return "drained";
       }
+    };
+
+    let stop: Awaited<ReturnType<typeof drain>>;
+    try {
+      stop = await drain();
     } catch (err) {
       // Inventory/processing failure -> truthful error (NOT a completed sweep).
       return {
         outcome: "error",
         coordinatorStatus: "ok",
-        studios,
-        alerted,
-        deduped,
+        ...tally,
         deferred: true,
-        cursor: lastProcessed,
+        cursor: after,
         errorClass: err instanceof Error ? err.name : "unknown",
       };
     }
 
-    if (cursorPersistFailed) {
-      return { outcome: "error", coordinatorStatus: "ok", studios, alerted, deduped, deferred: true, cursor: lastProcessed, cursorPersistFailed: true };
+    if (stop === "cursor_persist_failed") {
+      return { outcome: "error", coordinatorStatus: "ok", ...tally, deferred: true, cursor: after, cursorPersistFailed: true };
     }
-    if (deferred) {
-      return { outcome: "deferred", coordinatorStatus: "ok", studios, alerted, deduped, deferred: true, cursor: lastProcessed };
+    if (stop === "deferred") {
+      return { outcome: "deferred", coordinatorStatus: "ok", ...tally, deferred: true, cursor: after };
     }
     // Reached the end -> ownership-atomically clear the durable cursor.
     const cleared = await coordinator.writeCursor(token, null);
     return cleared
-      ? { outcome: "completed", coordinatorStatus: "ok", studios, alerted, deduped, deferred: false, cursor: null }
-      : { outcome: "error", coordinatorStatus: "ok", studios, alerted, deduped, deferred: true, cursor: lastProcessed, cursorPersistFailed: true };
+      ? { outcome: "completed", coordinatorStatus: "ok", ...tally, deferred: false, cursor: null }
+      : { outcome: "error", coordinatorStatus: "ok", ...tally, deferred: true, cursor: after, cursorPersistFailed: true };
   } finally {
     await coordinator.release(token);
   }
