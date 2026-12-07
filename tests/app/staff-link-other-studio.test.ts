@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   // Which studio holds each record id, as the RLS-scoped database would answer.
   rows: new Map<string, string>(),
   reads: [] as Array<{ table: string; id?: string; studioEq?: string; studioIn?: string[] }>,
+  selected: null as string | null,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -28,7 +29,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/supabase/selected-studio", () => ({
   setSelectedStudioId: async (id: string) => { mocks.setSelected(id); },
-  readSelectedStudioId: async () => STUDIO_A,
+  readSelectedStudioId: async () => mocks.selected,
 }));
 
 function fakeSupabase() {
@@ -79,6 +80,7 @@ beforeEach(() => {
   mocks.memberships = TWO_STUDIOS;
   mocks.rows = new Map();
   mocks.reads = [];
+  mocks.selected = STUDIO_A;
 });
 
 function form(fields: Record<string, string>): FormData {
@@ -125,6 +127,13 @@ describe("calendar appointment page, opened from a staff email", () => {
     const el = (await open()) as { type: unknown; props: Record<string, unknown> };
     expect(el.type).toBe(OtherStudioRecordNotice);
     expect(el.props).toEqual({ kind: "appointment", recordId: APPT, studioId: STUDIO_B, studioName: "Studio B" });
+  });
+
+  it("with no studio selection (one membership) it is a 404 decided without any further read", async () => {
+    mocks.rows.set(APPT, STUDIO_B);
+    mocks.selected = null;
+    await expect(open()).rejects.toThrow("NOT_FOUND");
+    expect(mocks.reads.filter((r) => r.studioIn)).toEqual([]);
   });
 
   it("is still a 404 for a booking in a studio the viewer does not belong to", async () => {
