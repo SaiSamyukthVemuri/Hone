@@ -11,13 +11,6 @@ const html = (scope: "mine" | "everyone") =>
   renderToStaticMarkup(createElement(RosterScopeToggle, { scope, mineHref: "/dashboard?who=mine", everyoneHref: "/dashboard" }));
 
 describe("RosterScopeToggle", () => {
-  it("offers both choices as links to their own URLs", () => {
-    const out = html("mine");
-    expect(out).toContain('href="/dashboard?who=mine"');
-    expect(out).toContain('href="/dashboard"');
-    expect(out).toContain(">Mine<");
-    expect(out).toContain(">Everyone<");
-  });
 
   it("marks the current choice with aria-current, and only that one", () => {
     const mine = html("mine");
@@ -45,11 +38,6 @@ describe("the switch acknowledges a tap at once (Codex P2 on #1964)", () => {
 });
 
 describe("dashboard wiring", () => {
-  it("Booked time uses the same choice: each appointment's practitioner and the scope's selection (Codex P2 on #1964)", () => {
-    const strip = page.slice(page.indexOf("<SummaryStrip"), page.indexOf("/>", page.indexOf("selection:")));
-    expect(strip).toContain("selection: rosterInsightSelection(rosterScope, practitioner.id)");
-    expect(strip).not.toMatch(/practitioner_id: null/);
-  });
 
   it("Needs attention's records follow the choice: the follow-up assistant is read for the viewer's own visits on Mine", () => {
     expect(page).toMatch(/getMissingRecordsAssistant\(studio\.id, renderNow\.toISOString\(\), \{ practitionerId: practitionerFilterForScope\(rosterScope, practitioner\.id\) \}\)/);

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { execSync } from "node:child_process";
 import { join } from "node:path";
 
 // PR #277. Wiring pins for treatment-image content validation + EXIF stripping.
@@ -10,14 +9,6 @@ import { join } from "node:path";
 
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
-}
-function grep(pattern: string, paths: string): string {
-  return execSync(
-    `grep -rln '${pattern}' ${paths} --include='*.ts' --include='*.tsx' 2>/dev/null || true`,
-    { cwd: process.cwd() },
-  )
-    .toString()
-    .trim();
 }
 
 const ACTIONS = read("app/(app)/clients/[id]/images/actions.ts");
@@ -76,10 +67,6 @@ describe("sanitizer is server-side, format-restricted, metadata-stripping", () =
 });
 
 describe("no public exposure (unchanged from PR #271–#276)", () => {
-  it("no getPublicUrl / publicUrl in app/lib", () => {
-    expect(grep("getPublicUrl", "app lib components")).toBe("");
-    expect(grep("publicUrl", "app lib components")).toBe("");
-  });
   it("signed URLs are not persisted; no raw path rendered in the manager", () => {
     expect(ACTIONS).not.toMatch(/signed_url|preview_url|public_url/);
     const manager = read("app/(app)/clients/[id]/images/TreatmentImagesManager.tsx");

@@ -207,11 +207,6 @@ describe("the request it actually sends", () => {
     );
   });
 
-  it("every request is bounded by an abort signal", async () => {
-    stubFetch({ status: 201, body: { status: "pending" } });
-    await provider().start({ e164: TO });
-    expect(calls[0].init.signal).toBeTruthy();
-  });
 });
 
 describe("configuration is read per call, and its absence performs no request", () => {

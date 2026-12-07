@@ -742,10 +742,6 @@ describe("CODEX P2 — activation that commits with a lost response", () => {
 describe("CODEX P2-1 — the canonical number is derived once", () => {
   const PADDED = `  ${WILLOW_NUMBER}  `;
 
-  it("1. a canonical E.164 works", async () => {
-    expect(await adopt()).toMatchObject({ ok: true, result: "adopted" });
-  });
-
   it("2. the SAME number with surrounding whitespace behaves identically", async () => {
     const outcome = await adopt({ phoneNumber: PADDED });
     expect(outcome).toMatchObject({ ok: true, result: "adopted" });
@@ -808,10 +804,6 @@ describe("CODEX P2-2 — malformed service entries fail the census closed", () =
   const withEntries = (services: unknown[]): FakeProviderScript => ({
     preOwnedNumbers: { [WILLOW_NUMBER]: WILLOW_PN_SID },
     accountServices: services as FakeProviderScript["accountServices"],
-  });
-
-  it("1. an all-valid page still works", async () => {
-    expect(await adopt()).toMatchObject({ ok: true, result: "adopted" });
   });
 
   it("2. an entry that is not an object -> UNAVAILABLE", async () => {

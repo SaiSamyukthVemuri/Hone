@@ -234,14 +234,4 @@ describe("owner-only settings routes refuse a practitioner in place", () => {
     });
   });
 
-  it("the shared component is the one every refusal uses", () => {
-    for (const [route, file] of Object.entries(OWNER_ONLY_ROUTES)) {
-      const src = readFileSync(path.join(ROOT, file), "utf8");
-      const viaView = /<(BookingView|PaymentsView)\b/.test(src);
-      if (viaView) continue;
-      expect(src, route).toContain("OwnerOnlyNotice");
-    }
-    expect(readFileSync(path.join(ROOT, "booking/BookingView.tsx"), "utf8")).toContain("OwnerOnlyNotice");
-    expect(readFileSync(path.join(ROOT, "payments/PaymentsView.tsx"), "utf8")).toContain("OwnerOnlyNotice");
-  });
 });

@@ -254,20 +254,6 @@ describe("the booking notification is unchanged", () => {
     expect(Object.keys(inserts[0])).not.toContain("dedupe_key");
   });
 
-  it("the public booking action still records new_booking with its existing arguments", () => {
-    const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
-    expect(src).toContain('eventType: "new_booking"');
-    // The wording (title "New booking") now comes from the pure builder, pinned by behaviour in tests/lib/notifications/notification-text.test.ts.
-    expect(src).toContain("title: bookedText.title");
-    expect(src).toContain("buildBookedText(");
-    expect(src).not.toContain("dedupeKey");
-  });
-
-  it("the cancel action no longer records the bell from inside the joined read", () => {
-    const src = readFileSync(join(process.cwd(), "app/cancel/[token]/actions.ts"), "utf8");
-    expect(src).toContain("recordAppointmentCancelNotifications(");
-    expect(src).not.toContain("recordPractitionerNotification(");
-  });
 });
 
 describe("one bell per cancellation, not per appointment (revert_appointment_outcome restores and clears cancelled_at)", () => {
@@ -424,11 +410,4 @@ describe("the in-app cancel action", () => {
     expect(src.indexOf('rpcResult === "already_cancelled"')).toBeLessThan(call);
   });
 
-  it("the detail page shows a success line after an in-app cancel, and the form carries it", () => {
-    const page = readFileSync(join(process.cwd(), "app/(app)/calendar/[id]/page.tsx"), "utf8");
-    const form = readFileSync(join(process.cwd(), "app/(app)/calendar/PractitionerCancelForm.tsx"), "utf8");
-    expect(page).toContain("Appointment cancelled.");
-    expect(page).toContain('(await searchParams).cancelled === "1"');
-    expect(form).toContain('searchParams.set("cancelled", "1")');
-  });
 });

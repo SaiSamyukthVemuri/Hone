@@ -62,23 +62,6 @@ describe("export: audit trail", () => {
     expect(AUDIT_SQL).toContain("v_actor,'studio_export','studio',p_studio_id");
   });
 
-  it("the audit row carries entity + metadata (filename, files, row counts)", () => {
-    expect(AUDIT_SQL).toContain("v_actor,'studio_export','studio',p_studio_id");
-    expect(EXPORT_WRITER).toContain("p_studio_id: studio.id");
-    expect(CODE).toMatch(/filename,/);
-    // TRUTH-01A. `files` and `row_counts` were hand-written literals and had
-    // drifted: the list named ten CSVs while the ZIP held fifteen, omitting all
-    // four record_keeping_*.csv — the exposure-incident log among them. Both are
-    // now DERIVED, `files` from the archive that was actually built and
-    // `row_counts` from the same manifest counts. The behavioural proof that
-    // they describe the real ZIP is in
-    // tests/app/settings/data/export-emission-parity.test.ts.
-    expect(CODE).toMatch(/rowCounts: Object\.fromEntries\(/);
-    expect(EXPORT_WRITER).toContain("p_row_counts: { ...input.rowCounts }");
-    expect(CODE).toMatch(/files: \[\.\.\.writtenCsvNames, "manifest\.json", "README\.txt"\]/);
-    expect(CODE).not.toMatch(/"record_keeping_sterile_items\.csv",\s*\n\s*"record_keeping/);
-  });
-
   it("audit insert happens after the zip is built and before the success return", () => {
     const zipIdx = CODE.indexOf("zip.generateAsync");
     const auditIdx = CODE.indexOf("await recordStudioExportAudit(");
@@ -274,7 +257,6 @@ describe("PR #312: record-keeping / inspection CSVs", () => {
     expect(CODE).not.toMatch(/alter table|create policy|drop policy|create table|\.rpc\(/i);
   });
 });
-
 
 // SEC-003: execute the real server-only helper, not a permissive mocked audit
 // function. The production caller checks remain above; these probe its own

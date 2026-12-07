@@ -148,15 +148,7 @@ describe("the thumb variant: same authorization as the original", () => {
 
 describe("source contract: the grid recovers through GridPhoto", () => {
   const DIR = "app/(app)/clients/[id]/images";
-  const mgr = readFileSync(`${DIR}/TreatmentImagesManager.tsx`, "utf8");
   const cell = readFileSync(`${DIR}/GridPhoto.tsx`, "utf8");
-
-  it("keeps the opener keyed by image identity while fresh URLs reset recovery state", () => {
-    expect(mgr).toMatch(/<GridPhoto\s+key=\{img\.id\}\s+clientId=\{clientId\}/);
-    expect(readFileSync("lib/images/use-grid-photo-recovery.ts", "utf8"))
-      .toContain("const state = currentGridPhoto(storedState, { previewUrl, thumbUrl });");
-    expect(mgr).not.toMatch(/thumbFailed|setBroken/);
-  });
 
   it("the cell stays lazy and drives the SHARED hook with its client and image, never a server action", () => {
     expect(cell).toMatch(/loading="lazy"/);

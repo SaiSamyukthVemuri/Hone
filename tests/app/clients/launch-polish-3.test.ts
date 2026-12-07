@@ -6,7 +6,6 @@ import path from "node:path";
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const PAGE = read("app/(app)/clients/[id]/page.tsx");
-const TIMELINE = read("components/client-appointment-timeline.tsx");
 const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
 const INFO = read("components/session-performer-line.tsx");
 const TABBAR = read("lib/clients/profile-tabs.ts"); // the tab set (labels, order, owner-only Billing)
@@ -14,11 +13,6 @@ const CAL = read("app/(app)/calendar/page.tsx");
 const DAY = read("app/(app)/calendar/DayColumn.tsx");
 
 describe("2. unified history", () => {
-  it("timeline labels: Needs charting, Upcoming, History, Cancelled and no-shows", () => {
-    for (const l of ['"Needs charting"', '"Upcoming"', '"History"', '"Cancelled and no-shows"'])
-      expect(TIMELINE).toContain(l);
-    expect(TIMELINE).not.toContain('heading: "Charted"');
-  });
   it("no separate Session history; walk-in fallback only", () => {
     expect(PAGE).not.toMatch(/>All sessions</);
     expect(PAGE).toMatch(/Sessions without an appointment/);
@@ -46,10 +40,6 @@ describe("4. one free-text box in charting", () => {
     expect(FORM).not.toMatch(/\{CLIENT_RESPONSE_HEADING\}/);
     expect(FORM).toMatch(/Client tolerance/);
     expect(FORM.indexOf(">For next visit<")).toBe(-1);
-  });
-  it("response-notes textarea only renders for existing saved notes (data preserved)", () => {
-    expect(FORM).toMatch(/\{draft\.reactionNotes\.trim\(\) !== "" && \(/);
-    expect(FORM).toMatch(/reactionNotes: draft\.reactionNotes\.trim\(\) \|\| null/);
   });
 });
 

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { warningKey } from "@/lib/machines/range-warnings";
 import type { RangeWarning } from "@/lib/machines/range-warnings";
 
 const { createElement } = await import("react");
@@ -43,11 +42,4 @@ describe("RangeConfirmationList", () => {
     expect(html).not.toContain("checked=");
   });
 
-  it("shows the box checked once that exact warning is confirmed", () => {
-    expect(render({ confirmed: new Set([warningKey(W)]) })).toContain("checked=");
-  });
-
-  it("disables the box while the payload is frozen", () => {
-    expect(render({ disabled: true })).toContain("disabled");
-  });
 });

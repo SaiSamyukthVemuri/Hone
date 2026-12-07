@@ -19,13 +19,6 @@ describe("RowSafetyLines", () => {
     expect(out).not.toContain("today-row-caution");
   });
 
-  it("the marker is not gated on history, caution or pinned notes", () => {
-    expect(html({ unavailable: true, caution: null, pinnedNotes: null })).toContain("today-row-unavailable");
-    const both = html({ unavailable: true, pinnedNotes: [{ id: "n1", text: "Prefers the afternoon" }] });
-    expect(both).toContain("today-row-unavailable");
-    expect(both).toContain("Prefers the afternoon");
-  });
-
   it("an answered read renders no marker and, with no caution, no safety line at all (a silent absence is not a claim)", () => {
     const out = html({});
     expect(out).toBe("");

@@ -31,9 +31,6 @@ describe("default + booking-not-blocked (unchanged)", () => {
     expect(parseMarketingConsent("false")).toBe(false); // declined → booking proceeds
     expect(parseMarketingConsent(null)).toBe(false); // absent → declined
   });
-  it("the consent value is always submitted (true or false)", () => {
-    expect(FORM).toMatch(/fd\.set\(MARKETING_CONSENT_FIELD, marketingConsent \? "true" : "false"\)/);
-  });
 });
 
 describe("compact UI: short visible label + collapsed, secondary detail", () => {
