@@ -3,7 +3,7 @@
   "migrations": {
     "count": 305,
     "last": "0436_studio_identity_guard.sql",
-    "sha256": "a722b0d88dfceed6d2a950b57ba932adff8db89cc2b2fba8898c8a27adeced03"
+    "sha256": "d6a67be76ee947903111b8faf73c3e4e8de1d02bb97394b8dd229ca593aeead7"
   },
   "public": {
     "tables": [

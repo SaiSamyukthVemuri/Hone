@@ -2,16 +2,17 @@ import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
-  INVISIBLE_NAME_CHARS,
+  LOOKALIKES,
   RESERVED_STUDIO_NAME_RE,
   RESERVED_STUDIO_SLUGS,
   RESERVED_STUDIO_SLUG_PREFIX,
   STUDIO_SLUG_RE,
-  foldStudioName,
   isReservedStudioName,
   isReservedStudioSlug,
 } from "@/lib/studios/reserved-identity";
 import { parseNewStudioInput } from "@/lib/studios/new-studio";
+// @ts-expect-error - .mjs utility ships without type declarations
+import { defaultIgnorableSqlClass } from "../../../scripts/default-ignorable-sql-class.mjs";
 
 // AUD1878-04: a self-serve buyer must not be able to give their studio a booking link or a name that reads as
 // Hone's own. The app refuses through lib/studios/reserved-identity.ts; migration 0436 refuses the same values
@@ -42,10 +43,34 @@ describe("the reserved slug list agrees with migration 0436", () => {
     expect(SQL).toContain(`'${STUDIO_SLUG_RE.source}'`);
   });
 
-  it("strips the same invisible, bidi and variation-selector characters as the app", () => {
+  it("strips exactly the Unicode Default_Ignorable code points, rebuilt from the property now", () => {
+    const ranges: Array<[number, number]> = [];
+    let start = -1;
+    for (let cp = 0; cp <= 0x110000; cp += 1) {
+      const hit = cp < 0x110000 && /\p{Default_Ignorable_Code_Point}/u.test(String.fromCodePoint(cp));
+      if (hit && start < 0) start = cp;
+      if (!hit && start >= 0) {
+        ranges.push([start, cp - 1]);
+        start = -1;
+      }
+    }
+    const esc = (cp: number) =>
+      cp > 0xffff ? `\\U${cp.toString(16).toUpperCase().padStart(8, "0")}` : `\\u${cp.toString(16).toUpperCase().padStart(4, "0")}`;
+    const rebuilt = ranges.map(([a, b]) => (a === b ? esc(a) : `${esc(a)}-${esc(b)}`)).join("");
     const m = /regexp_replace\(p_name, '\[([^\]]+)\]', '', 'g'\)/.exec(SQL);
     expect(m, "0436 strips one character class from the name").not.toBeNull();
-    expect(m![1]).toBe(`${INVISIBLE_NAME_CHARS}\\U000E0000-\\U000E007F\\U000E0100-\\U000E01EF`);
+    expect(m![1]).toBe(rebuilt);
+    expect(defaultIgnorableSqlClass()).toBe(rebuilt);
+  });
+
+  it("refuses Hone with ANY Default_Ignorable code point inside the word", () => {
+    const missed: string[] = [];
+    for (let cp = 0; cp < 0x110000; cp += 1) {
+      const c = String.fromCodePoint(cp);
+      if (!/\p{Default_Ignorable_Code_Point}/u.test(c)) continue;
+      if (!isReservedStudioName(`Ho${c}ne Support`)) missed.push(cp.toString(16));
+    }
+    expect(missed).toEqual([]);
   });
 
   it("judges the folded name with the same final pattern and leading strip as the app", () => {
@@ -59,12 +84,15 @@ describe("the reserved slug list agrees with migration 0436", () => {
     }
   });
 
-  it("folds the same lookalike letters as the app", () => {
+  it("folds the same lookalike letters as the app, in both directions", () => {
     const m = /translate\(s, '([^']+)', '([^']+)'\)/.exec(SQL);
     expect(m).not.toBeNull();
     const [from, to] = [[...m![1]], [...m![2]]];
     expect(from).toHaveLength(to.length);
-    for (let i = 0; i < from.length; i += 1) expect(foldStudioName(`x${from[i]}`)).toBe(`x${to[i]}`);
+    const sqlMap = Object.fromEntries(from.map((c, i) => [c, to[i]]));
+    expect(sqlMap).toEqual({ ...LOOKALIKES });
+    expect(LOOKALIKES["\u03B7"]).toBe("n");
+    expect(LOOKALIKES["\u0397"]).toBe("h");
   });
 });
 
@@ -117,9 +145,10 @@ describe("the reserved studio name rule", () => {
     "H\u180Eone Support", // Mongolian vowel separator
     "\u04BBone Support", // Cyrillic shha
     "\u04BAone Support", // Cyrillic capital shha
+    "Ho\u03B7e Support", // Greek small eta, drawn like n
   ])("refuses %j", (name) => expect(isReservedStudioName(name)).toBe(true));
 
-  it.each(["Honest Physio", "Honey Laser", "Studio Hone", "Phone Spa", "Hone2Fit", "Willow"])("allows %j", (name) =>
+  it.each(["Honest Physio", "Honey Laser", "Studio Hone", "Phone Spa", "Hone2Fit", "Willow", "H\u00F6ne Studio"])("allows %j", (name) =>
     expect(isReservedStudioName(name)).toBe(false),
   );
 });

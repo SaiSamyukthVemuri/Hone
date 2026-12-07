@@ -95,17 +95,15 @@ export function isReservedStudioSlug(slug: string): boolean {
   return RESERVED_SET.has(slug) || slug.startsWith(RESERVED_STUDIO_SLUG_PREFIX);
 }
 
-export const INVISIBLE_NAME_CHARS =
-  "\\u00AD\\u034F\\u061C\\u17B4\\u17B5\\u180B-\\u180F\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u206F\\uFE00-\\uFE0F\\uFEFF";
-const INVISIBLE = new RegExp(`[${INVISIBLE_NAME_CHARS}]|[\\u{E0000}-\\u{E007F}\\u{E0100}-\\u{E01EF}]`, "gu");
+const INVISIBLE = /\p{Default_Ignorable_Code_Point}/gu;
 
-const LOOKALIKES: Readonly<Record<string, string>> = {
+export const LOOKALIKES: Readonly<Record<string, string>> = {
   "\u041D": "h",
   "\u04BA": "h",
   "\u04BB": "h",
   "\u043D": "h",
   "\u0397": "h",
-  "\u03B7": "h",
+  "\u03B7": "n",
   "\u041E": "o",
   "\u043E": "o",
   "\u039F": "o",
