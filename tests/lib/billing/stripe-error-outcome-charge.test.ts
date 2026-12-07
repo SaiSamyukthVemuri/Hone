@@ -714,7 +714,7 @@ describe("B3: a pending attempt with no PaymentIntent id is re-sent only while S
 // card. failed frees the session, a new attempt gets a new key, and a second run
 // charges the client again. Driven through the real SDK with a fake fetch.
 describe("B3: an SDK resend that is refused never frees an attempt whose first send was lost", () => {
-  function sdkWithLostFirstSend(refusal: { status: number; body: unknown }, lost: () => Error = () => new TypeError("fetch failed: the connection closed after Stripe accepted the request"), options: Stripe.StripeConfig = {}) {
+  function sdkWithLostFirstSend(refusal: { status: number; body: unknown }, lost: () => Error = () => new TypeError("fetch failed: the connection closed after Stripe accepted the request"), options: ConstructorParameters<typeof Stripe>[1] = {}) {
     let sends = 0;
     const fetchFn = async () => {
       sends += 1;
