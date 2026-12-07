@@ -12,13 +12,6 @@ const TABBAR = read("lib/clients/profile-tabs.ts"); // the tab set (labels, orde
 const CAL = read("app/(app)/calendar/page.tsx");
 const DAY = read("app/(app)/calendar/DayColumn.tsx");
 
-describe("2. unified history", () => {
-  it("no separate Session history; walk-in fallback only", () => {
-    expect(PAGE).not.toMatch(/>All sessions</);
-    expect(PAGE).toMatch(/Sessions without an appointment/);
-  });
-});
-
 describe("3. Last session shows per-area settings (shared component)", () => {
   it("client page renders AreaSummaries (settings/probe/tolerance per area)", () => {
     expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);

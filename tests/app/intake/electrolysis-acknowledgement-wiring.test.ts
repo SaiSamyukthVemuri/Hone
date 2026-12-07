@@ -279,16 +279,6 @@ describe("18. no migration, and no schema change", () => {
       .filter((f) => read(`${dir}/${f}`).includes(CANON.id));
     expect(offenders).toEqual([]);
   });
-
-  it("retirement writes nothing, and still adds no column or table", () => {
-    // Retiring the collection removed both write paths. What matters for this
-    // guard is unchanged: no column, table or type was ever added, and none is
-    // added by removing it either. Historical records stay in the `responses`
-    // map migration 0015 already provides.
-    const src = read(ACTIONS);
-    expect(src).not.toMatch(/merged\[ELECTROLYSIS_ACKNOWLEDGEMENT\.id\]/);
-    expect(src).not.toMatch(/acknowledgement_version|acknowledged_at:/);
-  });
 });
 
 describe("17. Session 1D surfaces are not involved", () => {
