@@ -1,0 +1,73 @@
+"use client";
+
+import { usePathname, useSearchParams } from "next/navigation";
+import { useEffect, useState } from "react";
+
+// Constraint: presentation only; it never starts or cancels a navigation, and the safety timeout always clears it.
+
+type Phase = "idle" | "loading" | "done";
+
+const SAFETY_MS = 12_000;
+const FADE_MS = 200;
+
+function isInAppNavigation(event: MouseEvent): boolean {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
+  const target = event.target;
+  if (!(target instanceof Element)) return false;
+  const anchor = target.closest("a[href]");
+  if (!(anchor instanceof HTMLAnchorElement)) return false;
+  if (anchor.target && anchor.target !== "_self") return false;
+  if (anchor.hasAttribute("download")) return false;
+  if (anchor.getAttribute("aria-disabled") === "true") return false;
+  const url = new URL(anchor.href, window.location.href);
+  if (url.origin !== window.location.origin) return false;
+  return url.pathname !== window.location.pathname || url.search !== window.location.search;
+}
+
+export function NavigationProgress() {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const urlKey = `${pathname}?${searchParams?.toString() ?? ""}`;
+  const [phase, setPhase] = useState<Phase>("idle");
+
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      if (isInAppNavigation(event)) setPhase("loading");
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, []);
+
+  useEffect(() => {
+    setPhase((current) => (current === "loading" ? "done" : current));
+  }, [urlKey]);
+
+  useEffect(() => {
+    if (phase === "idle") return;
+    const timer = setTimeout(() => setPhase("idle"), phase === "done" ? FADE_MS : SAFETY_MS);
+    return () => clearTimeout(timer);
+  }, [phase]);
+
+  return (
+    <div
+      aria-hidden="true"
+      data-testid="navigation-progress"
+      data-phase={phase}
+      className="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 print:hidden"
+    >
+      <div
+        className="h-full bg-[var(--color-accent)] dark:bg-neutral-100 motion-reduce:transition-none"
+        style={{
+          width: phase === "idle" ? "0%" : phase === "loading" ? "85%" : "100%",
+          opacity: phase === "idle" ? 0 : 1,
+          transition:
+            phase === "loading"
+              ? "width 8s cubic-bezier(0.1, 0.7, 0.2, 1), opacity 0ms"
+              : phase === "done"
+                ? `width ${FADE_MS}ms ease-out, opacity ${FADE_MS}ms ease-out ${FADE_MS / 2}ms`
+                : "none",
+        }}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// NAV-SPEED-01: an in-app link click paints the bar at once (the under-100 ms
+// acknowledgement), the bar finishes when the URL changes, and clicks that do
+// not navigate in-app never start it.
+
+const nav = vi.hoisted(() => ({ pathname: "/dashboard", search: "" }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(nav.search),
+}));
+
+import { NavigationProgress } from "@/app/(app)/NavigationProgress";
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+
+const render = () => act(() => root!.render(createElement(NavigationProgress)));
+const phase = () => document.querySelector('[data-testid="navigation-progress"]')?.getAttribute("data-phase");
+
+function link(href: string, attrs: Record<string, string> = {}) {
+  const a = document.createElement("a");
+  a.href = href;
+  for (const [k, v] of Object.entries(attrs)) a.setAttribute(k, v);
+  a.textContent = "go";
+  // Next's <Link> cancels the default and routes client-side; mirror that so
+  // jsdom does not try to navigate.
+  a.addEventListener("click", (e) => e.preventDefault());
+  document.body.append(a);
+  return a;
+}
+
+function click(el: Element, init: MouseEventInit = {}) {
+  act(() => {
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ...init }));
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  window.history.replaceState(null, "", "/dashboard");
+  nav.pathname = "/dashboard";
+  nav.search = "";
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  render();
+});
+afterEach(() => {
+  act(() => root?.unmount());
+  document.body.innerHTML = "";
+  root = null;
+  host = null;
+  vi.useRealTimers();
+});
+
+describe("the navigation progress bar", () => {
+  it("starts on the click itself, before any response", () => {
+    click(link("/clients"));
+    expect(phase()).toBe("loading");
+  });
+
+  it("finishes when the URL changes, then clears", () => {
+    click(link("/clients"));
+    nav.pathname = "/clients";
+    render();
+    expect(phase()).toBe("done");
+    act(() => {
+      vi.advanceTimersByTime(250);
+    });
+    expect(phase()).toBe("idle");
+  });
+
+  it("treats a query-only change as a navigation", () => {
+    click(link("/dashboard?day=2026-12-08"));
+    expect(phase()).toBe("loading");
+    nav.search = "day=2026-12-08";
+    render();
+    expect(phase()).toBe("done");
+  });
+
+  it("never starts for clicks that do not navigate in-app", () => {
+    click(link("/dashboard"));
+    click(link("/dashboard#notes"));
+    click(link("https://example.test/elsewhere"));
+    click(link("/clients", { target: "_blank" }));
+    click(link("/receipt.pdf", { download: "" }));
+    click(link("/clients"), { metaKey: true });
+    click(link("/clients"), { button: 1 });
+    expect(phase()).toBe("idle");
+  });
+
+  it("clears itself if a click never navigates", () => {
+    click(link("/clients"));
+    act(() => {
+      vi.advanceTimersByTime(12_000);
+    });
+    expect(phase()).toBe("idle");
+  });
+});

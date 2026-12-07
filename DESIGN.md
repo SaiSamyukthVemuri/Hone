@@ -156,7 +156,8 @@ Three notes an agent will otherwise get wrong:
   and acknowledges **silently nothing**. 2d exists for exactly that case.
   **Prefer 2c everywhere the control survives its own press**, and do not widen
   2d beyond the two surfaces it names — a product-wide navigation vocabulary is
-  UX-03, which is not adopted.
+  UX-03, which is not adopted (NAV-SPEED-01's single visual progress bar is the
+  bounded exception, below).
 
 ---
 
@@ -243,6 +244,27 @@ route-progress indicator, no shell-level navigation provider, no global
 navigation vocabulary, and no licence to convert the product's other links.
 Generalising this mechanism is UX-03's decision to make, and it has not been
 made.
+
+**NAV-SPEED-01 is AUTHORIZED** by owner product ruling of 2026-12-07 ("every
+interaction and button under 100 ms"). Like NAV-ACK-01 it is a **bounded**
+decision, and it does **not** adopt the rest of UX-03 Navigation Identity. Its
+entire scope is three mechanisms:
+
+- **One product-wide route-progress indicator**, `app/(app)/NavigationProgress.tsx`,
+  mounted once in the app shell. It is a visual, `aria-hidden` acknowledgement
+  painted on any in-app link click. It starts no navigation, and it replaces no
+  control's own acknowledgement: contracts 2c and 2d remain the per-control
+  leaves and the screen-reader voice.
+- **A 30-second client router cache** (`experimental.staleTimes` `dynamic: 30`,
+  `static: 30` in `next.config.ts`). The owner accepted the trade-off: a
+  colleague's change can take up to 30 s to appear on a page already visited.
+  The viewer's own server-action mutations, and any action that sets a cookie
+  (sign-out, studio switch), purge the cache as before.
+- **Hover/touch prefetch of the primary navigation** (`unstable_dynamicOnHover`
+  on `PrimaryNavLink` and the mobile menu's links).
+
+It creates no licence to convert other links, and no shell-level navigation
+provider.
 
 **SESSION-START-01 is AUTHORIZED** — also a **bounded LAW 4 repair**, by owner
 product ruling of 2026-09-18 ("session start responsiveness first"), and also
