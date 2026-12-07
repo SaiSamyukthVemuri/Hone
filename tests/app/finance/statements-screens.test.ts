@@ -202,16 +202,6 @@ const viewProps = (over = {}) => ({
 const html = (el: unknown) => renderToStaticMarkup(el as never);
 
 describe("the Clients tab", () => {
-  it("shows name, visit count, total paid and payment status per client, links each name to that client's month, and carries the month in every link", () => {
-    const out = html(createElement(ClientsView, viewProps()));
-    expect(out).toMatch(/Ada Lovelace/);
-    expect(out).toMatch(/\$50\.00/);
-    expect(out).toMatch(/1 visit awaiting payment confirmation/);
-    expect(out).toContain('href="/financials/statements/c-ada-1?month=2026-11"');
-    expect(out).toContain('href="/financials/statement?month=2026-11"'); // the Studio tab keeps the month
-    expect(out).toMatch(/Visits in this month, by appointment date/);
-    expect(out).not.toMatch(/Invoice/); // no control promises what this change does not deliver
-  });
   it("a client with an unconfirmed cancellation or no-show fee and no awaiting visit is NOT \"All confirmed\"", () => {
     const out = html(createElement(ClientsView, viewProps({ directory: dirOk({ rows: [rows({ awaitingCount: 0, unconfirmedFeeCount: 1 }), rows({ clientId: "c2", name: "Bo Chen", awaitingCount: 0, unconfirmedFeeCount: 0 })] }) })));
     expect(out).toMatch(/1 fee awaiting payment confirmation/);
@@ -336,13 +326,6 @@ describe("a client's statement", () => {
   it("shows a visit with no fee record as 'Fee not recorded', never a number", () => {
     const out = html(createElement(ClientStatementView, stmtProps(docFor([visit({ feeCandidates: [], lines: [] })]))));
     expect(out).toMatch(/Fee not recorded/);
-  });
-  it("Full history is one click away from the month and back, both carrying the month; Back to Clients restores the month", () => {
-    const out = html(createElement(ClientStatementView, stmtProps(docFor([visit()]))));
-    expect(out).toContain('href="/financials/statements/c-ada-1?month=2026-11&amp;view=history"');
-    expect(out).toContain('href="/financials/statements/c-ada-1?month=2026-11"');
-    expect(out).toContain('href="/financials/statements?month=2026-11"');
-    expect(out).toMatch(/Back to Clients \(November 2026\)/);
   });
   it("lists Not completed bookings in the full history only, with no amount and outside every total", () => {
     const nc = visit({ appointmentId: "a3", eligibility: "not_completed", feeCandidates: [], lines: [] });

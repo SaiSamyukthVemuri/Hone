@@ -17,9 +17,10 @@ import { normalizePhoneForSms } from "./phone";
 // only for purposes the client already agreed to with the studio: the verdict needs BOTH a consent row for the purpose AND no un-lifted STOP,
 // so "restores only previously agreed purposes" is not separate logic. A START never creates consent. There is no elapsed-time reset.
 //
-// STOP SCOPE (Sam, 4 Dec 2026): a STOP to sender X blocks every text from X to that phone (queued reminders included) and has no effect
-// on another sender's number. A STOP whose sender is unknown (legacy backfill, unusable To) blocks every sender and is never lifted, and
-// when the OUTBOUND sender cannot be named any standing STOP blocks (fail closed).
+// STOP SCOPE (Sam, 7 Dec 2026, replacing the 4 Dec per-sender scope): a STOP to any number blocks every text to that phone from every
+// number (queued reminders included). START restores only the number that received it; another number stays blocked until the phone
+// sends START to it. A STOP whose sender is unknown (legacy backfill, unusable To) blocks every sender until its scope is resolved: no START
+// and no consent row lifts it. When the OUTBOUND sender cannot be named, any standing STOP blocks (fail closed).
 //
 // OLD CONSENT (Sam, 4 Dec 2026): a consent is sendable only with the phone AND the wording text and version. One recorded only on the
 // client row has none of them: `needs_fresh_consent`, distinct from never having agreed, so a later re-consent request can find them.
@@ -76,7 +77,8 @@ export type SmsPermissionFacts = {
 };
 
 export type SmsVerdictReason = "invalid_phone" | "stopped" | "needs_fresh_consent" | "no_consent_for_purpose";
-export type SmsVerdict = { ok: true } | { ok: false; reason: SmsVerdictReason };
+/** `grace: true` marks a send allowed only by the legacy-consent grace (lib/sms/legacy-consent-grace.ts); it is counted and logged. */
+export type SmsVerdict = { ok: true; grace?: true } | { ok: false; reason: SmsVerdictReason };
 
 function ms(iso: string | null): number | null {
   if (iso === null) return null;
@@ -94,32 +96,40 @@ function senderStopStands(k: SenderKeywordFacts): boolean {
   return start === null || start <= stop;
 }
 
+/** The latest START on `sender` for this phone (ms), null when there is none; NaN when its time is unreadable (fails closed below). */
+function startOn(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string): number | null {
+  const own = keywords.find((k) => k.sender === sender);
+  if (!own || own.lastStartAt === null) return null;
+  return ms(own.lastStartAt) ?? Number.NaN;
+}
+
 /**
  * Whether a STOP blocks texting this phone from `sender` (E.164, or null when the outbound sender cannot be named). Pure.
- * `freshConsentAt`: the time of this studio's latest VERIFIED worded consent for the purpose being sent (ms), or null. Under Sam's
- * rulings (4 Dec 2026, option A + verified phone) it is the ONLY thing that lifts an unknown-sender STOP (the legacy shared-number STOPs,
- * and a row-only stamp), and only for that studio and purpose and only when it is later than the STOP; a START never does, and an
- * unverified consent never does. No PR1 path writes a verified consent ("verified re-consent" is a follow-up PR).
+ *
+ * SAM'S RULES (7 Dec 2026).
+ *   - STOP is phone-wide: a STOP sent to ANY number blocks texts from every number.
+ *   - START restores ONLY the number that received it. A STOP to X blocks Y until the phone sends START to Y after that STOP (a tie, or an
+ *     unreadable time, fails closed). A START to X lifts X's own STOP and nothing else.
+ *   - A STOP whose sender is unknown (legacy backfill, unusable To, a shared-number STOP after 0427) stays suppressed until its scope is
+ *     resolved: no START lifts it, and neither does a worded consent, because 0409's consent rows name the studio but not the sending
+ *     number (written re-consent must name both).
+ * With no outbound sender named (one shared number, picked by a Messaging Service), any standing STOP blocks.
  */
-export function stopBlocks(
-  keywords: ReadonlyArray<SenderKeywordFacts>,
-  sender: string | null,
-  freshConsentAt: number | boolean | null = null,
-): boolean {
+export function stopBlocks(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string | null): boolean {
   for (const k of keywords) {
-    if (!senderStopStands(k)) continue;
     if (k.sender === null) {
-      // A boolean is SQL's answer (microseconds); a number is a hand-built fixture's time.
-      if (typeof freshConsentAt === "boolean") {
-        if (freshConsentAt) continue;
-        return true;
-      }
-      const stop = ms(k.lastStopAt);
-      if (stop !== null && freshConsentAt !== null && freshConsentAt > stop) continue;
-      return true;
+      if (senderStopStands(k)) return true;
+      continue;
     }
-    // An unknown OUTBOUND sender can never be shown to be "a different sender": it blocks.
-    if (sender === null || k.sender === sender) return true;
+    if (sender === null || k.sender === sender) {
+      if (senderStopStands(k)) return true;
+      continue;
+    }
+    // A STOP to ANOTHER number: lifted for `sender` only by a START to `sender` strictly later than it.
+    if (k.lastStopAt === null) continue;
+    const stop = ms(k.lastStopAt);
+    const start = startOn(keywords, sender);
+    if (stop === null || start === null || Number.isNaN(start) || start <= stop) return true;
   }
   return false;
 }
@@ -128,19 +138,11 @@ export function stopBlocks(
  * A Twilio STOP stamped on the client row at `rowStopAt` stands unless the ledger holds a START for this phone LATER than the stamp, from
  * the sender being checked (any sender when the outbound sender is unknown). This closes the deploy window: a STOP handled by the
  * pre-0410 route, or one whose From the ledger could not normalize, exists only as a row stamp, and must still block. An unreadable
- * stamp time fails closed.
+ * stamp time fails closed. No consent lifts a stamp (Sam, 7 Dec 2026: an unknown-scope STOP stays until its scope is resolved).
  */
-export function rowStopStands(
-  keywords: ReadonlyArray<SenderKeywordFacts>,
-  sender: string | null,
-  rowStopAt: string | null,
-  freshConsentAt: number | boolean | null = null,
-): boolean {
+export function rowStopStands(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string | null, rowStopAt: string | null): boolean {
   if (rowStopAt === null) return false;
-  // The stamp's sender is unknown, so (as for any unknown-sender STOP) a later VERIFIED worded consent to this studio also lifts it here.
-  if (freshConsentAt === true) return false;
   const stamped = ms(rowStopAt);
-  if (typeof freshConsentAt === "number" && stamped !== null && freshConsentAt > stamped) return false;
   return !keywords.some((k) => {
     if (!(sender === null || k.sender === sender)) return false;
     // SQL's answer when the facts were read with this stamp; otherwise (a fixture) the times, a tie failing closed.
@@ -154,19 +156,18 @@ export function rowStopStands(
 /** The send-time verdict. Pure. `rowStopAt`: the client row's Twilio-STOP stamp, when it has one. */
 export function smsSendVerdict(
   facts: SmsPermissionFacts,
-  input: { purpose: SmsConsentPurpose; sender: string | null; rowStopAt?: string | null },
+  input: { purpose: SmsConsentPurpose; sender: string | null; rowStopAt?: string | null; legacyGrace?: boolean },
 ): SmsVerdict {
   if (!facts.phone) return { ok: false, reason: "invalid_phone" };
-  // Only a VERIFIED consent can lift an unknown-sender STOP or a row-only stamp. SQL's booleans when the facts came from the database
-  // (no ordering decision on JavaScript milliseconds); a fixture's times otherwise.
-  const consentAt = ms(facts.verifiedConsentAt?.[input.purpose] ?? null);
-  const liftsUnknown = facts.verifiedAfterUnknownStop ? (facts.verifiedAfterUnknownStop[input.purpose] ?? false) : consentAt;
-  const liftsStamp = facts.verifiedAfterRowStamp ? (facts.verifiedAfterRowStamp[input.purpose] ?? false) : consentAt;
-  if (stopBlocks(facts.keywords, input.sender, liftsUnknown)) return { ok: false, reason: "stopped" };
-  if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null, liftsStamp)) return { ok: false, reason: "stopped" };
+  if (stopBlocks(facts.keywords, input.sender)) return { ok: false, reason: "stopped" };
+  if (rowStopStands(facts.keywords, input.sender, input.rowStopAt ?? null)) return { ok: false, reason: "stopped" };
   if (facts.purposes.includes(input.purpose)) return { ok: true };
   // No worded consent for this purpose. An old row-only consent means "ask again", not "never agreed".
-  if (facts.purposes.length === 0 && facts.unwordedConsent) return { ok: false, reason: "needs_fresh_consent" };
+  // The legacy-consent grace (transition plan Option 1) applies only HERE: after both STOP checks above, only to a legacy row-only
+  // consent with no worded consent for any purpose, and only for the appointment purposes this verdict is typed to.
+  if (facts.purposes.length === 0 && facts.unwordedConsent) {
+    return input.legacyGrace === true ? { ok: true, grace: true } : { ok: false, reason: "needs_fresh_consent" };
+  }
   return { ok: false, reason: "no_consent_for_purpose" };
 }
 
@@ -271,9 +272,26 @@ export function decideStop(input: KeywordInput): StopDecision {
 }
 
 /**
- * START: lifts the STOP on the number it arrived on, for this phone, and restores exactly the purposes the client already agreed to with
+ * Whether a START to `number` lifts anything for that number: its own STOP still stands, or a STOP to another known number is later than
+ * `number`'s latest START (STOP is phone-wide; START restores only the number that received it). An unknown-sender STOP is never lifted
+ * by START, so it does not count. The SQL twin is 0410 record_sms_keyword (by sequence there).
+ */
+function startLifts(keywords: ReadonlyArray<SenderKeywordFacts>, number: string): boolean {
+  const own = keywords.find((k) => k.sender === number);
+  if (own && senderStopStands(own)) return true;
+  const start = startOn(keywords, number);
+  return keywords.some((k) => {
+    if (k.sender === null || k.sender === number || k.lastStopAt === null) return false;
+    const stop = ms(k.lastStopAt);
+    return stop === null || start === null || Number.isNaN(start) || start <= stop;
+  });
+}
+
+/**
+ * START: lifts the block on the number it arrived on, for this phone, and restores exactly the purposes the client already agreed to with
  * that studio (`agreedPurposes`, from the consent ledger). It never grants a purpose and takes no clock: any elapsed time restores.
- * Nothing is restored (noop) when no STOP stands on THAT number (never stopped, already restored, or stopped only on another number).
+ * It restores ONLY that number (Sam, 7 Dec 2026): a STOP to another number still blocks every other number. Nothing is restored (noop)
+ * when nothing blocks THAT number (never stopped, already restored) or only an unknown-sender STOP stands.
  */
 export function decideStart(
   input: KeywordInput & { agreedPurposes: ReadonlyArray<SmsConsentPurpose>; keywords: ReadonlyArray<SenderKeywordFacts> },
@@ -282,8 +300,7 @@ export function decideStart(
   const number = normalizePhoneForSms(input.studioNumber);
   if (!phone || !number) return { outcome: "noop", restoredPurposes: [] };
   if (input.messageSid && input.recordedMessageSids.has(input.messageSid)) return { outcome: "duplicate", restoredPurposes: [] };
-  const own = input.keywords.find((k) => k.sender === number);
-  if (!own || !senderStopStands(own)) return { outcome: "noop", restoredPurposes: [] };
+  if (!startLifts(input.keywords, number)) return { outcome: "noop", restoredPurposes: [] };
   const restored = SMS_CONSENT_PURPOSES.filter((p) => input.agreedPurposes.includes(p));
   return { outcome: "restored", restoredPurposes: restored };
 }

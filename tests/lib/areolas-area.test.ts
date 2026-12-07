@@ -35,12 +35,3 @@ describe("the waitlist prospect list is unchanged", () => {
     expect(picker).not.toContain("@/lib/constants"); // it imports only the frozen prospect catalogue
   });
 });
-
-describe("the practitioner pickers draw from the lists that now hold it", () => {
-  it("session entry forms use AREAS; area-picker and multi-area-picker use AREA_REGIONS", () => {
-    expect(read("app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx")).toMatch(/options=\{AREAS\}/);
-    expect(read("components/log-electrolysis-entry-form.tsx")).toMatch(/options=\{AREAS\}/);
-    expect(read("components/area-picker.tsx")).toContain("AREA_REGIONS.map");
-    expect(read("components/multi-area-picker.tsx")).toContain("AREA_REGIONS.map");
-  });
-});

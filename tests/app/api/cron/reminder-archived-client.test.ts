@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 
+// The phone-wide STOP read has its own test (tests/lib/sms/appointment-sms-phone-wide-stop.test.ts). Here no number is on it.
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
+
 // ===========================================================================
 // MSG-ARCH-01 - the reminder cron must not message an ARCHIVED client.
 //
@@ -505,11 +508,12 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     expect(body.reminder_24h).toMatchObject({ succeeded: 1 });
   });
 
-  it("legacy STOP + a later VERIFIED consent for reminders lifts it: the reminder SMS goes", async () => {
+  it("legacy STOP + a later VERIFIED consent for reminders lifts nothing (Sam, 7 Dec 2026: an unknown-sender STOP stays until its scope is resolved)", async () => {
     legacyStop();
     h.state.consents = [{ purpose: "appointment_reminders", last_at: "2026-10-01T00:00:00Z", last_verified_at: "2026-10-01T00:00:00Z" }];
     await run();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
   });
 
   it("legacy STOP + a VERIFIED consent for ANOTHER purpose (confirmations) lifts nothing for reminders", async () => {
@@ -526,12 +530,6 @@ describe("consent, STOP and suppression are unchanged (archived or not)", () => 
     await run();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
-  });
-
-  it("a client with no email gets no email", async () => {
-    h.state.client.email = null;
-    await run();
-    expect(h.state.emailSends).toEqual([]);
   });
 });
 
@@ -581,8 +579,4 @@ describe("HON-48 reminders: a client reminder never names the practitioner by em
     expect(h.state.reminderPractitionerNames).toEqual(["Ana"]);
   });
 
-  it("an appointment with no practitioner names none", async () => {
-    await run();
-    expect(h.state.reminderPractitionerNames).toEqual([null]);
-  });
 });

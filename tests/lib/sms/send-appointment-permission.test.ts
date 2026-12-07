@@ -8,6 +8,9 @@ import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 // database (the facts RPC answers as configured) and the network.
 
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
+// The phone-wide STOP read (#2047, appointment scope) has its own suite: tests/lib/sms/appointment-sms-phone-wide-stop.test.ts. Here no
+// number is on it, so this suite pins the per-studio verdict alone.
+vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 
 const SENDER = "+15550001111";
 const SID = `SM${"0f".repeat(16)}`;

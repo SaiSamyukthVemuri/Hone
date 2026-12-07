@@ -211,7 +211,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   if (isStartKeyword(body)) {
-    // START lifts only a STOP standing on (To, From); it writes nothing otherwise. No row is touched and no consent is created.
+    // START lifts the block on To only (Sam, 7 Dec 2026: START restores only the number that received it); it writes nothing otherwise. No row is touched and no consent is created.
     const startAdmin = createAdminClient();
     const recorded = await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
     if (recorded === "error") {
@@ -235,7 +235,7 @@ export async function POST(req: Request): Promise<Response> {
     }
     // THE REPLY TELLS ONLY WHAT IS TRUE (Sam, 4 Dec 2026): "back on" only after the send verdict is read back ok for an agreed purpose;
     // "can't turn texts back on" while another block stands; nothing when nothing was stopped or the read-back failed.
-    const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from) : null;
+    const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from, to) : null;
     const reply = chooseStartReply({
       outcome: recorded === "restored" ? "restored" : recorded === "duplicate" ? "duplicate" : "noop",
       readBack: readBack && readBack.ok ? { resumes: readBack.resumes, stillBlocked: readBack.stillBlocked } : null,
@@ -344,6 +344,10 @@ export async function POST(req: Request): Promise<Response> {
   // lifted by a later START on its sender (a retry arriving after the person's START), no row is stamped at all. A STOP with no ledger
   // event (no usable number, no MessageSid) keeps the request time.
   let optedAt = new Date().toISOString();
+  // Codex P2 4817943154: a LIFTED STOP is a retry that arrived after the person's START (its first attempt recorded the ledger, then a
+  // stamp failed and answered 500). START restores appointment texts only, never waitlist texts, so the waitlist suppression below must
+  // still be finished at the STOP's own time; only the client (appointment) stamps are skipped.
+  let stopLifted = false;
   if (messageSid && (stopRecorded === "recorded" || stopRecorded === "duplicate")) {
     const event = await readStopEventState(admin, messageSid);
     if (!event.ok) {
@@ -352,7 +356,7 @@ export async function POST(req: Request): Promise<Response> {
     }
     if (event.state?.lifted) {
       logEvent("twilio_inbound_stop_already_lifted", { messageSid });
-      return twimlResponse(EMPTY_TWIML);
+      stopLifted = true;
     }
     if (event.state) optedAt = new Date(event.state.occurredAt).toISOString();
   }
@@ -373,7 +377,7 @@ export async function POST(req: Request): Promise<Response> {
   // error.
   const successfullyOptedOutClients: Array<{ id: string; studio_id: string }> = [];
   let optOutErrors = 0;
-  for (const matched of matchedClients) {
+  for (const matched of stopLifted ? [] : matchedClients) {
     const { error: updateErr } = await admin
       .from("clients")
       .update({
@@ -563,7 +567,7 @@ export async function POST(req: Request): Promise<Response> {
   // earns the same retry. Reporting 200 here would leave a person who texted
   // STOP still opted in, with Twilio never asking again.
   if (
-    clientScanFailed ||
+    (!stopLifted && clientScanFailed) ||
     optOutErrors > 0 ||
     prospectOptOutErrors > 0 ||
     prospectScanFailed
@@ -589,8 +593,10 @@ export async function POST(req: Request): Promise<Response> {
     prospectMatchedCount: matchedProspects.length,
     prospectAlreadyOptedOutCount: prospectsAlreadyOptedOutCount,
     prospectSuccessfulCount: successfullyOptedOutProspects.length,
+    stopLifted,
     messageSid,
   });
 
-  return twimlResponse(stopDoneTwiml);
+  // A lifted STOP was already answered on its first attempt; the retry adds no reply.
+  return twimlResponse(stopLifted ? EMPTY_TWIML : stopDoneTwiml);
 }

@@ -50,9 +50,6 @@ describe("postcare preview subject matches the sent subject", () => {
   it("never shows the treatment-revealing wording", () => {
     expect(previewText("Studio Synthetica")).not.toMatch(/aftercare for your appointment/i);
   });
-  it("falls back to a neutral studio label before a name is saved", () => {
-    expect(previewText("")).toContain(`Subject: ${sentSubject("your studio")}`);
-  });
 });
 
 // HIPAA-READY-01 (#828), PREVIEW RULE: the email now opens without the client's

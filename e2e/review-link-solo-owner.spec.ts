@@ -12,6 +12,9 @@ import {
   sql,
 } from "./helpers/seed";
 
+// Declares nothing: no test entry, no skipped row and no fixture setup (TEST AUDIT batch 1, see `narrowOnly`).
+const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
+
 // Sam 2 Nov: the "Review practitioner assignments" link is hidden when the owner is the studio's only ACTIVE practitioner and nothing is
 // left to review; shown once another practitioner is active; shown in a solo studio that still has rows to review. Pending invitations
 // and receptionists do not count. The page URL itself stays reachable to owners. Synthetic data, 1280 and 390.
@@ -55,7 +58,11 @@ const unresolvedAppt = async (studioId: string, clientId: string) => {
 
 for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", width: 390, height: 844 }]) {
   test.describe(`review link visibility at ${vp.name}`, () => {
-    test("(a) solo owner, nothing to review: hidden; the page is still reachable by URL", async ({ browser }) => {
+    // TEST AUDIT batch 1 (Dec 2026): a test declared with `narrowOnly` runs at 390 only. For each one, a planted
+    // regression failed this copy and the wider copy at the same assertion, so the wider copy only repeated it.
+    // Every test still declared with `test` runs at every width. The proof table is in the PR that added this.
+    const narrowOnly: typeof test = vp.name === "390" ? test : DECLARE_NOTHING;
+    narrowOnly("(a) solo owner, nothing to review: hidden; the page is still reachable by URL", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);
@@ -74,7 +81,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       }
     });
 
-    test("(b) solo owner with an unresolved appointment (no practitioner recorded): shown, and it opens the review", async ({ browser }) => {
+    narrowOnly("(b) solo owner with an unresolved appointment (no practitioner recorded): shown, and it opens the review", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);
@@ -92,7 +99,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       }
     });
 
-    test("(c) owner plus one active practitioner: shown", async ({ browser }) => {
+    narrowOnly("(c) owner plus one active practitioner: shown", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);
@@ -105,7 +112,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       }
     });
 
-    test("(d) owner plus a pending invitation only: hidden", async ({ browser }) => {
+    narrowOnly("(d) owner plus a pending invitation only: hidden", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);
@@ -118,7 +125,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       }
     });
 
-    test("(e) owner plus a receptionist only: hidden", async ({ browser }) => {
+    narrowOnly("(e) owner plus a receptionist only: hidden", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);
@@ -158,7 +165,7 @@ for (const vp of [{ name: "1280", width: 1280, height: 900 }, { name: "390", wid
       }
     });
 
-    test("(f) owner plus a deactivated second practitioner: hidden", async ({ browser }) => {
+    narrowOnly("(f) owner plus a deactivated second practitioner: hidden", async ({ browser }) => {
       test.setTimeout(240_000);
       const s = await seedE2eStudio();
       await setStudioCapacityEnabled(s.studioId, false);

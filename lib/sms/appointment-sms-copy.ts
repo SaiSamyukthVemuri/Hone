@@ -173,10 +173,17 @@ export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
     `the plain request is instead: "${FREE_TEXT_STOP_EMAIL_REPLY}"`,
 ];
 
+/**
+ * Sam, 7 Dec 2026: START restores texting only from the number it was sent to (lib/sms/consent-ledger.ts stopBlocks / decideStart). A
+ * STOP to any number keeps blocking every other number until that number gets its own START.
+ */
+export const PUBLIC_SMS_START_NUMBER_SCOPE = "A START turns texts back on only from the number you send it to.";
+
 /** START / UNSTOP: what it does and every reply Hone can send to it. */
 export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
-  `Reply ${PUBLIC_SMS_START_WORDS} to Hone's shared number to ask for texts to resume. It turns back on only appointment texts you ` +
-    "had already agreed to with a studio; it never signs you up for anything new. Replying YES does not turn texts back on.",
+  `Reply ${PUBLIC_SMS_START_WORDS} to Hone's shared number to ask for texts to resume. ${PUBLIC_SMS_START_NUMBER_SCOPE} It turns back ` +
+    "on only appointment texts you had already agreed to with a studio; it never signs you up for anything new. Replying YES does not " +
+    "turn texts back on.",
   `When texts are back on, Hone replies: "${START_RESUMED_REPLY}" When another opt-out still stands, Hone replies: ` +
     `"${START_STILL_BLOCKED_REPLY}" Otherwise Hone sends no reply. Your carrier or Twilio may also send a standard confirmation.`,
 ];

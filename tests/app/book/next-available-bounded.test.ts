@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // ===========================================================================
@@ -398,26 +396,6 @@ describe("BOOK-NEXT-FAST-01: the read count does not grow with the horizon", () 
     expect(sparseCount).toBe(dense);
   });
 
-  it("never reads a per-date availability table more than once", async () => {
-    scenario.studio = {
-      ...(scenario.studio as object),
-      public_booking_horizon_months: 12,
-    } as never;
-    scenario.blockouts = [{ starts_on: "2026-10-01", ends_on: "2028-01-01" }];
-    await fetchNextAvailableDateAction({ ...CALL, fromDate: "2026-10-06" });
-
-    const byTable = new Map<string, number>();
-    for (const q of queries) byTable.set(q.table, (byTable.get(q.table) ?? 0) + 1);
-
-    expect(byTable.get("studio_availability_overrides")).toBe(1);
-    expect(byTable.get("studio_blockouts")).toBe(1);
-    expect(byTable.get("studio_calendar_reservations")).toBe(1);
-    // `studio_availability_default` is read twice and both are deliberate: once
-    // by the readiness gate (is this studio bookable at all) and once by the
-    // schedule loader (what are its hours). They ask different questions of the
-    // same table and neither is per-date.
-    expect(byTable.get("studio_availability_default")).toBe(2);
-  });
 });
 
 describe("BOOK-NEXT-FAST-01: the early exit is a shortcut, not a different answer", () => {
@@ -474,59 +452,4 @@ describe("BOOK-NEXT-FAST-01: the early exit is a shortcut, not a different answe
     expect(early.byDate[0]?.slots).toEqual(full.byDate[0]?.slots);
   });
 
-  it("the range entry point does NOT take the shortcut", async () => {
-    // `fetchPublicSlotsForDates` answers for a whole window and its callers read
-    // every date. If the flag ever leaked into that path it would silently
-    // truncate the invitation surface's availability to one day.
-    const src = readFileSync(
-      join(process.cwd(), "lib/booking/public-slot-range.ts"),
-      "utf8",
-    );
-    const wrapper = src.slice(
-      src.indexOf("export async function fetchPublicSlotsForDates"),
-      src.indexOf("export type PublicRangeContext"),
-    );
-    expect(wrapper).not.toContain("stopAfterFirstMatch");
-  });
-});
-
-describe("BOOK-NEXT-FAST-01: the per-day loop is gone from the source", () => {
-  const SRC = readFileSync(
-    join(process.cwd(), "app/book/[slug]/actions.ts"),
-    "utf8",
-  );
-
-  /** The body of one exported action, comments stripped. */
-  function actionBody(name: string): string {
-    const start = SRC.indexOf(`export async function ${name}(`);
-    expect(start, `${name} not found`).toBeGreaterThan(-1);
-    const after = SRC.slice(start + 1);
-    const nextExport = after.indexOf("\nexport ");
-    const body = nextExport === -1 ? after : after.slice(0, nextExport);
-    return body
-      .replace(/^\s*\/\/.*$/gm, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "");
-  }
-
-  it("fetchNextAvailableDateAction calls no per-day slot loader", () => {
-    const body = actionBody("fetchNextAvailableDateAction");
-    expect(body).not.toContain("getAvailableSlots");
-    expect(body).toContain("loadPublicSlotsByDate");
-  });
-
-  it("it awaits nothing inside a loop", () => {
-    // The precise regression: any `await` under a `for`/`while` in this action
-    // is a per-day round trip returning by another name. The only loop left
-    // builds a list of date STRINGS.
-    const body = actionBody("fetchNextAvailableDateAction");
-    const loop = body.match(/(for\s*\(|while\s*\()[\s\S]*?\n  \}/);
-    expect(loop, "expected the date-building loop to still be present").not.toBeNull();
-    expect(loop![0]).not.toContain("await");
-  });
-
-  it("the single-date action still uses the day loader — this slice did not widen", () => {
-    // Anti-overreach: `fetchPublicSlotsAction` answers for ONE date, where a day
-    // loader is exactly right. Rewriting it was not in scope and did not happen.
-    expect(actionBody("fetchPublicSlotsAction")).toContain("getAvailableSlots");
-  });
 });

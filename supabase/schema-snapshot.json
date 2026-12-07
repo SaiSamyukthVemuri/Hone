@@ -3,7 +3,7 @@
   "migrations": {
     "count": 305,
     "last": "0416_public_practitioner_choice.sql",
-    "sha256": "d4d2f9c1fcf753ebad010b25f41cb9b296b0c9b74763cb719164e15d992cd9a2"
+    "sha256": "ef2e6ca0bb73a71bf50caf6d79804a06441b04f8ad26f11533ac298419b2ea96"
   },
   "public": {
     "tables": [

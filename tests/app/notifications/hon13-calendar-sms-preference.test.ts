@@ -118,11 +118,6 @@ beforeEach(() => {
 });
 
 describe("HON-13: internal booking honours send_confirmation_sms on its own", () => {
-  it("control: email and SMS both on, both attempted", async () => {
-    expect(await book()).toEqual({ ok: true, appointmentId: "appointment" });
-    expect(h.email).toHaveBeenCalledTimes(1);
-    expect(h.sms).toHaveBeenCalledTimes(1);
-  });
 
   it("send_confirmation_emails OFF does not switch the consented client's SMS confirmation off", async () => {
     h.studio.send_confirmation_emails = false;

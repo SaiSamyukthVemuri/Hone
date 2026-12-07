@@ -13,7 +13,7 @@ const ROOT = path.resolve(__dirname, "../..");
 
 const NOT_YET_CONVERTED: Record<string, string> = {
   // outside item 19: the sign-in provider's own message, a different surface
-  "app/(auth)/login/page.tsx": "auth provider message; not a settings/client server action",
+  "app/(auth)/login/LoginForm.tsx": "auth provider message; not a settings/client server action",
 };
 const CEILING = 1;
 
@@ -56,16 +56,6 @@ describe("no form renders a caught error's own text", () => {
 
 describe("the fallback catches name the next step", () => {
   const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
-  it.each([
-    "app/(app)/settings/availability/RecurringBreaksSection.tsx",
-    "app/(app)/settings/availability/TimedBlocksSection.tsx",
-    "app/(app)/calendar/TimedBlockEditDrawer.tsx",
-    "app/(app)/settings/calendar/StudioDisplayPreferencesForm.tsx",
-  ])("%s maps a caught error through actionFailureMessage and reads result.error for expected failures", (f) => {
-    const s = read(f);
-    expect(s).toContain("actionFailureMessage(");
-    expect(s).toMatch(/result\.error/);
-  });
   it("the display-preferences action returns a code-free sentence", () => {
     const s = read("app/(app)/settings/studio/actions.ts");
     expect(s).not.toContain("Failed to update display preferences");

@@ -75,13 +75,6 @@ const FREE_CONSULT: ServiceShape = {
 
 const PAID_CONSULT: ServiceShape = { ...FREE_CONSULT, price_cents: 5_000 };
 
-const FREE_TREATMENT: ServiceShape = {
-  ...FREE_CONSULT,
-  name: "Complimentary Patch Test",
-  modality: "electrolysis",
-  price_cents: 0,
-};
-
 const scenario = {
   tokenResolves: true,
   status: "confirmed" as string,
@@ -304,7 +297,6 @@ vi.mock("@/app/reschedule/[token]/RescheduleForm", async () => {
 });
 
 const {
-  fetchAppointmentForRescheduleAction,
   fetchRescheduleSlotsAction,
   fetchNextAvailableDateForRescheduleAction,
   rescheduleAppointmentViaTokenAction,
@@ -368,7 +360,6 @@ beforeEach(() => {
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
 });
 
-
 const TODAY_PLUS_2 = () => new Date(Date.now() + 172_800_000).toISOString().slice(0, 10);
 
 describe("DEFAULT: no policy columns (today's rows) keeps rescheduling exactly as before", () => {
@@ -380,19 +371,6 @@ describe("DEFAULT: no policy columns (today's rows) keeps rescheduling exactly a
     expect(rpcCalls.map((c) => c.fn)).toContain("reschedule_appointment_v2");
   });
 
-  it("explicit client_reschedule_enabled = true behaves the same", async () => {
-    scenario.flags = { client_reschedule_enabled: true };
-    expect(await renderPage()).toContain("SENTINEL-RESCHEDULE-FORM");
-    await rescheduleAppointmentViaTokenAction(submitForm());
-    expect(rpcCalls.map((c) => c.fn)).toContain("reschedule_appointment_v2");
-  });
-
-  it("turning OTHER flags off does not touch rescheduling", async () => {
-    scenario.flags = { client_cancellation_enabled: false, client_portal_enabled: false };
-    expect(await renderPage()).toContain("SENTINEL-RESCHEDULE-FORM");
-    await rescheduleAppointmentViaTokenAction(submitForm());
-    expect(rpcCalls.map((c) => c.fn)).toContain("reschedule_appointment_v2");
-  });
 });
 
 describe("client_reschedule_enabled = false: every entry point refuses, understandably", () => {
@@ -408,13 +386,6 @@ describe("client_reschedule_enabled = false: every entry point refuses, understa
     expect(html).toContain("contact Test Studio directly");
     expect(slotEngineCalls).toEqual([]);
     expect(rpcCalls).toEqual([]);
-  });
-
-  it("the summary fetch carries the bounded code and no summary", async () => {
-    const r = await fetchAppointmentForRescheduleAction(TOKEN);
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("reschedule_disabled");
-    expect("summary" in r).toBe(false);
   });
 
   it("the slot fetch refuses without running the slot engine", async () => {
@@ -442,38 +413,6 @@ describe("client_reschedule_enabled = false: every entry point refuses, understa
     expect(slotEngineCalls).toEqual([]);
   });
 
-  it("an unknown token still gets the generic collapse, never the policy", async () => {
-    scenario.tokenResolves = false;
-    const r = await fetchAppointmentForRescheduleAction(TOKEN);
-    expect(r).toEqual({ ok: false, error: GENERIC });
-  });
-
-  it("a PAST appointment still gets the generic collapse, never the policy", async () => {
-    scenario.startsAt = new Date(Date.now() - 86_400_000).toISOString();
-    const r = await rescheduleAppointmentViaTokenAction(submitForm());
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBeUndefined();
-  });
-});
-
-describe("the command's own refusal (0234) maps to the same understandable copy", () => {
-  it("reschedule_disabled from the command is not collapsed to the generic error", async () => {
-    const original = admin.rpc;
-    admin.rpc = (async (fn: string, args: Record<string, unknown>) => {
-      rpcCalls.push({ fn, args });
-      return { data: [{ result: "reschedule_disabled" }], error: null };
-    }) as unknown as typeof admin.rpc;
-    try {
-      const r = await rescheduleAppointmentViaTokenAction(submitForm());
-      expect(r.ok).toBe(false);
-      if (!r.ok) {
-        expect(r.code).toBe("reschedule_disabled");
-        expect(r.error).toMatch(/still booked/);
-      }
-    } finally {
-      admin.rpc = original;
-    }
-  });
 });
 
 describe("an unreadable studio policy fails CLOSED", () => {

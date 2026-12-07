@@ -158,6 +158,8 @@ import { requireLoadedForTab } from "./deferred-reads";
 import { canViewClientBilling, isLegacyProfileTab, profileTabsFor, resolveProfileTab, type ProfileTab } from "@/lib/clients/profile-tabs";
 import { clientAvatarInitials } from "@/lib/clients/profile-avatar";
 import { profileNameLines } from "@/lib/clients/profile-name";
+import { loadStudioLegacyGraceRoster } from "@/lib/sms/legacy-grace-roster";
+import { LegacyGraceBadge } from "@/components/sms-legacy-grace";
 import { getOverviewVisitAppointments } from "@/lib/clients/profile-appointments";
 import { pickLastVisit, pickNextAppointment } from "@/lib/clients/profile-visits";
 import { VisitSummary } from "./_profile/VisitSummary";
@@ -253,8 +255,8 @@ export default async function ClientCheatSheetPage({
   if (resolved.denied || isLegacyProfileTab(sp.tab)) {
     const q = new URLSearchParams();
     if (!resolved.denied && resolved.tab !== "overview") q.set("tab", resolved.tab);
-    if (!resolved.denied && resolved.tab === "treatment" && sp.create_plan === "1") q.set("create_plan", "1");
-    if (!resolved.denied && resolved.tab === "treatment" && sp.returnTo) q.set("returnTo", sp.returnTo);
+    if (!resolved.denied && resolved.tab === "notes" && sp.create_plan === "1") q.set("create_plan", "1");
+    if (!resolved.denied && resolved.tab === "notes" && sp.returnTo) q.set("returnTo", sp.returnTo);
     // Directory contract: a booking deep link survives the redirect, with its validated return path.
     if (sp.book === "1") q.set("book", "1");
     if (sp.book === "1" && directoryReturnTo && !q.has("returnTo")) q.set("returnTo", directoryReturnTo);
@@ -262,8 +264,8 @@ export default async function ClientCheatSheetPage({
   }
   const activeTab: ProfileTab = resolved.tab;
   // Deep-link from an appointment: open the EXISTING treatment-plan create form.
-  // Only honoured on the treatment tab; it just opens the form (no auto-create).
-  const autoOpenCreatePlan = sp.create_plan === "1" && activeTab === "treatment";
+  // Only honoured on the Notes tab (which holds the plans since Chloe's merge); it just opens the form (no auto-create).
+  const autoOpenCreatePlan = sp.create_plan === "1" && activeTab === "notes";
   // Validated internal "/calendar/<uuid>" back target, or null. Never external.
   const planReturnTo = sanitizeAppointmentReturnTo(sp.returnTo);
 
@@ -330,12 +332,12 @@ export default async function ClientCheatSheetPage({
   // Card on file is billing: an owner reads it on Billing, nobody else reads it at all.
   const needsCard = isOwnerBilling;
   const needsSessionsData = activeTab === "sessions";
-  const needsTreatmentPlans = activeTab === "treatment";
+  const needsTreatmentPlans = activeTab === "notes";
   const needsPersonalNotes = activeTab === "notes";
   // Pinned notes: the Overview briefing AND the notes tab, one read and one card.
   const needsPinnedNotes = isOverview || activeTab === "notes";
   const needsPortalMessageReplies = activeTab === "messages";
-  const needsConsultationNotes = activeTab === "treatment";
+  const needsConsultationNotes = activeTab === "notes";
 
   const portalLoginUrl = studio.slug
     ? `${getRequiredAppOrigin()}/portal/login?studio=${encodeURIComponent(studio.slug)}`
@@ -385,6 +387,7 @@ export default async function ClientCheatSheetPage({
     overviewVisitAppointments,
     cardSetupKeyOk,
     noteDraftLoad,
+    graceRoster,
   ] = await Promise.all([
     // PR #157: full appointment history joined to the linked session via the
     // PR #156 appointment_id FK. Rendered only by <ClientAppointmentTimeline>
@@ -474,13 +477,17 @@ export default async function ClientCheatSheetPage({
       : Promise.resolve([] as Awaited<ReturnType<typeof getOverviewVisitAppointments>>),
     // HON-90: the card form uses the publishable key of the platform that owns this studio's connected account. Resolving it reads the studio's
     // payment jurisdiction, so it runs ONLY where the card block renders (the owner's Billing tab, the same gate as the card read), never on the
-    // Overview, Sessions or Treatment tabs.
+    // Overview, Sessions or Notes tabs.
     needsCard ? studioPublishableKeyOk(studio.id) : Promise.resolve(true),
-    // HON-130: this practitioner's own autosaved note drafts (author-only RLS; empty while the server-side switch is off). Treatment tab only.
+    // HON-130: this practitioner's own autosaved note drafts (author-only RLS; empty while the server-side switch is off). Notes tab only (Treatment merged into Notes, 6 Dec 2026).
     needsConsultationNotes
       ? loadNoteDrafts(client.id, studio.id)
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
+    // HON-93 legacy-consent grace: whether this client's texts continue only under their earlier consent (header badge, every tab).
+    // Nothing is read unless the studio has a current grace.
+    loadStudioLegacyGraceRoster(studio.id, async () => [client]),
   ]);
+  const graceUntil = graceRoster?.onGrace.some((c) => c.clientId === client.id) ? graceRoster.until : null;
 
   // A failed draft read is NOT "no drafts": the editors then show a notice and start no autosave on keys they cannot read (the final Save still works).
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
@@ -939,10 +946,6 @@ export default async function ClientCheatSheetPage({
       sessionsData: needsSessionsData,
       lastTreatment: needsLastTreatment,
     },
-    treatment: {
-      treatmentPlans: needsTreatmentPlans,
-      consultationNotes: needsConsultationNotes,
-    },
     messages: {
       // portal access card, pending tasks (intake + consent + messages), activity
       portalMessages: needsPortalMessages,
@@ -951,7 +954,13 @@ export default async function ClientCheatSheetPage({
       consent: needsConsent,
     },
     health: { intake: needsIntake },
-    notes: { personalNotes: needsPersonalNotes, pinnedNotes: needsPinnedNotes },
+    // Chloe (6 Dec 2026): Notes also holds what the Treatment tab held (plans, consultation and skin/hair notes, budget).
+    notes: {
+      personalNotes: needsPersonalNotes,
+      pinnedNotes: needsPinnedNotes,
+      treatmentPlans: needsTreatmentPlans,
+      consultationNotes: needsConsultationNotes,
+    },
     // Owner-only. A non-owner never reaches this tab (resolved to Overview above), and `needsCard`
     // is false for them, so the card read cannot run.
     billing: { cardOnFile: needsCard, consent: needsConsent },
@@ -1004,6 +1013,7 @@ export default async function ClientCheatSheetPage({
                   who navigated here from a deep link or a historical
                   appointment knows the row is hidden from active lists
                   and can unarchive from the Edit page. */}
+              <LegacyGraceBadge until={graceUntil} timeZone={studio.timezone} />
               {client.archived_at && (
                 <span className="rounded-full bg-neutral-200 px-2.5 py-0.5 text-xs font-medium uppercase tracking-wider text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
                   Archived
@@ -1173,7 +1183,7 @@ export default async function ClientCheatSheetPage({
                 is byte-identical; only the element changed. The dashboard already
                 ships a PendingLink to this very destination. */}
             <PendingLink
-              href={`/clients/${client.id}?tab=treatment`}
+              href={`/clients/${client.id}?tab=notes`}
               pendingLabel="Opening consultation…"
               className={buttonClasses({ variant: "secondary", size: "sm", className: "mt-4 uppercase tracking-wider" })}
             >
@@ -1850,7 +1860,7 @@ export default async function ClientCheatSheetPage({
         </>
       )}
 
-      {activeTab === "treatment" && clinicalNoteSections && (
+      {activeTab === "notes" && clinicalNoteSections && (
         <ClinicalNotesSection
           clientId={client.id}
           variant="full"
@@ -1877,7 +1887,7 @@ export default async function ClientCheatSheetPage({
                                   over real stored data
             not_installed      -> nothing at all; 0183 is not applied yet and
                                   the rest of the tab must still work */}
-      {activeTab === "treatment" &&
+      {activeTab === "notes" &&
         budgetContext &&
         (budgetContext.status === "available" ||
           budgetContext.status === "empty") && (
@@ -1900,12 +1910,12 @@ export default async function ClientCheatSheetPage({
           />
         )}
 
-      {activeTab === "treatment" &&
+      {activeTab === "notes" &&
         budgetContext?.status === "unavailable" && (
           <ClientBudgetCardUnavailable draft={noteDrafts.find((d) => d.key.kind === "budget") ?? null} />
         )}
 
-      {activeTab === "treatment" && (
+      {activeTab === "notes" && (
         <TreatmentPlansCard
           clientId={client.id}
           plans={treatmentPlans}

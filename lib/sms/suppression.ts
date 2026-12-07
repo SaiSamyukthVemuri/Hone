@@ -71,6 +71,8 @@ export type SuppressionCandidate = {
   studio_id: string;
   phone: string | null;
   sms_opted_out_at: string | null;
+  /** Why the row is opted out, when the reader has it ('twilio_stop' for an inbound STOP). Prospect stamps are only ever a STOP. */
+  sms_opt_out_source?: string | null;
 };
 
 export type SuppressionTarget = { id: string; studio_id: string };
@@ -134,6 +136,19 @@ export function honeSuppressionAllowsSend(client: {
 }): boolean {
   if (client.sms_opted_out_at) return false;
   return Boolean(client.sms_consent_at);
+}
+
+/**
+ * The already-opted-out rows carrying this number, matched exactly as an inbound STOP matches (`selectHoneSuppressionTargets`). For the
+ * appointment check, which must see each stamp's time and source to decide whether a later START lifted it.
+ */
+export function optedOutRowsForPhone(input: {
+  candidates: readonly SuppressionCandidate[];
+  phone: string;
+}): SuppressionCandidate[] {
+  const digits = normalizePhoneForMatch(input.phone);
+  if (digits.length === 0) return [];
+  return input.candidates.filter((row) => row.sms_opted_out_at && normalizePhoneForMatch(row.phone) === digits);
 }
 
 /**

@@ -3,6 +3,8 @@
 import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import type { ClientPinnedNote } from "@/lib/types/database";
 import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Button } from "@/components/ui/button";
 
 export const MAX_LENGTH = 200;
 
@@ -117,6 +119,41 @@ export function pinnedNotePermissions(
   };
 }
 
+/**
+ * Chloe (6 Dec 2026): the ONE red "Delete note" action inside a pinned note's editor, shared by the client
+ * profile and the dashboard so both read and behave the same. It only opens the caller's confirmation; it
+ * never deletes. Render it only where pinnedNotePermissions(...).canRemove is true.
+ */
+export function PinnedNoteDeleteButton({
+  onClick,
+  disabled,
+  ariaLabel,
+  className = "",
+}: {
+  onClick: () => void;
+  disabled?: boolean;
+  /** Optional fuller name where several editors can be open at once (the dashboard); it starts with the visible label. */
+  ariaLabel?: string;
+  className?: string;
+}) {
+  // On the Button primitive (danger, sm): it carries the 44px touch floor (CONTROL_MIN_TOUCH), relaxing to
+  // 32px only under a fine pointer, plus the canonical focus ring and disabled state (DESIGN.md).
+  return (
+    <Button
+      type="button"
+      variant="danger"
+      size="sm"
+      data-pinned-note-delete=""
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      className={className}
+    >
+      Delete note
+    </Button>
+  );
+}
+
 type Props = {
   clientId: string;
   /** The signed-in viewer, derived on the server; it decides which controls show. */
@@ -143,6 +180,8 @@ export function ClientPinnedNotesCard({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
   const [editOriginal, setEditOriginal] = useState("");
+  // Chloe (6 Dec 2026): Delete lives inside the Edit panel, behind a confirmation. The note awaiting confirmation, or null.
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   function submitAdd() {
     const trimmed = text.trim();
@@ -216,6 +255,7 @@ export function ClientPinnedNotesCard({
   }
 
   function submitRemove(noteId: string) {
+    setConfirmDeleteId(null);
     const fd = new FormData();
     fd.set("client_id", clientId);
     fd.set("note_id", noteId);
@@ -223,7 +263,13 @@ export function ClientPinnedNotesCard({
     startTransition(async () => {
       try {
         const result = await removeAction(fd);
-        if (isActionFailure(result)) setError(result.error);
+        if (isActionFailure(result)) {
+          setError(result.error);
+          return;
+        }
+        setEditingId(null);
+        setEditText("");
+        setEditOriginal("");
       } catch (err) {
         setError(actionFailureMessage(err, "Could not remove the note. Check your connection and try again."));
       }
@@ -264,7 +310,15 @@ export function ClientPinnedNotesCard({
                   autoFocus
                   ariaLabel="Edit pinned note"
                 />
-                <div className="flex flex-wrap justify-end gap-2">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {pinnedNotePermissions(n, viewer).canRemove && (
+                    // Destructive, so it sits apart from Save and asks first. Who may delete is unchanged (owner only).
+                    <PinnedNoteDeleteButton
+                      onClick={() => setConfirmDeleteId(n.id)}
+                      disabled={pending}
+                      className="mr-auto"
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={cancelEdit}
@@ -303,17 +357,6 @@ export function ClientPinnedNotesCard({
                       Edit
                     </button>
                   )}
-                  {pinnedNotePermissions(n, viewer).canRemove && (
-                    <button
-                      type="button"
-                      onClick={() => submitRemove(n.id)}
-                      disabled={pending}
-                      aria-label="Remove pinned note"
-                      className="rounded-md border border-neutral-300 px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-50 hover:text-neutral-900 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900 dark:hover:text-neutral-100"
-                    >
-                      ✕
-                    </button>
-                  )}
                 </span>
               </li>
             ),
@@ -340,6 +383,17 @@ export function ClientPinnedNotesCard({
         </button>
       </div>
       {error && <p className="mt-2 text-xs text-red-700">{error}</p>}
+      <ConfirmDialog
+        open={confirmDeleteId !== null}
+        title="Delete this pinned note?"
+        description="It will no longer show on this client's appointments. This cannot be undone."
+        confirmLabel="Delete note"
+        busyLabel="Deleting…"
+        tone="danger"
+        pending={pending}
+        onConfirm={() => confirmDeleteId && submitRemove(confirmDeleteId)}
+        onCancel={() => setConfirmDeleteId(null)}
+      />
     </section>
   );
 }

@@ -1012,6 +1012,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
             phone: smsPhone,
             smsType: "confirmation",
             rowStopAt: p.clientSmsOptOutSource === "twilio_stop" ? (p.clientSmsOptedOutAt ?? null) : null,
+            rowConsentAt: p.clientSmsConsentAt ?? null,
           })
         ).ok
       : false;
