@@ -1,4 +1,5 @@
 import "server-only";
+import { boundBackoff, MAX_BACKOFF_SECONDS } from "./backoff";
 
 export type ClaimedJob = {
   id: string;
@@ -16,50 +17,23 @@ export type ClaimedJob = {
   priority: number;
 };
 
-export type JobResultCode =
-  | "ok"
-  | "ok_noop_superseded"
-  | "ok_noop_no_active_link"
-  | "ok_noop_tombstone_deleted"
-  | "retry_transient"
-  | "retry_rate_limited"
-  | "retry_ineligible"
-  | "terminal_reconnect_required"
-  | "terminal_insufficient_scope"
-  | "terminal_conflict"
-  | "terminal_dead";
+const DISPOSITION = {
+  ok: "done",
+  ok_noop_superseded: "done",
+  ok_noop_no_active_link: "done",
+  ok_noop_tombstone_deleted: "done",
+  retry_transient: "retry",
+  retry_rate_limited: "retry",
+  retry_ineligible: "retry",
+  terminal_reconnect_required: "dead",
+  terminal_insufficient_scope: "dead",
+  terminal_conflict: "dead",
+  terminal_dead: "dead",
+} as const satisfies Record<string, "done" | "retry" | "dead">;
 
-const DONE_CODES = new Set<JobResultCode>([
-  "ok",
-  "ok_noop_superseded",
-  "ok_noop_no_active_link",
-  "ok_noop_tombstone_deleted",
-]);
-const RETRY_CODES = new Set<JobResultCode>([
-  "retry_transient",
-  "retry_rate_limited",
-  "retry_ineligible",
-]);
-const DEAD_CODES = new Set<JobResultCode>([
-  "terminal_reconnect_required",
-  "terminal_insufficient_scope",
-  "terminal_conflict",
-  "terminal_dead",
-]);
+export type JobResultCode = keyof typeof DISPOSITION;
 
-export const ALL_JOB_RESULT_CODES: readonly JobResultCode[] = [
-  "ok",
-  "ok_noop_superseded",
-  "ok_noop_no_active_link",
-  "ok_noop_tombstone_deleted",
-  "retry_transient",
-  "retry_rate_limited",
-  "retry_ineligible",
-  "terminal_reconnect_required",
-  "terminal_insufficient_scope",
-  "terminal_conflict",
-  "terminal_dead",
-];
+export const ALL_JOB_RESULT_CODES = Object.keys(DISPOSITION) as readonly JobResultCode[];
 
 export type JobResult = {
   code: JobResultCode;
@@ -68,13 +42,13 @@ export type JobResult = {
 };
 
 export function isDone(code: JobResultCode): boolean {
-  return DONE_CODES.has(code);
+  return DISPOSITION[code] === "done";
 }
 export function isRetry(code: JobResultCode): boolean {
-  return RETRY_CODES.has(code);
+  return DISPOSITION[code] === "retry";
 }
 export function isDead(code: JobResultCode): boolean {
-  return DEAD_CODES.has(code);
+  return DISPOSITION[code] === "dead";
 }
 
 export type ResultRpcParams = {
@@ -88,6 +62,7 @@ export function resultToRpcParams(
   result: JobResult,
   fallbackBackoffSeconds: number,
 ): ResultRpcParams {
+  const clampCode = (code: string) => code.slice(0, 64);
   if (isDone(result.code)) {
     return {
       ok: true,
@@ -96,29 +71,11 @@ export function resultToRpcParams(
       retryAfterSeconds: null,
     };
   }
-  if (isRetry(result.code)) {
-    const backoff = boundBackoff(result.retryAfterSeconds ?? fallbackBackoffSeconds);
-    return {
-      ok: false,
-      errorCode: clampCode(result.errorCode ?? result.code),
-      errorMessage: null,
-      retryAfterSeconds: backoff,
-    };
-  }
+  const fallback = isRetry(result.code) ? fallbackBackoffSeconds : MAX_BACKOFF_SECONDS;
   return {
     ok: false,
     errorCode: clampCode(result.errorCode ?? result.code),
     errorMessage: null,
-    retryAfterSeconds: boundBackoff(result.retryAfterSeconds ?? 21600),
+    retryAfterSeconds: boundBackoff(result.retryAfterSeconds ?? fallback),
   };
-}
-
-const MIN_BACKOFF = 5;
-const MAX_BACKOFF = 21600;
-function boundBackoff(n: number): number {
-  if (!Number.isFinite(n)) return MAX_BACKOFF;
-  return Math.min(MAX_BACKOFF, Math.max(MIN_BACKOFF, Math.round(n)));
-}
-function clampCode(code: string): string {
-  return code.slice(0, 64);
 }

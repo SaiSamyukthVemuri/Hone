@@ -1285,3 +1285,14 @@ deployment, route smoke and human acceptance.
 | **#2062** | `01-ops/2062-release-receipt.json` | Squash-merged | Scheduling test cleanup | `58ffca507`, READY on Vercel Production (`dpl_6Vs7U8EjyUi5J7zmjVr48aAp5rHo`). |
 | **#2059** | `01-ops/2059-release-receipt.json` | Squash-merged | UI test cleanup | `b5bba828c`, READY on Vercel Production (`dpl_2e6NKTFW2zdPMykfs1Qf7kS1F9cp`). |
 | **#2063** | `01-ops/2063-release-receipt.json` | Squash-merged | Guard test cleanup | `9279cf56b`, READY on Vercel Production (`dpl_FK46kNjhKMV1XBJShZkqbRQUgupp`). |
+| **#2029** | `01-ops/2029-release-receipt.json` | Squash-merged | App comment strip | `45a072a1d`, READY on Vercel Production (`dpl_BGPvdF4PiHQgcgsmNqP2CBgErdMr`). |
+| **#2067** | none | Squash-merged | Production record refresh 120 | `093b51375`, READY on Vercel Production (`dpl_BKzcJqFBeiFPjuTwRogBQi8isq63`). |
+| **#2065** | `01-ops/2065-release-receipt.json` | Squash-merged | Payments test cleanup | `eb02d02de`, READY on Vercel Production (`dpl_3kS7Wi5UN4bYFusuT7FHHSRhPbk6`). |
+| **#2034** | `01-ops/2034-release-receipt.json` | Squash-merged | Established-client free consultation | `a3491b32d`, READY on Vercel Production (`dpl_7HZNfsQTSYdC6Tgd2vqAU6aq8QUa`). |
+| **#2035** | `01-ops/2035-release-receipt.json` | Squash-merged | Studio taxes foundation (migration not applied to production) | `ab8b7e086`, READY on Vercel Production (`dpl_BSfvRjvpgywNkccBTVrFz9dTQUAV`). |
+| **#2005** | `01-ops/2005-release-receipt.json` | Squash-merged | Test and e2e comment strip | `fccd48942`, READY on Vercel Production (`dpl_EBbCcUjNm1W2e2B8vcbUDQeuUDNT`). |
+| **#2069** | `01-ops/2069-release-receipt.json` | Squash-merged | Two-worker shared-stack specs | `92b241584`, READY on Vercel Production (`dpl_2XLggib31ABou5bRNSp753Sz7wsw`). |
+| **#2055** | `01-ops/2055-release-receipt.json` | Squash-merged | Chunked id-list reads | `4b16bb03e`, READY on Vercel Production (`dpl_54hF28vn6GDZQv3RAYMvr4tFMXQf`). |
+| **#2070** | `01-ops/2070-release-receipt.json` | Squash-merged | Two browser workers per runner | `cb3c658e0`, READY on Vercel Production (`dpl_7nPDyaAVx1FC3FMVdzDFds46fDs5`). |
+| **#2064** | `01-ops/2064-release-receipt.json` | Squash-merged | Payment-state read ordering | `2e5c4793e`, READY on Vercel Production (`dpl_EPmcaL2bT2SCrXQDtUtG8wvv2N5s`). |
+| **#2058** | `01-ops/2058-release-receipt.json` | Squash-merged | Dashboard read ordering | `f8f8d0fb0`, READY on Vercel Production (`dpl_Eyd7a8XchKMjzEd2ozji7c6aJvDw`). |
