@@ -112,6 +112,16 @@ export default async function ClientsPage({
   const selectedInSet = clientParamEarly ? identityRows.some((r) => r.id === clientParamEarly) : false;
   const pageIds = data.rows.map((r) => r.id);
   if (selectedInSet && clientParamEarly && !pageIds.includes(clientParamEarly)) pageIds.push(clientParamEarly);
+  // Last visit: ONE batched read for the visible page (plus the open overview). Neither
+  // page aggregate below changes the page's set or order, so these are already the ids
+  // it needs, and it runs alongside them instead of a wave behind. When the
+  // whole-studio read already answered, the page's cells come from it (no second read).
+  const lastVisitsPromise = archived
+    ? Promise.resolve(null)
+    : wholeLastVisits !== null
+      ? Promise.resolve(wholeLastVisits)
+      : readLastVisits(supabase as unknown as LastVisitSupabase, studio.id, pageIds, nowIso);
+  lastVisitsPromise.catch(() => undefined);
   if (!archived && (!needAllNext || !needAllIntake)) {
     const [pageNext, pageIntake] = await Promise.all([
       needAllNext ? Promise.resolve(wholeNext) : readNextAppointments(db, studio.id, nowIso, pageIds),
@@ -131,15 +141,7 @@ export default async function ClientsPage({
     ? buildDirectoryRows(identityRows, aggregates).find((r) => r.id === clientParam) ?? null
     : null;
 
-  // Last visit: ONE batched read for the visible page (plus the open overview).
-  const ids = data.rows.map((r) => r.id);
-  if (selected && !ids.includes(selected.id)) ids.push(selected.id);
-  // When the whole-studio read already answered, the page's cells come from it (no second read).
-  const lastVisits = archived
-    ? null
-    : wholeLastVisits !== null
-      ? wholeLastVisits
-      : await readLastVisits(supabase as unknown as LastVisitSupabase, studio.id, ids, nowIso);
+  const lastVisits = await lastVisitsPromise;
   const lastVisitMap = lastVisits && lastVisits.ok ? lastVisits.value : null;
   domain.end();
 
