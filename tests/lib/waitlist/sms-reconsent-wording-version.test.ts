@@ -11,10 +11,11 @@ const FINGERPRINTS: Record<string, string> = {
   waitlist_sms_reconsent_v2: "c5db1d683d21a2e330bd558102f0374321377e9b1fdc229ceb730de65be44b94",
   waitlist_sms_reconsent_v3: "680628b8bac1dbda9bf9fdcdd757d429a8859338de33532c3702638b57148624",
 };
+const version: string = WAITLIST_SMS_RECONSENT_VERSION;
 const fingerprint = () =>
   createHash("sha256")
     .update(
-      WAITLIST_SMS_RECONSENT_VERSION === "waitlist_sms_reconsent_v1" || WAITLIST_SMS_RECONSENT_VERSION === "waitlist_sms_reconsent_v2"
+      version === "waitlist_sms_reconsent_v1" || version === "waitlist_sms_reconsent_v2"
         ? `${waitlistSmsReconsentWording("{studio}", "{number}")}\n--\n${waitlistSmsReconsentEmailLine("{studio}")}`
         : `${waitlistSmsReconsentWording("{studio}", "{number}")}\n--\n${waitlistSmsReconsentEmailLine("{studio}")}\n--\n${waitlistEmailOnlyWording("{studio}")}`,
     )
