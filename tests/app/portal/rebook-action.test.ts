@@ -245,19 +245,22 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     return { data: rows, error: null, rows };
   }
   if (table === "appointments") {
-    // The free-consultation eligibility read: this client's visits here that
-    // took place. Tenancy, client, status set and "in the past" are HONOURED.
+    // The free-consultation eligibility read: this client's COMPLETED visits
+    // here. Tenancy, client and the status filter are HONOURED.
     if (scenario.historyReadError) return { data: null, error: scenario.historyReadError };
-    const statuses = (f["status in"] as string[] | undefined) ?? [];
-    const before = f["starts_at <"] as string | undefined;
     const rows = scenario.visits.filter(
       (v) =>
         f.studio_id === SESSION_STUDIO &&
         f.client_id === SESSION_CLIENT &&
-        statuses.includes(v.status) &&
-        (before === undefined || v.starts_at < before),
+        f.status !== undefined &&
+        v.status === f.status,
     );
     return { data: rows, error: null };
+  }
+  if (table === "sessions") {
+    // The second eligibility source (charted sessions). None in these tests:
+    // the scenario file covers it row by row.
+    return { data: [], error: null };
   }
   if (table === "studio_availability_default") {
     if (scenario.availabilityReadError) {
@@ -315,6 +318,10 @@ function makeChain(table: string) {
     },
     lt: (col: string, val: unknown) => {
       filters[`${col} <`] = val;
+      return chain;
+    },
+    neq: (col: string, val: unknown) => {
+      filters[`${col} !=`] = val;
       return chain;
     },
     eq: (col: string, val: unknown) => {
@@ -1218,6 +1225,14 @@ describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable
       { id: "v1", status: "cancelled", starts_at: "2026-06-01T15:00:00Z" },
       { id: "v2", status: "no_show", starts_at: "2026-06-02T15:00:00Z" },
     ];
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    expect(commits()).toHaveLength(0);
+  });
+
+  it("a past CONFIRMED visit never marked complete does not establish the client", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    scenario.visits = [{ id: "v1", status: "confirmed", starts_at: "2026-06-01T15:00:00Z" }];
     const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
     expect(out.ok).toBe(false);
     expect(commits()).toHaveLength(0);

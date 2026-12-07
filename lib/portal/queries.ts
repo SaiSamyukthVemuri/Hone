@@ -631,14 +631,12 @@ export type PortalBookableService = {
  *
  * ESTABLISHED CLIENTS KEEP IT. The rule exists to stop a NEW client (one who
  * came in through the waitlist and cancelled) re-booking the front door
- * without a fresh invitation. A client with at least one appointment at this
- * studio that TOOK PLACE is established and keeps the free consultation in the
- * portal. "Took place" is read from `appointments` for this session's client
- * and studio only: status `completed`, or status `confirmed` whose start is in
- * the past (Hone does not auto-complete visits, so an attended visit often stays
- * `confirmed`). `cancelled` and `no_show` never count, nor does a future
- * booking. The history is read only when a service is actually in scope, and
- * an unreadable history returns null, never a menu.
+ * without a fresh invitation. An ESTABLISHED client keeps the free
+ * consultation in the portal; see `readClientEstablished` below for the rule
+ * (a `completed` appointment, or a charted non-void treatment session, at this
+ * studio). A past `confirmed` booking alone never counts. The history is read
+ * only when a service is actually in scope, and an unreadable history returns
+ * null, never a menu.
  *
  * RETURNS NULL ON A READ FAILURE, never an empty array. "This studio offers
  * nothing" and "the query did not answer" are different facts, and only the
@@ -712,25 +710,18 @@ export async function getPortalBookableServices(
     (isFreeConsultation(s) && !admissionOpen);
   let established = false;
   if (rows.some(inScope)) {
-    const history = await admin
-      .from("appointments")
-      .select("id")
-      .eq("studio_id", studioId)
-      .eq("client_id", clientId)
-      .in("status", ["completed", "confirmed"])
-      .lt("starts_at", new Date().toISOString())
-      .limit(1);
-    if (history.error || !history.data) {
+    const read = await readClientEstablished(admin, studioId, clientId);
+    if (!read.ok) {
       console.error(
         JSON.stringify({
           event: "portal_bookable_services_failed",
-          code: dbErrorCode(history.error),
+          code: read.code,
           timestamp: new Date().toISOString(),
         }),
       );
       return null;
     }
-    established = history.data.length > 0;
+    established = read.established;
   }
   return rows
     .filter((s) => established || !inScope(s))
@@ -741,6 +732,74 @@ export async function getPortalBookableServices(
     pre_care_instructions: (s.pre_care_instructions as string | null) ?? null,
     modality: (s.modality as string | null) ?? null,
   }));
+}
+
+/** How many of the client's newest live sessions are checked for charting. */
+const ESTABLISHED_SESSION_WINDOW = 100;
+
+/**
+ * Is the portal session's client ESTABLISHED at this studio? (Sam, 7 Dec.)
+ *
+ * Established means EITHER
+ *   (a) an appointment here with status `completed`. Only
+ *       mark_appointment_complete sets it, and it writes an audit row; OR
+ *   (b) a CHARTED treatment session here that is not voided: a `sessions` row
+ *       with deleted_at IS NULL and record_status <> 'void' that holds at least
+ *       one live session block, electrolysis entry or laser entry. That is the
+ *       charted-content rule of lib/sessions/charted-session.ts; an empty
+ *       session row (start_session creates one the moment a modality is tapped)
+ *       is not a treatment.
+ *
+ * NEVER COUNTS: a past `confirmed` booking (not proof of attendance: it may be
+ * an unrecorded no-show), `no_show`, `cancelled`, a future booking, and
+ * imported treatment memories (0089: imported history "must NOT be treated as
+ * charted-live-in-Hone clinical records").
+ *
+ * Every read is scoped to the session's studioId and clientId, selects ids
+ * only (no clinical content), and the session reads run only when (a) did not
+ * already answer. Any failed read, or a window of live sessions too full to
+ * decide, is `{ ok: false }`: the caller shows "unavailable", never a menu.
+ */
+async function readClientEstablished(
+  admin: ReturnType<typeof createAdminClient>,
+  studioId: string,
+  clientId: string,
+): Promise<{ ok: true; established: boolean } | { ok: false; code: string }> {
+  const completed = await admin
+    .from("appointments")
+    .select("id")
+    .eq("studio_id", studioId)
+    .eq("client_id", clientId)
+    .eq("status", "completed")
+    .limit(1);
+  if (completed.error || !completed.data) return { ok: false, code: dbErrorCode(completed.error) };
+  if (completed.data.length > 0) return { ok: true, established: true };
+
+  const sessions = await admin
+    .from("sessions")
+    .select("id")
+    .eq("studio_id", studioId)
+    .eq("client_id", clientId)
+    .is("deleted_at", null)
+    .neq("record_status", "void")
+    .order("started_at", { ascending: false })
+    .order("id", { ascending: true })
+    .limit(ESTABLISHED_SESSION_WINDOW);
+  if (sessions.error || !sessions.data) return { ok: false, code: dbErrorCode(sessions.error) };
+  const ids = sessions.data.map((s) => s.id as string);
+  if (ids.length === 0) return { ok: true, established: false };
+
+  const charted = await Promise.all(
+    (["session_blocks", "electrolysis_entries", "laser_entries"] as const).map((table) =>
+      admin.from(table).select("id").in("session_id", ids).is("deleted_at", null).limit(1),
+    ),
+  );
+  const failed = charted.find((r) => r.error || !r.data);
+  if (failed) return { ok: false, code: dbErrorCode(failed.error) };
+  if (charted.some((r) => (r.data ?? []).length > 0)) return { ok: true, established: true };
+  // A full window with no charting cannot prove there is none further back.
+  if (ids.length >= ESTABLISHED_SESSION_WINDOW) return { ok: false, code: "session_window_full" };
+  return { ok: true, established: false };
 }
 
 /**
