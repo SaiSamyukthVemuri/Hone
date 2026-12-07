@@ -80,13 +80,30 @@ type RequestIdentity =
       rows: Array<Practitioner & { studio: Studio }>;
     };
 
+function unverifiedSubject(accessToken: string): string | null {
+  try {
+    const payload = JSON.parse(Buffer.from(accessToken.split(".")[1] ?? "", "base64url").toString("utf8"));
+    return typeof payload?.sub === "string" && payload.sub.length > 0 ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
 const loadRequestIdentity = cache(async (): Promise<RequestIdentity> => {
   const supabase = await createClient();
   const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session) return { kind: "anonymous" };
+  // Security: getUser still verifies every request; rows are kept only for the user it returns.
+  const claimedUserId = unverifiedSubject(session.access_token);
+  const speculative = claimedUserId ? loadActiveMembershipRows(supabase, claimedUserId) : null;
+  speculative?.catch(() => undefined);
+  const {
     data: { user },
-  } = await supabase.auth.getUser();
+  } = await supabase.auth.getUser(session.access_token);
   if (!user) return { kind: "anonymous" };
-  const rows = await loadActiveMembershipRows(supabase, user.id);
+  const rows = speculative && user.id === claimedUserId ? await speculative : await loadActiveMembershipRows(supabase, user.id);
   return {
     kind: "authenticated",
     userId: user.id,
