@@ -24,23 +24,22 @@ function signEs256(payload: Record<string, unknown>, key: KeyObject): string {
 const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const jwk = { ...publicKey.export({ format: "jwk" }), kid: KID, alg: "ES256", use: "sig" };
 
-function sessionCookie(accessToken: string) {
-  const now = Math.floor(Date.now() / 1000);
+function sessionCookie(accessToken: string, expiresAt = Math.floor(Date.now() / 1000) + 3600) {
   const session = {
     access_token: accessToken,
     token_type: "bearer",
     expires_in: 3600,
-    expires_at: now + 3600,
+    expires_at: expiresAt,
     refresh_token: "refresh-token",
     user: { id: "user-1", email: "owner@example.test", aud: "authenticated", role: "authenticated" },
   };
   return `sb-localhost-auth-token=base64-${b64url(JSON.stringify(session))}`;
 }
 
-function tokenFor(sub: string) {
+function tokenFor(sub: string, exp = Math.floor(Date.now() / 1000) + 3600) {
   const now = Math.floor(Date.now() / 1000);
   return signEs256(
-    { sub, email: "owner@example.test", aud: "authenticated", role: "authenticated", iat: now, exp: now + 3600, session_id: "s-1" },
+    { sub, email: "owner@example.test", aud: "authenticated", role: "authenticated", iat: now, exp, session_id: "s-1" },
     privateKey,
   );
 }
@@ -57,6 +56,20 @@ beforeEach(() => {
     if (url.includes("/auth/v1/.well-known/jwks.json")) {
       return new Response(JSON.stringify({ keys: [jwk] }), { status: 200, headers: { "content-type": "application/json" } });
     }
+    if (url.includes("/auth/v1/token")) {
+      const now = Math.floor(Date.now() / 1000);
+      return new Response(
+        JSON.stringify({
+          access_token: tokenFor("user-1"),
+          token_type: "bearer",
+          expires_in: 3600,
+          expires_at: now + 3600,
+          refresh_token: "refresh-token-2",
+          user: { id: "user-1", email: "owner@example.test", aud: "authenticated", role: "authenticated" },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
     if (url.includes("/rest/v1/practitioners")) {
       return new Response(JSON.stringify([{ studio_id: "studio-1" }]), { status: 200, headers: { "content-type": "application/json" } });
     }
@@ -71,7 +84,7 @@ afterEach(() => {
 async function go(path: string, cookie: string) {
   const { updateSession } = await import("@/lib/supabase/middleware");
   const res = await updateSession(new NextRequest(`http://localhost${path}`, { headers: { cookie } }));
-  return { status: res.status, location: res.headers.get("location") };
+  return { status: res.status, location: res.headers.get("location"), setCookie: res.headers.get("set-cookie") };
 }
 
 describe("middleware session check", () => {
@@ -82,6 +95,24 @@ describe("middleware session check", () => {
     expect(requested).not.toContain("/auth/v1/user");
     // The membership gate still runs, for the verified subject.
     expect(requested).toContain("/rest/v1/practitioners");
+  });
+
+  it("a second request on the same instance makes no Auth call at all: the signing key is cached", async () => {
+    const cookie = sessionCookie(tokenFor("user-1"));
+    await go("/dashboard", cookie);
+    requested = [];
+    await go("/clients", cookie);
+
+    expect(requested).toEqual(["/rest/v1/practitioners"]);
+  });
+
+  it("still refreshes an expired session and writes the new session cookie", async () => {
+    const past = Math.floor(Date.now() / 1000) - 60;
+    const res = await go("/dashboard", sessionCookie(tokenFor("user-1", past), past));
+
+    expect(requested).toContain("/auth/v1/token");
+    expect(res.location).toBeNull();
+    expect(res.setCookie).toMatch(/sb-localhost-auth-token/);
   });
 
   it("treats a token with a tampered payload as anonymous", async () => {
