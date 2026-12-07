@@ -62,13 +62,14 @@ async function findOwnSubscription(opts, deps) {
 }
 
 async function replay(attempt, subscriptionId, deps) {
-  const readAt = deps.now();
+  const readAt = new Date(deps.now());
+  readAt.setUTCMilliseconds(0);
   const sub = await deps.retrieveSubscription(subscriptionId);
   if (!belongs(sub, attempt, subscriptionId)) return "subscription_mismatch";
   const ids = { p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: sub.metadata.hone_user_id };
   if (sub.status === "canceled")
     return (await deps.recordCancellation(ids)) ? "canceled_recorded" : "unrecorded";
-  const recorded = await deps.recordSchedule({ ...ids, p_cancel_at: scheduledEnd(sub), p_event_at: readAt });
+  const recorded = await deps.recordSchedule({ ...ids, p_cancel_at: scheduledEnd(sub), p_event_at: readAt.toISOString() });
   return recorded ? "schedule_recorded" : "unrecorded";
 }
 

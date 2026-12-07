@@ -33,7 +33,7 @@ function deps(current: Sub, outcome = "provisioned") {
     findSubscription: vi.fn(async () => [current]),
     recordCancellation: vi.fn<(cmd: Record<string, unknown>) => Promise<boolean>>(async () => true),
     recordSchedule: vi.fn<(cmd: Record<string, unknown>) => Promise<boolean>>(async () => true),
-    now: () => READ_AT,
+    now: () => "2026-12-07T12:00:00.500Z",
   };
 }
 
