@@ -89,6 +89,7 @@ async function checkout(): Promise<string> {
   const f = new FormData();
   f.set("plan", "solo");
   f.set("consent", "on");
+  f.set("country", "US");
   try {
     await beginStudioCheckout(f);
   } catch (e) {
