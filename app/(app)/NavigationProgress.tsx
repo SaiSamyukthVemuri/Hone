@@ -9,9 +9,10 @@ import { NAVIGATION_HELD_EVENT } from "@/lib/navigation/held-event";
 type Phase = "idle" | "loading" | "done";
 
 const SAFETY_MS = 12_000;
-// Constraint: LAW 14; the finish uses --hone-duration-ui, and this timer must equal it.
-const FADE_MS = 180;
-const FINISH = "var(--hone-duration-ui)";
+// Constraint: LAW 14; BAR_UI_MS equals --hone-duration-ui. The fade ends at 1.5x it, so the reset waits 2x.
+export const BAR_UI_MS = 180;
+export const BAR_RESET_MS = BAR_UI_MS * 2;
+const UI = "var(--hone-duration-ui)";
 
 function isInAppNavigation(event: MouseEvent): boolean {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
@@ -67,7 +68,7 @@ export function NavigationProgress() {
 
   useEffect(() => {
     if (phase === "idle") return;
-    const timer = setTimeout(() => setPhase("idle"), phase === "done" ? FADE_MS : SAFETY_MS);
+    const timer = setTimeout(() => setPhase("idle"), phase === "done" ? BAR_RESET_MS : SAFETY_MS);
     return () => clearTimeout(timer);
   }, [phase]);
 
@@ -79,15 +80,15 @@ export function NavigationProgress() {
       className="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 print:hidden"
     >
       <div
-        className="h-full bg-[var(--color-accent)] dark:bg-neutral-100 motion-reduce:transition-none!"
+        className="h-full w-full origin-left bg-[var(--color-accent)] dark:bg-neutral-100 motion-reduce:transition-none!"
         style={{
-          width: phase === "idle" ? "0%" : phase === "loading" ? "85%" : "100%",
-          opacity: phase === "idle" ? 0 : 1,
+          transform: `scaleX(${phase === "idle" ? 0 : phase === "loading" ? 0.85 : 1})`,
+          opacity: phase === "loading" ? 1 : 0,
           transition:
             phase === "loading"
-              ? "width 8s cubic-bezier(0.1, 0.7, 0.2, 1), opacity 0ms"
+              ? "transform 8s cubic-bezier(0.1, 0.7, 0.2, 1), opacity 0ms"
               : phase === "done"
-                ? `width ${FINISH} ease-out, opacity ${FINISH} ease-out calc(${FINISH} / 2)`
+                ? `transform ${UI} ease-out, opacity ${UI} ease-out calc(${UI} / 2)`
                 : "none",
         }}
       />

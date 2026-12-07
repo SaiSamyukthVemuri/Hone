@@ -254,8 +254,8 @@ entire scope is two mechanisms and one exclusion:
   mounted once in the app shell. It is a visual, `aria-hidden` acknowledgement
   painted on any in-app link click. It starts no navigation, and it replaces no
   control's own acknowledgement: contracts 2c and 2d remain the per-control
-  leaves and the screen-reader voice. Its finish uses `--hone-duration-ui`
-  (LAW 14); the slow crawl toward 85 % while a page loads is a progress
+  leaves and the screen-reader voice. It moves by `transform: scaleX` and
+  opacity only, and its finish uses `--hone-duration-ui` (LAW 14); the slow crawl toward 85 % while a page loads is a progress
   indicator, not a state change, so it has no token on the scale.
 - **A 30-second ceiling on prefetched pages** (`experimental.staleTimes`
   `static: 30` in `next.config.ts`; Next's default is 5 min). Visited dynamic

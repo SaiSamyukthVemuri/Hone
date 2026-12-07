@@ -655,7 +655,3 @@ test.describe("onboarding v2 — the wizard agrees with the canonical new-client
     await expect(page.getByText("Get your booking page ready")).toHaveCount(0);
   });
 });
-
-// Sam, 7 Dec (#2071): the client router cache must never serve an out-of-date
-// signed-in dashboard. A hover prefetch taken BEFORE a change must not be the
-// page the owner lands on AFTER it.

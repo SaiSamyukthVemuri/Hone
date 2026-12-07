@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(nav.search),
 }));
 
-import { NavigationProgress } from "@/app/(app)/NavigationProgress";
+import { BAR_RESET_MS, BAR_UI_MS, NavigationProgress } from "@/app/(app)/NavigationProgress";
 import { NAVIGATION_HELD_EVENT } from "@/lib/navigation/held-event";
 
 let root: Root | null = null;
@@ -73,7 +73,7 @@ describe("the navigation progress bar", () => {
     render();
     expect(phase()).toBe("done");
     act(() => {
-      vi.advanceTimersByTime(250);
+      vi.advanceTimersByTime(BAR_RESET_MS);
     });
     expect(phase()).toBe("idle");
   });
@@ -139,15 +139,41 @@ describe("the navigation progress bar", () => {
   });
 });
 
-describe("the bar's finish uses the shared timing scale (LAW 14)", () => {
-  it("transitions on --hone-duration-ui and its reset timer matches that token", () => {
-    const src = readFileSync("app/(app)/NavigationProgress.tsx", "utf8");
+describe("the bar's motion (LAW 14, transform/opacity only)", () => {
+  it("finishes on --hone-duration-ui, and the reset outlasts the delayed fade", () => {
     const css = readFileSync("app/globals.css", "utf8");
     const token = Number(css.match(/--hone-duration-ui:\s*(\d+)ms/)?.[1]);
-    const fade = Number(src.match(/const FADE_MS = (\d+);/)?.[1]);
     expect(token).toBeGreaterThan(0);
-    expect(fade).toBe(token);
-    expect(src).toContain('"var(--hone-duration-ui)"');
-    expect(src).not.toMatch(/\$\{FADE_MS\}ms/);
+    expect(BAR_UI_MS).toBe(token);
+    // The fade runs for one token after a half-token delay.
+    expect(BAR_RESET_MS).toBeGreaterThan(BAR_UI_MS * 1.5);
+  });
+
+  it("animates transform and opacity, never width", () => {
+    click(link("/clients"));
+    const bar = host!.querySelector<HTMLElement>('[data-testid="navigation-progress"] > div')!;
+    expect(bar.style.transform).toBe("scaleX(0.85)");
+    expect(bar.style.width).toBe("");
+    expect(bar.style.transition).not.toMatch(/width/);
+    nav.pathname = "/clients";
+    render();
+    expect(bar.style.transform).toBe("scaleX(1)");
+    expect(bar.style.opacity).toBe("0");
+    expect(bar.style.transition).toContain("var(--hone-duration-ui)");
+    expect(bar.style.transition).not.toMatch(/width/);
+  });
+
+  it("stays done until the fade has finished", () => {
+    click(link("/clients"));
+    nav.pathname = "/clients";
+    render();
+    act(() => {
+      vi.advanceTimersByTime(BAR_UI_MS * 1.5);
+    });
+    expect(phase()).toBe("done");
+    act(() => {
+      vi.advanceTimersByTime(BAR_RESET_MS - BAR_UI_MS * 1.5);
+    });
+    expect(phase()).toBe("idle");
   });
 });
