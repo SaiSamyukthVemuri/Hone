@@ -219,7 +219,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   if (isStartKeyword(body)) {
-    // START lifts only a STOP standing on (To, From); it writes nothing otherwise. No row is touched and no consent is created.
+    // START lifts the block on To only (Sam, 7 Dec 2026: START restores only the number that received it); it writes nothing otherwise. No row is touched and no consent is created.
     const startAdmin = createAdminClient();
     const recorded = await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
     if (recorded === "error") {

@@ -36,17 +36,17 @@ export type PhoneSuppressionAnswer = { ok: true; suppressed: boolean } | { ok: f
 
 /**
  * Which sends the answer is for. `waitlist` (the default): every stamp is terminal, START restores nothing. `appointment`: STOP is still
- * phone-wide (a STOP standing at ANY number blocks, whatever number this text would come from), and only an explicit START on the number
- * that received it lifts it (see lookupAppointmentPhoneWideStop).
+ * phone-wide (a STOP to ANY number blocks, whatever number this text would come from), and only an explicit START to the number this text
+ * goes from lifts it for that number (see lookupAppointmentPhoneWideStop).
  */
 export type PhoneSuppressionScope = "waitlist" | "appointment";
 
 export async function lookupPhoneWideSuppression(
   admin: SupabaseClient,
   phone: string,
-  opts: { scope?: PhoneSuppressionScope } = {},
+  opts: { scope?: PhoneSuppressionScope; sender?: string | null } = {},
 ): Promise<PhoneSuppressionAnswer> {
-  if (opts.scope === "appointment") return lookupAppointmentPhoneWideStop(admin, phone);
+  if (opts.scope === "appointment") return lookupAppointmentPhoneWideStop(admin, phone, opts.sender ?? null);
   const [clients, prospects, ledger] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
@@ -70,17 +70,17 @@ export async function lookupPhoneWideSuppression(
 // APPOINTMENT TEXTS: PHONE-WIDE STOP, EXPLICIT START ONLY (#2047 merged with the 0410 ledger, Sam 7 Dec)
 // ===========================================================================
 //
-// Blocks when EITHER
-//   - the keyword ledger holds a standing STOP for this phone at ANY number (stopBlocks with no sender: a STOP sent to one studio's
-//     number blocks every number), or
+// `sender` is the number this text will go from (E.164), or null when it cannot be named. Blocks when EITHER
+//   - the keyword ledger holds a STOP that still blocks `sender` (stopBlocks): a STOP sent to ANY number blocks every number, and only a
+//     START sent to `sender` after it lifts it for `sender` (Sam, 7 Dec 2026: START restores only the number that received it). With no
+//     sender named, any standing STOP blocks; or
 //   - a client or prospect row with this number carries a stamp that still stands. A Twilio-STOP stamp (every prospect stamp is one)
-//     stands until the ledger holds a START LATER than it (rowStopStands with no sender: a START at any number, a tie failing closed).
-//     START does not clear the stamps, so this is how an explicit START reaches a row the STOP stamped. Any other stamp (a
-//     practitioner's withdrawal) is never lifted by START.
-// A START on another number does not lift a STOP that still stands on the number that received it (the first rule). Nothing here
-// creates or restores consent: the send path's own permission check still requires consent for the purpose at the studio.
+//     stands until the ledger holds a START to `sender` LATER than it (any number when `sender` is null; a tie fails closed). START does
+//     not clear the stamps, so this is how an explicit START reaches a row the STOP stamped. Any other stamp (a practitioner's
+//     withdrawal) is never lifted by START.
+// Nothing here creates or restores consent: the send path's own permission check still requires consent for the purpose at the studio.
 // Any read that fails or is incomplete answers { ok: false }: the caller sends nothing.
-async function lookupAppointmentPhoneWideStop(admin: SupabaseClient, phone: string): Promise<PhoneSuppressionAnswer> {
+async function lookupAppointmentPhoneWideStop(admin: SupabaseClient, phone: string, sender: string | null): Promise<PhoneSuppressionAnswer> {
   const [clients, prospects, facts] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
@@ -88,9 +88,9 @@ async function lookupAppointmentPhoneWideStop(admin: SupabaseClient, phone: stri
   ]);
   if (!clients.ok || !prospects.ok || !facts.ok) return { ok: false };
   const keywords = facts.facts.phone ? facts.facts.keywords : [];
-  if (stopBlocks(keywords, null)) return { ok: true, suppressed: true };
+  if (stopBlocks(keywords, sender)) return { ok: true, suppressed: true };
   const stamped = optedOutRowsForPhone({ candidates: clients.candidates, phone }).map((r) => ({ ...r, liftable: r.sms_opt_out_source === "twilio_stop" }));
   for (const r of optedOutRowsForPhone({ candidates: prospects.candidates, phone })) stamped.push({ ...r, liftable: true });
-  const suppressed = stamped.some((r) => !r.liftable || rowStopStands(keywords, null, r.sms_opted_out_at));
+  const suppressed = stamped.some((r) => !r.liftable || rowStopStands(keywords, sender, r.sms_opted_out_at));
   return { ok: true, suppressed };
 }

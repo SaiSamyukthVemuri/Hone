@@ -15,9 +15,9 @@
 --    sync would overwrite a hand-written status.
 --
 -- 2. SHARED-NUMBER STOPS BLOCK EVERY SENDER.
---    #1941 keys STOP per sender: a STOP to number X blocks X only. Before per-studio senders, every text left from Hone's shared
---    number, which is no studio's own sender. When a studio moves to its own number, a STOP a client sent to the shared number would
---    stop blocking them. sms_send_permission_facts is redefined so a keyword event whose sender is NOT any studio's own number (any
+--    #1941 keys STOP and START per sender: a STOP to number X blocks every number, and a START to a number lifts that number only (Sam,
+--    7 Dec 2026). Before per-studio senders, every text left from Hone's shared number, which is no studio's own sender. When a studio
+--    moves to its own number, a START to that number would lift a STOP the client sent to the shared number. sms_send_permission_facts is redefined so a keyword event whose sender is NOT any studio's own number (any
 --    studio_sms_senders row, live or released, by phone_number or claimed_phone_number) is reported with sender NULL: an
 --    unknown-sender STOP, which blocks every sender (lib/sms/consent-ledger.ts stopBlocks). Sam's rule (4 Dec 2026) for those holds:
 --    no START lifts an unknown-sender STOP (only a later verified consent to the studio does), so for such a number stop_stands is

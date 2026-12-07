@@ -234,7 +234,7 @@ export async function noteProviderOptOut(
 }
 
 /**
- * The read-back behind Hone's START reply. For this phone and today's outbound sender: does at least one previously agreed purpose, at
+ * The read-back behind Hone's START reply. For this phone and the number the START was sent to: does at least one previously agreed purpose, at
  * any studio holding the number, now pass the full send verdict (`resumes`)? And does a block still stand (`stillBlocked`: an
  * unknown-sender STOP, or a Twilio-STOP row stamp the ledger has not lifted)? `{ ok: false }` when anything could not be read: the caller
  * then says nothing rather than guess.
@@ -275,7 +275,7 @@ export async function readTextingResumes(
       const rowStopAt = row.sms_opt_out_source === "twilio_stop" ? row.sms_opted_out_at : null;
       const facts = await readSmsPermissionFacts(admin, row.studio_id, e164, rowStopAt);
       if (!facts.ok) return { ok: false };
-      if (rowStopStands(facts.facts.keywords, sender, rowStopAt, null, facts.facts.stampExplained === true)) rowStampStands = true;
+      if (rowStopStands(facts.facts.keywords, sender, rowStopAt, facts.facts.stampExplained === true)) rowStampStands = true;
       if (!sender) continue;
       // The pilot allowlist, the same gate passesConsentGate applies to every appointment send: a studio off it sends nothing, so its
       // consent never reads as resumed (Codex P2 4818895769).

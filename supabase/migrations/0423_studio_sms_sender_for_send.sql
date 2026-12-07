@@ -338,18 +338,20 @@ begin
     if v_sender is null then
       return 'noop';
     end if;
-    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_sender || ':' || v_phone, 0));
-    select max(k.seq) filter (where k.kind = 'stop'), max(k.seq) filter (where k.kind = 'start')
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
+    -- STOP is phone-wide and START restores only this sender (Sam, 7 Dec 2026): the START lifts something when ANY known-sender STOP for
+    -- the phone is later, by sequence, than this sender's latest START. An unknown-sender STOP is never lifted by START, so it is not counted.
+    select max(k.seq) filter (where k.kind = 'stop' and k.sender_e164 is not null),
+           max(k.seq) filter (where k.kind = 'start' and k.sender_e164 = v_sender)
       into v_stop_seq, v_start_seq
       from public.sms_keyword_events k
-     where k.sender_e164 = v_sender
-       and (k.phone_e164 = v_phone
-            or exists (select 1 from public.sms_phone_hash_set(p_phone_hashes) h where h.h_key_id = k.hash_key_id and h.h_hash = k.phone_hash));
+     where k.phone_e164 = v_phone
+        or exists (select 1 from public.sms_phone_hash_set(p_phone_hashes) h where h.h_key_id = k.hash_key_id and h.h_hash = k.phone_hash);
     if v_stop_seq is null or (v_start_seq is not null and v_start_seq > v_stop_seq) then
       return 'noop';
     end if;
-  elsif v_sender is not null then
-    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_sender || ':' || v_phone, 0));
+  else
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('sms_keyword:' || v_phone, 0));
   end if;
   if v_hashed then
     insert into public.sms_keyword_events (sender_e164, phone_e164, phone_hash, hash_key_id, kind, source, message_sid)
