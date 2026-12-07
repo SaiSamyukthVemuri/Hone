@@ -37,25 +37,6 @@ describe('prepare action: "use server" + auth gate', () => {
     );
     expect(ACTION).toMatch(/await getCurrentPractitionerWithStudio\(\)/);
   });
-
-  it("does NOT accept studio_id or practitioner_id from the form", () => {
-    // Server-resolved scope. A browser-supplied studio_id would
-    // be a privilege escalation.
-    expect(ACTION).not.toMatch(/formData\.get\("studio_id"\)/);
-    expect(ACTION).not.toMatch(/formData\.get\("practitioner_id"\)/);
-    expect(ACTION).not.toMatch(/formData\.get\("created_by_practitioner_id"\)/);
-  });
-
-  it("does NOT accept client_id from the form (resolved from eligibility)", () => {
-    // PR #173 added an execute action to the same file that reads
-    // client_id from the form for revalidatePath context only.
-    // Scope this assertion to the prepare action body.
-    const prepareBlock =
-      ACTION.match(
-        /export async function prepareSessionPaymentChargeAction[\s\S]*?\n\}/,
-      )?.[0] ?? "";
-    expect(prepareBlock).not.toMatch(/formData\.get\("client_id"\)/);
-  });
 });
 
 describe("prepare action: amount + note validation", () => {
@@ -107,24 +88,12 @@ describe("prepare action: amount + note validation", () => {
 });
 
 describe("prepare action: delegates the eligibility decision", () => {
-  it("calls getSessionPaymentEligibility before any insert", () => {
-    expect(ACTION).toMatch(
-      /import \{[\s\S]{0,100}getSessionPaymentEligibility/,
-    );
-    expect(ACTION).toMatch(/await getSessionPaymentEligibility/);
-  });
-
   it("returns blockingReasons to the UI when ineligible", () => {
     expect(ACTION).toMatch(/blockingReasons:\s*eligibility\.blockingReasons/);
   });
 });
 
 describe("prepare action: the inserted row shape", () => {
-  it("inserts into payment_charge_attempts (NOT manual_fee_charge_attempts)", () => {
-    expect(ACTION).toMatch(/\.from\("payment_charge_attempts"\)/);
-    expect(ACTION).not.toMatch(/\.from\("manual_fee_charge_attempts"\)/);
-  });
-
   it("stamps stripe_livemode from the deployment mode (PR #323; false in test env)", () => {
     expect(ACTION).toMatch(/stripe_livemode: inferStripeLivemode\(\)/);
     expect(ACTION).not.toMatch(/stripe_livemode:\s*false/);

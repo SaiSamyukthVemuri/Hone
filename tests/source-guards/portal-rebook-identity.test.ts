@@ -557,11 +557,71 @@ describe("P1-1. services come from the portal-authorized admin read", () => {
       queries.indexOf("export async function getPortalBookableServices"),
       queries.indexOf("export function pickPortalBookableService"),
     );
-    const canonical = /!isFreeConsultWaitlistOnlyReschedule\(/;
+    const canonical = /isFreeConsultWaitlistOnlyReschedule\(\{\s*studioSlug/;
     expect(loader).toMatch(canonical);
     expect(queries).toMatch(/from\s+["']@\/lib\/booking\/free-consult-reschedule-policy["']/);
     // NEGATIVE CONTROL.
     expect(`.filter((s) => s.price_cents !== 0)`).not.toMatch(canonical);
+  });
+
+  it("eligibility history is THIS session client's completed visits or charted non-void sessions, at THIS studio", () => {
+    const helper = codeOnly(
+      queries.slice(
+        queries.indexOf("async function readClientEstablished"),
+        queries.indexOf("export function pickPortalBookableService"),
+      ),
+    );
+    const appointments = helper.slice(helper.indexOf('.from("appointments")'), helper.indexOf('.from("sessions")'));
+    expect(appointments).toMatch(/\.eq\("studio_id",\s*studioId\)/);
+    expect(appointments).toMatch(/\.eq\("client_id",\s*clientId\)/);
+    expect(appointments).toMatch(/\.eq\("status",\s*"completed"\)/);
+    // Sam, 7 Dec: a past `confirmed` booking is NOT proof of attendance.
+    expect(helper).not.toMatch(/"confirmed"/);
+    // NEGATIVE CONTROL: the rejected rule's read is caught by the line above.
+    expect(`.in("status", ["completed", "confirmed"])`).toMatch(/"confirmed"/);
+
+    const sessions = helper.slice(helper.indexOf('.from("sessions")'));
+    expect(sessions).toMatch(/\.eq\("studio_id",\s*studioId\)/);
+    expect(sessions).toMatch(/\.eq\("client_id",\s*clientId\)/);
+    expect(sessions).toMatch(/\.is\("deleted_at",\s*null\)/);
+    expect(sessions).toMatch(/\.neq\("record_status",\s*"void"\)/);
+    // Charted content is read for THOSE session ids only, live rows only.
+    expect(sessions).toMatch(/"session_blocks",\s*"electrolysis_entries",\s*"laser_entries"/);
+    expect(sessions).toMatch(/\.in\("session_id",\s*ids\)\.is\("deleted_at",\s*null\)/);
+    // Imported treatment memories never establish a client (0089).
+    expect(helper).not.toMatch(/imported_treatment_memories/);
+    // NO-SHOW CONFLICT (Sam, 7 Dec): sessions linked to a no_show appointment are dropped.
+    expect(sessions).toMatch(/\.select\("id, appointment_id"\)/);
+    expect(sessions).toMatch(/\.eq\("status",\s*"no_show"\)\s*\.in\("id",\s*linked\)/);
+    // EXACT, NO CAP: the sessions walk pages with range until the history ends;
+    // a full window is never answered "unavailable".
+    expect(sessions).toMatch(/\.range\(from,/);
+    expect(helper).not.toMatch(/window_full/);
+    // NEGATIVE CONTROL: the removed capped read is caught by the line above.
+    expect(`return { ok: false, code: "session_window_full" }`).toMatch(/window_full/);
+  });
+
+  it("the rule only gates a NEW free consultation: it writes nothing, and the existing-booking doors never consult it", () => {
+    const helper = codeOnly(
+      queries.slice(
+        queries.indexOf("async function readClientEstablished"),
+        queries.indexOf("export function pickPortalBookableService"),
+      ),
+    );
+    const writes = /\.(insert|update|upsert|delete|rpc)\(/;
+    expect(helper).not.toMatch(writes);
+    expect(`admin.from("appointments").update({ status: "cancelled" })`).toMatch(writes);
+    const upcoming = codeOnly(
+      queries.slice(
+        queries.indexOf("export async function getPortalUpcomingAppointments"),
+        queries.indexOf("export async function getPortalUpcomingPreCare"),
+      ),
+    );
+    for (const src of [upcoming, codeOnly(read("app/cancel/[token]/actions.ts")), codeOnly(read("app/manage/[token]/actions.ts"))]) {
+      expect(src).not.toMatch(/getPortalBookableServices|readClientEstablished/);
+    }
+    // And the portal page and actions pass the SESSION's client, never a form value.
+    expect(codeOnly(portalPage)).toMatch(/getPortalBookableServices\(session\.studioId,\s*session\.clientId\)/);
   });
 
   it("the loader also asks the canonical new-client admission reader", () => {

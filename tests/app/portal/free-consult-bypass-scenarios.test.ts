@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
+import { verifyCancellationToken } from "@/lib/booking/tokens";
 
 // ===========================================================================
 // FREE-CONSULTATION BYPASS SCENARIOS — the whole story, through the real doors.
@@ -24,7 +25,8 @@ import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist
 // becomes cancelled, the entry stays converted, nothing joins a waitlist),
 // which is exactly what the public-token cancel does to these rows; the cancel
 // action itself is pinned by tests/app/cancel/free-consult-waitlist-only.test.ts.
-// Neither booking door reads a past appointment's status, so the cancellation
+// The portal reads the client's history only to decide whether the client is
+// ESTABLISHED (section E); a cancelled visit never counts, so the cancellation
 // cannot change the answers below — which is the point of the scenario.
 //
 // All data is synthetic.
@@ -55,6 +57,11 @@ const db = {
   entries: [] as Row[],
   invitations: [] as Row[],
   invitationBookings: [] as Row[],
+  sessions: [] as Row[],
+  sessionBlocks: [] as Row[],
+  electrolysisEntries: [] as Row[],
+  laserEntries: [] as Row[],
+  importedTreatments: [] as Row[],
 };
 const writes: Array<{ table: string; op: string }> = [];
 const rpcs: Array<{ fn: string; args: Row }> = [];
@@ -79,6 +86,16 @@ function tableRows(table: string): Row[] {
       return db.clients;
     case "appointments":
       return db.appointments;
+    case "sessions":
+      return db.sessions;
+    case "session_blocks":
+      return db.sessionBlocks;
+    case "electrolysis_entries":
+      return db.electrolysisEntries;
+    case "laser_entries":
+      return db.laserEntries;
+    case "imported_treatment_memories":
+      return db.importedTreatments;
     case "studio_availability_default":
       return [1, 2, 3, 4, 5, 6, 0].map((d) => ({
         studio_id: STUDIO_ID,
@@ -100,9 +117,25 @@ function makeChain(table: string) {
   let columns = "";
   const chain: Row = {};
   const self = () => chain as never;
-  const matches = () => tableRows(table).filter((r) => filters.every((f) => f(r)));
+  // ORDER and RANGE are honoured, so a paginated read sees exactly the pages
+  // the real query would return (the eligibility read pages through sessions).
+  const sorts: Array<{ col: string; ascending: boolean }> = [];
+  let window: [number, number] | null = null;
+  const matches = () => {
+    const rows = tableRows(table).filter((r) => filters.every((f) => f(r)));
+    const cmp = (a: unknown, b: unknown) => (a === b ? 0 : a == null ? 1 : b == null ? -1 : String(a) < String(b) ? -1 : 1);
+    rows.sort((a, b) => {
+      for (const { col, ascending } of sorts) {
+        const c = cmp(a[col], b[col]);
+        if (c !== 0) return ascending ? c : -c;
+      }
+      return 0;
+    });
+    return window ? rows.slice(window[0], window[1] + 1) : rows;
+  };
   const failAdmission = () =>
     table === "studios" && scenario.admissionReadFails && columns.includes("new_client_admission_mode");
+  const failHistory = () => scenario.failTables.has(table);
   Object.assign(chain, {
     select: (c?: string) => {
       columns = c ?? "";
@@ -116,7 +149,37 @@ function makeChain(table: string) {
       filters.push((r) => (val === null ? r[col] == null : r[col] === val));
       return chain;
     },
-    in: self, not: self, order: self, limit: self, gte: self, lte: self, gt: self, lt: self, range: self, neq: self, or: self,
+    // Filters the history read relies on are HONOURED, so a row the real
+    // query would exclude is genuinely absent here.
+    in: (col: string, vals: unknown[]) => {
+      filters.push((r) => vals.includes(r[col]));
+      return chain;
+    },
+    lt: (col: string, val: string) => {
+      filters.push((r) => typeof r[col] === "string" && (r[col] as string) < val);
+      return chain;
+    },
+    neq: (col: string, val: unknown) => {
+      filters.push((r) => r[col] !== val);
+      return chain;
+    },
+    order: (col: string, o?: { ascending?: boolean }) => {
+      sorts.push({ col, ascending: o?.ascending ?? true });
+      return chain;
+    },
+    range: (from: number, to: number) => {
+      window = [from, to];
+      return chain;
+    },
+    gt: (col: string, val: string) => {
+      filters.push((r) => typeof r[col] === "string" && (r[col] as string) > val);
+      return chain;
+    },
+    limit: (n: number) => {
+      window = [0, n - 1];
+      return chain;
+    },
+    not: self, gte: self, lte: self, or: self, returns: self,
     insert: () => {
       writes.push({ table, op: "insert" });
       return chain;
@@ -134,12 +197,14 @@ function makeChain(table: string) {
       return chain;
     },
     maybeSingle: async () => {
+      if (failHistory()) return { data: null, error: { code: "57014" } };
       if (table === "studios" && scenario.studioReadFails) return { data: null, error: { code: "57014" } };
       if (failAdmission()) return { data: null, error: { code: "57014" } };
       return { data: matches()[0] ?? null, error: null };
     },
     single: async () => ({ data: matches()[0] ?? null, error: null }),
     then: (resolve: (v: unknown) => unknown) => {
+      if (failHistory()) return Promise.resolve({ data: null, error: { code: "57014" } }).then(resolve);
       const data = matches();
       return Promise.resolve({ data, error: null, count: data.length }).then(resolve);
     },
@@ -216,6 +281,8 @@ const scenario = {
   session: null as null | { id: string; studioId: string; clientId: string; expiresAt: string },
   studioReadFails: false,
   admissionReadFails: false,
+  /** Tables whose reads fail (the eligibility history reads). */
+  failTables: new Set<string>(),
 };
 
 function seedStudio(mode: "open" | "waitlist" | "closed") {
@@ -320,7 +387,7 @@ vi.mock("@/lib/notifications/practitioner-notifications", () => ({ recordPractit
 
 const { publicBookAppointmentAction } = await import("@/app/book/[slug]/actions");
 const { bookAnotherAppointmentAction } = await import("@/app/portal/rebook-actions");
-const { getPortalBookableServices } = await import("@/lib/portal/queries");
+const { getPortalBookableServices, getPortalUpcomingAppointments } = await import("@/lib/portal/queries");
 
 // --- the doors --------------------------------------------------------------
 
@@ -350,7 +417,21 @@ function viaPortal(clientId: string, serviceId: string) {
 
 async function portalMenu(clientId: string) {
   scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
-  return ((await getPortalBookableServices(STUDIO_ID)) ?? []).map((s) => s.id);
+  return ((await getPortalBookableServices(STUDIO_ID, clientId)) ?? []).map((s) => s.id);
+}
+
+/** A client of this studio with exactly the history given. */
+function seedClient(history: Array<{ status: string; past: boolean; service?: string }> = []) {
+  const id = uuid();
+  const email = `client-${id.slice(-4)}@example.test`;
+  db.clients.push({ id, studio_id: STUDIO_ID, name: "Synthetic Client", email, normalized_email: email, phone: "+15550122", archived_at: null, sms_consent_at: null, sms_opted_out_at: null });
+  for (const h of history) {
+    db.appointments.push({
+      id: uuid(), studio_id: STUDIO_ID, client_id: id, service_id: h.service ?? FREE_CONSULT, status: h.status,
+      starts_at: h.past ? "2026-06-01T15:00:00Z" : START_ISO, source: "public_booking",
+    });
+  }
+  return id;
 }
 
 /** A refusal that wrote nothing and issued no booking command. */
@@ -397,6 +478,7 @@ beforeEach(() => {
   scenario.session = null;
   scenario.studioReadFails = false;
   scenario.admissionReadFails = false;
+  scenario.failTables = new Set();
   delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
   delete process.env.WAITLIST_BOOKING_COMMAND;
   db.services.push(
@@ -468,17 +550,201 @@ for (const mode of ["closed", "waitlist"] as const) {
       expect(await portalMenu(REGULAR_CLIENT)).toEqual(expect.arrayContaining([TREATMENT, PAID_CONSULT]));
     });
 
-    it("4. existing client (never waitlisted, past treatments) asking for a free consultation: portal -> REFUSED [current rule; the open product question], /book without an invitation -> REFUSED", async () => {
-      await expectRefusedWithNothingWritten(() => viaPortal(REGULAR_CLIENT, FREE_CONSULT));
-      expect(await portalMenu(REGULAR_CLIENT)).not.toContain(FREE_CONSULT);
+    it("4. ESTABLISHED client (never waitlisted, a completed treatment) asking for a free consultation: portal -> ALLOWED; /book without an invitation -> REFUSED (SEC-004, unchanged)", async () => {
+      expect(await portalMenu(REGULAR_CLIENT)).toContain(FREE_CONSULT);
+      const out = await viaPortal(REGULAR_CLIENT, FREE_CONSULT);
+      expect(out.ok, JSON.stringify(out)).toBe(true);
+      expect(bookingCommands().map((r) => r.fn)).toEqual(["create_public_appointment"]);
       const viaBook = await expectRefusedWithNothingWritten(() => viaPublicBook({ email: REGULAR_EMAIL, client_type: "existing" }));
       expect(viaBook).toEqual({ ok: false, error: SEC_004_COPY });
+    });
+
+    // ------------------------------------------------------------------------
+    // E. WHO COUNTS AS ESTABLISHED: the edge-case table (Sam, 7 Dec). One test
+    // per row. ELIGIBLE = the free consultation is on the portal menu AND the
+    // portal books it. NOT ELIGIBLE = absent from the menu AND refused before
+    // any booking command, nothing written. UNAVAILABLE = the loader returns
+    // null (no menu at all) AND the booking is refused.
+    //
+    // Rule: at THIS studio, the session's client has a `completed` appointment,
+    // OR a charted (live block / electrolysis entry / laser entry) session that
+    // is not soft-deleted and not record_status 'void'. Nothing else counts.
+    // ------------------------------------------------------------------------
+    describe("E. who counts as ESTABLISHED (the edge-case table)", () => {
+      type Outcome = "ELIGIBLE" | "NOT ELIGIBLE" | "UNAVAILABLE";
+      const PAST = "2026-06-01T15:00:00Z";
+      const appt = (clientId: string, status: string, over: Row = {}) => {
+        const id = uuid();
+        db.appointments.push({ id, studio_id: STUDIO_ID, client_id: clientId, service_id: TREATMENT, status, starts_at: PAST, source: "staff", ...over });
+        return id;
+      };
+      /** A sessions row plus the charting it holds. Defaults: live, draft, one live block. */
+      const session = (
+        clientId: string,
+        over: { studio?: string; deleted_at?: string | null; record_status?: string; blocks?: Array<string | null>; electrolysis?: number; laser?: number; appointment_id?: string; started_at?: string } = {},
+      ) => {
+        const id = uuid();
+        const studio = over.studio ?? STUDIO_ID;
+        db.sessions.push({ id, studio_id: studio, client_id: clientId, started_at: over.started_at ?? PAST, deleted_at: over.deleted_at ?? null, record_status: over.record_status ?? "draft", appointment_id: over.appointment_id ?? null });
+        for (const deleted of over.blocks ?? [null]) db.sessionBlocks.push({ id: uuid(), studio_id: studio, session_id: id, deleted_at: deleted });
+        for (let i = 0; i < (over.electrolysis ?? 0); i++) db.electrolysisEntries.push({ id: uuid(), session_id: id, deleted_at: null });
+        for (let i = 0; i < (over.laser ?? 0); i++) db.laserEntries.push({ id: uuid(), session_id: id, deleted_at: null });
+        return id;
+      };
+      const OTHER_STUDIO = "22222222-2222-4222-8222-222222222222";
+
+      const ROWS: Array<{ row: string; expected: Outcome; seed: () => Promise<string> | string }> = [
+        { row: "completed visit only", expected: "ELIGIBLE", seed: () => { const c = seedClient(); appt(c, "completed"); return c; } },
+        { row: "past confirmed only (never marked complete)", expected: "NOT ELIGIBLE", seed: () => seedClient([{ status: "confirmed", past: true, service: TREATMENT }]) },
+        { row: "no_show only", expected: "NOT ELIGIBLE", seed: () => seedClient([{ status: "no_show", past: true }]) },
+        { row: "cancelled only", expected: "NOT ELIGIBLE", seed: () => seedClient([{ status: "cancelled", past: true }]) },
+        { row: "future booking only", expected: "NOT ELIGIBLE", seed: () => seedClient([{ status: "confirmed", past: false }]) },
+        { row: "non-voided charted treatment (draft session, live block), no completed appointment", expected: "ELIGIBLE", seed: () => { const c = seedClient(); session(c); return c; } },
+        { row: "voided treatment only (record_status void, live block)", expected: "NOT ELIGIBLE", seed: () => { const c = seedClient(); session(c, { record_status: "void" }); return c; } },
+        { row: "treatment at ANOTHER studio only", expected: "NOT ELIGIBLE", seed: () => { const c = seedClient(); session(c, { studio: OTHER_STUDIO }); return c; } },
+        { row: "completed visit at ANOTHER studio only", expected: "NOT ELIGIBLE", seed: () => { const c = seedClient(); appt(c, "completed", { studio_id: OTHER_STUDIO }); return c; } },
+        { row: "imported client with no appointments and no treatments", expected: "NOT ELIGIBLE", seed: () => seedClient() },
+        { row: "imported treatment record (imported_treatment_memories, not voided), nothing else", expected: "NOT ELIGIBLE", seed: () => { const c = seedClient(); db.importedTreatments.push({ id: uuid(), studio_id: STUDIO_ID, client_id: c, voided_at: null }); return c; } },
+        {
+          row: "waitlist consultation that was completed (real invitation flow)",
+          expected: "ELIGIBLE",
+          seed: async () => {
+            const booked = await inviteAndBook();
+            const a = db.appointments.find((x) => x.id === booked.appointmentId)!;
+            a.status = "completed";
+            a.starts_at = PAST;
+            return booked.clientId;
+          },
+        },
+        { row: "completed visit plus a later no_show", expected: "ELIGIBLE", seed: () => { const c = seedClient(); appt(c, "completed"); appt(c, "no_show", { starts_at: "2026-07-01T15:00:00Z" }); return c; } },
+        { row: "read failure: appointments", expected: "UNAVAILABLE", seed: () => { scenario.failTables.add("appointments"); return seedClient(); } },
+        // --- edges the schema reveals ---
+        { row: "read failure: sessions (no completed appointment)", expected: "UNAVAILABLE", seed: () => { scenario.failTables.add("sessions"); return seedClient(); } },
+        { row: "read failure: session blocks (a live session exists)", expected: "UNAVAILABLE", seed: () => { scenario.failTables.add("session_blocks"); const c = seedClient(); session(c); return c; } },
+        { row: "soft-deleted session (deleted_at set) with a live block", expected: "NOT ELIGIBLE", seed: () => { const c = seedClient(); session(c, { deleted_at: PAST }); return c; } },
+        { row: "empty session (start_session row, nothing charted)", expected: "NOT ELIGIBLE", seed: () => { const c = seedClient(); session(c, { blocks: [] }); return c; } },
+        { row: "session whose only block is soft-deleted", expected: "NOT ELIGIBLE", seed: () => { const c = seedClient(); session(c, { blocks: [PAST] }); return c; } },
+        { row: "legacy finalized session with a live block", expected: "ELIGIBLE", seed: () => { const c = seedClient(); session(c, { record_status: "finalized" }); return c; } },
+        { row: "legacy session charted only as an electrolysis entry (no blocks)", expected: "ELIGIBLE", seed: () => { const c = seedClient(); session(c, { blocks: [], electrolysis: 1 }); return c; } },
+        { row: "session charted only as a laser entry (no blocks)", expected: "ELIGIBLE", seed: () => { const c = seedClient(); session(c, { blocks: [], laser: 1 }); return c; } },
+        { row: "voided imported treatment record only", expected: "NOT ELIGIBLE", seed: () => { const c = seedClient(); db.importedTreatments.push({ id: uuid(), studio_id: STUDIO_ID, client_id: c, voided_at: PAST }); return c; } },
+        { row: "past confirmed visit plus a charted session (the chart is the proof)", expected: "ELIGIBLE", seed: () => { const c = seedClient(); const a = appt(c, "confirmed"); session(c, { appointment_id: a }); return c; } },
+        // NO-SHOW CONFLICT (Sam, 7 Dec): a chart on a visit marked no_show does not
+        // establish attendance until the conflicting record is corrected.
+        { row: "chart on a no-show visit only (conflicting record)", expected: "NOT ELIGIBLE", seed: () => { const c = seedClient(); const a = appt(c, "no_show"); session(c, { appointment_id: a }); return c; } },
+        { row: "chart on a no-show visit plus a separate completed visit", expected: "ELIGIBLE", seed: () => { const c = seedClient(); const a = appt(c, "no_show"); session(c, { appointment_id: a }); appt(c, "completed", { starts_at: "2026-05-01T15:00:00Z" }); return c; } },
+        { row: "chart on a no-show visit plus a separate valid charted session", expected: "ELIGIBLE", seed: () => { const c = seedClient(); const a = appt(c, "no_show"); session(c, { appointment_id: a }); session(c, { started_at: "2026-05-01T15:00:00Z" }); return c; } },
+        { row: "chart on a no-show visit plus a charted session linked to a COMPLETED visit", expected: "ELIGIBLE", seed: () => { const c = seedClient(); const a = appt(c, "no_show"); session(c, { appointment_id: a }); const ok = appt(c, "confirmed"); session(c, { appointment_id: ok, started_at: "2026-05-01T15:00:00Z" }); return c; } },
+        { row: "ANOTHER client's completed visit and charted session at this studio", expected: "NOT ELIGIBLE", seed: () => { const other = seedClient(); appt(other, "completed"); session(other); return seedClient(); } },
+        // NO LOOKUP CAP (Sam, 7 Dec): the answer is exact whatever the history size.
+        {
+          row: "valid charted session OLDER than 150 newer empty sessions",
+          expected: "ELIGIBLE",
+          seed: () => {
+            const c = seedClient();
+            session(c, { started_at: "2025-01-01T15:00:00Z" });
+            for (let i = 0; i < 150; i++) session(c, { blocks: [], started_at: `2026-0${1 + (i % 6)}-${String(1 + (i % 28)).padStart(2, "0")}T${String(i % 24).padStart(2, "0")}:00:00Z` });
+            return c;
+          },
+        },
+        {
+          row: "only empty sessions, more than 100 of them (150)",
+          expected: "NOT ELIGIBLE",
+          seed: () => { const c = seedClient(); for (let i = 0; i < 150; i++) session(c, { blocks: [] }); return c; },
+        },
+        {
+          row: "chart on a no-show visit OLDER than 150 newer empty sessions",
+          expected: "NOT ELIGIBLE",
+          seed: () => {
+            const c = seedClient();
+            const a = appt(c, "no_show");
+            session(c, { appointment_id: a, started_at: "2025-01-01T15:00:00Z" });
+            for (let i = 0; i < 150; i++) session(c, { blocks: [] });
+            return c;
+          },
+        },
+      ];
+
+      for (const { row, expected, seed } of ROWS) {
+        it(`${row} -> ${expected}`, async () => {
+          const clientId = await seed();
+          const menu = await (async () => {
+            scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
+            return getPortalBookableServices(STUDIO_ID, clientId);
+          })();
+          if (expected === "UNAVAILABLE") {
+            expect(menu, "no menu at all").toBeNull();
+            await expectRefusedWithNothingWritten(() => viaPortal(clientId, FREE_CONSULT));
+            return;
+          }
+          expect(menu, "a menu").not.toBeNull();
+          const ids = menu!.map((s) => s.id);
+          // CONTROL: the rest of the menu is unaffected either way.
+          expect(ids).toEqual(expect.arrayContaining([PAID_CONSULT, TREATMENT]));
+          if (expected === "ELIGIBLE") {
+            expect(ids).toContain(FREE_CONSULT);
+            rpcs.length = 0;
+            const out = await viaPortal(clientId, FREE_CONSULT);
+            expect(out.ok, JSON.stringify(out)).toBe(true);
+            expect(bookingCommands().map((r) => r.fn)).toEqual(["create_public_appointment"]);
+          } else {
+            expect(ids).not.toContain(FREE_CONSULT);
+            await expectRefusedWithNothingWritten(() => viaPortal(clientId, FREE_CONSULT));
+          }
+        });
+      }
+    });
+
+    // ------------------------------------------------------------------------
+    // P. AN EXISTING BOOKING IS PRESERVED (Sam, 7 Dec). The rule gates only
+    // OFFERING and BOOKING a new free consultation. A client who already holds
+    // one keeps it: it is still listed with its manage link, the link still
+    // resolves to that appointment (the /manage and /cancel token doors, which
+    // never consult the eligibility rule), and the eligibility read writes
+    // nothing and leaves the row exactly as it was.
+    // ------------------------------------------------------------------------
+    describe("P. a client who is NOT eligible keeps a free consultation already booked", () => {
+      const SECRET = "APPOINTMENT_SIGNING_SECRET";
+      let savedSecret: string | undefined;
+      beforeEach(() => {
+        savedSecret = process.env[SECRET];
+        process.env[SECRET] = "synthetic-test-signing-secret-0123456789abcdef";
+      });
+      afterEach(() => {
+        if (savedSecret === undefined) delete process.env[SECRET];
+        else process.env[SECRET] = savedSecret;
+      });
+
+      it("the booked free consultation still shows with a working manage link; only a NEW one is withheld; nothing is written", async () => {
+        const booked = await inviteAndBook();
+        const before = structuredClone(db.appointments.find((a) => a.id === booked.appointmentId)!);
+        expect(before.status).toBe("confirmed");
+        writes.length = 0;
+        rpcs.length = 0;
+
+        // Not eligible to book ANOTHER one: absent from the menu, refused on submit.
+        expect(await portalMenu(booked.clientId)).not.toContain(FREE_CONSULT);
+        await expectRefusedWithNothingWritten(() => viaPortal(booked.clientId, FREE_CONSULT));
+
+        // The existing one is still listed, with a manage token for THAT appointment.
+        const upcoming = await getPortalUpcomingAppointments(STUDIO_ID, booked.clientId);
+        const listed = (upcoming ?? []).find((u) => u.id === booked.appointmentId);
+        expect(listed, "still listed").toBeDefined();
+        expect(listed!.manageToken, "manage link present").not.toBeNull();
+        const verified = verifyCancellationToken(listed!.manageToken!);
+        expect(verified.ok && verified.appointment_id).toBe(booked.appointmentId);
+
+        // Nothing about the existing appointment changed, and nothing was written.
+        expect(db.appointments.find((a) => a.id === booked.appointmentId)).toEqual(before);
+        expect(writes).toEqual([]);
+        expect(bookingCommands()).toEqual([]);
+      });
     });
 
     it("an unreadable admission mode -> the portal answers unavailable, never a menu", async () => {
       scenario.admissionReadFails = true;
       scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId: REGULAR_CLIENT, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
-      expect(await getPortalBookableServices(STUDIO_ID)).toBeNull();
+      expect(await getPortalBookableServices(STUDIO_ID, REGULAR_CLIENT)).toBeNull();
     });
   });
 }
@@ -493,8 +759,15 @@ describe("5. CONTROL: stored OPEN, slug not on the env list", () => {
     expect(await portalMenu(REGULAR_CLIENT)).toContain(FREE_CONSULT);
   });
 
-  it("5'. CONTROL: the same studio named on the env list -> the portal free consultation is REFUSED", async () => {
+  it("5'. the same studio named on the env list: a client with only a cancelled consultation -> REFUSED; the established client -> ALLOWED", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
-    await expectRefusedWithNothingWritten(() => viaPortal(REGULAR_CLIENT, FREE_CONSULT));
+    const cancelledOnly = seedClient([{ status: "cancelled", past: true }]);
+    await expectRefusedWithNothingWritten(() => viaPortal(cancelledOnly, FREE_CONSULT));
+    expect((await viaPortal(REGULAR_CLIENT, FREE_CONSULT)).ok).toBe(true);
+  });
+
+  it("5''. at an OPEN studio a client with no history at all still books the free consultation (the rule only applies in scope)", async () => {
+    const id = seedClient();
+    expect((await viaPortal(id, FREE_CONSULT)).ok).toBe(true);
   });
 });
