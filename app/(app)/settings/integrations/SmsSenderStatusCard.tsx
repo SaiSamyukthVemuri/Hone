@@ -78,10 +78,13 @@ export function SmsSenderStatusCard({ view }: { view: SenderStatusView }) {
         </p>
       ) : null}
 
-      <p className="mt-3 text-xs text-neutral-500">
-        Setting up a studio number is not available in Hone yet. This panel
-        reports the current state only.
-      </p>
+      {/* Only what the owner can act on: a carrier rejection or suspension is fixed by Hone support, not by choosing another number.
+          The number itself is chosen or connected in the setup steps below this card (HON-93). */}
+      {view.recovery === "support" ? (
+        <p className="mt-3 text-xs text-neutral-500" data-testid="sms-sender-support">
+          Contact Hone support about this number.
+        </p>
+      ) : null}
     </div>
   );
 }

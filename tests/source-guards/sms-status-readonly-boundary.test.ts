@@ -111,12 +111,21 @@ describe("authority is the database's, not this module's", () => {
     const page = codeOnly(read(PAGE));
     expect(page).toContain("readOwnStudioSmsSender");
     expect(page).toMatch(/createClient\(\)\.then\(\(supabase\) =>\s*readOwnStudioSmsSender\(supabase, studio\.id\)/);
-    // HON-93 slice 4: the ONE service-role use is 0423's approved-sender verdict (service_role only), for this owner's own studio, after
-    // the owner check. The sender row the card shows still comes only through the session client above.
+    // HON-93 slice 4: the ONE service-role use is the approval read (0423's approved-sender verdict, refined by 0229's recorded campaign
+    // status; both service_role only), for this owner's own studio, after the owner check. The sender row the card shows still comes only
+    // through the session client above.
     expect(page.match(/createAdminClient\(/g) ?? []).toHaveLength(1);
-    expect(page).toMatch(/resolveStudioSmsSender\(createAdminClient\(\), studio\.id\)/);
+    expect(page).toMatch(/readOwnSenderApproval\(createAdminClient\(\), studio\.id,/);
     expect(page.indexOf("createAdminClient()")).toBeGreaterThan(page.indexOf('practitioner.role !== "owner"'));
     expect(page).not.toMatch(/createAdminClient\(\)\s*\.(from|rpc)\(/);
+  });
+
+  it("the approval reader only READS: 0423's verdict and 0229's registration state, nothing else", () => {
+    const reader = codeOnly(read("lib/sms/sender-approval-read.ts"));
+    expect(reader).not.toContain("createAdminClient");
+    expect(reader).not.toMatch(/\.(insert|update|upsert|delete|from)\(/);
+    expect([...reader.matchAll(/\.rpc\(\s*"([a-z_]+)"/g)].map((m) => m[1])).toEqual(["get_live_studio_sms_sender_registration_state"]);
+    expect(reader).toContain("resolveStudioSmsSender(admin, studioId)");
   });
 
   it("the page stays owner-only", () => {

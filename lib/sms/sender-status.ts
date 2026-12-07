@@ -233,11 +233,44 @@ export type SenderStatusView = {
  * HON-93 slice 4: whether 0423 would send from this studio's active number. "approved" only when it resolves THIS number; "pending"
  * when it resolves none (no verified campaign yet); "unknown" when the read failed or answered something else. Pure.
  */
-export type SenderApproval = "approved" | "pending" | "unknown";
+export type SenderApproval = "approved" | "pending" | "rejected" | "suspended" | "unknown";
 
-export function senderApproval(resolution: StudioSenderResolution, phoneNumber: string | null): SenderApproval {
+/**
+ * `campaignStatus`: the 0229 binding status recorded for THIS sender and number (campaignStatusForSender), or null. It only refines a
+ * "not approved" answer: a recorded FAILED campaign is "rejected" and SUSPENDED is "suspended", so the owner is not told to wait for an
+ * approval that will not come. 0423 stays the authority on sending: its verified answer for this number is "approved" whatever an older
+ * record says, and a failed 0423 read is "unknown" whatever the record says.
+ */
+export function senderApproval(
+  resolution: StudioSenderResolution,
+  phoneNumber: string | null,
+  campaignStatus: string | null = null,
+): SenderApproval {
   if (resolution.ok) return phoneNumber !== null && resolution.senderE164 === phoneNumber ? "approved" : "unknown";
-  return resolution.reason === "no_active_sender" ? "pending" : "unknown";
+  if (resolution.reason !== "no_active_sender") return "unknown";
+  if (campaignStatus === "failed") return "rejected";
+  if (campaignStatus === "suspended") return "suspended";
+  return "pending";
+}
+
+const RECORDED_CAMPAIGN_STATUSES = new Set(["verified", "pending", "in_progress", "failed", "suspended", "unrecognized", "none"]);
+
+/**
+ * The campaign status 0229 recorded for the studio's ONE live active sender at `phoneNumber`, read from
+ * get_live_studio_sms_sender_registration_state's payload. Null (no claim) for anything else: no binding, another sender's or another
+ * number's binding, two live senders, an unknown status, or a malformed payload. Pure.
+ */
+export function campaignStatusForSender(state: unknown, phoneNumber: string | null): string | null {
+  if (!phoneNumber || !state || typeof state !== "object") return null;
+  const { senders, campaign_bindings: bindings } = state as { senders?: unknown; campaign_bindings?: unknown };
+  if (!Array.isArray(senders) || !Array.isArray(bindings)) return null;
+  const live = senders as Array<{ id?: unknown; status?: unknown; phone_number?: unknown }>;
+  if (live.length !== 1 || live[0].status !== "active" || live[0].phone_number !== phoneNumber || typeof live[0].id !== "string") return null;
+  const binding = (bindings as Array<{ sender_id?: unknown; phone_number?: unknown; campaign_status?: unknown }>).find(
+    (b) => b.sender_id === live[0].id && b.phone_number === phoneNumber,
+  );
+  const status = binding?.campaign_status;
+  return typeof status === "string" && RECORDED_CAMPAIGN_STATUSES.has(status) ? status : null;
 }
 
 const ACTIVE_COPY: Record<SenderApproval, { headline: string; detail: string }> = {
@@ -248,6 +281,16 @@ const ACTIVE_COPY: Record<SenderApproval, { headline: string; detail: string }> 
   pending: {
     headline: "Waiting for carrier approval",
     detail: "This number passed a send test. Texts to clients start once the carrier approves it; until then this studio sends none.",
+  },
+  rejected: {
+    headline: "Carrier registration not approved",
+    detail:
+      "The carrier did not approve this number's texting registration, so this studio sends no texts. Contact Hone support to correct the registration.",
+  },
+  suspended: {
+    headline: "Texting suspended by the carrier",
+    detail:
+      "The carrier suspended this number's texting registration, so this studio sends no texts. Contact Hone support to have it reviewed.",
   },
   unknown: {
     headline: "Number set up",
@@ -339,7 +382,8 @@ export function presentSenderStatus(read: SenderRead, approval: SenderApproval =
         headline: ACTIVE_COPY[approval].headline,
         detail: ACTIVE_COPY[approval].detail,
         phoneNumber: row.phone_number,
-        recovery: "none",
+        // A carrier that rejected or suspended the registration is fixed by support, not by the owner choosing another number.
+        recovery: approval === "rejected" || approval === "suspended" ? "support" : "none",
         errorCode: null,
         lastTestOkAt: row.last_test_ok_at,
       };

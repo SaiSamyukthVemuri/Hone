@@ -8,6 +8,7 @@ import {
   SENDER_STATUSES,
   presentSenderStatus,
   readOwnStudioSmsSender,
+  campaignStatusForSender,
   senderApproval,
   type SenderRead,
   type SenderStatus,
@@ -619,6 +620,41 @@ describe("approved, not merely active", () => {
     expect(senderApproval({ ok: false, reason: "ambiguous_active_sender" }, "+15555550123")).toBe("unknown");
   });
 
+  // A carrier that REJECTED or SUSPENDED the studio's registration is not "waiting": the owner must be told, and pointed to support.
+  // 0423 stays the authority on whether texts go: a verified answer for this number is "approved" whatever an older record says.
+  it("a recorded FAILED or SUSPENDED campaign is rejected / suspended, not pending", () => {
+    const none = { ok: false as const, reason: "no_active_sender" as const };
+    expect(senderApproval(none, "+15555550123", "failed")).toBe("rejected");
+    expect(senderApproval(none, "+15555550123", "suspended")).toBe("suspended");
+    for (const c of ["pending", "in_progress", "none", "unrecognized", null]) expect(senderApproval(none, "+15555550123", c)).toBe("pending");
+    expect(senderApproval({ ok: true, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" }, "+15555550123", "failed")).toBe("approved");
+    expect(senderApproval({ ok: false, reason: "read_failed" }, "+15555550123", "failed")).toBe("unknown");
+  });
+
+  it("rejected and suspended: say texts are not going out, route to support, and offer no second number", () => {
+    const rejected = presentSenderStatus(active, "rejected");
+    expect(rejected.headline).toBe("Carrier registration not approved");
+    expect(rejected.detail).toMatch(/sends no texts/i);
+    expect(rejected.recovery).toBe("support");
+    const suspended = presentSenderStatus(active, "suspended");
+    expect(suspended.headline).toBe("Texting suspended by the carrier");
+    expect(suspended.detail).toMatch(/sends no texts/i);
+    expect(suspended.recovery).toBe("support");
+    for (const v of [rejected, suspended]) expect(v.tone).toBe("live"); // one number per studio: the picker stays closed
+  });
+
+  it("campaignStatusForSender reads only THIS live active sender's binding, for this exact number", () => {
+    const sender = { id: "s1", status: "active", phone_number: "+15555550123" };
+    const state = (bindings: unknown[], senders: unknown[] = [sender]) => ({ senders, campaign_bindings: bindings });
+    expect(campaignStatusForSender(state([{ sender_id: "s1", phone_number: "+15555550123", campaign_status: "failed" }]), "+15555550123")).toBe("failed");
+    // Another sender's binding, a binding for a different number, an unknown status, or a malformed payload: no claim.
+    expect(campaignStatusForSender(state([{ sender_id: "s2", phone_number: "+15555550123", campaign_status: "failed" }]), "+15555550123")).toBeNull();
+    expect(campaignStatusForSender(state([{ sender_id: "s1", phone_number: "+15555550999", campaign_status: "failed" }]), "+15555550123")).toBeNull();
+    expect(campaignStatusForSender(state([{ sender_id: "s1", phone_number: "+15555550123", campaign_status: "bogus" }]), "+15555550123")).toBeNull();
+    expect(campaignStatusForSender(state([], [sender, { ...sender, id: "s9" }]), "+15555550123")).toBeNull();
+    for (const bad of [null, "x", { senders: "x" }, { senders: [sender] }]) expect(campaignStatusForSender(bad, "+15555550123")).toBeNull();
+  });
+
   it("approved: says so", () => {
     const view = presentSenderStatus(active, "approved");
     expect(view.tone).toBe("live");
@@ -647,7 +683,11 @@ describe("approved, not merely active", () => {
 
   it("the setup page reads approval through 0423 and passes it to the card", () => {
     const page = readFileSync(path.join(process.cwd(), "app/(app)/settings/integrations/text-messaging/page.tsx"), "utf8");
-    expect(page).toMatch(/resolveStudioSmsSender\(createAdminClient\(\), studio\.id\)/);
+    expect(page).toMatch(/readOwnSenderApproval\(createAdminClient\(\), studio\.id, smsRead\.sender\.phone_number\)/);
     expect(page).toMatch(/presentSenderStatus\(smsRead, approval\)/);
+    // The reader asks 0423 (the authority) and refines only through the pure campaignStatusForSender.
+    const reader = readFileSync(path.join(process.cwd(), "lib/sms/sender-approval-read.ts"), "utf8");
+    expect(reader).toContain("resolveStudioSmsSender(admin, studioId)");
+    expect(reader).toContain("senderApproval(resolution, phoneNumber, campaignStatusForSender(state, phoneNumber))");
   });
 });
