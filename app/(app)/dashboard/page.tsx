@@ -330,6 +330,24 @@ export default async function DashboardPage({
     promise.catch(() => undefined);
     return promise;
   };
+  // The onboarding checklist needs only the studio, so it starts here rather
+  // than after every roster read. Owner-only and flag-gated exactly as before.
+  const onboardingV2On = isOwner && studio.onboarding_v2_enabled === true;
+  const onboardingPromise = settleLater(
+    onboardingV2On
+      ? (async () => {
+          const [signals, row] = await Promise.all([
+            getOnboardingSignals(studio),
+            getOnboardingRow(studio.id),
+          ]);
+          const model = buildOnboardingModel(signals, toPersisted(row));
+          // Auto-open on load until the owner dismisses it or finishes; the pinned
+          // card re-opens it thereafter.
+          const initialOpen = !model.dismissed && !model.isComplete;
+          return { model, initialOpen };
+        })()
+      : Promise.resolve(null),
+  );
   const birthdays = getClientBirthdaysForMonth(studio.id, Number(todayLocal.slice(5, 7)));
   const todayBirthdayIds = viewingToday ? birthdays.then(
     rows => new Set(rows.filter(row => row.day === Number(todayLocal.slice(8))).map(row => row.id)),
@@ -432,6 +450,15 @@ export default async function DashboardPage({
   const startUtc = utcInstantFromLocal(selectedDayLocal, "00:00", studio.timezone);
   const endUtc = utcInstantFromLocal(selectedDayEndLocal, "00:00", studio.timezone);
 
+  // Booked time only: appointments that began before this day and run into it (a midnight-crossing
+  // visit) are not in the start-in-day query below. Same function and studio scope as the calendar's
+  // time insights; they never join the roster, the appointment count or the client count. A failed
+  // read makes the figure "Unavailable", never an undercount. It needs only `startUtc`, so it runs
+  // alongside the roster instead of after it.
+  const boundaryRowsPromise = timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(
+    () => null,
+  );
+
   // Today's appointments. Use a narrow inline SELECT so the dashboard
   // gets practitioner color + service modality + client allergies in
   // one trip without N+1 lookups.
@@ -502,14 +529,6 @@ export default async function DashboardPage({
     practitioner.id,
   );
 
-  // Booked time only: appointments that began before this day and run into it (a midnight-crossing
-  // visit) are not in the start-in-day query above. Same function and studio scope as the calendar's
-  // time insights; they never join the roster, the appointment count or the client count. A failed
-  // read makes the figure "Unavailable", never an undercount.
-  const boundaryCrossers = await timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(
-    () => null,
-  );
-
   const selectedDayClientIds = Array.from(
     new Set(visibleAppointments.map((a) => a.client_id)),
   );
@@ -529,8 +548,11 @@ export default async function DashboardPage({
 
   // Bulk lookups for the visible client set. Each query is read-only,
   // RLS-scoped, and bounded by today's client list.
-  const [practitioners, pinnedByClient, intakeByClient, cardOnFileLoad, nextVisits] =
-    await timed("dashboard.bulk", () => Promise.all([
+  // PERF-02. Started, not awaited: every load below needs only the roster, so the
+  // payment, preview, prep and linked-session chains run alongside this batch
+  // instead of one full wave behind it. Awaited after the linked-session chain.
+  const bulkPromise = settleLater(
+    timed("dashboard.bulk", () => Promise.all([
       getPractitionersForStudio(studio.id),
       getPinnedNotesByClient(studio.id, selectedDayClientIds),
       loadIntakeStatusByClient(supabase, studio.id, selectedDayClientIds),
@@ -552,10 +574,8 @@ export default async function DashboardPage({
       getNextVisitsForRoster(supabase, studio.id, visibleAppointments, renderNow.toISOString()).catch(
         () => null,
       ),
-    ]));
-  void practitioners; // currently unused on the appointments roster;
-  // kept fetched in parallel because future per-practitioner annotations
-  // may surface here without paying an extra round-trip.
+    ])),
+  );
 
 
 
@@ -605,6 +625,12 @@ export default async function DashboardPage({
       })),
     })),
   );
+  // Plans need the prep loads and nothing else, so they chain off that promise
+  // rather than waiting behind the payment-state read. A failed plan read stays
+  // an empty map, as before; a failed prep load still throws at its own await.
+  const plansForVisitPromise = prepLoadsPromise.then(
+    (loads) => timed("dashboard.plans", () => immediateVisitPlans(supabase, studio.id, visibleAppointments, loads)),
+  ).catch(() => new Map<string, string>());
   const sessionByAppointment = new Map<
     string,
     { sessionId: string; hasChartedArea: boolean }
@@ -645,6 +671,10 @@ export default async function DashboardPage({
       }
     }
   }
+
+  const [practitioners, pinnedByClient, intakeByClient, cardOnFileLoad, nextVisits] =
+    await bulkPromise;
+  const boundaryCrossers = await boundaryRowsPromise;
 
   // Quick checkout (Chloe): one bounded, tenant-scoped batch loader for the
   // visible appointments' payment state, no per-row query, no full history.
@@ -707,7 +737,7 @@ export default async function DashboardPage({
   // (areas, machine settings, probe lot, tolerance, reactions, narrative) is
   // resolved again, for ONE appointment, only when the practitioner opens the
   // disclosure and the server has re-checked that the appointment is hers.
-  const plansForVisit = await timed("dashboard.plans", () => immediateVisitPlans(supabase, studio.id, visibleAppointments, prepLoads)).catch(() => new Map<string, string>());
+  const plansForVisit = await plansForVisitPromise;
   const prepSummaryByAppointment = new Map<string, DashboardPrepSummary>();
   for (const appt of visibleAppointments) {
     const load = prepLoads.get(appt.id);
@@ -805,20 +835,7 @@ export default async function DashboardPage({
     base.set("unpaid", "all");
     return { all: `?${base.toString()}`, recent: recent === "" ? "?" : `?${recent}` };
   })();
-  const onboardingV2On = isOwner && studio.onboarding_v2_enabled === true;
-  const onboarding = onboardingV2On
-    ? await (async () => {
-        const [signals, row] = await Promise.all([
-          getOnboardingSignals(studio),
-          getOnboardingRow(studio.id),
-        ]);
-        const model = buildOnboardingModel(signals, toPersisted(row));
-        // Auto-open on load until the owner dismisses it or finishes; the pinned
-        // card re-opens it thereafter.
-        const initialOpen = !model.dismissed && !model.isComplete;
-        return { model, initialOpen };
-      })()
-    : null;
+  const onboarding = await onboardingPromise;
 
   return (
     <div className="flex flex-col gap-10">
