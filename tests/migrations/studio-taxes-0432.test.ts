@@ -12,7 +12,7 @@ const COMMANDS: Array<[string, string, string[]]> = [
   ["set_studio_tax_service", "uuid,uuid,boolean", ["authenticated"]],
   ["set_studio_tax_collection", "uuid,integer,boolean", ["authenticated"]],
   ["record_studio_tax_rules", "uuid,integer,text,boolean,boolean,text,date,text,uuid,text", ["service_role"]],
-  ["studio_tax_active", "uuid", ["authenticated", "service_role"]],
+  ["studio_tax_active", "uuid", ["service_role"]],
   ["studio_tax_current", "uuid", []],
   ["payment_refund_sale_tax", "uuid,uuid", []],
   ["studio_tax_settings_guard", "", []],

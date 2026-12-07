@@ -226,10 +226,10 @@ declare
   v_cur public.studio_tax_settings%rowtype;
   v_reg text := upper(regexp_replace(coalesce(p_registration_number, ''), '\s', '', 'g'));
 begin
+  actor := public.session_actor_practitioner(p_studio_id);
   if not public.is_studio_owner(p_studio_id) then
     return query select 'not_owner'::text, null::integer; return;
   end if;
-  actor := public.session_actor_practitioner(p_studio_id);
   if v_reg !~ '^[0-9]{9}RT[0-9]{4}$' or p_effective_from is null or p_pricing_mode not in ('exclusive', 'inclusive') then
     return query select 'invalid_input'::text, null::integer; return;
   end if;
@@ -294,10 +294,10 @@ as $$
 declare
   actor uuid;
 begin
+  actor := public.session_actor_practitioner(p_studio_id);
   if not public.is_studio_owner(p_studio_id) then
     return query select 'not_owner'::text; return;
   end if;
-  actor := public.session_actor_practitioner(p_studio_id);
   if p_taxable is null or not exists (select 1 from public.services s where s.id = p_service_id and s.studio_id = p_studio_id) then
     return query select 'not_found'::text; return;
   end if;
@@ -317,10 +317,10 @@ declare
   v_cur public.studio_tax_settings%rowtype;
   v_next integer;
 begin
+  actor := public.session_actor_practitioner(p_studio_id);
   if not public.is_studio_owner(p_studio_id) then
     return query select 'not_owner'::text, null::integer; return;
   end if;
-  actor := public.session_actor_practitioner(p_studio_id);
   perform pg_advisory_xact_lock(hashtextextended('studio_tax_settings:' || p_studio_id::text, 0));
   select * into v_cur from public.studio_tax_current(p_studio_id);
   if v_cur.id is null then
@@ -381,7 +381,7 @@ revoke all privileges on function public.record_studio_tax_rules(uuid, integer, 
 revoke all privileges on function public.set_studio_tax_service(uuid, uuid, boolean) from public, anon, authenticated, service_role;
 revoke all privileges on function public.set_studio_tax_collection(uuid, integer, boolean) from public, anon, authenticated, service_role;
 
-grant execute on function public.studio_tax_active(uuid) to authenticated, service_role;
+grant execute on function public.studio_tax_active(uuid) to service_role;
 grant execute on function public.set_studio_tax_settings(uuid, integer, text, date, text) to authenticated;
 grant execute on function public.set_studio_tax_service(uuid, uuid, boolean) to authenticated;
 grant execute on function public.set_studio_tax_collection(uuid, integer, boolean) to authenticated;
@@ -413,7 +413,8 @@ begin
   if has_function_privilege('authenticated', 'public.record_studio_tax_rules(uuid,integer,text,boolean,boolean,text,date,text,uuid,text)', 'execute')
      or has_function_privilege('service_role', 'public.set_studio_tax_collection(uuid,integer,boolean)', 'execute')
      or has_function_privilege('service_role', 'public.set_studio_tax_settings(uuid,integer,text,date,text)', 'execute')
-     or has_function_privilege('authenticated', 'public.studio_tax_current(uuid)', 'execute') then
+     or has_function_privilege('authenticated', 'public.studio_tax_current(uuid)', 'execute')
+     or has_function_privilege('authenticated', 'public.studio_tax_active(uuid)', 'execute') then
     raise exception '0432: a command is executable by a role it was not granted to' using errcode = '55000';
   end if;
 end;

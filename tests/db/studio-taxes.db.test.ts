@@ -130,9 +130,15 @@ describe("0432 settings history and collection", () => {
     const s = await studio();
     expect(await ownerSettings(s, 0, "12345")).toMatchObject({ result: "invalid_input" });
     const other = await studio();
-    const r = await asUser(other.practitionerUserId, (q) =>
-      q(`select * from public.set_studio_tax_settings($1,0,$2,'2027-01-01'::date,'exclusive')`, [s.studioId, REG]));
-    expect(r.rows[0]).toMatchObject({ result: "not_owner" });
+    await expect(asUser(other.practitionerUserId, (q) =>
+      q(`select * from public.set_studio_tax_settings($1,0,$2,'2027-01-01'::date,'exclusive')`, [s.studioId, REG]))).rejects.toThrow();
+    for (const call of [
+      `select * from public.set_studio_tax_service($1, gen_random_uuid(), true)`,
+      `select * from public.set_studio_tax_collection($1, 1, true)`,
+    ]) {
+      await expect(asUser(other.practitionerUserId, (q) => q(call, [s.studioId]))).rejects.toThrow();
+    }
+    expect(await current(s)).toBeUndefined();
   });
 
   it("settings history is append-only, even for the service role", async () => {
@@ -173,7 +179,9 @@ describe("0432 privileges and RLS", () => {
     await expect(asRole("authenticated", (q) => q(`select * from public.record_studio_tax_rules(gen_random_uuid(),0,'visit_date',false,false,'x',current_date,'r',gen_random_uuid(),'a@b.c')`)))
       .rejects.toThrow(/permission denied/);
     await expect(asRole("service_role", (q) => q(`select * from public.set_studio_tax_collection(gen_random_uuid(),1,true)`))).rejects.toThrow(/permission denied/);
-    await expect(asRole("anon", (q) => q(`select public.studio_tax_active(gen_random_uuid())`))).rejects.toThrow(/permission denied/);
+    for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select public.studio_tax_active(gen_random_uuid())`))).rejects.toThrow(/permission denied/);
+    }
   });
 });
 
