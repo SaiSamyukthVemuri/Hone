@@ -1,6 +1,8 @@
 begin;
 set local lock_timeout = '5s';
 
+lock table public.studio_tax_settings, public.studio_tax_services in share row exclusive mode;
+
 do $$
 begin
   if to_regclass('public.studio_tax_settings') is null or to_regclass('public.studio_tax_services') is null
@@ -43,9 +45,9 @@ create table public.studio_taxes (
   ended_at                    timestamptz,
   constraint studio_taxes_id_studio_key unique (id, studio_id),
   constraint studio_taxes_creator_fk foreign key (created_by_practitioner_id, studio_id)
-    references public.practitioners (id, studio_id) on delete restrict,
+    references public.practitioners (id, studio_id),
   constraint studio_taxes_ender_fk foreign key (ended_by_practitioner_id, studio_id)
-    references public.practitioners (id, studio_id) on delete restrict,
+    references public.practitioners (id, studio_id),
   constraint studio_taxes_period_check check (effective_to is null or effective_to >= effective_from),
   constraint studio_taxes_end_state_check check (
     (effective_to is null and ended_by_practitioner_id is null and ended_at is null)
@@ -59,11 +61,32 @@ alter table public.studio_tax_services
   add column studio_tax_id uuid,
   add column pricing_mode text check (pricing_mode in ('exclusive', 'inclusive')),
   add constraint studio_tax_services_tax_fk foreign key (studio_tax_id, studio_id)
-    references public.studio_taxes (id, studio_id) on delete restrict,
+    references public.studio_taxes (id, studio_id),
   add constraint studio_tax_services_choice_shape_check check (
     (choice = 'named_tax' and studio_tax_id is not null and pricing_mode is not null)
     or (choice = 'exempt' and studio_tax_id is null and pricing_mode is null)
   );
+
+create or replace function public.studio_tax_settings_guard() returns trigger
+language plpgsql volatile set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_latest integer;
+begin
+  if tg_op = 'DELETE' and not exists (select 1 from public.studios s where s.id = old.studio_id) then
+    return old;
+  end if;
+  if tg_op <> 'INSERT' then
+    raise exception 'studio_tax_settings: settings history is append-only; record a new version' using errcode = '23514';
+  end if;
+  select max(s.version) into v_latest from public.studio_tax_settings s where s.studio_id = new.studio_id;
+  if new.version is distinct from coalesce(v_latest, 0) + 1 then
+    raise exception 'studio_tax_settings: versions are consecutive' using errcode = '23514';
+  end if;
+  new.created_at := now();
+  return new;
+end;
+$$;
 
 create function public.studio_taxes_guard() returns trigger
 language plpgsql volatile set search_path = pg_catalog, pg_temp
@@ -77,7 +100,10 @@ begin
     return new;
   end if;
   if tg_op = 'DELETE' then
-    raise exception 'studio_taxes: a tax is never deleted; end it instead' using errcode = '23514';
+    if exists (select 1 from public.studios s where s.id = old.studio_id) then
+      raise exception 'studio_taxes: a tax is never deleted; end it instead' using errcode = '23514';
+    end if;
+    return old;
   end if;
   if old.effective_to is not null or new.effective_to is null
      or (new.id, new.studio_id, new.label, new.rate_milli_pct, new.effective_from, new.created_by_practitioner_id, new.created_at)
@@ -203,7 +229,8 @@ begin
                 and not exists (select 1 from public.studio_tax_services t where t.studio_id = p_studio_id and t.service_id = s.id)) then
       return query select 'services_undecided'::text, v_cur.version; return;
     end if;
-    if not exists (select 1 from public.studio_tax_services t where t.studio_id = p_studio_id and t.choice = 'named_tax') then
+    if not exists (select 1 from public.studio_tax_services t join public.studio_taxes x on x.id = t.studio_tax_id and x.studio_id = t.studio_id
+                    where t.studio_id = p_studio_id and t.choice = 'named_tax' and (x.effective_to is null or x.effective_to >= current_date)) then
       return query select 'no_taxed_service'::text, v_cur.version; return;
     end if;
   end if;
@@ -297,6 +324,9 @@ begin
   if p_choice = 'named_tax' and not exists (select 1 from public.studio_taxes x where x.id = p_studio_tax_id and x.studio_id = p_studio_id) then
     return query select 'not_found'::text; return;
   end if;
+  if p_choice = 'named_tax' and exists (select 1 from public.studio_taxes x where x.id = p_studio_tax_id and x.effective_to < current_date) then
+    return query select 'tax_ended'::text; return;
+  end if;
   insert into public.studio_tax_services (studio_id, service_id, choice, studio_tax_id, pricing_mode, set_by_practitioner_id, set_at)
   values (p_studio_id, p_service_id, p_choice, p_studio_tax_id, p_pricing_mode, actor, now())
   on conflict (studio_id, service_id) do update
@@ -313,6 +343,7 @@ revoke all on public.studio_taxes from public, anon, authenticated, service_role
 grant select on public.studio_taxes to authenticated, service_role;
 
 revoke all privileges on function public.studio_taxes_guard() from public, anon, authenticated, service_role;
+revoke all privileges on function public.studio_tax_settings_guard() from public, anon, authenticated, service_role;
 revoke all privileges on function public.set_studio_tax_settings(uuid, integer, text, date) from public, anon, authenticated, service_role;
 revoke all privileges on function public.record_studio_tax_rules(uuid, integer, text, boolean, boolean, text, date, text, uuid, text)
   from public, anon, authenticated, service_role;

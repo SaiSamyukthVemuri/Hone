@@ -3,7 +3,7 @@
   "migrations": {
     "count": 305,
     "last": "0442_studio_named_taxes.sql",
-    "sha256": "a1e9da55e92a1edeeca13c0808ea749adfe77465cf078abf1521763030da9f75"
+    "sha256": "919ecba090339070e628b1863f6523dc1a440d55611cd69b9c2f76d02a6844cf"
   },
   "public": {
     "tables": [

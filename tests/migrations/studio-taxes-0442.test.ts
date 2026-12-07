@@ -15,6 +15,7 @@ const COMMANDS: Array<[string, string, string[]]> = [
   ["end_studio_tax", "uuid,uuid,date", ["authenticated"]],
   ["set_studio_tax_service_choice", "uuid,uuid,text,uuid,text", ["authenticated"]],
   ["studio_taxes_guard", "", []],
+  ["studio_tax_settings_guard", "", []],
 ];
 
 describe("0442 studio named taxes", () => {
@@ -51,6 +52,9 @@ describe("0442 studio named taxes", () => {
 
   it("refuses to run over existing tax rows, and the rollback refuses once any exist", () => {
     const up = normalizeSql(stripComments(UP));
+    const lock = up.indexOf("lock table public.studio_tax_settings,public.studio_tax_services in share row exclusive mode;");
+    expect(lock).toBeGreaterThan(up.indexOf("set local lock_timeout"));
+    expect(lock).toBeLessThan(up.indexOf("exists(select 1 from public.studio_tax_settings)"));
     expect(up).toContain("exists(select 1 from public.studio_tax_settings)or exists(select 1 from public.studio_tax_services)");
     const down = normalizeSql(stripComments(DOWN));
     expect(down).toContain("exists(select 1 from public.studio_taxes)or exists(select 1 from public.studio_tax_services)");

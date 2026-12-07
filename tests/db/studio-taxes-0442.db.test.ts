@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, asUser, closePool } from "./helpers/harness";
+import { adminQuery, asRole, asUser, closePool, purgeAppointmentAudit } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
 const ACTOR = randomUUID();
@@ -38,6 +38,21 @@ const choose = (s: Studio, choice: string, tax: unknown = null, mode: unknown = 
 const serviceRow = (s: Studio) =>
   adminQuery(`select choice, studio_tax_id, pricing_mode from public.studio_tax_services where studio_id = $1 and service_id = $2`, [s.studioId, s.serviceId])
     .then((r) => r.rows[0]);
+async function cleanupPaymentScenarioKeepingTaxes(studioId: string) {
+  await purgeAppointmentAudit(studioId);
+  if (!/^[0-9a-f-]{36}$/.test(studioId)) throw new Error("studio id is not a uuid");
+  await adminQuery(
+    `set local session_replication_role = replica;
+     delete from public.payment_refunds where studio_id='${studioId}';
+     delete from public.visit_external_payments where studio_id='${studioId}';
+     delete from public.visit_bills where studio_id='${studioId}'`,
+  );
+  for (const table of ["payment_charge_attempts", "client_payment_methods", "client_stripe_customers", "client_consent_signatures",
+    "consent_form_templates", "studio_payment_settings", "sessions", "appointments"]) {
+    await adminQuery(`delete from public.${table} where studio_id = $1`, [studioId]);
+  }
+  await adminQuery(`delete from public.studios where id = $1`, [studioId]);
+}
 const taxRow = (id: unknown) => adminQuery(`select * from public.studio_taxes where id = $1`, [id]).then((r) => r.rows[0]);
 
 describe("0442: Hone picks no rate", () => {
@@ -167,6 +182,43 @@ describe("0442 collection", () => {
     const { studio_tax_id: id } = await createTax(s);
     await choose(s, "named_tax", id, "exclusive");
     expect(await on()).toMatchObject({ result: "on", version: 3 });
+  });
+  it("collection counts only services whose named tax has not ended", async () => {
+    const s = await studio();
+    await asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,0,$2,'2020-01-01'::date)`, [s.studioId, REG]));
+    await adminQuery(`select * from public.record_studio_tax_rules($1,1,'visit_date',false,false,'Synthetic accountant','2026-12-07'::date,'REF-1',$2,$3)`,
+      [s.studioId, ACTOR, EMAIL]);
+    await adminQuery(`update public.services set active = false where studio_id = $1 and id <> $2`, [s.studioId, s.serviceId]);
+    const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, "2020-01-01");
+    expect(await choose(s, "named_tax", id, "exclusive")).toMatchObject({ result: "saved" });
+    expect(await endTax(s, id, "2020-12-31")).toMatchObject({ result: "ended" });
+    const on = () => asOwner(s, (q) => q(`select * from public.set_studio_tax_collection($1,2,true)`, [s.studioId])).then((r) => r.rows[0]);
+    expect(await on()).toMatchObject({ result: "no_taxed_service" });
+  });
+});
+
+describe("0442 ended taxes and studio erasure", () => {
+  it("a service cannot be pointed at a tax whose end date has passed; one ending today is still in effect", async () => {
+    const s = await studio();
+    const { studio_tax_id: past } = await createTax(s, "Old tax", 10000, "2020-01-01");
+    await endTax(s, past, "2020-12-31");
+    expect(await choose(s, "named_tax", past, "exclusive")).toMatchObject({ result: "tax_ended" });
+    expect(await serviceRow(s)).toBeUndefined();
+    const { studio_tax_id: today } = await createTax(s, "Current tax", 10000, "2020-01-01");
+    const day = (await adminQuery(`select current_date::text as d`)).rows[0].d as string;
+    await endTax(s, today, day);
+    expect(await choose(s, "named_tax", today, "exclusive")).toMatchObject({ result: "saved" });
+  });
+  it("deleting a studio removes its taxes, service choices and settings; a direct delete is still refused", async () => {
+    const s = await studio();
+    await asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,0,$2,'2027-01-01'::date)`, [s.studioId, REG]));
+    const { studio_tax_id: id } = await createTax(s);
+    await choose(s, "named_tax", id, "inclusive");
+    await expect(adminQuery(`delete from public.studio_taxes where id = $1`, [id])).rejects.toThrow(/never deleted/);
+    await cleanupPaymentScenarioKeepingTaxes(s.studioId);
+    expect((await adminQuery(`select count(*)::int as n from public.studio_taxes where studio_id = $1`, [s.studioId])).rows[0].n).toBe(0);
+    expect((await adminQuery(`select count(*)::int as n from public.studio_tax_services where studio_id = $1`, [s.studioId])).rows[0].n).toBe(0);
+    expect((await adminQuery(`select count(*)::int as n from public.studio_tax_settings where studio_id = $1`, [s.studioId])).rows[0].n).toBe(0);
   });
 });
 

@@ -19,6 +19,25 @@ alter table public.studio_tax_services drop constraint studio_tax_services_choic
   drop column choice, drop column studio_tax_id, drop column pricing_mode;
 alter table public.studio_tax_services add column taxable boolean not null;
 
+create or replace function public.studio_tax_settings_guard() returns trigger
+language plpgsql volatile set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_latest integer;
+begin
+  if tg_op <> 'INSERT' then
+    raise exception 'studio_tax_settings: settings history is append-only; record a new version' using errcode = '23514';
+  end if;
+  select max(s.version) into v_latest from public.studio_tax_settings s where s.studio_id = new.studio_id;
+  if new.version is distinct from coalesce(v_latest, 0) + 1 then
+    raise exception 'studio_tax_settings: versions are consecutive' using errcode = '23514';
+  end if;
+  new.created_at := now();
+  return new;
+end;
+$$;
+revoke all privileges on function public.studio_tax_settings_guard() from public, anon, authenticated, service_role;
+
 drop trigger studio_taxes_guard_trg on public.studio_taxes;
 drop table public.studio_taxes;
 drop function public.studio_taxes_guard();
