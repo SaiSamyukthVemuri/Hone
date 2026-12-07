@@ -6,7 +6,6 @@ import {
   summarizeAppointments,
   summarizeProcedureCompleteness,
 } from "@/lib/dashboard/practice-metrics";
-import { resolvePeriodRange } from "@/lib/booking/reporting-period";
 import type { ClientProcedureRecord } from "@/lib/record-keeping/queries";
 
 // PR #208: Practice Dashboard V1. Read-only metrics over existing
@@ -21,59 +20,6 @@ const PAGE = read("app/(app)/dashboard/page.tsx");
 const SNAPSHOT = read("app/(app)/dashboard/practice-snapshot.tsx");
 const METRICS = read("lib/dashboard/practice-metrics.ts");
 const LAYOUT = read("app/(app)/layout.tsx");
-
-// ---------------------------------------------------------------------------
-// Period ranges (pure)
-// ---------------------------------------------------------------------------
-
-describe("resolvePeriodRange", () => {
-  it("today is a single local day", () => {
-    expect(resolvePeriodRange("2026-06-11", "today")).toEqual({
-      startLocal: "2026-06-11",
-      endLocalExclusive: "2026-06-12",
-      label: "today",
-    });
-  });
-
-  // Dashboard V2 Part 1: the reporting week moved from a Monday anchor to the
-  // calendar's SUNDAY anchor, so these two cases invert. 2026-06-11 is a
-  // Thursday; its week now runs Sun 2026-06-07 .. Sat 2026-06-13.
-  // Full boundary coverage — Sunday/Monday/Saturday, rollover, month, year,
-  // leap day, DST, and a 365-day agreement check against the calendar helper —
-  // lives in tests/lib/dashboard/practice-metrics-week.test.ts.
-  it("week starts Sunday (2026-06-11 is a Thursday)", () => {
-    expect(resolvePeriodRange("2026-06-11", "week")).toEqual({
-      startLocal: "2026-06-07",
-      endLocalExclusive: "2026-06-14",
-      label: "this week",
-    });
-  });
-
-  it("a Sunday starts its own week; the following Saturday belongs to it", () => {
-    // 2026-06-07 is a Sunday, 2026-06-13 the Saturday that closes its week.
-    expect(resolvePeriodRange("2026-06-07", "week").startLocal).toBe(
-      "2026-06-07",
-    );
-    expect(resolvePeriodRange("2026-06-13", "week").startLocal).toBe(
-      "2026-06-07",
-    );
-    // ...and the NEXT Sunday rolls over rather than extending it.
-    expect(resolvePeriodRange("2026-06-14", "week").startLocal).toBe(
-      "2026-06-14",
-    );
-  });
-
-  it("month spans the calendar month, including December rollover", () => {
-    expect(resolvePeriodRange("2026-06-11", "month")).toEqual({
-      startLocal: "2026-06-01",
-      endLocalExclusive: "2026-07-01",
-      label: "this month",
-    });
-    expect(resolvePeriodRange("2026-12-15", "month").endLocalExclusive).toBe(
-      "2027-01-01",
-    );
-  });
-});
 
 // ---------------------------------------------------------------------------
 // Appointment metrics (pure)

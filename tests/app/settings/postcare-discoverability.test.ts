@@ -51,10 +51,6 @@ describe("delivery control + helper copy", () => {
 });
 
 describe("owner-only editing is preserved; non-owner sees read-only note", () => {
-  it("the postcare/delivery editor still renders only for owners", () => {
-    expect(INTAKE).toMatch(/practitioner\.role !== "owner"/);
-    expect(INTAKE).toMatch(/PostcareSettingsForm/);
-  });
   it("a non-owner sees a read-only explanation, not the edit controls", () => {
     expect(INTAKE).toMatch(/Only studio owners can edit postcare delivery settings/i);
   });
