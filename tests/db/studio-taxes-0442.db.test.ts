@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, asUser, closePool, purgeAppointmentAudit } from "./helpers/harness";
+import { adminQuery, asRole, asUser, closePool, purgeAppointmentAudit, seedMember } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
 const ACTOR = randomUUID();
@@ -33,6 +33,14 @@ const createTax = (s: PaymentScenario, label: unknown = "Studio tax", rate: unkn
   asOwner(s, (q) => q(`select * from public.create_studio_tax($1,$2,$3,$4::date)`, [s.studioId, label, rate, from])).then((r) => r.rows[0]);
 const endTax = (s: PaymentScenario, id: unknown, to: unknown) =>
   asOwner(s, (q) => q(`select * from public.end_studio_tax($1,$2,$3::date)`, [s.studioId, id, to])).then((r) => r.rows[0]);
+const withdrawTax = (s: PaymentScenario, id: unknown, userId = s.practitionerUserId) =>
+  asUser(userId, (q) => q(`select * from public.withdraw_studio_tax($1,$2)`, [s.studioId, id])).then((r) => r.rows[0]);
+const studioToday = (tz: string) =>
+  adminQuery(`select to_char((now() at time zone $1)::date, 'YYYY-MM-DD') as d`, [tz]).then((r) => r.rows[0].d as string);
+const plusDays = (iso: string, n: number) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+};
 const choose = (s: Studio, choice: string, tax: unknown = null, mode: unknown = null) =>
   asOwner(s, (q) => q(`select * from public.set_studio_tax_service_choice($1,$2,$3,$4,$5)`, [s.studioId, s.serviceId, choice, tax, mode])).then((r) => r.rows[0]);
 const serviceRow = (s: Studio) =>
@@ -234,6 +242,67 @@ describe("0442 ended taxes and studio erasure", () => {
   });
 });
 
+describe("0442 withdrawing a tax that has not started (HON-137 slice B)", () => {
+  it("the owner withdraws a tax whose start date is after today in the studio's timezone; the row is gone", async () => {
+    const s = await studio();
+    const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, "2099-01-01");
+    expect(await withdrawTax(s, id)).toEqual({ result: "withdrawn" });
+    expect(await taxRow(id)).toBeUndefined();
+  });
+  it("a tax that has started, today or earlier, is refused and kept", async () => {
+    const s = await studio();
+    await adminQuery(`update public.studios set timezone = 'America/Toronto' where id = $1`, [s.studioId]);
+    const today = await studioToday("America/Toronto");
+    for (const from of [today, plusDays(today, -30)]) {
+      const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, from);
+      expect(await withdrawTax(s, id)).toEqual({ result: "started" });
+      expect(await taxRow(id)).toMatchObject({ effective_from: expect.anything() });
+    }
+  });
+  it("judges 'started' by the studio's own date, not UTC's", async () => {
+    const east = await studio();
+    const west = await studio();
+    await adminQuery(`update public.studios set timezone = 'Pacific/Kiritimati' where id = $1`, [east.studioId]);
+    await adminQuery(`update public.studios set timezone = 'Pacific/Pago_Pago' where id = $1`, [west.studioId]);
+    const eastToday = await studioToday("Pacific/Kiritimati");
+    const { studio_tax_id: eastTax } = await createTax(east, "Studio tax", 10000, eastToday);
+    const { studio_tax_id: westTax } = await createTax(west, "Studio tax", 10000, eastToday);
+    expect(await withdrawTax(east, eastTax)).toEqual({ result: "started" });
+    expect(await withdrawTax(west, westTax)).toEqual({ result: "withdrawn" });
+  });
+  it("a practitioner who is not the owner, or another studio's owner, cannot withdraw it", async () => {
+    const s = await studio();
+    const other = await studio();
+    const member = await seedMember({ studioId: s.studioId } as never, "tax-member");
+    const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, "2099-01-01");
+    expect(await withdrawTax(s, id, member.userId)).toEqual({ result: "not_owner" });
+    await expect(withdrawTax(s, id, other.practitionerUserId)).rejects.toThrow();
+    expect(await taxRow(id)).toMatchObject({ label: "Studio tax" });
+  });
+  it("a tax a service is pointed at is refused until the service changes", async () => {
+    const s = await studio();
+    const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, "2099-01-01");
+    await choose(s, "named_tax", id, "exclusive");
+    expect(await withdrawTax(s, id)).toEqual({ result: "in_use" });
+    await choose(s, "exempt");
+    expect(await withdrawTax(s, id)).toEqual({ result: "withdrawn" });
+  });
+  it("an unknown or another studio's tax is not found", async () => {
+    const s = await studio();
+    const other = await studio();
+    const { studio_tax_id: otherTax } = await createTax(other, "Studio tax", 10000, "2099-01-01");
+    expect(await withdrawTax(s, randomUUID())).toEqual({ result: "not_found" });
+    expect(await withdrawTax(s, otherTax)).toEqual({ result: "not_found" });
+    expect(await taxRow(otherTax)).toMatchObject({ label: "Studio tax" });
+  });
+  it("a direct delete of a future tax is still refused, even by the service role", async () => {
+    const s = await studio();
+    const { studio_tax_id: id } = await createTax(s, "Studio tax", 10000, "2099-01-01");
+    await expect(adminQuery(`delete from public.studio_taxes where id = $1`, [id])).rejects.toThrow(/studio_taxes: a tax is never/);
+    expect(await taxRow(id)).toMatchObject({ label: "Studio tax" });
+  });
+});
+
 describe("0442 privileges and RLS", () => {
   it("only the owner reads the studio's taxes; another studio's owner sees nothing", async () => {
     const s = await studio();
@@ -271,6 +340,7 @@ describe("0442 privileges and RLS", () => {
       for (const sql of [
         `select * from public.create_studio_tax(gen_random_uuid(),'x',1,current_date)`,
         `select * from public.end_studio_tax(gen_random_uuid(),gen_random_uuid(),current_date)`,
+        `select * from public.withdraw_studio_tax(gen_random_uuid(),gen_random_uuid())`,
         `select * from public.set_studio_tax_service_choice(gen_random_uuid(),gen_random_uuid(),'exempt',null,null)`,
         `select * from public.set_studio_tax_settings(gen_random_uuid(),0,'123456789RT0001',current_date)`,
       ]) {

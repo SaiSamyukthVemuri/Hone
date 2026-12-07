@@ -11,6 +11,7 @@ end;
 $$;
 
 drop function public.set_studio_tax_service_choice(uuid, uuid, text, uuid, text);
+drop function public.withdraw_studio_tax(uuid, uuid);
 drop function public.end_studio_tax(uuid, uuid, date);
 drop function public.create_studio_tax(uuid, text, integer, date);
 drop function public.set_studio_tax_settings(uuid, integer, text, date);

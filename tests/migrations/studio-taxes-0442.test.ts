@@ -13,6 +13,7 @@ const COMMANDS: Array<[string, string, string[]]> = [
   ["set_studio_tax_collection", "uuid,integer,boolean", ["authenticated"]],
   ["create_studio_tax", "uuid,text,integer,date", ["authenticated"]],
   ["end_studio_tax", "uuid,uuid,date", ["authenticated"]],
+  ["withdraw_studio_tax", "uuid,uuid", ["authenticated"]],
   ["set_studio_tax_service_choice", "uuid,uuid,text,uuid,text", ["authenticated"]],
   ["studio_taxes_guard", "", []],
   ["studio_tax_settings_guard", "", []],
@@ -81,5 +82,12 @@ describe("0442 studio named taxes", () => {
     expect(grantedRoles(c, "set_studio_tax_settings", "uuid,integer,text,date,text")).toEqual(["authenticated"]);
     expect(revokedRoles(c, "set_studio_tax_service", "uuid,uuid,boolean")).toEqual(REQUIRED_REVOKES);
     expect(grantedRoles(c, "set_studio_tax_service", "uuid,uuid,boolean")).toEqual(["authenticated"]);
+  });
+
+  it("withdraw deletes only a tax that has not started in the studio's timezone, and the down file drops it", () => {
+    const c = normalizeSql(stripComments(UP));
+    expect(c).toContain("create function public.withdraw_studio_tax(p_studio_id uuid,p_studio_tax_id uuid)");
+    expect(c).toMatch(/at time zone [a-z_.]*timezone/);
+    expect(normalizeSql(stripComments(DOWN))).toContain("drop function public.withdraw_studio_tax(uuid,uuid);");
   });
 });
