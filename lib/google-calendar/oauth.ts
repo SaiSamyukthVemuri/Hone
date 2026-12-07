@@ -73,15 +73,15 @@ export function buildAuthorizationUrl(opts: {
 }
 
 // --- Code exchange ---
-export type TokenExchangeResult =
-  | {
-      ok: true;
-      accessToken: string;
-      refreshToken: string | null; // Google omits it on a silent re-grant
-      expiresInSeconds: number;
-      grantedScopes: string[];
-    }
-  | { ok: false; reason: string };
+// Every Google call here fails closed to a typed, token-free reason.
+type OAuthResult<T> = ({ ok: true } & T) | { ok: false; reason: string };
+
+export type TokenExchangeResult = OAuthResult<{
+  accessToken: string;
+  refreshToken: string | null; // Google omits it on a silent re-grant
+  expiresInSeconds: number;
+  grantedScopes: string[];
+}>;
 
 export async function exchangeAuthorizationCode(opts: {
   code: string;
@@ -183,9 +183,7 @@ export async function refreshAccessToken(refreshToken: string): Promise<RefreshR
 // grant contains (parsed by the caller). This tokeninfo call is a FALLBACK used
 // only when that field is missing/empty, so the callback can still verify the
 // event scope was granted. Never a standard round-trip; never logs the token.
-export type TokenInfoResult =
-  | { ok: true; scopes: string[] }
-  | { ok: false; reason: string };
+export type TokenInfoResult = OAuthResult<{ scopes: string[] }>;
 
 export async function fetchTokenInfoScopes(accessToken: string): Promise<TokenInfoResult> {
   try {
@@ -201,9 +199,7 @@ export async function fetchTokenInfoScopes(accessToken: string): Promise<TokenIn
 }
 
 // --- Account identity (OIDC userinfo) ---
-export type UserInfoResult =
-  | { ok: true; sub: string; email: string | null }
-  | { ok: false; reason: string };
+export type UserInfoResult = OAuthResult<{ sub: string; email: string | null }>;
 
 export async function fetchUserInfo(accessToken: string): Promise<UserInfoResult> {
   try {
@@ -226,9 +222,7 @@ export type GoogleCalendarListEntry = {
   accessRole: string;
   primary: boolean;
 };
-export type CalendarListResult =
-  | { ok: true; calendars: GoogleCalendarListEntry[] }
-  | { ok: false; reason: string };
+export type CalendarListResult = OAuthResult<{ calendars: GoogleCalendarListEntry[] }>;
 
 export async function fetchCalendarList(accessToken: string): Promise<CalendarListResult> {
   try {
@@ -262,9 +256,7 @@ export async function fetchCalendarList(accessToken: string): Promise<CalendarLi
 // an ambiguous provider response can be reconciled by EXACT token match. The
 // returned id becomes app_created_calendar_id (idempotency anchor) + write target.
 // Never logs the token; fails closed to a typed error. Creates NO event.
-export type CreateCalendarResult =
-  | { ok: true; id: string }
-  | { ok: false; reason: string };
+export type CreateCalendarResult = OAuthResult<{ id: string }>;
 
 export async function createSecondaryCalendar(
   accessToken: string,
@@ -298,9 +290,7 @@ export async function createSecondaryCalendar(
 // this connection and return the ids whose DESCRIPTION contains the EXACT
 // provisioning-attempt token. Never matches on display name. Returns a typed error
 // on any transport failure so the caller fails closed (never assumes zero matches).
-export type ReconcileResult =
-  | { ok: true; calendarIds: string[] }
-  | { ok: false; reason: string };
+export type ReconcileResult = OAuthResult<{ calendarIds: string[] }>;
 
 export async function findCalendarsByDescriptionToken(
   accessToken: string,
