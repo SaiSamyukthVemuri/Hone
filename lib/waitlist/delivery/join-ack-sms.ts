@@ -19,6 +19,8 @@ import {
   type PhoneSuppressionAnswer,
 } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { waitlistTextChoiceReader, type WaitlistTextChoice } from "@/lib/sms/waitlist-reconsent-store";
+import { ownStopStampSkip, textChoiceSkip } from "./text-choice";
 
 
 export type WaitlistJoinAckSmsOutcome =
@@ -55,7 +57,8 @@ export async function sendWaitlistJoinAckSms(args: {
   studio: { id: string; name?: string | null };
   entryId: string;
   sleep?: (ms: number) => Promise<void>;
-  phoneSuppression?: (phone: string) => Promise<PhoneSuppressionAnswer>;
+  phoneSuppression?: (phone: string, sender: string) => Promise<PhoneSuppressionAnswer>;
+  textChoice?: () => Promise<WaitlistTextChoice>;
 }): Promise<WaitlistJoinAckSmsOutcome> {
 
   const claim = await claimWaitlistJoinAckSms(args.admin, {
@@ -69,8 +72,10 @@ export async function sendWaitlistJoinAckSms(args: {
 
   const skip =
     (studioMaySendSms(args.studio.id) ? null : STUDIO_NOT_ALLOWLISTED) ??
-    eligibilitySkip(claim.target) ??
-    (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null);
+    eligibilitySkip({ ...claim.target, smsOptedOutAt: null }) ??
+    (normalizePhoneForSms(claim.target.phone) === null ? ("invalid_phone" as const) : null) ??
+    (await ownStopStampSkip(args.admin, args.studio.id, claim.target)) ??
+    (await textChoiceSkip(args.textChoice ?? waitlistTextChoiceReader(args.admin, { studioId: args.studio.id, entryId: args.entryId })));
   if (skip) {
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: skip });
     log({ outcome: "skipped", reason: skip });
@@ -87,7 +92,7 @@ export async function sendWaitlistJoinAckSms(args: {
 
   const phone = claim.target.phone as string;
   const suppression = await (args.phoneSuppression ??
-    ((p: string) => lookupPhoneWideSuppression(args.admin, p)))(phone);
+    ((p: string, s: string) => lookupPhoneWideSuppression(args.admin, p, { sender: s })))(phone, sender.senderE164);
   const suppressionSkip: SmsSkipReason | null = !suppression.ok
     ? "suppression_check_failed"
     : suppression.suppressed

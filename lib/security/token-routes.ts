@@ -1,3 +1,4 @@
+import { WAITLIST_TEXTS_RECONSENT_PATH } from "../waitlist/paths";
 
 // Security: these routes carry a replayable bearer credential in the path; possession of the URL is access.
 export const TOKEN_ROUTE_PREFIXES = [
@@ -9,6 +10,7 @@ export const TOKEN_ROUTE_PREFIXES = [
   "/calendar-feed",
   "/invitation",
   "/text-consent",
+  WAITLIST_TEXTS_RECONSENT_PATH,
 ] as const;
 
 export type TokenRoutePrefix = (typeof TOKEN_ROUTE_PREFIXES)[number];

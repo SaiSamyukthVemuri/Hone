@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isAdmin } from "@/lib/admin";
 import { isDeskEnabled, isDeskPath } from "@/lib/desk/flag";
 import { RETURN_TO_COOKIE, RETURN_TO_COOKIE_MAX_AGE_SECONDS, returnToKeyFor } from "@/lib/auth/return-to";
+import { WAITLIST_TEXTS_RECONSENT_PATH } from "@/lib/waitlist/paths";
 
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -65,6 +66,7 @@ export async function updateSession(request: NextRequest) {
     pathname.startsWith("/manage/") ||
     pathname.startsWith("/invitation/") ||
     pathname.startsWith("/text-consent/") ||
+    pathname.startsWith(`${WAITLIST_TEXTS_RECONSENT_PATH}/`) ||
     // Security: portal routes are a separate auth realm; their pages check the portal session server-side.
     pathname === "/portal" ||
     pathname === "/portal/login" ||

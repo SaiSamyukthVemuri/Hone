@@ -123,8 +123,8 @@ export default function SmsConsentPage() {
           <strong>Rates:</strong> message and data rates may apply.
         </li>
         <li>
-          <strong>Help and opt-out:</strong> reply HELP for help, or STOP to opt out. {PUBLIC_SMS_STOP_SCOPE} Reply START to the same
-          studio number to ask for appointment texts to resume.
+          <strong>Help and opt-out:</strong> reply HELP for help, or STOP to opt out. {PUBLIC_SMS_STOP_SCOPE} Reply START to a studio&rsquo;s
+          number to ask for the texts you agreed to from it, appointment and waitlist, to resume.
         </li>
         <li>
           <strong>Studio-specific consent:</strong> saying Yes on one studio&rsquo;s waitlist covers that studio&rsquo;s waitlist only; it does

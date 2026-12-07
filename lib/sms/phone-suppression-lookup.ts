@@ -18,7 +18,9 @@ export async function lookupPhoneWideSuppression(
   phone: string,
   opts: { scope?: PhoneSuppressionScope; sender?: string | null } = {},
 ): Promise<PhoneSuppressionAnswer> {
-  if (opts.scope === "appointment") return lookupAppointmentPhoneWideStop(admin, phone, opts.sender ?? null);
+  if (opts.scope === "appointment") return lookupSenderScopedStop(admin, phone, opts.sender ?? null);
+  // Constraint: Sam, 7 Dec: only a real START to the studio's number lifts a waitlist STOP.
+  if (typeof opts.sender === "string" && opts.sender.length > 0) return lookupSenderScopedStop(admin, phone, opts.sender);
   const [clients, prospects, ledger] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
@@ -36,7 +38,7 @@ export async function lookupPhoneWideSuppression(
   };
 }
 
-async function lookupAppointmentPhoneWideStop(admin: SupabaseClient, phone: string, sender: string | null): Promise<PhoneSuppressionAnswer> {
+async function lookupSenderScopedStop(admin: SupabaseClient, phone: string, sender: string | null): Promise<PhoneSuppressionAnswer> {
   const [clients, prospects, facts] = await Promise.all([
     readClientSuppressionCandidates(admin, { optedOutOnly: true }),
     readProspectSuppressionCandidates(admin, { optedOutOnly: true }),
@@ -49,4 +51,16 @@ async function lookupAppointmentPhoneWideStop(admin: SupabaseClient, phone: stri
   for (const r of optedOutRowsForPhone({ candidates: prospects.candidates, phone })) stamped.push({ ...r, liftable: true });
   const suppressed = stamped.some((r) => !r.liftable || rowStopStands(keywords, sender, r.sms_opted_out_at));
   return { ok: true, suppressed };
+}
+
+export async function lookupRowStopForSender(
+  admin: SupabaseClient,
+  phone: string,
+  sender: string,
+  rowStopAt: string,
+): Promise<{ ok: true; stands: boolean } | { ok: false }> {
+  const facts = await readSmsPermissionFacts(admin, null, phone);
+  if (!facts.ok) return { ok: false };
+  const keywords = facts.facts.phone ? facts.facts.keywords : [];
+  return { ok: true, stands: rowStopStands(keywords, sender, rowStopAt) };
 }

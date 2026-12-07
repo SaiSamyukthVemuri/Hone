@@ -1,0 +1,210 @@
+import "server-only";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
+import { normalizePhoneForSms } from "@/lib/sms/phone";
+import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
+import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
+import { formatSmsSenderNumber } from "@/lib/sms/sender-display";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
+import {
+  beginReconsent,
+  readReconsentEntry,
+  readReconsentState,
+  recordEmailOnly,
+  recordReconsent,
+} from "@/lib/sms/waitlist-reconsent-store";
+import { generateWaitlistReconsentToken, verifyWaitlistReconsentToken } from "@/lib/sms/waitlist-reconsent-token";
+import type { VerificationContextResolver } from "@/lib/waitlist/mobile-verification-flow";
+import type { MobileVerificationPromote } from "@/lib/waitlist/mobile-verification-server";
+import {
+  WAITLIST_SMS_RECONSENT_VERSION,
+  waitlistEmailOnlyWording,
+  waitlistSmsReconsentWording,
+} from "@/lib/waitlist/sms-reconsent-copy";
+import { WAITLIST_TEXTS_RECONSENT_PATH } from "@/lib/waitlist/paths";
+
+
+type Db = { rpc(fn: string, args?: Record<string, unknown>): PromiseLike<{ data: unknown; error: unknown }> };
+type StudioReader = (studioId: string) => Promise<{ id: string; name?: string | null } | null>;
+
+
+export const WAITLIST_RECONSENT_OFFER_TIMEOUT_MS = 1500;
+
+type Resolved = { studioId: string; entryId: string; storedPhone: string; studioName: string; senderNumber: string; nonceHash: Buffer };
+
+async function resolveLink(db: Db, readStudio: StudioReader, token: string, now: Date): Promise<Resolved | null> {
+  const v = verifyWaitlistReconsentToken(token, now);
+  if (!v.ok) return null;
+  const entry = await readReconsentEntry(db, { studioId: v.studioId, entryId: v.entryId });
+  const e164 = entry ? normalizePhoneForSms(entry.phone) : null;
+  if (!entry || !e164 || !v.phoneMatches(e164)) return null;
+  const studio = await readStudio(v.studioId);
+  if (!studio) return null;
+  const sender = await resolveStudioSmsSender(db as unknown as Parameters<typeof resolveStudioSmsSender>[0], v.studioId);
+  const senderNumber = sender.ok ? formatSmsSenderNumber(sender.senderE164) : null;
+  if (!senderNumber) return null;
+  return {
+    studioId: v.studioId,
+    entryId: entry.entryId,
+    storedPhone: entry.phone,
+    studioName: await resolveStudioSmsName(db, studio),
+    senderNumber,
+    nonceHash: v.nonceHash,
+  };
+}
+
+export type LoadedWaitlistReconsent =
+  | { state: "ready"; studioId: string; studioName: string; senderNumber: string; lastFour: string }
+  | { state: "unavailable" };
+
+export async function loadWaitlistReconsent(db: Db, readStudio: StudioReader, token: string, now: Date): Promise<LoadedWaitlistReconsent> {
+  const r = await resolveLink(db, readStudio, token, now);
+  if (!r) return { state: "unavailable" };
+  // Security: nothing here may depend on whether the number sent STOP; Sam, 7 Dec.
+  const s = await readReconsentState(db, { studioId: r.studioId, entryId: r.entryId, nonceHash: r.nonceHash });
+  if (!s.ok || s.nonceUsed || s.paused || !studioMaySendSms(r.studioId)) return { state: "unavailable" };
+  const e164 = normalizePhoneForSms(r.storedPhone) as string;
+  return { state: "ready", studioId: r.studioId, studioName: r.studioName, senderNumber: r.senderNumber, lastFour: e164.slice(-4) };
+}
+
+export function reconsentStartResolver(db: Db, readStudio: StudioReader, now: Date): VerificationContextResolver {
+  return async (authorization) => {
+    const r = await resolveLink(db, readStudio, authorization.capability, now);
+    if (!r || r.studioId !== authorization.studioId || !studioMaySendSms(r.studioId)) return null;
+    const begun = await beginReconsent(db, { studioId: r.studioId, entryId: r.entryId, phone: r.storedPhone, nonceHash: r.nonceHash });
+    if (begun !== "ok") return null;
+    return { entryId: r.entryId, studioId: r.studioId, storedPhone: r.storedPhone };
+  };
+}
+
+export function reconsentCheckResolver(db: Db, readStudio: StudioReader, now: Date): VerificationContextResolver {
+  return async (authorization) => {
+    const r = await resolveLink(db, readStudio, authorization.capability, now);
+    if (!r || r.studioId !== authorization.studioId) return null;
+    return { entryId: r.entryId, studioId: r.studioId, storedPhone: r.storedPhone };
+  };
+}
+
+export function reconsentPromote(db: Db, readStudio: StudioReader, token: string, now: Date): MobileVerificationPromote {
+  return async (target) => {
+    const r = await resolveLink(db, readStudio, token, now);
+    if (!r || r.entryId !== target.entryId || r.storedPhone !== target.storedPhone) return "refused";
+    const recorded = await recordReconsent(db, {
+      studioId: r.studioId,
+      entryId: r.entryId,
+      storedPhone: r.storedPhone,
+      nonceHash: r.nonceHash,
+      wordingText: waitlistSmsReconsentWording(r.studioName, r.senderNumber),
+      wordingVersion: WAITLIST_SMS_RECONSENT_VERSION,
+    });
+    if (recorded === "recorded") return "verified";
+    return recorded === "error" ? "unavailable" : "refused";
+  };
+}
+
+export async function offerWaitlistReconsentLink(
+  db: Db,
+  scope: { studioId: string; entryId?: string; invitationId?: string },
+  now: Date,
+  timeoutMs: number = WAITLIST_RECONSENT_OFFER_TIMEOUT_MS,
+): Promise<string | null> {
+  const work = (async (): Promise<string | null> => {
+    if (!studioMaySendSms(scope.studioId)) return null;
+    const entry = await readReconsentEntry(db, scope);
+    const e164 = entry ? normalizePhoneForSms(entry.phone) : null;
+    if (!entry || !e164) return null;
+    if (!entry.smsConsent) return null;
+    const s = await readReconsentState(db, { studioId: scope.studioId, entryId: entry.entryId });
+    if (!s.ok || s.paused) return null;
+    const token = generateWaitlistReconsentToken({ studioId: scope.studioId, entryId: entry.entryId, phoneE164: e164, issuedAt: now });
+    return `${getRequiredAppOrigin()}${WAITLIST_TEXTS_RECONSENT_PATH}/${token}`;
+  })().catch(() => null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), timeoutMs);
+  });
+  try {
+    return await Promise.race([work, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+
+export type ReconsentStepResult = { ok: true } | { ok: false; reason: "not_ticked" | "stale_page" | "rate_limited" | "failed" };
+
+type StepDeps = {
+  db: Db;
+  readStudio: StudioReader;
+  headers: Headers;
+  now: Date;
+};
+type StartFlow = typeof import("@/lib/waitlist/mobile-verification-flow").runStartMobileVerification;
+type CheckFlow = typeof import("@/lib/waitlist/mobile-verification-flow").runCheckMobileVerification;
+
+function stepPreconditions(input: { ticked: boolean; renderedVersion: unknown }): ReconsentStepResult | null {
+  if (!input.ticked) return { ok: false, reason: "not_ticked" };
+  if (input.renderedVersion !== WAITLIST_SMS_RECONSENT_VERSION) return { ok: false, reason: "stale_page" };
+  return null;
+}
+
+function claimedStudio(token: string, now: Date): string {
+  const v = verifyWaitlistReconsentToken(token, now);
+  return v.ok ? v.studioId : "unknown";
+}
+
+export async function requestWaitlistReconsentCode(
+  deps: StepDeps & { runStart: StartFlow },
+  token: string,
+  input: { ticked: boolean; renderedVersion: unknown },
+): Promise<ReconsentStepResult> {
+  const pre = stepPreconditions(input);
+  if (pre) return pre;
+  const out = await deps.runStart(
+    { capability: token, studioId: claimedStudio(token, deps.now) },
+    reconsentStartResolver(deps.db, deps.readStudio, deps.now),
+    deps.headers,
+  );
+  if (!out.ok && out.code === "rate_limited") return { ok: false, reason: "rate_limited" };
+  return { ok: true };
+}
+
+export async function confirmWaitlistReconsentCode(
+  deps: StepDeps & { runCheck: CheckFlow },
+  token: string,
+  input: { ticked: boolean; renderedVersion: unknown; code: unknown },
+): Promise<ReconsentStepResult> {
+  const pre = stepPreconditions(input);
+  if (pre) return pre;
+  if (typeof input.code !== "string" || !/^\s*\d{4,10}\s*$/.test(input.code)) return { ok: false, reason: "failed" };
+  const out = await deps.runCheck(
+    { capability: token, studioId: claimedStudio(token, deps.now) },
+    input.code,
+    reconsentCheckResolver(deps.db, deps.readStudio, deps.now),
+    deps.headers,
+    undefined,
+    reconsentPromote(deps.db, deps.readStudio, token, deps.now),
+  );
+  if (out.ok) return { ok: true };
+  return { ok: false, reason: out.code === "rate_limited" ? "rate_limited" : "failed" };
+}
+
+export type EmailOnlyStepResult = { ok: true } | { ok: false; reason: "stale_page" | "failed" };
+
+export async function chooseWaitlistEmailOnly(
+  deps: { db: Db; readStudio: StudioReader; now: Date },
+  token: string,
+  input: { renderedVersion: unknown },
+): Promise<EmailOnlyStepResult> {
+  if (input.renderedVersion !== WAITLIST_SMS_RECONSENT_VERSION) return { ok: false, reason: "stale_page" };
+  const r = await resolveLink(deps.db, deps.readStudio, token, deps.now);
+  if (!r) return { ok: false, reason: "failed" };
+  const recorded = await recordEmailOnly(deps.db, {
+    studioId: r.studioId,
+    entryId: r.entryId,
+    storedPhone: r.storedPhone,
+    nonceHash: r.nonceHash,
+    wordingText: waitlistEmailOnlyWording(r.studioName),
+    wordingVersion: WAITLIST_SMS_RECONSENT_VERSION,
+  });
+  return recorded === "recorded" ? { ok: true } : { ok: false, reason: "failed" };
+}

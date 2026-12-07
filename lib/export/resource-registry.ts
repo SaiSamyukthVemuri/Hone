@@ -1609,6 +1609,22 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The SMS consent ledger, live since migration 0409 (texting self-serve PR1): one append-only row per client agreement, keyed by studio, the client's phone number and purpose, with the exact wording the client saw, its version, the source and the time. Studio-scoped evidence about the studio's own clients, so PENDING rather than EXCLUDED; field-review-required because it holds a phone number and consent wording whose export shape has not been reviewed. Deleted with its client. No export surface ships in PR1.",
   },
+  waitlist_sms_reconsent_attempts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Code requests on a waitlist client's own texts-choice link (0428): the studio, the waitlist entry, a hash of the link's one-time value, a keyed hash of the number and the STOP ledger position when the code was asked for. No number, code or message. Studio-scoped evidence about the studio's own waitlist, so PENDING rather than EXCLUDED; field-review-required because its hashes mean nothing to a studio. Deleted with its waitlist entry. No export surface ships with 0428.",
+  },
+  waitlist_sms_reconsent_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "A waitlist client's own choice for that studio's waitlist (0428): texts, confirmed by a code texted to the number on the entry, or email only, from the signed link; the exact wording and version, the method, and when. Lifts no STOP. Holds a keyed hash of the number, never the number. Studio-scoped consent evidence, so PENDING rather than EXCLUDED; field-review-required for its consent wording and hashes. Deleted with its waitlist entry. No export surface ships with 0428.",
+  },
   sms_inbound_receipts: {
     kind: "excluded",
     category: "platform",

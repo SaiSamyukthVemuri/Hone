@@ -117,7 +117,7 @@ describe("one source: the form, the route and the evidence page use it", () => {
     expect(route).toContain("resolveHelpReplyStudio(");
     expect(route).not.toMatch(/APPOINTMENT_SMS_STOP_REPLY/);
     expect(route).toContain("const freeText = !isOptOutKeyword(body);");
-    expect(route).toContain('messageTwiml(choice === "start_can_lift" ? FREE_TEXT_STOP_REPLY : FREE_TEXT_STOP_EMAIL_REPLY)');
+    expect(route).toContain('choice === "start_can_lift" ? freeTextStopReply(formatSmsSenderNumber(normalizePhoneForSms(to) ?? "")) : FREE_TEXT_STOP_EMAIL_REPLY');
   });
   it("the page is public (exact middleware match) and the policies carry the anchored SMS section", () => {
     for (const r of ["/sms-consent", "/sms-terms"]) expect(read("lib/supabase/middleware.ts")).toContain(`pathname === "${r}"`);

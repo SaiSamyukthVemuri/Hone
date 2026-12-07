@@ -236,15 +236,25 @@ export function decideStart(
 }
 
 
-export type StartReply = "resumed" | "still_blocked" | "none";
+export type StartReply = "resumed" | "waitlist" | "both" | "email_only" | "resumed_email_only" | "still_blocked" | "none";
+
+export type WaitlistStartOutcome = { resumed: boolean; emailOnly: boolean };
 
 export function chooseStartReply(input: {
   outcome: "restored" | "noop" | "duplicate";
   readBack: { resumes: boolean; stillBlocked: boolean } | null;
+  waitlist: WaitlistStartOutcome | null;
 }): StartReply {
   if (input.outcome === "duplicate" || input.readBack === null) return "none";
-  if (input.outcome === "restored") return input.readBack.resumes && !input.readBack.stillBlocked ? "resumed" : "still_blocked";
-  return input.readBack.stillBlocked ? "still_blocked" : "none";
+  if (input.outcome === "noop") return input.readBack.stillBlocked ? "still_blocked" : "none";
+  if (input.waitlist === null) return "none";
+  const appointment = input.readBack.resumes && !input.readBack.stillBlocked;
+  if (appointment && input.waitlist.resumed) return "both";
+  if (appointment && input.waitlist.emailOnly) return "resumed_email_only";
+  if (appointment) return "resumed";
+  if (input.waitlist.resumed) return "waitlist";
+  if (input.waitlist.emailOnly) return "email_only";
+  return "still_blocked";
 }
 
 export function chooseFreeTextStopReply(input: { stopOnKnownSender: boolean; unknownSenderStopStands: boolean | null }): "start_can_lift" | "email" {

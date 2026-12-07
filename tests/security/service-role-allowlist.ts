@@ -32,6 +32,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "confirmSmsConsentRequest(\n    createAdminClient(),",
   },
   {
+    path: "app/waitlist-texts/[token]/page.tsx",
+    purpose: "HON-93 / 0428 public page: offer a waitlist client two choices for one studio, texts (START then a code) or email only, from a signed expiring link.",
+    why: "No session exists on this public page; the HMAC token (lib/sms/waitlist-reconsent-token.ts) names the studio and entry and binds the number. loadWaitlistReconsent reads that entry's number through the service_role-only 0428 reader, the studio's name, and 0428's state; it returns the name and the last four digits. No DML.",
+    scopeGuard: "loadWaitlistReconsent(db, readReconsentStudio(db), token, new Date())",
+  },
+  {
+    path: "app/waitlist-texts/[token]/actions.ts",
+    purpose: "HON-93 / 0428 public steps: send a Verify code on the client's request and record their texts choice once the code is approved, or record email only.",
+    why: "No session exists; the signed token binds studio, entry and number, and every step is rate limited per token. The code goes through the shared Verify flow (IP and entry gates, allowlist, 0427 pause, STOP check) after 0428's begin_waitlist_sms_reconsent; the only writes are record_waitlist_sms_reconsent after the provider approved the code, and record_waitlist_sms_email_only (both service_role only). Neither lifts a STOP.",
+    scopeGuard: "limitTokenRoute({ routeClass: \"cancel_submit\", token, headers: h })",
+  },
+  {
     path: "lib/sms/legacy-grace-roster.ts",
     purpose: "HON-93 legacy-consent grace: show staff which of their studio's clients are still texted under an earlier row-only consent (Clients notice and list, chart badge).",
     why: "0410's sms_send_permission_facts is EXECUTE-granted to service_role alone. loadStudioLegacyGraceRoster creates the admin client only when the server-resolved studio has a current grace, and passes it only to resolveStudioSmsSender, readStudioSmsPauseState (when no sender resolves) and readSmsPermissionFacts for that studio id and the phones of clients the member already read through their own RLS-scoped client. It returns client ids, display names and the end date; never a phone. No table DML.",

@@ -571,12 +571,32 @@ export default function PrivacyPolicyPage() {
         erased, and when a studio closes, because it is what stops texts to
         you again: appointment texts from that studio&rsquo;s number, and
         waitlist texts from every studio, including if your number is later
-        added to a new client or waitlist record. Replying START to the same
-        studio number lifts the block for appointment texts from that number
-        you have already agreed to receive; it does not turn waitlist texts
-        back on, it does not delete the record, and it does not give consent
-        you did not give. Waitlist invitations then come by email only; contact
-        the studio to ask for texts.
+        added to a new client or waitlist record. Replying START to a studio&rsquo;s
+        number lifts the block for texts from that number you have
+        already agreed to receive: appointment texts, and that studio&rsquo;s
+        own waitlist texts unless you chose email only for its waitlist. It
+        does not lift an opt-out whose studio number we
+        cannot tell, it does not delete the record, and it does not give
+        consent you did not give. Until then, waitlist invitations come by
+        email; see <strong>Choosing texts or email for a waitlist</strong>{" "}
+        below.
+      </P>
+      <P>
+        <strong>Choosing texts or email for a waitlist.</strong> A
+        studio&rsquo;s waitlist emails may include a link to choose how that
+        studio reaches you about its waitlist: by text, or by email only. To
+        choose texts, you first text START to the studio&rsquo;s number, then
+        enter a code we text to the number on your waitlist entry. We
+        send a code only when you ask for one on that page, and never to a
+        number that has opted out: only your own START to that studio&rsquo;s
+        number turns its texts back on, and a code never does. If you choose
+        email only, that studio sends its waitlist messages, including any
+        offer of an appointment, by email and not by text. Either way we keep a
+        record of your choice: a keyed fingerprint of your number (never the
+        number itself), the exact wording shown, the time, and the studio. Each
+        code request is recorded with the same fingerprint, so we can limit
+        how often codes are sent. These records are deleted with your waitlist
+        entry. They never change an opt-out or appointment texts.
       </P>
       <P>
         We keep this record for as long as Hone sends text messages and do not
