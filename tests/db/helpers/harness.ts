@@ -3,6 +3,7 @@ import { Pool, type PoolClient, type QueryResult } from "pg";
 const DEFAULT_LOCAL_DB_URL =
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
+// Security: local databases only; a hosted host anywhere in the URL is refused, and no production credential is read.
 const BANNED_URL_PATTERNS =
   /supabase\.co|supabase\.com|supabase\.in|pooler\.|amazonaws\.com|rds\.|azure|neon\.tech|render\.com|fly\.io/i;
 export function resolveLocalDbUrl(): string {
@@ -93,6 +94,7 @@ export async function asUser<T>(
     client.release();
   }
 }
+// Security: `role` is an allow-listed test literal, never user input, and every probe rolls back.
 const ROLE_ALLOWLIST = new Set(["anon", "authenticated", "service_role"]);
 export async function asRole<T>(
   role: "anon" | "authenticated" | "service_role",
@@ -181,6 +183,7 @@ export async function seedMember(
   );
   return { userId, practitionerId };
 }
+// Security: only the table owner can disable this trigger; the shipped schema gives anon, authenticated and service_role no bypass.
 export async function seedLegacyRecordStatus(
   sessionId: string,
   status: "finalized" | "void",
@@ -199,6 +202,8 @@ export async function seedLegacyRecordStatus(
     );
   }
 }
+// Security: the audit-trigger bypass is test-only and migration-owner only; never ship it as a SECURITY DEFINER RPC, which would let callers forge audit timestamps.
+// Security: never weaken the audit triggers for tests; disable as the owner and re-enable in finally.
 const AUDIT_DERIVE_TRG = "appointment_audit_derive_trusted_fields_trg";
 const AUDIT_APPEND_ONLY_TRG = "appointment_audit_append_only";
 async function withAuditTriggerDisabled<T>(
@@ -216,6 +221,7 @@ async function withAuditTriggerDisabled<T>(
     );
   }
 }
+// Security: `createdAtSql` is a trusted expression written by the test, never user input.
 export async function seedHistoricalAppointmentAudit(opts: {
   appointmentId: string;
   actorType: "practitioner" | "client" | "system";
@@ -261,6 +267,7 @@ export async function backdateAppointmentAudit(
     );
   });
 }
+// Constraint: fixture teardown only; no runtime path may delete an audit row, service_role included.
 export async function purgeAppointmentAudit(studioId: string): Promise<void> {
   await withAuditTriggerDisabled(AUDIT_APPEND_ONLY_TRG, async () => {
     await adminQuery(

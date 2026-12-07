@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { adminQuery, purgeAppointmentAudit, type SeededStudio } from "./harness";
+// Security: local harness only, never production; cleanup is by id, never truncation.
 const SYNTH_EMAIL_DOMAIN = "@synth.local";
 export type SynthPractitioner = {
   userId: string;

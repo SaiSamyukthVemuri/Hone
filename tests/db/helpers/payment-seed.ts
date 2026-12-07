@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { adminQuery, purgeAppointmentAudit, seedStudio, type SeededStudio } from "./harness";
+// Security: test-only fixture for the local stack; production code must never import it.
 const AMOUNT_MINOR = 22500;
 export type PaymentScenario = {
   runId: string;
