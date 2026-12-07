@@ -10,7 +10,7 @@ vi.mock("@/lib/subscriptions/owner-billing", () => ({ readOwnerBilling: async ()
 import { OwnerBillingNotice } from "@/lib/subscriptions/OwnerBillingNotice";
 import { SETTINGS_NAV } from "@/lib/settings/nav-registry";
 
-const render = async () => renderToStaticMarkup((await OwnerBillingNotice({ studioId: "s1" })) ?? createElement(Fragment));
+const render = async () => renderToStaticMarkup((await OwnerBillingNotice({ studioId: "s1", timeZone: "America/Toronto" })) ?? createElement(Fragment));
 const base = { plan: "studio", change_id: null, pending: null, canceled_at: null, deadline: null, overdue: false };
 
 beforeEach(() => vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true"));
