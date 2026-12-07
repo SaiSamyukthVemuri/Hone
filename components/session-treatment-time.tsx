@@ -5,10 +5,6 @@ import {
   type TreatmentTimeBlock,
 } from "@/lib/sessions/treatment-time-summary";
 
-// HON-59 first slice: the session's recorded treatment minutes, summed across
-// its treatment areas, with the three things the number is NOT said out loud.
-// Server-safe: no state, no directive. Renders nothing for a session with no
-// areas yet, so an empty chart is unchanged.
 export function SessionTreatmentTime({
   blocks,
 }: {

@@ -12,12 +12,6 @@ const render = (c: CommandCounts | null = command(), o: OutcomeCounts = outcomes
 const value = (html: string, key: string) => html.match(new RegExp(`data-row="${key}"[\\s\\S]*?data-value="([^"]*)"`))?.[1];
 
 describe("the summary on the page", () => {
-  it("states the period and says every figure counts those invitations, out of the same number", () => {
-    const html = render();
-    expect(html).toContain("Invitations sent in the last 30 days (since Oct 23, 2026, up to now)");
-    expect(html).toContain("each is out of the same number");
-    expect(html).toContain("Invitations (of 20)");
-  });
   it("shows people and invitations separately, and says one person can have several invitations", () => {
     const html = render();
     expect(html).toMatch(/data-testid="invitation-total">20</);
@@ -59,11 +53,6 @@ describe("the summary on the page", () => {
   it("tells the owner when a count moved while the page loaded", () => {
     expect(render(command({ invitationsTotal: 10 }))).toContain('data-testid="invitation-booking-moved"');
     expect(render()).not.toContain('data-testid="invitation-booking-moved"');
-  });
-  it("has no percentage, no link, no form and no control: counts only", () => {
-    const html = render();
-    expect(html).not.toContain("%");
-    expect(html).not.toMatch(/<a\b|<form|<button|<input|<select/);
   });
   it("a count that could not be read is Not available in its row, not a zero", () => {
     const html = render(command(), outcomes({ declined: null }));

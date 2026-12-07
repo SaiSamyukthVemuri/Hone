@@ -1,13 +1,9 @@
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import { orderByRecency } from "@/lib/sessions/charted-session";
-// RESP-CLIENT-INTAKE-01. The four outbound controls measured as dead clicks on
-// this page use the shipped navigation leaf (DESIGN contract 2c). The remaining
-// bare <Link>s here — the /clients back link and the two Edit links — were NOT
-// in the measured slice and are deliberately left alone.
 import { PendingLink } from "@/components/pending-link";
 import { studioPublishableKeyOk } from "@/lib/stripe/studio-publishable-key";
-import { notFound, redirect } from "next/navigation";
+import { redirect } from "next/navigation";
 import {
   buildLastSessionSummary,
   pickLastTreatment,
@@ -30,9 +26,6 @@ import { getImportedTreatmentMemoriesForClient } from "@/lib/imported-treatment-
 import { attachStructuredAreas } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// PR #259: display cap for imported treatment memory in Before Today: show
-// the latest few so the briefing stays scannable; "Showing the latest N of M"
-// surfaces when more exist. The helper still returns an honest totalFound.
 const BEFORE_TODAY_IMPORTED_CAP = 5;
 import {
   buildTreatmentIntelligence,
@@ -44,6 +37,7 @@ import {
   requirePractitionerWithStudio,
   sessionPerformerName,
 } from "@/lib/supabase/queries";
+import { otherStudioRecordOrNotFound } from "@/components/other-studio-record-notice";
 import { ClientAppointmentTimeline } from "@/components/client-appointment-timeline";
 import { FITZPATRICK_TYPES } from "@/lib/constants";
 import { SessionTimeline } from "@/components/session-timeline";
@@ -53,10 +47,6 @@ import {
 } from "@/components/entry-row";
 import { AddPricingForm } from "@/components/add-pricing-form";
 import { ClientPinnedNotesCard } from "@/components/client-pinned-notes-card";
-// ClientTagsCard import removed: Tags is hidden from the main profile
-// per pilot feedback (Chloe prefers Pinned notes as the practitioner
-// memory surface). Tag data and tag actions remain in the codebase
-// for possible re-surfacing in an admin/advanced area later.
 import { TreatmentPlansCard } from "@/components/treatment-plans-card";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { getActiveServices } from "@/lib/booking/queries";
@@ -79,9 +69,6 @@ import { computePortalPendingTasks } from "@/lib/portal/pending-tasks";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { computeIntakeLinkStatus } from "@/lib/intake/link-status";
-// getClientTags import removed: tags no longer render on the main
-// profile (see ClientTagsCard note above). Server actions for tags
-// are unchanged and the data is preserved.
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { getTreatmentPlansForClient } from "@/lib/treatment-plans/queries";
 import { getPortalMessagesForPractitionerView } from "@/lib/portal-messages/queries";
@@ -114,10 +101,6 @@ import {
   addClientPricingAction,
   deleteClientPricingAction,
 } from "./actions";
-// addClientTagAction / removeClientTagAction are still exported by
-// actions.ts; not imported here because Tags no longer renders on
-// the main profile. Keep them available for the future admin/tags
-// surface.
 import {
   addClientPinnedNoteAction,
   editClientPinnedNoteAction,
@@ -166,9 +149,6 @@ import { PendingButton } from "@/components/pending-button";
 import { buttonClasses } from "@/components/ui/button";
 import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 
-// Parse the studio-local "YYYY-MM-DD" returned by todayInTz() into
-// month/day numbers for the Birthday card's "today" / "this month"
-// callouts.
 function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
   const parts = yyyymmdd.split("-");
   return {
@@ -177,17 +157,6 @@ function parseStudioToday(yyyymmdd: string): { month: number; day: number } {
   };
 }
 
-// CLIN-01-B. Read-failure logging for this page's two clinical reads.
-//
-// CLASSIFICATION ONLY, the contract lib/sessions/last-treatment-loader.ts
-// states for the identical query: `error.message` is a raw PostgREST/Postgres
-// string that routinely echoes the failing statement, and these statements
-// embed session ids and every clinical column name in the select. The SQLSTATE
-// alone answers the only operational question (permission vs. schema vs.
-// timeout); the studio id and the candidate count answer "how big and whose".
-//
-// Never logged: the raw message, the client id, the client's name or email,
-// treatment areas, caution text, clinical notes, or any part of the payload.
 function logClinicalReadFailure(
   event: string,
   studioId: string,
@@ -229,24 +198,10 @@ export default async function ClientCheatSheetPage({
 }) {
   const { id } = await params;
   const sp = await searchParams;
-  // Measurement only (perf/route-timing-baseline). The page's own identity
-  // resolution is measured separately from its domain reads so the summary
-  // can attribute time to the shell, to identity, and to page content.
   const { studio, practitioner } = await timed("client-profile.identity", () =>
     requirePractitionerWithStudio(),
   );
-  // Domain window opens here and closes immediately before the render return
-  // below, so it covers the whole data-assembly phase INCLUDING the
-  // tab-conditional reads. Deliberately a bracket, not a wrapper: this page
-  // assembles its data across ~13 statements and wrapping them in a closure
-  // would be a real restructuring of a clinical surface for a measurement PR.
-  // An early notFound() simply leaves the span unrecorded.
-  // Which tab, for THIS viewer. A legacy `?tab=consultation|personal` link and a non-owner's
-  // `?tab=billing` never render the old/forbidden tab: they are redirected server-side to the tab
-  // that now holds the content (no #anchor, so nothing scrolls), keeping create_plan/returnTo.
   const viewerCanSeeBilling = canViewClientBilling(practitioner.role);
-  // Directory contract (#1292): `?book=1` opens the existing booking flow for THIS client, and a
-  // validated `/clients?...` returnTo restores the directory's URL state on Back. No anchor.
   const directoryReturnTo = sanitizeDirectoryReturnTo(sp.returnTo);
   const autoOpenBooking = sp.book === "1";
   const resolved = resolveProfileTab(sp.tab, { isOwner: viewerCanSeeBilling });
@@ -255,84 +210,37 @@ export default async function ClientCheatSheetPage({
     if (!resolved.denied && resolved.tab !== "overview") q.set("tab", resolved.tab);
     if (!resolved.denied && resolved.tab === "notes" && sp.create_plan === "1") q.set("create_plan", "1");
     if (!resolved.denied && resolved.tab === "notes" && sp.returnTo) q.set("returnTo", sp.returnTo);
-    // Directory contract: a booking deep link survives the redirect, with its validated return path.
     if (sp.book === "1") q.set("book", "1");
     if (sp.book === "1" && directoryReturnTo && !q.has("returnTo")) q.set("returnTo", directoryReturnTo);
     redirect(`/clients/${id}${q.size ? `?${q}` : ""}`);
   }
   const activeTab: ProfileTab = resolved.tab;
-  // Deep-link from an appointment: open the EXISTING treatment-plan create form.
-  // Only honoured on the Notes tab (which holds the plans since Chloe's merge); it just opens the form (no auto-create).
   const autoOpenCreatePlan = sp.create_plan === "1" && activeTab === "notes";
-  // Validated internal "/calendar/<uuid>" back target, or null. Never external.
   const planReturnTo = sanitizeAppointmentReturnTo(sp.returnTo);
 
   const domain = startPerfSpan("client-profile.domain");
-  // Sam's ruling: a non-owner's profile payload carries no client price, session
-  // price or service price. The loaders are told, and do not fetch them.
   const isOwner = canViewClientBilling(practitioner.role);
   const priceReads = { includePrices: isOwner };
   const data = await getClientById(studio.id, id, priceReads);
 
-  if (!data) {
-    notFound();
-  }
+  if (!data) return otherStudioRecordOrNotFound("client", id, studio.id);
 
   const { client, pricing, sessions, practitioners, attributionRoster } = data;
-  // HON-58: ONE display identity for the whole profile (preferred name alone when set; else the stored name, labelled Name on file).
   const { display: clientDisplay, labelAsNameOnFile } = profileNameLines(client);
   const sessionsByRecency = orderByRecency(sessions);
   const newestSession = pickNewestNonVoidSession(sessionsByRecency);
-  // PR Willow launch fixes: surface past appointments that the
-  // practitioner has not charted yet under the Sessions tab. The
-  // helper filters out appointments that already have a session
-  // within +/-2h (heuristic dedup; sessions do not carry an
-  // appointment_id today). Capped at 50 rows. Display-only; no
-  // appointment status mutation.
-  // PR #157. Replaces the prior `getPastConfirmedAppointmentsForClient`
-  // call with the appointment timeline read that powers the new
-  // <ClientAppointmentTimeline> on the Sessions tab. The new helper
-  // returns the full appointment history (confirmed + completed +
-  // cancelled + no_show) joined with the linked session via the
-  // PR #156 appointment_id FK, and the component groups it into
-  // Upcoming / Needs charting / Charted / Cancelled / No-show
-  // sections. The legacy +/- 2 hour dedup helper remains in
-  // lib/supabase/queries.ts as a reusable utility but is no longer
-  // wired here; the explicit FK on the new read does the dedup
-  // directly.
   const today = todayInTz(studio.timezone);
 
-  // PERF2 (measured): which tab's exclusive reads this request must pay for.
-  //
-  // Production measurement of #610's `client-profile.domain` span put this
-  // page at p50 584ms / p95 698ms — five to thirteen times every other
-  // measured page-domain span, and roughly ten times this page's own identity
-  // span. The cause was structural rather than any one slow query: the reads
-  // below ran as a chain of single-await waves, and every profile load paid
-  // for every tab's data whether or not that tab was rendering.
-  //
-  // Each flag is derived from where the value is actually CONSUMED in the JSX
-  // below, not from the tab's name. Two are deliberately wider than they look:
-  //   * `intake` renders on health AND feeds computePortalPendingTasks, which
-  //     is an overview card;
-  //   * `portalMessages` renders on messages AND feeds that same overview
-  //     card. Gating either to a single tab would silently blank the overview
-  //     pending-task list, which is a product change, not an optimisation.
   const isOverview = activeTab === "overview";
   const needsIntake = isOverview || activeTab === "health" || activeTab === "messages";
-  // Portal access, pending tasks and activity moved from Overview to Messages (Q3).
   const isMessages = activeTab === "messages";
   const needsPortalMessages = isMessages;
-  // Consent templates and signatures feed the Overview consent card, the Messages
-  // pending tasks and the owner Billing card-authorization state.
   const isOwnerBilling = activeTab === "billing" && isOwner;
   const needsConsent = isOverview || isMessages || isOwnerBilling;
-  // Card on file is billing: an owner reads it on Billing, nobody else reads it at all.
   const needsCard = isOwnerBilling;
   const needsSessionsData = activeTab === "sessions";
   const needsTreatmentPlans = activeTab === "notes";
   const needsPersonalNotes = activeTab === "notes";
-  // Pinned notes: the Overview briefing AND the notes tab, one read and one card.
   const needsPinnedNotes = isOverview || activeTab === "notes";
   const needsPortalMessageReplies = activeTab === "messages";
   const needsConsultationNotes = activeTab === "notes";
@@ -340,28 +248,6 @@ export default async function ClientCheatSheetPage({
   const portalLoginUrl = studio.slug
     ? `${getRequiredAppOrigin()}/portal/login?studio=${encodeURIComponent(studio.slug)}`
     : `${getRequiredAppOrigin()}/portal/login`;
-  // Self-reported Fitzpatrick on the profile is derived from the
-  // latest submitted/reviewed intake only. A newer in_progress
-  // reissue (no answers yet) intentionally does NOT clear the prior
-  // estimate; we keep showing the most recent submitted reading.
-  // Practitioner-confirmed Fitzpatrick lives in client.fitzpatrick_type
-  // and is the canonical clinical value; it is never overwritten by
-  // this derived display.
-  // PERF2: ONE parallel wave for every read that depends only on
-  // (studio.id, client.id).
-  //
-  // These were previously eight separate single-await waves plus a ten-way
-  // Promise.all plus one more await — eleven serial round-trip waves where the
-  // real dependency graph is flat. Nothing here reads another entry's result;
-  // the only true dependency is on `client` from getClientById above, which
-  // still runs first because it gates notFound().
-  //
-  // Tab-exclusive reads are SKIPPED, not merely awaited together: widening the
-  // wave to keep every tab's data would make the page cheaper in wall-clock
-  // while doing strictly more database work, which is not the fix the
-  // measurement asked for. A skipped read yields the same empty/neutral value
-  // its consumer already handles, and its tab re-requests it on navigation.
-  // One instant for the read and the selectors, so a visit exactly on the boundary is never in both.
   const visitNowMs = Date.now();
   const [
     appointmentTimeline,
@@ -386,27 +272,16 @@ export default async function ClientCheatSheetPage({
     cardSetupKeyOk,
     noteDraftLoad,
   ] = await Promise.all([
-    // PR #157: full appointment history joined to the linked session via the
-    // PR #156 appointment_id FK. Rendered only by <ClientAppointmentTimeline>
-    // on the Sessions tab.
     needsSessionsData
       ? getAppointmentsForClientProfile(studio.id, client.id)
       : Promise.resolve([] as Awaited<ReturnType<typeof getAppointmentsForClientProfile>>),
-    // Rendered outside every tab block, so always needed.
     getActiveServices(studio.id, priceReads),
     needsIntake
       ? getLatestIntakeForClient(studio.id, client.id)
       : Promise.resolve(null),
-    // Portal access hints (last link sent / last sign-in). Overview card.
     isMessages
       ? getPortalAccessSummary(studio.id, client.id)
-      // Same shape the helper returns when the client has never been sent a
-      // link and has never signed in — the card already renders that state.
       : Promise.resolve({ lastLinkSentAt: null, lastSeenAt: null }),
-    // Self-reported Fitzpatrick is derived from the latest submitted/reviewed
-    // intake only; a newer in_progress reissue does NOT clear it. The
-    // practitioner-confirmed value lives on client.fitzpatrick_type and is
-    // never overwritten by this derived display. Overview card.
     isOverview
       ? getLatestSubmittedOrReviewedIntakeForClient(studio.id, client.id)
       : Promise.resolve(null),
@@ -418,8 +293,6 @@ export default async function ClientCheatSheetPage({
       : Promise.resolve([] as Awaited<ReturnType<typeof getTreatmentPlansForClient>>),
     needsSessionsData
       ? getTotalTreatmentTime(studio.id, client.id)
-      // The zero value the helper itself returns for a client with no
-      // electrolysis rows; the Sessions card already renders it.
       : Promise.resolve({ totalMinutes: 0, sessionCount: 0, lastSessionAt: null }),
     needsSessionsData
       ? getTreatmentTimeByArea(studio.id, client.id)
@@ -427,68 +300,44 @@ export default async function ClientCheatSheetPage({
     needsSessionsData
       ? getTreatmentGoal(studio.id, client.id)
       : Promise.resolve(null),
-    // Personal notes (migration 0035). Null when the client has no row yet;
-    // the editor's defaultValues stay empty.
     needsPersonalNotes
       ? getClientPersonalNotes(studio.id, client.id)
       : Promise.resolve(null),
-    // Migration 0053: secure portal messages. Needed on messages (rendered)
-    // AND on overview (feeds computePortalPendingTasks below).
     needsPortalMessages
       ? getPortalMessagesForPractitionerView(studio.id, client.id)
       : Promise.resolve([] as Awaited<ReturnType<typeof getPortalMessagesForPractitionerView>>),
-    // PR #129 (migration 0054): client replies, rendered inline under each
-    // parent message. Messages tab only.
     needsPortalMessageReplies
       ? getPortalMessageRepliesForPractitionerView(studio.id, client.id)
       : Promise.resolve([] as Awaited<ReturnType<typeof getPortalMessageRepliesForPractitionerView>>),
-    // PR #134 (migration 0057): consent / e-sign. Overview status card, and
-    // both feed computePortalPendingTasks.
     needsConsent
       ? checkConsentTemplatesForStudio(studio.id, { includeCardAuthorization: isOwner })
       : Promise.resolve({ status: "ok", templates: [] } as Awaited<ReturnType<typeof checkConsentTemplatesForStudio>>),
     needsConsent
       ? getLatestSignaturesForPractitionerView(studio.id, client.id, { includeCardAuthorization: isOwner })
       : Promise.resolve([] as Awaited<ReturnType<typeof getLatestSignaturesForPractitionerView>>),
-    // PR #135 (migration 0058): card-on-file metadata only; Stripe identifiers
-    // stay off the wire. Overview card.
     needsCard
       ? getActiveCardForStudioClient(studio.id, client.id)
       : Promise.resolve(null),
-    // PR #259: read-only imported treatment memory for the Before Today
-    // briefing. Overview card.
     isOverview
       ? getImportedTreatmentMemoriesForClient(studio.id, client.id, {
           limit: BEFORE_TODAY_IMPORTED_CAP,
         })
-      // The empty list shape, not []: ImportedMemoryList is an object.
       : Promise.resolve({ items: [], hasItems: false, totalFound: 0 }),
-    // Portal Access PR 3: recent access events, fail-soft to [] pre-migration.
-    // Overview card.
     isMessages
       ? getRecentPortalAccessEvents(studio.id, client.id, 5)
       : Promise.resolve([] as Awaited<ReturnType<typeof getRecentPortalAccessEvents>>),
-    // Overview only: ONE bounded read (at most two rows) for Last visit and Next appointment.
     isOverview
       ? getOverviewVisitAppointments(studio.id, client.id, new Date(visitNowMs).toISOString())
       : Promise.resolve([] as Awaited<ReturnType<typeof getOverviewVisitAppointments>>),
-    // HON-90: the card form uses the publishable key of the platform that owns this studio's connected account. Resolving it reads the studio's
-    // payment jurisdiction, so it runs ONLY where the card block renders (the owner's Billing tab, the same gate as the card read), never on the
-    // Overview, Sessions or Notes tabs.
     needsCard ? studioPublishableKeyOk(studio.id) : Promise.resolve(true),
-    // HON-130: this practitioner's own autosaved note drafts (author-only RLS; empty while the server-side switch is off). Notes tab only (Treatment merged into Notes, 6 Dec 2026).
     needsConsultationNotes
       ? loadNoteDrafts(client.id, studio.id)
       : Promise.resolve({ status: "ok", drafts: [] } as Awaited<ReturnType<typeof loadNoteDrafts>>),
   ]);
 
-  // A failed draft read is NOT "no drafts": the editors then show a notice and start no autosave on keys they cannot read (the final Save still works).
   const noteDrafts = noteDraftLoad.status === "ok" ? noteDraftLoad.drafts : [];
   const draftsUnavailable = noteDraftLoad.status === "unavailable";
 
-  // Pre-0246 SELECT * rows genuinely lack this field. Only that absent-field
-  // shape uses legacy decoding; a present undefined/malformed snapshot refuses
-  // the derived summary just as the intake review page does.
   const selfReportedFitzpatrick = submittedIntake &&
     questionnaireForRow(Object.hasOwn(submittedIntake, "questionnaire_snapshot")
       ? submittedIntake.questionnaire_snapshot
@@ -497,17 +346,13 @@ export default async function ClientCheatSheetPage({
         (submittedIntake.responses ?? {}) as Record<string, unknown>,
       )
     : null;
-  // tags read removed: Tags no longer renders on the main profile.
   const practitionerNames: Record<string, string> = Object.fromEntries(
     practitioners.map((p) => [p.id, p.display_name?.trim() || p.email]),
   );
 
-  // A failed template read is UNAVAILABLE, never "no forms" (see ConsentSignaturesCard).
   const consentTemplatesUnavailable = consentTemplatesCheck.status === "unavailable";
   const consentTemplatesAll = consentTemplatesCheck.status === "ok" ? consentTemplatesCheck.templates : [];
 
-  // Portal Access PR 3: outstanding portal tasks, from already-loaded data —
-  // no new queries.
   const portalPendingTasks = computePortalPendingTasks({
     intakeStatus: intake?.status ?? null,
     activeConsentTemplates: consentTemplatesAll,
@@ -516,16 +361,10 @@ export default async function ClientCheatSheetPage({
     consentUnavailable: consentTemplatesUnavailable,
   });
 
-  // Migration 0126: dated consultation + skin/hair analysis clinical notes.
-  // Loaded only when the Consultation tab is active so other tabs pay no cost.
   const clinicalNoteSections =
     needsConsultationNotes
       ? await buildClinicalNoteSections(client.id, { historyLimit: 25 })
       : null;
-  // Migration 0183: CURRENT client budget context — practitioner-held client
-  // context, NOT a clinical note kind. Loaded alongside the clinical notes on
-  // the same tab so other tabs pay no cost. Fails soft to the empty state
-  // (no row yet, or 0183 not yet applied), so the tab never 500s.
   const budgetContext =
     needsConsultationNotes
       ? await getClientBudgetContext(client.id)
@@ -539,81 +378,12 @@ export default async function ClientCheatSheetPage({
     (s) => s.price_paid_cents != null,
   ).length;
 
-  // PR #199 (Chloe iPad retest): "Last session" used to be sessions[0]
-  // even when that session had no treatment details, so the card Chloe
-  // checks before starting a client could read as empty
-  // while a useful charted treatment sat one row below. The card is now
-  // "Last treatment": one narrow blocks read across the recent
-  // sessions, and the newest session that actually has treatment areas
-  // (or, for laser/legacy sessions, raw entries) wins. An uncharted
-  // newer session still appears under Needs charting; it just can't
-  // blank out the summary.
   const recentSessions = sessionsByRecency.slice(0, 25);
   let lastTreatment: (typeof sessions)[number] | null = null;
   let lastTreatmentSummary: LastSessionSummary | null = null;
   let lastTreatmentBlocks: ClinicalSummaryBlock[] = [];
-  // PR #203: pre-client Watch/Plan context for the card's footer band
-  // (may come from a different session than lastTreatment).
   let preClientWatchPlan: LastSessionSummary | null = null;
-  // PERF2: `lastTreatment*` renders on the overview and sessions tabs only
-  // (LastVisitCard / FromLastVisitForToday). Other tabs paid two round trips
-  // — this session_blocks read plus attachStructuredAreas — for values they
-  // never render.
   const needsLastTreatment = isOverview || activeTab === "sessions";
-  // CLIN-01-B. TRUE only when the session_blocks read below FAILED.
-  //
-  // Until this flag existed the read consumed `data` and dropped `error`, so a
-  // failure produced `recentBlocks = null` -> `[]` -> an empty blocksBySession,
-  // and every surface downstream stated a clinical ABSENCE nobody had read:
-  // "No recorded visits yet.", "No charted treatments yet.", and a Watch/Plan
-  // band that simply vanished — carrying caution_for_next_session and
-  // caution_note with it, the "be careful next time" signal. A practitioner
-  // cannot tell that apart from a first-visit client by looking.
-  //
-  // Nothing about WHICH treatment is selected changes; pickLastTreatment and
-  // pickPreClientWatchPlanSource are untouched. This records only whether the
-  // read that feeds them succeeded.
-  // PERF-02A. BOTH clinical block reads are issued first, their structured
-  // areas are attached in ONE read, and only then is each result consumed.
-  //
-  // WHY. Both windows use sessionsByRecency: <=25 summary and <=200
-  // intelligence, so the summary block ids are a subset of the intelligence read's. `getSessionBlockAreasByBlockIds`
-  // opens with `[...new Set(blockIds)]`, so the second attach was re-issuing a
-  // query whose rows the first had just fetched — a wholly redundant round trip
-  // on the slowest route in the app, paid on every overview load.
-  //
-  // WHAT IS DELIBERATELY UNCHANGED. Selection semantics: pickLastTreatment and
-  // pickPreClientWatchPlanSource retain the bounded window. Shared recency is
-  // applied before truncation so timestamp ties cannot omit the winning row.
-  // Both `session_blocks` reads keep their own projection, their own session
-  // window and their own CLIN-01-B unavailability flag — the rows are held in
-  // two variables rather than merged into one array precisely so that one read
-  // failing still cannot blank the other's card.
-  // PERF-02C. The clinical-notes summary and the two `session_blocks` reads
-  // below are MUTUALLY INDEPENDENT — none of them reads another's result — yet
-  // they ran as three consecutive awaits, so the overview tab paid three serial
-  // round trips before it could attach areas. They now run as ONE wave. Only
-  // `attachStructuredAreas` further down stays serial, because it genuinely
-  // consumes the rows of the two block reads, and only those.
-  //
-  // This is a REORDERING, not a dedupe. Every projection, filter, session
-  // window (<=25 summary, <=200 intelligence), ordering and tab gate below is
-  // preserved with shared recency applied before bounds. The reads retain
-  // their tab gates and concurrency; no additional query is introduced.
-  //
-  // EACH UNIT RESOLVES; NONE REJECTS. That is the correctness crux, not a style
-  // choice. A bare Promise.all over three throwing promises rejects as a unit,
-  // which would couple two clinical reads whose INDEPENDENT failure is the
-  // entire subject of CLIN-01-B: one read throwing would blank the other's
-  // card. Containment therefore sits at the EDGE of each unit, in a `.catch`,
-  // so the `{ data, error }` branches inside stay exactly the branches that
-  // were there before — a thrown failure takes the same explicit-unavailable
-  // path a returned `error` takes, never a known-empty one.
-  // The five bindings below are written INSIDE the wave's units, which
-  // TypeScript's control-flow analysis cannot see. Without the `as`, each is
-  // narrowed to its initialiser (`null` / `false`) at every read after the
-  // wave — `summaryBlockRows.map` then fails on `never`. The assertions state
-  // the declared type and are load-bearing: dropping them re-breaks the build.
   let clinicalHistoryUnavailable = false as boolean;
   type SummaryBlockRow = ClinicalSummaryBlock & {
     id: string;
@@ -624,23 +394,6 @@ export default async function ClientCheatSheetPage({
   };
   let summaryBlockRows = null as SummaryBlockRow[] | null;
 
-  // PR #210: Treatment Intelligence. One read across ALL the client's
-  // sessions (cap 200) with per-entry hairs; the pure builder turns
-  // recorded history into the Overview summary. Read-only; recorded-
-  // history language only; "Not recorded" for gaps.
-  //
-  // PERF2: TreatmentIntelligenceCard renders on the overview tab ONLY, and
-  // this is the widest read on the page — every session (cap 200) with its
-  // per-entry hairs. Six of the seven tabs were paying for it and rendering
-  // none of it.
-  //
-  // CLIN-01-B. `intelligenceUnavailable` is TRUE only when the read below
-  // FAILED. The `blocks: []` default built after it is what a client with NO
-  // recorded blocks yields, so leaving it in place after a failed read would
-  // hand the card a known-empty clinical history: zero charted sessions, zero
-  // areas, "No charted treatment history yet.". Kept separate from
-  // clinicalHistoryUnavailable because these are two reads: one failing must
-  // not blank the other's card.
   let intelligenceUnavailable = false as boolean;
   type IntelBlockRow = Omit<
     IntelligenceBlockInput,
@@ -657,25 +410,9 @@ export default async function ClientCheatSheetPage({
   };
   let intelBlockRows = null as IntelBlockRow[] | null;
 
-  // Read-only latest-of-each-kind summary for the overview appointment-prep
-  // briefing. Two light reads; only on the default overview tab.
-  //
-  // Unlike the two block reads this one has NO unavailability flag, and its
-  // card renders under a plain `&&`, so resolving a failure to `null` would
-  // silently VANISH the briefing — a confident clinical absence nobody read,
-  // precisely what CLIN-01-B forbids. A throw is therefore carried OUT of the
-  // wave and re-raised below: the unit still never rejects, so it cannot take
-  // the two block reads down with it, and the page still fails exactly as
-  // loudly as it did before.
   let clinicalNotesSummary = null as Awaited<
     ReturnType<typeof getClinicalNotesSummary>
   > | null;
-  // Rejection is tracked by a DEDICATED FLAG, never by the thrown value.
-  // `throw null` and `throw undefined` are legal, so using the value as its
-  // own sentinel loses exactly those two rejections — and losing one here is
-  // not a crash, it is the briefing card silently VANISHING under its `&&`,
-  // which is the confident clinical absence this rethrow exists to prevent.
-  // `as boolean` for the same CFA reason as the bindings above.
   let notesSummaryRejected = false as boolean;
   let notesSummaryThrown: unknown = undefined;
 
@@ -764,23 +501,6 @@ export default async function ClientCheatSheetPage({
     throw notesSummaryThrown;
   }
 
-  // Migration 0128: structured treated areas, for BOTH reads, in ONE query.
-  //
-  // The Last treatment / Watch-plan summaries render every treated area +
-  // laterality rather than just `primary_area`, and Treatment Intelligence
-  // credits every treated area (a Cheeks + Sideburns block appears under both).
-  // Both need the same table; the summary's block ids are a subset of the
-  // intelligence read's; and the helper de-duplicates ids internally. So one
-  // call covers both, and the spread copies row REFERENCES — the helper mutates
-  // `structured_areas` on the objects themselves, so both arrays are populated.
-  //
-  // `studio.id` is still passed: RLS already scopes the read, and this is the
-  // documented defence-in-depth filter that stops a cross-studio block id (should
-  // one ever be passed) surfacing a foreign area row. Dropping it here would
-  // silently weaken that.
-  //
-  // attachStructuredAreas returns early on an empty array, so a client with no
-  // blocks — and every tab that reads neither — still costs ZERO area reads.
   await attachStructuredAreas(
     [...(summaryBlockRows ?? []), ...(intelBlockRows ?? [])],
     studio.id,
@@ -791,8 +511,6 @@ export default async function ClientCheatSheetPage({
     for (const block of summaryBlockRows) {
       const sessionId = block.session_id;
       const list = blocksBySession.get(sessionId) ?? [];
-      // Charting unification: carry live entries' observation_chips so the
-      // reaction line reads the unified representation.
       list.push({
         ...block,
         observation_chips_list: (block.electrolysis_entries ?? [])
@@ -811,10 +529,6 @@ export default async function ClientCheatSheetPage({
             .next_session_note ?? null,
       });
     }
-    // PR #203: the Watch/Plan band uses the same pre-client context
-    // the charting page shows; the newest session carrying any
-    // watch/plan content, even if a newer charted session has none of
-    // its own. Same blocks read; no extra query.
     const watchPlanSource = pickPreClientWatchPlanSource(
       recentSessions as Array<
         (typeof sessions)[number] & { next_session_note?: string | null }
@@ -833,11 +547,6 @@ export default async function ClientCheatSheetPage({
     ? sessionPerformerName(lastTreatment, attributionRoster)
     : null;
 
-  // Overview "Last visit" card: derived from the SINGLE last session
-  // that is already loaded above (no new query, no new summary). Total
-  // minutes sums the last session's own blocks; the aftercare stamp
-  // (0085) and "is this the very latest session" flag are read from the
-  // same last-treatment row.
   const lastTreatmentTotalMinutes = lastTreatmentBlocks.reduce(
     (sum, b) => sum + (b.minutes_performed ?? 0),
     0,
@@ -856,12 +565,9 @@ export default async function ClientCheatSheetPage({
       sessionsNewestFirst: sessions,
       blocks: intelBlockRows.map((b) => ({
         ...b,
-        // Migration 0114: voided passes don't contribute hairs to intelligence.
         entry_hairs: (b.electrolysis_entries ?? [])
           .filter((e) => !e.deleted_at)
           .map((e) => e.hairs_treated),
-        // Charting unification: the block's live entries' observation_chips feed
-        // the unified reaction summaries.
         observation_chips_list: (b.electrolysis_entries ?? [])
           .filter((e) => !e.deleted_at)
           .map((e) => e.observation_chips),
@@ -869,10 +575,6 @@ export default async function ClientCheatSheetPage({
     });
   }
 
-  // PR #211: "Before today" pre-treatment briefing, assembled from
-  // data this page already loads (last charted treatment, pre-client
-  // watch/plan, treatment intelligence, client record fields).
-  // Read-only; recorded-history wording only.
   const beforeToday = buildBeforeToday({
     lastTreatment: lastTreatment
       ? {
@@ -902,14 +604,6 @@ export default async function ClientCheatSheetPage({
       phone: client.phone,
       address: client.address,
     },
-    // CLIN-01-B. Before Today consumes BOTH clinical reads (last treatment and
-    // watch/plan from the first; setup, tolerance and reaction from the
-    // intelligence built by the second), so either failure makes its clinical
-    // claims unknown. The union is deliberate: splitting it per source would
-    // let the card assert "No watch or plan notes recorded from the last
-    // treatment." off one half while the other half is missing, and both halves
-    // are the same table read twice in the same request. The client-record
-    // facts (date of birth, phone, address) loaded and stay truthful.
     clinicalUnavailable: clinicalHistoryUnavailable || intelligenceUnavailable,
   });
 
@@ -918,16 +612,8 @@ export default async function ClientCheatSheetPage({
 
   domain.end();
 
-  // DEV/TEST ONLY. Every entry names a read this tab RENDERS, paired with the
-  // gate that decided whether it ran. The keys are tab literals and the values
-  // are the gate flags, so the two sides cannot be edited by one change: if a
-  // gate stops covering a tab below, this throws instead of letting the tab
-  // render an empty state over data that exists. Returns immediately in
-  // production. See ./deferred-reads for what this does and does not prove.
   requireLoadedForTab(activeTab, {
     overview: {
-      // pinned notes, consent, imported memory, clinical-notes summary,
-      // treatment intelligence
       overviewOnlyReads: isOverview,
       pinnedNotes: needsPinnedNotes,
       intake: needsIntake,
@@ -935,32 +621,25 @@ export default async function ClientCheatSheetPage({
       lastTreatment: needsLastTreatment,
     },
     sessions: {
-      // appointment timeline, treatment totals, time by area, treatment goal
       sessionsData: needsSessionsData,
       lastTreatment: needsLastTreatment,
     },
     messages: {
-      // portal access card, pending tasks (intake + consent + messages), activity
       portalMessages: needsPortalMessages,
       portalMessageReplies: needsPortalMessageReplies,
       intake: needsIntake,
       consent: needsConsent,
     },
     health: { intake: needsIntake },
-    // Chloe (6 Dec 2026): Notes also holds what the Treatment tab held (plans, consultation and skin/hair notes, budget).
     notes: {
       personalNotes: needsPersonalNotes,
       pinnedNotes: needsPinnedNotes,
       treatmentPlans: needsTreatmentPlans,
       consultationNotes: needsConsultationNotes,
     },
-    // Owner-only. A non-owner never reaches this tab (resolved to Overview above), and `needsCard`
-    // is false for them, so the card read cannot run.
     billing: { cardOnFile: needsCard, consent: needsConsent },
   });
 
-  // ONE card element, rendered on Overview and on the notes tab: the same source, the same
-  // visibility and the same three actions, so there is no second write path.
   const pinnedNotesCard = (
     <ClientPinnedNotesCard
       clientId={client.id}
@@ -981,13 +660,6 @@ export default async function ClientCheatSheetPage({
         >
           ← Clients
         </Link>
-        {/* PR #233: compact mobile-first header. The name no longer
-            shares a baseline row with Edit (it crowded and wrapped at
-            phone widths); contacts stack on phones; the action row
-            puts Log session and Book appointment side by side with a
-            single short helper line instead of a floating oversized
-            button plus a detached booking block. Identical actions,
-            identical business logic. */}
         <div className="mt-2 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -1001,11 +673,6 @@ export default async function ClientCheatSheetPage({
               <h1 className="min-w-0 [overflow-wrap:anywhere] text-2xl font-semibold tracking-tight md:text-3xl">
                 {clientDisplay}
               </h1>
-              {/* PR Willow launch fixes: when the client is archived
-                  (migration 0050), show a calm badge so a practitioner
-                  who navigated here from a deep link or a historical
-                  appointment knows the row is hidden from active lists
-                  and can unarchive from the Edit page. */}
               {client.archived_at && (
                 <span className="rounded-full bg-neutral-200 px-2.5 py-0.5 text-xs font-medium uppercase tracking-wider text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
                   Archived
@@ -1031,7 +698,6 @@ export default async function ClientCheatSheetPage({
             )}
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            {/* Owner only (the statements are an owner screen): this client's full payment history, read-only. */}
             {isOwner && (
               <Link
                 href={`/financials/statements/${encodeURIComponent(client.id)}?view=history`}
@@ -1050,11 +716,6 @@ export default async function ClientCheatSheetPage({
           </div>
         </div>
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center">
-          {/* RESP-CLIENT-INTAKE-01 RANK 1. The entry to charting, and the
-              highest-frequency outbound control on this page. Its destination
-              is a TRUE depth-3 dependency chain (identity -> client -> last
-              charted treatment), so no wave collapse is available there and
-              acknowledgement is the only remedy the route admits. */}
           <PendingLink
             href={`/clients/${client.id}/sessions/new`}
             pendingLabel="Opening new session…"
@@ -1062,9 +723,6 @@ export default async function ClientCheatSheetPage({
           >
             + Log session
           </PendingLink>
-          {/* Collapsed: a compact "+ Book appointment" button paired
-              with Log session. Expanded: the booking card grows into
-              the remaining row width (full-width on phones). */}
           <div className="min-w-0 flex-1">
             <BookAppointment
               clientId={client.id}
@@ -1079,9 +737,6 @@ export default async function ClientCheatSheetPage({
             />
           </div>
         </div>
-        {/* PR #157 helper, shortened for phones: the per-row "Chart
-            session" affordance on the Sessions tab remains the booked-
-            appointment path; this button is for walk-ins. */}
         <p className="mt-1.5 text-[11px] leading-snug text-neutral-500">
           Log session is for walk-ins without a booked appointment; otherwise
           chart from the appointment row in Sessions.
@@ -1090,7 +745,6 @@ export default async function ClientCheatSheetPage({
 
       <ProfileTabBar active={activeTab} tabs={profileTabsFor({ isOwner })} />
 
-      {/* Contact column beside every tab on desktop; on phones the tab's content comes first and the contact card follows it (ContactSidebar: order-last md:order-none). */}
       <div data-testid="profile-layout" className="grid gap-6 md:grid-cols-[206px_minmax(0,1fr)]">
         <ContactSidebar
           clientId={client.id}
@@ -1102,14 +756,8 @@ export default async function ClientCheatSheetPage({
 
       {activeTab === "overview" && (
         <>
-          {/* Every-visit priorities: pinned notes first, then anything
-              that could change how today's treatment is delivered. */}
           {pinnedNotesCard}
 
-          {/* PR #194 (Chloe retest): allergies live at the TOP of
-              Overview, directly under pinned notes. Messages and
-              billing kept pushing this down; clinical safety wins
-              the first scan. RED per the color convention. */}
           {client.allergies && (
             <section className="rounded-lg border border-rose-300 bg-rose-50 p-5 dark:border-rose-700 dark:bg-rose-950/30">
               <h2 className="text-sm font-semibold uppercase tracking-wider text-rose-800 dark:text-rose-300">
@@ -1121,13 +769,6 @@ export default async function ClientCheatSheetPage({
             </section>
           )}
 
-          {/* Skin is its own card now (was previously grid-paired with
-              Pricing). Skin context + Fitzpatrick belong with clinical
-              caution; billing rates belong in their own footer card.
-              Fitzpatrick is intentionally rendered as two separate
-              rows so the practitioner-confirmed clinical value
-              (client.fitzpatrick_type) is never visually conflated
-              with the client's self-reported intake estimate. */}
           <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
             <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
               Skin
@@ -1159,21 +800,6 @@ export default async function ClientCheatSheetPage({
                 the canonical record.
               </p>
             )}
-            {/* CANONICAL ACTION, ABOVE THE LEGACY TEXT (Chloe Session 1A).
-                The append-only skin/hair-analysis record lives on the
-                Consultation tab, while the retired legacy column renders here
-                on the default Overview tab, so without this the legacy text
-                was the only skin surface a practitioner ever saw, and it
-                visually outranked the real clinical record. This link makes the
-                canonical path the obvious one and is deliberately rendered
-                BEFORE the legacy block below. */}
-            {/* RESP-CLIENT-INTAKE-01 RANK 3. This was a raw <a>, and a raw <a>
-                to an in-app URL leaves the client router entirely: measured, the
-                tap issued a DOCUMENT request carrying no RSC header and REPLACED
-                the document, re-running the whole shell and re-hydrating all JS
-                — for a navigation that only changes the query string. The href
-                is byte-identical; only the element changed. The dashboard already
-                ships a PendingLink to this very destination. */}
             <PendingLink
               href={`/clients/${client.id}?tab=notes`}
               pendingLabel="Opening consultation…"
@@ -1182,18 +808,6 @@ export default async function ClientCheatSheetPage({
               Add skin &amp; hair analysis
             </PendingLink>
 
-            {/* LEGACY, READ-ONLY (Chloe Session 1A). This column predates the
-                append-only clinical record and was editable in place: every
-                save destroyed the prior text with no author, date or revision
-                lineage. It is retained and displayed so nothing historical is
-                hidden, but it is explicitly labelled as legacy profile text and
-                is no longer the place to record a skin/hair observation. The
-                canonical, attributed record is the "Consultation & skin/hair"
-                section, which is NOT on this tab. It renders behind the
-                Consultation tab. Saying "below" (as this comment and the
-                helper copy both once did) sends a practitioner scrolling for
-                a form that is not here, and the legacy text is then the
-                nearest editable thing. */}
             {client.skin_notes && (
               <div className="mt-4 border-t border-neutral-200 pt-3 dark:border-neutral-800">
                 <h3 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -1202,10 +816,6 @@ export default async function ClientCheatSheetPage({
                 <p className="mt-2 whitespace-pre-wrap text-sm text-neutral-700 dark:text-neutral-300">
                   {client.skin_notes}
                 </p>
-                {/* The canonical form is NOT on this tab. It lives behind
-                    Consultation, so "below" was untrue. The action rendered
-                    directly ABOVE this block is the real path, and the tab is
-                    named as the fallback. */}
                 <p className="mt-2 text-xs text-neutral-500">
                   Historical profile text, kept for reference. It has no author
                   or date. Use <strong>Add skin &amp; hair analysis</strong>{" "}
@@ -1216,16 +826,6 @@ export default async function ClientCheatSheetPage({
             )}
           </section>
 
-          {/* Chloe: "on the client overview I want to clearly see what
-              we did last time." A scannable, RETROSPECTIVE recap of the
-              single last completed session, high on Overview (after the
-              safety-first pinned notes / allergies / skin). Pure reuse
-              of the already-loaded last-treatment data + the shared
-              buildLastSessionSummary render helpers, no new query, no
-              new clinical model, no AI, clinical-first (no price). The
-              forward-looking BeforeToday prep card is separate and
-              unchanged; the Sessions-tab "Last treatment" card (fuller,
-              with price) also stays. */}
           <VisitSummary
             clientId={client.id}
             lastVisit={pickLastVisit({
@@ -1254,11 +854,6 @@ export default async function ClientCheatSheetPage({
             unavailable={clinicalHistoryUnavailable}
           />
 
-          {/* PR #134. Consent / e-sign per-template signed status for
-              this client. Renders active templates only; archived
-              and draft templates do not appear here. View-only in
-              v1; the practitioner authoring surface lives in
-              Settings &rarr; Consent forms. */}
           <ConsentSignaturesCard
             clientName={clientDisplay}
             activeTemplates={consentTemplatesAll
@@ -1273,13 +868,6 @@ export default async function ClientCheatSheetPage({
             unavailable={consentTemplatesUnavailable}
           />
 
-          {/* PR #194: allergies moved to the top of Overview (under
-              pinned notes); see the block above the Messages
-              collapsible. */}
-
-          {/* PR #198 (Chloe iPad retest): one "Client info" card holding
-              birthday, emergency contact, and address, with an Edit
-              link to the existing edit page. */}
           <section className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
@@ -1293,35 +881,11 @@ export default async function ClientCheatSheetPage({
                 Edit
               </PendingLink>
             </div>
-          {/* Birthday row (PR #199: plain row, no nested box, no
-              helper text; edited via the card's single Edit link).
-              Renders an explicit "Birthday today" or "Birthday month"
-              callout when relevant. Practitioner-only; never exposed
-              to client/public surfaces. */}
           <ClientBirthdayCard
             dateOfBirth={client.date_of_birth}
             studioToday={parseStudioToday(today)}
             accentColor={studio.birthday_reminder_color}
           />
-
-          {/* Tags removed from the main profile per pilot feedback.
-              Chloe asked repeatedly for pinned notes over tags as the
-              practitioner-memory surface, so ClientTagsCard is no
-              longer rendered in Overview. The underlying tag data
-              and the addClientTagAction / removeClientTagAction
-              server actions are intentionally preserved (no
-              migration, no destructive change); they can be
-              re-surfaced behind an admin/advanced area later if
-              anyone asks. */}
-
-          {/* "Details" section removed. Its only field was the raw
-              Date of birth row, which is already covered by the
-              ClientBirthdayCard above (it shows the date and renders
-              an explicit "Birthday today / this month" callout when
-              relevant). Removing the second surface keeps the
-              pre-appointment scan focused. The raw date_of_birth is
-              also available on the Edit client page if a practitioner
-              ever needs to change it. */}
 
           {hasEmergencyContact && (
             <section>
@@ -1350,8 +914,6 @@ export default async function ClientCheatSheetPage({
             </section>
           )}
 
-          {/* PR #197: Skin moved up under Allergies (rendered above). */}
-
           {client.address && (
             <section>
               <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
@@ -1364,16 +926,11 @@ export default async function ClientCheatSheetPage({
           )}
           </section>
 
-          {/* PR #211: "Before today" pre-treatment briefing; below
-              Client info, above Treatment Intelligence. */}
           <BeforeTodayCard
             briefing={beforeToday}
             importedMemory={importedMemory}
           />
 
-          {/* Migration 0126: at-a-glance latest consultation + skin/hair
-              analysis for appointment prep. Read-only; links to the
-              Consultation tab for full dated history + add/revise. */}
           {clinicalNotesSummary && (
             <ClinicalNotesSummary
               clientId={client.id}
@@ -1382,9 +939,6 @@ export default async function ClientCheatSheetPage({
             />
           )}
 
-          {/* PR #210: Treatment Intelligence; recorded-history summary
-              (areas, minutes, hairs, latest setup, reactions, watch/
-              plan). Below Client info, above Pricing. */}
           <TreatmentIntelligenceCard
             intelligence={treatmentIntelligence}
             unavailable={intelligenceUnavailable}
@@ -1408,11 +962,7 @@ export default async function ClientCheatSheetPage({
 
       {activeTab === "messages" && (
         <>
-          {/* PR #197 (Chloe round 3): portal messages moved to the
-              dedicated Messages tab; Overview stays clinical-first. */}
 
-          {/* Client portal access (Send/Copy portal link). Reuses the existing
-              secure magic-link issuance; studio-scoped + rate-limited. */}
           <PortalAccessCard
             clientId={client.id}
             portalLoginUrl={portalLoginUrl}
@@ -1424,8 +974,6 @@ export default async function ClientCheatSheetPage({
             portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
           />
 
-          {/* PR #197: dedicated Messages tab (moved off Overview at
-              Chloe's request). Same card, same actions. */}
           <PortalMessagesCard
             clientId={client.id}
             clientName={clientDisplay}
@@ -1444,32 +992,7 @@ export default async function ClientCheatSheetPage({
 
       {activeTab === "billing" && isOwner && (
         <>
-          {/* PR #135. Card-on-file Phase 1 read-only status card.
-              Practitioner sees brand / last4 / exp + the
-              authorization signed-at timestamp when available.
-              v1 has no Charge / Replace / Remove affordances; card
-              management lives in the portal. */}
-          {/* PR #158. Resolve card-authorization state from data the
-              page has already loaded (consentTemplatesAll +
-              consentLatestSignatures) so the practitioner card can
-              render one of four explanatory branches without a new
-              query: active card, no template configured, template
-              exists but unsigned, or signed but no card yet. The IIFE
-              keeps the derivation co-located with the prop site so a
-              future refactor moving this block does not split the
-              two halves of the same decision. */}
           {(() => {
-            // PR #170. Practitioner-side card_authorization state must
-            // match what the portal sees: the LIVE template
-            // (is_live=true AND status='active') and its current
-            // version. Before PR #170 this find used only
-            // status='active', which after PR #167 became inconsistent
-            // with the portal query that also requires is_live=true.
-            // The fix is small: add the is_live filter so a draft /
-            // not-live card_authorization template never surfaces here
-            // as "ready," and compare the matching signature's
-            // template_version to the live template's current version
-            // so an out-of-date signature flips the new prop.
             const cardAuthTemplate = consentTemplatesAll.find(
               (t) =>
                 t.is_live === true &&
@@ -1505,10 +1028,6 @@ export default async function ClientCheatSheetPage({
             );
           })()}
 
-          {/* Pricing moved to the end of Overview: it's billing, not
-              clinical caution. Same fields, same actions (unchanged),
-              same delete button; only the surrounding section markup
-              changed. */}
           {isOwner && (
           <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
             <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
@@ -1536,8 +1055,6 @@ export default async function ClientCheatSheetPage({
                         <div className="text-xs text-neutral-500">{p.notes}</div>
                       )}
                     </div>
-                    {/* HON-44: price changes are owner-only (the action refuses
-                        a non-owner too); the control is withdrawn, not disabled. */}
                     {practitioner.role === "owner" && (
                       <form action={deleteClientPricingAction}>
                         <input type="hidden" name="id" value={p.id} />
@@ -1603,13 +1120,6 @@ export default async function ClientCheatSheetPage({
               </span>
             )}
           </div>
-          {/* No intake at all. Until now this state was a dead end: it stated
-              the fact and offered nothing, so starting one with the client in
-              the room meant knowing that a blank row had to be created on the
-              dedicated intake page first. The CTA creates that row (no email)
-              and opens the existing assisted editor. Gated on !intake, so a
-              submitted or reviewed record is never a reason to start another
-              that path stays Send a new intake form. */}
           {!intake && (
             <div className="mt-2 flex flex-col gap-3">
               <p className="text-sm text-neutral-500">
@@ -1626,10 +1136,6 @@ export default async function ClientCheatSheetPage({
                   Intake started <FormattedDateTime iso={intake.started_at} />,
                   not yet submitted.
                 </p>
-                {/* RESP-CLIENT-INTAKE-01 RANK 4 (1 of 3). All three status
-                    branches reach the same route and must acknowledge
-                    identically — a branch left bare would acknowledge only for
-                    some intake states, which reads as a bug in the others. */}
                 <PendingLink
                   href={`/clients/${client.id}/intake`}
                   pendingLabel="Opening intake…"
@@ -1638,10 +1144,6 @@ export default async function ClientCheatSheetPage({
                   View intake
                 </PendingLink>
               </div>
-              {/* PR #293 follow-up: surface the Resend intake link CTA on the
-                  Health & Forms tab practitioners actually use (this overview
-                  card), not only the dedicated /intake page. Reuses the
-                  existing IntakeResendCard + its existing backend actions. */}
               <IntakeResendCard
                 clientId={client.id}
                 intakeId={intake.id}
@@ -1659,7 +1161,6 @@ export default async function ClientCheatSheetPage({
               <p className="text-sm text-neutral-600">
                 Submitted <FormattedDateTime iso={intake.submitted_at} />
               </p>
-              {/* RESP-CLIENT-INTAKE-01 RANK 4 (2 of 3). */}
               <PendingLink
                 href={`/clients/${client.id}/intake`}
                 pendingLabel="Opening intake…"
@@ -1674,7 +1175,6 @@ export default async function ClientCheatSheetPage({
               <p className="text-sm text-neutral-600">
                 Reviewed <FormattedDateTime iso={intake.reviewed_at} />
               </p>
-              {/* RESP-CLIENT-INTAKE-01 RANK 4 (3 of 3). */}
               <PendingLink
                 href={`/clients/${client.id}/intake`}
                 pendingLabel="Opening intake…"
@@ -1689,14 +1189,6 @@ export default async function ClientCheatSheetPage({
 
       {activeTab === "sessions" && (
         <>
-          {/* PR #191 (Chloe smoke feedback): the Sessions tab order is
-                hers, verbatim:
-                  1. Total electrolysis treatment time
-                  2. Last session memory
-                  3. Appointments (Needs charting first, then Upcoming;
-                     order set inside ClientAppointmentTimeline)
-                  4. Session history
-                Treatment time moved above appointments at her request. */}
           <TreatmentTimeCard
             clientId={client.id}
             totals={treatmentTotals}
@@ -1705,25 +1197,14 @@ export default async function ClientCheatSheetPage({
             upsertGoalAction={upsertTreatmentGoalAction}
           />
 
-          {/* 2. Last treatment; what the practitioner reaches for
-                between visits. PR #199: the most recent CHARTED
-                treatment, never an empty newer session. */}
           <section className="flex flex-col gap-3">
             <h2 className="text-lg font-medium">Last treatment</h2>
-            {/* CLIN-01-B: checked before `lastTreatment`, which is null after a
-                failed blocks read for exactly the clients whose history is
-                longest. "No charted treatments yet." is a clinical claim and
-                belongs only to a read that succeeded and found nothing. */}
             {clinicalHistoryUnavailable ? (
               <ClinicalUnavailableNotice testId="sessions-last-treatment-unavailable" />
             ) : lastTreatment ||
               (preClientWatchPlan &&
                 hasFromLastVisitContent(preClientWatchPlan)) ? (
               <div className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-                {/* HON-10: with no charted treatment, a plan written on an uncharted
-                    visit (consultation-only, abandoned) still gets this card, so its
-                    Watch/Plan band below is not hidden; the appointment page already
-                    shows it in that case. Still the ONE band render on this tab. */}
                 {lastTreatment ? (
                   <>
                     <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -1737,9 +1218,6 @@ export default async function ClientCheatSheetPage({
                           {isOwner && lastTreatment.price_paid_cents != null &&
                             ` · Session price ${formatPrice(lastTreatment.price_paid_cents)}`}
                         </div>
-                        {/* A newer uncharted session exists; say so quietly
-                            instead of letting it blank out this card. It
-                            still shows under Needs charting below. */}
                         {lastTreatment.id !== newestSession?.id && (
                           <p className="mt-1 text-xs text-neutral-500">
                             Most recent charted treatment. A newer session has no
@@ -1747,11 +1225,6 @@ export default async function ClientCheatSheetPage({
                           </p>
                         )}
                       </div>
-                      {/* RESP-CLIENT-INTAKE-01 RANK 2. This lands on Session
-                          Detail, the slowest destination measured on this surface
-                          (714 ms median against 444-463 ms for the others), and
-                          said nothing for all of it. The route's own waterfall is
-                          owned by #732 and is deliberately untouched here. */}
                       <PendingLink
                         href={`/clients/${client.id}/sessions/${lastTreatment.id}`}
                         pendingLabel="Opening session…"
@@ -1760,11 +1233,6 @@ export default async function ClientCheatSheetPage({
                         Open session
                       </PendingLink>
                     </div>
-                    {/* The same per-area summary the charting screen
-                        shows. Charted laser/legacy sessions without
-                        treatment areas fall back to their raw entries
-                        list; a charted session always has one or the
-                        other. */}
                     {lastTreatmentSummary &&
                     lastTreatmentSummary.areas.length > 0 ? (
                       <div className="mt-3">
@@ -1781,17 +1249,6 @@ export default async function ClientCheatSheetPage({
                 ) : (
                   <p className="text-sm text-neutral-500">No charted treatments yet.</p>
                 )}
-                {/* PR #200 (Chloe iPad retest): the Watch/Plan box is
-                    the card's flush footer band (attached variant +
-                    full-bleed margins), so the pre-client warning
-                    reads as PART of the Last treatment context, not a
-                    floating sibling. PR #203: the band's CONTENT is
-                    the pre-client context (the newest session with
-                    any watch/plan, same as the charting page), so a
-                    newer charted session without notes no longer
-                    hides still-relevant guidance. Omitted cleanly
-                    when there is nothing to say anywhere; this is the
-                    ONLY From-last-visit render on the Sessions tab. */}
                 {preClientWatchPlan &&
                   hasFromLastVisitContent(preClientWatchPlan) && (
                     <div className="-mx-5 -mb-5 mt-4">
@@ -1809,20 +1266,11 @@ export default async function ClientCheatSheetPage({
             )}
           </section>
 
-          {/* 3. Appointment timeline (PR #157): Needs charting first,
-                then Upcoming, then charted/cancelled/no-show. The
-                group order lives in ClientAppointmentTimeline. */}
           <ClientAppointmentTimeline
             clientId={client.id}
             rows={appointmentTimeline}
           />
 
-          {/* PR #197 (Chloe round 3): "Charted" and "Session history"
-              were the same thing; the appointment timeline's History
-              group is now the single history surface. Walk-in /
-              legacy sessions with no linked appointment would vanish
-              from History, so they keep a small collapsible of their
-              own, rendered only when any exist. */}
           {(() => {
             const walkIns = sessions.filter(
               (sess) => !!sess && sess.appointment_id == null,
@@ -1866,19 +1314,6 @@ export default async function ClientCheatSheetPage({
         />
       )}
 
-      {/* Chloe pilot feedback: budget belongs with consultation, not with a
-          treatment plan. Renders as a peer of the two clinical sections but
-          is deliberately separate from them — mutable current context, not an
-          append-only clinical record, and not a client_clinical_notes kind.
-
-          Four read states, three renderings:
-            available / empty  -> the editable card (empty is a real "no
-                                  budget recorded yet", which IS editable)
-            unavailable        -> a truthful non-destructive notice with NO
-                                  form, so a failed read can never be saved
-                                  over real stored data
-            not_installed      -> nothing at all; 0183 is not applied yet and
-                                  the rest of the tab must still work */}
       {activeTab === "notes" &&
         budgetContext &&
         (budgetContext.status === "available" ||
@@ -1937,10 +1372,6 @@ function LastSessionEntries({
   electrolysisEntries: import("@/lib/types/database").ElectrolysisEntry[];
   laserEntries: import("@/lib/types/database").LaserEntry[];
 }) {
-  // PR #199: the empty fallbacks are gone. This component only renders
-  // for the Last treatment card, and a session only qualifies as the
-  // last treatment when it has areas or entries, so the old
-  // database-flavored empty line is unreachable.
   if (modality === "electrolysis") {
     if (electrolysisEntries.length === 0) {
       return null;

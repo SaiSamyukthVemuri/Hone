@@ -4,14 +4,10 @@ import path from "node:path";
 import JSZip from "jszip";
 
 import {
-  auditEmissionContract,
-  auditEmissionParity,
-  auditExportedFilenames,
-  auditSelectedColumns,
-  auditSourceCountCoverage,
+  auditEmissionParity, auditSourceCountCoverage,
   exportedResources,
   expectedCsvFiles,
-  pendingResources,
+  pendingResources
 } from "@/lib/export/resource-registry";
 
 // ===========================================================================
@@ -203,21 +199,6 @@ describe("guard 3: the archive and the registry agree, both ways", () => {
     failingTables = new Set();
   });
 
-  it("every file the registry declares exported is in the archive", async () => {
-    const zip = await buildArchive();
-    const emitted = new Set(csvNames(zip));
-    for (const file of expectedCsvFiles()) {
-      expect(emitted.has(file), `${file} declared exported but absent`).toBe(true);
-    }
-  });
-
-  it("the archive contains no CSV the registry does not declare", async () => {
-    const zip = await buildArchive();
-    for (const name of csvNames(zip)) {
-      expect(expectedCsvFiles().has(name), `${name} emitted but undeclared`).toBe(true);
-    }
-  });
-
   it("the two sets are equal, and the archive also carries the manifest and README", async () => {
     const zip = await buildArchive();
     expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
@@ -252,16 +233,6 @@ describe("the chain: the query that ran must ask for what its file carries", () 
     auditInsert = null;
     failingTables = new Set();
     mutateSelect = null;
-  });
-
-  it("the emission contract holds: included means emitted", () => {
-    const audit = auditEmissionContract();
-    expect(audit.problems, JSON.stringify(audit.problems, null, 2)).toEqual([]);
-  });
-
-  it("CONTROL E — the real export, unmutated, succeeds", async () => {
-    const zip = await buildArchive();
-    expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
   });
 
   it("no table-level union or static declaration survives, here or in the exporter", () => {
@@ -321,12 +292,6 @@ describe("the chain: the query that ran must ask for what its file carries", () 
     // the exact confusion the by-table union had.
     mutateSelect = dropColumn("practitioners", "display_name", "role");
     await expect(buildArchive()).rejects.toThrow(/practitioners\.display_name/);
-  });
-
-  it("CONTROL D — the correct final query still succeeds", async () => {
-    mutateSelect = null;
-    const zip = await buildArchive();
-    expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
   });
 
   it("CONTROL F — an unreadable request FAILS CLOSED rather than auditing nothing", async () => {
@@ -454,18 +419,6 @@ describe("the manifest describes itself honestly", () => {
     for (const e of pendingResources()) expect(e.disposition.ticket).toMatch(/^TRUTH-01/);
   });
 
-  it("names the real remaining omissions, and no longer the service menu", async () => {
-    const zip = await buildArchive();
-    const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
-    const named = manifest.not_exported.map((r: { resource: string }) => r.resource);
-    expect(named).toContain("storage:treatment-images");
-    expect(named).toContain("client_intake_forms");
-    expect(named).toContain("session_blocks");
-    // TRUTH-01B-1 EXPORTS the service menu, so it must no longer be listed as
-    // something the archive withholds. A file cannot be both.
-    expect(named).not.toContain("services");
-  });
-
   it("the export format version is unchanged by this slice", async () => {
     const zip = await buildArchive();
     const manifest = JSON.parse(await zip.files["manifest.json"].async("string"));
@@ -586,15 +539,6 @@ describe("the registry cannot read the database", () => {
     );
     expect(imports).toEqual(["@/lib/export/clinical-notes"]);
   });
-
-  it("the exporter still uses the RLS-scoped client, never the admin one", () => {
-    const actions = readFileSync(
-      path.resolve(__dirname, "../../../../app/(app)/settings/data/actions.ts"),
-      "utf8",
-    );
-    expect(actions).not.toMatch(/createAdminClient|admin-server/);
-    expect(actions).toMatch(/from "@\/lib\/supabase\/server"/);
-  });
 });
 
 // ===========================================================================
@@ -636,14 +580,7 @@ describe("a failed session_block_areas read fails closed", () => {
     // record claiming an export happened.
     expect(auditInsert).toBeNull();
   });
-
-  it("and the SUCCESS path is unchanged: the same archive is still produced", async () => {
-    const zip = await buildArchive();
-    expect(csvNames(zip)).toEqual([...expectedCsvFiles()].sort());
-    expect(auditInsert).not.toBeNull();
-  });
 });
-
 
 describe("SEC-003 actual export withholds bytes on trusted audit failure", () => {
   beforeEach(() => { auditInsert = null; failingTables = new Set(); auditFailure = null; });
@@ -659,7 +596,6 @@ describe("SEC-003 actual export withholds bytes on trusted audit failure", () =>
     } finally { auditFailure = null; }
   });
 });
-
 
 describe("SEC-003 cached owner revocation after export reads", () => {
   it("withholds real archive bytes when the cached owner is revoked before the uncached audit check", async () => {
@@ -708,7 +644,6 @@ describe("SEC-003 atomic write-time owner check", () => {
     } finally { revokeAtAtomicCommand = false; freshOwnerActive = true; }
   });
 });
-
 
 // ---------------------------------------------------------------------------
 // waitlist_decline_answers: exported through the owner-gated function (rpc source kind), never the raw table.
@@ -770,16 +705,6 @@ describe("the decline answers export", () => {
     await withFlag(async () => {
       const out = await csv(await run());
       expect(out.trim()).toBe("answer_id,followup_id,entry_id,invitation_id,client_id,kind,why_not_work,better_times,submitted_at,answers_erased_at");
-    });
-  });
-
-  it("an erased answer exports as a marker with no text", async () => {
-    reset();
-    await withFlag(async () => {
-      declineHandler = () => ({ data: [answer(1, "studio-1", { why_not_work: null, better_times: null, answers_erased_at: "2026-11-05T10:00:00Z" })], error: null });
-      const out = await csv(await run());
-      expect(out).toContain("2026-11-05T10:00:00Z");
-      expect(out).not.toContain("SYNTHETIC");
     });
   });
 

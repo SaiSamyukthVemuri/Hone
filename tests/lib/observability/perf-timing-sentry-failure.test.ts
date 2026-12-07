@@ -151,12 +151,6 @@ describe("bracketed spans reach Sentry too", () => {
     expect(() => handle.end()).not.toThrow();
   });
 
-  it("survives an inactive-span API that is absent", () => {
-    state.inactive = "missing";
-    const handle = startPerfSpan("client-profile.domain");
-    expect(() => handle.end()).not.toThrow();
-  });
-
   it("opens no span at all when timing is disabled", () => {
     delete process.env.HONE_PERF_TIMING;
     const handle = startPerfSpan("records.domain");

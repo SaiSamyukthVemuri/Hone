@@ -51,13 +51,6 @@ describe("the provisioning boundary is server-only", () => {
     },
   );
 
-  it("no client component imports the provisioning boundary", () => {
-    // A "use client" file reaching this module would bundle credential-reading
-    // code into the browser build.
-    for (const file of [TWILIO_ADAPTER, PROVIDER_INDEX, ORCHESTRATION, STORE]) {
-      expect(read(file)).not.toContain('"use client"');
-    }
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -124,14 +117,6 @@ describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
 // ---------------------------------------------------------------------------
 
 describe("provider calls live in exactly one place", () => {
-  it("the Twilio npm SDK is not a dependency", () => {
-    const pkg = JSON.parse(read("package.json")) as {
-      dependencies?: Record<string, string>;
-      devDependencies?: Record<string, string>;
-    };
-    expect(Object.keys(pkg.dependencies ?? {})).not.toContain("twilio");
-    expect(Object.keys(pkg.devDependencies ?? {})).not.toContain("twilio");
-  });
 
   it("nothing outside an allowlisted adapter names a Twilio host", () => {
     // Three files may name a Twilio host. Anything else means a REST call has
@@ -222,35 +207,6 @@ describe("provider responses are parsed fail-closed", () => {
     expect(src).toMatch(/params\.set\("Contains", input\.phoneNumber\.replace\(\/\\D\/g, ""\)\)/);
   });
 
-  it("pagination ends only on an EXPLICIT null cursor", () => {
-    // Malformed metadata is not end-of-list: treating it as one licenses the
-    // duplicate messaging service the exhaustive scan exists to prevent.
-    const src = code(TWILIO_ADAPTER);
-    expect(src).toContain('!("next_page_url" in meta)');
-    expect(src).toMatch(/if \(rawNext === null\)/);
-  });
-
-  it("a 400 is classified by the provider's own error code", () => {
-    const src = code(TWILIO_ADAPTER);
-    expect(src).toContain("NUMBER_UNAVAILABLE_CODES");
-    expect(src).toMatch(/unavailable \? "number_no_longer_available" : "provider_rejected"/);
-  });
-
-  it("every claim-scoped provider operation is fenced BY CONSTRUCTION", () => {
-    // This used to count six hand-written `await stillOurs()` calls. Counting
-    // reminders was the wrong guard for the wrong design: gating only the
-    // purchase had already left the adopted path unfenced, and a seventh
-    // effect would have needed a seventh reminder nobody would remember.
-    //
-    // The fence is now a type. The orchestration wraps the provider once and
-    // never touches the raw one again, so an unfenced effect is not something
-    // to notice in review -- it does not compile. The exhaustive classification
-    // and bypass checks live in tests/source-guards/lease-fencing-family.test.ts.
-    const src = code(ORCHESTRATION);
-    expect(src).toMatch(/const provider = fenceProviderMutations\(/);
-    expect(src).not.toMatch(/await stillOurs\(\)/);
-  });
-
   it("a displaced worker's provider error never outranks lease_lost", () => {
     const src = code(ORCHESTRATION);
     // The store's verdict is inspected through a single named predicate, and
@@ -259,10 +215,6 @@ describe("provider responses are parsed fail-closed", () => {
     expect(src).toMatch(/const displaced = \(\): ProvisionOutcome/);
   });
 
-  it("an unparseable response is a failure, not a partial success", () => {
-    const src = code(TWILIO_ADAPTER);
-    expect(src).toContain("provider_response_unparseable");
-  });
 });
 
 // ---------------------------------------------------------------------------

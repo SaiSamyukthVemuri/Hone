@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildCancellationEmail } from "@/lib/email/templates/appointment";
-import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail } from "../../lib/email/practitioner-name-leak-helpers";
+import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail } from "../../lib/email/practitioner-name-leak-helpers";
 
 // MSG-LOG-RAW-ERROR (calendar call site). When the client-cancel notification
 // email throws, the cancel still succeeds, and the log line carries a bounded
@@ -137,7 +137,7 @@ describe("client cancel notification failure log (MSG-LOG-RAW-ERROR)", () => {
 // HON-48. The client's cancellation email says who cancelled. A blank (or
 // email-shaped) display name never puts the practitioner's address there.
 describe("HON-48 cancellation: the client email never names the cancelling practitioner by email", () => {
-  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+  it.each(LEAKY_CALL_SITE)("display name %s", async (_label, displayName) => {
     state.practitioner.display_name = displayName;
     state.practitioner.email = PRACTITIONER_EMAIL;
     state.sendCancellationEmail.mockResolvedValue({ ok: true });

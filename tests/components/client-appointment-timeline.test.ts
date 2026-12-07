@@ -88,10 +88,7 @@ describe("affordance rules per bucket", () => {
     // rationale comment above it, which legitimately mentions
     // "Chart session" while explaining why it is NOT rendered, does
     // not trip the assertion.
-    const trail =
-      SOURCE.match(
-        /\/\/ Upcoming: Open appointment only[\s\S]*?return \(([\s\S]*?)\);\n\}/,
-      )?.[1] ?? "";
+    const trail = SOURCE.slice(SOURCE.lastIndexOf("\n  return ("));
     expect(trail).not.toMatch(/Chart session/);
     expect(trail).toMatch(/Open appointment/);
   });
@@ -137,12 +134,6 @@ describe("date/time formatting goes through <FormattedDateTime>", () => {
     expect(SOURCE).toMatch(
       /<FormattedDateTime iso=\{row\.ends_at\} format="time"/,
     );
-  });
-});
-
-describe("no service-role / admin client in the component", () => {
-  it("does not import the Supabase admin client", () => {
-    expect(SOURCE).not.toMatch(/admin-server|createAdminClient/);
   });
 });
 

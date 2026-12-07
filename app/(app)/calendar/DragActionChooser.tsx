@@ -7,14 +7,6 @@ import {
   type TimeFormat,
 } from "@/lib/booking/tz";
 
-// PR #139. Centred chooser that appears after a drag-to-create
-// selection on the calendar. The drag itself produces a
-// (date, start, durationMinutes) draft; this component asks the
-// practitioner whether they want to book an appointment or block
-// the time. Bare clicks (no drag duration) skip the chooser and
-// go straight to QuickBookDrawer (the historical click-empty-slot
-// behaviour).
-
 export type DragRangeDraft = {
   localDate: string;
   startLocal: string;
@@ -31,8 +23,6 @@ export function DragActionChooser({
 }: {
   open: boolean;
   draft: DragRangeDraft | null;
-  // Studio 12h/24h preference (migration 0109). Formats the DISPLAYED range
-  // only; draft.startLocal/endLocal stay 24h HH:MM machine values for submit.
   timeFormat: TimeFormat;
   onBook: () => void;
   onBlock: () => void;

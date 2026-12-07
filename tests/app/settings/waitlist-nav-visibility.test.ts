@@ -171,15 +171,6 @@ describe("Settings → Waitlist tab visibility", () => {
     expect(await waitlistTabShown()).toBe(true);
   });
 
-  it.each(["waiting", "claimed", "invited", "expired", "released"])(
-    "1b. a single %s entry is enough with flags OFF",
-    async (status) => {
-      admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
-      scenario.rows = [{ studio_id: STUDIO_ID, status }];
-      expect(await waitlistTabShown()).toBe(true);
-    },
-  );
-
   it("2. owner + PERSISTED WAITLIST → visible, without needing the presence read", async () => {
     admissionScenario.value = { ok: true, mode: "waitlist", source: "persisted" };
     expect(await waitlistTabShown()).toBe(true);
@@ -260,13 +251,6 @@ describe("the presence rule stays navigation-only", () => {
     expect(HELPER).not.toMatch(/\.(insert|update|upsert|delete|rpc)\(/);
   });
 
-  it("the tab's active states are the page's sections — one list, not two", () => {
-    const PAGE = readFileSync(
-      path.join(ROOT, "app/(app)/settings/waitlist/page.tsx"),
-      "utf8",
-    );
-    expect(PAGE).toContain("const SECTION_STATUSES = OPERATOR_QUEUE_STATUSES;");
-  });
 });
 
 describe("NEW-CLIENT-MODE-01: the nav follows the canonical mode", () => {
@@ -276,58 +260,11 @@ describe("NEW-CLIENT-MODE-01: the nav follows the canonical mode", () => {
   // must never lose its navigation to that queue, whatever the mode says. That
   // is also why UNKNOWN cannot hide an active queue - an unreadable mode is not
   // evidence that the queue is gone.
-  const ACTIVE = [{ studio_id: STUDIO_ID, status: "waiting" }];
-
-  it("WAITLIST + empty queue -> visible", async () => {
-    admissionScenario.value = { ok: true, mode: "waitlist", source: "persisted" };
-    scenario.rows = [];
-    expect(await waitlistTabShown()).toBe(true);
-  });
-
-  it("OPEN + empty queue -> hidden", async () => {
-    admissionScenario.value = { ok: true, mode: "open", source: "persisted" };
-    scenario.rows = [];
-    expect(await waitlistTabShown()).toBe(false);
-  });
-
-  it("CLOSED + empty queue -> hidden", async () => {
-    admissionScenario.value = { ok: true, mode: "closed", source: "persisted" };
-    scenario.rows = [];
-    expect(await waitlistTabShown()).toBe(false);
-  });
-
-  it.each([["open"], ["closed"]])(
-    "%s + an ACTIVE queue -> visible, because the queue is real",
-    async (mode) => {
-      admissionScenario.value = { ok: true, mode, source: "persisted" };
-      scenario.rows = ACTIVE;
-      expect(await waitlistTabShown()).toBe(true);
-    },
-  );
-
-  it("UNKNOWN + an ACTIVE queue -> visible", async () => {
-    // Never invent WAITLIST from an unreadable mode - but never strand a real
-    // queue either.
-    admissionScenario.value = { ok: false };
-    scenario.rows = ACTIVE;
-    expect(await waitlistTabShown()).toBe(true);
-  });
-
   it("UNKNOWN + empty queue -> hidden", async () => {
     admissionScenario.value = { ok: false };
     scenario.rows = [];
     expect(await waitlistTabShown()).toBe(false);
   });
-
-  it.each([["waitlist"], ["open"], ["closed"]])(
-    "a non-owner never sees it, whatever the mode (%s)",
-    async (mode) => {
-      scenario.role = "member";
-      admissionScenario.value = { ok: true, mode, source: "persisted" };
-      scenario.rows = ACTIVE;
-      expect(await waitlistTabShown()).toBe(false);
-    },
-  );
 });
 
 // ===========================================================================

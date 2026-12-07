@@ -20,11 +20,11 @@ describe("override resets OFF for each booking attempt (not sticky)", () => {
   });
   it("resets on a NEW bare-click slot (the else branch no longer leaks the prior override)", () => {
     // the draft-change effect's else branch (bare click) resets the prior override and never inherits confirmation
-    expect(DRAWER).toMatch(/A bare click starts a fresh draft[\s\S]*setOverrideEnabled\(rebookDuration !== null\)[\s\S]*setOverrideConfirmed\(false\)/);
+    expect(DRAWER).toMatch(/\} else \{\s*setOverrideDurationMinutes\(rebookDuration[^\n]*\n\s*setOverrideEnabled\(rebookDuration !== null\);\s*setOverrideConfirmed\(false\)/);
   });
   it("resets after a FAILED submit so it is not stuck on for the next attempt", () => {
     expect(DRAWER).toMatch(
-      /A failed attempt must NOT leave[\s\S]*?setOverrideEnabled\(false\);[\s\S]*?setOverrideConfirmed\(false\);/,
+      /if \(!r\.ok\) \{\s*setError\(r\.error\);\s*setOverrideEnabled\(false\);\s*setOverrideConfirmed\(false\);/,
     );
   });
   it("successful submit closes the drawer → the close reset clears override", () => {

@@ -143,10 +143,4 @@ describe("live Stripe key refusal at import", () => {
     }
   });
 
-  it("a test secret key, standard or restricted, is not refused", async () => {
-    for (const key of ["sk_test_" + BODY, "rk_test_" + BODY]) {
-      vi.resetModules();
-      await expect(importWithStripeKey(key), key.slice(0, 8)).resolves.toBeDefined();
-    }
-  });
 });

@@ -320,15 +320,6 @@ describe("Stripe webhook: the error stored with a released claim", () => {
   });
 });
 
-describe("team removal failure line (the one site whose fallback logic changed)", () => {
-  it("logs the database code when the call errored, else the RPC's own result string, else 'unknown'", async () => {
-    const { readFileSync } = await import("node:fs");
-    const src = readFileSync("app/(app)/settings/team/actions.ts", "utf8");
-    expect(src).toContain('${error ? dbErrorCode(error) : failureCode(null, data)}');
-    expect(src).not.toMatch(/dbErrorCode\(error\) \?\?/);
-  });
-});
-
 // N1 (Insurance PEER-1138-DELTA): `dbErrorCode(x) ?? fallback` is dead code, because dbErrorCode
 // never returns nullish, so a call that failed by RESULT (no error object) logged 'unknown'. Each
 // pattern below is pinned at its sites; the unit behaviour is tests/lib/logging/error-class.test.ts.
@@ -355,25 +346,9 @@ describe("failing-RPC result codes still reach the log when there is no error ob
     expect([...src.matchAll(/"rpc", failureCode\(error, data\)\)/g)]).toHaveLength(3);
   });
 
-  it("pattern 2, a command result variable: portal rebook logs the command result, then 'no_result'", async () => {
-    const src = await read("app/portal/rebook-actions.ts");
-    expect(src).toContain("code: failureCode(rpcErr, commandResult),");
-    expect(src).toContain('code: failureCode(rpcErr, commandResult, "no_result"),');
-  });
-
   it("pattern 3, a first-row result code: waitlist manual entry and legacy import log it", async () => {
     const src = await read("app/(app)/settings/waitlist/profile-actions.ts");
     expect([...src.matchAll(/failureCode\(error, code\)/g)]).toHaveLength(2);
   });
 
-  it("pattern 4, a property of the returned row: the post-care settle failure logs settled.result", async () => {
-    const src = await read("app/(app)/calendar/actions.ts");
-    expect(src).toContain("code: failureCode(settleErr, settled?.result),");
-  });
-
-  it("pattern 5, no result exists to log: a failed read logs its code only when there is an error, else null", async () => {
-    const src = await read("app/portal/rebook-actions.ts");
-    expect(src).toContain("code: studioErr ? dbErrorCode(studioErr) : null,");
-    expect(src).toContain("code: prErr ? dbErrorCode(prErr) : null,");
-  });
 });

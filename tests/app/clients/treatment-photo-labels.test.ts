@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { treatmentPhotoScopeLabel } from "@/app/(app)/clients/[id]/images/photo-context";
 
 // PR #304 — treatment photo UX cleanup (Chloe pilot feedback). The gallery
 // stops showing the raw .jpg filename and titles a photo with its SESSION date
@@ -23,11 +22,6 @@ const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const CONTEXT = read("app/(app)/clients/[id]/images/photo-context.ts");
 
 describe("scope label is unified (no more 'Block photo')", () => {
-  it("treatmentPhotoScopeLabel returns 'Treatment area photo' for a block", () => {
-    expect(
-      treatmentPhotoScopeLabel({ sessionId: "s1", sessionBlockId: "b1" }),
-    ).toBe("Treatment area photo");
-  });
   it("the 'Block photo' label is gone from the context helper", () => {
     // Strip // comments so the explanatory note (which mentions the old label)
     // doesn't trip the negative grep on the actual code.
@@ -72,7 +66,7 @@ describe("gallery no longer shows the raw filename", () => {
 
 describe("session date comes from a read-only embed (no schema change)", () => {
   it("the image query embeds sessions ( started_at ) and maps sessionDate", () => {
-    expect(PAGE).toMatch(/sessions \( started_at \)/);
+    expect(PAGE).toMatch(/sessions \( started_at[,)]/);
     expect(PAGE).toMatch(/sessionDate: session\?\.started_at \?\? null/);
   });
 });

@@ -10,7 +10,6 @@ import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 
 const MAX_PINNED_NOTE_LENGTH = 200;
 
-/** What a save hands back so the caller can draw the note without waiting for a refreshed page tree. */
 export type SavedPinnedNote = Pick<ClientPinnedNote, "id" | "text" | "created_by_practitioner_id">;
 
 function trimmedString(value: FormDataEntryValue | null): string {
@@ -31,9 +30,6 @@ export async function addClientPinnedNoteAction(
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
 
   const supabase = await createClient();
-  // Verify the client belongs to this studio. RLS guards this too; double-
-  // check here so a tampered form returns a clean error instead of an RLS
-  // surprise.
   const { data: client, error: clientErr } = await supabase
     .from("clients")
     .select("id")
@@ -66,8 +62,6 @@ export async function editClientPinnedNoteAction(
   const noteId = trimmedString(formData.get("note_id"));
   const clientId = trimmedString(formData.get("client_id"));
   const text = trimmedString(formData.get("text"));
-  // Optimistic-concurrency token: the text that was on screen when the editor
-  // opened. The update only lands if the row STILL holds this text.
   const originalText = trimmedString(formData.get("original_text"));
   if (!noteId) return actionFailed("That note could not be found. Reload the page and try again.");
   if (!clientId) return actionFailed("That client could not be found. Reload the page and try again.");
@@ -77,26 +71,8 @@ export async function editClientPinnedNoteAction(
     return actionFailed(`Shorten the note to ${MAX_PINNED_NOTE_LENGTH} characters or fewer, then save it again.`);
   }
 
-  // Authorization: an active practitioner of the CURRENT studio (throws /
-  // redirects otherwise). The studio is derived from the session, NEVER the form.
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
 
-  // client_pinned_notes carries SELECT/INSERT/DELETE RLS policies but no UPDATE
-  // policy (0022), so the RLS-scoped user client cannot UPDATE and this PR does
-  // not add a migration. Use the service-role client and enforce tenant isolation
-  // EXPLICITLY: the update is scoped to (id, studio_id = the authed studio,
-  // client_id), plus an OPTIMISTIC-CONCURRENCY guard on the note's current text.
-  // A foreign-studio / foreign-client / deleted / concurrently-edited note (its
-  // text no longer equals originalText) matches ZERO rows and is rejected: the
-  // later save never silently overwrites the earlier one. `text` is the ONLY
-  // mutated column; id, pinned state (row existence), studio_id, client_id,
-  // created_by_practitioner_id, and created_at are all preserved.
-  //
-  // HON-44 (Sam decision 12): a practitioner edits only the cautions THEY added;
-  // the owner may edit any. A non-owner's update is additionally scoped to
-  // created_by_practitioner_id = themselves, so someone else's caution (or an
-  // author-less legacy one) matches zero rows and gets the same "changed or no
-  // longer available" refusal, revealing nothing about who wrote it.
   const admin = createAdminClient();
   let update = admin
     .from("client_pinned_notes")
@@ -128,8 +104,6 @@ export async function removeClientPinnedNoteAction(
   if (!clientId) return actionFailed("That client could not be found. Reload the page and try again.");
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  // HON-44 (Sam decision 12): only the owner deletes a pinned caution. APP half;
-  // the client_pinned_notes DELETE policy admits any member until 0254.
   if (practitioner.role !== "owner") {
     return actionFailed("Only the studio owner can remove a pinned note.");
   }

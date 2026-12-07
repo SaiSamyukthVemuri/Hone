@@ -3,21 +3,6 @@ import "server-only";
 import type { createClient } from "@/lib/supabase/server";
 import { readInChunks } from "./in-chunks";
 
-// ===========================================================================
-// Every money form Hone records for an appointment, and what the unpaid balance does with it.
-// ===========================================================================
-//
-// Privacy AO2 and Insurance U2 on #1356: "Still owes" is only as good as the list of money forms behind it. This is that list, taken
-// from the schema (every public table with an amount / cents / fee / refund / price column; `tests/lib/dashboard/money-forms.test.ts`
-// fails when a migration adds one that is not classified here). Each form is exactly one of:
-//
-//   counted      subtracted from the quote by lib/billing/outstanding-balance
-//   unavailable  its presence makes the visit read "Amount unavailable" (never a guessed figure)
-//   quote        a source of the price, not a payment
-//   not_money    configuration, an audit copy, a card-on-file or a quantity: no payment is recorded by it
-//   not_checked  recorded by database functions, but unreadable from an owner's session (RLS on, no policy), so absence cannot be
-//                proved from here. NOT claimed as handled: the label says "the amount Hone can see" for exactly this reason.
-
 export type MoneyHandling = "counted" | "unavailable" | "quote" | "not_money" | "not_checked";
 
 export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling: MoneyHandling; note: string; plain?: string }> = [
@@ -58,10 +43,6 @@ type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 const IN_FLIGHT_OR_TAKEN = ["pending_stripe", "succeeded"];
 
-/**
- * Money forms an OWNER session can read that the balance does not subtract, for the given (already owed) appointments. A failed read
- * is { ok: false }: absence of evidence is not a balance.
- */
 export async function readOtherMoneyForms(
   supabase: Supabase,
   studioId: string,

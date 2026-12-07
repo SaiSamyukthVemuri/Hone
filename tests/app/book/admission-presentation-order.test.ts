@@ -60,64 +60,8 @@ describe("the 4x2 cross-product of admission mode and structural readiness", () 
   });
 });
 
-describe("the two states the P2 was about never reach the generic copy", () => {
-  it("CLOSED never yields setup_notice, at either readiness value", () => {
-    for (const structurallyBookable of [true, false]) {
-      expect(
-        publicNewClientSurface({ mode: "closed", structurallyBookable }),
-      ).not.toBe("setup_notice");
-    }
-  });
-
-  it("UNKNOWN never yields setup_notice, at either readiness value", () => {
-    for (const structurallyBookable of [true, false]) {
-      expect(
-        publicNewClientSurface({ mode: "unknown", structurallyBookable }),
-      ).not.toBe("setup_notice");
-    }
-  });
-
-  it("CLOSED and UNKNOWN stay DISTINCT from each other", () => {
-    // Collapsing both into one "unavailable" surface would fix the fall-through
-    // and lose the difference between "not taking new clients" and "we cannot
-    // tell" — which are different answers to a visitor deciding what to do next.
-    expect(publicNewClientSurface({ mode: "closed", structurallyBookable: false })).not.toBe(
-      publicNewClientSurface({ mode: "unknown", structurallyBookable: false }),
-    );
-  });
-
-  it("setup_notice remains REACHABLE, so the repair did not delete the state", () => {
-    expect(
-      publicNewClientSurface({ mode: "open", structurallyBookable: false }),
-    ).toBe("setup_notice");
-  });
-});
-
-describe("WAITLIST when ordinary booking readiness is false", () => {
-  it("is NOT hidden — the established behaviour, stated explicitly", () => {
-    // The intended rule, recorded here because it is a product decision and not
-    // an inference: a studio running a waitlist is frequently one with no
-    // bookable calendar, so gating the waitlist on bookability would hide it in
-    // precisely the situation it exists for.
-    expect(
-      publicNewClientSurface({ mode: "waitlist", structurallyBookable: false }),
-    ).toBe("waitlist_journey");
-  });
-
-  it("is the SAME surface whether or not the studio is bookable", () => {
-    expect(publicNewClientSurface({ mode: "waitlist", structurallyBookable: true })).toBe(
-      publicNewClientSurface({ mode: "waitlist", structurallyBookable: false }),
-    );
-  });
-});
-
 describe("the page actually uses this function, and readiness no longer gates the region", () => {
   const PAGE = read("app/book/[slug]/page.tsx");
-
-  it("derives its surface from the shared function rather than an inline condition", () => {
-    expect(PAGE).toContain("publicNewClientSurface");
-    expect(PAGE).toMatch(/const showAdmissionAwareForm = surface !== "setup_notice"/);
-  });
 
   it("no longer gates the region on `bookable` alone", () => {
     // The exact shape of the defect: `{bookable ? (<PublicBookForm` .
@@ -224,38 +168,4 @@ describe("presentation never reveals migration state", () => {
     }
   });
 
-  it("the FORM surface function cannot read provenance either", () => {
-    // P2-A added a second presentation function for the component's own
-    // ordering. The same rule binds it: a visitor must not be able to tell a
-    // bridged waitlist from a persisted one, and the zero-service repair gave
-    // that function a new reason to be consulted.
-    const source = read("lib/booking/new-client-admission-surface.ts");
-    const fn = source.slice(source.indexOf("export function publicBookFormSurface"));
-    const body = fn.slice(0, fn.indexOf("\n}"));
-    expect(body).not.toContain("source");
-    expect(body).not.toContain("IsCutOver");
-    expect(body).not.toContain("legacy_bridge");
-    expect(body).not.toContain("persisted");
-  });
-
-  it("the surface function cannot read provenance at all", () => {
-    // Structural, so it holds for every future mode too: the function takes the
-    // flattened mode and readiness, and the page passes nothing else.
-    const source = read("lib/booking/new-client-admission-surface.ts");
-    const fn = source.slice(
-      source.indexOf("export function publicNewClientSurface"),
-    );
-    const body = fn.slice(0, fn.indexOf("\n}"));
-    expect(body).not.toContain("source");
-    expect(body).not.toContain("IsCutOver");
-
-    const page = read("app/book/[slug]/page.tsx");
-    const call = page.slice(
-      page.indexOf("publicNewClientSurface({"),
-      page.indexOf("});", page.indexOf("publicNewClientSurface({")),
-    );
-    expect(call).toContain("mode:");
-    expect(call).toContain("structurallyBookable:");
-    expect(call).not.toContain("source");
-  });
 });

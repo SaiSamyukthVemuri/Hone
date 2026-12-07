@@ -107,7 +107,7 @@ describe("the forms keep typed values and show only the sentence", () => {
     const { StudioSettingsForm } = await import("@/app/(app)/settings/studio/StudioSettingsForm");
     const host = document.createElement("div");
     document.body.appendChild(host);
-    await act(async () => { createRoot(host).render(createElement(StudioSettingsForm, { initialName: "Old name", initialLegalEntity: "", ownerEmail: "o@x.test" })); });
+    await act(async () => { createRoot(host).render(createElement(StudioSettingsForm, { initialName: "Old name", initialLegalEntity: "", ownerEmail: "o@x.test", studioId: "00000000-0000-4000-8000-000000000001" })); });
     const input = host.querySelector("#studio-name input") as HTMLInputElement;
     expect(input.value).toBe("Old name");
     const submit = async () => { await act(async () => { host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); }); await act(async () => { await new Promise((r) => setTimeout(r, 20)); }); };

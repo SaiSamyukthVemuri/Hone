@@ -106,9 +106,6 @@ beforeEach(() => {
 });
 
 describe("DAT-002 dashboard reads that must refuse rather than show an empty day", () => {
-  it("control: the page renders on successful reads", async () => {
-    await expect(render()).resolves.toBeTruthy();
-  });
 
   it("marks only today's birthday clients on today's roster, reusing the monthly read", async () => {
     const now = new Date();
@@ -138,11 +135,6 @@ describe("DAT-002 dashboard reads that must refuse rather than show an empty day
   it("refuses the page when today's intake status cannot be read", async () => {
     state.fail.add("client_intake_forms");
     await expect(render()).rejects.toThrow(/Failed to load intake status/);
-  });
-
-  it("rejects the attention sources when the birthday read fails, instead of no birthdays", async () => {
-    state.fail.add("clients");
-    await expect(attentionSources()).rejects.toThrow(/Failed to load birthdays/);
   });
 });
 

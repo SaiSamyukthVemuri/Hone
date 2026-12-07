@@ -19,58 +19,8 @@ import { DemoForm } from "../_components/DemoForm";
 import { ANALYTICS_EVENTS, FILM, WALKTHROUGH } from "@/lib/marketing/content";
 import { marketingMetadata } from "@/lib/marketing/metadata";
 
-// /demo, a LEAD-CAPTURE request. The visitor never selects a real appointment
-// time; the founder replies within one business day to schedule. Every label
-// therefore says "Request", not "Book" (addendum §3). The success state explains
-// the real manual follow-up. Analytics events (form started/submitted) carry no
-// PII, see DemoForm + MarketingAnalytics.
-//
-// MKT-02E. Structure and copy follow marketing copy deck v2.2 section 9: the
-// film sits ABOVE the "What you'll see" list, with the deck's line beside it.
-// MKT-03 revision 2 moves the FORM to the top: the request is in the first
-// screen, and the film and the explanation below it support it.
-//
-// TWO DECK ITEMS ARE DELIBERATELY NOT SHIPPED, AND BOTH ARE TRUTH DECISIONS.
-//
-//   THE LEAD-DATA LINE IS OMITTED. The deck's line under the button is "We use
-//   this to arrange your walkthrough and for nothing else", marked
-//   [VERIFY against the privacy policy's stated use of lead data]. Checked: the
-//   privacy policy's "prospective clients" are a STUDIO's waitlist prospects,
-//   submitting through that studio's public booking page — /app/privacy names
-//   them as people the studio is the controller for. It says nothing about
-//   people who ask Hone for a walkthrough. So the claim has no stated basis and
-//   is not written. A sentence about data use is exactly the kind that must be
-//   verifiable, and this one is not yet.
-//
-//   THE PERSONAL GUARANTEE IS GONE. The sub read "A walkthrough is a screen share
-//   with the person who built Hone." True today, but it makes the marketing
-//   contract depend on one person staying available, which is not a promise a
-//   public page should carry. "A live screen share" says the same thing about what
-//   the visitor gets. `founder-led` survives elsewhere as POSITIONING-level
-//   language about how setup and walkthroughs are run; what is removed is the
-//   commitment that a specific individual will be on the call.
-//
-//   "NO CONTRACT" IS GONE. MKT-02D rejected the contract claim as unverified, so
-//   it is not written here. Not softened to "no minimum term" either -- that is
-//   the same unverified claim in weaker words. NOTE FOR THE OWNER: the claim is
-//   still live on /pricing (twice), on the homepage, and in PRICING_ASSURANCES
-//   ("No contract, cancel anytime"), none of which is this lane's page. The
-//   rejection did not propagate.
-//
-//   THE 15-MINUTE PROMISE IS GONE from WALKTHROUGH.demoHeading, which is this
-//   page's H1. v2.2 promises no duration anywhere; #762 removed it from every
-//   constant it owned and parked this one for the /demo lane. The heading is now
-//   the deck's own, and content-v22's duration guard covers the key.
-//
-//   THE PHONE FIELD IS OMITTED. The deck's form lists "Phone (optional)", but
-//   tests/app/marketing-demo.test.ts forbids any phone field on this surface.
-//   The shipped decision wins, and it is coherent with the point above: while we
-//   cannot state what happens to a lead's data, collecting less of it is the
-//   right side to err on.
-
 export const metadata: Metadata = marketingMetadata("/demo");
 
-/** Deck section 9, "What you'll see", verbatim. */
 const WHAT_YOU_WILL_SEE: readonly string[] = [
   "The Before Today briefing for a returning client",
   "One client, several areas, each with its own history",
@@ -99,19 +49,6 @@ export default function DemoPage() {
         ]}
       />
       <main id="main-content" className="scroll-mt-16">
-        {/* ── The request, first ───────────────────────────────────────────
-            THE FORM IS THE PAGE'S JOB, SO IT IS IN THE FIRST SCREEN. It used
-            to come after the film and three explanatory sections, about 1,200px
-            down on a desktop; a visitor who arrived to ask for a walkthrough
-            had to scroll past the case for one first. Now the heading and the
-            form share the opening: side by side on a desktop, and on a narrow
-            screen the order is heading, form, then what happens next.
-            One grid, placed by row and column, so each part is rendered once
-            and the reading order is the DOM order at every width. */}
-        {/* `grid-rows-[auto_1fr]`: the form spans both rows, and without it the
-            form's extra height was shared between them, leaving a gap under the
-            introduction. The first row is the introduction's own height; the
-            second takes the rest. */}
         <Container className="grid gap-x-[clamp(2.5rem,5vw,5rem)] gap-y-8 pb-[var(--mk-section-pad)] pt-[clamp(1rem,0.5rem+1.25vw,1.75rem)] lg:grid-cols-[minmax(0,1fr)_minmax(26rem,34rem)] lg:grid-rows-[auto_1fr] lg:items-start">
           <div className="lg:col-start-1 lg:row-start-1">
             <Display className="max-w-[16ch]">{WALKTHROUGH.demoHeading}</Display>
@@ -154,20 +91,9 @@ export default function DemoPage() {
                 </li>
               ))}
             </ol>
-            {/* The "no sales pressure" line that followed restated step 4 as a
-                slogan, so it is gone (MKT-03 revision 3). */}
           </div>
         </Container>
 
-        {/* The film, now in support of the request rather than in front of it.
-            ON THE BAND, BECAUSE THE PLAYER IS BUILT FOR IT. #764's ProductFilm is
-            the canonical player and this page adopted it wholesale rather than
-            keeping a second copy. It styles its own box `bg-band` and its caption
-            `--color-onband-muted` (#9fb3ad), which is legible on near-black and
-            almost invisible on paper — so the call site moves to `tone="band"`
-            rather than the component growing a theme prop for one page. It stays
-            MANUAL here (no `autoplay`): a lead form's visitors did not come for
-            3.6 MB of video. */}
         <Section tone="band">
           <Container>
             <Lede onBand className="mb-6 max-w-[50ch]">

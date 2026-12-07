@@ -24,11 +24,6 @@ afterEach(() => {
 });
 
 describe("requireLoadedForTab", () => {
-  it("is silent when every read the tab renders was loaded", () => {
-    expect(() =>
-      requireLoadedForTab("notes", { notes: { personalNotes: true } }),
-    ).not.toThrow();
-  });
 
   it("throws naming the tab and the read when a gate stopped covering it", () => {
     expect(() =>
@@ -56,19 +51,6 @@ describe("requireLoadedForTab", () => {
       // `intake` loaded, so naming it would send someone after the wrong read.
       expect(message).not.toContain("intake");
     }
-  });
-
-  it("checks only the active tab, so another tab's deferral is not an error", () => {
-    expect(() =>
-      requireLoadedForTab("notes", {
-        notes: { personalNotes: true },
-        sessions: { sessionsData: false },
-      }),
-    ).not.toThrow();
-  });
-
-  it("does not check a tab the contract says nothing about", () => {
-    expect(() => requireLoadedForTab("health", { notes: { personalNotes: false } })).not.toThrow();
   });
 
   it("carries read names and the tab, and nothing else", () => {

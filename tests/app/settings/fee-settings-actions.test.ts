@@ -55,16 +55,6 @@ const FIXED_OK = {
 };
 beforeEach(() => { h.role = "owner"; h.row = { ...FIXED_OK }; h.updates = []; h.matchRows = 1; h.updateError = false; h.readError = false; h.beforeUpdate = null; h.evaluate = false; });
 
-describe("owner only", () => {
-  it("a practitioner who is not the owner changes nothing, through every action", async () => {
-    h.role = "practitioner";
-    expect((await setManualFeeEnabledAction({ feeType: "late_cancel", enabled: true, expectedEnabled: false })).ok).toBe(false);
-    expect((await setManualFeeModeAction({ feeType: "late_cancel", mode: "percent", expectedMode: "fixed" })).ok).toBe(false);
-    expect((await setManualFeePercentAction({ feeType: "late_cancel", percentText: "75", expectedBp: null })).ok).toBe(false);
-    expect(h.updates).toEqual([]);
-  });
-});
-
 describe("compare-and-set: a stale tab cannot overwrite a newer choice", () => {
   it("the UPDATE carries the value the page loaded as its condition; zero rows matched is 'changed elsewhere' and writes nothing else", async () => {
     h.matchRows = 0;

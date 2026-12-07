@@ -3,6 +3,7 @@ import {
   seedE2eDashboardMemoryClient,
   seedE2eStudio,
   seedPinnedNote,
+  getPinnedNoteById,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
@@ -97,3 +98,64 @@ test.describe("on a phone", () => {
     expect(overflows, "dashboard scrolls horizontally on a 390px viewport").toBe(false);
   });
 });
+
+// ===========================================================================
+// Chloe (via Sam, 6 Dec 2026): the dashboard pinned note shows Edit only. Delete lives
+// inside the editor as a red "Delete note" and asks first. Cancelling either the
+// confirmation or the editor leaves the note exactly as it was. Owner only, as before.
+// ===========================================================================
+for (const width of [1280, 390]) {
+  test.describe(`delete inside the editor at ${width}px`, () => {
+    test.use({ viewport: { width, height: width === 390 ? 844 : 900 } });
+
+    test("the row shows Edit only; the editor's Delete note confirms first", async ({ page }, testInfo) => {
+      const seed = await seedE2eStudio();
+      const { clientId } = await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
+      const text = "PINNEDDEL bring the shorter cable";
+      const noteId = await seedPinnedNote(seed.studioId, clientId, text);
+      await loginAsOwner(page, seed);
+      await page.goto("/dashboard");
+
+      const edit = page.getByRole("button", { name: /^Edit pinned note for .*PINNEDDEL/ });
+      await expect(edit).toBeVisible({ timeout: T });
+      await expect(page.getByRole("button", { name: /^Delete/ })).toHaveCount(0);
+      const pinned = page.locator("section[aria-label='Pinned notes']").first();
+      await pinned.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: testInfo.outputPath(`dashboard-${width}-1-row.png`) });
+
+      await edit.click();
+      const del = page.getByRole("button", { name: /^Delete note for .*PINNEDDEL/ });
+      await expect(del).toBeVisible();
+      await expect(del).toHaveText("Delete note");
+      await page.screenshot({ path: testInfo.outputPath(`dashboard-${width}-2-editor.png`) });
+
+      await del.click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toContainText("Delete pinned note?");
+      await page.screenshot({ path: testInfo.outputPath(`dashboard-${width}-3-confirm.png`) });
+
+      await test.step("cancelling the confirmation keeps the note and the open editor", async () => {
+        await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(dialog).toBeHidden();
+        await expect(page.getByRole("textbox", { name: /^Edit pinned note for / })).toHaveValue(text);
+        expect((await getPinnedNoteById(noteId))?.text).toBe(text);
+      });
+
+      await test.step("cancelling the editor leaves the note unchanged", async () => {
+        await page.getByRole("textbox", { name: /^Edit pinned note for / }).fill("changed but cancelled");
+        await page.getByRole("button", { name: "Cancel", exact: true }).click();
+        await expect(edit).toBeVisible();
+        expect((await getPinnedNoteById(noteId))?.text).toBe(text);
+      });
+
+      await test.step("confirming deletes the note", async () => {
+        await edit.click();
+        await del.click();
+        await dialog.getByRole("button", { name: "Delete note", exact: true }).click();
+        await expect(dialog).toBeHidden({ timeout: T });
+        await expect.poll(async () => getPinnedNoteById(noteId), { timeout: T }).toBeNull();
+        await expect(page.getByText(text)).toHaveCount(0);
+      });
+    });
+  });
+}

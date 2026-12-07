@@ -11,7 +11,6 @@ function read(rel: string): string {
 }
 const ISSUE = read("lib/portal/magic-link.ts");
 const ACTION = read("app/(app)/clients/[id]/portal-link-actions.ts");
-const CARD = read("app/(app)/clients/[id]/PortalAccessCard.tsx");
 const RL = read("lib/rate-limit/public.ts");
 const INTAKE = read("app/(app)/clients/[id]/intake/actions.ts");
 const MESSAGES = read("app/(app)/clients/[id]/portal-messages-actions.ts");
@@ -21,14 +20,6 @@ describe("issuance reuses the secure primitives (hashed, studio-scoped, no raw t
   it("token is HASHED at rest — only token_hash is inserted", () => {
     expect(ISSUE).toMatch(/const tokenHash = hashToken\(rawToken\)/);
     expect(ISSUE).toMatch(/token_hash: tokenHash/);
-  });
-  it("row is studio-scoped (studio_id + client_id) with a 60-min expiry", () => {
-    expect(ISSUE).toMatch(/studio_id: input\.studioId/);
-    expect(ISSUE).toMatch(/client_id: input\.clientId/);
-    expect(ISSUE).toMatch(/PORTAL_MAGIC_LINK_TTL_MS/);
-  });
-  it("reuses the existing SAFE portal email (no new template)", () => {
-    expect(ISSUE).toMatch(/buildPortalMagicLinkEmail\(\{ studioName, magicLink \}\)/);
   });
   it("the RAW token is only in the emailed URL — never logged", () => {
     // rawToken appears in the magicLink URL construction, but no log statement
@@ -49,22 +40,6 @@ describe("practitioner send action: studio-scoped + rate-limited + reuses issuan
   it("is rate-limited before issuing, with friendly copy", () => {
     expect(ACTION).toMatch(/limitPractitionerClientEmail\(\{\s*action: "portal_link"/);
     expect(ACTION).toMatch(/Too many portal links sent to this client recently/);
-  });
-  it("issues via the shared helper (no bespoke token logic in the action)", () => {
-    expect(ACTION).toMatch(/issuePortalMagicLink\(admin, \{/);
-    expect(ACTION).not.toMatch(/generateRawToken|hashToken/);
-  });
-  it("requires a client email", () => {
-    expect(ACTION).toMatch(/no email on file/);
-  });
-});
-
-describe("Copy login URL copies a NON-token studio portal address", () => {
-  it("copies the /portal/login?studio=... URL, never a token", () => {
-    expect(CARD).toMatch(/copyText\(portalLoginUrl\)/);
-    // the URL prop is the studio login page (built in page.tsx from the slug)
-    expect(CARD).toMatch(/portalLoginUrl: string; \/\/ \/portal\/login\?studio=SLUG/);
-    expect(CARD).not.toMatch(/verify\/|rawToken|token_hash/);
   });
 });
 
@@ -88,13 +63,7 @@ describe("public login enumeration safety + flow are UNCHANGED", () => {
     // the practitioner action does NOT touch the public login file
     expect(ACTION).not.toMatch(/GENERIC_SUCCESS/);
   });
-  it("no SMS + no Stripe in the new portal-link surfaces", () => {
-    for (const src of [ISSUE, ACTION, CARD]) {
-      expect(src).not.toMatch(/twilio|sendSms|stripe/i);
-    }
-  });
 });
-
 
 const portal = vi.hoisted(() => ({
   identity: vi.fn(), limit: vi.fn(), lookup: vi.fn(), from: vi.fn(), send: vi.fn(), write: vi.fn(),

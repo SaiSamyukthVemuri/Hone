@@ -121,7 +121,6 @@ export function PortalAppointments({ upcoming, studioName, timezone, title, desc
 
 export function PortalOverview(props: OverviewProps) {
   const { presentation, formsDue, unreadCount, hasTasks, signedFormsCount, preview } = props;
-  // A pending form is the client's first task. Otherwise lead with their booking.
   const featured = formsDue > 0 ? "tasks" : "appointments";
   const sections = presentation.sections.filter(section => section.visible);
   const first = sections.find(section => section.id === featured);

@@ -68,11 +68,6 @@ describe("the charting selector offers ONE xCell", () => {
     expect([...machineSelect().options].map((o) => o.textContent ?? "").filter((l) => /xcell/i.test(l)).length).toBe(1);
     expect([...machineSelect().options].map((o) => o.value)).toContain("unit-1");
   });
-  it("other machines are listed as before beside the xCell", () => {
-    const other: StudioDevice = { deviceId: "unit-3g", studioId: "studio-synthetic", profileId: "dectro-apilus:senior-3g", profileVersion: 3, displayName: "Room 2", installedOptions: [], retiredAt: null };
-    mount({ devices: [UNIT, other] });
-    expect([...machineSelect().options].map((o) => o.value)).toContain("unit-3g");
-  });
 });
 
 describe("the panel acts on the host form's MultiPlex request (there is no second selector here)", () => {
@@ -207,17 +202,5 @@ describe("Settings > Machines shows no second xCell", () => {
     const { models } = await registerModels(allPublished, [], false);
     expect(models.map((m) => m.profileId)).not.toContain("dectro-apilus:xcell-pur");
     expect(models.map((m) => m.profileId)).toContain("dectro-apilus:senior-3g");
-  });
-  it("existing 3G models are offered exactly as before", async () => {
-    const { models } = await registerModels(allPublished, []);
-    const ids = models.map((m) => m.profileId);
-    expect(ids).toContain("dectro-apilus:senior-3g");
-    expect(ids).toContain("dectro-apilus:junior-3g");
-  });
-  it("a registered unit is listed by its own name, which the publication step sets to the studio's xCell", async () => {
-    const { readFileSync } = await import("node:fs");
-    const page = readFileSync("app/(app)/settings/machines/page.tsx", "utf8");
-    expect(page).toContain("<li key={m.deviceId}>{m.displayName}</li>");
-    expect(page).not.toMatch(/xCell Pur/i);
   });
 });

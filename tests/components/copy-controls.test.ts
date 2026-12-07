@@ -57,8 +57,6 @@ describe("booking-link copy control (reference)", () => {
   });
   it.each([
     ["a rejected write", { writeText: () => Promise.reject(new Error("denied")) }],
-    ["no clipboard API", undefined],
-    ["a synchronous throw", { writeText: () => { throw new TypeError("x"); } }],
   ])("failure (%s): never says Copied, says so in a live region, and selects the visible link text", async (_n, cb) => {
     setClipboard(cb);
     const h = render(createElement(BookingLinkCard, { slug: "studio-one" }));

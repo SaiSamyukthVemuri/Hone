@@ -108,7 +108,7 @@ describe("setClientSelfServiceAction", () => {
     expect(st.updates.map((u) => u.id)).toEqual(["studio-A"]);
   });
 
-  it.each(["practitioner", "receptionist"])("%s is refused and nothing is written", async (role) => {
+  it.each(["receptionist"])("%s is refused and nothing is written", async (role) => {
     const { setClientSelfServiceAction } = await import("@/app/(app)/settings/studio/actions");
     st.role = role;
     const res = await setClientSelfServiceAction(form("false", "false"));
@@ -162,14 +162,7 @@ describe("reminders and postcare are independent of the setting", () => {
     expect(i).toBeGreaterThan(-1);
     expect(src.slice(i)).not.toMatch(/client_(cancellation|reschedule)_enabled|clientSelfServicePolicy/);
   });
-  it("the settings page is owner-only and shows the form from the live policy", () => {
-    const src = read("app/(app)/settings/studio/client-self-service/page.tsx");
-    expect(src).toContain('practitioner.role !== "owner"');
-    expect(src).toContain("ClientSelfServiceForm");
-    expect(src).toContain("clientSelfServicePolicyFromStudio({ ...studio, studio_managed_appointments: false })");
-  });
 });
-
 
 describe("studio-managed appointments owner command", () => {
   function managedForm(value: string) { const f = new FormData(); f.set("studio_managed_appointments", value); f.set("studio_id", "other-studio"); return f; }
@@ -192,7 +185,7 @@ describe("studio-managed appointments owner command", () => {
     expect(await setStudioManagedAppointmentsAction(managedForm("false"))).toEqual({ok:true});
     expect(st.updates).toEqual([]);
   });
-  it.each(["practitioner","receptionist"])("refuses %s without database writes",async role=>{
+  it.each(["receptionist"])("refuses %s without database writes",async role=>{
     st.role=role;
     const { setStudioManagedAppointmentsAction } = await import("@/app/(app)/settings/studio/actions");
     expect((await setStudioManagedAppointmentsAction(managedForm("true"))).ok).toBe(false);

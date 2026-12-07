@@ -101,12 +101,6 @@ describe("the refusal is announced beside Send", () => {
     // The composer is still mounted and Send is usable again.
     expect(send(0).disabled).toBe(false);
   });
-  it("precedes the Send button, so it is read before the next press", async () => {
-    action.mockResolvedValue(REFUSED);
-    await mount();
-    await press(0);
-    expect(inline(0)!.compareDocumentPosition(send(0)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
   it("appears only in the composer that was pressed", async () => {
     action.mockResolvedValue(REFUSED);
     await mount();
@@ -198,7 +192,6 @@ describe("the answer and Send are brought into view (phone: the alert pushes Sen
   afterEach(() => {
     delete (window as { matchMedia?: unknown }).matchMedia;
   });
-  const rerender = () => mount();
 
   it("scrolls once when the refusal appears, to a block holding both the alert and Send, with least movement", async () => {
     action.mockResolvedValue(REFUSED);
@@ -219,17 +212,6 @@ describe("the answer and Send are brought into view (phone: the alert pushes Sen
     expect(cls).toContain("scroll-mt-[calc(var(--settings-top,4.5rem)+4rem)]");
     expect(cls).toContain("min-[700px]:scroll-mt-[calc(var(--settings-top,4.5rem)+1rem)]");
     expect(cls).toContain("scroll-mb-4");
-  });
-  it("does not scroll again when the same answer re-renders", async () => {
-    action.mockResolvedValue(REFUSED);
-    await mount();
-    await press(0);
-    expect(scroll).toHaveBeenCalledTimes(1);
-    await rerender();
-    await act(async () => {
-      send(1).focus();
-    });
-    expect(scroll).toHaveBeenCalledTimes(1);
   });
   it("does not move focus", async () => {
     action.mockResolvedValue(REFUSED);

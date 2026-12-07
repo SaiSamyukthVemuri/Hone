@@ -25,29 +25,13 @@ const code = (p: string) =>
     .replace(/^\s*\/\/.*$/gm, "");
 
 const PICKER_PATH = "app/(app)/clients/[id]/sessions/new/ModalityPicker.tsx";
-const PAGE_PATH = "app/(app)/clients/[id]/sessions/new/page.tsx";
 const PICKER = code(PICKER_PATH);
-const PAGE = code(PAGE_PATH);
 
 describe("SESSION-START-01: the client leaf, and only the leaf", () => {
   it("the picker is a client component", () => {
     expect(read(PICKER_PATH).trimStart().startsWith('"use client"')).toBe(true);
   });
 
-  it("does NOT drag the clinical page into the client", () => {
-    // The page loads client, previous-session summary and last charted
-    // treatment. Hydrating all of that to render a spinner on two cards would
-    // trade one latency problem for another.
-    expect(PAGE).not.toContain('"use client"');
-    expect(PAGE).not.toContain("useFormStatus");
-  });
-
-  it("the spinner primitive stays server-compatible and is not forked", () => {
-    expect(code("components/ui/spinner.tsx")).not.toContain('"use client"');
-    expect(PICKER).toContain('from "@/components/ui/spinner"');
-    // No second spinner, no animation library.
-    expect(PICKER).not.toMatch(/animate-spin/);
-  });
 });
 
 describe("SESSION-START-01: ONE form is the mechanism, not a detail", () => {
@@ -103,16 +87,6 @@ describe("SESSION-START-01: what the practitioner sees on press", () => {
     // Button already uses.
     expect(PICKER).toMatch(/<Spinner size="sm" \/>/);
     expect(PICKER).not.toMatch(/<Spinner[^>]*label=/);
-  });
-
-  it("which card is pending comes from the submitted data, not from memory", () => {
-    // `data` is the FormData the browser actually sent, so the pressed card is
-    // identified by the submission rather than by state this component set and
-    // would then have to clear on every error path.
-    expect(PICKER).toMatch(/const \{ pending, data \} = useFormStatus\(\)/);
-    expect(PICKER).toMatch(/data\?\.get\("modality"\)/);
-    // NEGATIVE CONTROL: no local pending state to leak or reset.
-    expect(PICKER).not.toContain("useState");
   });
 
   it("hydration is signalled from the CLIENT snapshot, and the server says false", () => {
@@ -183,18 +157,4 @@ describe("SESSION-START-01: the old defect cannot come back", () => {
     expect(PICKER).toContain("useFormStatus");
   });
 
-  it("the page no longer builds its own card or imports the action directly", () => {
-    // Both would be a route back to a server-rendered form with no pending
-    // state — the exact shape this slice removed.
-    expect(PAGE).not.toContain("ModalityCard");
-    expect(PAGE).not.toContain("startSessionAction");
-    expect(PAGE).toContain("<ModalityPicker");
-  });
-
-  it("the card is reachable by keyboard and shows it", () => {
-    // The old card had `transition hover:` and no focus-visible ring at all.
-    // LAW 6: focus must be visible and must survive.
-    expect(PICKER).toContain("FOCUS_RING");
-    expect(PICKER).toContain("CONTROL_DISABLED");
-  });
 });

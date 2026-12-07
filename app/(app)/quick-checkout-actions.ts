@@ -11,15 +11,6 @@ import {
   type QuickCheckoutContext,
 } from "@/lib/billing/quick-checkout";
 
-// Server action that resolves quick-checkout context for an appointment. The
-// authenticated practitioner + studio are derived SERVER-SIDE
-// (getCurrentPractitionerWithStudio redirects unauthenticated / inactive
-// callers), so no client-supplied studio/role/amount/status is trusted and a
-// cross-studio appointment id resolves to "not found in this studio". This
-// action only READS (via resolveQuickCheckoutContext). It never charges,
-// writes, or touches clinical state; the charge itself still runs through the
-// existing hardened prepare/execute/receipt/refund actions.
-
 export type QuickCheckoutContextResult = QuickCheckoutContext & {
   isOwner: boolean;
 };
@@ -28,9 +19,6 @@ export async function getQuickCheckoutContextAction(
   appointmentId: string,
 ): Promise<QuickCheckoutContextResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  // HON-44 (Sam decision 12): checkout money context (service price, settled and
-  // quoted amounts, card state) is owner-only. A non-owner gets a closed refusal
-  // and no resolver call is made, so no money is read for them at all.
   if (practitioner.role !== "owner") {
     return {
       ok: false,
@@ -49,8 +37,6 @@ export async function getQuickCheckoutContextAction(
   return { ...ctx, isOwner: practitioner.role === "owner" };
 }
 
-/** A draft fee can be reviewed before completion. Only the signed-in owner
- * sees the client-specific price, and payment confirmation rechecks it. */
 export async function getDashboardCheckoutQuoteAction(appointmentId: string) {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return null;
@@ -70,9 +56,6 @@ export type DashboardCheckoutState = {
   cardOnFile: CardOnFileStatus | null;
 };
 
-/** HON-11: the roster's payment state and card status are a snapshot from page load. A chart started or a card added
- * afterwards leaves a valid card greyed out, so the dialog re-reads both facts when it opens. READ ONLY and owner-only,
- * through the same two loaders the Dashboard uses; the charge gates are untouched and still re-check on the server. */
 export async function getDashboardCheckoutStateAction(appointmentId: string): Promise<DashboardCheckoutState | null> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return null;
