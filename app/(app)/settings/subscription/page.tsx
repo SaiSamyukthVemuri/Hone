@@ -10,6 +10,7 @@ import { isSelfServeCheckoutEnabled, parsePlanKey, PLANS, teamAllowance } from "
 import { changeSubscription, openOwnerBilling, payOutstandingInvoice, restartSubscription, updateBillingCard } from "./actions";
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { InvoiceHistory } from "./invoice-history";
+import { formatBillingDeadline } from "@/lib/subscriptions/billing-deadline";
 
 export const maxDuration = 45;
 
@@ -111,9 +112,7 @@ export default async function SubscriptionPage({ searchParams }: {
         {billing.status === "canceled" && (query.notice === "restarting"
           ? <div><p>Waiting for payment confirmation to reopen {studio.name}.</p><PaymentConfirmation /></div>
           : <form action={restartSubscription.bind(null, studio.id)}><Button type="submit">Restart {plan.label} · US${plan.unitAmount / 100}/month</Button></form>)}
-        {billing.status === "past_due" && billing.deadline && <p>Pay before {new Date(billing.deadline).toLocaleString("en-US", {
-          timeZone: tz, timeZoneName: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
-        })} to keep new bookings and chart entries available.</p>}
+        {billing.status === "past_due" && billing.deadline && <p>Pay before {formatBillingDeadline(billing.deadline, tz)} to keep new bookings and chart entries available.</p>}
         {billing.status === "paused" && <p>You can still view your records. Pay your overdue invoices to resume new bookings and chart entries.</p>}
         {billing.overdue && <form action={payOutstandingInvoice.bind(null, studio.id)}><Button type="submit" variant="primary">Pay outstanding invoice</Button></form>}
       </div>}
