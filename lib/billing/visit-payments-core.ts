@@ -1,4 +1,5 @@
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
+import { REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
 
 export type VisitCurrency = "cad" | "usd";
 export type ExternalMethod = "paid_cash" | "paid_e_transfer" | "paid_other_external";
@@ -77,7 +78,7 @@ export type HistoryLine = {
   label: string;
   amountCents: number;
   direction: "in" | "out";
-  status: "received" | "pending" | "voided" | "failed" | "in_progress" | "refund_in_progress" | "not_sent" | "cancelled";
+  status: "received" | "pending" | "voided" | "failed" | "in_progress" | "refund_in_progress" | "refund_needs_review" | "not_sent" | "cancelled";
   at: string;
   test?: boolean;
 };
@@ -87,6 +88,18 @@ export const TEST_EXCLUDED_NOTE = "Excluded from statements and analytics.";
 
 const METHOD_LABEL: Record<ExternalMethod, string> = { paid_cash: "Cash", paid_e_transfer: "E-transfer", paid_other_external: "Transfer or other" };
 export const methodLabel = (m: ExternalMethod) => METHOD_LABEL[m];
+
+type RefundEntry = { status: string; attemptId?: string | null; externalPaymentId?: string | null };
+
+// Constraint: Sam 7 Dec; a failed refund needs review until another refund follows it on the same payment.
+export function refundsNeedingReview<T extends RefundEntry>(refunds: readonly T[], counts: (r: T) => boolean): Set<T> {
+  const latest = new Map<string, T>();
+  refunds.forEach((r, i) => {
+    if (!counts(r)) return;
+    latest.set(r.attemptId ? `card:${r.attemptId}` : r.externalPaymentId ? `ext:${r.externalPaymentId}` : `own:${i}`, r);
+  });
+  return new Set([...latest.values()].filter((r) => r.status === "failed"));
+}
 
 export function historyLines(l: VisitLedger): HistoryLine[] {
   const lines: HistoryLine[] = [];
@@ -102,19 +115,20 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
       status: e.state === "confirmed" ? "received" : e.state === "pending_confirmation" ? "pending" : "voided",
     });
   }
+  const needsReview = refundsNeedingReview(l.refunds, (r) => r.test !== true);
   for (const r of l.refunds) {
     const what = r.observed ? OBSERVED_REFUND_LABEL : r.kind === "price_reduction" ? "Price reduced, money returned" : "Payment returned";
     const from = r.attemptId ? "card" : "cash or transfer";
     lines.push({
       key: `refund:${r.id}`, label: r.test ? TEST_REFUND_LABEL : r.observed ? `${what} (card)` : `${what} (${from})`, test: r.test === true, amountCents: r.amountCents, direction: "out", at: r.at,
-      status: r.status === "succeeded" ? "received" : r.status === "pending_stripe" ? "refund_in_progress" : "failed",
+      status: r.status === "succeeded" ? "received" : r.status === "pending_stripe" ? "refund_in_progress" : needsReview.has(r) ? "refund_needs_review" : "failed",
     });
   }
   return lines.sort((a, b) => a.at.localeCompare(b.at) || a.key.localeCompare(b.key));
 }
 
 export const STATUS_LABEL: Record<HistoryLine["status"], string> = {
-  received: "Received", pending: "Waiting for confirmation", voided: "Voided", failed: "Failed", in_progress: "Checking payment status", refund_in_progress: "Checking refund status", not_sent: "Prepared, not charged (holds this amount)", cancelled: "Cancelled",
+  received: "Received", pending: "Waiting for confirmation", voided: "Voided", failed: "Failed", refund_needs_review: REFUND_REVIEW_HEADING, in_progress: "Checking payment status", refund_in_progress: "Checking refund status", not_sent: "Prepared, not charged (holds this amount)", cancelled: "Cancelled",
 };
 
 export type CommandNote = { tone: "ok" | "info" | "blocked"; message: string };
@@ -311,25 +325,18 @@ export type BilledVisitRows = {
   totalCents: number;
   currency: string;
   externals: ReadonlyArray<{ amountCents: number; state: string }>;
-  refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean; attemptId?: string | null; at?: string }>;
+  refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean; attemptId?: string | null; externalPaymentId?: string | null }>;
   cards?: ReadonlyArray<{ status: string | null; amountCents: number | null; currency: string | null }>;
   reviewOpen?: boolean;
 };
 
 export type BilledRefundAnswer = "refund_needs_review" | "refund_pending" | null;
 
-// Constraint: same refund ledger as the payments view; a card whose latest refund failed needs review.
+// Constraint: the same ledger and rule as the payments view.
 export function billedRefundAnswer(refunds: BilledVisitRows["refunds"]): BilledRefundAnswer {
-  const counted = refunds.filter((r) => r.uncounted !== true);
-  const latestByCard = new Map<string, { status: string; at: string }>();
-  for (const r of counted) {
-    if (!r.attemptId) continue;
-    const at = r.at ?? "";
-    const prev = latestByCard.get(r.attemptId);
-    if (!prev || at >= prev.at) latestByCard.set(r.attemptId, { status: r.status, at });
-  }
-  if ([...latestByCard.values()].some((r) => r.status === "failed")) return "refund_needs_review";
-  if (counted.some((r) => r.status === "pending_stripe")) return "refund_pending";
+  const counts = (r: BilledVisitRows["refunds"][number]) => r.uncounted !== true;
+  if (refundsNeedingReview(refunds, counts).size > 0) return "refund_needs_review";
+  if (refunds.some((r) => counts(r) && r.status === "pending_stripe")) return "refund_pending";
   return null;
 }
 

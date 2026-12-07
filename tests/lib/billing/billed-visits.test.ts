@@ -52,7 +52,7 @@ describe("a billed visit's roster read: the dashboard refund of the rest, and an
   const withAttempt = (extra: Record<string, unknown>) => ({ ...base, payment_charge_attempts: [{ id: ATT, appointment_id: A, stripe_livemode: true, status: "succeeded", amount_cents: 10000, refund_status: null, refund_amount_cents: null, ...extra }] });
   it("$40 refunded here, then the owner refunds the rest in the dashboard (attempt succeeded/100): returned is $100 (the greater, never the sum), the visit is still paid (a refund never reopens a balance)", async () => {
     const r = await readBilledVisits(fake({ ...withAttempt({ refund_status: "succeeded", refund_amount_cents: 10000 }), payment_refunds: [{ appointment_id: A, attempt_id: ATT, amount_cents: 4000, status: "succeeded", legacy: false }] }), STUDIO, [A]);
-    expect(r.ok && r.billed.get(A)?.refunds).toEqual([{ amountCents: 4000, status: "succeeded", attemptId: ATT }, { amountCents: 6000, status: "succeeded" }]);
+    expect(r.ok && r.billed.get(A)?.refunds).toEqual([{ amountCents: 4000, status: "succeeded", attemptId: ATT }, { amountCents: 6000, status: "succeeded", attemptId: ATT }]);
     expect(r.ok && billedPaymentState(r.billed.get(A)!, card)).toBe("paid");
   });
   it("a whole-payment refund already in the rows is not counted twice", async () => {

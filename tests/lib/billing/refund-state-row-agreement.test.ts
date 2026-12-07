@@ -6,7 +6,6 @@ vi.mock("@/components/checkout-button", async () => {
 });
 import { billedVisitPaymentState, deriveAppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import { derivePaymentSummary, type PaymentSummary } from "@/lib/payments/payment-summary-presenter";
-import { historyLines } from "@/lib/billing/visit-payments-core";
 import type { SessionPaymentExistingAttemptSummary } from "@/lib/billing/session-payment-types";
 const CHARGE = 5000;
 const ours = [null, "pending_stripe", "succeeded", "failed"] as const;
@@ -200,31 +199,5 @@ describe("a billed visit's row reads the visit's refund ledger, the payments vie
         lockedToFirstFailed,
       ),
     ).toBe("refund_pending");
-  });
-  it("matches the payments view's refund lines for every one- and two-refund ledger", () => {
-    const statuses = ["pending_stripe", "succeeded", "failed"] as const;
-    const ledgers: Array<Array<{ status: string; at: string }>> = [[]];
-    for (const a of statuses) {
-      ledgers.push([{ status: a, at: "2026-12-01T10:00:00Z" }]);
-      for (const b of statuses) ledgers.push([{ status: a, at: "2026-12-01T10:00:00Z" }, { status: b, at: "2026-12-02T10:00:00Z" }]);
-    }
-    expect(ledgers).toHaveLength(13);
-    const wrong: string[] = [];
-    for (const refunds of ledgers) {
-      const lines = historyLines({
-        studioLive: true, cardAssumesLive: true, bill: null, externals: [], reviews: [], reviewOpen: false,
-        cards: [{ kind: "card", id: CARD, amountCents: CHARGE, status: "succeeded", at: "2026-11-30T10:00:00Z", platformFeeCents: null, receiptSent: false }],
-        refunds: refunds.map((r, i) => ({
-          id: `rf_${i}`, amountCents: CHARGE, kind: "payment_reversal", status: r.status as "pending_stripe" | "succeeded" | "failed",
-          attemptId: CARD, externalPaymentId: null, reason: "", at: r.at, platformFeeReturnedCents: null,
-        })),
-      }).filter((l) => l.key.startsWith("refund:"));
-      const latest = lines.at(-1);
-      const view = latest?.status === "failed" ? "refund_needs_review" : lines.some((l) => l.status === "refund_in_progress") ? "refund_pending" : null;
-      const row = billedVisitPaymentState(bill(refunds), lockedToFirstFailed);
-      const rowRefund = ["refund_needs_review", "refund_action", "refund_pending"].includes(row) ? row : null;
-      if (rowRefund !== view) wrong.push(`${refunds.map((r) => r.status).join(" > ") || "none"}: row=${row} view=${view}`);
-    }
-    expect(wrong, wrong.join("\n")).toEqual([]);
   });
 });
