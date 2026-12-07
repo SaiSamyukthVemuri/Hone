@@ -32,6 +32,7 @@ describe("e2e lane is local-only by construction", () => {
     expect(ENV).toMatch(/e2e refuses to run/);
   });
   it("live Stripe is refused and the env ships only dummy provider keys", () => {
+    expect(ENV).toMatch(/sk_live_/);
     expect(ENV).toMatch(/if \(parseStripeSecretKey\(process\.env\.STRIPE_SECRET_KEY \?\? ""\)\?\.mode === "live"\) \{/);
     expect(ENV).toMatch(/STRIPE_ALLOW_LIVE_MODE === "true"/);
     expect(ENV).toMatch(/STRIPE_SECRET_KEY: "sk_test_dummy"/);
@@ -55,6 +56,7 @@ describe("no auth bypass and no runtime change", () => {
     expect(FLOWS).toMatch(/waitForMagicLink/);
     expect(SPEC).toMatch(/loginAsOwner/);
     expect(SEED).toMatch(/pending_invitations/);
+    expect(SEED).toMatch(/handle_new_user/);
   });
   it("no service-role browser route or app-side test hook exists", () => {
     for (const dir of ["app", "lib", "components", "middleware.ts"]) {
@@ -71,6 +73,7 @@ describe("no auth bypass and no runtime change", () => {
   it("seed data is e2e-prefixed and cleanup relies on the disposable local DB", () => {
     expect(SEED).toMatch(/e2e-owner-/);
     expect(SEED).toMatch(/e2e-client-/);
+    expect(SEED).toMatch(/disposable local database/);
     expect(SEED).not.toMatch(/delete from public\./i);
   });
   it("the spec asserts anonymous lockout of Records, print, and Dashboard", () => {
