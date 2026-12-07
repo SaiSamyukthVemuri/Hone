@@ -53,6 +53,7 @@ export const DESK_RECORD_MESSAGE: Record<string, string> = {
   visit_billed: "This visit uses split payments. The studio owner takes its payments.",
   card_payment_exists: "A card payment is already in progress or taken for this visit. The studio owner handles it.",
   card_attempt_open: "A card charge has been prepared for this visit. The studio owner must run or cancel it first.",
+  tax_owner_only: "This studio charges tax on visits. The studio owner records this payment.",
   no_price: "This visit has no price set. The studio owner must set the price first.",
   nothing_due: "Nothing is due for this visit.",
   invalid_input: "Choose how the client paid and try again.",

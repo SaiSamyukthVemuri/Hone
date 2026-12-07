@@ -71,6 +71,7 @@ describe("recording a payment at the desk", () => {
       [{ data: [{ result: "owner_only" }], error: null }, "Only the studio owner can do that."],
       [{ data: [{ result: "fee_changed" }], error: null }, "The price for this visit changed. Reload to see the current amount before recording a payment."],
       [{ data: [{ result: "card_attempt_open" }], error: null }, "A card charge has been prepared for this visit. The studio owner must run or cancel it first."],
+      [{ data: [{ result: "tax_owner_only" }], error: null }, "This studio charges tax on visits. The studio owner records this payment."],
       [{ data: null, error: { code: "PY004", message: "visit_is_billed: x" } }, "This visit uses split payments. The studio owner takes its payments."],
       [{ data: null, error: { code: "23514", message: "settlement_method_unavailable: x" } }, "E-transfer is not available for this studio. Choose Cash or Other."],
       [{ data: null, error: { code: "42501", message: "not_authorized" } }, "Your front desk access changed. Reload the desk."],

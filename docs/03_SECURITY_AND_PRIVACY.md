@@ -98,6 +98,7 @@ An active receptionist can check a client out from the desk (`/desk`, visit deta
 | Refund (card or recorded) | refused | allowed |
 | Split payments (bills, partial payments) | refused (`visit_billed`) | allowed (pilot) |
 | Manual no-show or late-cancellation fee | not offered | allowed |
+| Any payment for a studio collecting tax (held; none does today) | refused (`tax_owner_only`): the desk never writes an untaxed sale | allowed |
 
 Receptionists still read no payment table directly (no policy was added) and still cannot open any practitioner route. The refund/recharge rule is unchanged: the desk has no card path, and recording cash after a fully refunded card follows the owner's existing rule. Pinned by `tests/db/receptionist-desk-checkout.db.test.ts`, `tests/desk/desk-checkout-actions.test.ts` and `e2e/desk-checkout.spec.ts`.
 

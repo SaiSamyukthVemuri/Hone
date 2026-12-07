@@ -102,6 +102,28 @@ describe("DENIED: owner-only money actions stay closed to the receptionist", () 
     expect((await record(s.deskUser, s)).result).toBe("visit_billed");
     expect((await asUser(s.deskUser, (q) => q(READ, [s.studioId, s.appointmentId]))).rows[0].payment).toBe("billed");
   });
+  it("a studio collecting tax is refused (tax_owner_only): the desk never records an untaxed sale for it; with collection off it records", async () => {
+    const s = await desk({ label: "rec-tax" });
+    const was = (await adminQuery("select mode from public.platform_rollouts where key = 'studio_taxes'")).rows[0].mode as string;
+    try {
+      await adminQuery("update public.platform_rollouts set mode = 'pilot' where key = 'studio_taxes' and mode = 'off'");
+      await adminQuery("insert into public.platform_rollout_studios (rollout_key, studio_id) values ('studio_taxes', $1)", [s.studioId]);
+      const owner = <T,>(sql: string, params: unknown[]) => asUser(s.practitionerUserId, async (q) => (await q(sql, params)).rows[0] as T);
+      expect(await owner("select * from public.set_studio_tax_settings($1,0,'123456789RT0001','2020-01-01'::date,'exclusive')", [s.studioId])).toMatchObject({ result: "saved" });
+      await adminQuery("select * from public.record_studio_tax_rules($1,1,'visit_date',false,false,'Synthetic accountant','2026-12-07'::date,'REF-1',$2,'support@example.test')", [s.studioId, randomUUID()]);
+      for (const { id } of (await adminQuery("select id from public.services where studio_id = $1 and active", [s.studioId])).rows) {
+        expect(await owner("select * from public.set_studio_tax_service($1,$2,true)", [s.studioId, id])).toMatchObject({ result: "saved" });
+      }
+      expect(await owner("select * from public.set_studio_tax_collection($1,2,true)", [s.studioId])).toMatchObject({ result: "on" });
+      expect((await record(s.deskUser, s)).result).toBe("tax_owner_only");
+      expect(await settlements(s)).toEqual([]);
+      expect(await owner("select * from public.set_studio_tax_collection($1,3,false)", [s.studioId])).toMatchObject({ result: "off" });
+      expect((await record(s.deskUser, s)).result).toBe("recorded");
+    } finally {
+      await adminQuery("delete from public.platform_rollout_studios where rollout_key = 'studio_taxes' and studio_id = $1", [s.studioId]);
+      await adminQuery("update public.platform_rollouts set mode = $1 where key = 'studio_taxes'", [was]);
+    }
+  });
   it("a visit that has not been completed is refused; another studio's appointment id is not found", async () => {
     const s = await desk({ label: "rec-open", appointmentStatus: "confirmed" });
     expect((await record(s.deskUser, s)).result).toBe("not_completed");

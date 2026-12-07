@@ -10,10 +10,20 @@
 -- recorder columns is set, and each is fenced to the row's studio by a composite foreign key. A receptionist's record is never attributed to
 -- the owner.
 --
--- Order: applies after 0432 (studio taxes). Neither depends on the other's objects.
+-- Order: applies after 0432 (studio taxes): while a studio collects tax, the desk refuses (studio_tax_active, 0432).
 -- ===========================================================================
 begin;
 set local lock_timeout = '5s';
+
+do $$
+begin
+  if to_regprocedure('public.studio_tax_active(uuid)') is null or to_regprocedure('public.receptionist_actor_id(uuid)') is null
+     or to_regprocedure('public.appointment_quoted_amount_cents(uuid,uuid)') is null
+     or to_regprocedure('public.appointment_has_live_card_money(uuid,uuid,boolean)') is null then
+    raise exception '0434: a function this migration builds on is missing (apply 0432 first)' using errcode = 'check_violation';
+  end if;
+end;
+$$;
 
 alter table public.appointment_settlements
   alter column recorded_by_practitioner_id drop not null,
@@ -178,6 +188,12 @@ begin
     return query select 'card_attempt_open'::text, null::uuid, null::timestamptz; return;
   end if;
 
+  -- A studio collecting tax needs a taxed record (subtotal, tax, settings version). The desk does not write one, so it never records an
+  -- untaxed sale for a taxing studio: the owner records it. Today no studio collects tax (activation is held), so this refuses nothing.
+  if public.studio_tax_active(p_studio_id) then
+    return query select 'tax_owner_only'::text, null::uuid, null::timestamptz; return;
+  end if;
+
   -- The amount is the server's quote, never the desk's: a different figure is a price change, which is owner-only.
   v_quoted := public.appointment_quoted_amount_cents(p_studio_id, p_appointment_id);
   if v_quoted is null or v_quoted < 0 or v_quoted > 200000 then
@@ -214,6 +230,6 @@ grant execute on function public.receptionist_visit_checkout(uuid, uuid) to auth
 grant execute on function public.receptionist_record_appointment_settlement(uuid, uuid, text, integer, text, boolean) to authenticated;
 
 comment on function public.receptionist_record_appointment_settlement(uuid, uuid, text, integer, text, boolean) is
-  'Desk checkout: an active receptionist of the named studio records cash, e-transfer or other for a COMPLETED visit at exactly the server quote. Refuses waived and still_owes (owner_only), a changed fee (fee_changed), a billed visit, live card money and an open prepared card charge. Returns recorded | already_settled | owner_only | invalid_input | not_found | not_completed | visit_billed | card_payment_exists | card_attempt_open | no_price | nothing_due | fee_changed; raises 42501 for anyone else. authenticated only.';
+  'Desk checkout: an active receptionist of the named studio records cash, e-transfer or other for a COMPLETED visit at exactly the server quote. Refuses waived and still_owes (owner_only), a changed fee (fee_changed), a billed visit, live card money and an open prepared card charge, and any visit of a studio collecting tax (tax_owner_only). Returns recorded | already_settled | owner_only | invalid_input | not_found | not_completed | visit_billed | card_payment_exists | card_attempt_open | tax_owner_only | no_price | nothing_due | fee_changed; raises 42501 for anyone else. authenticated only.';
 
 commit;

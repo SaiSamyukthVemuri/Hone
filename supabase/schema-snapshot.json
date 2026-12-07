@@ -3,7 +3,7 @@
   "migrations": {
     "count": 305,
     "last": "0434_receptionist_desk_checkout.sql",
-    "sha256": "a24d99b9a4735d5a34e5c6d61277b064dcdb1cc7e6134ceff1bb0dba75e4ad27"
+    "sha256": "ec9be5c074be7e59f437754b1e41658a51ce5e7319805c4f630c72e044f68845"
   },
   "public": {
     "tables": [
