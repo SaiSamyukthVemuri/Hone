@@ -219,5 +219,11 @@ describe("rollback", () => {
         alter table public.platform_rollouts add constraint platform_rollouts_split_payments_mode_check check (key <> 'split_payments' or mode in ('off', 'pilot'));
         insert into public.platform_rollouts (key) values ('split_payments') on conflict do nothing;`);
     }
+    if ((await adminQuery(`select to_regclass('public.studio_tax_settings') as t`)).rows[0].t) {
+      await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
+        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments', 'studio_taxes'));
+        alter table public.platform_rollouts add constraint platform_rollouts_studio_taxes_mode_check check (key <> 'studio_taxes' or mode in ('off', 'pilot'));
+        insert into public.platform_rollouts (key) values ('studio_taxes') on conflict do nothing;`);
+    }
   });
 });

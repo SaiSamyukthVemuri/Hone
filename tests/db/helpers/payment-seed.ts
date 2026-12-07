@@ -361,7 +361,9 @@ export async function cleanupPaymentScenario(studioId: string): Promise<void> {
     `set local session_replication_role = replica;
      delete from public.payment_refunds where studio_id='${studioId}';
      delete from public.visit_external_payments where studio_id='${studioId}';
-     delete from public.visit_bills where studio_id='${studioId}'`,
+     delete from public.visit_bills where studio_id='${studioId}';
+     delete from public.studio_tax_services where studio_id='${studioId}';
+     delete from public.studio_tax_settings where studio_id='${studioId}'`,
   );
   for (const sql of [
     `delete from public.payment_charge_attempts where studio_id=$1`,
