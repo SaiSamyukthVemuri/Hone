@@ -56,8 +56,8 @@ describe("0440 erasure by delete still works; an edit is refused for every role"
       `insert into public.client_consent_signatures
          (id, studio_id, client_id, template_id, template_title_snapshot, template_body_snapshot,
           template_version, template_hash, signature_name, response)
-       values ($1, $2, $3, $4, 'Consent', 'Body', 1, encode(sha256(convert_to($1::text, 'utf8')), 'hex'), 'Signed Client', 'accepted')`,
-      [sigId, s.studioId, s.clientId, templateId],
+       values ($1, $2, $3, $4, 'Consent', 'Body', 1, encode(sha256(convert_to($5, 'utf8')), 'hex'), 'Signed Client', 'accepted')`,
+      [sigId, s.studioId, s.clientId, templateId, sigId],
     );
     return { ...s, sigId };
   }
