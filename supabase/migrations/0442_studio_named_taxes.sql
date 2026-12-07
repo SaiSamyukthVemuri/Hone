@@ -26,11 +26,12 @@ alter table public.studio_tax_settings drop constraint studio_tax_settings_colle
 alter table public.studio_tax_settings drop constraint studio_tax_settings_rate_pair_check;
 -- Registration by payment country (Sam, 7 Dec G2): a Canadian studio gives its GST/HST business number; a US studio may
 -- give an optional free-text state sales-tax permit of 1-50 characters. The column keeps only the shared shape; the
--- settings guard applies the Canadian format, because it depends on the studio's payment country.
+-- settings guard applies the Canadian format, because it depends on the studio's payment country. "Trimmed" covers
+-- every whitespace character, tabs and newlines included, not only spaces.
 alter table public.studio_tax_settings drop constraint studio_tax_settings_registration_number_check;
 alter table public.studio_tax_settings add constraint studio_tax_settings_registration_number_check check (
   registration_number is null
-  or (registration_number = btrim(registration_number) and char_length(registration_number) between 1 and 50)
+  or (registration_number = regexp_replace(registration_number, '^\s+|\s+$', '', 'g') and char_length(registration_number) between 1 and 50)
 );
 alter table public.studio_tax_settings drop column tax_name, drop column rate_milli_pct, drop column pricing_mode;
 alter table public.studio_tax_settings
@@ -85,6 +86,7 @@ language plpgsql volatile set search_path = pg_catalog, pg_temp
 as $$
 declare
   v_latest integer;
+  v_prev_reg text;
   v_country text;
 begin
   if tg_op = 'DELETE' and not exists (select 1 from public.studios s where s.id = old.studio_id) then
@@ -93,12 +95,17 @@ begin
   if tg_op <> 'INSERT' then
     raise exception 'studio_tax_settings: settings history is append-only; record a new version' using errcode = '23514';
   end if;
+  select s.version, s.registration_number into v_latest, v_prev_reg
+    from public.studio_tax_settings s where s.studio_id = new.studio_id order by s.version desc limit 1;
+  -- A Canadian row that collects needs a GST/HST business number, and a number a row sets or changes must be one. A row
+  -- that only carries the previous number forward with collection off is allowed, so a studio whose payment country
+  -- changed after it saved a US permit can always turn collection off (review P2).
   select j.payment_country into v_country from public.studio_payment_jurisdictions j where j.studio_id = new.studio_id;
-  if v_country = 'CA' and (coalesce(new.registration_number !~ '^[0-9]{9}RT[0-9]{4}$', false)
-                           or (new.collection = 'on' and new.registration_number is null)) then
+  if v_country = 'CA' and ((new.collection = 'on' and coalesce(new.registration_number !~ '^[0-9]{9}RT[0-9]{4}$', true))
+                           or (new.registration_number is distinct from v_prev_reg
+                               and coalesce(new.registration_number !~ '^[0-9]{9}RT[0-9]{4}$', false))) then
     raise exception 'studio_tax_settings: a Canadian studio''s registration number is its GST/HST business number' using errcode = '23514';
   end if;
-  select max(s.version) into v_latest from public.studio_tax_settings s where s.studio_id = new.studio_id;
   if new.version is distinct from coalesce(v_latest, 0) + 1 then
     raise exception 'studio_tax_settings: versions are consecutive' using errcode = '23514';
   end if;
@@ -172,7 +179,7 @@ begin
       return query select 'invalid_input'::text, null::integer; return;
     end if;
   else
-    v_reg := nullif(btrim(coalesce(p_registration_number, '')), '');
+    v_reg := nullif(regexp_replace(coalesce(p_registration_number, ''), '^\s+|\s+$', '', 'g'), '');
     if char_length(v_reg) > 50 then
       return query select 'invalid_input'::text, null::integer; return;
     end if;
@@ -265,8 +272,10 @@ begin
     if v_cur.tax_point is null then
       return query select 'rules_missing'::text, v_cur.version; return;
     end if;
+    -- A Canadian studio (or one with no payment country) needs a valid business number; a number carried over from an
+    -- earlier US payment country is not one.
     if v_cur.effective_from is null
-       or (v_cur.registration_number is null
+       or (coalesce(v_cur.registration_number !~ '^[0-9]{9}RT[0-9]{4}$', true)
            and coalesce((select j.payment_country from public.studio_payment_jurisdictions j where j.studio_id = p_studio_id), 'CA') = 'CA') then
       return query select 'settings_missing'::text, v_cur.version; return;
     end if;
