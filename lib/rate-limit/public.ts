@@ -317,8 +317,15 @@ async function limitMarketingForm(
   form: MarketingForm,
   args: { headers: Headers; email: string },
 ): Promise<RateLimitResult> {
-  const ipLimiter = marketingLimiter(form, "ip");
-  const emailLimiter = marketingLimiter(form, "email");
+  return limitIpThenEmail(form, marketingLimiter(form, "ip"), marketingLimiter(form, "email"), args);
+}
+
+async function limitIpThenEmail(
+  form: string,
+  ipLimiter: Ratelimit | null,
+  emailLimiter: Ratelimit | null,
+  args: { headers: Headers; email: string },
+): Promise<RateLimitResult> {
   if (!ipLimiter || !emailLimiter) return { allowed: true };
   const ip = clientIpFromHeaders(args.headers);
   try {
@@ -339,6 +346,53 @@ async function limitMarketingForm(
     logBackendUnavailable(form, err);
     return { allowed: true };
   }
+}
+
+const PRACTITIONER_SIGN_IN_LIMITS = {
+  link: { ip: { limit: 10, window: "10 m" }, email: { limit: 5, window: "1 h" } },
+  code: { ip: { limit: 30, window: "10 m" }, email: { limit: 10, window: "15 m" } },
+} as const;
+
+type PractitionerSignInStep = keyof typeof PRACTITIONER_SIGN_IN_LIMITS;
+
+const practitionerSignInLimiterCache = new Map<string, Ratelimit | null>();
+function practitionerSignInLimiter(step: PractitionerSignInStep, dimension: "ip" | "email"): Ratelimit | null {
+  const cacheKey = `${step}:${dimension}`;
+  const cached = practitionerSignInLimiterCache.get(cacheKey);
+  if (cached !== undefined) return cached;
+  const redis = getRedis();
+  const cfg = PRACTITIONER_SIGN_IN_LIMITS[step][dimension];
+  const limiter = redis
+    ? new Ratelimit({
+        redis,
+        limiter: Ratelimit.slidingWindow(cfg.limit, cfg.window),
+        prefix: `rl:practitioner_sign_in_${step}_${dimension}`,
+        analytics: false,
+      })
+    : null;
+  practitionerSignInLimiterCache.set(cacheKey, limiter);
+  return limiter;
+}
+
+function limitPractitionerSignIn(
+  step: PractitionerSignInStep,
+  args: { headers: Headers; email: string },
+): Promise<RateLimitResult> {
+  return limitIpThenEmail(
+    `practitioner_sign_in_${step}`,
+    practitionerSignInLimiter(step, "ip"),
+    practitionerSignInLimiter(step, "email"),
+    args,
+  );
+}
+
+export function limitPractitionerSignInLink(args: { headers: Headers; email: string }): Promise<RateLimitResult> {
+  return limitPractitionerSignIn("link", args);
+}
+
+// Security: keyed on the address too, so spreading code guesses across many IPs cannot outrun the limit.
+export function limitPractitionerSignInCode(args: { headers: Headers; email: string }): Promise<RateLimitResult> {
+  return limitPractitionerSignIn("code", args);
 }
 
 export async function limitWaitlistSubmit(args: {

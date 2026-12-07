@@ -28,9 +28,9 @@ describe("magic-link server action: invite-gated signup", () => {
     );
     expect(ACTION_CODE).toMatch(/email: normalized,/);
   });
-  it("the signups-not-allowed rejection collapses into generic success (no enumeration oracle)", () => {
+  it("the signups-not-allowed and resend-limit rejections collapse into generic success (no enumeration oracle)", () => {
     expect(ACTION_CODE).toMatch(
-      /if \(\/signups not allowed\/i\.test\(error\.message\)\) \{\s*\n?\s*return \{ ok: true \};/,
+      /if \(\/signups not allowed\/i\.test\(error\.message\) \|\| isProviderRateLimit\(error\)\) \{\s*\n?\s*return \{ ok: true \};/,
     );
   });
   it("other OTP errors return a generic message, never error.message", () => {
