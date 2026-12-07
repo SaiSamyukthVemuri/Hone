@@ -843,11 +843,14 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  create_studio_tax: "-u-D",
   edit_studio_portal_presentation: "-u-D",
   acknowledge_waitlist_times_feedback: "--sD",
   add_client_clinical_note: "-u-I",
   discard_client_note_draft: "-u-D",
+  end_studio_tax: "-u-D",
   save_client_note_draft: "-u-D",
+  set_studio_tax_service_choice: "-u-D",
   sweep_client_note_drafts: "--sD",
   upsert_client_budget_context: "-u-I",
   add_electrolysis_pass: "-u-D",
@@ -938,6 +941,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   platform_rollout_enabled_for: "--sD",
   practitioner_cancel_appointment: "--sD",
   preview_waitlist_over_invite: "--sD",
+  withdraw_studio_tax: "-u-D",
   public_cancel_appointment_with_token: "--sD,--sD",
   read_waitlist_followup_status: "--sD",
   read_waitlist_followups: "--sD",
