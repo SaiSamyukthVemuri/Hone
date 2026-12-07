@@ -33,7 +33,7 @@ export async function recordDeskPaymentAction(input: {
   if (input?.studioId !== studioId) return { ok: false, code: "studio_changed", message: studioChanged.error };
   if (!validDeskId(input.appointmentId) || !isDeskPaymentMethod(input.method)
       || !Number.isInteger(input.amountCents) || input.amountCents < 0 || input.amountCents > 200000) {
-    return { ok: false, code: "invalid_input", ...deskRecordOutcome("invalid_input") };
+    return { code: "invalid_input", ...deskRecordOutcome("invalid_input") };
   }
   let code: string;
   try {
