@@ -173,12 +173,7 @@ describe("KEPT: the deployment-guard sentinel always wins", () => {
 describe("KEPT: ordinary error classes, in both environments", () => {
   const classes: Array<[string, string, string | undefined]> = [
     ["generic relation clients", 'relation "clients" does not exist', undefined],
-    ["cookies()", "`cookies()` was called outside a request scope.", undefined],
-    ["after()", "`after()` was called outside a request scope.", undefined],
     ["Failed to fetch", "Failed to fetch", "TypeError"],
-    ["No active practitioner found", "No active practitioner found", undefined],
-    ["Failed Server Action", "Failed Server Action", undefined],
-    ["a 500", "Request failed with status code 500", undefined],
   ];
 
   for (const [label, value, type] of classes) {

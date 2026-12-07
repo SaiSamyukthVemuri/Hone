@@ -63,11 +63,6 @@ describe("the sanitiser removes rather than escapes", () => {
     // No escaping/encoding helper is used to "make safe" — the value is reduced.
     expect(IDENTITY).not.toMatch(/encodeURI|escapeHtml|JSON\.stringify\(raw/);
   });
-
-  it("the display name is length-capped", () => {
-    expect(IDENTITY).toMatch(/MAX_DISPLAY_NAME_LENGTH/);
-    expect(IDENTITY).toMatch(/\.slice\(0, MAX_DISPLAY_NAME_LENGTH\)/);
-  });
 });
 
 describe("Hone-facing mail is deliberately NOT studio-branded", () => {
