@@ -3,6 +3,7 @@ import { BilledPaymentEntry, billedEntryState } from "@/components/billed-paymen
 import { CheckoutButton } from "@/components/checkout-button";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
+import { REFUND_PENDING_LABEL } from "@/lib/billing/visit-money";
 
 const SETTLED_LABEL: Partial<Record<AppointmentPaymentState, string>> = {
   settled_cash: "Paid \u00b7 cash",
@@ -102,6 +103,17 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
           className={buttonClassName}
           variant="compact"
         />
+      </span>
+    );
+  }
+
+  if (paymentState === "refund_pending") {
+    return (
+      <span
+        data-testid="appointment-payment-refund_pending"
+        className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+      >
+        {REFUND_PENDING_LABEL}
       </span>
     );
   }
