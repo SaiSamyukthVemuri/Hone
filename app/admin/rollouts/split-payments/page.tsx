@@ -33,7 +33,7 @@ export default async function SplitPaymentsPilotPage({ searchParams }: { searchP
       <p className="text-sm"><Link href="/admin/rollouts" className="underline">Rollouts</Link></p>
       <h1 className="mt-2 text-2xl font-semibold">Split payments pilot</h1>
       <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-        A studio in the pilot can take part of a visit&apos;s payment now and the rest later, by card and recorded methods. Enrolling only changes what the app offers that studio. It never charges, refunds or moves money. Removing a studio hides the offer for new visits; visits that already have a bill keep their payments panel.
+        A studio in the pilot can take part of a visit&apos;s payment now and the rest later, by card and recorded methods. Enrolling only changes what the app offers that studio. It never charges, refunds or moves money. Removing a studio stops split payments for every visit at once, including visits that already have a bill: their payments panel still shows what was paid, but new payments, card payments and refunds through it are refused until the studio is enrolled again.
       </p>
       {sp.notice ? <p role="status" className={`mt-4 rounded border px-3 py-2 text-sm ${sp.ok === "1" ? "border-green-600" : "border-red-600"}`}>{sp.notice.slice(0, 200)}</p> : null}
       {rows === null ? (
