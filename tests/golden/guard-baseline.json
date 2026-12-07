@@ -4,7 +4,7 @@
     "eslint.config.mjs": "d2ec28d52de5f5de",
     "scripts/eslint/golden-one-owner.mjs": "7e2c8f33b4f6d89a",
     "scripts/eslint/no-dropped-read-error.mjs": "25093454cc456bf7",
-    "scripts/golden-paths.mjs": "54f5e25ac940dc46",
+    "scripts/golden-paths.mjs": "0cf80325ce52cb36",
     "scripts/golden-guards.mjs": "36744f078015d062",
     "tests/golden/machine.ts": "3f1936014b3a12c9",
     "tests/golden/registry.test.ts": "5539ac5dca54d959",

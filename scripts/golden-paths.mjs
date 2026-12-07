@@ -165,7 +165,6 @@ export const CONCEPT_OWNERS = [
   { name: "hashAppointmentToken", owner: "lib/booking/appointment-token.ts" },
   { name: "IntakeStatus", owner: "lib/types/database.ts", retired: ["IntakeLifecycleStatus", "IntakeStatusValue"] },
   { name: "issuePortalMagicLink", owner: "lib/portal/magic-link.ts" },
-  { name: "timingSafeHashEqual", owner: "lib/portal/tokens.ts" },
   { name: "recordConsentSignature", owner: "lib/consent/sign-consent-form.ts" },
   { name: "isChargeReasonAllowedInLive", owner: "lib/billing/live-charge-reason-allowlist.ts" },
   {

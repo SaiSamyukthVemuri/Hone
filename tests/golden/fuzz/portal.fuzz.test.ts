@@ -4,19 +4,15 @@
 //   * hashToken (lib/portal/tokens.ts): any value pasted into /portal/verify/[token] hashes to exactly 64 lowercase hex, untrimmed, so the lookup
 //     `.eq("token_hash", hashToken(token))` can only ever address that token's own row.
 //   * generateRawToken: 43 url-safe characters, no padding, unique.
-//   * timingSafeHashEqual: true only for two identical 64-char hashes.
 //   * hashFingerprint: never echoes its input; blank input is null.
 //   * nextCalendarDay (lib/portal/rebook-dates.ts): only a real four-two-two calendar date has a next day.
 //
 // NOT covered:
-//   * BUG (latent): timingSafeHashEqual compares UTF-16 lengths, not byte lengths, so two 64-character inputs where one is non-ASCII reach
-//     crypto.timingSafeEqual with different-length buffers and THROW (ERR_CRYPTO_TIMING_SAFE_EQUAL_LENGTH) instead of returning false. It has no
-//     caller outside lib/portal/tokens.ts today. Non-ASCII 64-char inputs are left out of the hostile set below until it is fixed.
 //   * The reply body cap (REPLY_BODY_MAX = 5000) is module-private in app/portal/portal-message-actions.ts ("use server").
 //   * app/portal/consent-actions.ts re-implements clientIpFromHeaders privately and prefers x-forwarded-for over x-real-ip, the opposite of
 //     lib/rate-limit/public.ts (fuzzed in self-manage.fuzz.test.ts). It only feeds a diagnostic fingerprint, but it is not importable.
 import { describe, expect, it } from "vitest";
-import { generateRawToken, hashFingerprint, hashToken, timingSafeHashEqual } from "@/lib/portal/tokens";
+import { generateRawToken, hashFingerprint, hashToken } from "@/lib/portal/tokens";
 import { nextCalendarDay } from "@/lib/portal/rebook-dates";
 import { BASE64URL, CORPUS, HEX_LOWER, counterexample, hostileVariants, rng, show } from "./corpus";
 
@@ -50,28 +46,6 @@ describe("portal fuzz: magic-link token", () => {
       seen.add(t);
     }
     expect(seen.size).toBe(200);
-  });
-});
-
-describe("portal fuzz: hash comparison", () => {
-  it("is true only for identical 64-hex hashes, false for everything else", () => {
-    const r = rng(0x9072);
-    const h = hashToken("portal");
-    // ASCII-only: see the latent BUG in the header for non-ASCII inputs of the same UTF-16 length.
-    const inputs: Array<[string, string]> = CORPUS.filter((s) => /^[\x00-\x7f]*$/.test(s)).map((s) => [h, s]);
-    for (let i = 0; i < 400; i++) {
-      const other = r.next() < 0.5 ? r.string(64, HEX_LOWER) : `${h.slice(0, 63)}${r.pick([...HEX_LOWER])}`;
-      inputs.push([h, other], [other, h], [h.toUpperCase(), h], [h, r.string(r.int(70))]);
-    }
-    const bad = counterexample(inputs, ([a, b]) => timingSafeHashEqual(a, b) === (a === b && a.length === 64));
-    expect(bad, show(bad)).toBeUndefined();
-  });
-
-  it("two equal valid hashes compare equal", () => {
-    for (let i = 0; i < 50; i++) {
-      const t = generateRawToken();
-      expect(timingSafeHashEqual(hashToken(t), hashToken(t))).toBe(true);
-    }
   });
 });
 

@@ -14,7 +14,7 @@
 //
 // NOT covered: readCapability in app/invitation/[token]/actions.ts (module-private, "use server"). It checks `signature.length` (UTF-16) before
 // crypto.timingSafeEqual over UTF-8 buffers, so an edited capability cookie carrying a non-ASCII signature of the right length throws instead of
-// returning null (latent; same class as timingSafeHashEqual in lib/portal/tokens.ts). Reported, not testable without an app change.
+// returning null (latent; fixed by HON-171). Reported, not testable without an app change.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({ calls: [] as Array<{ fn: string; args: Record<string, unknown> }>, constructed: 0 }));
