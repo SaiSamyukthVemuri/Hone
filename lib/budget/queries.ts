@@ -31,7 +31,7 @@ export async function getClientBudgetContext(
       .select("budget_level, budget_notes, updated_at")
       .eq("client_id", clientId)
       .maybeSingle();
-    data = res.data as Record<string, unknown> | null;
+    data = res.data;
     error = res.error;
   } catch {
     return { status: "unavailable" };

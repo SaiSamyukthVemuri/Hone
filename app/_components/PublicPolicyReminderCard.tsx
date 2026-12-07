@@ -190,7 +190,7 @@ export function PublicPolicyReminderCard({
           >
             Cancellation policy
           </h3>
-          {renderPolicy(cancellationPolicyText!)}
+          {renderPolicy(cancellationPolicyText)}
         </div>
       )}
       {hasNoShow && (
@@ -201,7 +201,7 @@ export function PublicPolicyReminderCard({
           >
             No-show policy
           </h3>
-          {renderPolicy(noShowPolicyText!)}
+          {renderPolicy(noShowPolicyText)}
         </div>
       )}
     </section>

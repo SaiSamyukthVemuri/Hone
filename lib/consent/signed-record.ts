@@ -52,6 +52,9 @@ export function photoConsentSummary(
     case "not_answered":
     case "not_signed":
       return { label: "Photo consent not completed", tone: "neutral" };
+    case null:
+    case "signed":
+    case "outdated":
     default:
       return { label: "Consent response unavailable: needs review", tone: "warn" };
   }

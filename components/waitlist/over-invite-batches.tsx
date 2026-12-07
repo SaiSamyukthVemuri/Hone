@@ -55,7 +55,7 @@ export function OverInviteBatches({
               {b.progress.skipped} not sent · {b.progress.stopped} stopped{b.progress.ended > 0 ? ` · ${b.progress.ended} invitation ended` : ""}{b.progress.otherFailed > 0 ? ` · ${b.progress.otherFailed} failed (can't be retried here)` : ""}
             </span>
             {b.progress.waiting > 0 ? (
-              <form action={stopFormAction as unknown as (formData: FormData) => void} className="mt-1">
+              <form action={stopFormAction} className="mt-1">
                 <input type="hidden" name="batchId" value={b.id} />
                 <SubmitOnce>Stop sending the rest</SubmitOnce>
               </form>
@@ -65,7 +65,7 @@ export function OverInviteBatches({
       </ul>
       <p>Waiting invitations are sent in the background; you do not need to keep this page open. An outcome we do not know is never resent automatically.</p>
       {refused > 0 ? (
-        <form action={formAction as unknown as (formData: FormData) => void} className="flex flex-col gap-2">
+        <form action={formAction} className="flex flex-col gap-2">
           <label className="flex min-h-11 items-start gap-2">
             <input type="checkbox" name="confirmRetry" className="mt-1" />
             <span>Retry {thisClick} of the {refused} refused deliveries now{refused > thisClick ? ` (each click retries up to ${RETRY_CLICK_MAX}; click again for the rest)` : ""}. Each gets a fresh invitation link and a new email.</span>
@@ -74,7 +74,7 @@ export function OverInviteBatches({
         </form>
       ) : null}
       {unknownN > 0 ? (
-        <form action={unknownFormAction as unknown as (formData: FormData) => void} className="flex flex-col gap-2">
+        <form action={unknownFormAction} className="flex flex-col gap-2">
           <label className="flex min-h-11 items-start gap-2">
             <input type="checkbox" name="confirmRetryUnknown" className="mt-1" />
             <span>

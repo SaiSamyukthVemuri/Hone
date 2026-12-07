@@ -33,7 +33,6 @@ import {
   isLaterality,
   deriveLegacyProjection,
   type BlockArea,
-  type Laterality,
 } from "@/lib/sessions/block-areas";
 import {
   isNumbingStatus,
@@ -201,7 +200,7 @@ function normalizeAreaSet(
       return { ok: false, error: `"${area}" is selected twice with the same side.` };
     }
     seen.add(key);
-    out.push({ area, laterality: lat as Laterality });
+    out.push({ area, laterality: lat });
   }
   return { ok: true, value: out };
 }
@@ -975,14 +974,14 @@ export async function createTreatmentAreaWithEntryAction(
   };
 
   const snap = entryMachineSnapshot({
-    mode: (input.mode ?? null) as SessionMode | null,
-    apilusModality: (input.apilusModality ?? null) as ApilusModality | null,
+    mode: (input.mode ?? null),
+    apilusModality: (input.apilusModality ?? null),
     energyLevel: input.energyLevel ?? null,
     minutesPerformed: input.minutesPerformed ?? null,
-    machineFrequency: (input.machineFrequency ?? null) as MachineFrequency | null,
+    machineFrequency: (input.machineFrequency ?? null),
   });
   const readingCols = structuredReadingColumns(
-    (input.mode ?? null) as SessionMode | null,
+    (input.mode ?? null),
     readings,
   );
   const blockArgs = {
@@ -1209,11 +1208,11 @@ export async function createTreatmentAreaWithEntryAction(
 
   await rememberMachineFrequencyDefault(
     studio.id,
-    (input.machineFrequency ?? null) as MachineFrequency | null,
+    (input.machineFrequency ?? null),
   );
   revalidatePath(`/clients/${input.clientId}/sessions/${input.sessionId}`);
   revalidatePath(`/clients/${input.clientId}`);
-  return { ok: true, block: block as SessionBlock, setup: setupResult };
+  return { ok: true, block: block, setup: setupResult };
 }
 
 export type UpdateAreaWithEntryInput = {
@@ -1340,14 +1339,14 @@ export async function updateTreatmentAreaWithEntryAction(
   };
 
   const snap = entryMachineSnapshot({
-    mode: (input.mode ?? null) as SessionMode | null,
-    apilusModality: (input.apilusModality ?? null) as ApilusModality | null,
+    mode: (input.mode ?? null),
+    apilusModality: (input.apilusModality ?? null),
     energyLevel: input.energyLevel ?? null,
     minutesPerformed: input.minutesPerformed ?? null,
-    machineFrequency: (input.machineFrequency ?? null) as MachineFrequency | null,
+    machineFrequency: (input.machineFrequency ?? null),
   });
   const readingCols = structuredReadingColumns(
-    (input.mode ?? null) as SessionMode | null,
+    (input.mode ?? null),
     readings,
   );
   const updatingEntry = Boolean(input.firstEntryId);
@@ -1420,9 +1419,9 @@ export async function updateTreatmentAreaWithEntryAction(
 
   await rememberMachineFrequencyDefault(
     studio.id,
-    (input.machineFrequency ?? null) as MachineFrequency | null,
+    (input.machineFrequency ?? null),
   );
   revalidatePath(`/clients/${input.clientId}/sessions/${input.sessionId}`);
   revalidatePath(`/clients/${input.clientId}`);
-  return { ok: true, block: block as SessionBlock };
+  return { ok: true, block: block };
 }

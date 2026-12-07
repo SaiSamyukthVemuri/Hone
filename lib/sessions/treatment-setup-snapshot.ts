@@ -88,7 +88,7 @@ export function buildTreatmentSetupDraftPatch(
   firstEntry: SetupSourceEntry | null,
   linkableInventoryItemIds?: ReadonlySet<string>,
 ): TreatmentSetupDraftPatch {
-  const mode = ((block.mode ?? firstEntry?.mode) ?? "") as string;
+  const mode = ((block.mode ?? firstEntry?.mode) ?? "");
   const isGalv = mode === "galv";
   const wantThermo = mode === "thermo" || mode === "blend";
   const wantGalv = mode === "galv" || mode === "blend";

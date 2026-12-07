@@ -96,7 +96,7 @@ export function TrackingProviderForm({
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-medium">{providerLabel}</h3>
         <span className="text-xs text-neutral-500">
-          {hasToken ? `Token •••• ${current!.tokenLast4}` : "No token"}
+          {hasToken ? `Token •••• ${current.tokenLast4}` : "No token"}
         </span>
       </div>
 

@@ -41,6 +41,7 @@ type Filter = (q: Q) => Q;
 async function headCount(db: SupabaseClient, studioId: string, periodStartIso: string, filter: Filter): Promise<Count> {
   try {
     const base = db.from(TABLE).select("id", { count: "exact", head: true }).eq("studio_id", studioId).gte("issued_at", periodStartIso);
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- the structural client cast keeps tsc from TS2589 (instantiation excessively deep)
     const r = await filter(base as unknown as Q);
     if (r.error || !isCount(r.count)) return null;
     return r.count;

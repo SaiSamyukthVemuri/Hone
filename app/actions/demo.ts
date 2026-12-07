@@ -95,6 +95,6 @@ export async function submitDemoRequest(
   }
 
   const alertId = saved.alert_id;
-  schedulePlatformLeadAlert(alertId);
+  void schedulePlatformLeadAlert(alertId);
   return { ok: true };
 }

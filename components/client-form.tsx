@@ -125,7 +125,7 @@ function ConflictSideText({
         <details
           className="mt-1"
           onToggle={(e) => {
-            if (!(e.currentTarget as HTMLDetailsElement).open) return;
+            if (!e.currentTarget.open) return;
             onOpened?.();
             const box = boxRef.current;
             const mark = markRef.current;

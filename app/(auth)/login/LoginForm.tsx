@@ -166,7 +166,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled }: LoginForm
               <>
               <button
                 type="button"
-                onClick={handleGoogle}
+                onClick={() => void handleGoogle()}
                 disabled={gateDisabled}
                 className="mx-auto mb-6 flex w-full items-center justify-center gap-3 px-6 py-3 text-[14px] font-medium transition-colors disabled:opacity-50"
                 style={{
@@ -216,7 +216,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled }: LoginForm
                 code={code}
                 onEmail={setEmail}
                 onCode={setCode}
-                onSubmit={handleCode}
+                onSubmit={(e) => void handleCode(e)}
                 onUseLink={() => {
                   setMode("link");
                   setStatus({ kind: "idle" });
@@ -227,7 +227,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled }: LoginForm
                 error={status.kind === "error" ? status.message : null}
               />
             ) : (
-            <form onSubmit={handleMagicLink}>
+            <form onSubmit={(e) => void handleMagicLink(e)}>
               <label
                 htmlFor="login-email"
                 className="mb-2 block text-left text-[14px] font-medium"

@@ -117,6 +117,14 @@ export function settlementFor(outcome: WaitlistSendOutcome): Settlement {
     case "missing_event_scope":
     case null:
       return { outcome: "retry", errorCode: "provider_exception" };
+    case "concurrent_idempotent_requests":
+    case "invalid_idempotency_key":
+    case "invalid_idempotent_request":
+    case "validation_error":
+    case "invalid_to_address":
+    case "missing_required_field":
+    case "rate_limit_exceeded":
+    case "unrecognized_provider_error":
     default:
       return TERMINAL_PROVIDER_REFUSALS.has(outcome.code)
         ? { outcome: "fail", errorCode: "provider_rejected", providerError: outcome.code }

@@ -27,7 +27,6 @@ import {
   classifyAppointmentForStart,
   isAppointmentUuid,
   appointmentPath,
-  type StartAppointmentLookup,
 } from "@/lib/sessions/session-start-refusal";
 import { ModalityPicker } from "./ModalityPicker";
 import { SectionLabel } from "@/components/ui/section-label";
@@ -64,7 +63,7 @@ export default async function NewSessionPage({
       console.error(JSON.stringify({ event: "session_new_appointment_precheck_failed", code: dbErrorCode(apptErr) }));
       refusal = "check_failed";
     } else {
-      const decided = classifyAppointmentForStart(appt as StartAppointmentLookup | null, { studioId: studio.id, clientId: id, practitionerId: practitioner.id });
+      const decided = classifyAppointmentForStart(appt, { studioId: studio.id, clientId: id, practitionerId: practitioner.id });
       refusal = decided.refusal;
       assignedName = decided.assignedName;
       assigneeInactive = decided.assigneeInactive;

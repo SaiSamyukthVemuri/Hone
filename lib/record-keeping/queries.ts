@@ -65,10 +65,7 @@ export async function getExpiringSterileItems(
     .order("expiry_date", { ascending: true })
     .limit(options.limit ?? EXPIRING_SUPPLIES_LIMIT);
   if (error) throw new Error("Failed to load expiring supplies");
-  return (data ?? []) as Pick<
-    RecordKeepingSterileItem,
-    "id" | "item_description" | "manufacturer_name" | "expiry_date"
-  >[];
+  return (data ?? []);
 }
 
 export async function getLatestProbeLotSuggestion(
@@ -492,7 +489,7 @@ export async function getClientProcedureRecords(
     (practitioners ?? []).map((p) => [
       p.id as string,
       ((p.display_name as string | null)?.trim() ||
-        (p.email as string)) as string,
+        (p.email as string)),
     ]),
   );
   const blocksBySession = new Map<
@@ -500,20 +497,20 @@ export async function getClientProcedureRecords(
     ClientProcedureRecord["areas"]
   >();
   for (const b of blocks) {
-    const sid = b.session_id as string;
+    const sid = b.session_id;
     const list = blocksBySession.get(sid) ?? [];
     list.push({
       name:
-        (blockAreasLabel(procedureAreasByBlock.get(b.id as string), {
-          primary_area: b.primary_area as string | null,
-          side: b.side as string | null,
+        (blockAreasLabel(procedureAreasByBlock.get(b.id), {
+          primary_area: b.primary_area,
+          side: b.side,
         }) ||
-          (b.block_name as string | null)?.trim() ||
-          `Treatment area ${b.sort_order}`) as string,
-      probeLabel: (b.probe_label as string | null) ?? null,
-      probeLotNumber: (b.probe_lot_number as string | null) ?? null,
-      minutesPerformed: (b.minutes_performed as number | null) ?? null,
-      machineFrequency: (b.machine_frequency as string | null) ?? null,
+          b.block_name?.trim() ||
+          `Treatment area ${b.sort_order}`),
+      probeLabel: b.probe_label ?? null,
+      probeLotNumber: b.probe_lot_number ?? null,
+      minutesPerformed: b.minutes_performed ?? null,
+      machineFrequency: b.machine_frequency ?? null,
     });
     blocksBySession.set(sid, list);
   }
@@ -533,7 +530,7 @@ export async function getClientProcedureRecords(
       (s.practitioner_id as string | null);
     return {
       sessionId: s.id as string,
-      clientId: (client?.id as string | undefined) ?? "",
+      clientId: client?.id ?? "",
       startedAt: s.started_at as string,
       modality: s.modality as string,
       clientName: client?.name ?? "",

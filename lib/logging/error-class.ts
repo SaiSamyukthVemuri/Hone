@@ -78,7 +78,7 @@ export function thrownErrorClass(error: unknown): ThrownErrorClass {
   }
 
   if (error instanceof TypeError) {
-    return /^fetch failed$/i.test(String((error as Error).message)) ? "network" : "type_error";
+    return /^fetch failed$/i.test(String(error.message)) ? "network" : "type_error";
   }
   if (error instanceof RangeError) return "range_error";
   if (error instanceof SyntaxError) return "syntax_error";

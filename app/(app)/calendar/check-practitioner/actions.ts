@@ -94,6 +94,7 @@ export async function reassignOpenAppointmentAction(formData: FormData): Promise
       return { ok: false, error: "That practitioner isn't working at this appointment's time. Choose another practitioner." };
     case "booking_paused":
       return { ok: false, error: "Changes are paused for this studio right now." };
+    case undefined:
     default:
       return { ok: false, error: "We couldn't change the practitioner. Please try again." };
   }

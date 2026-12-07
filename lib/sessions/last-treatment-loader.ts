@@ -388,7 +388,7 @@ export async function loadLastChartedTreatmentsForClients(input: {
         .in("session_id", chunk)
         .is("deleted_at", null)
         .order("sort_order", { ascending: true });
-      if (res.error && !blockError) blockError = res.error as { code?: unknown };
+      if (res.error && !blockError) blockError = res.error;
       return {
         data: (res.data ?? null) as unknown as RawBlock[] | null,
         error: res.error ? dbErrorCode(res.error) : null,

@@ -997,7 +997,7 @@ function RefundSubPanel({
                 iso={
                   (localRefunded?.refundedAt ??
                     attempt.refundedAt ??
-                    "") as string
+                    "")
                 }
               />
             </p>

@@ -150,21 +150,21 @@ export default async function SessionDetailPage({
     const blockData = await getSessionWithBlocks(sessionId);
     const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = {};
     const nativeUnitNames: Record<string, string> = {};
-    if (blockData) {
-      const nativeBlocks = blockData.blocks.filter((b) => b.deleted_at == null && isNativeMachineBlock(b));
-      if (nativeBlocks.length > 0) {
-        const db = (await createClient()) as unknown as MachineDb;
-        await Promise.all(
-          nativeBlocks.map(async (b) => {
-            const got = await readingsForBlock(db, b.id, session.id);
-            nativeReadings[b.id] = got.ok ? { readings: got.value, unavailable: false } : { readings: [], unavailable: true };
-          }),
-        );
-        const ids = [...new Set(Object.values(nativeReadings).flatMap((n) => n.readings.map((r) => r.deviceId)))];
-        if (ids.length > 0) {
-          const named = await machinesByIds(db, studio.id, ids);
-          if (named.ok) for (const m of named.value) nativeUnitNames[m.deviceId] = m.displayName;
-        }
+    const nativeBlocks = blockData
+      ? blockData.blocks.filter((b) => b.deleted_at == null && isNativeMachineBlock(b))
+      : [];
+    if (nativeBlocks.length > 0) {
+      const db = (await createClient()) as unknown as MachineDb;
+      await Promise.all(
+        nativeBlocks.map(async (b) => {
+          const got = await readingsForBlock(db, b.id, session.id);
+          nativeReadings[b.id] = got.ok ? { readings: got.value, unavailable: false } : { readings: [], unavailable: true };
+        }),
+      );
+      const ids = [...new Set(Object.values(nativeReadings).flatMap((n) => n.readings.map((r) => r.deviceId)))];
+      if (ids.length > 0) {
+        const named = await machinesByIds(db, studio.id, ids);
+        if (named.ok) for (const m of named.value) nativeUnitNames[m.deviceId] = m.displayName;
       }
     }
     return { blockData, nativeReadings, nativeUnitNames };

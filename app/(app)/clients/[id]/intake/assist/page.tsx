@@ -51,7 +51,7 @@ export default async function AssistedIntakePage({
   if (catalogue.kind === "invalid") return <p role="alert">{QUESTIONNAIRE_UNAVAILABLE}</p>;
   const issuedEnterable = catalogue.steps.slice(0, -1);
 
-  const responses = (intake.responses ?? {}) as Record<string, unknown>;
+  const responses = (intake.responses ?? {});
   const firstStepId = issuedEnterable[0]?.id ?? 1;
   const lastEnterableId =
     issuedEnterable[issuedEnterable.length - 1]?.id ??

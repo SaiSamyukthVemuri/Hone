@@ -77,6 +77,8 @@ export function feeAttemptState(a: FeeAttemptStateInput, now: Date): FeeAttemptS
       }
       return { kind: "unclear", label: "Charge status unclear", blocksNewCharge: true, mayRefreshCharge: false };
     }
+    case undefined:
+    case null:
     default:
       return { kind: "unclear", label: "Charge status unclear", blocksNewCharge: true, mayRefreshCharge: false };
   }

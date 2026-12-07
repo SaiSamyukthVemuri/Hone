@@ -129,7 +129,7 @@ export async function refundPaymentChargeAttempt(args: {
       message: "We could not load this charge to refund it. Please try again.",
     };
   }
-  const attempt = rawRow as AttemptRow | null;
+  const attempt = rawRow;
   if (!attempt) {
     return {
       ok: false,

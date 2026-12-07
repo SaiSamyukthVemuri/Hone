@@ -134,6 +134,7 @@ function classifiedBlockError(code: string | undefined): string {
     case "40001":
     case "40P01":
       return "The calendar is busy right now. Try again in a moment.";
+    case undefined:
     default:
       return "We could not add that block. Try again in a moment.";
   }
@@ -154,6 +155,7 @@ function scopedBlockErrorMessage(
       return "That practitioner is no longer active. Choose an active practitioner, or make this block apply to all practitioners.";
     case "23503":
       return "That practitioner does not belong to this studio.";
+    case undefined:
     default:
       return null;
   }

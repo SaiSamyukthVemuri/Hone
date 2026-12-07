@@ -95,7 +95,7 @@ function readString(row: unknown, key: string): string | null {
 function refusedOrIndeterminate(code: InviteToBookFailure): InvitationOutcome {
   return code === "unavailable"
     ? INDETERMINATE_ADMISSION
-    : { state: "refused", code: code as DefiniteInviteToBookRefusal };
+    : { state: "refused", code: code };
 }
 
 function refusalFromServer(result: unknown): InvitationOutcome {

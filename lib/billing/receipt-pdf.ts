@@ -145,9 +145,9 @@ export async function renderReceiptPdf(doc: ReceiptDocument): Promise<Uint8Array
     { text: doc.supportLine, role: "sans" },
     { text: doc.platformNote ?? "", role: "sans" },
     { text: doc.contact?.line ?? "", role: "sans" },
-    ...doc.detailRows.flatMap((r) => [
-      { text: `${r.label}:`, role: "sansBold" as ReceiptFontRole },
-      { text: r.value, role: (r.monospace ? "mono" : "sans") as ReceiptFontRole },
+    ...doc.detailRows.flatMap((r): { text: string; role: ReceiptFontRole }[] => [
+      { text: `${r.label}:`, role: "sansBold" },
+      { text: r.value, role: r.monospace ? "mono" : "sans" },
     ]),
     { text: doc.pdfTitle, role: "sans" },
     { text: doc.subject, role: "sans" },

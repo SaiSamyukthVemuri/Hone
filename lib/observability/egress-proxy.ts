@@ -105,7 +105,7 @@ export async function forwardUpstream(
     const upstream = await fetch(url, {
       method,
       headers: forwardedRequestHeaders(incoming),
-      body: body && body.byteLength > 0 ? (body.slice().buffer as ArrayBuffer) : undefined,
+      body: body && body.byteLength > 0 ? (body.slice().buffer) : undefined,
       redirect: "manual",
       cache: "no-store",
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),

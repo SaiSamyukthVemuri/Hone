@@ -89,6 +89,7 @@ export default async function ClientsPage({
     ? Promise.resolve(null)
     : wholeLastVisits !== null
       ? Promise.resolve(wholeLastVisits)
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- the structural client cast keeps tsc from TS2589 (instantiation excessively deep)
       : readLastVisits(supabase as unknown as LastVisitSupabase, studio.id, pageIds, nowIso);
   lastVisitsPromise.catch(() => undefined);
   if (!archived && (!needAllNext || !needAllIntake)) {

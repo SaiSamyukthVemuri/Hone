@@ -155,7 +155,7 @@ async function loadCardAndVerifyLineage(args: {
     )
     .eq("id", args.clientPaymentMethodId)
     .maybeSingle();
-  const card = cardRow as CardRow | null;
+  const card = cardRow;
   if (!card) {
     reasons.push("Card on file is missing.");
   } else {

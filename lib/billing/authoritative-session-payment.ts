@@ -93,12 +93,7 @@ export async function getAuthoritativeSessionPaymentAmount(args: {
     service: serviceInput,
     appointmentDurationMinutes:
       (apptRow as { duration_minutes?: number | null }).duration_minutes ?? null,
-    customPricing: (pricingRows ?? []) as Array<{
-      service_name: string;
-      price_cents: number;
-      notes: string | null;
-      effective_from: string;
-    }>,
+    customPricing: (pricingRows ?? []),
     today: todayInTz(args.studioTimezone),
   });
 

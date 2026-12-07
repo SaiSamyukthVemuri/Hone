@@ -8,6 +8,6 @@ export async function chooseDeskStudioAction(formData: FormData): Promise<void> 
   const studioId = formData.get("studio_id");
   const rows = await requireReceptionistChoice();
   if (typeof studioId !== "string" || !rows.some((r) => r.studio_id === studioId)) redirect("/desk/choose");
-  await setSelectedStudioId(studioId as string);
+  await setSelectedStudioId(studioId);
   redirect("/desk");
 }

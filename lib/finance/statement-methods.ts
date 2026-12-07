@@ -14,13 +14,13 @@ export function methodBreakdown(doc: Pick<StatementDocument, "visits" | "feeItem
       byKind.set(l.kind, (byKind.get(l.kind) ?? 0) + l.cents);
     }
   }
-  const shares = COLLECTED.filter((k) => (byKind.get(k) ?? 0) > 0).map((k) => ({ kind: k, label: STATEMENT_METHOD_LABELS[k as keyof typeof STATEMENT_METHOD_LABELS], cents: byKind.get(k) as number }));
+  const shares = COLLECTED.filter((k) => (byKind.get(k) ?? 0) > 0).map((k) => ({ kind: k, label: STATEMENT_METHOD_LABELS[k], cents: byKind.get(k) as number }));
   const sum = shares.reduce((n, s) => n + s.cents, 0);
   return shares.length > 0 && sum === doc.totals.paidCents ? shares : null;
 }
 
 export function bucketMethodBreakdown(bucket: Pick<StatementBucket, "kinds" | "collectedCents">): MethodShare[] | null {
-  const shares = COLLECTED.filter((k) => bucket.kinds[k].cents > 0).map((k) => ({ kind: k, label: STATEMENT_METHOD_LABELS[k as keyof typeof STATEMENT_METHOD_LABELS], cents: bucket.kinds[k].cents }));
+  const shares = COLLECTED.filter((k) => bucket.kinds[k].cents > 0).map((k) => ({ kind: k, label: STATEMENT_METHOD_LABELS[k], cents: bucket.kinds[k].cents }));
   const sum = shares.reduce((n, x) => n + x.cents, 0);
   return shares.length > 0 && sum === bucket.collectedCents ? shares : null;
 }

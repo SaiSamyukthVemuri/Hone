@@ -401,7 +401,7 @@ function PaymentForm({
         </p>
         <button
           type="button"
-          onClick={onCheckAgain}
+          onClick={() => void onCheckAgain()}
           disabled={phase === "rechecking"}
           className="self-start px-5 py-2 text-[12px] font-medium uppercase disabled:opacity-50"
           style={{
@@ -425,7 +425,7 @@ function PaymentForm({
   }
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+    <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-3">
       {introCopy && (
         <p
           className="text-[13px] leading-[1.5]"

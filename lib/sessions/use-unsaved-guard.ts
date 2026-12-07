@@ -64,7 +64,7 @@ export function registeredGuardCount(): number {
 }
 
 function askFirst(proceed: () => void) {
-  const first = registry.values().next().value as Registered | undefined;
+  const first = registry.values().next().value;
   first?.attempt.current(proceed, registry.size);
 }
 
@@ -94,7 +94,7 @@ function installCoordinator(): () => void {
       window.location.assign(href);
     });
   }
-  let here = currentHistoryIndex(window as never);
+  let here = currentHistoryIndex(window);
   let ownMove = false;
   let ownMoveTimer: ReturnType<typeof setTimeout> | undefined;
   function armOwnMove() {
@@ -113,10 +113,10 @@ function installCoordinator(): () => void {
     if (ownMove) {
       ownMove = false;
       clearTimeout(ownMoveTimer);
-      here = currentHistoryIndex(window as never) ?? here;
+      here = currentHistoryIndex(window) ?? here;
       return;
     }
-    const there = currentHistoryIndex(window as never);
+    const there = currentHistoryIndex(window);
     const delta = historyDelta(here, there);
     if (delta === 0) return;
     moveHistory(-delta);
@@ -128,7 +128,7 @@ function installCoordinator(): () => void {
   if (here === null) {
     try {
       window.history.replaceState({ ...(window.history.state ?? {}), [GUARD_INDEX_KEY]: window.history.length }, "");
-      here = currentHistoryIndex(window as never);
+      here = currentHistoryIndex(window);
     } catch {
     }
   }

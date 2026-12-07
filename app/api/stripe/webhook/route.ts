@@ -237,6 +237,7 @@ async function handleStripeEvent(
   event: Stripe.Event,
   ctx: { studioId: string | null; stripeAccountId: string | null; livemode: boolean },
 ): Promise<Record<string, unknown>> {
+  // eslint-disable-next-line @typescript-eslint/switch-exhaustiveness-check -- Stripe.Event has ~250 types; the default deliberately ignores every unhandled one
   switch (event.type) {
     case "account.updated":
     case "capability.updated": {
@@ -317,7 +318,7 @@ async function handleStripeEvent(
     }
 
     case "setup_intent.setup_failed": {
-      const si = event.data.object as Stripe.SetupIntent;
+      const si = event.data.object;
       return {
         eventType: event.type,
         setupIntentId: si.id,

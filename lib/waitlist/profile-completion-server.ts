@@ -26,6 +26,7 @@ function outcomeFor(result: string | null): CompletionOutcome {
       return { ok: false, code: "invalid_submission" };
     case "refused":
       return { ok: false, code: "not_authorized" };
+    case null:
     default:
       return { ok: false, code: "unavailable" };
   }

@@ -44,7 +44,7 @@ export function BusinessMenu() {
       ref={rootRef}
       className="relative"
       onBlur={(e) => {
-        if (open && e.relatedTarget && !rootRef.current?.contains(e.relatedTarget as Node)) setOpenedOn(undefined);
+        if (open && e.relatedTarget && !rootRef.current?.contains(e.relatedTarget)) setOpenedOn(undefined);
       }}
     >
       <button

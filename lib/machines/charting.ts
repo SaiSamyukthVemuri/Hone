@@ -49,6 +49,8 @@ export function observationSourceLabel(
       return "entered by hand";
     case "estimated":
       return "estimated";
+    case undefined:
+    case null:
     default:
       return "";
   }

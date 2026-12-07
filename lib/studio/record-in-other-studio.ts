@@ -30,6 +30,6 @@ export async function findRecordInOtherStudio(
     .in("studio_id", others.map((m) => m.studioId))
     .maybeSingle();
   if (error || !data) return null;
-  const holder = (data as { studio_id: unknown }).studio_id;
+  const holder = data.studio_id;
   return others.find((m) => m.studioId === holder) ?? null;
 }

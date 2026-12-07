@@ -38,7 +38,7 @@ export function validateSubmittedReadings(
       installedOptions: device.installedOptions,
       catalogue: catalogueForRuntime(),
     };
-    const first: number | null = channels.length > 0 ? channels[0]! : null;
+    const first: number | null = channels.length > 0 ? channels[0] : null;
     const checked = validateReading(reading(first), options);
     if (!checked.ok) return { error: checked.message };
     for (const channel of channels.slice(1)) {

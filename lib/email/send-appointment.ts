@@ -751,7 +751,7 @@ export function resolveOperationPortalEnabled(read: VisibilityRead): boolean {
 export function resolveOperationStudioManaged(read: VisibilityRead): boolean {
   if (read.error) return true;
   if (!read.data) return true;
-  return studioManagesAppointments(read.data as object);
+  return studioManagesAppointments(read.data);
 }
 
 export function buildAppointmentEmailOperationPayload(projection: EmailOperationRender, purpose: "reminder_24h" | "reminder_2h", appointmentId: string, addressVisibility: unknown, nameFields: ClientIdentityFields | undefined, portalEnabled: boolean, studioManaged = false): EmailPayload | null {

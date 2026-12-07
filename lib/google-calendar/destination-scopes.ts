@@ -24,6 +24,8 @@ export function requiredEventScopesForDestination(
       return [CALENDAR_APP_CREATED_SCOPE];
     case "existing_owned":
       return [CALENDAR_EVENTS_OWNED_SCOPE];
+    case undefined:
+    case null:
     default:
       return null;
   }

@@ -50,7 +50,7 @@ async function findUploadInStudio(
     .eq("studio_id", studioId)
     .maybeSingle();
   if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
-  return (data as ExistingUpload | null) ?? null;
+  return data ?? null;
 }
 
 function isSameUpload(

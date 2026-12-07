@@ -10,11 +10,9 @@ import {
   ASSIGNED_ELSEWHERE_RAISED,
   classifyAppointmentForStart,
   sessionStartRefusalHref,
-  type StartAppointmentLookup,
 } from "@/lib/sessions/session-start-refusal";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
-import type { Modality } from "@/lib/types/database";
 import { captureServerEvent } from "@/lib/analytics/server";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -58,7 +56,7 @@ export async function startSessionAction(formData: FormData): Promise<void> {
     if (apptErr) {
       throw new Error(`Failed to verify appointment: ${dbErrorCode(apptErr)}`);
     }
-    const decided = classifyAppointmentForStart(appt as StartAppointmentLookup | null, { studioId: studio.id, clientId, practitionerId: practitioner.id });
+    const decided = classifyAppointmentForStart(appt, { studioId: studio.id, clientId, practitionerId: practitioner.id });
     if (decided.refusal) {
       redirect(sessionStartRefusalHref(clientId, appointmentIdRaw, decided.refusal));
     }
@@ -69,7 +67,7 @@ export async function startSessionAction(formData: FormData): Promise<void> {
   const rpcSpan = startPerfSpan("session-start.rpc");
   let { data: startRows, error: startErr } = await supabase.rpc("start_session", {
     p_client_id: clientId,
-    p_modality: modality as Modality,
+    p_modality: modality,
     p_appointment_id: appointmentId,
     p_coalesce_minutes: COALESCE_MINUTES,
     p_studio_id: studio.id,
@@ -87,7 +85,7 @@ export async function startSessionAction(formData: FormData): Promise<void> {
     );
     ({ data: startRows, error: startErr } = await supabase.rpc("start_session", {
       p_client_id: clientId,
-      p_modality: modality as Modality,
+      p_modality: modality,
       p_appointment_id: appointmentId,
       p_coalesce_minutes: COALESCE_MINUTES,
     }));

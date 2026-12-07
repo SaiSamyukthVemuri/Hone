@@ -28,7 +28,7 @@ async function getReceptionists(studioId: string): Promise<ReceptionistRow[]> {
     .order("active", { ascending: false })
     .order("display_name", { ascending: true });
   if (error) throw new Error(`Failed to load the front desk team: ${dbErrorCode(error)}`);
-  return (data ?? []) as ReceptionistRow[];
+  return (data ?? []);
 }
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";

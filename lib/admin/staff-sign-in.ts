@@ -127,17 +127,17 @@ export async function loadStaffSignIns(admin: SupabaseClient, studioId: string):
     ]);
     if (pracs.error || recs.error) return { staff: [], truncated: false, unavailable: true, pendingInvites: null };
     members = [
-      ...((pracs.data ?? []) as Array<{ id: string; display_name: string; role: string; active: boolean; user_id: string | null }>).map((p) => ({
+      ...((pracs.data ?? []) as Array<{ id: string; display_name: string; role: string; active: boolean; user_id: string | null }>).map((p): Member => ({
         key: `p:${p.id}`,
         displayName: p.display_name,
-        role: (p.role === "owner" ? "owner" : "practitioner") as StaffRole,
+        role: p.role === "owner" ? "owner" : "practitioner",
         active: p.active === true,
         userId: p.user_id,
       })),
-      ...((recs.data ?? []) as Array<{ id: string; display_name: string; active: boolean; user_id: string | null }>).map((r) => ({
+      ...((recs.data ?? []) as Array<{ id: string; display_name: string; active: boolean; user_id: string | null }>).map((r): Member => ({
         key: `r:${r.id}`,
         displayName: r.display_name,
-        role: "receptionist" as StaffRole,
+        role: "receptionist",
         active: r.active === true,
         userId: r.user_id,
       })),

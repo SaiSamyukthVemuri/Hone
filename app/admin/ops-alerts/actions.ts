@@ -79,7 +79,7 @@ export async function resolveOpsAlertAction(
 
   const practitionerId =
     !practitionerLookupError && practitionerRows && practitionerRows.length === 1
-      ? (practitionerRows[0] as { id: string }).id
+      ? practitionerRows[0].id
       : null;
 
   const { error } = await admin

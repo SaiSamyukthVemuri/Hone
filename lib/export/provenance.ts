@@ -42,9 +42,9 @@ export async function fetchExportRows<T>(
   makePage: PageFactory<T>,
   opts: FetchAllRowsOptions<T> = {},
 ): Promise<ExportRead<T>> {
-  let observed: string | null = null;
-  let disagreement: string | null = null;
-  let unreadable = false;
+  let observed = null as string | null;
+  let disagreement = null as string | null;
+  let unreadable = false as boolean;
 
   const observedPage: PageFactory<T> = (from, to) => {
     const page = makePage(from, to);

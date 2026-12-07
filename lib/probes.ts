@@ -200,6 +200,13 @@ function buildDisplayLabel(o: {
   return `${o.brand} · ${o.material} · ${o.pieceType} · ${o.label}`;
 }
 
+function claimUniqueKey(seen: Set<string>, key: string): void {
+  if (seen.has(key)) {
+    throw new Error(`Duplicate probe option key generated: ${key}`);
+  }
+  seen.add(key);
+}
+
 function expand(): ReadonlyArray<ProbeOption> {
   const out: ProbeOption[] = [];
   const seen = new Set<string>();
@@ -216,10 +223,7 @@ function expand(): ReadonlyArray<ProbeOption> {
             size: sizeSpec.size,
             length,
           });
-          if (seen.has(key)) {
-            throw new Error(`Duplicate probe option key generated: ${key}`);
-          }
-          seen.add(key);
+          claimUniqueKey(seen, key);
           out.push({
             key,
             brand: spec.brand,

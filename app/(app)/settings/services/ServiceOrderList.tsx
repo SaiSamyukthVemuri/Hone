@@ -44,7 +44,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
       action={saveAction as unknown as (data: FormData) => Promise<void>}
       className="@container/editor"
       aria-busy={pending}
-      onSubmitCapture={async (event) => {
+      onSubmitCapture={(event) => void (async () => {
         event.preventDefault();
         event.stopPropagation();
         if (submitting.current) return;
@@ -64,7 +64,7 @@ export function ServiceSaveForm({ serviceId = CREATE, title, saveAction, childre
           setPending(false);
           setSaving(serviceId, false);
         }
-      }}
+      })()}
     >
       <fieldset disabled={pending} className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-4">

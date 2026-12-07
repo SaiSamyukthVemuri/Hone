@@ -42,7 +42,7 @@ export function OverInviteForm({
   return (
     <div className="flex flex-col gap-4">
       <OverInviteConfirm
-        action={formAction as unknown as (formData: FormData) => void}
+        action={formAction}
         preview={preview}
         batchKey={batchKey}
         notice={notice}

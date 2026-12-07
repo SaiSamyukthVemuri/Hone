@@ -58,7 +58,7 @@ export async function searchWaitlistEntries(studioId: string, query: string): Pr
       .order("id", { ascending: true })
       .limit(SEARCH_LIMIT + 1);
     if (error || !Array.isArray(data)) return { kind: "unknown" };
-    const hits = hitsFromRows(data as Array<Record<string, unknown>>);
+    const hits = hitsFromRows(data);
     return { kind: "ok", hits: hits.slice(0, SEARCH_LIMIT), capped: hits.length > SEARCH_LIMIT };
   } catch {
     return { kind: "unknown" };
@@ -75,7 +75,7 @@ export function mergeReleased(expiredRows: ReadonlyArray<RowWithTime>, releasedR
     rows.flatMap((r) => {
       const h = hitFromRow(r);
       if (!h) return [];
-      const t = typeof r[col] === "string" ? Date.parse(r[col] as string) : NaN;
+      const t = typeof r[col] === "string" ? Date.parse(r[col]) : NaN;
       return [{ h, t: Number.isNaN(t) ? -Infinity : t }];
     });
   const all = [...withTime(expiredRows, "expired_at"), ...withTime(releasedRows, "released_at")];
@@ -97,7 +97,7 @@ export async function listReleasedEntries(studioId: string): Promise<ReleasedLis
         .limit(RELEASED_LIMIT + 1);
     const [expired, released] = await Promise.all([read("expired", "expired_at"), read("released", "released_at")]);
     if (expired.error || released.error || !Array.isArray(expired.data) || !Array.isArray(released.data)) return { kind: "unknown" };
-    const merged = mergeReleased(expired.data as RowWithTime[], released.data as RowWithTime[]);
+    const merged = mergeReleased(expired.data, released.data);
     return { kind: "ok", ...merged };
   } catch {
     return { kind: "unknown" };
@@ -140,7 +140,7 @@ export async function listArchivedEntries(studioId: string): Promise<ArchivedLis
       .order("id", { ascending: true })
       .limit(ARCHIVED_LIMIT + 1);
     if (error || !Array.isArray(data)) return { kind: "unknown" };
-    const entries = archivedFromRows(data as Array<Record<string, unknown>>);
+    const entries = archivedFromRows(data);
     return { kind: "ok", entries: entries.slice(0, ARCHIVED_LIMIT), capped: entries.length > ARCHIVED_LIMIT };
   } catch {
     return { kind: "unknown" };

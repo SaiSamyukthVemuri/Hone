@@ -15,19 +15,6 @@ export type PaymentReceiptViewResult =
   | { ok: true; document: ReceiptDocument }
   | { ok: false; reason: "not_authorized" | "not_found" | "not_viewable" };
 
-type AttemptRow = {
-  id: string;
-  client_id: string;
-  charge_reason: string | null;
-  amount_cents: number;
-  currency: string;
-  status: string;
-  stripe_livemode: boolean;
-  stripe_payment_intent_id: string | null;
-  stripe_charge_id: string | null;
-  charged_at: string | null;
-  client_payment_method_id: string | null;
-};
 
 async function readSignedInLegalName(clientId: string): Promise<string | null> {
   try {
@@ -59,7 +46,7 @@ export async function loadPaymentReceiptView(args: {
     .eq("client_id", args.clientId)
     .maybeSingle();
   if (!attemptRow) return { ok: false, reason: "not_found" };
-  const attempt = attemptRow as AttemptRow;
+  const attempt = attemptRow;
   if (
     attempt.status !== "succeeded" ||
     !attempt.stripe_payment_intent_id ||

@@ -85,7 +85,7 @@ export async function checkOverdueDisinfectantAlerts(
       safeLog.warn("[disinfectant-check]", { event: "disinfectant_check_unavailable", code: dbErrorCode(error) });
       return { status: "unavailable" };
     }
-    return { status: "ok", alerts: computeOverdueDisinfectantAlerts((data ?? []) as DisinfectantRow[], todayYmd) };
+    return { status: "ok", alerts: computeOverdueDisinfectantAlerts((data ?? []), todayYmd) };
   } catch (thrown) {
     safeLog.warn("[disinfectant-check]", { event: "disinfectant_check_unavailable", code: thrownErrorClass(thrown) });
     return { status: "unavailable" };

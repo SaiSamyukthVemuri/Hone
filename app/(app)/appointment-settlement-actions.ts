@@ -11,7 +11,6 @@ import {
   isPractitionerMethod,
   isSettlementMethod,
   SETTLEMENT_RESULT_MESSAGE,
-  type SettlementMethod,
   type SettlementResultCode,
 } from "@/lib/billing/settlement-types";
 
@@ -277,7 +276,7 @@ export async function supersedeAppointmentSettlementAction(
   const { data, error } = await supabase.rpc("supersede_appointment_settlement", {
     p_studio_id: studioId,
     p_expected_settlement_id: settlementId,
-    p_method: method as SettlementMethod,
+    p_method: method,
     p_amount_cents: amountCents,
     p_reason: reason,
     p_note: note,

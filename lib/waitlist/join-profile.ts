@@ -365,7 +365,7 @@ export function completionDraftFromStored(
   const areas = stored.treatmentAreaIds;
   const usableAreas: ReadonlyArray<TreatmentAreaId> =
     Array.isArray(areas) && areas.every(isTreatmentAreaId)
-      ? (areas as ReadonlyArray<TreatmentAreaId>)
+      ? areas
       : [];
   return {
     firstName: (stored.firstName ?? "").trim(),

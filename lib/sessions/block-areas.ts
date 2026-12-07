@@ -44,6 +44,8 @@ export function legacySideToLaterality(
       return "bilateral";
     case "center":
       return "midline";
+    case undefined:
+    case null:
     default:
       return "not_applicable";
   }

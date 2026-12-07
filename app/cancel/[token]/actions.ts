@@ -235,12 +235,14 @@ export async function publicCancelAppointmentAction(
         notificationUnconfirmed = true;
       } else if (apptStudio) {
         const seen = new Set<string>();
-        let anyRefused = false;
-        let anyAccepted = false;
-        for (const owner of owners) {
+        const recipients = owners.flatMap((owner) => {
           const to = typeof owner.email === "string" ? owner.email.trim() : "";
-          if (!to || seen.has(to.toLowerCase())) continue;
+          if (!to || seen.has(to.toLowerCase())) return [];
           seen.add(to.toLowerCase());
+          return [{ owner, to }];
+        });
+        const accepted: boolean[] = [];
+        for (const { owner, to } of recipients) {
           const sent = await sendCancellationEmail({
             nameReader: admin,
             appointmentId: resolved.appointment_id,
@@ -256,10 +258,9 @@ export async function publicCancelAppointmentAction(
             reason: reasonLabel,
             isClient: false,
           });
-          if (sent.ok) anyAccepted = true;
-          else anyRefused = true;
+          accepted.push(sent.ok);
         }
-        notificationUnconfirmed = anyRefused || !anyAccepted;
+        notificationUnconfirmed = accepted.includes(false) || !accepted.includes(true);
       }
     }
   } catch {

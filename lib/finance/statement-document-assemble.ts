@@ -82,13 +82,11 @@ export function assembleClientInputs(input: AssembleInput): AssembleResult {
     const legacy = legacyBy.get(a.id) ?? [];
     const hasMoney = lines.some((l) => l.kind !== "excluded");
     const eligibility = classifyEligibility({ status: a.status, startsAt: a.startsAt, hasFeeRecord: hasMoney }, input.nowIso);
-    if (eligibility === "off_document") {
-      if (hasMoney) {
-        offDocumentWithMoney += 1;
-        for (const l of lines) if (COLLECTED_KINDS.includes(l.kind) && typeof l.cents === "number") offDocumentCollectedCents += l.cents;
-      }
-      continue;
+    if (eligibility === "off_document" && hasMoney) {
+      offDocumentWithMoney += 1;
+      for (const l of lines) if (COLLECTED_KINDS.includes(l.kind) && typeof l.cents === "number") offDocumentCollectedCents += l.cents;
     }
+    if (eligibility === "off_document") continue;
 
     const realCards = cards.filter((c) => classifyCardRow(c, input.studioCurrency).kind !== "excluded");
     const realLegacy = legacy.filter((l) => classifyLegacyFeeRow(l, input.studioCurrency).kind !== "excluded");

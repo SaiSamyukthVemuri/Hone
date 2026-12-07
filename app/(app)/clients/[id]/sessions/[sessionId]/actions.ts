@@ -330,7 +330,7 @@ export async function addElectrolysisEntryAction(
     return { ok: false, code: "unverified", entryId, error: CHIPS_UNVERIFIED_ERROR };
   }
   const verdict = verifyStoredChips(
-    (verifyRow as { observation_chips: unknown }).observation_chips,
+    verifyRow.observation_chips,
     observationChips,
   );
   if (!verdict.ok) {

@@ -151,6 +151,7 @@ function scopeGuardMessage(code: string | undefined): string | null {
       return "That practitioner is no longer active. Choose an active practitioner, or make this item apply to all practitioners.";
     case "23503":
       return "That practitioner does not belong to this studio.";
+    case undefined:
     default:
       return null;
   }

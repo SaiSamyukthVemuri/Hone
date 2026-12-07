@@ -61,7 +61,7 @@ export async function shouldShowReviewLink(studioId: string, client?: Db): Promi
       if (ids.size >= CANDIDATE_LIMIT) return true;
     }
     if ((sres.data ?? []).length < SESSION_PAGE) break;
-    cursor = hit.length ? hit[hit.length - 1]! : cursor;
+    cursor = hit.length ? hit[hit.length - 1] : cursor;
     if (!cursor) return true;
   }
 

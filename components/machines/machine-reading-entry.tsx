@@ -269,7 +269,7 @@ export function MachineReadingEntry({
           type="button"
           variant="primary"
           size="md"
-          onClick={submit}
+          onClick={() => void submit()}
           disabled={pending || !ready || submissionHeld}
           pending={pending}
           busyLabel="Saving…"
@@ -284,7 +284,7 @@ export function MachineReadingEntry({
         )}
         {issues.length > 0 && (
           <span className="text-xs text-amber-700 dark:text-amber-500" role="status">
-            {issues[0]!.problem}
+            {issues[0].problem}
           </span>
         )}
         {partial.length > 0 && (

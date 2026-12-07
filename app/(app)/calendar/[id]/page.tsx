@@ -35,7 +35,6 @@ import { AppointmentOutcomeRepair } from "../AppointmentOutcomeRepair";
 import { AppointmentNotesEditor } from "../AppointmentNotesEditor";
 import { loadAppointmentRepairStateAction } from "../appointment-repair-actions";
 import type {
-  RevertibleStatus,
   AppointmentRepairState,
 } from "../appointment-repair-contract";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
@@ -212,11 +211,7 @@ export default async function AppointmentDetailPage({
       })
     : null;
 
-  const typedStatus = data.status as
-    | "confirmed"
-    | "completed"
-    | "cancelled"
-    | "no_show";
+  const typedStatus = data.status;
 
   const checkoutStates =
     isOwner && typedStatus === "completed"
@@ -280,9 +275,7 @@ export default async function AppointmentDetailPage({
         `Failed to load linked session: ${dbErrorCode(linkedSessionRes.error)}`,
       );
     }
-    linkedSession = (linkedSessionRes.data ?? null) as
-      | Pick<Session, "id" | "started_at" | "modality">
-      | null;
+    linkedSession = (linkedSessionRes.data ?? null);
 
     clinicalNotesSummary = clinicalNotesRes;
 
@@ -420,7 +413,7 @@ export default async function AppointmentDetailPage({
       {repairState && isTerminalOutcome && (
         <AppointmentOutcomeRepair
           appointmentId={id}
-          status={typedStatus as RevertibleStatus}
+          status={typedStatus}
           repairState={repairState}
         />
       )}

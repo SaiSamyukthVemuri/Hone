@@ -525,6 +525,7 @@ function pickScope(sc: DocumentScope) {
       return { kind: "range" as const, startLocal: sc.startLocal, endLocalInclusive: sc.endLocalInclusive };
     case "visits":
       return { kind: "visits" as const, visitCount: new Set(sc.appointmentIds).size };
+    case "full_history":
     default:
       return { kind: "full_history" as const };
   }

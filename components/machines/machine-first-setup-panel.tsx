@@ -478,7 +478,7 @@ function MachineFirstSetupPanelImpl({
       )}
       {savedUnavailable && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="machine-saved-unavailable">
-          {unitNames[savedDeviceId as string] ?? "This area's machine"} is saved on this area but is no longer available. Its settings stay as recorded.
+          {unitNames[savedDeviceId] ?? "This area's machine"} is saved on this area but is no longer available. Its settings stay as recorded.
         </p>
       )}
       {scope && nativeLocked && (
@@ -632,7 +632,7 @@ function MachineFirstSetupPanelImpl({
               blockId={blockId}
               deviceId={chosen.device.deviceId}
               recordedGroups={recordedSetup}
-              onRecord={recordAndCount!}
+              onRecord={recordAndCount}
               submissionHeld={selectionPending || submissionBlocked || settingDraftFrozen}
             />
           ) : (

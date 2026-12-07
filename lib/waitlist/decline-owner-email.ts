@@ -73,7 +73,7 @@ async function claim(admin: SupabaseClient, row: Row, now: Date): Promise<Row | 
   if (row.status === "sending") q = row.claimed_at ? q.eq("claimed_at", row.claimed_at) : q.is("claimed_at", null);
   const { data, error } = await q.select(COLUMNS);
   if (error || !Array.isArray(data) || data.length !== 1) return null;
-  return data[0] as Row;
+  return data[0];
 }
 
 async function settle(
@@ -296,7 +296,7 @@ export async function getDeclineEmailStatus(admin: SupabaseClient, studioId: str
       if (fresh.length > 0) {
         const st = await readFollowUpStatuses(studioId, actorUserId, fresh);
         if (st.kind !== "ok") return { kind: "unknown" };
-        for (const id of fresh) if (st.byInvitation.get(id) === "open") open += 1;
+        open += fresh.filter((id) => st.byInvitation.get(id) === "open").length;
         if (open >= DECLINE_OWNER_EMAIL_FAILED_NOTICE_CAP) return { kind: "ok", failed: DECLINE_OWNER_EMAIL_FAILED_NOTICE_CAP, atLeast: true };
       }
       if (rows.length < DECLINE_OWNER_EMAIL_FAILED_NOTICE_PAGE_ROWS) return { kind: "ok", failed: open };

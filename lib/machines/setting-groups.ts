@@ -185,7 +185,7 @@ export function draftBlocking(
     profile,
     groups.map((g) => ({ groupId: g.id, channels: g.channels, readings: {} })),
   );
-  if (issues.length > 0) return issues[0]!.problem;
+  if (issues.length > 0) return issues[0].problem;
 
   const partial = groups.filter(
     (g) => groupReadiness(fieldGroups, g) === "partial",

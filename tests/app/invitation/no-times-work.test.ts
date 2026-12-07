@@ -99,7 +99,7 @@ describe("the command wrappers", () => {
 describe("the contact choice on the answers action (validation only, HON-7)", () => {
   it("is optional, checked before the command, and never reaches it", () => {
     expect(answers).toMatch(/contact\?: ContactChoiceInput/);
-    const check = answers.indexOf("resolveContactChoice(sent as ContactChoiceInput, null)");
+    const check = answers.indexOf("resolveContactChoice(sent, null)");
     const command = answers.indexOf("declineWithAnswers({");
     expect(check).toBeGreaterThan(answers.indexOf("validateNoTimesWork"));
     expect(check).toBeGreaterThan(-1);
@@ -111,7 +111,7 @@ describe("the contact choice on the answers action (validation only, HON-7)", ()
     const guard = answers.indexOf("const plain = typeof sent");
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(answers.indexOf("resolveContactChoice(sent"));
-    expect(answers).toMatch(/sent !== undefined && \(!plain \|\| !resolveContactChoice\(sent as ContactChoiceInput, null\)\.ok\)/);
+    expect(answers).toMatch(/sent !== undefined && \(!plain \|\| !resolveContactChoice\(sent, null\)\.ok\)/);
   });
   it("refuses with a class-only notice and echoes no number", () => {
     expect(answers).toMatch(/"contact_invalid"/);

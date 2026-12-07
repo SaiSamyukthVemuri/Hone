@@ -56,7 +56,7 @@ export function CopyButton({
 
   return (
     <>
-      <Button id={buttonId} variant={variant} size={size} onClick={onClick} aria-label={ariaLabel} className={className}>
+      <Button id={buttonId} variant={variant} size={size} onClick={() => void onClick()} aria-label={ariaLabel} className={className}>
         {announce === "copied" ? copiedLabel : label}
       </Button>
       <span role="status" aria-live="polite" className={announce === "failed" ? "basis-full text-xs text-neutral-600 dark:text-neutral-400" : "sr-only"}>

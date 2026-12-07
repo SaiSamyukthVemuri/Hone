@@ -53,7 +53,7 @@ export function NextVisitNoteForm({
   function guardedSave(): Promise<SaveOutcome> {
     return runSave().catch(() => {
       setStatus({ kind: "error", message: "That did not save." });
-      return { status: "unknown" } as SaveOutcome;
+      return { status: "unknown" };
     });
   }
   function startSave(): Promise<SaveOutcome> {

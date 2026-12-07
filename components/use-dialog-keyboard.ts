@@ -66,8 +66,8 @@ export function dialogTabTarget(
   shiftKey: boolean,
 ): HTMLElement | null {
   if (focusables.length === 0) return null;
-  const first = focusables[0]!;
-  const last = focusables[focusables.length - 1]!;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
   if (!focusables.includes(active as HTMLElement)) return shiftKey ? last : first;
   if (shiftKey && active === first) return last;
   if (!shiftKey && active === last) return first;

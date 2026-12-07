@@ -26,6 +26,7 @@ export function userFacingDbFailure(what: string, error: unknown, event: string)
       return `Could not ${what} because the change conflicts with existing records.`;
     case "invalid":
       return `Could not ${what} because a value could not be accepted. Check the values and try again.`;
+    case "generic":
     default:
       return `Could not ${what}. Try again, and contact support if it keeps happening.`;
   }

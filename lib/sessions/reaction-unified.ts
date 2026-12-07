@@ -7,7 +7,6 @@ import {
   reactionTypeLabel,
   safetyResponseSeverityPeer,
   NOTABLE_REACTION_LABELS,
-  type ReactionType,
 } from "@/lib/sessions/clinical-response";
 
 function severityRank(label: string): number {
@@ -36,7 +35,7 @@ export function unifiedReactionLabels(
     }
   };
   if (reactionType && isReactionType(reactionType)) {
-    add(reactionTypeLabel(reactionType as ReactionType));
+    add(reactionTypeLabel(reactionType));
   }
   for (const chips of observationChipsList) {
     for (const label of reactionLabelsFromChips(chips)) add(label);

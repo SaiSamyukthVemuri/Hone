@@ -61,6 +61,7 @@ function SignInCell({ s }: { s: StaffSignInState }) {
       return <span className="text-neutral-500">Never signed in</span>;
     case "account_removed":
       return <span className="text-neutral-500">Account removed</span>;
+    case "unknown":
     default:
       return <span className="text-neutral-500">Unknown</span>;
   }

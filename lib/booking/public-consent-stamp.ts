@@ -29,7 +29,7 @@ export async function stampPublicBookingConsent(
       .eq("id", clientId)
       .maybeSingle();
     if (readErr || !current) return { result: "error", code: readErr?.code ?? null };
-    const row = current as { sms_consent_at: string | null; sms_opted_out_at: string | null };
+    const row = current;
     return {
       result: "already_recorded",
       smsConsentAt: row.sms_consent_at ?? null,

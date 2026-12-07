@@ -152,7 +152,7 @@ export async function callCommand(fn: CommandName, args: Record<string, unknown>
     if (error) return { result: "unavailable", id: null, state: null };
     const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
     if (!row || typeof row.result !== "string") return { result: "unavailable", id: null, state: null };
-    const id = [row.payment_id, row.refund_id, row.attempt_id, row.bill_id].find((v) => typeof v === "string") as string | undefined;
+    const id = [row.payment_id, row.refund_id, row.attempt_id, row.bill_id].find((v) => typeof v === "string");
     return { result: row.result, id: id ?? null, state: typeof row.state === "string" ? row.state : typeof row.status === "string" ? row.status : null };
   } catch {
     return { result: "unavailable", id: null, state: null };

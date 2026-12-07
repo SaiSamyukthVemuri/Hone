@@ -383,6 +383,39 @@ const eslintConfig = [
     },
   },
   {
+    files: ["app/**/*.{ts,tsx}", "lib/**/*.{ts,tsx}", "components/**/*.{ts,tsx}"],
+    languageOptions: {
+      // The lint-probe tests lint virtual, never-on-disk `__*_probe` files
+      // through this config; the project service only knows files on disk, so
+      // those names parse in the default project instead of failing as fatal.
+      parserOptions: {
+        projectService: {
+          allowDefaultProject: [
+            "app/__*_probe.ts",
+            "app/(app)/financials/__*_probe.ts",
+            "components/__*_probe.tsx",
+            "lib/finance/__*_probe.ts",
+          ],
+        },
+        tsconfigRootDir: __dirname,
+      },
+    },
+    rules: {
+      "@typescript-eslint/no-floating-promises": "error",
+      "@typescript-eslint/no-misused-promises": "error",
+      "@typescript-eslint/await-thenable": "error",
+      "@typescript-eslint/no-unsafe-return": "error",
+      "@typescript-eslint/only-throw-error": "error",
+      "@typescript-eslint/restrict-template-expressions": ["error", { allowNumber: true }],
+      "@typescript-eslint/switch-exhaustiveness-check": [
+        "error",
+        { considerDefaultExhaustiveForUnions: false, requireDefaultForNonUnion: false },
+      ],
+      "@typescript-eslint/no-unnecessary-type-assertion": "error",
+      "max-depth": ["error", 4],
+    },
+  },
+  {
     files: ["{app,components,lib,scripts}/**/*.{ts,tsx,js,jsx,mjs,cjs}"],
     plugins: { "hone-comments": commentsPlugin },
     rules: { "hone-comments/no-comments": "error" },

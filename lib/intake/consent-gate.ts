@@ -55,7 +55,7 @@ async function loadLiveIntakeConsentTemplates(
   }
   return (data ?? []).filter((row) =>
     isIntakeConsentCollectedFormType(row.form_type),
-  ) as LiveConsentTemplateRow[];
+  );
 }
 
 export type IntakeConsentPortalCompletion = {

@@ -53,7 +53,7 @@ export async function getActivePractitioners(
     .order("role", { ascending: true })
     .order("display_name", { ascending: true });
   if (error) throw new Error(`Failed to load practitioners: ${dbErrorCode(error)}`);
-  return (data ?? []) as ScopePractitioner[];
+  return (data ?? []);
 }
 
 export function resolveScope(

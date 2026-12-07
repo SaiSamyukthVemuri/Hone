@@ -4,7 +4,6 @@ import {
   isReactionType,
   isReactionChipLabel,
   reactionTypeLabel,
-  type ReactionType,
 } from "@/lib/sessions/clinical-response";
 
 const NO_REACTION_LABEL = reactionTypeLabel("none");
@@ -138,7 +137,7 @@ export function mergeReactionIntoChips(
 ): string[] {
   const chips = normalizeChips(observationChips);
   if (reactionType && isReactionType(reactionType)) {
-    const label = reactionTypeLabel(reactionType as ReactionType);
+    const label = reactionTypeLabel(reactionType);
     if (!isChipSelected(chips, label)) chips.push(label);
   }
   return chips;

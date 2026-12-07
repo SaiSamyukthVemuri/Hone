@@ -141,6 +141,21 @@ export function invitationRefusalCopy(code: DefiniteInviteToBookRefusal): string
       return PENDING_OWNER_REVIEW_COPY;
     case "previously_declined":
       return PREVIOUSLY_DECLINED_COPY;
+    case "not_claimed":
+    case "invalid_input":
+    case "unknown_studio":
+    case "invalid_ttl":
+    case "not_releasable":
+    case "not_expired":
+    case "not_invited":
+    case "not_waiting":
+    case "not_requeueable":
+    case "already_active":
+    case "already_removed":
+    case "release_required":
+    case "not_removable":
+    case "not_admissible":
+    case "scope_not_supported":
     default:
       return "No invitation was created. Please try again, or contact support if this continues.";
   }

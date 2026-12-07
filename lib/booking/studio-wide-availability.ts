@@ -89,7 +89,7 @@ export async function getStudioWideDaySafe(
     .eq("day_of_week", dayOfWeek)
     .is("practitioner_id", null)
     .maybeSingle();
-  if (!scoped.error) return (scoped.data as WindowRow | null) ?? null;
+  if (!scoped.error) return scoped.data ?? null;
   if (!isUndefinedColumn(scoped.error)) failClosed(scoped.error, "day");
   warnColumnAbsent("day");
   const legacy = await supabase
@@ -99,7 +99,7 @@ export async function getStudioWideDaySafe(
     .eq("day_of_week", dayOfWeek)
     .maybeSingle();
   if (legacy.error) failClosed(legacy.error, "day");
-  return (legacy.data as WindowRow | null) ?? null;
+  return legacy.data ?? null;
 }
 
 export async function getStudioWideOverrideDaySafe(
@@ -114,7 +114,7 @@ export async function getStudioWideOverrideDaySafe(
     .eq("effective_date", effectiveDate)
     .is("practitioner_id", null)
     .maybeSingle();
-  if (!scoped.error) return (scoped.data as WindowRow | null) ?? null;
+  if (!scoped.error) return scoped.data ?? null;
   if (!isUndefinedColumn(scoped.error)) failClosed(scoped.error, "override_day");
   warnColumnAbsent("override_day");
   const legacy = await supabase
@@ -124,5 +124,5 @@ export async function getStudioWideOverrideDaySafe(
     .eq("effective_date", effectiveDate)
     .maybeSingle();
   if (legacy.error) failClosed(legacy.error, "override_day");
-  return (legacy.data as WindowRow | null) ?? null;
+  return legacy.data ?? null;
 }

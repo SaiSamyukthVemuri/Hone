@@ -18,5 +18,5 @@ export async function findPendingInvitationId(
     .eq("status", "pending")
     .maybeSingle();
   if (error) return { id: null, failed: true };
-  return { id: (data as { id: string } | null)?.id ?? null, failed: false };
+  return { id: data?.id ?? null, failed: false };
 }

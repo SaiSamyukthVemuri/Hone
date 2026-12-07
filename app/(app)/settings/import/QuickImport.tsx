@@ -83,7 +83,7 @@ export function QuickImport({ template }: { template: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <Button onClick={onCopyTemplate}>
+        <Button onClick={() => void onCopyTemplate()}>
           {copied ? "Template copied" : "Copy template"}
         </Button>
         <label className="flex items-center gap-2 text-sm">

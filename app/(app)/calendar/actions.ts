@@ -74,6 +74,7 @@ function bookingResultMessage(result: string | undefined): string {
     case "studio_not_found":
     case "invalid_studio":
       return "Could not create the appointment. Please try again.";
+    case undefined:
     default:
       return "Could not create the appointment. Please try again.";
   }
@@ -682,7 +683,7 @@ export async function fetchLastServiceForClientAction(
       logBookingDbError("last_service", "query", dbErrorCode(error));
       throw new Error("last_service_query_failed");
     }
-    return (data as Row | null) ?? null;
+    return data ?? null;
   }
 
   try {

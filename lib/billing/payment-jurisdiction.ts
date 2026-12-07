@@ -80,6 +80,8 @@ export function accountCountryBlockingReason(
       return "Stripe has reported conflicting countries for the studio's Stripe account. No charge can be prepared until Hone support resolves it.";
     case "unobserved_refused":
       return "Hone has not yet confirmed the country of the studio's Stripe account. Refresh the Stripe status in Settings, then try again.";
+    case "match":
+    case "unobserved_legacy_ca":
     default:
       return null;
   }

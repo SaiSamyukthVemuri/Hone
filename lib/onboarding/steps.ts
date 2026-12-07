@@ -139,6 +139,9 @@ function isDataStepDone(
       return s.hasAvailability;
     case "booking":
       return s.isPubliclyBookable && s.bookingReadiness.state === "ready";
+    case "done":
+    case "welcome":
+    case "payments":
     default:
       return false;
   }

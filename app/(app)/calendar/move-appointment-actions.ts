@@ -371,6 +371,7 @@ export async function moveAppointmentAction(input: {
         error:
           "This appointment's practitioner is no longer active or eligible. Reassign it to an active practitioner to move it.",
       };
+    case undefined:
     default:
       return { ok: false, error: "We couldn't move the appointment. Please try again." };
   }

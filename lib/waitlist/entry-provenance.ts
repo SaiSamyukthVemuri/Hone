@@ -55,6 +55,8 @@ export function originLabel(source: string | null | undefined): string | null {
       return "Added by the studio";
     case "legacy_import":
       return "From studio records";
+    case undefined:
+    case null:
     default:
       return null;
   }

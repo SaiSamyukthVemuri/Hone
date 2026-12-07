@@ -366,7 +366,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
           .eq("studio_id", studio.id)
           .order("client_id", { ascending: true })
           .range(from, to),
-      { rowKey: (row) => row.client_id },
+      { rowKey: (row: { client_id: string }) => row.client_id },
     ),
   ]);
 
@@ -449,7 +449,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
   }
 
   const budgetDecision = decideBudgetExportRead(
-    budgetContextRes as BudgetExportReadResult,
+    budgetContextRes,
   );
   if (budgetDecision.kind === "fail") {
     return {
@@ -486,7 +486,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
   };
   const laserRows = mapExportRows(filteredLaser, (rows) =>
     (rows as unknown as LaserRow[]).map((e) => {
-      const params = (e.equipment_params ?? {}) as Record<string, unknown>;
+      const params = (e.equipment_params ?? {});
       return {
         id: e.id,
         session_id: e.session_id,

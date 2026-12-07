@@ -20,6 +20,7 @@ export async function readChartingRollout(studioId: string | null | undefined, d
   const now = deps.now ?? Date.now;
   const alert = deps.alert ?? defaultAlert;
   try {
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- the structural client cast keeps tsc from TS2589 (instantiation excessively deep)
     const rpc: Rpc = deps.rpc ?? ((fn, args) => createAdminClient().rpc(fn, args) as unknown as ReturnType<Rpc>);
     const { data, error } = await rpc("platform_rollout_enabled_for", { p_key: CHARTING_ROLLOUT_KEY, p_studio: studioId });
     if (error || typeof data !== "boolean") throw new Error(error?.message ? "rollout read failed" : "rollout read returned an unexpected value");

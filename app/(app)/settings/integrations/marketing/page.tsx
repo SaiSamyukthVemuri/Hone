@@ -11,14 +11,6 @@ import {
   saveTrackingProviderConfigAction,
 } from "../../tracking/actions";
 
-type ProviderRow = {
-  provider: string;
-  enabled: boolean;
-  browser_tag_id: string | null;
-  test_event_code: string | null;
-  server_token_last4: string | null;
-  token_status: string;
-};
 
 export default async function MarketingAnalyticsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -34,7 +26,7 @@ export default async function MarketingAnalyticsPage() {
     )
     .eq("studio_id", studio.id);
   const meta =
-    (data as ProviderRow[] | null)?.find((r) => r.provider === "meta") ?? null;
+    data?.find((r) => r.provider === "meta") ?? null;
 
   return (
     <section className="flex flex-col gap-8">

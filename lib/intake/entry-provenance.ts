@@ -132,7 +132,7 @@ export function readAssistedEntry(
 ): AssistedEntryView {
   const map =
     responses && typeof responses === "object" && !Array.isArray(responses)
-      ? (responses as Record<string, unknown>)
+      ? responses
       : {};
   const raw = map[PRACTITIONER_ASSISTED_ENTRY.id];
   if (raw === undefined || raw === null) return { state: "none" };

@@ -12,6 +12,7 @@ export type RetentionRunSummary =
 export const RETENTION_RUN_ROUTE = "/api/cron/waitlist-decline-owner-email";
 
 export async function runRetentionForCron(
+  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- the structural client cast keeps tsc from TS2589 (instantiation excessively deep)
   makeClient: () => RetentionRpcClient = () => createAdminClient() as unknown as RetentionRpcClient,
 ): Promise<RetentionRunSummary> {
   let tick: RetentionTick;

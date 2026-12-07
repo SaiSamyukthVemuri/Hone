@@ -38,7 +38,7 @@ export async function getOnboardingRow(
     .select(COLUMNS)
     .eq("studio_id", studioId)
     .maybeSingle();
-  return (data as StudioOnboarding | null) ?? null;
+  return data ?? null;
 }
 
 type OnboardingPatch = {

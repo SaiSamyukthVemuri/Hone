@@ -36,6 +36,6 @@ export async function switchStudioAction(formData: FormData): Promise<void> {
     redirect("/no-access?reason=multiple-studios");
   }
 
-  await setSelectedStudioId(studioId as string);
+  await setSelectedStudioId(studioId);
   redirect("/dashboard");
 }

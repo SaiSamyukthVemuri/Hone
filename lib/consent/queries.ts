@@ -85,7 +85,7 @@ export async function checkActiveConsentTemplatesForPortal(
     );
     return { status: "unavailable" };
   }
-  return { status: "ok", templates: data as ConsentFormTemplateForPortal[] };
+  return { status: "ok", templates: data };
 }
 
 export async function getActiveConsentTemplatesForPortal(
@@ -128,7 +128,7 @@ export async function getLatestSignaturesByTemplateForPortal(
   }
   const map = new Map<string, PortalSignatureSummary>();
   for (const row of data) {
-    const r = row as PortalSignatureSummary;
+    const r = row;
     if (!map.has(r.template_id)) map.set(r.template_id, r);
   }
   return map;
@@ -182,9 +182,9 @@ export async function getLatestSignaturesForPractitionerView(
       );
       return [];
     }
-    allowedTemplateIds = (templates.data ?? []).map((t) => (t as { id: string }).id);
+    allowedTemplateIds = (templates.data ?? []).map((t: { id: string }) => t.id);
     authorizedSignatureIds = (cards.data ?? []).map(
-      (c) => (c as { card_authorization_signature_id: string }).card_authorization_signature_id,
+      (c: { card_authorization_signature_id: string }) => c.card_authorization_signature_id,
     );
     if (allowedTemplateIds.length === 0) return [];
   }
@@ -215,7 +215,7 @@ export async function getLatestSignaturesForPractitionerView(
   const seen = new Set<string>();
   const result: PractitionerSignatureSummary[] = [];
   for (const row of data ?? []) {
-    const r = row as PractitionerSignatureSummary;
+    const r = row;
     if (seen.has(r.template_id)) continue;
     seen.add(r.template_id);
     result.push(r);
@@ -325,7 +325,7 @@ export async function getPortalPhotoConsentsForPractitionerView(
 
   const latestByTemplate = new Map<string, PractitionerSignatureSummary>();
   for (const row of sigs ?? []) {
-    const r = row as PractitionerSignatureSummary;
+    const r = row;
     if (!latestByTemplate.has(r.template_id)) {
       latestByTemplate.set(r.template_id, r);
     }

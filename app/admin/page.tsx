@@ -207,9 +207,9 @@ async function loadConsole(): Promise<{
     studios,
     overview,
     practitioners,
-    waitlist: (waitlistRes.data ?? []) as WaitlistRow[],
+    waitlist: (waitlistRes.data ?? []),
     waitlistTotal: waitlistCountRes.count ?? 0,
-    demoRequests: (demoRes.data ?? []) as DemoRequestRow[],
+    demoRequests: (demoRes.data ?? []),
   };
 }
 
@@ -470,6 +470,8 @@ async function LastSignIn({ studioId, lastSignIns }: { studioId: string; lastSig
       return "No active staff account";
     case "never_signed_in":
       return "Never signed in";
+    case undefined:
+    case "unknown":
     default:
       return "Unknown";
   }

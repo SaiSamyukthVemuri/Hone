@@ -302,28 +302,26 @@ async function synthPaymentIntent(run: string, opts: RequestOpts, params?: Creat
       lastPaymentError: outcome === "decline" ? { ...DECLINE_ERROR } : null,
     });
   }
-  if (outcome === "decline") {
-    const declined = storedPi(run, id);
-    if (declined) {
-      if (!existing) {
-        if (readFakeWebhookTiming(run) === "before_return") {
-          const first = await deliverFakePaymentFailedWebhook(run, id, opts?.stripeAccount ?? null);
-          if (!first.delivered) redeliverLater(run, id, opts?.stripeAccount ?? null, 1);
-        } else {
-          schedule(run, () => {
-            void redeliverFromFirstAttempt(run, id, opts?.stripeAccount ?? null);
-          }, FAKE_WEBHOOK_DELAY_MS);
-        }
+  const declined = outcome === "decline" ? storedPi(run, id) : null;
+  if (declined) {
+    if (!existing) {
+      if (readFakeWebhookTiming(run) === "before_return") {
+        const first = await deliverFakePaymentFailedWebhook(run, id, opts?.stripeAccount ?? null);
+        if (!first.delivered) redeliverLater(run, id, opts?.stripeAccount ?? null, 1);
+      } else {
+        schedule(run, () => {
+          void redeliverFromFirstAttempt(run, id, opts?.stripeAccount ?? null);
+        }, FAKE_WEBHOOK_DELAY_MS);
       }
-      throw new Stripe.errors.StripeCardError({
-        type: "card_error",
-        code: DECLINE_ERROR.code,
-        decline_code: DECLINE_ERROR.decline_code,
-        message: DECLINE_ERROR.message,
-        statusCode: 402,
-        payment_intent: piObject(declined),
-      } as unknown as ConstructorParameters<typeof Stripe.errors.StripeCardError>[0]);
     }
+    throw new Stripe.errors.StripeCardError({
+      type: "card_error",
+      code: DECLINE_ERROR.code,
+      decline_code: DECLINE_ERROR.decline_code,
+      message: DECLINE_ERROR.message,
+      statusCode: 402,
+      payment_intent: piObject(declined),
+    } as unknown as ConstructorParameters<typeof Stripe.errors.StripeCardError>[0]);
   }
   const stored = storedPi(run, id);
   return {

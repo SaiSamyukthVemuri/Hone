@@ -54,7 +54,7 @@ function toValue(
   row: Practitioner & { studio: Studio },
 ): PractitionerWithStudio {
   const { studio, ...practitioner } = row;
-  return { practitioner: practitioner as Practitioner, studio };
+  return { practitioner: practitioner, studio };
 }
 
 async function loadActiveMembershipRows(
@@ -693,9 +693,9 @@ export async function getTodayRosterForStudio(studioId: string): Promise<
     if (!client) continue;
     const existing = grouped.get(client.id);
     if (existing) {
-      existing.sessions.push(session as Session);
+      existing.sessions.push(session);
     } else {
-      grouped.set(client.id, { client, sessions: [session as Session] });
+      grouped.set(client.id, { client, sessions: [session] });
     }
   }
   return Array.from(grouped.values());

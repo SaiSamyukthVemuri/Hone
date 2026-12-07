@@ -774,7 +774,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
             .select("name, default_duration_minutes, pre_care_instructions")
             .eq("id", parsed.serviceId as string)
             .maybeSingle();
-          return (data as ServiceForEmail | null) ?? null;
+          return data ?? null;
         },
       )
     : null;
@@ -787,7 +787,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
         studioId: asserted.original.studio_id,
         clientId: asserted.original.client_id,
         appOrigin,
-      })) as { url: string } | null,
+      })),
   );
 
   const treatmentTimeLine = studioRow.show_treatment_time_to_clients

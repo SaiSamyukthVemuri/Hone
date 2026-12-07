@@ -34,7 +34,7 @@ export async function getCardOnFileStatuses(
       .in("client_id", uniqueClientIds)
       .eq("stripe_livemode", inferStripeLivemode())
       .eq("status", "active");
-    data = res.data as Array<{ client_id: string }> | null;
+    data = res.data;
     error = res.error;
   } catch (thrown) {
     thrownClass = thrownErrorClass(thrown);

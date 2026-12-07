@@ -12,7 +12,7 @@ export async function loadDeclineRecords(db: SupabaseClient, studioId: string): 
       .order("declined_at", { ascending: false })
       .limit(DECLINE_READ_PAGE);
     if (r.error || !Array.isArray(r.data) || typeof r.count !== "number" || r.count !== r.data.length) return { kind: "unknown" };
-    return { kind: "ok", rows: r.data as Array<{ id: string; entry_id: string; declined_at: string }> };
+    return { kind: "ok", rows: r.data };
   } catch {
     return { kind: "unknown" };
   }
@@ -49,7 +49,7 @@ async function inBatches<T, R>(items: readonly T[], run: (item: T) => Promise<R>
 
 export async function loadScopedFollowUps(studioId: string, actorUserId: string | null, invitationIds: readonly string[]): Promise<Map<string, FollowUpList>> {
   const results = await inBatches(invitationIds, (id) => readFollowUps(studioId, actorUserId, id));
-  return new Map(invitationIds.map((id, i) => [id, results[i]!]));
+  return new Map(invitationIds.map((id, i) => [id, results[i]]));
 }
 
 export async function loadEntryQueuePages(
