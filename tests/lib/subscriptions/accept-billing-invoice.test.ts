@@ -354,6 +354,26 @@ describe("acceptBillingInvoice with Stripe Tax", () => {
     expect(s.apply).toHaveBeenCalledTimes(1);
   });
 
+  it("with the setting on, a negative tax never covers a short payment (total 4000, tax -900 on the US$49 plan)", async () => {
+    const s = setup("solo");
+    s.invoice.total = 4000;
+    s.invoice.amountPaid = 4000;
+    s.invoice.collected = 4000;
+    s.invoice.tax = -900;
+    expect(await s.run(TAX_ON)).toBe(200);
+    expect(s.apply).not.toHaveBeenCalled();
+  });
+
+  it.each([0.5, Number.NaN, Number.POSITIVE_INFINITY])("with the setting on, a tax of %s provisions nothing", async (tax) => {
+    const s = setup("solo");
+    s.invoice.total = AMOUNT.solo + tax;
+    s.invoice.amountPaid = s.invoice.total;
+    s.invoice.collected = s.invoice.total;
+    s.invoice.tax = tax;
+    expect(await s.run(TAX_ON)).toBe(200);
+    expect(s.apply).not.toHaveBeenCalled();
+  });
+
   it("with the setting on, the plan price with no tax still provisions, and a total the tax does not explain provisions nothing", async () => {
     expect(await taxed("solo", 0).run(TAX_ON)).toBe(200);
     const plain = taxed("solo", 0);
