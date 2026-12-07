@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { WaitlistEntryLift } from "@/lib/sms/waitlist-reconsent-store";
+import type { WaitlistTextChoice } from "@/lib/sms/waitlist-reconsent-store";
+import type { PhoneSuppressionAnswer } from "@/lib/sms/phone-suppression-lookup";
 const sends: Array<{ to: string }> = [];
 const settles: Array<{ messageId: string; outcome: Record<string, unknown> }> = [];
 let stampedAt: string | null = null;
@@ -41,11 +42,25 @@ vi.mock("@/lib/sms/consent-ledger-store", async (importOriginal) => ({
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
 import { sendWaitlistJoinAckSms } from "@/lib/waitlist/delivery/join-ack-sms";
-const admin = {} as SupabaseClient;
-const notSuppressed = () => Promise.resolve({ ok: true as const, suppressed: false });
+const SENDER = "+15550001111";
+let keywords: Array<Record<string, unknown>> = [];
+const admin = {
+  rpc: (fn: string, args: Record<string, unknown>) =>
+    Promise.resolve(
+      fn === "sms_send_permission_facts"
+        ? { data: { phone: args.p_phone, purposes: [], unworded_consent: false, keywords }, error: null }
+        : { data: null, error: { message: fn } },
+    ),
+} as unknown as SupabaseClient;
 const STUDIO = "11111111-1111-4111-8111-111111111111";
-async function both(lift: () => Promise<WaitlistEntryLift>) {
-  const common = { admin, sleep: () => Promise.resolve(), phoneSuppression: notSuppressed, reconsentLift: lift };
+const answer = (suppressed: boolean) => async (): Promise<PhoneSuppressionAnswer> => ({ ok: true, suppressed });
+async function both(opts: { suppressed: boolean; choice?: WaitlistTextChoice; seen?: unknown[] }) {
+  const common = {
+    admin,
+    sleep: () => Promise.resolve(),
+    phoneSuppression: async (phone: string, sender?: string) => (opts.seen?.push(sender), answer(opts.suppressed)()),
+    textChoice: async (): Promise<WaitlistTextChoice> => opts.choice ?? { ok: true, emailOnly: false },
+  };
   return [
     await sendWaitlistInvitationSms({
       ...common,
@@ -56,33 +71,64 @@ async function both(lift: () => Promise<WaitlistEntryLift>) {
     await sendWaitlistJoinAckSms({ ...common, studio: { id: STUDIO, name: "Synthetic Studio" }, entryId: "entry-1" }),
   ];
 }
+const outcomes = (out: Array<{ state: string; reason?: unknown }>) => out.map((o) => ("reason" in o ? o.reason : o.state));
 beforeEach(() => {
+  process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
   sends.length = 0;
   settles.length = 0;
   stampedAt = "2026-11-01T00:00:00.000Z";
+  keywords = [{ sender: SENDER, last_stop_at: stampedAt, last_start_at: "2026-11-02T00:00:00.000Z", stop_stands: false }];
 });
 describe("the entry's own STOP stamp", () => {
-  it("is outranked only when SQL names the entry among the stamps the re-consent clears: both texts go", async () => {
-    const out = await both(async () => ({ ok: true, lifted: true, clearedRowIds: ["entry-1"], entryStampCleared: true }));
-    expect(out.map((o) => o.state)).toEqual(["accepted", "accepted"]);
+  it("is lifted only by a START to the studio's number: the sender-scoped check answers for that sender", async () => {
+    const seen: unknown[] = [];
+    expect(outcomes(await both({ suppressed: false, seen }))).toEqual(["accepted", "accepted"]);
     expect(sends).toHaveLength(2);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(new Set(seen)).toEqual(new Set([SENDER]));
   });
-  it("not lifted, lifted without the entry, or a failed read: opted_out, nothing sent", async () => {
-    for (const answer of [
-      { ok: true, lifted: false, clearedRowIds: [], entryStampCleared: false },
-      { ok: true, lifted: true, clearedRowIds: ["someone-else"], entryStampCleared: false },
-      { ok: false, entryStampCleared: false },
-    ] as WaitlistEntryLift[]) {
+  it("with no START after it to this studio's number (none, or START to another number), the stamp stands", async () => {
+    for (const k of [
+      [{ sender: SENDER, last_stop_at: stampedAt, last_start_at: null, stop_stands: true }],
+      [{ sender: "+16045550143", last_stop_at: null, last_start_at: "2026-11-02T00:00:00.000Z", stop_stands: false }],
+      [],
+    ]) {
+      keywords = k;
       sends.length = 0;
-      expect((await both(async () => answer)).map((o) => ("reason" in o ? o.reason : o.state))).toEqual(["opted_out", "opted_out"]);
+      expect(outcomes(await both({ suppressed: false })), JSON.stringify(k)).toEqual(["opted_out", "opted_out"]);
       expect(sends).toHaveLength(0);
     }
   });
-  it("an unstamped entry never reads the lift", async () => {
+  it("a recorded texts agreement with the STOP still standing: opted_out, nothing sent", async () => {
     stampedAt = null;
-    const lift = vi.fn(async (): Promise<WaitlistEntryLift> => ({ ok: false, entryStampCleared: false }));
-    await both(lift);
-    expect(lift).not.toHaveBeenCalled();
-    expect(sends).toHaveLength(2);
+    expect(outcomes(await both({ suppressed: true }))).toEqual(["opted_out", "opted_out"]);
+    expect(sends).toHaveLength(0);
+  });
+});
+describe("email only (Sam, 7 Dec)", () => {
+  it("an entry whose latest choice is email only gets no text; the invitation goes by email", async () => {
+    stampedAt = null;
+    expect(outcomes(await both({ suppressed: false, choice: { ok: true, emailOnly: true } }))).toEqual(["no_consent", "no_consent"]);
+    expect(sends).toHaveLength(0);
+    expect(settles.map((s) => s.outcome)).toEqual([
+      { outcome: "skipped", skipReason: "no_consent" },
+      { outcome: "skipped", skipReason: "no_consent" },
+    ]);
+  });
+  it("an unreadable choice fails closed", async () => {
+    stampedAt = null;
+    expect(outcomes(await both({ suppressed: false, choice: { ok: false } }))).toEqual(["suppression_check_failed", "suppression_check_failed"]);
+    expect(sends).toHaveLength(0);
+  });
+  it("texts chosen (or never chosen): texts go", async () => {
+    stampedAt = null;
+    expect(outcomes(await both({ suppressed: false }))).toEqual(["accepted", "accepted"]);
+  });
+  it("the invitation email does not depend on the text choice", async () => {
+    const { readFileSync } = await import("node:fs");
+    const adapter = readFileSync("lib/waitlist/invite-to-book-adapter.ts", "utf8");
+    const deliver = adapter.slice(adapter.indexOf("export async function deliverInvitation"), adapter.indexOf("async function deliverInvitationSms"));
+    expect(deliver).toContain("sendWaitlistInvitationEmail(");
+    expect(deliver).not.toMatch(/emailOnly|textChoice|sms_consent/);
   });
 });

@@ -12,9 +12,10 @@ const fnBody = (name: string) => {
 };
 const SERVICE_FNS = [
   "public.waitlist_sms_reconsent_entry(uuid, uuid, uuid)",
-  "public.waitlist_sms_reconsent_state(uuid, uuid, jsonb, text[], bytea)",
+  "public.waitlist_sms_reconsent_state(uuid, uuid, bytea)",
   "public.begin_waitlist_sms_reconsent(uuid, uuid, jsonb, text[], text, bytea)",
   "public.record_waitlist_sms_reconsent(uuid, uuid, text, jsonb, text[], text, bytea, text, text)",
+  "public.record_waitlist_sms_email_only(uuid, uuid, text, jsonb, text[], text, bytea, text, text)",
 ];
 const TABLES = ["public.waitlist_sms_reconsent_attempts", "public.waitlist_sms_reconsent_events"];
 describe("0428 up", () => {
@@ -54,16 +55,22 @@ describe("0428 up", () => {
   it("the wording text and version are stored with each verified agreement", () => {
     expect(UP).toMatch(/wording_text\s+text\s+not null/);
     expect(UP).toMatch(/wording_version\s+text\s+not null/);
-    expect(UP).toMatch(/verification_method text\s+not null default 'sms_otp' check \(verification_method = 'sms_otp'\)/);
+    expect(UP).toMatch(/choice\s+text\s+not null default 'texts' check \(choice in \('texts', 'email_only'\)\)/);
+    expect(UP).toMatch(/verification_method text\s+not null default 'sms_otp' check \(verification_method in \('sms_otp', 'signed_link'\)\)/);
+    expect(UP).toContain("check ((choice = 'texts') = (verification_method = 'sms_otp'))");
   });
-  it("never lifts an unknown-sender STOP, a practitioner withdrawal or an unexplained stamp; keyring gap fails closed", () => {
+  it("Sam, 7 Dec 2026: lifts nothing and reveals no STOP: the state, the code request and the email-only writer never read STOP state", () => {
+    expect(code(UP)).not.toMatch(/liftable|lifted|cleared_row_ids|already_on|not_liftable/);
+    const st = fnBody("waitlist_sms_reconsent_state");
+    expect(st).not.toMatch(/sms_keyword_events|sms_opted_out_at|assess/);
+    expect(st).toMatch(/'paused'[\s\S]*'nonce_used'[\s\S]*'email_only'/);
+    expect(fnBody("begin_waitlist_sms_reconsent")).not.toMatch(/assess|sms_opted_out_at|kind = 'stop'/);
+    expect(fnBody("record_waitlist_sms_email_only")).not.toMatch(/assess|sms_opted_out_at|kind = 'stop'/);
     const a = fnBody("waitlist_sms_reconsent_assess");
-    expect(a).toMatch(/and not f\.keyring_gap and not f\.unknown_stop and not f\.practitioner_stamp\s+and not f\.unexplained_stamp/);
-    expect(a).toContain("st.src is distinct from 'twilio_stop'");
-    expect(a).toContain("not exists (select 1 from public.sms_platform_numbers x where x.phone_e164 = s.sender_e164) as studio_sender");
+    expect(a).toMatch(/'max_stop_seq'/);
+    expect(a).not.toMatch(/waitlist_sms_reconsent_events/);
   });
   it("decides 'later than every STOP' by ledger sequence, with the watermark read under a SHARE lock", () => {
-    expect(fnBody("waitlist_sms_reconsent_assess")).toContain("l.rc_watermark >= coalesce(l.max_stop_seq, 0)");
     const begin = fnBody("begin_waitlist_sms_reconsent");
     expect(begin.indexOf("lock table public.sms_keyword_events in share mode;")).toBeGreaterThan(-1);
     expect(begin.indexOf("lock table public.sms_keyword_events in share mode;")).toBeLessThan(
@@ -93,10 +100,16 @@ describe("0428 up", () => {
     expect(begin.indexOf("insert into public.waitlist_sms_reconsent_attempts")).toBeGreaterThan(firstCount);
     expect(code(UP)).not.toMatch(/pg_advisory_lock\(|pg_try_advisory/);
   });
-  it("the writer: compare-and-set on the stored number, single use per link", () => {
-    const rec = fnBody("record_waitlist_sms_reconsent");
-    expect(rec).toMatch(/if v_phone is distinct from p_expected_phone then\s+return 'number_changed';/);
-    expect(rec).toMatch(/where r\.nonce_hash = p_nonce_hash\) then\s+return 'used';/);
+  it("the writers: compare-and-set on the stored number, single use per link, each writes its own choice", () => {
+    for (const [name, choice, method] of [
+      ["record_waitlist_sms_reconsent", "texts", "sms_otp"],
+      ["record_waitlist_sms_email_only", "email_only", "signed_link"],
+    ]) {
+      const rec = fnBody(name);
+      expect(rec, name).toMatch(/if v_phone is distinct from p_expected_phone then\s+return 'number_changed';/);
+      expect(rec, name).toMatch(/where r\.nonce_hash = p_nonce_hash\) then\s+return 'used';/);
+      expect(rec, name).toContain(`'${choice}', '${method}'`);
+    }
     expect(code(UP)).toMatch(/nonce_hash\s+bytea\s+not null unique/);
   });
   it("touches neither the STOP ledger, the consent ledger nor the appointment verdict", () => {

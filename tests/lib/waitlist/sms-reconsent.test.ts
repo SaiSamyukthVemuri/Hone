@@ -18,10 +18,11 @@ const E164 = "+16045550199";
 const NOW = new Date("2026-12-06T12:00:00Z");
 const SENDER = "+16045550142";
 const SENDER_SHOWN = "+1 (604) 555-0142";
-type State = { liftable: boolean; lifted: boolean; cleared_row_ids: string[]; paused: boolean; nonce_used: boolean };
+type State = { paused: boolean; nonce_used: boolean; email_only: boolean };
 const db = {
   phone: STORED as string | null,
-  state: { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: false } as State | null,
+  consent: true,
+  state: { paused: false, nonce_used: false, email_only: false } as State | null,
   begin: "ok" as unknown,
   record: "recorded" as unknown,
   senders: [{ messaging_service_sid: `MG${"1".repeat(32)}`, phone_number: SENDER }] as unknown,
@@ -31,7 +32,7 @@ const db = {
     db.calls.push({ fn, args });
     if (fn === "waitlist_sms_reconsent_entry") {
       const hit = db.phone !== null && args.p_studio_id === STUDIO && (args.p_entry_id === ENTRY || args.p_invitation_id === "inv-1");
-      return Promise.resolve({ data: hit ? [{ entry_id: ENTRY, phone: db.phone }] : [], error: null });
+      return Promise.resolve({ data: hit ? [{ entry_id: ENTRY, phone: db.phone, sms_consent: db.consent }] : [], error: null });
     }
     if (fn === "waitlist_sms_reconsent_state") {
       return new Promise<{ data: unknown; error: unknown }>((r) => setTimeout(() => r({ data: db.state, error: null }), db.stateDelayMs));
@@ -48,7 +49,9 @@ beforeEach(() => {
   process.env.APPOINTMENT_SIGNING_SECRET = "x".repeat(48);
   Object.assign(process.env, SMS_HASH_TEST_ENV);
   db.phone = STORED;
-  db.state = { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: false };
+  process.env.HONE_SMS_STUDIO_ALLOWLIST = STUDIO;
+  db.state = { paused: false, nonce_used: false, email_only: false };
+  db.consent = true;
   db.begin = "ok";
   db.record = "recorded";
   db.senders = [{ messaging_service_sid: `MG${"1".repeat(32)}`, phone_number: SENDER }];
@@ -82,20 +85,13 @@ describe("the page", () => {
     db.phone = "(604) 555-0100";
     expect(await loadWaitlistReconsent(db, readStudio, t, NOW)).toEqual({ state: "unavailable" });
   });
-  it("not liftable, paused, a failed read, or a spent link whose lift is no longer in effect: dead page; 'already on' only while lifted", async () => {
-    for (const s of [{ liftable: false }, { paused: true }]) {
-      db.state = { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: false, ...s };
+  it("paused, a failed read or a spent link: dead page; there is no 'already on' page", async () => {
+    for (const st of [{ paused: true }, { nonce_used: true }]) {
+      db.state = { paused: false, nonce_used: false, email_only: false, ...st };
       expect(await loadWaitlistReconsent(db, readStudio, token(), NOW)).toEqual({ state: "unavailable" });
     }
     db.state = null;
     expect(await loadWaitlistReconsent(db, readStudio, token(), NOW)).toEqual({ state: "unavailable" });
-    db.state = { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: true };
-    expect(await loadWaitlistReconsent(db, readStudio, token(), NOW)).toEqual({ state: "unavailable" });
-    const notLifted: State = { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: false };
-    for (const s of [{ lifted: true, nonce_used: true }, { lifted: true }]) {
-      db.state = { ...notLifted, ...s };
-      expect(await loadWaitlistReconsent(db, readStudio, token(), NOW)).toEqual({ state: "already_on", studioName: "Glow Studio" });
-    }
   });
 });
 describe("the code request", () => {
@@ -107,7 +103,7 @@ describe("the code request", () => {
     const v = verifyWaitlistReconsentToken(t, NOW);
     expect(v.ok && begin.p_nonce_hash).toBe(v.ok ? `\\x${v.nonceHash.toString("hex")}` : "");
     expect(JSON.stringify(begin)).not.toContain("5550199");
-    for (const refusal of ["used", "paused", "not_liftable", "already_on", "rate_limited", "invalid_input", "surprise", null]) {
+    for (const refusal of ["used", "paused", "not_found", "rate_limited", "invalid_input", "not_liftable", "already_on", "surprise", null]) {
       db.begin = refusal;
       expect(await resolve({ capability: t, studioId: STUDIO }), String(refusal)).toBeNull();
     }
@@ -149,10 +145,12 @@ describe("the record, after the provider approved the code", () => {
   it("every refusal is a refusal, an unreadable answer is unavailable", async () => {
     const t = token();
     const target = { entryId: ENTRY, storedPhone: STORED };
-    for (const r of ["used", "number_changed", "no_attempt", "stopped_since", "not_liftable", "no_sender", "sender_changed", "invalid_input"]) {
+    for (const r of ["used", "number_changed", "no_attempt", "stopped_since", "not_found", "no_sender", "sender_changed", "invalid_input"]) {
       db.record = r;
       expect(await reconsentPromote(db, readStudio, t, NOW)(target), r).toBe("refused");
     }
+    db.record = "not_liftable";
+    expect(await reconsentPromote(db, readStudio, t, NOW)(target)).toBe("unavailable");
     db.record = "surprise";
     expect(await reconsentPromote(db, readStudio, t, NOW)(target)).toBe("unavailable");
     db.record = "recorded";
@@ -160,14 +158,16 @@ describe("the record, after the provider approved the code", () => {
   });
 });
 describe("the email link", () => {
-  it("only when a lift is possible and not yet made; the link carries no number", async () => {
+  it("offered to every entry that said Yes to texts, whatever its STOP state; never to a No; the link carries no number", async () => {
     const link = await offerWaitlistReconsentLink(db, { studioId: STUDIO, invitationId: "inv-1" }, NOW);
     expect(link).toMatch(/^https?:\/\/[^/]+\/waitlist-texts\/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
     expect(link).not.toContain("0199");
-    for (const s of [{ liftable: false }, { lifted: true }, { paused: true }]) {
-      db.state = { liftable: true, lifted: false, cleared_row_ids: [], paused: false, nonce_used: false, ...s };
-      expect(await offerWaitlistReconsentLink(db, { studioId: STUDIO, entryId: ENTRY }, NOW), JSON.stringify(s)).toBeNull();
-    }
+    db.state = { paused: true, nonce_used: false, email_only: false };
+    expect(await offerWaitlistReconsentLink(db, { studioId: STUDIO, entryId: ENTRY }, NOW)).toBeNull();
+    db.state = { paused: false, nonce_used: false, email_only: true };
+    expect(await offerWaitlistReconsentLink(db, { studioId: STUDIO, entryId: ENTRY }, NOW)).not.toBeNull();
+    db.consent = false;
+    expect(await offerWaitlistReconsentLink(db, { studioId: STUDIO, entryId: ENTRY }, NOW)).toBeNull();
   });
   it("a slow or failed read is no link, never an error", async () => {
     db.stateDelayMs = 50;
@@ -192,7 +192,7 @@ describe("the two steps", () => {
     expect(await confirmWaitlistReconsentCode({ ...deps(), runCheck }, token(), { ...ok, code: "abc" })).toEqual({ ok: false, reason: "failed" });
     expect(ran).toBe(0);
   });
-  it("the code request goes through the shared Verify flow with the 0428 resolver; any refusal is one neutral failure", async () => {
+  it("the code request goes through the shared Verify flow with the 0428 resolver; any refusal reads as a sent code", async () => {
     const seen: unknown[] = [];
     const runStart = (async (auth: unknown, resolve: (a: unknown) => Promise<unknown>) => {
       seen.push(auth, await resolve(auth));
@@ -203,7 +203,7 @@ describe("the two steps", () => {
     expect(seen).toEqual([{ capability: t, studioId: STUDIO }, { entryId: ENTRY, studioId: STUDIO, storedPhone: STORED }]);
     for (const code of ["not_proved", "no_destination", "unavailable"]) {
       const refused = (async () => ({ ok: false, code })) as never;
-      expect(await requestWaitlistReconsentCode({ ...deps(), runStart: refused }, t, ok)).toEqual({ ok: false, reason: "failed" });
+      expect(await requestWaitlistReconsentCode({ ...deps(), runStart: refused }, t, ok)).toEqual({ ok: true });
     }
   });
   it("the code check passes the re-consent record as the promote step, never the default", async () => {

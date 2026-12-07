@@ -33,14 +33,14 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "app/waitlist-texts/[token]/page.tsx",
-    purpose: "HON-93 / 0428 public page: show a client the request to turn one studio's waitlist texts back on, from a signed expiring link.",
+    purpose: "HON-93 / 0428 public page: offer a waitlist client two choices for one studio, texts (START then a code) or email only, from a signed expiring link.",
     why: "No session exists on this public page; the HMAC token (lib/sms/waitlist-reconsent-token.ts) names the studio and entry and binds the number. loadWaitlistReconsent reads that entry's number through the service_role-only 0428 reader, the studio's name, and 0428's state; it returns the name and the last four digits. No DML.",
     scopeGuard: "loadWaitlistReconsent(db, readReconsentStudio(db), token, new Date())",
   },
   {
     path: "app/waitlist-texts/[token]/actions.ts",
-    purpose: "HON-93 / 0428 public steps: send a Verify code on the client's request, then record their agreement once the code is approved.",
-    why: "No session exists; the signed token binds studio, entry and number, and every step is rate limited per token. The code goes through the shared Verify flow (IP and entry gates, allowlist, 0427 pause) after 0428's begin_waitlist_sms_reconsent; the only write is record_waitlist_sms_reconsent (service_role only), after the provider approved the code.",
+    purpose: "HON-93 / 0428 public steps: send a Verify code on the client's request and record their texts choice once the code is approved, or record email only.",
+    why: "No session exists; the signed token binds studio, entry and number, and every step is rate limited per token. The code goes through the shared Verify flow (IP and entry gates, allowlist, 0427 pause, STOP check) after 0428's begin_waitlist_sms_reconsent; the only writes are record_waitlist_sms_reconsent after the provider approved the code, and record_waitlist_sms_email_only (both service_role only). Neither lifts a STOP.",
     scopeGuard: "limitTokenRoute({ routeClass: \"cancel_submit\", token, headers: h })",
   },
   {

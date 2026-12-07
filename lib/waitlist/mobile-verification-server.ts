@@ -2,6 +2,7 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
+import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { normalizePhoneForMatch, normalizePhoneForSms } from "@/lib/sms/twilio";
 import {
   resolveMobileVerificationProvider,
@@ -11,6 +12,7 @@ import {
 export type MobileVerificationTarget = {
   entryId: string;
   storedPhone: string | null;
+  studioId?: string;
 };
 
 export const VERIFICATION_REFUSALS = [
@@ -43,7 +45,9 @@ export async function startMobileVerification(
   // Security: a phone that sent STOP gets no Verify code; Sam, 7 Dec: no exception for codes.
   let suppression;
   try {
-    suppression = await lookupPhoneWideSuppression(createAdminClient(), e164);
+    const admin = createAdminClient();
+    const sender = target.studioId ? await resolveStudioSmsSender(admin, target.studioId) : null;
+    suppression = await lookupPhoneWideSuppression(admin, e164, sender?.ok ? { sender: sender.senderE164 } : {});
   } catch {
     return { ok: false, code: "unavailable" };
   }

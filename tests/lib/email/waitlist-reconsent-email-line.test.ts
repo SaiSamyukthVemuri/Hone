@@ -18,13 +18,13 @@ describe("the re-consent line in the waitlist emails", () => {
       const e = build(LINK);
       for (const part of [e.text, e.html]) {
         expect(part).toContain(LINK);
-        expect(part).toContain("We could not text you this.");
+        expect(part).toContain("To choose how Glow Studio reaches you about its waitlist, by text or by email only");
         expect(part).not.toMatch(/\bSTOP\b|opted out|unsubscribed|\+1\d{10}|ending in/);
       }
     });
     it(`${label}: without a link, the email is exactly as before`, () => {
       expect(build(null)).toEqual(build(undefined));
-      expect(build(null).text).not.toContain("could not text");
+      expect(build(null).text).not.toContain("by email only");
     });
   }
 });

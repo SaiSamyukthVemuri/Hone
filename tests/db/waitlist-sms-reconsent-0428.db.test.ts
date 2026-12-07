@@ -4,16 +4,15 @@ import { Client } from "pg";
 import { adminQuery, adminTx, asRole, closePool, resolveLocalDbUrl, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { registerStudioSenderNumbers } from "./helpers/sms-studio-sender-numbers";
 import { ledgerPhoneArgs } from "@/lib/sms/phone-hash";
-import { SMS_HASH_TEST_KEY_1, SMS_HASH_TEST_KEY_2 } from "@/tests/stubs/sms-hash-test-env";
+import { SMS_HASH_TEST_KEY_1 } from "@/tests/stubs/sms-hash-test-env";
 const STUDIO_SENDER = "+15555550601";
 const SHARED = "+15555550699";
 const PHONE = "+16045550611";
 const K1 = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1 }), SMS_PHONE_HASH_ACTIVE_KEY: "k1" };
-const ROTATED = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: SMS_HASH_TEST_KEY_1, k2: SMS_HASH_TEST_KEY_2 }), SMS_PHONE_HASH_ACTIVE_KEY: "k2" };
-const K2_ONLY = { SMS_PHONE_HASH_KEYS: JSON.stringify({ k2: SMS_HASH_TEST_KEY_2 }), SMS_PHONE_HASH_ACTIVE_KEY: "k2" };
 const OWN_SENDER: Record<"A" | "B", string> = { A: "+15555550602", B: "+15555550603" };
 const wordingFor = (sender: string) => `Yes, Studio may text me from ${sender} about its waitlist. (test wording)`;
-const VERSION = "waitlist_sms_reconsent_v2";
+const VERSION = "waitlist_sms_reconsent_v3";
+const EMAIL_ONLY_WORDING = "Email only: Studio will send me its waitlist messages by email, not by text. (test wording)";
 const ownSender = (studio: SeededStudio) => (studio === A ? OWN_SENDER.A : OWN_SENDER.B);
 async function seedApprovedSender(studio: SeededStudio, phone: string) {
   const hex = randomUUID().replace(/-/g, "");
@@ -79,14 +78,9 @@ async function stampEntry(q: UserQuery, entryId: string, at: Date, source: "twil
   await q(`update public.new_client_waitlist_entries set sms_opted_out_at = $2, sms_opt_out_source = $3 where id = $1`, [entryId, at, source]);
   await q(`set local session_replication_role = origin`);
 }
-type State = { liftable: boolean; lifted: boolean; cleared_row_ids: string[]; paused: boolean; nonce_used: boolean };
-async function state(q: UserQuery, studio: SeededStudio, entryId: string, env: Env = K1, n: Buffer | null = null, phone = PHONE): Promise<State> {
-  const a = hashArgs(env, phone);
-  return (
-    await q(`select public.waitlist_sms_reconsent_state($1, $2, $3::jsonb, $4::text[], $5::bytea) as s`, [
-      studio.studioId, entryId, JSON.stringify(a.p_phone_hashes), a.p_key_ids, n,
-    ])
-  ).rows[0].s as State;
+type State = { paused: boolean; nonce_used: boolean; email_only: boolean };
+async function state(q: UserQuery, studio: SeededStudio, entryId: string, n: Buffer | null = null): Promise<State> {
+  return (await q(`select public.waitlist_sms_reconsent_state($1, $2, $3::bytea) as s`, [studio.studioId, entryId, n])).rows[0].s as State;
 }
 async function begin(q: UserQuery, studio: SeededStudio, entryId: string, n: Buffer, env: Env = K1, phone = PHONE) {
   const a = hashArgs(env, phone);
@@ -116,6 +110,24 @@ async function record(
     ).rows[0].r,
   );
 }
+async function emailOnly(q: UserQuery, studio: SeededStudio, entryId: string, n: Buffer = nonce(), expected = PHONE, env: Env = K1) {
+  const a = hashArgs(env, expected);
+  return String(
+    (
+      await q(`select public.record_waitlist_sms_email_only($1, $2, $3, $4::jsonb, $5::text[], $6, $7::bytea, $8, $9) as r`, [
+        studio.studioId, entryId, expected, JSON.stringify(a.p_phone_hashes), a.p_key_ids, a.p_active_key_id, n, EMAIL_ONLY_WORDING, VERSION,
+      ])
+    ).rows[0].r,
+  );
+}
+async function permissionFacts(q: UserQuery, studio: SeededStudio, phone = PHONE) {
+  const a = hashArgs(K1, phone);
+  return (
+    await q(`select public.sms_send_permission_facts($1, $2, null, $3::jsonb, $4::text[]) as f`, [
+      studio.studioId, phone, JSON.stringify(a.p_phone_hashes), a.p_key_ids,
+    ])
+  ).rows[0].f;
+}
 async function reconsent(q: UserQuery, studio: SeededStudio, entryId: string, env: Env = K1) {
   const n = nonce();
   expect(await begin(q, studio, entryId, n, env)).toBe("ok");
@@ -139,94 +151,60 @@ afterAll(async () => {
   });
   await closePool();
 });
-describe("LIFT 1: which STOP can be lifted", () => {
-  it("a ledger STOP to a studio's own number, with its explained row stamp, is liftable", async () => {
+describe("NO LIFT (Sam, 7 Dec 2026): nothing here reads or reveals a STOP", () => {
+  it("the state carries no STOP fact: a STOPped and a never-STOPped entry read the same", async () => {
     await rolledBack(async (q) => {
-      const e = await entry(q, A);
+      const stopped = await entry(q, A);
+      const clean = await entry(q, A, "+16045550612");
       const at = await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      await stampEntry(q, e, at, "twilio_stop");
-      expect(await state(q, A, e)).toMatchObject({ liftable: true, lifted: false, cleared_row_ids: [] });
+      await stampEntry(q, stopped, at, "twilio_stop");
+      const s = await state(q, A, stopped);
+      expect(s).toEqual({ paused: false, nonce_used: false, email_only: false });
+      expect(await state(q, A, clean)).toEqual(s);
     });
   });
-  it("an unknown-sender STOP (Hone's shared number) is never liftable", async () => {
+  it("a code request is refused for no STOP reason: STOPped, never-STOPped, shared-number-STOPped and practitioner-withdrawn all get ok", async () => {
     await rolledBack(async (q) => {
-      const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      await keyword(q, K1, SHARED, PHONE, "stop");
-      expect((await state(q, A, e)).liftable).toBe(false);
-      expect(await begin(q, A, e, nonce())).toBe("not_liftable");
+      const phones = ["+16045550621", "+16045550622", "+16045550623", "+16045550624"];
+      const ids = [];
+      for (const p of phones) ids.push(await entry(q, A, p));
+      await keyword(q, K1, STUDIO_SENDER, phones[0], "stop");
+      await keyword(q, K1, SHARED, phones[2], "stop");
+      await stampEntry(q, ids[3], new Date(), "practitioner");
+      for (let i = 0; i < phones.length; i++) expect(await begin(q, A, ids[i], nonce(), K1, phones[i]), phones[i]).toBe("ok");
     });
   });
-  it("a practitioner's withdrawal on ANY row with the number is never liftable", async () => {
-    await rolledBack(async (q) => {
-      const e = await entry(q, A);
-      const other = await entry(q, B);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      await stampEntry(q, other, new Date(), "practitioner");
-      expect((await state(q, A, e)).liftable).toBe(false);
-    });
-  });
-  it("a Twilio-STOP stamp no studio-sender ledger STOP explains (a legacy STOP) is never liftable", async () => {
-    await rolledBack(async (q) => {
-      const e = await entry(q, A);
-      await stampEntry(q, e, new Date(Date.now() - 86_400_000), "twilio_stop");
-      expect((await state(q, A, e)).liftable).toBe(false);
-    });
-  });
-  it("nothing to lift, or no earlier Yes on the entry: not liftable", async () => {
-    await rolledBack(async (q) => {
-      expect((await state(q, A, await entry(q, A))).liftable).toBe(false);
-      const noYes = await entry(q, A, PHONE, false);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      expect((await state(q, A, noYes)).liftable).toBe(false);
-    });
-  });
-});
-describe("LIFT 2: one studio, one entry", () => {
-  it("lifts this studio's waitlist texts for this entry and names the row stamps it outranks; another studio stays blocked", async () => {
+  it("a recorded texts choice changes no STOP fact: the ledger, the stamps and the send-permission facts read the same", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
       const other = await entry(q, B);
       const at = await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       await stampEntry(q, e, at, "twilio_stop");
       await stampEntry(q, other, at, "twilio_stop");
+      const rows = async () =>
+        (await q(`select id, sms_opted_out_at, sms_opt_out_source, sms_consent_at from public.new_client_waitlist_entries where id = any($1::uuid[]) order by id`, [[e, other]])).rows;
+      const ledger = async () => Number((await q(`select count(*)::int as n from public.sms_keyword_events`)).rows[0].n);
+      const consents = async () => Number((await q(`select count(*)::int as n from public.sms_consent_events`)).rows[0].n);
+      const before = [await rows(), await ledger(), await consents(), await permissionFacts(q, A), await permissionFacts(q, B)];
       await reconsent(q, A, e);
-      const s = await state(q, A, e);
-      expect(s).toMatchObject({ liftable: true, lifted: true });
-      expect([...s.cleared_row_ids].sort()).toEqual([e, other].sort());
-      expect(await state(q, B, other)).toMatchObject({ lifted: false, cleared_row_ids: [] });
-    });
-  });
-  it("START alone never lifts it", async () => {
-    await rolledBack(async (q) => {
-      const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "start");
-      expect((await state(q, A, e)).liftable).toBe(true);
-      expect((await state(q, A, e)).lifted).toBe(false);
+      expect([await rows(), await ledger(), await consents(), await permissionFacts(q, A), await permissionFacts(q, B)]).toEqual(before);
     });
   });
 });
-describe("LIFT 3: ordered by ledger sequence", () => {
+describe("ORDER: by ledger sequence", () => {
   it("a STOP between the code request and the approval refuses the approval", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       const n = nonce();
       expect(await begin(q, A, e, n)).toBe("ok");
       await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       expect(await record(q, A, e, n)).toBe("stopped_since");
-      expect((await state(q, A, e)).lifted).toBe(false);
     });
   });
-  it("a STOP after the approval blocks again, and an old link cannot be reused to undo it", async () => {
+  it("an approved link cannot be reused for another code", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       const n = await reconsent(q, A, e);
-      expect((await state(q, A, e)).lifted).toBe(true);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      expect((await state(q, A, e)).lifted).toBe(false);
       expect(await begin(q, A, e, n)).toBe("used");
     });
   });
@@ -242,49 +220,40 @@ describe("LIFT 3: ordered by ledger sequence", () => {
     });
   });
 });
-describe("LIFT 4: single use, and the number", () => {
+describe("SINGLE USE, and the number", () => {
   it("an approved link is single use", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       const n = await reconsent(q, A, e);
       expect(await record(q, A, e, n)).toBe("used");
-      expect((await state(q, A, e, K1, n)).nonce_used).toBe(true);
+      expect((await state(q, A, e, n)).nonce_used).toBe(true);
     });
   });
-  it("a number changed since the code records nothing, and a changed number ends the lift", async () => {
+  it("a number changed since the code records nothing", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       const n = nonce();
       expect(await begin(q, A, e, n)).toBe("ok");
       await q(`set local session_replication_role = replica`);
       await q(`update public.new_client_waitlist_entries set phone = '+16045550699' where id = $1`, [e]);
       await q(`set local session_replication_role = origin`);
       expect(await record(q, A, e, n)).toBe("number_changed");
-      const e2 = await entry(q, A);
-      await reconsent(q, A, e2);
-      expect((await state(q, A, e2)).lifted).toBe(true);
-      await q(`set local session_replication_role = replica`);
-      await q(`update public.new_client_waitlist_entries set phone = '+16045550698' where id = $1`, [e2]);
-      await q(`set local session_replication_role = origin`);
-      expect((await state(q, A, e2, K1, null, "+16045550698")).lifted).toBe(false);
     });
   });
-  it("an approval with no code request on this link records nothing", async () => {
+  it("an approval with no code request on this link records nothing; an unknown entry is not_found", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       expect(await begin(q, A, e, nonce())).toBe("ok");
       expect(await record(q, A, e, nonce())).toBe("no_attempt");
+      expect(await begin(q, A, randomUUID(), nonce())).toBe("not_found");
+      expect(await record(q, A, randomUUID(), nonce())).toBe("not_found");
     });
   });
 });
-describe("LIFT 5: the code request", () => {
+describe("THE CODE REQUEST", () => {
   it("a paused studio sends no code", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       await q(`select public.set_studio_sms_pause($1, true, 'ops-handle', 'test pause')`, [A.studioId]);
       expect(await begin(q, A, e, nonce())).toBe("paused");
     });
@@ -292,7 +261,6 @@ describe("LIFT 5: the code request", () => {
   it("three codes per link a day, five per number a day", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       const n = nonce();
       for (let i = 0; i < 3; i++) expect(await begin(q, A, e, n)).toBe("ok");
       expect(await begin(q, A, e, n)).toBe("rate_limited");
@@ -301,69 +269,94 @@ describe("LIFT 5: the code request", () => {
       expect(await begin(q, A, e, nonce())).toBe("rate_limited");
     });
   });
-  it("an already lifted entry sends no code", async () => {
+  it("a recorded texts choice does not block a later code request on a new link", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       await reconsent(q, A, e);
-      expect(await begin(q, A, e, nonce())).toBe("already_on");
+      expect(await begin(q, A, e, nonce())).toBe("ok");
     });
   });
 });
-describe("LIFT 6: appointment texts are untouched", () => {
-  it("sms_send_permission_facts reads the same before and after a re-consent, and no consent row is written", async () => {
+describe("EMAIL ONLY (Sam, 7 Dec 2026)", () => {
+  it("is recorded from the link without a code; the latest choice wins either way", async () => {
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      expect(await emailOnly(q, A, e)).toBe("recorded");
+      expect((await state(q, A, e)).email_only).toBe(true);
+      await reconsent(q, A, e);
+      expect((await state(q, A, e)).email_only).toBe(false);
+      expect(await emailOnly(q, A, e)).toBe("recorded");
+      expect((await state(q, A, e)).email_only).toBe(true);
+    });
+  });
+  it("is never an opt-out stamp or a STOP: the entry, the ledger, another entry and the appointment facts are untouched", async () => {
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      const other = await entry(q, B);
+      const rows = async () =>
+        (await q(`select id, sms_opted_out_at, sms_opt_out_source, sms_consent_at from public.new_client_waitlist_entries where id = any($1::uuid[]) order by id`, [[e, other]])).rows;
+      const ledger = async () => Number((await q(`select count(*)::int as n from public.sms_keyword_events`)).rows[0].n);
+      const before = [await rows(), await ledger(), await permissionFacts(q, A)];
+      expect(await emailOnly(q, A, e)).toBe("recorded");
+      expect([await rows(), await ledger(), await permissionFacts(q, A)]).toEqual(before);
+      expect((await state(q, B, other)).email_only).toBe(false);
+    });
+  });
+  it("single use per link, compare-and-set on the number, unknown entry, no sender", async () => {
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      const n = nonce();
+      expect(await emailOnly(q, A, e, n)).toBe("recorded");
+      expect(await emailOnly(q, A, e, n)).toBe("used");
+      expect(await emailOnly(q, A, e, nonce(), "+16045550698")).toBe("number_changed");
+      expect(await emailOnly(q, A, randomUUID())).toBe("not_found");
+      await q(`update public.studio_sms_sender_campaign_bindings set campaign_status = 'failed', verified_at = null where studio_id = $1`, [A.studioId]);
+      expect(await emailOnly(q, A, e)).toBe("no_sender");
+    });
+  });
+  it("stores the wording, the link method and no number", async () => {
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      expect(await emailOnly(q, A, e)).toBe("recorded");
+      const row = (await q(`select to_jsonb(r) as r from public.waitlist_sms_reconsent_events r where entry_id = $1`, [e])).rows[0].r;
+      expect(JSON.stringify(row)).not.toContain(PHONE.slice(2));
+      expect(row).toMatchObject({ choice: "email_only", verification_method: "signed_link", wording_text: EMAIL_ONLY_WORDING, sender_e164: OWN_SENDER.A });
+    });
+  });
+  it("the table ties the method to the choice", async () => {
+    await rolledBack(async (q) => {
+      const e = await entry(q, A);
+      for (const [choice, method] of [["email_only", "sms_otp"], ["texts", "signed_link"]]) {
+        await expect(
+          q(
+            `insert into public.waitlist_sms_reconsent_events
+               (studio_id, entry_id, nonce_hash, phone_hash, hash_key_id, sender_e164, wording_text, wording_version, choice, verification_method, ledger_watermark)
+             values ($1, $2, $3::bytea, $3::bytea, 'k1', $4, 'w', 'v', $5, $6, 0)`,
+            [A.studioId, e, `\\x${randomBytes(32).toString("hex")}`, OWN_SENDER.A, choice, method],
+          ),
+        ).rejects.toMatchObject({ code: "23514" });
+      }
+    });
+  });
+});
+describe("APPOINTMENT TEXTS are untouched", () => {
+  it("sms_send_permission_facts reads the same before and after a texts choice, and no consent row is written", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
       await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      const a = hashArgs(K1, PHONE);
-      const facts = async () =>
-        (
-          await q(`select public.sms_send_permission_facts($1, $2, null, $3::jsonb, $4::text[]) as f`, [
-            A.studioId, PHONE, JSON.stringify(a.p_phone_hashes), a.p_key_ids,
-          ])
-        ).rows[0].f;
       const consents = async () => Number((await q(`select count(*)::int as n from public.sms_consent_events`)).rows[0].n);
-      const before = [await facts(), await consents()];
+      const before = [await permissionFacts(q, A), await consents()];
       await reconsent(q, A, e);
-      expect([await facts(), await consents()]).toEqual(before);
-    });
-  });
-});
-describe("PROOF 1-3: keyed hash", () => {
-  it("PROOF 1: a key rotation keeps an existing re-consent effective", async () => {
-    await rolledBack(async (q) => {
-      const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      await reconsent(q, A, e, K1);
-      expect((await state(q, A, e, ROTATED)).lifted).toBe(true);
-    });
-  });
-  it("PROOF 2: a missing or unlisted key means no lift, and the row is not lost", async () => {
-    await rolledBack(async (q) => {
-      const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      await reconsent(q, A, e, K1);
-      expect((await state(q, A, e, K2_ONLY)).lifted).toBe(false);
-      expect(Number((await q(`select count(*)::int as n from public.waitlist_sms_reconsent_events where entry_id = $1`, [e])).rows[0].n)).toBe(1);
-    });
-  });
-  it("PROOF 3: a retired key's re-consent counts again once the key is back in the ring", async () => {
-    await rolledBack(async (q) => {
-      const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      await reconsent(q, A, e, K1);
-      expect((await state(q, A, e, K2_ONLY)).lifted).toBe(false);
-      expect((await state(q, A, e, K1)).lifted).toBe(true);
+      expect([await permissionFacts(q, A), await consents()]).toEqual(before);
     });
   });
   it("stores no number: the rows hold a 32-byte hash and a key id", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       await reconsent(q, A, e);
       const row = (await q(`select to_jsonb(r) as r from public.waitlist_sms_reconsent_events r where entry_id = $1`, [e])).rows[0].r;
       expect(JSON.stringify(row)).not.toContain(PHONE.slice(2));
-      expect(row).toMatchObject({ hash_key_id: "k1", wording_text: wordingFor(OWN_SENDER.A), wording_version: VERSION, sender_e164: OWN_SENDER.A, verification_method: "sms_otp" });
+      expect(row).toMatchObject({ hash_key_id: "k1", wording_text: wordingFor(OWN_SENDER.A), wording_version: VERSION, sender_e164: OWN_SENDER.A, choice: "texts", verification_method: "sms_otp" });
     });
   });
 });
@@ -371,20 +364,18 @@ describe("STORE: append-only, erased with the entry, private", () => {
   it("refuses update and delete, and deleting the entry deletes its rows", async () => {
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       await reconsent(q, A, e);
       await expect(q(`update public.waitlist_sms_reconsent_events set wording_version = 'x' where entry_id = $1`, [e])).rejects.toMatchObject({ code: "23514" });
     });
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       await reconsent(q, A, e);
       await expect(q(`delete from public.waitlist_sms_reconsent_attempts where entry_id = $1`, [e])).rejects.toMatchObject({ code: "23514" });
     });
     await rolledBack(async (q) => {
       const e = await entry(q, A);
-      await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
       await reconsent(q, A, e);
+      expect(await emailOnly(q, A, e)).toBe("recorded");
       await q(`delete from public.new_client_waitlist_entries where id = $1`, [e]);
       const n = await q(
         `select (select count(*) from public.waitlist_sms_reconsent_events where entry_id = $1)
@@ -401,14 +392,17 @@ describe("STORE: append-only, erased with the entry, private", () => {
       }
     }
     for (const role of ["anon", "authenticated"] as const) {
+      await expect(asRole(role, (q) => q(`select public.waitlist_sms_reconsent_state($1, $2, null)`, [A.studioId, randomUUID()]))).rejects.toMatchObject({
+        code: "42501",
+      });
       await expect(
-        asRole(role, (q) => q(`select public.waitlist_sms_reconsent_state($1, $2, '[]'::jsonb, array['k1'], null)`, [A.studioId, randomUUID()])),
+        asRole(role, (q) =>
+          q(`select public.record_waitlist_sms_email_only($1, $2, 'x', '[]'::jsonb, array['k1'], 'k1', null, 'w', 'v')`, [A.studioId, randomUUID()]),
+        ),
       ).rejects.toMatchObject({ code: "42501" });
     }
-    const s = await asRole("service_role", (q) =>
-      q(`select public.waitlist_sms_reconsent_state($1, $2, '[]'::jsonb, array['k1'], null) as s`, [A.studioId, randomUUID()]),
-    );
-    expect(s.rows[0].s).toMatchObject({ liftable: false, lifted: false });
+    const s = await asRole("service_role", (q) => q(`select public.waitlist_sms_reconsent_state($1, $2, null) as s`, [A.studioId, randomUUID()]));
+    expect(s.rows[0].s).toEqual({ paused: false, nonce_used: false, email_only: false });
   });
 });
 describe("CONCURRENCY: a STOP during the code request waits briefly, then commits and blocks the record", () => {
@@ -548,7 +542,6 @@ describe("Sam 7 Dec: written re-consent names the studio AND the sending number,
       await reconsent(q, A, e);
       const row = (await q(`select studio_id, sender_e164, wording_text from public.waitlist_sms_reconsent_events where entry_id = $1`, [e])).rows[0];
       expect(row).toMatchObject({ studio_id: A.studioId, sender_e164: OWN_SENDER.A, wording_text: wordingFor(OWN_SENDER.A) });
-      expect(await state(q, A, e)).toMatchObject({ lifted: true });
     });
   });
   it("wording that does not show the studio's current sending number records nothing (sender_changed)", async () => {
@@ -573,27 +566,6 @@ describe("Sam 7 Dec: written re-consent names the studio AND the sending number,
       await q(`update public.studio_sms_sender_campaign_bindings set campaign_status = 'failed', verified_at = null where studio_id = $1`, [A.studioId]);
       expect(await record(q, A, e, n)).toBe("no_sender");
       expect(Number((await q(`select count(*)::int as n from public.waitlist_sms_reconsent_events where entry_id = $1`, [e])).rows[0].n)).toBe(0);
-    });
-  });
-  it("the lift holds only while the studio sends from the number the agreement names", async () => {
-    await rolledBack(async (q) => {
-      const e = await entry(q, A);
-      const at = await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      await stampEntry(q, e, at, "twilio_stop");
-      await reconsent(q, A, e);
-      expect(await state(q, A, e)).toMatchObject({ lifted: true });
-      await q(`update public.studio_sms_sender_campaign_bindings set campaign_status = 'failed', verified_at = null where studio_id = $1`, [A.studioId]);
-      expect(await state(q, A, e)).toMatchObject({ lifted: false });
-    });
-    await rolledBack(async (q) => {
-      const e = await entry(q, A);
-      const at = await keyword(q, K1, STUDIO_SENDER, PHONE, "stop");
-      await stampEntry(q, e, at, "twilio_stop");
-      await reconsent(q, A, e);
-      await q(`set local session_replication_role = replica`);
-      await q(`update public.waitlist_sms_reconsent_events set sender_e164 = $2 where entry_id = $1`, [e, OWN_SENDER.B]);
-      await q(`set local session_replication_role = origin`);
-      expect(await state(q, A, e)).toMatchObject({ lifted: false });
     });
   });
   it("the table refuses a row without a sending number", async () => {

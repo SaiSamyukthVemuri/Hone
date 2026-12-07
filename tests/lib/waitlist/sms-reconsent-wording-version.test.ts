@@ -2,16 +2,22 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   WAITLIST_SMS_RECONSENT_VERSION,
+  waitlistEmailOnlyWording,
   waitlistSmsReconsentEmailLine,
   waitlistSmsReconsentWording,
 } from "@/lib/waitlist/sms-reconsent-copy";
 const FINGERPRINTS: Record<string, string> = {
   waitlist_sms_reconsent_v1: "3ab7627cf211480055ff6d3c5e1854404173efd3ccd3bf8ce0d8a71800bba4be",
   waitlist_sms_reconsent_v2: "c5db1d683d21a2e330bd558102f0374321377e9b1fdc229ceb730de65be44b94",
+  waitlist_sms_reconsent_v3: "680628b8bac1dbda9bf9fdcdd757d429a8859338de33532c3702638b57148624",
 };
 const fingerprint = () =>
   createHash("sha256")
-    .update(`${waitlistSmsReconsentWording("{studio}", "{number}")}\n--\n${waitlistSmsReconsentEmailLine("{studio}")}`)
+    .update(
+      WAITLIST_SMS_RECONSENT_VERSION === "waitlist_sms_reconsent_v1" || WAITLIST_SMS_RECONSENT_VERSION === "waitlist_sms_reconsent_v2"
+        ? `${waitlistSmsReconsentWording("{studio}", "{number}")}\n--\n${waitlistSmsReconsentEmailLine("{studio}")}`
+        : `${waitlistSmsReconsentWording("{studio}", "{number}")}\n--\n${waitlistSmsReconsentEmailLine("{studio}")}\n--\n${waitlistEmailOnlyWording("{studio}")}`,
+    )
     .digest("hex");
 describe("the re-consent wording cannot change under the same version", () => {
   it("the current version has a recorded fingerprint, and the wording still matches it", () => {

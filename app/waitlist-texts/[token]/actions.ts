@@ -5,8 +5,10 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { limitTokenRoute } from "@/lib/rate-limit/public";
 import { runCheckMobileVerification, runStartMobileVerification } from "@/lib/waitlist/mobile-verification-flow";
 import {
+  chooseWaitlistEmailOnly,
   confirmWaitlistReconsentCode,
   requestWaitlistReconsentCode,
+  type EmailOnlyStepResult,
   type ReconsentStepResult,
 } from "@/lib/waitlist/sms-reconsent";
 import { WAITLIST_SMS_RECONSENT_VERSION_FIELD } from "@/lib/waitlist/sms-reconsent-copy";
@@ -39,4 +41,14 @@ export async function confirmWaitlistTextsAction(token: string, formData: FormDa
       code: formData.get("code"),
     },
   );
+}
+
+export async function chooseWaitlistEmailOnlyAction(token: string, formData: FormData): Promise<EmailOnlyStepResult> {
+  const h = await headers();
+  const gate = await limitTokenRoute({ routeClass: "cancel_submit", token, headers: h });
+  if (!gate.allowed) return { ok: false, reason: "failed" };
+  const db = createAdminClient();
+  return chooseWaitlistEmailOnly({ db, readStudio: readReconsentStudio(db), now: new Date() }, token, {
+    renderedVersion: formData.get(WAITLIST_SMS_RECONSENT_VERSION_FIELD),
+  });
 }

@@ -9,12 +9,17 @@ import {
   beginReconsent,
   readReconsentEntry,
   readReconsentState,
+  recordEmailOnly,
   recordReconsent,
 } from "@/lib/sms/waitlist-reconsent-store";
 import { generateWaitlistReconsentToken, verifyWaitlistReconsentToken } from "@/lib/sms/waitlist-reconsent-token";
 import type { VerificationContextResolver } from "@/lib/waitlist/mobile-verification-flow";
 import type { MobileVerificationPromote } from "@/lib/waitlist/mobile-verification-server";
-import { WAITLIST_SMS_RECONSENT_VERSION, waitlistSmsReconsentWording } from "@/lib/waitlist/sms-reconsent-copy";
+import {
+  WAITLIST_SMS_RECONSENT_VERSION,
+  waitlistEmailOnlyWording,
+  waitlistSmsReconsentWording,
+} from "@/lib/waitlist/sms-reconsent-copy";
 import { WAITLIST_TEXTS_RECONSENT_PATH } from "@/lib/waitlist/paths";
 
 
@@ -48,16 +53,14 @@ async function resolveLink(db: Db, readStudio: StudioReader, token: string, now:
 
 export type LoadedWaitlistReconsent =
   | { state: "ready"; studioId: string; studioName: string; senderNumber: string; lastFour: string }
-  | { state: "already_on"; studioName: string }
   | { state: "unavailable" };
 
 export async function loadWaitlistReconsent(db: Db, readStudio: StudioReader, token: string, now: Date): Promise<LoadedWaitlistReconsent> {
   const r = await resolveLink(db, readStudio, token, now);
   if (!r) return { state: "unavailable" };
-  const s = await readReconsentState(db, { studioId: r.studioId, entryId: r.entryId, phone: r.storedPhone, nonceHash: r.nonceHash });
-  if (!s.ok) return { state: "unavailable" };
-  if (s.lifted) return { state: "already_on", studioName: r.studioName };
-  if (s.nonceUsed || !s.liftable || s.paused || !studioMaySendSms(r.studioId)) return { state: "unavailable" };
+  // Security: nothing here may depend on whether the number sent STOP; Sam, 7 Dec.
+  const s = await readReconsentState(db, { studioId: r.studioId, entryId: r.entryId, nonceHash: r.nonceHash });
+  if (!s.ok || s.nonceUsed || s.paused || !studioMaySendSms(r.studioId)) return { state: "unavailable" };
   const e164 = normalizePhoneForSms(r.storedPhone) as string;
   return { state: "ready", studioId: r.studioId, studioName: r.studioName, senderNumber: r.senderNumber, lastFour: e164.slice(-4) };
 }
@@ -108,8 +111,9 @@ export async function offerWaitlistReconsentLink(
     const entry = await readReconsentEntry(db, scope);
     const e164 = entry ? normalizePhoneForSms(entry.phone) : null;
     if (!entry || !e164) return null;
-    const s = await readReconsentState(db, { studioId: scope.studioId, entryId: entry.entryId, phone: entry.phone });
-    if (!s.ok || !s.liftable || s.lifted || s.paused) return null;
+    if (!entry.smsConsent) return null;
+    const s = await readReconsentState(db, { studioId: scope.studioId, entryId: entry.entryId });
+    if (!s.ok || s.paused) return null;
     const token = generateWaitlistReconsentToken({ studioId: scope.studioId, entryId: entry.entryId, phoneE164: e164, issuedAt: now });
     return `${getRequiredAppOrigin()}${WAITLIST_TEXTS_RECONSENT_PATH}/${token}`;
   })().catch(() => null);
@@ -159,8 +163,8 @@ export async function requestWaitlistReconsentCode(
     reconsentStartResolver(deps.db, deps.readStudio, deps.now),
     deps.headers,
   );
-  if (out.ok) return { ok: true };
-  return { ok: false, reason: out.code === "rate_limited" ? "rate_limited" : "failed" };
+  if (!out.ok && out.code === "rate_limited") return { ok: false, reason: "rate_limited" };
+  return { ok: true };
 }
 
 export async function confirmWaitlistReconsentCode(
@@ -181,4 +185,25 @@ export async function confirmWaitlistReconsentCode(
   );
   if (out.ok) return { ok: true };
   return { ok: false, reason: out.code === "rate_limited" ? "rate_limited" : "failed" };
+}
+
+export type EmailOnlyStepResult = { ok: true } | { ok: false; reason: "stale_page" | "failed" };
+
+export async function chooseWaitlistEmailOnly(
+  deps: { db: Db; readStudio: StudioReader; now: Date },
+  token: string,
+  input: { renderedVersion: unknown },
+): Promise<EmailOnlyStepResult> {
+  if (input.renderedVersion !== WAITLIST_SMS_RECONSENT_VERSION) return { ok: false, reason: "stale_page" };
+  const r = await resolveLink(deps.db, deps.readStudio, token, deps.now);
+  if (!r) return { ok: false, reason: "failed" };
+  const recorded = await recordEmailOnly(deps.db, {
+    studioId: r.studioId,
+    entryId: r.entryId,
+    storedPhone: r.storedPhone,
+    nonceHash: r.nonceHash,
+    wordingText: waitlistEmailOnlyWording(r.studioName),
+    wordingVersion: WAITLIST_SMS_RECONSENT_VERSION,
+  });
+  return recorded === "recorded" ? { ok: true } : { ok: false, reason: "failed" };
 }

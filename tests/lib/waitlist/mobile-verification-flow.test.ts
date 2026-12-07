@@ -21,6 +21,7 @@ vi.mock("@/lib/sms/phone-suppression-lookup", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
+      if (fn === "resolve_approved_studio_sms_sender") return { data: [], error: null };
       rpc.calls.push({ fn, args });
       return { data: rpc.reply, error: null };
     },

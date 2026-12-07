@@ -20,14 +20,11 @@ export default async function WaitlistTextsPage({ params }: { params: Promise<{ 
           <>
             <StudioLinkHeader studioName={loaded.studioName} purpose="consent" />
             <p className="text-[16px] leading-relaxed">
-              We will text a 6-digit code to the number ending in {loaded.lastFour}. It is only for this check.
+              Choose how {loaded.studioName} reaches you about its waitlist: by text, or by email only. Your place on the waitlist is
+              the same either way.
             </p>
-            <WaitlistTextsForm token={token} studioName={loaded.studioName} senderNumber={loaded.senderNumber} />
+            <WaitlistTextsForm token={token} studioName={loaded.studioName} senderNumber={loaded.senderNumber} lastFour={loaded.lastFour} />
           </>
-        ) : loaded.state === "already_on" ? (
-          <p data-testid="waitlist-texts-already-on" className="text-[16px]">
-            Waitlist texts from {loaded.studioName} are already on. Reply STOP to any of its texts to stop.
-          </p>
         ) : (
           <>
             <h1 className="text-[28px] font-bold">This link can&rsquo;t be used.</h1>

@@ -145,8 +145,8 @@ export const PUBLIC_SMS_OPT_OUT_REPLY_LINES: ReadonlyArray<string> = [
 ];
 
 export const PUBLIC_SMS_START_LINES: ReadonlyArray<string> = [
-  `Reply ${PUBLIC_SMS_START_WORDS} to the same studio number to ask for texts to resume. It turns back on only appointment texts from ` +
-    "that number that you had already agreed to; it never signs you up for anything new, and it does not turn waitlist texts back on. " +
+  `Reply ${PUBLIC_SMS_START_WORDS} to the same studio number to ask for texts to resume. It turns back on only texts from that number ` +
+    "that you had already agreed to: appointment texts, and that studio's own waitlist texts. It never signs you up for anything new. " +
     "Replying YES does not turn texts back on.",
   `When texts are back on, the studio's number replies: "${START_RESUMED_REPLY}" When another opt-out still stands, it replies: ` +
     `"${START_STILL_BLOCKED_REPLY}" Otherwise no reply is sent. Your carrier or Twilio may also send a standard confirmation.`,

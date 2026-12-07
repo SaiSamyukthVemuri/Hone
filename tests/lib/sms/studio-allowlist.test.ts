@@ -78,6 +78,7 @@ function gate(studioId: string) {
     reminder2h: passesConsentGate({ ...input, smsType: "reminder_2h" }),
   };
 }
+const textsChosen = async () => ({ ok: true as const, emailOnly: false });
 async function waitlist(studioId: string) {
   const invitation = await sendWaitlistInvitationSms({
     admin,
@@ -86,6 +87,7 @@ async function waitlist(studioId: string) {
     invitationUrl: "https://example.test/invitation/x",
     sleep: () => Promise.resolve(),
     phoneSuppression: notSuppressed,
+    textChoice: textsChosen,
   });
   const joinAck = await sendWaitlistJoinAckSms({
     admin,
@@ -93,6 +95,7 @@ async function waitlist(studioId: string) {
     entryId: "entry-1",
     sleep: () => Promise.resolve(),
     phoneSuppression: notSuppressed,
+    textChoice: textsChosen,
   });
   return { invitation, joinAck };
 }

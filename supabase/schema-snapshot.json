@@ -3,7 +3,7 @@
   "migrations": {
     "count": 310,
     "last": "0432_studio_taxes.sql",
-    "sha256": "c65e0638f6749e852490ac7104ad59997dc7d1c283a1497d92f7da00d129a77a"
+    "sha256": "686c42855293a177e66000f747bad207cfc390abb55e6abb50732b0bc3adafef"
   },
   "public": {
     "tables": [
@@ -572,6 +572,7 @@
       "record_waitlist_invitation_followup",
       "record_waitlist_retention_failure",
       "record_waitlist_sms_consent_by_practitioner",
+      "record_waitlist_sms_email_only",
       "record_waitlist_sms_reconsent",
       "record_welcome_email_result",
       "recurring_break_horizon_days",

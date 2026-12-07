@@ -543,6 +543,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/waitlist-texts/[token]/actions.ts": {
     requestWaitlistTextsCodeAction: "not_staff(token_link)+admin",
     confirmWaitlistTextsAction: "not_staff(token_link)+admin",
+    chooseWaitlistEmailOnlyAction: "not_staff(token_link)+admin",
   },
   "app/manage/[token]/actions.ts": {
     fetchAppointmentForManageAction: "not_staff(token_link)+admin",
@@ -706,6 +707,7 @@ export const RPC_NAMES: readonly string[] = [
   "record_waitlist_invitation_followup",
   "record_waitlist_retention_failure",
   "record_waitlist_sms_consent_by_practitioner",
+  "record_waitlist_sms_email_only",
   "record_waitlist_sms_reconsent",
   "receptionist_appointment_contact",
   "receptionist_book_opening",
@@ -935,6 +937,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_waitlist_sms_consent_by_practitioner: "--sD",
   begin_waitlist_sms_reconsent: "--sD",
   record_waitlist_sms_reconsent: "--sD",
+  record_waitlist_sms_email_only: "--sD",
   waitlist_sms_reconsent_entry: "--sD",
   waitlist_sms_reconsent_state: "--sD",
   record_welcome_email_result: "--sD",

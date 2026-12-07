@@ -60,7 +60,7 @@ export async function runStartMobileVerification(
   });
   if (!entryGate.allowed) return afterResolution(false);
 
-  const target = { entryId: context.entryId, storedPhone: context.storedPhone };
+  const target = { entryId: context.entryId, storedPhone: context.storedPhone, studioId: context.studioId };
   const outcome = provider
     ? await startMobileVerification(target, provider)
     : await startMobileVerification(target);
