@@ -68,7 +68,7 @@ export function sameOriginDestination(dest: string, origin: string): URL {
   if (dest.startsWith("/")) {
     try {
       const candidate = new URL(dest, origin);
-      if (candidate.origin === origin) destination = candidate;
+      if (candidate.origin === origin && !candidate.pathname.startsWith("//")) destination = candidate;
     } catch {
     }
   }

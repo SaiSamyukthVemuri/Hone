@@ -672,39 +672,51 @@ describe("C — REPAIRED: a redemption that commits during the wait is seen", ()
 
     const deadline = await restampExpiry(f.invId, CROSS_DEADLINE_SECONDS);
 
-    // TX-A redeems while the invitation is live, and holds it uncommitted.
-    await a.query("begin");
-    const red = await a.query(
-      `select result from public.redeem_new_client_waitlist_invitation($1)`,
-      [f.token],
-    );
-    expect(red.rows[0].result).toBe("redeemed");
+    // A's uncommitted redemption holds ROW EXCLUSIVE on the invitations table. If an
+    // assertion below throws, close both sessions so that lock cannot hang later cases.
+    let pending: Promise<{ rows: { r: string }[] }> | undefined;
+    let closed = false;
+    try {
+      // TX-A redeems while the invitation is live, and holds it uncommitted.
+      await a.query("begin");
+      const red = await a.query(
+        `select result from public.redeem_new_client_waitlist_invitation($1)`,
+        [f.token],
+      );
+      expect(red.rows[0].result).toBe("redeemed");
 
-    await b.query("begin");
-    const pid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
-    const pending = b.query(
-      `select public.expire_new_client_waitlist_invitation($1,$2,$3) as r`,
-      [f.studioId, f.entryId, f.userId],
-    );
-    // THE REPAIR IS WHAT MAKES THIS BLOCK. The pre-repair shape did not: its
-    // update matched no row (the TTL had not elapsed at its early clock), so it
-    // sailed past and answered `not_expired` for a redeemed invitation.
-    expect(await waitUntilBlocked(pid), "expire did not wait for the redemption").not.toBeNull();
-    await expectBlockedBeforeDeadline(deadline);
+      await b.query("begin");
+      const pid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
+      pending = b.query(
+        `select public.expire_new_client_waitlist_invitation($1,$2,$3) as r`,
+        [f.studioId, f.entryId, f.userId],
+      );
+      // THE REPAIR IS WHAT MAKES THIS BLOCK. The pre-repair shape did not: its
+      // update matched no row (the TTL had not elapsed at its early clock), so it
+      // sailed past and answered `not_expired` for a redeemed invitation.
+      expect(await waitUntilBlocked(pid), "expire did not wait for the redemption").not.toBeNull();
+      await expectBlockedBeforeDeadline(deadline);
 
-    await waitPastDeadline(deadline); // TTL elapses while it waits
-    await a.query("commit");
-    await a.end();
+      await waitPastDeadline(deadline); // TTL elapses while it waits
+      await a.query("commit");
+      await a.end();
 
-    const r = (await pending).rows[0] as { r: string };
-    await b.query("commit");
-    await b.end();
+      const r = (await pending).rows[0];
+      await b.query("commit");
+      await b.end();
+      closed = true;
 
-    expect(r.r).toBe("already_redeemed");
-    const st = await stateOf(f.invId);
-    expect(st.redeemed_at).not.toBeNull();
-    expect(st.expired_at, "a redeemed invitation must never be expired").toBeNull();
-    expect(await entryStatus(f.entryId)).toBe("invited");
+      expect(r.r).toBe("already_redeemed");
+      const st = await stateOf(f.invId);
+      expect(st.redeemed_at).not.toBeNull();
+      expect(st.expired_at, "a redeemed invitation must never be expired").toBeNull();
+      expect(await entryStatus(f.entryId)).toBe("invited");
+    } finally {
+      if (!closed) {
+        pending?.catch(() => {});
+        await Promise.allSettled([a.end(), b.end()]);
+      }
+    }
   });
 });
 

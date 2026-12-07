@@ -7,6 +7,7 @@ import {
   expectBlockedOn,
   expectExactlyOneNewEvent,
   newEventsSince,
+  parkedOrSettled,
   readStoredInstant,
 } from "./helpers/waitlist-concurrency";
 
@@ -456,7 +457,10 @@ describe("B — redeemed AND booked cannot use this escape hatch", () => {
       const closing = s2.query(CLOSE, [f.studioId, p.entryId, f.userId]).then(
         (r) => r.rows[0].r as string,
       );
-      await new Promise((r) => setTimeout(r, 1_200));
+      // Poll until the exit has either answered or parked, in place of a fixed
+      // 1.2s. A parked exit still fails the blocker check below; a correct one
+      // has answered while s1's edit is still uncommitted.
+      await parkedOrSettled(pid, closing);
 
       // NOT BLOCKED BY ANYTHING — the discriminator. Under 0200 this pid was
       // parked on s1; the empty blocker list is what changed.
