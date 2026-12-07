@@ -52,8 +52,12 @@ HON-158 exclude it.
   (refunded >= charged); `refundDisplayState` also waits for the provider's
   refund to settle unless a cumulative full refund is verified. A 240-case
   sweep shows they agree once the provider has settled and differ only while
-  a refund is in flight, which is deliberate. Pinned by
-  `tests/lib/billing/refund-state-row-agreement.test.ts` (HON-159).
+  a refund is in flight, which is deliberate. Committed as a regression test
+  in #2079 (HON-159, merged as `288a0801e`, after the `ae9733e6c` snapshot):
+  `tests/lib/billing/refund-state-row-agreement.test.ts` sweeps the 240
+  combinations against `deriveAppointmentPaymentState` and `refundDisplayState`.
+  The older `refund-money-agreement.test.ts` compares the panel with the
+  owner balance instead.
 
 ### Unused code (HON-160)
 
