@@ -9,6 +9,7 @@ import { BusinessMenu } from "./BusinessMenu";
 import { SignOutFlightProvider } from "./signout-flight";
 import { createClient } from "@/lib/supabase/server";
 import {
+  getRequestAuthUser,
   listActiveStudioMemberships,
   requirePractitionerWithStudio,
 } from "@/lib/supabase/queries";
@@ -40,7 +41,9 @@ export default async function AppLayout({
   const { practitioner, studio } = await timed("shell.identity", () =>
     requirePractitionerWithStudio(),
   );
-  const admin = isAdmin(practitioner.email);
+  // Platform-admin authority is checked against the verified auth user (id +
+  // email), never the practitioner row.
+  const admin = isAdmin(await getRequestAuthUser());
 
   // Identify the practitioner SERVER-SIDE (opaque UUID + validated coarse role
   // only). Moved off the browser: the authenticated app sends no browser

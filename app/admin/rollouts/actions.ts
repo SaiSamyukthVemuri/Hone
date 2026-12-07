@@ -28,7 +28,7 @@ async function authorize(
   } = await supabase.auth.getUser();
   // No session: NOTHING is written (an unauthenticated loop cannot grow the log).
   if (!user) return { refusal: { ok: false, message: "Not authorized." } };
-  if (!isAdmin(user.email) || !user.email) {
+  if (!isAdmin(user) || !user.email) {
     await logBlockedAttempt(user.id, blockedAction); // user id only, one row per user per action per 10 minutes
     return { refusal: { ok: false, message: "Not authorized." } };
   }
