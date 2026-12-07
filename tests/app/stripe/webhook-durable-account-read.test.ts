@@ -1075,11 +1075,7 @@ describe.each(["refund.created", "refund.updated", "refund.failed"] as const)("p
       stripe_payment_intent_id: null, stripe_charge_id: "ch_1", amount_cents: 5000, currency: "cad" };
     const identity = { customer: "cus_1", amount: 5000, currency: "cad", metadata: {
       hone_payment_charge_attempt_id: "attempt-1", hone_studio_id: "studio-1", hone_client_id: "client-1", hone_charge_reason: "session_payment", ...metadataOverride } };
-    const object = type.startsWith("refund.")
-      ? { ...identity, id: "re_1", object: "refund", payment_intent: "pi_1", charge: "ch_1", status: "succeeded", ...objectOverride }
-      : type === "charge.refunded"
-        ? { ...identity, id: "ch_1", payment_intent: "pi_1", refunded: true, amount_refunded: 5000, refunds: { data: [{ id: "re_1" }] }, ...objectOverride }
-        : { ...identity, id: "pi_1", latest_charge: "ch_1", status: "requires_payment_method", last_payment_error: { type: "card_error", code: "card_declined" }, ...objectOverride };
+    const object = { ...identity, id: "re_1", object: "refund", payment_intent: "pi_1", charge: "ch_1", status: "succeeded", ...objectOverride };
     CONSTRUCT_EVENT.mockReturnValue({ id: "evt_money_order", created: 1770000000, type, account: "acct_test_1", livemode: false, data: { object } });
     ADMIN.current = makeAdmin({ studio_payment_settings: [{ data: { studio_id: "studio-1" }, error: null }],
       payment_charge_attempts: [{ data: row, error: null }] }, { claim_stripe_event: CLAIM_OK });
