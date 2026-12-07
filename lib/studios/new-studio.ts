@@ -1,3 +1,10 @@
+import {
+  RESERVED_STUDIO_NAME_MESSAGE,
+  STUDIO_SLUG_RE,
+  isReservedStudioName,
+  isReservedStudioSlug,
+} from "@/lib/studios/reserved-identity";
+
 export type NewStudioInput = {
   name: string;
   slug: string;
@@ -12,31 +19,7 @@ export type ParseResult =
   | { ok: true; value: NewStudioInput }
   | { ok: false; error: string };
 
-const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const RESERVED_SLUGS: ReadonlySet<string> = new Set([
-  "admin",
-  "api",
-  "auth",
-  "book",
-  "calendar",
-  "clients",
-  "dashboard",
-  "data",
-  "demo",
-  "intake",
-  "login",
-  "manage",
-  "no-access",
-  "portal",
-  "pricing",
-  "privacy",
-  "records",
-  "reschedule",
-  "settings",
-  "terms",
-]);
 
 export function isValidTimeZone(tz: string): boolean {
   if (!tz) return false;
@@ -67,6 +50,7 @@ export function parseNewStudioInput(raw: {
 }): ParseResult {
   const name = str(raw.name);
   if (!name) return { ok: false, error: "Studio name is required." };
+  if (isReservedStudioName(name)) return { ok: false, error: RESERVED_STUDIO_NAME_MESSAGE };
 
   const ownerDisplayName = str(raw.ownerDisplayName);
   if (!ownerDisplayName) {
@@ -81,14 +65,14 @@ export function parseNewStudioInput(raw: {
 
   const slug = str(raw.slug).toLowerCase();
   if (!slug) return { ok: false, error: "Booking slug is required." };
-  if (!SLUG_RE.test(slug)) {
+  if (!STUDIO_SLUG_RE.test(slug)) {
     return {
       ok: false,
       error:
         "Booking slug must be lowercase letters, numbers, and hyphens (no spaces), 1–64 characters.",
     };
   }
-  if (RESERVED_SLUGS.has(slug)) {
+  if (isReservedStudioSlug(slug)) {
     return { ok: false, error: `Booking slug "${slug}" is reserved.` };
   }
 
