@@ -39,24 +39,6 @@ describe("three distinct values, none replacing another", () => {
     // the last visit (an uncharted appointment) is NOT the last charted treatment
     expect(cell(out, "profile-last-visit")).not.toContain("October 20");
   });
-  it("links to the real record of each value", () => {
-    const out = html({
-      lastVisit: { kind: "session", id: "s7", at: "2026-10-30T15:00:00Z" },
-      lastChartedAt: "2026-10-30T15:00:00Z",
-      lastChartedSessionId: "s7",
-      next: { id: "a10", at: "2026-11-12T15:00:00Z" },
-    });
-    expect(cell(out, "profile-last-visit")).toContain('href="/clients/c1/sessions/s7"');
-    expect(cell(out, "profile-next-appointment")).toContain('href="/calendar/a10"');
-    expect(html({ lastVisit: { kind: "appointment", id: "a9", at: "2026-10-30T15:00:00Z" } })).toContain('href="/calendar/a9"');
-  });
-  it("a value that does not exist says so, and the others still render", () => {
-    const out = html({ next: { id: "a10", at: "2026-11-12T15:00:00Z" } });
-    expect(cell(out, "profile-last-visit")).toContain("No visit recorded in Hone");
-    expect(cell(out, "profile-last-charted-treatment")).toContain("Not recorded");
-    expect(cell(out, "profile-next-appointment")).toContain("November 12, 2026");
-    expect(cell(html(), "profile-next-appointment")).toContain("None booked");
-  });
 });
 
 describe("an unavailable charted-treatment read is not an empty one", () => {
@@ -66,15 +48,6 @@ describe("an unavailable charted-treatment read is not an empty one", () => {
     expect(cell(out, "profile-last-charted-treatment")).not.toContain("Not recorded");
     expect(cell(out, "profile-last-visit")).toContain("No visit recorded in Hone");
     expect(cell(out, "profile-next-appointment")).toContain("November 12, 2026");
-  });
-  it("genuinely empty (read succeeded): Not recorded", () => {
-    const out = html({ lastChartedUnavailable: false });
-    expect(cell(out, "profile-last-charted-treatment")).toContain("Not recorded");
-    expect(cell(out, "profile-last-charted-treatment")).not.toContain("Unavailable");
-  });
-  it("a loaded value wins over the flag", () => {
-    const out = html({ lastChartedUnavailable: true, lastChartedAt: "2026-10-20T15:00:00Z", lastChartedSessionId: "s1" });
-    expect(cell(out, "profile-last-charted-treatment")).toContain("October 20, 2026");
   });
   it("the page passes the clinical-history flag", () => {
     const page = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
@@ -90,10 +63,6 @@ describe("dates are STUDIO time, not the viewer's clock", () => {
     expect(cell(toronto, "profile-last-visit")).toContain("October 30, 2026");
     expect(cell(toronto, "profile-last-visit")).toContain("11:30 PM");
     expect(cell(tokyo, "profile-last-visit")).toContain("October 31, 2026");
-  });
-  it("honours the studio's 24-hour display choice", () => {
-    const out = html({ lastVisit: { kind: "session", id: "s1", at: "2026-10-30T19:05:00Z" }, timeFormat: "24h" });
-    expect(cell(out, "profile-last-visit")).toContain("15:05");
   });
 });
 

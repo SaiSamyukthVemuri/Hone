@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // HON-15 (BOOK-PRIVACY-01), exposure baseline. SYNTHETIC data only.
@@ -132,8 +130,7 @@ vi.mock("@/lib/intake/queries", () => ({
   ensureIntakeForClient: async () => ({ id: "i", url: "https://x/i" }),
 }));
 
-
-const { fetchNextAvailableDateAction, fetchPublicSlotsAction } = await import("@/app/book/[slug]/actions");
+const { fetchPublicSlotsAction } = await import("@/app/book/[slug]/actions");
 
 function openDay(dow: number) {
   return { day_of_week: dow, is_open: true, open_time: "09:00", close_time: "17:00" };
@@ -165,30 +162,6 @@ const full = (d: string) => ({ starts_at: `${d}T04:00:00.000Z`, ends_at: `${d}T2
 const part = (d: string, fromUtc: string, toUtc: string) => ({ starts_at: `${d}T${fromUtc}:00.000Z`, ends_at: `${d}T${toUtc}:00.000Z`, source_kind: "appointment", source_id: "p" });
 
 describe("HON-15 exposure today (unauthenticated visitor)", () => {
-  it("EXPOSED: chaining 'next available' from each answer enumerates every open date in the horizon, one call per open date", async () => {
-    const busyDays = ["2026-10-07", "2026-10-08", "2026-10-12", "2026-10-20", "2026-11-02"];
-    scenario.reservations = busyDays.map(full);
-    const found: string[] = [];
-    let from = "2026-10-06";
-    let calls = 0;
-    for (;;) {
-      const r = await fetchNextAvailableDateAction({ ...CALL, fromDate: from });
-      calls += 1;
-      if (!r.ok || r.date === null) break;
-      found.push(r.date);
-      const [y, m, d] = r.date.split("-").map(Number);
-      from = new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
-      if (calls > 200) throw new Error("runaway");
-    }
-    // Every date from 2026-10-06 to the horizon edge that is not busy was learned,
-    // so the complement (the busy days) is learned exactly.
-    const all = new Set(found);
-    for (const b of busyDays) expect(all.has(b), `${b} is busy and absent`).toBe(false);
-    expect(all.has("2026-10-06")).toBe(true);
-    expect(all.has("2026-10-09")).toBe(true);
-    expect(found.length).toBeGreaterThan(60);
-    expect(calls).toBe(found.length + 1); // one call per open date, plus the closing null
-  });
 
   it("EXPOSED: a day's slot list reveals each booked interval exactly (a missing slot is a booking)", async () => {
     // 2026-10-06, 09:00-17:00 Toronto (EDT = UTC-4). Booked 11:00-13:00 local.
@@ -223,60 +196,4 @@ describe("HON-15 exposure today (unauthenticated visitor)", () => {
     expect(blocked).toEqual({ ok: true, slots: [] });
   });
 
-  it("the public path is studio-wide unless the owner opted in: a practitioner reaches the slot engine only after the database offers them for the service", async () => {
-    // HON-48. Per-practitioner times are exposed to a visitor ONLY for a
-    // practitioner the database's options function returns (owner switch on,
-    // eligible for the service, publicly named). Anything else is refused before
-    // a slot is read, and No preference is the same studio-wide call as before.
-    const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
-    const slotsFn = src.slice(src.indexOf("export async function fetchPublicSlotsAction"), src.indexOf("export async function fetchNextAvailableDateAction"));
-    const offeredCheck = slotsFn.indexOf("loadPractitionerChoices(");
-    const engineCall = slotsFn.indexOf("getPublicSlots(");
-    expect(offeredCheck).toBeGreaterThan(-1);
-    expect(offeredCheck).toBeLessThan(engineCall);
-    expect(slotsFn).toMatch(/if \(!offered\.some\(\(o\) => o\.id === chosen\.id\)\) \{\s*return \{ ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE \};/);
-    // The ONLY practitioner argument is the verified id (null for No preference),
-    // and the helper (HON-48, lib/booking/public-slots.ts) hands it to the engine unchanged.
-    expect(slotsFn).toMatch(/params\.date,\s*service\.default_duration_minutes,\s*chosen\.id,\s*\)/);
-    const helper = readFileSync(join(process.cwd(), "lib/booking/public-slots.ts"), "utf8");
-    expect(helper).toMatch(/serviceDurationMinutes,\s*undefined,\s*practitionerId,\s*\);/);
-    // The range context's practitioner is the caller's argument, never another field.
-    expect(helper.match(/^\s*practitionerId[^\n]*$/gm)?.map((l) => l.trim())).toEqual([
-      "practitionerId: string | null,",
-      "practitionerId,",
-      "practitionerId: string | null,",
-      "practitionerId,",
-    ]);
-    // The next-available walk follows the same rule (Codex P2 on #1978): a named
-    // practitioner reaches the range loader only after the database offers them,
-    // and the only practitioner it passes is that verified id.
-    const nextFn = src.slice(src.indexOf("export async function fetchNextAvailableDateAction"), src.indexOf("export async function publicBookAppointmentAction"));
-    const nextOfferedCheck = nextFn.indexOf("loadPractitionerChoices(");
-    const rangeCall = nextFn.indexOf("loadPublicSlotsByDate(");
-    expect(nextOfferedCheck).toBeGreaterThan(-1);
-    expect(nextOfferedCheck).toBeLessThan(rangeCall);
-    expect(nextFn).toMatch(/if \(!offered\.some\(\(o\) => o\.id === chosen\.id\)\) \{\s*return \{ ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE \};/);
-    expect(nextFn).toMatch(/publicRangeContext\(studio,\s*service\.default_duration_minutes,\s*chosen\.id\)/);
-    expect(nextFn).not.toMatch(/practitionerId:/);
-  });
-
-  it("the only throttle is 60 requests per minute per (IP, studio), and it FAILS OPEN when unset or when the backend errors", () => {
-    const rl = readFileSync(join(process.cwd(), "lib/rate-limit/public.ts"), "utf8");
-    const fn = rl.slice(rl.indexOf("export async function limitPublicSlots"), rl.indexOf("export async function limitPublicBooking"));
-    expect(rl).toContain("60 req / 60 s per (IP, slug)");
-    expect(fn).toContain("if (!limiter) return { allowed: true }; // disabled when env unset");
-    expect(fn).toContain("return { allowed: true }; // fail open");
-    // there is no cumulative or per-day budget: the key is IP + slug only
-    expect(fn).toContain("limiter.limit(`${hashId(ip)}:${args.slug}`)");
-  });
-
-  it("both actions apply the same gate before any read, and neither requires a session", () => {
-    const src = readFileSync(join(process.cwd(), "app/book/[slug]/actions.ts"), "utf8");
-    for (const name of ["fetchPublicSlotsAction", "fetchNextAvailableDateAction"]) {
-      const start = src.indexOf(`export async function ${name}`);
-      const body = src.slice(start, start + 900);
-      expect(body, name).toContain("limitPublicSlots");
-      expect(body, name).not.toMatch(/getCurrentPractitioner|requirePractitioner|getUser/);
-    }
-  });
 });

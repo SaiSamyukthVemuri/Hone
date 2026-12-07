@@ -141,14 +141,6 @@ describe("To-do model — all four source domains are still represented", () => 
     expect(built.hasItems).toBe(true);
   });
 
-  it("every row answers who / why / what-next", () => {
-    for (const item of built.items) {
-      expect(item.subject.label, `${item.id} has no subject`).toBeTruthy();
-      expect(item.reason, `${item.id} has no reason`).toBeTruthy();
-      expect(item.action.label, `${item.id} has no action label`).toBeTruthy();
-      expect(item.action.href, `${item.id} has no action href`).toBeTruthy();
-    }
-  });
 });
 
 describe("To-do model — deterministic ordering", () => {

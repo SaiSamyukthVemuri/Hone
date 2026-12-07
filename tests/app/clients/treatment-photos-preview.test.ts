@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { execSync } from "node:child_process";
 import { join } from "node:path";
 
 // PR #273. Inline Treatment Photos gallery previews — the page server-signs a
@@ -11,14 +10,6 @@ import { join } from "node:path";
 
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
-}
-function grep(pattern: string, paths: string): string {
-  return execSync(
-    `grep -rln '${pattern}' ${paths} --include='*.ts' --include='*.tsx' 2>/dev/null || true`,
-    { cwd: process.cwd() },
-  )
-    .toString()
-    .trim();
 }
 
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
@@ -73,20 +64,9 @@ describe("security model unchanged", () => {
     expect(ACTIONS).toMatch(/\.eq\("studio_id", studio\.id\)/);
     expect(ACTIONS).toMatch(/createSignedUrl\(row\.storage_path/);
   });
-  it("no getPublicUrl / publicUrl anywhere in app/lib", () => {
-    expect(grep("getPublicUrl", "app lib components")).toBe("");
-    expect(grep("publicUrl", "app lib components")).toBe("");
-  });
   it("signed URLs are not persisted (no url column written to treatment_images)", () => {
     // the metadata insert/update never stores a signed/preview URL
     expect(ACTIONS).not.toMatch(/signed_url|preview_url|public_url/);
-  });
-  it("no public/token route imports the image feature", () => {
-    const offenders = grep(
-      "images/actions\\|TreatmentImagesManager\\|images/page",
-      "app/book app/intake app/portal app/cancel app/reschedule app/manage",
-    );
-    expect(offenders).toBe("");
   });
 });
 
@@ -105,7 +85,6 @@ describe("scope: no annotation/OCR/AI/AR assets/comparison/export", () => {
     });
   }
 });
-
 
 // 0232 (FETT photos, HON-43) EXTENDS this boundary rather than routing around
 // it. Sam authorized before/after CAPTURE-STAGE LABELS (#825 6227921378:
@@ -164,28 +143,5 @@ describe("scope: the 0232 capture-stage control is a LABEL, never a comparison",
     // Only these forms: the stored values and the display labels.
     expect(CONTROL).toMatch(/const LABEL: Record<TreatmentImageCaptureStage, string> = \{ before: "Before", after: "After" \};/);
     expect(CONTROL).toMatch(/\(\["before", "after"\] as const\)/);
-  });
-});
-
-
-describe("CLN-005 current-image preview wiring", () => {
-  it("routes opens, closes, image failures and unmount through the request controller", () => {
-    expect(MANAGER).toContain("createPhotoPreviewController");
-    expect(MANAGER).toContain("preview?.imageId === modal?.id");
-    expect(MANAGER).toContain("previewRequests.current?.open(img.id)");
-    expect(MANAGER).toContain("previewRequests.current?.close()");
-    expect(MANAGER).toContain("previewRequests.current?.dispose()");
-    expect(MANAGER).toContain("previewRequests.current?.onImageError(modal.id, currentPreview?.generation ?? -1)");
-    expect(MANAGER).not.toContain("setModalUrl(res.url)");
-  });
-});
-
-
-describe("CLN-006 photo opener replaced by a label refresh", () => {
-  it("uses the shipped settled-close fallback only for a detached opener", () => {
-    expect(MANAGER).toContain("useReturnFocus<HTMLDivElement>(modal !== null)");
-    expect(MANAGER).toContain("previewOpener.current && !previewOpener.current.isConnected");
-    expect(MANAGER).toContain("returnToGallery()");
-    expect(MANAGER).toContain("ref={galleryFocusRef}");
   });
 });

@@ -221,7 +221,7 @@ test("treatment plan: budget is no longer editable there, and legacy notes survi
 
   await test.step("J. the legacy note renders, clearly labelled as legacy", async () => {
     // The treatment-plans tab value is `treatment`, not `plans`.
-    await page.goto(`/clients/${clientId}?tab=treatment`);
+    await page.goto(`/clients/${clientId}?tab=notes`);
     await expect(page.getByText(/legacy plan budget note/i)).toBeVisible({
       timeout: 20_000,
     });

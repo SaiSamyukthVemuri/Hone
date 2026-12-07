@@ -10,15 +10,14 @@
 // type so the two cannot drift.
 //
 // Tab URL values:
-//   overview, sessions, treatment (plans + consultation + skin/hair + budget),
-//   photos, health, messages (portal access + messages), notes (pinned +
-//   personal notes), billing (owner only).
-// Legacy ?tab=consultation and ?tab=personal are redirected (see profile-tabs).
+//   overview, sessions, photos, health, messages (portal access + messages),
+//   notes (pinned + personal notes, plans, consultation + skin/hair, budget:
+//   Treatment merged in, Chloe 6 Dec 2026), billing (owner only).
+// Legacy ?tab=consultation, ?tab=personal and ?tab=treatment are redirected (see profile-tabs).
 
 export type ProfileTab =
   | "overview"
   | "sessions"
-  | "treatment"
   | "photos"
   | "health"
   | "messages"
@@ -29,7 +28,6 @@ export function isProfileTab(value: string | null | undefined): value is Profile
   return (
     value === "overview" ||
     value === "sessions" ||
-    value === "treatment" ||
     value === "photos" ||
     value === "health" ||
     value === "messages" ||

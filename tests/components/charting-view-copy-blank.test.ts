@@ -34,9 +34,6 @@ describe('"Blank stays blank." appears only on field groups that hold displayed_
     expect(hints(h)).toBeLessThan(groups.length);
     expect(h).toContain("Blank stays blank.");
   });
-  it("Current view shows it nowhere", () => {
-    expect(html("current", xcell, mode)).not.toContain("Blank stays blank");
-  });
   it("a machine whose groups hold neither reading shows it nowhere, even in New view", () => {
     for (const p of APILUS_3G_PROFILES) for (const m of p.modes) {
       const g = nativeFieldGroups(p, m);

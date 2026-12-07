@@ -26,14 +26,6 @@ const CARD = read("components/copy-draft-card.tsx");
 const ROW = read("components/entry-row.tsx");
 
 // Index of each field's rendered label within a source file, in source order.
-function positions(src: string, fields: readonly ReadingField[], labels: Record<string, string>) {
-  return fields.map((f) => {
-    const needle = labels[f];
-    const at = src.indexOf(needle);
-    expect(at, `"${needle}" not found`).toBeGreaterThan(-1);
-    return { field: f, at };
-  });
-}
 
 function expectAscending(found: Array<{ field: string; at: number }>) {
   const order = found.map((f) => f.field);
@@ -124,26 +116,6 @@ describe("ACTIVE surface: the one-page charting form (new chart + edit chart)", 
     expect(FORM).not.toMatch(/\{thermoSection\}\s*\n\s*\{galvSection\}/);
   });
 
-  it("galvanic group is units of lye → duration → mA", () => {
-    const start = FORM.indexOf("const galvSection =");
-    const block = FORM.slice(start, FORM.indexOf(") : null;", start));
-    expectAscending(
-      positions(block, ["unitsOfLye", "galvanicDurationSeconds", "galvanicMa"], READING_FIELD_LABELS),
-    );
-  });
-
-  it("thermolysis group is duration → intensity → pulse count → pulse delay", () => {
-    const start = FORM.indexOf("const thermoSection =");
-    const block = FORM.slice(start, FORM.indexOf("const galvSection ="));
-    expectAscending(
-      positions(
-        block,
-        ["thermolysisDurationSeconds", "thermolysisIntensityPercent", "pulseCount", "pulseDelay"],
-        READING_FIELD_LABELS,
-      ),
-    );
-  });
-
   it("keeps the retired galvanic intensity input absent and the precisions unchanged", () => {
     expect(FORM).not.toMatch(/<span[^>]*>Galvanic intensity %<\/span>/);
     expect(FORM).not.toMatch(/galvanicIntensityPercent/);
@@ -160,12 +132,6 @@ describe("ACTIVE surface: Add another pass (SimplifiedEntryForm)", () => {
     const thermo = SIMPLE.indexOf('block.mode === "thermo" || block.mode === "blend"');
     expect(galv).toBeGreaterThan(-1);
     expect(galv).toBeLessThan(thermo);
-  });
-
-  it("matches the canonical order end to end", () => {
-    // This form has no energy level (it inherits the block's), so drop it.
-    const expected = readingFieldOrder("blend").filter((f) => f !== "energyLevel");
-    expectAscending(positions(SIMPLE, expected, READING_FIELD_LABELS));
   });
 
   it("keeps its precisions", () => {

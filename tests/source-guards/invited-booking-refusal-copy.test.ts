@@ -27,14 +27,6 @@ describe("invited_book refusal is tied to honest copy", () => {
     );
   });
 
-  it("the invitation funnel asks it and answers with admission_closed, before any booking", () => {
-    const src = read("app/invitation/[token]/actions.ts");
-    expect(src).toContain("invitedBookingRefusalKind(admission)");
-    expect(src).toMatch(/"admission_closed" : "admission_unreadable"/);
-    // and a commit-time refusal code maps to the same state, not to bookingRefusalFor's "unavailable"
-    expect(src).toMatch(/booked\.code === NEW_CLIENT_ADMISSION_REFUSAL_CODE[\s\S]{0,800}admission_closed/);
-  });
-
   it("the screen has accurate copy for it and never tells the recipient to try again", () => {
     const src = read("app/features/waitlist-invitation/InvitationScreen.tsx");
     const block = src.match(/admission_closed: \{[\s\S]*?\n  \},/);

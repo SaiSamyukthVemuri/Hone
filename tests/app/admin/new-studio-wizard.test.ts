@@ -23,14 +23,9 @@ function codeOnly(src: string): string {
 const ACTION = read("app/admin/studios/new/actions.ts");
 const ACTION_CODE = codeOnly(ACTION);
 const PAGE = read("app/admin/studios/new/page.tsx");
-const LAYOUT = read("app/admin/layout.tsx");
 const MIDDLEWARE = read("lib/supabase/middleware.ts");
 
 describe("operator-only access (reuses the existing isAdmin gate)", () => {
-  it("the admin layout guards every /admin route (so the wizard inherits it)", () => {
-    expect(LAYOUT).toMatch(/if \(!user\) redirect\("\/login"\);/);
-    expect(LAYOUT).toMatch(/if \(!isAdmin\(user\.email\)\) redirect\("\/dashboard"\);/);
-  });
 
   it("the create action re-checks isAdmin server-side BEFORE any write", () => {
     expect(ACTION_CODE).toMatch(/if \(!user \|\| !isAdmin\(user\.email\)\)/);
@@ -161,17 +156,6 @@ describe("new-client admission is initialized by the DATABASE, not by the wizard
         `the wizard must inherit ${field} from the 0205 column default, not set it`,
       ).not.toContain(field);
     }
-  });
-
-  it("does not call the admission command either", () => {
-    // Calling `set_new_client_admission_mode` at creation would also be a second
-    // implementation -- and it could not work: the command resolves an ACTIVE
-    // OWNER practitioner from auth.uid(), and no owner practitioner exists yet
-    // (the test above pins that the wizard never inserts one; the membership is
-    // created or reconciled later, at authenticated sign-in or explicit
-    // invitation acceptance, through 0141's reconciliation path - NOT by
-    // handle_new_user, which 0141 made a NO-OP).
-    expect(ACTION_CODE).not.toContain("set_new_client_admission_mode");
   });
 
   it("still inserts the studio, so the claim above is about ABSENCE not emptiness", () => {

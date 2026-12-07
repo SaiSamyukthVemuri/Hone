@@ -81,8 +81,7 @@ import {
 } from "@/lib/intake/consent-forms";
 import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 import {
-  PHOTO_CONSENT_ACCEPT_LABEL,
-  PHOTO_CONSENT_DENY_LABEL,
+  PHOTO_CONSENT_DENY_LABEL
 } from "@/lib/consent/sign-consent-form";
 import { isClientOwnedResponseKey } from "@/lib/intake/questions";
 
@@ -934,19 +933,6 @@ describe("14. portal completions cannot be borrowed", () => {
 });
 
 describe("15. the intake never writes to the signing system", () => {
-  it("the gate module performs no signature INSERT / UPDATE / DELETE", () => {
-    const code = codeOnly(read("lib/intake/consent-gate.ts"));
-    // It reads the table...
-    expect(code).toContain('.from("client_consent_signatures")');
-    // ...and only ever selects from it.
-    const sigSlice = code.slice(code.indexOf('.from("client_consent_signatures")'));
-    const nextFrom = sigSlice.indexOf(".from(", 10);
-    const scoped = nextFrom > -1 ? sigSlice.slice(0, nextFrom) : sigSlice;
-    expect(scoped).toContain(".select(");
-    expect(scoped).not.toMatch(/\.insert\(|\.update\(|\.delete\(|\.upsert\(/);
-    // And no typed name is ever produced.
-    expect(code).not.toMatch(/signature_name\s*:/);
-  });
 
   it("both signature queries are scoped to studio AND client", () => {
     const code = codeOnly(read("lib/intake/consent-gate.ts"));

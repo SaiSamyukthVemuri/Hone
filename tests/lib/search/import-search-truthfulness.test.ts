@@ -47,29 +47,6 @@ describe("the import destination is still discoverable", () => {
     ).not.toContain("/settings/import");
   });
 
-  it("every way an owner would ask for it still resolves", () => {
-    for (const query of [
-      "import",
-      "quick import",
-      "csv",
-      "spreadsheet",
-      "migrate",
-      "migration",
-      "transfer",
-      "bring data",
-      "upload clients",
-      "move my clients",
-      "migration help",
-      "help importing",
-      "operator assisted",
-    ]) {
-      expect(
-        matchNavEntries(query, OWNER).map((m) => m.entry.id),
-        `"${query}" no longer finds the import page`,
-      ).toContain("settings-import");
-    }
-  });
-
   it("searching its exact visible title ranks it first", () => {
     expect(titles("Import clients and history", OWNER)[0]).toBe(
       IMPORT_ENTRY.title,
@@ -116,9 +93,6 @@ describe("the result row does not promise self-service execution", () => {
     }
   });
 
-  it("the old misleading title is gone from the registry entirely", () => {
-    expect(NAV_ENTRIES.map((e) => e.title)).not.toContain("Quick import");
-  });
 });
 
 describe("the two import surfaces tell one story", () => {

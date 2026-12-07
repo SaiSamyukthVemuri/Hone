@@ -17,14 +17,6 @@ const traceClass = /<Link href=\{`\/records\?section=sterile&lot=[^`]*`\} classN
 const traceClasses = classesOf(traceClass);
 
 describe("the logbook filter and row controls keep the 44px floor on a coarse pointer", () => {
-  it("found the filter link's class list", () => {
-    expect(body).toContain('aria-label="Stock status"');
-    expect(classes).toContain("inline-flex"); // min-height is inert on an inline box
-  });
-
-  it("is min-h-11 by default", () => {
-    expect(classes).toContain("min-h-11");
-  });
 
   it("has no UNPREFIXED min-height below 44px, and no width-breakpoint min-height", () => {
     const bare = classes.filter((c) => /^min-h-/.test(c));

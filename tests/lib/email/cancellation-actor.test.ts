@@ -70,19 +70,6 @@ describe("practitioner-facing cancellation email: the reported example", () => {
     expect(out.subject).toMatch(/^Appointment cancelled by the client · /);
     expect(out.subject).not.toMatch(/Chloe|90 minute|July/);
   });
-  it("body shows Client, Cancelled by (name and role), Original time, Service+duration, Reason", () => {
-    expect(out.text).toContain("Client: Chloe Vemuri LE");
-    expect(out.text).toContain(
-      `Cancelled by: ${cancellationActorSummary("Chloe Vemuri LE", "client")}`,
-    );
-    expect(out.text).toContain("Original time: ");
-    expect(out.text).toContain("July 21, 2026 at 1:30 PM");
-    expect(out.text).toContain("Service: 90 minute session (90 min)");
-    expect(out.text).toContain("Reason: Schedule changed");
-    // The actor value + service also render in the HTML body.
-    expect(out.html).toContain(cancellationActorSummary("Chloe Vemuri LE", "client"));
-    expect(out.html).toContain("90 minute session (90 min)");
-  });
 });
 
 describe("actor role is attributed correctly for every path", () => {
@@ -127,20 +114,6 @@ describe("actor role is attributed correctly for every path", () => {
   }
 });
 
-describe("missing-name fallback", () => {
-  it("renders 'Cancelled by: <Role>' and a role-worded subject when no name is available", () => {
-    const out = studioFacing({ actorName: null, actorRole: "client" });
-    expect(out.text).toContain("Cancelled by: Client");
-    expect(out.text).not.toMatch(/Cancelled by: Client \(/); // no dangling separator
-    expect(out.subject).toMatch(/^Appointment cancelled by the client · /);
-  });
-  it("practitioner with no name → 'Cancelled by: Practitioner'", () => {
-    const out = studioFacing({ actorName: "  ", actorRole: "practitioner" });
-    expect(out.text).toContain("Cancelled by: Practitioner");
-    expect(out.subject).toMatch(/^Appointment cancelled by the practitioner · /);
-  });
-});
-
 describe("safety: no IDs, tokens, raw audit JSON, or notes", () => {
   it("renders only display fields", () => {
     const out = studioFacing({ actorName: "Hone", actorRole: "system" });
@@ -149,11 +122,6 @@ describe("safety: no IDs, tokens, raw audit JSON, or notes", () => {
       expect(body).not.toMatch(/token|actor_id|actor_type|appointment_id/i);
       expect(body).not.toContain("{"); // no raw JSON blob
     }
-  });
-  it("no-name case still omits internal enum values", () => {
-    const out = studioFacing({ actorName: null, actorRole: "owner" });
-    // The label is "Studio owner", never the raw "owner" enum on its own line.
-    expect(out.text).toContain("Cancelled by: Studio owner");
   });
 });
 

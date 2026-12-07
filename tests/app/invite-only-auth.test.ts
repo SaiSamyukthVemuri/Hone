@@ -14,7 +14,7 @@ function read(rel: string): string {
 
 describe("login page: sign-in only, invite-only, no self-serve signup", () => {
   // Collapse whitespace so multi-line JSX copy matches the rendered text.
-  const LOGIN = read("app/(auth)/login/page.tsx").replace(/\s+/g, " ");
+  const LOGIN = read("app/(auth)/login/LoginForm.tsx").replace(/\s+/g, " ");
   const LOGIN_ACTIONS = read("app/(auth)/login/actions.ts");
 
   it("presents sign-in with explicit invite-only copy", () => {

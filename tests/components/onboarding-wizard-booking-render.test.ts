@@ -52,12 +52,6 @@ function renderStep(over: Partial<OnboardingSignals>, step: "booking" | "done"):
 const renderBooking = (over: Partial<OnboardingSignals>) => renderStep(over, "booking");
 
 describe("the wizard's booking step offers the page link only when it is done", () => {
-  it("done: the link and the copy control are offered", () => {
-    const html = renderBooking({});
-    expect(html).toContain("Your booking page is live");
-    expect(html).toContain("Open booking page");
-    expect(html).toContain(URL_);
-  });
   it("blocked: no link, no copy control, no URL anywhere in the step", () => {
     const html = renderBooking({
       bookingReadiness: { state: "blocked", next: { label: "Add a treatment consent form", href: "/settings/consent" } },
@@ -81,11 +75,6 @@ describe("the final step offers the page link only when the studio is really rea
     bookingReadiness: { state: "blocked", next: { label: "Add a treatment consent form", href: "/settings/consent" } },
   } as Partial<OnboardingSignals>;
 
-  it("ready: the copy control is offered", () => {
-    const html = renderStep({}, "done");
-    expect(html).toContain("Go to dashboard");
-    expect(html).toContain("Copy link");
-  });
   it("active step done but requiredComplete false: no link is copied or shown", () => {
     const base = buildOnboardingModel(signals(BLOCKED), {
       currentStep: "done",

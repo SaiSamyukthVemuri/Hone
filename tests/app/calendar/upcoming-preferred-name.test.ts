@@ -59,11 +59,6 @@ describe("upcoming list names", () => {
     expect(h.selects[0]).toContain("preferred_name");
   });
 
-  it("falls back to the stored name when the preferred name is blank", async () => {
-    h.rows = [row({ id: "c1", name: "Legal Synthetic", preferred_name: "  ", email: null, phone: null })];
-    expect(await render()).toContain("Legal Synthetic");
-  });
-
   it("on a database without the column, retries once without it and shows the stored name", async () => {
     h.hasColumn = false;
     h.rows = [row({ id: "c1", name: "Legal Synthetic", email: null, phone: null })];

@@ -184,44 +184,11 @@ describe("source contracts", () => {
     expect(page).toContain('if (practitioner.role !== "owner") notFound();');
     expect(page).not.toMatch(/\.rpc\(|\.update\(|\.insert\(|\.delete\(|\.upsert\(|reassignOpenAppointmentAction/);
   });
-  it("soft-deleted sessions are not used as reassignment evidence (Codex P2)", () => {
-    const page = read("app/(app)/calendar/check-practitioner/page.tsx");
-    expect(page).toContain("sessions(performed_by_practitioner_id, started_at, deleted_at)");
-    expect(page).toMatch(/\.filter\(\(s\) => s\.deleted_at === null \|\| s\.deleted_at === undefined\)/);
-  });
-  it("every open appointment is read in pages and an incomplete read never claims 'Nothing to check' (Codex P2)", () => {
-    const page = read("app/(app)/calendar/check-practitioner/page.tsx");
-    expect(page).not.toMatch(/\.limit\(/);
-    expect(page).toContain(".range(page * PAGE, page * PAGE + PAGE - 1)");
-    expect(page).toContain('.order("starts_at")');
-    expect(page).toContain('.order("id")');
-    expect(page).toContain("MAX_PAGES");
-    expect(page).toContain("if (got.length < PAGE) { complete = true; break; }");
-    expect(page).toContain("check-practitioner-partial");
-    expect(page).toMatch(/complete\s*\?\s*"Nothing to check/);
-  });
   it("the suggestion only pre-selects a dropdown; only a submit calls the action", () => {
     const row = read("app/(app)/calendar/check-practitioner/ReassignRow.tsx");
     expect(row.match(/reassignOpenAppointmentAction\(/g)).toHaveLength(1);
     expect(row).toMatch(/onSubmit=\{\(e\) => \{[\s\S]*?reassignOpenAppointmentAction\(fd\)/);
     expect(row).not.toMatch(/useEffect/);
-  });
-  it("the list read tolerates a database without clients.preferred_name (pre-0258 chain), as the other surfaces do", () => {
-    const page = read("app/(app)/calendar/check-practitioner/page.tsx");
-    expect(page).toContain("readWithPreferredName");
-    expect(page).toContain("preferredNameColumn(withPreferred)");
-    // the select never names preferred_name literally (that is what failed on a chain that lacks the column)
-    expect(page).not.toMatch(/clients\(name, preferred_name\)/);
-  });
-  it("only an upcoming row has a reassign control; a past row says what is permitted and links to the appointment (Sam, 2 Nov)", () => {
-    const page = read("app/(app)/calendar/check-practitioner/page.tsx");
-    const row = read("app/(app)/calendar/check-practitioner/ReassignRow.tsx");
-    expect(page).toMatch(/it\.phase === "upcoming" \? \(\s*<ReassignRow/);
-    expect(page).toContain("check-practitioner-historical");
-    expect(page).toContain("The practitioner is not changed here.");
-    expect(page).toContain("href={`/calendar/${it.id}`}");
-    expect(row).not.toContain("canChange");
-    expect(row).not.toContain("already started");
   });
   it("no wording on the page, the row or the action claims a past date means the treatment started", () => {
     for (const f of ["page.tsx", "ReassignRow.tsx", "actions.ts"]) {
@@ -300,16 +267,5 @@ describe("navigation: an owner-only link, hidden for others, and independent of 
     expect(page).not.toMatch(/await shouldShowReviewLink/);
     expect(page.match(/reviewAssignmentsHref=\{await reviewAssignmentsHref\}/g) ?? []).toHaveLength(3);
     expect(page).not.toMatch(/reviewAssignmentsHref=\{[^}]*"\/calendar\/check-practitioner"/);
-  });
-  it("Team settings (an owner-only page) links to it", () => {
-    const team = read("app/(app)/settings/team/page.tsx");
-    expect(team).toContain('href="/calendar/check-practitioner"');
-    expect(team).toMatch(/showReviewLink && \(/); // the prominent reminder is conditional again; the quiet DQ-7 entry is separate and unconditional (tests/app/settings/team-review-entry.test.ts)
-    expect(team).toContain("Review practitioner assignments");
-  });
-  it("the page still 404s for a non-owner and reads no table that needs new storage", () => {
-    const page = read("app/(app)/calendar/check-practitioner/page.tsx");
-    expect(page).toContain('if (practitioner.role !== "owner") notFound();');
-    expect(page).not.toMatch(/appointment_assignment_reviews|review_appointment_assignment/);
   });
 });

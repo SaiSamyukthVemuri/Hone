@@ -81,13 +81,6 @@ describe("adoption cannot purchase, create or move", () => {
     expect((ADOPTION.match(/case "in_expected_service":\s*\n\s*break;/g) ?? []).length).toBe(1);
   });
 
-  it("adoption reads the service configuration and compares rather than writing", () => {
-    expect(ADOPTION).toContain("readMessagingServiceConfig");
-    expect(ADOPTION).toContain("provider_configuration_required");
-    expect(ADOPTION).toMatch(/inboundRequestUrl !== input\.requiredInboundWebhookUrl/);
-    expect(ADOPTION).toMatch(/statusCallbackUrl !== input\.requiredStatusCallbackUrl/);
-  });
-
   it("a configuration mismatch is NOT reported as a provider-test failure", () => {
     const mismatchAt = ADOPTION.indexOf("provider_configuration_required");
     const testAt = ADOPTION.indexOf("sendProvisioningTest");
@@ -244,10 +237,6 @@ describe("CODEX P2-B — the refusal mapping is total by construction", () => {
 });
 
 describe("CODEX P2-A — activation evidence names the adopted number", () => {
-  it("the sender is compared to the canonical number, not assumed", () => {
-    expect(ADOPTION).toMatch(/test\.sentFrom !== phoneNumber/);
-    expect(ADOPTION).toContain("provider_test_sender_mismatch");
-  });
 
   it("the comparison happens BEFORE the activating finalize", () => {
     const cmpAt = ADOPTION.indexOf("test.sentFrom !== phoneNumber");

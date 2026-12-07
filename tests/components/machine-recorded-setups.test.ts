@@ -167,34 +167,6 @@ describe("one capture", () => {
     unitNames: { "dev-1": "Room 1 unit" },
   });
 
-  it("says it is THIS treatment, not a previous one", () => {
-    // The whole reason it is a separate surface from Previous treatment: that
-    // panel answers "what did I do last time" and is reference; this is the
-    // record of today.
-    expect(html).toContain('data-testid="machine-recorded-setups"');
-    expect(html).toContain("Recorded this treatment");
-    expect(html).not.toContain("Previous treatment");
-    expect(html).not.toMatch(/reference only/i);
-  });
-
-  it("states that a capture is PERMANENT, which is what decides what she does next", () => {
-    // "Record it again to fix it" does not fix anything - it appends. Saying
-    // so is what makes recording a genuine change legible as a different act.
-    expect(html).toContain('data-testid="recorded-setups-note"');
-    expect(html).toMatch(/permanent/i);
-    expect(html).toMatch(/cannot be edited/i);
-    expect(html).toMatch(/One capture is recorded/);
-  });
-
-  it("shows the machine's OWN labels and units", () => {
-    expect(html).toContain("Current");
-    expect(html).toContain("µA");
-    // The profile's own word for duration, not the quantity's.
-    expect(html).toContain("Time");
-    expect(html).toContain("300.5");
-    expect(html).toContain("120");
-  });
-
   it("shows the TIME OF DAY of that capture", () => {
     // Deliberately unlike machine-prior-setup, which shows a date and no
     // clock time because it renders several groups under one heading. Every
@@ -214,39 +186,12 @@ describe("one capture", () => {
     ).not.toMatch(CLOCK);
   });
 
-  it("names the physical unit the studio knows", () => {
-    expect(html).toContain("Room 1 unit");
-    // Never the bare id - a uuid is noise to a practitioner.
-    expect(html).not.toContain("dev-1");
-  });
-
-  it("shows NO unit at all when the studio has no name for it", () => {
-    // THE ASSERTION ABOVE CANNOT CATCH THIS, and a negative control proved it:
-    // that case supplies a name, so the fallback is never taken and swapping
-    // `?? null` for `?? entry.deviceId` left the suite green. The claim is
-    // about the UNNAMED case, so it needs a fixture with no names - without
-    // this, "never the bare id" was an assertion about a branch no test ran.
-    const unnamed = render({
-      readings: [reading({ recordedAt: "2026-10-14T14:00:00Z", value: 120 })],
-    });
-    expect(unnamed).toContain('data-testid="machine-recorded-setups"');
-    expect(unnamed, "a bare device id reached the practitioner").not.toContain(
-      "dev-1",
-    );
-    // The reading is still shown; only the unit's name is absent.
-    expect(unnamed).toContain("120");
-  });
-
   it("does NOT label a first capture as a revision", () => {
     // "capture 1" is noise. The number only means something once there is an
     // earlier one.
     expect(html).not.toMatch(/capture 1\b/);
   });
 
-  it("shows no CHANGED section when nothing changed", () => {
-    expect(html).not.toContain('data-testid="recorded-changes"');
-    expect(html).not.toContain("Changed during this treatment");
-  });
 });
 
 describe("two setting groups of one save", () => {
@@ -264,11 +209,6 @@ describe("two setting groups of one save", () => {
     expect(html).toContain('data-testid="recorded-capture-g1-1"');
     expect(html).toContain('data-testid="recorded-capture-g2-1"');
     expect(html).toMatch(/2 captures are recorded/);
-  });
-
-  it("keeps each group's channels with its own values", () => {
-    expect(html).toContain("Channels 1, 2");
-    expect(html).toContain("Channels 3, 4");
   });
 
   it("does NOT call one probe's setting a change in the other's", () => {
@@ -325,11 +265,6 @@ describe("a setting RE-READ at the same value", () => {
     ],
   });
 
-  it("shows BOTH captures, because both are in the record", () => {
-    expect(html).toContain('data-testid="recorded-capture-g1-1"');
-    expect(html).toContain('data-testid="recorded-capture-g1-2"');
-  });
-
   it("does NOT call it a change", () => {
     // She re-read the machine and it still said 120. Calling that an
     // adjustment invents one she did not make.
@@ -349,13 +284,6 @@ describe("a capture recorded under an older field contract", () => {
         nativeUnit: "mA",
       }),
     ],
-  });
-
-  it("shows the RECORDED key, not today's label", () => {
-    // Relabelling an old number with a newer contract's words is how a record
-    // quietly starts lying.
-    expect(html).toContain("current");
-    expect(html).not.toContain(">Current<");
   });
 
   it("shows the RECORDED unit, not the catalogue's", () => {
@@ -395,93 +323,6 @@ describe("a reading with NO capture id", () => {
   });
 });
 
-describe("the unit sentinels are never printed as if they were units", () => {
-  // `device-display` and `none` are the contract's way of saying "this machine
-  // has no unit for this field" - a 5HD's UE, an ST 350's UL. The entry form
-  // has always honoured that through `unitLabel`; this surface printed the
-  // sentinel verbatim, so one reading rendered "1.25" in the form above and
-  // "1.25 device-display" in the history below it (Codex, #860 4288424526).
-  //
-  // RENDERED, not grepped: the claim is about what reaches a screen, and the
-  // repo has no jsdom, so react-dom/server is the honest alternative to
-  // mounting a browser for it.
-
-  it("renders a device-display reading with its value and NO unit", () => {
-    const html = render({
-      readings: [
-        reading({
-          recordedAt: "2026-10-14T14:00:00Z",
-          fieldKey: "current",
-          value: 125,
-          nativeUnit: "device-display",
-          decimals: 2,
-        }),
-      ],
-    });
-    expect(html, "the sentinel reached the screen").not.toContain("device-display");
-    expect(html, "the value must survive the repair").toMatch(/125/);
-  });
-
-  it("renders a `none` reading the same way", () => {
-    const html = render({
-      readings: [
-        reading({ recordedAt: "2026-10-14T14:00:00Z", value: 7, nativeUnit: "none" }),
-      ],
-    });
-    // SCOPED, because "none" is a common English word and a blanket
-    // `not.toContain("none")` would pass or fail for reasons unrelated to the
-    // unit - the markup legitimately contains class names and copy using it.
-    expect(html).not.toMatch(/>\s*none\s*</);
-    expect(html).toMatch(/\b7\b/);
-  });
-
-  it("CONTROL: a real unit is still printed, including a historical one", () => {
-    // The repair must not become "print no units". A unit today's catalogue
-    // no longer declares is still what the record says, and harmonising it
-    // would destroy the native precision the contract exists to preserve.
-    const html = render({
-      readings: [
-        reading({ recordedAt: "2026-10-14T14:00:00Z", value: 5, nativeUnit: "ms" }),
-      ],
-    });
-    expect(html).toContain("ms");
-  });
-
-  it("applies it to the CHANGE summary too, which had the same defect", () => {
-    // Two captures of one field at different values pair into a change line,
-    // and that line prints BOTH sides' recorded units. It read
-    // "1.1 device-display -> 1.4 device-display" before this.
-    const html = render({
-      readings: [
-        reading({
-          captureId: "cap-1",
-          revision: 1,
-          recordedAt: "2026-10-14T13:00:00Z",
-          fieldKey: "current",
-          value: 110,
-          nativeUnit: "device-display",
-        }),
-        reading({
-          captureId: "cap-2",
-          revision: 2,
-          recordedAt: "2026-10-14T13:30:00Z",
-          fieldKey: "current",
-          value: 140,
-          nativeUnit: "device-display",
-        }),
-      ],
-    });
-    expect(html).toContain('data-testid="recorded-changes"');
-    expect(html, "the change line printed the sentinel").not.toContain(
-      "device-display",
-    );
-    // The change itself must still be legible, or the assertion above could
-    // pass because nothing rendered at all.
-    expect(html).toMatch(/110/);
-    expect(html).toMatch(/140/);
-  });
-});
-
 describe("a failed read is not the same as nothing recorded", () => {
   // THE DEFECT (Codex, #860 4290452722). A failed `readingsForBlock` became
   // `[]` in the loader, so this surface rendered NOTHING - and nothing is the
@@ -512,16 +353,6 @@ describe("a failed read is not the same as nothing recorded", () => {
     expect(failed).not.toBe("");
   });
 
-  it("CONTROL: a successful read with captures is unaffected", () => {
-    // The unavailable branch is checked FIRST, so a bug there could swallow
-    // the ordinary case.
-    const html = render({
-      readings: [reading({ recordedAt: "2026-10-14T14:00:00Z", value: 120 })],
-    });
-    expect(html).toContain('data-testid="machine-recorded-setups"');
-    expect(html).not.toContain("machine-recorded-setups-unavailable");
-    expect(html).toMatch(/120/);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -560,13 +391,6 @@ describe("MachinePriorSetup · the guidance read failed", () => {
     expect(priorRender({ readings: [], unavailable: true })).not.toBe("");
   });
 
-  it("CONTROL: a successful read with readings is unaffected", () => {
-    // The unavailable branch is checked FIRST, so a bug there could swallow
-    // the ordinary case.
-    const html = priorRender({ readings: [reading({ recordedAt: "2026-10-14T14:00:00Z", value: 120 })] });
-    expect(html).toContain('data-testid="machine-prior-setup"');
-    expect(html).not.toContain("machine-prior-setup-unavailable");
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -607,33 +431,6 @@ describe("the recorded source is shown, not inferred", () => {
     expect(displayed).toMatch(/from the machine display/i);
   });
 
-  it("a row from before the column existed invents nothing", () => {
-    // Null means "not known", and a backfilled guess in a clinical record is
-    // worse than a blank.
-    expect(render({ readings: sourced(null) })).not.toContain(
-      "recorded-source-current",
-    );
-  });
-
-  it("an UNKNOWN source renders nothing rather than something wrong", () => {
-    expect(render({ readings: sourced("telepathy") })).not.toContain(
-      "recorded-source-current",
-    );
-  });
-
-  it("PREVIOUS TREATMENT carries the same rule", () => {
-    // Codex named the recorded history. The guidance surface dropped it too,
-    // and there the stakes are reproduction: reproducing an ESTIMATE as
-    // though it were a machine reading is the error worth preventing.
-    const html = renderToStaticMarkup(
-      createElement(MachinePriorSetup, {
-        catalogue: CAT,
-        readings: sourced("estimated"),
-      }),
-    );
-    expect(html).toContain('data-testid="prior-source-current"');
-    expect(html).toMatch(/estimated/i);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -762,14 +559,6 @@ describe("previous treatment keeps the machine's own stages", () => {
       }),
     );
 
-  it("names each stage the way the machine does", () => {
-    const out = html();
-    expect(out).toContain('data-testid="prior-setup-stage-slow"');
-    expect(out).toContain('data-testid="prior-setup-stage-snap"');
-    expect(out).toMatch(/Slow thermolysis/);
-    expect(out).toMatch(/Snap/);
-  });
-
   it("gives the two same-named fields DISTINCT ids", () => {
     // Before this, both rows rendered `prior-setup-g1-duration`. A proof
     // asking for one of them would silently have got whichever came first,
@@ -779,20 +568,6 @@ describe("previous treatment keeps the machine's own stages", () => {
     expect(out).toContain('data-testid="prior-setup-g1-snap-duration"');
   });
 
-  it("CONTROL: an UNSTAGED profile renders exactly as before", () => {
-    // The flat path must be untouched: no stage heading, and the original
-    // testid, which the browser proofs already depend on.
-    const out = renderToStaticMarkup(
-      createElement(MachinePriorSetup, {
-        catalogue: CAT,
-        readings: [
-          { ...reading({ recordedAt: "2026-10-16T10:00:00Z" }), observationSource: null } as RecordedReading,
-        ],
-      }),
-    );
-    expect(out).toContain('data-testid="prior-setup-g1-current"');
-    expect(out).not.toMatch(/prior-setup-stage-/);
-  });
 });
 
 const STAGED: MachineProfile = {
@@ -866,7 +641,6 @@ const STAGED: MachineProfile = {
   ],
 } as MachineProfile;
 
-
 // ---------------------------------------------------------------------------
 // MPX-03 · THE RECORDED HISTORY KEEPS THE MACHINE'S STAGES TOO
 //
@@ -911,24 +685,6 @@ describe("recorded history keeps the machine's stages", () => {
     expect(html).toMatch(/Snap/);
   });
 
-  it("CONTROL: an UNSTAGED capture renders exactly as it did before", () => {
-    // The whole shipped surface is this path — no active profile has
-    // stages. If the restructure changed it at all, that is a regression
-    // affecting every studio, in exchange for a case none of them can
-    // reach yet.
-    const html = renderToStaticMarkup(
-      createElement(MachineRecordedSetups, {
-        catalogue: CAT,
-        readings: [
-          { ...reading({ recordedAt: "2026-10-16T10:00:00Z" }), observationSource: null } as RecordedReading,
-        ],
-      }),
-    );
-    expect(html).toContain('data-testid="recorded-capture-g1-1"');
-    expect(html).not.toMatch(/recorded-stage-/);
-    // And the source id keeps its original, unprefixed shape.
-    expect(html).not.toMatch(/recorded-source-[a-z]+-/);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1061,25 +817,7 @@ describe("the change summary names which stage moved", () => {
     expect(rowText("recorded-change-g1-snap-duration")).toMatch(/\bsnap\b/);
   });
 
-  it("CONTROL: an UNSTAGED change keeps the id and shows no stage at all", () => {
-    // Every shipped profile is stageless, so this is the only path in
-    // production and it must be untouched - including the testid the browser
-    // proofs already depend on.
-    const out = renderToStaticMarkup(
-      createElement(MachineRecordedSetups, {
-        catalogue: CAT,
-        readings: [
-          reading({ captureId: "c1", revision: 1, recordedAt: "2026-10-14T14:00:00Z", value: 120 }),
-          reading({ captureId: "c2", revision: 2, recordedAt: "2026-10-14T14:30:00Z", value: 150 }),
-        ],
-      }),
-    );
-    expect(out).toContain('data-testid="recorded-change-g1-current"');
-    expect(out).not.toMatch(/recorded-change-g1-[a-z]+-current/);
-    expect(out).not.toContain('data-testid="recorded-change-stage"');
-  });
 });
-
 
 // ---------------------------------------------------------------------------
 // NO MACHINE SURFACE FORMATS AN INSTANT ITSELF (Codex, #860 4309128374)

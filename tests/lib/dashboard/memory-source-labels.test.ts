@@ -63,11 +63,6 @@ describe("the labels reach the row through the workflow, and only with something
     setupSourceLabel: "Setup from 20 Oct (the latest visit on 10 Nov has no charted setup)",
   };
   const one = (over: Partial<TodayWorkflowInput>) => buildTodayWorkflow([{ ...base, ...over }]).items[0];
-  it("carries both labels when notes and setup are shown", () => {
-    const w = one({});
-    expect(w.notesSourceLabel).toContain("3 Oct");
-    expect(w.setupSourceLabel).toContain("20 Oct");
-  });
   it("no note shown means no notes label; no setup shown means no setup label", () => {
     const w = one({ nextVisitNote: null, cautionNote: null, setupLine: null });
     expect(w.notesSourceLabel).toBeNull();

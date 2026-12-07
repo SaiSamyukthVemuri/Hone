@@ -428,6 +428,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(auth)/login/actions.ts": {
     requestPractitionerMagicLinkAction: "not_staff(auth)+admin",
+    verifyLoginCodeAction: "not_staff(auth)",
   },
   "app/(auth)/no-access/actions.ts": {
     signOutFromGate: "not_staff(auth)",

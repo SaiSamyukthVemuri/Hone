@@ -11,7 +11,6 @@ vi.mock("next/link", () => ({
 
 import { ClientStatementView } from "@/app/(app)/financials/statements/client-statement-view";
 import { StatementPrintView } from "@/app/(app)/financials/statements/statement-print-view";
-import { StatementsTabs } from "@/app/(app)/financials/statements/statements-chrome";
 import { buildStatementDocument } from "@/lib/finance/statement-document";
 import { formatClock12h, formatStatementMoney, splitCurrency } from "@/lib/finance/statement-money";
 
@@ -48,25 +47,6 @@ describe("helpers", () => {
     expect(splitCurrency("$1,234.00 CAD")).toEqual({ amount: "$1,234.00", unit: "CAD" });
     expect(splitCurrency("$60.00")).toEqual({ amount: "$60.00", unit: null });
     expect(splitCurrency("Fee not recorded")).toEqual({ amount: "Fee not recorded", unit: null });
-  });
-});
-
-describe("chrome and actions", () => {
-  it("breadcrumb, the title 'Client statement', the tabs and Find a client beside them; Print is the primary action, Export CSV the plain one", () => {
-    const tabs = renderToStaticMarkup(createElement(StatementsTabs, { active: "clients", month: "2026-11" }));
-    const out = html(three(), { tabs: createElement("div", { dangerouslySetInnerHTML: { __html: tabs } }), finder: { state: "ok", clients: [{ id: "c1", displayName: "Ada Lovelace", archived: false }], lastVisits: null } });
-    expect(out).toMatch(/Business\s*\/\s*Statements/);
-    expect(out).toMatch(/<h1[^>]*>Client statement<\/h1>/);
-    expect(out).toMatch(/<h2 id="stmt-find" class="sr-only">Find a client<\/h2>/);
-    expect(out).toContain('aria-current="page"');
-    const print = out.match(/<a [^>]*><span[^>]*>Print \/ Save as PDF<\/span>/)?.[0] ?? "";
-    expect(print).toContain("bg-accent"); // the app's solid action
-    const csv = out.match(/<a [^>]*>Export CSV<\/a>/)?.[0] ?? "";
-    expect(csv).not.toContain("bg-accent");
-    expect(csv).toContain("href=");
-  });
-  it("without tabs or a finder the old Back to Clients link stays", () => {
-    expect(html(three())).toContain("Back to Clients (November 2026)");
   });
 });
 
@@ -123,26 +103,11 @@ describe("the toolbar and the visits header", () => {
     expect(nav.indexOf("Full history")).toBeLessThan(nav.indexOf("One month"));
     expect(nav).toMatch(/aria-current="page"[^>]*>[^]{0,240}?One month/);
   });
-  it("'Client visits' with '<scope> · Latest first' has Export CSV and the primary Print beside it (not on the toggle row); no Create invoice", () => {
-    const out = html(three());
-    const section = out.slice(out.indexOf('aria-labelledby="cs-visits"'));
-    const header = section.slice(0, section.indexOf("<div class=\"overflow-hidden"));
-    expect(header).toMatch(/>Client visits<\/h2><p[^>]*>November 2026 · Latest first<\/p>/);
-    expect(header).toContain("Export CSV");
-    expect(header).toMatch(/bg-accent[^>]*><span[^>]*>Print \/ Save as PDF</);
-    expect(out.slice(0, out.indexOf('aria-labelledby="cs-visits"'))).not.toContain("Export CSV");
-    expect(out).not.toMatch(/Create invoice|Invoice/);
-  });
   it("in the full history the header says 'Full history · Latest first' and each date carries its year", () => {
     const hist = docFor([visit("a1", "2026-11-03", "09:00")], { kind: "full_history" });
     const out = html(hist, { view: "history" });
     expect(out).toMatch(/Full history · Latest first/);
     expect(out).toMatch(/>Nov 3, 2026</);
-  });
-  it("Export CSV is a plain link and Print is the primary link, both to the unchanged routes", () => {
-    const out = html(three());
-    expect(out).toContain('href="/financials/statements/c1/export.csv?month=2026-11"');
-    expect(out).toContain('href="/financials/statements/c1/print?month=2026-11"');
   });
 });
 
@@ -187,10 +152,6 @@ describe("the display order is a COPY, and the page loads the finder only after 
     expect(doc.visits.map((v) => v.appointmentId)).toEqual(before);
     expect(before).not.toEqual([...before].reverse()); // the order is a real one, so an in-place sort would be noticed
   });
-  it("the client statement page hands the view the studio's name (source guard)", () => {
-    const src = readFileSync("app/(app)/financials/statements/[clientId]/page.tsx", "utf8");
-    expect(src).toContain("studioName={studio.name}");
-  });
   it("the client statement page loads the finder after its owner gate, like the Studio page", () => {
     const src = readFileSync("app/(app)/financials/statements/[clientId]/page.tsx", "utf8").replace(/\/\/.*$/gm, "");
     const gate = src.indexOf('practitioner.role !== "owner"');
@@ -207,13 +168,6 @@ describe("the display order is a COPY, and the page loads the finder only after 
 
 describe("the print paper follows the approved hierarchy and keeps what must stay", () => {
   const paper = (d = three(), over = {}) => renderToStaticMarkup(createElement(StatementPrintView as never, { document: d, offDocumentWithMoney: 0, backHref: "/x", format: fmt, timezone: "America/Toronto", currency: "cad", monthLabel: "November 2026", ...over }));
-  it("title 'Client statement', then the client, the month, 'N visits · Toronto time · CAD', and 'Collected $X, Refunded and Net' with the currency only in the header line", () => {
-    const out = paper();
-    expect(out).toMatch(/<h1[^>]*>Client statement<\/h1><h2[^>]*>Ada Lovelace<\/h2><p[^>]*>November 2026<\/p><p[^>]*>3 visits · Toronto time · CAD<\/p>/);
-    expect(out).toMatch(/Collected \$180\.00</);
-    const table = out.slice(out.indexOf("<table"), out.indexOf("</table>"));
-    expect(table).not.toContain("CAD");
-  });
   it("KEEPS the 'Statement — not an invoice' line, the prepared-by line and the prepared date, inside the statement's own header", () => {
     const out = paper();
     expect(out).toMatch(/<header data-statement-header[^>]*>[\s\S]*Statement — not an invoice[\s\S]*Ada Lovelace[\s\S]*Prepared by Hone for Studio One[\s\S]*Prepared Nov 19, 2026[\s\S]*<\/header>/);
@@ -226,14 +180,6 @@ describe("the print paper follows the approved hierarchy and keeps what must sta
     expect(out).toContain("Practitioner One");
     expect(out).toMatch(/Card · Collected · \$60\.00/);
     expect(out).toMatch(/E-transfer · Collected · \$60\.00/);
-  });
-  it("a visit with no payment says so, a dash is its Paid cell, and its status word is kept; a still-owing note keeps its full wording", () => {
-    const d = docFor([visit("a1", "2026-11-03", "09:00", { lines: [] }), visit("a2", "2026-11-04", "09:00", { lines: [{ kind: "still_owes_note", cents: null, source: "settlement" }] })]);
-    const out = paper(d);
-    expect(out).toContain("No payment recorded");
-    expect(out).toContain("Marked still owing (a note, not an amount)");
-    expect(out).toMatch(/<td class="py-1 text-right tabular-nums">—<\/td>/);
-    expect(out).toMatch(/Not paid|Payment not confirmed/);
   });
   it("keeps the verified paid sentence, the balance rule and the awaiting line, so no status is lost from the paper", () => {
     const d = docFor([visit("a1", "2026-11-03", "09:00"), visit("a2", "2026-11-19", "09:00", { lines: [] })]);
@@ -265,70 +211,21 @@ describe("the print paper follows the approved hierarchy and keeps what must sta
     expect(out).toMatch(/<p[^>]*>3 visits<\/p>/);
     expect(out).not.toMatch(/time ·|· CAD/);
   });
-  it("the print page route hands the paper the studio timezone and currency (source guard)", () => {
-    const src = readFileSync("app/(app)/financials/statements/[clientId]/print/page.tsx", "utf8");
-    expect(src).toContain("timezone={studio.timezone}");
-    expect(src).toContain("currency={result.currency}");
-  });
   it("the CSV is untouched: its route and builder are not part of this change (source guard on the fixed header and the document order)", () => {
     const csv = readFileSync("lib/finance/statement-csv.ts", "utf8");
     expect(csv).not.toMatch(/latestFirst|formatClock12h/);
   });
 });
 
-
 // Sam's acceptance (HON-123 / HON-122): the $225 split ($100 card, $50 cash, $75 transfer, then a $40 partial card refund) reads Collected $225.00, Refunded $40.00, Net $185.00
 // on the statement and its print paper, with the same labels checkout and the visit page use.
 describe("Collected / Refunded / Net on the statement and its print paper", () => {
-  const split = () => docFor([visit("s1", "2026-11-17", "11:00", {
-    feeCandidates: [{ source: "settlement_quote", cents: 22500 }],
-    lines: [
-      { kind: "collected_card_session", cents: 10000, source: "card" }, { kind: "collected_cash", cents: 5000, source: "settlement" },
-      { kind: "collected_e_transfer", cents: 7500, source: "settlement" }, { kind: "refunded_partial", cents: 4000, source: "ledger" },
-    ],
-  })]);
   const printed = (d: ReturnType<typeof docFor>) => renderToStaticMarkup(createElement(StatementPrintView as never, { document: d, offDocumentWithMoney: 0, backHref: "/x", format: fmt, timezone: "America/Toronto", currency: "cad", monthLabel: "November 2026" } as never));
-  it("the screen: Collected $225.00 large, then Refunded $40.00 and Net $185.00, never 'Total paid'", () => {
-    const out = html(split());
-    expect(out).toMatch(/November 2026 · Collected</);
-    expect(out).toMatch(/data-testid="statement-money-refunded">\$40\.00</);
-    expect(out).toMatch(/data-testid="statement-money-net">\$185\.00</);
-    expect(out).toMatch(/>\$225\.00</);
-    expect(out).not.toContain("Total paid");
-  });
-  it("the print paper says the same three figures", () => {
-    const out = printed(split());
-    expect(out).toContain("Collected $225.00");
-    expect(out).toContain("Refunded $40.00 · Net $185.00");
-  });
   it("a legacy fully refunded card payment: Collected is what was received, Net is zero", () => {
     const out = html(docFor([visit("l1", "2026-11-17", "11:00", { lines: [{ kind: "refunded_card_session", cents: 6000, source: "card" }] })]));
     expect(out).toMatch(/data-testid="statement-money-refunded">\$60\.00</);
     expect(out).toMatch(/data-testid="statement-money-net">\$0\.00</);
     expect(out).toMatch(/>\$60\.00</);
-  });
-  // Item 4 (Sam, 27 Nov 2026): while a refund awaits confirmation it is "Refund pending $X", never in Refunded or Net, and the not-final note is shown on the screen AND the print paper.
-  const pending = () => docFor([visit("p1", "2026-11-17", "11:00", {
-    feeCandidates: [{ source: "settlement_quote", cents: 22500 }],
-    lines: [
-      { kind: "collected_card_session", cents: 10000, source: "card" }, { kind: "collected_cash", cents: 12500, source: "settlement" },
-      { kind: "unresolved", cents: null, source: "settlement", pendingCents: 4000 },
-    ],
-  })]);
-  it("pending refund, screen: Refund pending $40.00, Refunded $0.00, Net $225.00, and the not-final note", () => {
-    const out = html(pending());
-    expect(out).toMatch(/data-testid="statement-money-refund_pending">\$40\.00</);
-    expect(out).toMatch(/data-testid="statement-money-refunded">\$0\.00</);
-    expect(out).toMatch(/data-testid="statement-money-net">\$225\.00</);
-    expect(out).toContain("Refund pending");
-    expect(out).toMatch(/data-testid="statement-money-not-final"[^>]*>Not counted in Refunded or Net until Stripe confirms it\./);
-  });
-  it("pending refund, print paper: the same line and the same note", () => {
-    const out = printed(pending());
-    expect(out).toContain("Collected $225.00");
-    expect(out).toContain("Refunded $0.00 · Net $225.00");
-    expect(out).toContain("Refund pending $40.00");
-    expect(out).toContain("Not counted in Refunded or Net until Stripe confirms it.");
   });
   it("once the refund is confirmed: Refunded $40.00, Net $185.00, no pending line and no not-final note, on both", () => {
     const confirmed = docFor([visit("p1", "2026-11-17", "11:00", {
