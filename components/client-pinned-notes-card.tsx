@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState, useTransition } from "react";
 import type { ClientPinnedNote } from "@/lib/types/database";
 import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Button } from "@/components/ui/button";
 
 export const MAX_LENGTH = 200;
 
@@ -135,17 +136,21 @@ export function PinnedNoteDeleteButton({
   ariaLabel?: string;
   className?: string;
 }) {
+  // On the Button primitive (danger, sm): it carries the 44px touch floor (CONTROL_MIN_TOUCH), relaxing to
+  // 32px only under a fine pointer, plus the canonical focus ring and disabled state (DESIGN.md).
   return (
-    <button
+    <Button
       type="button"
+      variant="danger"
+      size="sm"
       data-pinned-note-delete=""
       onClick={onClick}
       disabled={disabled}
       aria-label={ariaLabel}
-      className={`rounded-md border border-red-300 px-3 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-800 dark:text-red-400 dark:hover:bg-red-950/40 ${className}`}
+      className={className}
     >
       Delete note
-    </button>
+    </Button>
   );
 }
 

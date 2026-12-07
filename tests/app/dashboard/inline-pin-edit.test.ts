@@ -3,6 +3,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardQuickPin } from "@/app/(app)/dashboard/dashboard-quick-pin";
+import { buttonClasses } from "@/components/ui/button";
+import { CONTROL_MIN_TOUCH } from "@/components/ui/control-base";
 
 const { add, edit, remove } = vi.hoisted(() => ({ add: vi.fn(), edit: vi.fn(), remove: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/pinned-notes-actions", () => ({
@@ -85,8 +87,10 @@ describe("inline dashboard pinned notes", () => {
     expect(del?.textContent).toBe("Delete note");
     expect(del?.getAttribute("aria-label")).toBe("Delete note for Morgan: Morning visits");
     expect(del?.type).toBe("button");
-    expect(del?.className).toContain("text-red-700");
     expect(del?.dataset.pinnedNoteDelete).toBe("");
+    // DESIGN.md 44px touch floor: on the Button primitive (danger), whose CONTROL_MIN_TOUCH is min-h-[44px].
+    expect(del?.className.split(" ")).toEqual(expect.arrayContaining(CONTROL_MIN_TOUCH.split(" ")));
+    expect(del?.className).toContain(buttonClasses({ variant: "danger", size: "sm" }));
     act(() => button("Cancel").click());
 
     render(false);

@@ -7,6 +7,8 @@ import type { ClientPinnedNote } from "@/lib/types/database";
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ClientPinnedNotesCard } = await import("@/components/client-pinned-notes-card");
+const { buttonClasses } = await import("@/components/ui/button");
+const { CONTROL_MIN_TOUCH } = await import("@/components/ui/control-base");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const NOTE = { id: "note-1", text: "Allergic to lidocaine", created_by_practitioner_id: "author-1" } as unknown as ClientPinnedNote;
@@ -43,7 +45,7 @@ describe("pinned note: delete inside the Edit panel", () => {
     await click(document.querySelector<HTMLButtonElement>('[aria-label="Edit pinned note"]'));
     const del = byText("Delete note");
     expect(del).not.toBeNull();
-    expect(del!.className).toMatch(/red/);
+    expect(del!.className).toContain("bg-danger-solid");
   });
 
   it("cancelling the confirmation keeps the note and deletes nothing", async () => {
@@ -73,7 +75,11 @@ describe("pinned note: delete inside the Edit panel", () => {
   it("the editor's Delete note is the shared PinnedNoteDeleteButton the dashboard also uses", async () => {
     await mount(OWNER);
     await click(document.querySelector<HTMLButtonElement>('[aria-label="Edit pinned note"]'));
-    expect(byText("Delete note")?.hasAttribute("data-pinned-note-delete")).toBe(true);
+    const del = byText("Delete note")!;
+    expect(del.hasAttribute("data-pinned-note-delete")).toBe(true);
+    // DESIGN.md 44px touch floor: the Button primitive's danger/sm recipe, which carries CONTROL_MIN_TOUCH (min-h-[44px]).
+    expect(del.className.split(" ")).toEqual(expect.arrayContaining(CONTROL_MIN_TOUCH.split(" ")));
+    expect(del.className).toContain(buttonClasses({ variant: "danger", size: "sm" }));
   });
 
   it("cancelling the editor leaves the note unchanged and calls no action", async () => {
