@@ -11,6 +11,11 @@ const state = vi.hoisted(() => ({
   releaseGetUser: null as null | (() => void),
 }));
 
+function tokenFor(sub: string): string {
+  const part = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  return `${part({ alg: "ES256" })}.${part({ sub })}.signature`;
+}
+
 function membershipRows(userId: string) {
   return [{
     id: `practitioner-${userId}`, user_id: userId, studio_id: `studio-${userId}`, role: "owner", active: true,
@@ -28,7 +33,16 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: {
       getSession: async () => ({
-        data: { session: state.sessionUser ? { access_token: `token-${state.sessionUser.id}`, user: state.sessionUser } : null },
+        data: {
+          session: state.sessionUser
+            ? {
+                access_token: tokenFor(state.sessionUser.id),
+                get user(): never {
+                  throw new Error("session.user read: auth-js warns that it is unverified");
+                },
+              }
+            : null,
+        },
       }),
       getUser: (jwt?: string) => {
         state.getUserTokens.push(jwt);
@@ -87,7 +101,7 @@ describe("request identity reads membership while getUser verifies the token", (
     state.verifiedUser = ALICE;
     const value = await resolveWhenGetUserStarts(queries.getCurrentPractitionerWithStudio());
     expect(value.studio.id).toBe("studio-alice");
-    expect(state.getUserTokens).toEqual(["token-alice"]);
+    expect(state.getUserTokens).toEqual([tokenFor("alice")]);
     expect(state.events.indexOf("membership:alice")).toBeLessThan(state.events.indexOf("getUser:end"));
   });
 
@@ -104,6 +118,14 @@ describe("request identity reads membership while getUser verifies the token", (
     const value = await resolveWhenGetUserStarts(queries.getCurrentPractitionerWithStudio());
     expect(value.studio.id).toBe("studio-alice");
     expect(state.membershipUserIds).toEqual(["mallory", "alice"]);
+  });
+
+  it("an unreadable token skips the speculative read and still resolves through getUser", async () => {
+    state.sessionUser = { id: "", email: null };
+    state.verifiedUser = ALICE;
+    const value = await resolveWhenGetUserStarts(queries.getCurrentPractitionerWithStudio());
+    expect(value.studio.id).toBe("studio-alice");
+    expect(state.membershipUserIds).toEqual(["alice"]);
   });
 
   it("no session is anonymous and calls neither getUser nor the membership read", async () => {
