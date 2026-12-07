@@ -37,7 +37,7 @@ const rules = (s: PaymentScenario, version: number, point = "visit_date") =>
 const service = (s: PaymentScenario & { serviceId: string }, taxable: boolean) =>
   asOwner(s, async (q) => {
     const tax = taxable
-      ? (await q(`select * from public.create_studio_tax($1,'Synthetic tax',10000,'2027-01-01'::date)`, [s.studioId])).rows[0].studio_tax_id
+      ? (await q(`select * from public.create_studio_tax($1,'Synthetic tax',10000,'2027-01-01'::date,true)`, [s.studioId])).rows[0].studio_tax_id
       : null;
     return (await q(`select * from public.set_studio_tax_service_choice($1,$2,$3,$4,$5)`,
       [s.studioId, s.serviceId, taxable ? "named_tax" : "exempt", tax, taxable ? "exclusive" : null])).rows[0];

@@ -13,7 +13,7 @@ $$;
 drop function public.set_studio_tax_service_choice(uuid, uuid, text, uuid, text);
 drop function public.withdraw_studio_tax(uuid, uuid);
 drop function public.end_studio_tax(uuid, uuid, date);
-drop function public.create_studio_tax(uuid, text, integer, date);
+drop function public.create_studio_tax(uuid, text, integer, date, boolean);
 drop function public.set_studio_tax_settings(uuid, integer, text, date);
 
 alter table public.studio_tax_services drop constraint studio_tax_services_choice_shape_check, drop constraint studio_tax_services_tax_fk,
@@ -44,6 +44,9 @@ drop table public.studio_taxes;
 drop function public.studio_taxes_guard();
 
 alter table public.studio_tax_settings drop constraint studio_tax_settings_collection_state_check;
+alter table public.studio_tax_settings drop constraint studio_tax_settings_registration_number_check;
+alter table public.studio_tax_settings
+  add constraint studio_tax_settings_registration_number_check check (registration_number ~ '^[0-9]{9}RT[0-9]{4}$');
 alter table public.studio_tax_settings
   add column tax_name text check (tax_name in ('HST')),
   add column rate_milli_pct integer check (rate_milli_pct between 1 and 30000),

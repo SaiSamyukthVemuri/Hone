@@ -44,6 +44,11 @@ export function NewTaxForm() {
           <input name="effective_from" type="date" required className={fieldControlClass()} />
         </FieldLabel>
       </div>
+      <p className="text-sm text-fg-muted">Confirm this rate with your accountant before you add it.</p>
+      <label className="flex items-center gap-2 text-sm text-fg">
+        <input name="rate_confirmed" type="checkbox" required />
+        I&apos;ve confirmed this rate
+      </label>
       {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
       <div>
         <Button type="submit" variant="primary" pending={pending} busyLabel="Adding…">Add tax</Button>

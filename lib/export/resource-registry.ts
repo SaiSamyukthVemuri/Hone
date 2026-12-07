@@ -1288,7 +1288,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "The studio's own named taxes (migration 0442): the label and rate the studio entered, the period each applies, and who created and ended it. Insert-only apart from a one-time end date. Customer-owned tax record. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
+      "The studio's own named taxes (migration 0442): the label and rate the studio entered, the period each applies, who confirmed the rate, and who created and ended it. Insert-only apart from a one-time end date. Customer-owned tax record. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
   },
   studios: {
     kind: "pending",
