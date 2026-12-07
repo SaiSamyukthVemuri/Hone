@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 304,
+    "count": 305,
     "last": "0432_studio_taxes.sql",
-    "sha256": "7b085c7f083147597359d73f95f59d4a9990f1cbe267133b808907523046eab3"
+    "sha256": "bf4c893b6cb79f2bb3f1be7a0c17bd2f382e13c14916ade6259e6f5e2ca3eb93"
   },
   "public": {
     "tables": [
@@ -605,6 +605,7 @@
       "resolve_waitlist_invitation_recipient_identity",
       "restore_attention_item",
       "restore_attention_item_if_latest",
+      "retire_multiplex_legacy_area",
       "retire_practitioner_capacity",
       "retire_ready_card_attempts",
       "retire_studio_machine",

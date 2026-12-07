@@ -38,6 +38,8 @@ export type MachineFirstSetupConnectedProps = {
   blockVersion?: string | null;
   onBlockVersion?: (updatedAt: string) => void;
   legacyReadingsLocked?: boolean;
+  convertFromLegacy?: boolean;
+  parkStore?: { current: Map<string, import("./machine-setting-draft").ParkedSettingDraft> };
   load?: () => Promise<MachineSetupContext>;
   record?: MachineFirstSetupPanelRecord;
   settingDraftFrozen?: boolean;
@@ -115,7 +117,9 @@ export function relayRecordResult(out: {
 }
 
 export function MachineFirstSetupConnected({
-  blockId = null,
+  blockId: blockIdProp = null,
+  convertFromLegacy = false,
+  parkStore,
   clientId,
   sessionId,
   load,
@@ -141,6 +145,7 @@ export function MachineFirstSetupConnected({
   onMultiplexOutcome,
   onPanelPresence,
 }: MachineFirstSetupConnectedProps) {
+  const blockId = convertFromLegacy ? null : blockIdProp;
   const identityAttemptRef = useRef<{ sig: string; key: string; choice: IdentityChoice } | null>(null);
   const [written, setWritten] = useState<NonNullable<MachineFirstSetupConnectedProps["savedIdentity"]> | null>(null);
   const savedIdentity = written ?? savedIdentityProp;
@@ -221,6 +226,8 @@ export function MachineFirstSetupConnected({
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
           Record which machine you are working on before entering its settings.
         </p>
+        {
+}
         <Button
           type="button"
           variant="secondary"
@@ -460,7 +467,9 @@ export function MachineFirstSetupConnected({
       applyRequestOnMount={multiplexLoadToken !== null && multiplexLoadToken === multiplexRequest?.seq}
       onMultiplexOutcome={onMultiplexOutcome}
       multiplexReadingsHost={multiplexReadingsHost}
-      nativeLocked={Boolean(blockId) && legacyReadingsLocked}
+      nativeLocked={convertFromLegacy || (Boolean(blockId) && legacyReadingsLocked)}
+      hideNativeLockedNote={convertFromLegacy}
+      parkStore={parkStore}
       savedDeviceId={blockId ? (savedIdentity?.deviceId ?? null) : null}
       savedModeKey={blockId ? (savedIdentity?.modeKey ?? null) : null}
       initialLegacyChosen={

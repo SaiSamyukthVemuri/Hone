@@ -8,7 +8,7 @@ function read(rel: string): string {
 const BASE = "app/(app)/clients/[id]/sessions/[sessionId]";
 const FORM = read(`${BASE}/block-setup-form.tsx`);
 const SIMPLE = read(`${BASE}/simplified-entry-form.tsx`);
-const ACTIONS = read(`${BASE}/block-actions.ts`);
+const ACTIONS = read(`${BASE}/block-actions.ts`) + read("lib/sessions/area-normalize.ts");
 const VIEW = read(`${BASE}/session-blocks-view.tsx`);
 describe("charting UX: the notes field is conditional on 'used'", () => {
   it("the numbing-notes textarea renders ONLY when numbingStatus === 'used'", () => {

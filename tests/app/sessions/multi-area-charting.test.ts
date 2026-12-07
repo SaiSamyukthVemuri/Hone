@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
-const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
+const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts") + read("lib/sessions/area-normalize.ts");
 const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
 const EDITOR = read("components/multi-area-editor.tsx");
 describe("MultiAreaEditor behaviour", () => {

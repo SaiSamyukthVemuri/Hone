@@ -66,6 +66,8 @@ import {
   updateSessionPerformerAction,
 } from "./actions";
 import { createClient } from "@/lib/supabase/server";
+import { readConvertClaims } from "@/lib/machines/multiplex-convert-claims";
+import { readEarlierReadings } from "@/lib/machines/multiplex-earlier-readings-read";
 import { chartingRolloutFor } from "@/lib/rollouts/charting-rollout";
 import { chartingViewForPage } from "@/lib/charting/page-view";
 import { NewViewHint, NewViewOnlyStep } from "@/components/charting-view-context";
@@ -184,12 +186,17 @@ export default async function SessionDetailPage({
     Promise.all([
       readBlockChain(),
       createClient().then((db) => loadMultiplexOffer(db as unknown as MachineDb, studio.id)),
+      createClient().then(async (db) => {
+        const claims = await readConvertClaims(db, session.id);
+        const earlier = claims.ok ? await readEarlierReadings(db, studio.id, session.id, claims.claims) : { ok: false, byNewId: {} };
+        return { ...claims, earlier };
+      }),
       getProbeLotSuggestions(studio.id),
       getProbeLotInventory(studio.id),
       getSessionNumberForClient(studio.id, id, session.id),
       getPriorLaserSessionCount(studio.id, id, session.started_at),
-    ]).then(([blockChain, multiplexOffer, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
-      blockChain, multiplexOffer, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
+    ]).then(([blockChain, multiplexOffer, convertRead, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
+      blockChain, multiplexOffer, convertRead, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
     }));
 
   const [
@@ -358,6 +365,9 @@ export default async function SessionDetailPage({
   const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
   const nativeUnitNames: Record<string, string> = electrolysisContext?.blockChain.nativeUnitNames ?? {};
   const multiplexOffer = electrolysisContext?.multiplexOffer ?? null;
+  const convertClaims = electrolysisContext?.convertRead?.claims ?? [];
+  const convertClaimsOk = electrolysisContext?.convertRead?.ok ?? false;
+  const earlierReadings = electrolysisContext?.convertRead?.earlier ?? { ok: false, byNewId: {} };
   const probeLotSuggestions = electrolysisContext?.probeLotSuggestions ?? { byKey: {}, byLabel: {} };
   const probeLotInventory = electrolysisContext?.probeLotInventory ?? [];
   const runningTotal = electrolysisContext?.runningTotal ?? null;
@@ -503,6 +513,8 @@ export default async function SessionDetailPage({
           />
         </div>
         <NewViewHint testId="new-view-subtitle">Chart each area, then review the visit.</NewViewHint>
+        {
+}
         <SessionPerformerLine
           sessionId={session.id}
           clientId={id}
@@ -514,6 +526,8 @@ export default async function SessionDetailPage({
           recordedByName={sessionRecordedByName(session, clientData.attributionRoster)}
           updatePerformerAction={updateSessionPerformerAction}
         />
+        {
+}
         {runningTotal && !attachedPlan && (
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
             {runningTotal.sessionNumber === 1
@@ -521,6 +535,8 @@ export default async function SessionDetailPage({
               : `Electrolysis session ${runningTotal.sessionNumber} for ${clientFirstName}${priorLaserClause}`}
           </p>
         )}
+        {
+}
         {attachedPlan ? (
           <TreatmentPlanBanner
             plan={attachedPlan}
@@ -559,6 +575,8 @@ export default async function SessionDetailPage({
         />
       </div>
 
+      {
+}
       {isFinalized && (
         <section className="rounded-lg border border-stone-300 bg-stone-50 p-4 text-sm dark:border-stone-700 dark:bg-stone-900/40">
           <span className="inline-flex items-center rounded-full bg-stone-600 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-white">
@@ -573,6 +591,8 @@ export default async function SessionDetailPage({
         </section>
       )}
 
+      {
+}
       {pointOfCareMemory && (
         <LastTreatmentMemoryCard
           clientId={id}
@@ -581,6 +601,8 @@ export default async function SessionDetailPage({
         />
       )}
 
+      {
+}
       {previousVisit.unavailable && (
         <section
           role="status"
@@ -593,6 +615,12 @@ export default async function SessionDetailPage({
         <FromLastVisitBand note={fromLastVisit} session={previousVisit.session} clientId={id} />
       )}
 
+      {
+}
+
+      {
+
+}
       {!isFinalized &&
         session.modality === "electrolysis" &&
         blockData &&
@@ -605,6 +633,8 @@ export default async function SessionDetailPage({
           />
         )}
 
+      {
+}
       <details className="group rounded-lg border border-neutral-200 dark:border-neutral-800">
         <summary className="flex min-h-[44px] cursor-pointer items-center justify-between px-5 py-3 text-lg font-medium">
           Consultation &amp; skin/hair analysis
@@ -643,6 +673,9 @@ export default async function SessionDetailPage({
           defaultMachineFrequency={practitioner.default_machine_frequency ?? null}
           autoEditBlockId={autoEditBlockId}
           multiplexOffer={multiplexOffer}
+          convertClaims={convertClaims}
+          convertClaimsOk={convertClaimsOk}
+          earlierReadings={earlierReadings}
         />
       ) : (
         <>
@@ -673,9 +706,15 @@ export default async function SessionDetailPage({
 
       <SessionPhotos clientId={id} photos={sessionPhotos} />
 
+      {}
+
+      {
+}
       <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
         <div>
           <h2 className="text-lg font-medium">For next visit</h2>
+          {
+}
           <p className="text-sm text-neutral-500">
             Anything to remember, watch, or do differently next time. Shown to
             you when {clientFirstName} comes back.
@@ -697,6 +736,10 @@ export default async function SessionDetailPage({
         )}
       </section>
 
+      {
+
+}
+      {}
       <NewViewOnlyStep n={4} title="Review & finish" />
       <section
         data-testid="finish-appointment"
@@ -710,6 +753,8 @@ export default async function SessionDetailPage({
           </p>
         </div>
 
+        {
+}
         <div className="flex flex-col gap-1 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           <SectionLabel>
             Treatment chart
@@ -726,6 +771,8 @@ export default async function SessionDetailPage({
           </span>
         </div>
 
+        {
+}
         <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           <SectionLabel>
             Risks &amp; aftercare explained
@@ -736,6 +783,8 @@ export default async function SessionDetailPage({
           >
             {aftercareLabel(finishState.aftercare)}
           </span>
+          {
+}
           {!isFinalized && (
             <AftercareExplainedToggle
               sessionId={session.id}
@@ -745,6 +794,8 @@ export default async function SessionDetailPage({
           )}
         </div>
 
+        {
+}
         <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           <SectionLabel>
             Appointment completed
@@ -778,6 +829,8 @@ export default async function SessionDetailPage({
               </p>
             ) : null;
           })()}
+          {
+}
           {!isFinalized &&
             linkedAppointmentId &&
             (finishState.completion.kind === "ready" ||
@@ -791,6 +844,8 @@ export default async function SessionDetailPage({
             )}
         </div>
 
+        {
+}
         <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           {finishState.postcare.kind === "unlinked" ? (
             <>
@@ -841,6 +896,8 @@ export default async function SessionDetailPage({
           )}
         </div>
 
+        {
+}
         <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 sm:flex-row sm:items-center dark:border-neutral-800">
           {isFinalized ? (
             <Link
@@ -863,6 +920,13 @@ export default async function SessionDetailPage({
         </div>
       </section>
 
+      {}
+      {
+}
+      {
+}
+      {
+}
       {isOwner && sessionPaymentEligibility && (
       <div id="session-payment">
         <NewViewOnlyStep n={5} title="Session payment" />
@@ -892,6 +956,8 @@ export default async function SessionDetailPage({
       </div>
       )}
 
+      {
+}
       {!isFinalized && (
         <div className="pt-6">
           <DeleteSessionForm sessionId={session.id} clientId={id} />

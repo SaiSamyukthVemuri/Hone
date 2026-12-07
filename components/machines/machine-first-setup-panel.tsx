@@ -100,6 +100,8 @@ export type MachineFirstSetupPanelProps = {
   onMultiplexOutcome?: (seq: number, outcome: "applied" | "not_applied") => void;
   initialLegacyChosen?: boolean;
   nativeLocked?: boolean;
+  hideNativeLockedNote?: boolean;
+  parkStore?: { current: Map<string, ParkedSettingDraft> };
   savedDeviceId?: string | null;
   savedModeKey?: string | null;
   onKindChange?: (kind: "none" | "legacy" | "native") => void;
@@ -175,6 +177,8 @@ function MachineFirstSetupPanelImpl({
   onMultiplexOutcome,
   initialLegacyChosen = false,
   nativeLocked = false,
+  hideNativeLockedNote = false,
+  parkStore,
   savedDeviceId = null,
   savedModeKey = null,
   onKindChange,
@@ -340,9 +344,11 @@ function MachineFirstSetupPanelImpl({
     : (chosen && mode) || savedUnavailable || modeUnresolved
       ? "native"
       : "none";
-  const parkedNative = useRef(new Map<string, ParkedSettingDraft>());
+  const ownParkedNative = useRef(new Map<string, ParkedSettingDraft>());
+  const parkedNative = parkStore ?? ownParkedNative;
+  const blockIdAtMount = useRef(blockId);
   useEffect(() => {
-    if (blockId) parkedNative.current.clear();
+    if (blockId && !blockIdAtMount.current) parkedNative.current.clear();
   }, [blockId]);
   const handledMultiplexSeq = useRef(applyRequestOnMount ? 0 : (multiplexRequest?.seq ?? 0));
   useEffect(() => {
@@ -412,8 +418,13 @@ function MachineFirstSetupPanelImpl({
         <SectionLabel as="h3" className="!text-neutral-700 dark:!text-neutral-300">
           <span id="machine-first-heading">Machine</span>
         </SectionLabel>
+        {
+}
       </div>
 
+      {
+
+}
       {scope && (
         <FieldLabel
           label="Machine"
@@ -444,6 +455,8 @@ function MachineFirstSetupPanelImpl({
             }
             data-testid="machine-select"
           >
+            {
+}
             <option value="">Choose machine…</option>
             {pickerUnits(selectable, { legacyOffered: legacyMachine !== null, xcellRouted, currentDeviceId: deviceId })
               .map(({ device, profile }) => (
@@ -481,12 +494,14 @@ function MachineFirstSetupPanelImpl({
           {unitNames[savedDeviceId as string] ?? "This area's machine"} is saved on this area but is no longer available. Its settings stay as recorded.
         </p>
       )}
-      {scope && nativeLocked && (
+      {scope && nativeLocked && !hideNativeLockedNote && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="machine-native-locked">
           {xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has xCell Pur readings. Add a new area to chart another machine."}
         </p>
       )}
 
+      {
+}
       {scope &&
         suggestedMachine &&
         !deviceId &&
@@ -509,10 +524,15 @@ function MachineFirstSetupPanelImpl({
           </div>
         )}
 
+      {
+}
       {chosen && (
         <ProfileProvenanceNote profile={chosen.profile} />
       )}
 
+      {}
+      {
+}
       {selectionNote && (
         <p
           className="text-xs text-amber-700 dark:text-amber-500"
@@ -522,6 +542,8 @@ function MachineFirstSetupPanelImpl({
           {selectionNote}
         </p>
       )}
+      {
+}
       {!blockId && onSettingDraft && !(chosen && mode) && (
         <MachineSettingDraftReset onSettingDraft={onSettingDraft} />
       )}
@@ -554,6 +576,8 @@ function MachineFirstSetupPanelImpl({
               {xcellRouted && !routedUnspecified && chosen.device.deviceId === multiplexRoute?.deviceId ? "" : machineModelLabel(chosen.profile)}
               {mode ? ` - ${mode.nativeLabel}` : ""}
             </span>
+            {
+}
             <Button
               type="button"
               variant="secondary"
@@ -567,9 +591,14 @@ function MachineFirstSetupPanelImpl({
             </Button>
           </p>
 
+          {
+}
+          {}
           {(modes.length > 1 || modeUnresolved) && (
             <div className="flex flex-col gap-1.5" data-testid="machine-mode-picker">
               <SectionLabel size="caption">Mode</SectionLabel>
+              {
+}
               <div className="flex flex-wrap gap-2">
                 {modes.map((m) => (
                   <Button
@@ -589,6 +618,7 @@ function MachineFirstSetupPanelImpl({
             </div>
           )}
 
+          {}
           {unsupported.length > 0 && (
             <div className="flex flex-col gap-1" data-testid="machine-unsupported-modes">
               <SectionLabel size="caption">Not supported yet</SectionLabel>
@@ -604,6 +634,14 @@ function MachineFirstSetupPanelImpl({
             </div>
           )}
 
+          {
+}
+          {
+}
+          {
+}
+          {
+}
           {placeReadings(!blockId && onSettingDraft && mode ? (
             <MachineSettingDraft
               frozen={settingDraftFrozen}
@@ -645,6 +683,8 @@ function MachineFirstSetupPanelImpl({
                     key={`${group.key}:${f.key}`}
                     className="text-sm text-neutral-700 dark:text-neutral-300"
                   >
+                    {
+}
                     <span
                       className="font-medium"
                       data-testid={`field-label-${f.key}`}
@@ -683,6 +723,10 @@ function MachineFirstSetupPanelImpl({
         </div>
       )}
 
+      {
+
+}
+
       {canManageMachines && selectable.length === 0 && scope && (
         <p
           className="text-xs text-neutral-600 dark:text-neutral-400"
@@ -693,6 +737,8 @@ function MachineFirstSetupPanelImpl({
         </p>
       )}
 
+      {
+}
       <MachineRecordedSetups
         readings={recordedSetup}
         catalogue={catalogue}
@@ -797,6 +843,8 @@ function PersistenceStatus({
       <div className="flex gap-1.5" data-testid="machine-first-status-readings">
         <dt className="font-medium">Readings from this panel:</dt>
         <dd>
+          {
+}
           {readingsSaved === null
             ? savedThisVisit
               ? "saved this visit. The count could not be read just now. The treatment fields below are separate and unchanged."

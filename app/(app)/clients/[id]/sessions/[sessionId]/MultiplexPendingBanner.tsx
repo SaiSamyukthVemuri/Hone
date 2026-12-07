@@ -25,7 +25,7 @@ function readKept(blockId: string): boolean {
   try { return window.localStorage.getItem(keepKey(blockId)) === "1"; } catch { return false; }
 }
 
-export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlockId, groups, passCount, carried }: { carried: readonly { label: string; value: string }[]; clientId: string; sessionId: string; blockId: string; twinBlockId: string; groups: readonly LegacyReadingGroup[]; passCount: number }) {
+export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlockId, legacyUpdatedAt, legacyPassIds, groups, passCount, carried }: { legacyUpdatedAt: string; legacyPassIds: readonly string[]; carried: readonly { label: string; value: string }[]; clientId: string; sessionId: string; blockId: string; twinBlockId: string; groups: readonly LegacyReadingGroup[]; passCount: number }) {
   const router = useRouter();
   const [kept, setKept] = useState(false);
   const [open, setOpen] = useState(false);
@@ -51,8 +51,8 @@ export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlock
     setPending(true);
     setError(null);
     try {
-      const r = await finishMultiplexSwitchAction({ clientId, sessionId, legacyBlockId: blockId, twinBlockId });
-      if (!r.ok) setError(r.error);
+      const r = await finishMultiplexSwitchAction({ clientId, sessionId, legacyBlockId: blockId, twinBlockId, legacyUpdatedAt, legacyPassIds: [...legacyPassIds] });
+      if (!r.ok) { setError(r.error); router.refresh(); }
       else if (r.notice) setNotice(r.notice);
       else router.refresh();
     } catch {

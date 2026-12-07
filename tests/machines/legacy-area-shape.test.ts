@@ -30,10 +30,15 @@ describe("legacy area shapes", () => {
     expect(legacyPassRows({ pulse_count: 1 }).map((r) => r.label)).toEqual(["Pulse count"]);
     expect(legacyPassRows({ intensity: 20, pulse_count: 3, pulse_delay_seconds: 0.5 }).map((r) => r.label)).toEqual(expect.arrayContaining(["Pulse count", "Pulse delay"]));
   });
-  it("what the create cannot store (area detail, name, notes, inventory link) is shown as kept, not dropped", () => {
+  it("what the create cannot store (an inventory link without a catalogue probe) is shown as kept, not dropped", () => {
     const s = normalizeLegacyArea({ custom_area_detail: "upper lip", block_name: "Lip A", block_notes: "n", probe_inventory_item_id: "i" }, []);
     const kept = s.groups.find((g) => g.title === LEGACY_KEPT_TITLE)!;
-    expect(kept.rows.map((r) => r.label)).toEqual(expect.arrayContaining(["Area detail", "Area name", "Area notes", "Inventory link"]));
+    expect(kept.rows.map((r) => r.label)).toEqual(["Inventory link"]);
+  });
+  it("HON-8 (Sam, 6 Dec): the area's detail, name and notes are CARRIED, exactly as stored, and listed as carried", () => {
+    const block = { primary_area: "Chin", side: "left", custom_area_detail: "left jaw corner", block_name: "Jaw line", block_notes: "Go slow." };
+    expect(buildLegacyCarry(block, []).payload).toMatchObject({ customAreaDetail: "left jaw corner", blockName: "Jaw line", blockNotes: "Go slow." });
+    expect(legacyCarriedRows(block, []).map((r) => `${r.label}=${r.value}`)).toEqual(expect.arrayContaining(["Area detail=left jaw corner", "Area name=Jaw line", "Area notes=Go slow."]));
   });
   it("only the FIRST pass's hairs, note and chips are carried; later passes are listed in full", () => {
     const s = normalizeLegacyArea({}, [
@@ -44,11 +49,11 @@ describe("legacy area shapes", () => {
     expect(flat(s.groups)).toEqual(expect.arrayContaining(["Hairs treated=7", "Notes=two"]));
   });
   it("the carried list names EVERYTHING the carry payload sends (derived from the payload, so a new carried field fails here)", () => {
-    const block = { primary_area: "Chin", side: "left", probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-9", probe_lot_confirmed: true, minutes_performed: 14, tolerance_rating: 4, reaction_type: "redness", reaction_notes: "RxNote", caution_for_next_session: true, caution_note: "CautionNote", numbing_status: "used", numbing_notes: "NumbNote" };
+    const block = { primary_area: "Chin", side: "left", probe_key: "sterex-gold-two-piece-f3-short", probe_lot_number: "LOT-9", probe_lot_confirmed: true, minutes_performed: 14, tolerance_rating: 4, reaction_type: "redness", reaction_notes: "RxNote", caution_for_next_session: true, caution_note: "CautionNote", numbing_status: "used", numbing_notes: "NumbNote", custom_area_detail: "DetailText", block_name: "NameText", block_notes: "NotesText" };
     const entries = [{ id: "a", deleted_at: null, hairs_treated: 12, comments: "FirstNote", observation_chips: ["ChipOne"] }];
     const { payload } = buildLegacyCarry(block, entries);
     const text = JSON.stringify(legacyCarriedRows(block, entries));
-    const expected: Record<string, string> = { minutesPerformed: "14", probeOptionKey: "Sterex", probeLotNumber: "LOT-9", areas: "Chin", readings: "FirstNote", toleranceRating: "4", reactionType: "redness", reactionNotes: "RxNote", cautionForNextSession: "CautionNote", cautionNote: "CautionNote", numbingStatus: "used", numbingNotes: "NumbNote" };
+    const expected: Record<string, string> = { minutesPerformed: "14", probeOptionKey: "Sterex", probeLotNumber: "LOT-9", areas: "Chin", readings: "FirstNote", toleranceRating: "4", reactionType: "redness", reactionNotes: "RxNote", cautionForNextSession: "CautionNote", cautionNote: "CautionNote", numbingStatus: "used", numbingNotes: "NumbNote", customAreaDetail: "DetailText", blockName: "NameText", blockNotes: "NotesText" };
     const skipped = ["probeInventoryItemId", "probeLotConfirmed"];
     for (const k of Object.keys(payload)) {
       if (skipped.includes(k)) continue;
