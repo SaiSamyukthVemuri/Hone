@@ -183,7 +183,10 @@ describe("DETERMINISM — the idempotency key is a digest of these bytes", () =>
     const reference = readFileSync(join(process.cwd(), "lib/email/subject-reference.ts"), "utf8");
     expect(reference).not.toMatch(/^import\s/m);
     const preheader = readFileSync(join(process.cwd(), "lib/email/preheader.ts"), "utf8");
-    expect(preheader).not.toMatch(/^import\s/m);
+    expect([...preheader.matchAll(/^import\s[^;]*?from\s+"([^"]+)"/gm)].map((m) => m[1])).toEqual(["@/lib/email/escape-html"]);
+    const escape = readFileSync(join(process.cwd(), "lib/email/escape-html.ts"), "utf8");
+    expect(escape).not.toMatch(/^import\s/m);
+    expect(escape).not.toMatch(/Date\.now|new Date|Math\.random|crypto\.|process\.env/);
     expect(preheader).not.toMatch(/Date\.now|new Date|Math\.random|crypto\.|process\.env/);
   });
   it("different inputs still render different bytes", () => {
