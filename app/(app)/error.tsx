@@ -10,41 +10,6 @@ import {
   shouldReportRouteErrorFromClient,
 } from "@/lib/reliability/route-error-reference";
 
-// REL-001. The authenticated app's shared error boundary.
-//
-// Scope of this boundary
-// ----------------------
-// Next.js nests a segment's `error.tsx` INSIDE that segment's `layout.tsx`
-// (createComponentTree passes the segment's error component to the LayoutRouter
-// that renders the segment's CHILDREN). So this file contains every page and
-// every nested layout under app/(app)/: dashboard, clients, calendar, records,
-// notifications, getting-started and the whole settings subtree. That makes it
-// the narrowest boundary shared by all of them.
-//
-// It deliberately does NOT contain app/(app)/layout.tsx itself. A throw in the
-// app shell (its requirePractitionerWithStudio / listActiveStudioMemberships
-// reads) bubbles past this boundary to app/global-error.tsx, which is why that
-// file is also a deliberate Hone screen rather than the stock Next.js one.
-//
-// Before this existed, every one of those failures fell through to
-// global-error.tsx and rendered Next's bare built-in error page: no Hone
-// framing, no retry, no navigation, no support reference.
-//
-// What may be shown
-// -----------------
-// `error.message` is NEVER rendered. Loaders across lib/ throw messages built
-// from raw PostgREST/Supabase text (`Failed to load clients: ${error.message}`
-// and 77 others like it), so the message is an untrusted, potentially
-// identifier-bearing string. `error.stack` is never rendered either. The copy
-// below is fixed, and the only variable text is a validated digest.
-//
-// What is NOT promised
-// --------------------
-// A Server Action that throws also surfaces here, so this boundary cannot claim
-// that nothing was written. The copy says only what the boundary itself
-// guarantees (it changed nothing) and tells the practitioner to re-check any
-// save that was in flight.
-
 export default function AuthenticatedAreaError({
   error,
   reset,
@@ -53,14 +18,9 @@ export default function AuthenticatedAreaError({
   reset: () => void;
 }) {
   const router = useRouter();
-  // errorDigest, not error.digest: the declared prop type is a compile-time
-  // convenience and React really can hand a boundary a thrown null/string.
   const reference = safeErrorReference(errorDigest(error));
 
   useEffect(() => {
-    // Server-side failures are already captured by onRequestError in
-    // instrumentation.ts. Only browser-raised errors are reported from here.
-    // See shouldReportRouteErrorFromClient for the full reasoning.
     if (!shouldReportRouteErrorFromClient(error)) return;
     try {
       Sentry.captureException(error);
@@ -72,11 +32,6 @@ export default function AuthenticatedAreaError({
     }
   }, [error]);
 
-  // reset() alone only clears this boundary's state and re-renders the same
-  // already-rejected server payload, so a server-rendered failure would
-  // immediately re-throw and the button would look broken. router.refresh()
-  // re-requests the failed segment from the server; reset() then lets the fresh
-  // payload render. Both are needed, in that order.
   function retry() {
     startTransition(() => {
       router.refresh();
@@ -114,10 +69,6 @@ export default function AuthenticatedAreaError({
         </Link>
       </div>
 
-      {/* The reference block reuses the PR #402 amendment-path idiom: a
-          role="alert" panel whose reference line is rendered ONLY when an id
-          exists, so an absent digest produces no line at all rather than an
-          empty or "undefined" one. */}
       {reference && (
         <div
           role="alert"

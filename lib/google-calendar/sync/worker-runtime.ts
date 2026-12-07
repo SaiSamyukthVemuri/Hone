@@ -29,51 +29,13 @@ import {
 } from "./job-result";
 import { recordWorkerRun, type WorkerHeartbeat } from "./worker-heartbeat";
 
-// Google Calendar: Phase B2.3-c2: the PRODUCTION worker-drain runtime.
-//
-// This is the ONE server-only seam that wires the deployed claim -> handle ->
-// record architecture to the c1 operations map for the authenticated
-// /api/cron/calendar-sync route. It:
-//   * composes handleCalendarSyncJob with the production connection store, token
-//     manager (Upstash cross-process refresh coordinator + ONE shared process
-//     access-token cache), Google REST client, c1 operations map (whose mandatory
-//     invalidator clears that SAME shared cache), event-link store, and the
-//     execution-time outbound-intent reader;
-//   * drains a BOUNDED number of claimed jobs (<= WORKER_MAX_CLAIMED) within a
-//     server-side deadline, distinguishing the HANDLER result from the DURABLE
-//     record-RPC result and never manually mutating the outbox; and
-//   * exposes handleWorkerRoute, auth first (before any admin client / claim),
-//     then drain, then a fail-open heartbeat + bounded fail-open ops alerts.
-//
-// It adds NO queue, NO coordinator beyond the narrow per-connection token-refresh
-// mutex, NO retry engine, and NO caller-selected target. The database claim RPC
-// remains the sole work selector; worker concurrency is owned by
-// claim_calendar_sync_op + FOR UPDATE SKIP LOCKED + claim tokens + lease expiry +
-// the reaper. While worker_enabled=false the claim RPC returns zero rows and
-// performs zero mutation, so this route is dormant in production.
-
-// ---- Fixed, hard-coded, NOT caller-controlled bounds (§8). ----
-export const WORKER_BATCH_SIZE = 5; // per claim RPC call (<= the RPC's own [1,25] clamp)
-export const WORKER_MAX_BATCHES = 3; // route claims at most this many batches
-export const WORKER_MAX_CLAIMED = WORKER_BATCH_SIZE * WORKER_MAX_BATCHES; // 15
-// The job-ADMISSION window (NOT the total invocation duration). The drain stops
-// STARTING new jobs and stops claiming a new batch at/after this point; an
-// already-started job then runs to completion within the platform ceiling below.
+export const WORKER_BATCH_SIZE = 5;
+export const WORKER_MAX_BATCHES = 3;
+export const WORKER_MAX_CLAIMED = WORKER_BATCH_SIZE * WORKER_MAX_BATCHES;
 export const WORKER_JOB_ADMISSION_WINDOW_MS = 50_000;
-// The platform function ceiling. A literal `export const maxDuration` is pinned in
-// the route (app/api/cron/calendar-sync/route.ts) for Next.js/Vercel static
-// detection; this constant lets tests assert the two agree and that the
-// completion-headroom invariant below holds. NOT set via vercel.json.
 export const WORKER_PLATFORM_MAX_DURATION_SECONDS = 180;
-// The MINIMUM guaranteed completion headroom for the last in-flight job after the
-// admission window closes: WORKER_PLATFORM_MAX_DURATION_SECONDS*1000 -
-// WORKER_JOB_ADMISSION_WINDOW_MS must be >= this (>= 120s).
 export const WORKER_MIN_COMPLETION_HEADROOM_MS = 120_000;
 
-// ---------------------------------------------------------------------------
-// Claim row validation (§9). A malformed claim row aborts the run safely; nothing
-// PHI/secret is placed in the error.
-// ---------------------------------------------------------------------------
 export class ClaimShapeError extends Error {
   constructor() {
     super("claim row shape invalid");
@@ -116,13 +78,6 @@ export function toClaimedJob(raw: Record<string, unknown>): ClaimedJob {
   };
 }
 
-// ---------------------------------------------------------------------------
-// The bounded drain (§8/§10). Reuses the existing backoff + result mapping and the
-// existing claim/handle/record contract. Captures the DURABLE record-RPC status
-// separately from the HANDLER JobResult, never trusts one as the other, and never
-// touches the outbox itself (recovery of any claimed-but-unrecorded row is left to
-// lease expiry + the reaper + c1 idempotency).
-// ---------------------------------------------------------------------------
 export type ClaimPort = (batchSize: number) => Promise<ClaimedJob[]>;
 export type HandlePort = (job: ClaimedJob) => Promise<JobResult>;
 export type RecordPort = (params: RecordResultParams) => Promise<string>;
@@ -191,8 +146,6 @@ export async function drainCalendarSyncQueue(
   const now = opts.now;
   const r = emptyRun();
   const finish = (): WorkerRunResult => {
-    // Non-error outcome tiers: a timed-out or record-rejected run is NOT fully
-    // healthy. Error paths set outcome before calling finish() and are preserved.
     if (r.outcome !== "error") {
       r.outcome = r.timed_out || r.record_rejected > 0 ? "degraded" : "ok";
       r.no_work = r.claimed === 0 && r.outcome === "ok";
@@ -204,41 +157,36 @@ export async function drainCalendarSyncQueue(
   for (let b = 0; b < WORKER_MAX_BATCHES; b++) {
     if (now() >= opts.deadlineMs) {
       r.timed_out = true;
-      break; // do not claim another batch at/after the deadline
+      break;
     }
 
     let jobs: ClaimedJob[];
     try {
       jobs = await ports.claim(WORKER_BATCH_SIZE);
     } catch (err) {
-      // A claim transport/query/shape failure aborts the run; do not claim again.
       r.error_class = coarseErrorClass(err);
       r.outcome = "error";
       return finish();
     }
     r.batches += 1;
     r.claimed += jobs.length;
-    if (jobs.length === 0) break; // drained / no work
+    if (jobs.length === 0) break;
 
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
       if (now() >= opts.deadlineMs) {
-        // Deadline reached mid-batch: stop starting new jobs. The remaining
-        // claimed rows are left to lease-expiry reclaim (never manually cleared).
         r.timed_out = true;
         r.unstarted_claimed += jobs.length - i;
         return finish();
       }
 
-      // HANDLE: the handler returns a typed JobResult for a Google outcome; an
-      // unexpected throw stops the run (never converted to success).
       let result: JobResult;
       try {
         result = await ports.handle(job);
       } catch (err) {
         r.error_class = coarseErrorClass(err);
         r.outcome = "error";
-        r.unstarted_claimed += jobs.length - i; // this job + the rest never durably recorded
+        r.unstarted_claimed += jobs.length - i;
         return finish();
       }
       r.handled += 1;
@@ -247,7 +195,6 @@ export async function drainCalendarSyncQueue(
       else if (isRetry(result.code)) r.handler_retry_results += 1;
       else if (isDead(result.code)) r.handler_terminal_results += 1;
 
-      // RECORD: the DURABLE outcome. Never inferred from the handler result.
       const backoff = computeBackoff({
         attempts: job.attempts,
         retryAfterSeconds: result.retryAfterSeconds ?? null,
@@ -265,9 +212,6 @@ export async function drainCalendarSyncQueue(
           retryAfterSeconds: params.retryAfterSeconds,
         });
       } catch (err) {
-        // Ambiguous record failure after a provider effect may have applied: STOP.
-        // Never re-run the provider op, never mutate the outbox; leave recovery to
-        // lease-token expiry + the reaper + c1 idempotency.
         r.record_errors += 1;
         r.error_class = coarseErrorClass(err);
         r.outcome = "error";
@@ -292,12 +236,9 @@ export async function drainCalendarSyncQueue(
         case "not_found":
         case "not_claimed":
         case "stale_token":
-          // A closed rejection: our claim was lost/superseded. Truthful, never
-          // counted as durably done; the run is degraded, not healthy.
           r.record_rejected += 1;
           break;
         default:
-          // An unrecognized RPC status is ambiguous -> stop the run.
           r.record_errors += 1;
           r.error_class = "record_unknown_status";
           r.outcome = "error";
@@ -306,16 +247,12 @@ export async function drainCalendarSyncQueue(
       }
     }
 
-    if (jobs.length < WORKER_BATCH_SIZE) break; // partial batch -> queue drained
+    if (jobs.length < WORKER_BATCH_SIZE) break;
   }
 
   return finish();
 }
 
-// ---------------------------------------------------------------------------
-// Production runtime composition (§11/§12/§13-amended/§15). Overridable ONLY for
-// direct composition tests; the route calls it with no overrides.
-// ---------------------------------------------------------------------------
 type AdminLike = ReturnType<typeof createAdminClient>;
 
 export type WorkerRuntimeOverrides = {
@@ -331,7 +268,6 @@ export type WorkerRuntimeOverrides = {
   record?: RecordPort;
 };
 
-// Introspection exposed for composition tests only; the route never reads it.
 export type WorkerRuntimeWiring = {
   cache: AccessTokenCache;
   coordinator: RefreshCoordinator;
@@ -347,8 +283,6 @@ const productionCrypto: TokenCrypto = {
   decrypt: (blob) => decryptGoogleSecret(blob),
 };
 
-// Execution-time outbound-intent reader (mirrors the reconcile store). Fail-safe:
-// any error reads as "not enabled" so an uncertain read HOLDS the job.
 function makeOutboundReader(admin: AdminLike): (studioId: string) => Promise<boolean> {
   return async (studioId: string) => {
     try {
@@ -365,19 +299,15 @@ function makeOutboundReader(admin: AdminLike): (studioId: string) => Promise<boo
   };
 }
 
-// Server-only admin claim adapter: calls claim_calendar_sync_op with ONLY the
-// fixed bounded batch size. No tenant/provider target is ever supplied.
 function makeAdminClaim(admin: AdminLike): ClaimPort {
   return async (batchSize: number) => {
     const { data, error } = await admin.rpc("claim_calendar_sync_op", { p_batch_size: batchSize });
-    if (error) throw new Error("claim_rpc_error"); // coarse; no PHI/secret
+    if (error) throw new Error("claim_rpc_error");
     if (!Array.isArray(data)) throw new ClaimShapeError();
     return data.map((row) => toClaimedJob(row as Record<string, unknown>));
   };
 }
 
-// Server-only admin record adapter around record_calendar_sync_result. Returns the
-// RPC's closed status text verbatim (the drain interprets it).
 function makeAdminRecord(admin: AdminLike): RecordPort {
   return async (p: RecordResultParams) => {
     const { data, error } = await admin.rpc("record_calendar_sync_result", {
@@ -388,7 +318,7 @@ function makeAdminRecord(admin: AdminLike): RecordPort {
       p_error_message: p.errorMessage,
       p_retry_after_seconds: p.retryAfterSeconds,
     });
-    if (error) throw new Error("record_rpc_error"); // coarse; drain -> record_errors + stop
+    if (error) throw new Error("record_rpc_error");
     if (typeof data !== "string") throw new Error("record_rpc_shape");
     return data;
   };
@@ -396,10 +326,7 @@ function makeAdminRecord(admin: AdminLike): RecordPort {
 
 export function createProductionWorkerRuntime(overrides: WorkerRuntimeOverrides = {}): WorkerRuntime {
   const admin = overrides.admin ?? createAdminClient();
-  // ONE shared process access-token cache for BOTH the token manager and the c1
-  // operations-map invalidator (§12). Never two caches.
   const cache = overrides.cache ?? processAccessTokenCache;
-  // Upstash cross-process refresh mutex (fail-closed). Never inProcessOnly / pg.
   const coordinator = overrides.coordinator ?? createUpstashRefreshCoordinator();
   const connectionStore = overrides.connectionStore ?? createAdminConnectionStore();
   const restClient = overrides.restClient ?? createGoogleRestClient();
@@ -420,10 +347,6 @@ export function createProductionWorkerRuntime(overrides: WorkerRuntimeOverrides 
   return { claim, handle, record, wiring: { cache, coordinator, tokenManager, operations, invalidateAccessToken } };
 }
 
-// ---------------------------------------------------------------------------
-// The route handler seam (§6/§16/§17/§18/§19). Auth FIRST: before any admin
-// client, claim, heartbeat, or request-bearing alert.
-// ---------------------------------------------------------------------------
 const ROUTE = "/api/cron/calendar-sync";
 
 export type WorkerRouteObservers = {
@@ -432,7 +355,7 @@ export type WorkerRouteObservers = {
 };
 
 export type WorkerRouteOptions = {
-  runtime?: WorkerRoutePorts; // injected for tests; production builds the real one
+  runtime?: WorkerRoutePorts;
   observers?: Partial<WorkerRouteObservers>;
   now?: () => number;
   budgetMs?: number;
@@ -450,8 +373,6 @@ async function defaultEmitAlert(
   }
 }
 
-// Wrap an injected observer so a sabotaged (throwing) heartbeat/alert can never
-// alter the route's core execution truth or its response.
 async function guarded(fn: () => Promise<void>): Promise<void> {
   try {
     await fn();
@@ -510,7 +431,6 @@ async function emitOutcomeAlerts(
   emit: WorkerRouteObservers["emitAlert"],
   result: WorkerRunResult,
 ): Promise<void> {
-  // Never alert for an ordinary healthy / disabled / no-work invocation.
   if (result.outcome === "ok") return;
   const base = {
     stage: "drain",
@@ -532,7 +452,6 @@ async function emitOutcomeAlerts(
     }
     return;
   }
-  // degraded
   if (result.timed_out) {
     await guarded(() => emit("info", "calendar_worker_timed_out", base));
   }
@@ -545,13 +464,10 @@ export async function handleWorkerRoute(
   req: Request,
   opts: WorkerRouteOptions = {},
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  // 1. AUTHENTICATE before creating an admin client or touching claim state.
   if (!isAuthorizedCronRequest(req)) {
     return { status: 401, body: { ok: false, error: "Unauthorized" } };
   }
 
-  // 2. Reject any caller-supplied query parameter (fail-closed, PHI-free), the
-  //    route trusts NO caller-selected tenant/provider/batch target (§7).
   let url: URL | null = null;
   try {
     url = new URL(req.url);
@@ -573,7 +489,6 @@ export async function handleWorkerRoute(
     const runtime = opts.runtime ?? createProductionWorkerRuntime();
     result = await drainCalendarSyncQueue(runtime, { startedAt, deadlineMs, now });
   } catch (err) {
-    // An unexpected route-level throw (e.g. runtime construction). Safe failure.
     const errorClass = coarseErrorClass(err);
     const at = now();
     await guarded(() =>
@@ -591,13 +506,9 @@ export async function handleWorkerRoute(
     return { status: 500, body: { ok: false, outcome: "error", error: "worker_failed" } };
   }
 
-  // 3. Heartbeat AFTER the run reaches its truthful final result (fail-open; a
-  //    heartbeat failure never hides a record failure or changes the response).
   await guarded(() => recordHeartbeat(heartbeatFromResult(result, startedAt, now())));
 
-  // 4. Bounded fail-open ops alerts for non-healthy outcomes only.
   await emitOutcomeAlerts(emitAlert, result);
 
-  // 5. Truthful PHI-free aggregate response; status consistent with the outcome.
   return { status: result.outcome === "error" ? 500 : 200, body: responseBody(result) };
 }

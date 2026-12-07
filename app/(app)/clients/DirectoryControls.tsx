@@ -17,8 +17,6 @@ import {
   type LastVisitFilter,
 } from "@/lib/clients/last-visit-filter";
 
-// The URL owns the displayed result set. Hydrated controls navigate without scrolling;
-// without JavaScript, Search submits the same named fields as a GET form.
 type View = "active" | "archived";
 
 export type DirectoryControlsState = {
@@ -58,8 +56,6 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
   const [sort, setSort] = useState<DirectorySort>(state.sort);
   const [lastVisit, setLastVisit] = useState<LastVisitFilter>(state.lastVisit);
 
-  // The URL is the source of truth: Back, Forward, Clear and a link that opens the
-  // directory with a state all arrive as new props, and the controls follow them.
   useEffect(() => setQ(state.q), [state.q, state.view]);
   const filtersKey = state.filters.join(",");
   useEffect(() => {
@@ -77,7 +73,6 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
   };
 
   const activeParts: string[] = [];
-  // The term itself is never repeated in text (Privacy S8): the input shows it.
   if (state.q) activeParts.push("search");
   for (const f of state.filters) activeParts.push(FILTER_LABEL[f]);
   if (state.lastVisit !== "any") activeParts.push(LAST_VISIT_FILTER_LABEL[state.lastVisit]);
@@ -123,9 +118,6 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
             autoComplete="off"
             className="min-h-11 min-w-0 flex-1 bg-transparent pr-3 text-base outline-hidden placeholder:text-neutral-500 pointer-fine:text-sm"
           />
-          {/* The visible half of the form's pending state (HON-109): any control in this form (search, sort, filter, last visit) starts the
-              same navigation, so one mark in the field says "working" for all of them. The live region is mounted always and only its text
-              changes, so it is announced. Out of flow: the field never changes size. */}
           {pending ? <span data-pending-mark="true" aria-hidden="true" className={cx("pointer-events-none absolute right-3 top-1/2 -translate-y-1/2", spinnerClasses("sm"))} /> : null}
           <span role="status" className="sr-only">{pending ? "Updating clients…" : ""}</span>
         </div>

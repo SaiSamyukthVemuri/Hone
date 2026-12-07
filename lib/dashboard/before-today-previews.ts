@@ -16,64 +16,19 @@ import type { SessionBlockArea } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { mayBeTruncated } from "@/lib/supabase/row-cap";
 
-// PR #212: compact "Before today" previews for the Dashboard Today
-// roster. The preview is a RENDERING of the exact same PR #211
-// briefing pipeline the client Overview uses (pickLastTreatment ->
-// pickPreClientWatchPlanSource -> buildLastSessionSummary ->
-// buildTreatmentIntelligence -> buildBeforeToday), so the two can
-// never disagree: if the full card says a probe lot is missing, the
-// preview's reminder count includes it.
-//
-// Performance: FOUR batched reads for the whole roster (sessions for
-// all of today's clients, their blocks, those blocks' structured
-// areas, and the client record fields) -- never one query per
-// appointment. Today rosters are small; reads are capped defensively.
-// Read-only; recorded-history wording only.
-//
-// CLIN-BEFORE-TODAY-F2: all four are FAIL-CLOSED. Each one used to be
-// destructured as `data` alone, so a failed read arrived as `null`,
-// became `[]`, and was rendered as an ANSWER -- no watch or plan note,
-// setup not recorded, treatment area not recorded, three missing-record
-// chips. None of that was read; all of it looked read. See `readRows`.
-
 export type BeforeTodayPreview = {
-  // CLIN-BEFORE-TODAY-F2. Read this BEFORE `hasHistory`. True means a read
-  // that feeds this preview FAILED, so every field below is unknown rather
-  // than absent -- `hasHistory: false` included, which here means "we did not
-  // find out" and never "this client has none". The client-record reminders
-  // are the one exception: they come from a different read and survive on
-  // their own outcome.
   unavailable: boolean;
   hasHistory: boolean;
-  // "Remember: <watch or plan>"; null when history exists but no
-  // watch/plan note was recorded.
   rememberLine: string | null;
-  // "27.12 MHz · Ballet F3 · Thermolysis"; null = Not recorded.
   setupLine: string | null;
-  // "Records look complete." or "Records: N reminders".
   recordsLine: string;
-  // PR #241: structured passthrough facts the Daily Prep Brief needs,
-  // all already computed by buildBeforeToday (no new query). The
-  // Today row preview ignores these; they let the brief split the
-  // "for next visit" note from the caution note and list the granular
-  // missing-record reminders. nextVisitNote = the next_session_note;
-  // cautionNote = the first recorded watch line.
   nextVisitNote: string | null;
   cautionNote: string | null;
   reminders: string[];
-  // Where the notes and the setup came from (dates only, no ids), so the row can SAY when they are from an
-  // earlier visit than the latest one. Optional: a preview built without it labels nothing.
   sources?: MemorySources;
 };
 
-// Pure: collapse a full briefing into the three preview lines. Watch
-// wins over Plan (caution-like first), exactly one Remember line.
 export function compactBeforeToday(briefing: BeforeToday): BeforeTodayPreview {
-  // CLIN-BEFORE-TODAY-F2. `unavailable` is checked FIRST, and the order is the
-  // whole point: both states reach this function as `hasHistory: false`, and
-  // collapsing them loses the only difference that matters. One means no
-  // treatment is recorded; the other means the read did not come back. Only
-  // the first may be rendered as a clinical absence.
   if (briefing.unavailable) {
     return {
       unavailable: true,
@@ -83,9 +38,6 @@ export function compactBeforeToday(briefing: BeforeToday): BeforeTodayPreview {
       recordsLine: "",
       nextVisitNote: null,
       cautionNote: null,
-      // Carried through, unlike the no-history arm below. These come from the
-      // CLIENTS read, which is a different query that may well have returned;
-      // `buildBeforeToday` has already dropped them if it did not.
       reminders: [...briefing.reminders],
     };
   }
@@ -140,33 +92,15 @@ type BlockRow = ClinicalSummaryBlock & {
   session_id: string;
   machine_frequency: string | null;
   probe_lot_number: string | null;
-  // Charting unification: the block's live entries' observation_chips, for the
-  // unified reaction summaries.
   electrolysis_entries?:
     | Array<{ observation_chips: unknown; deleted_at: string | null }>
     | null;
 };
 
-// CLIN-BEFORE-TODAY-F2. THE READ WRAPPER.
-//
-// One outcome type for every read on this path, so no caller can hold an empty
-// array without also holding the answer to "did this read return?". `rows` is
-// empty on failure precisely so that forgetting to consult `failed` is a
-// visible bug rather than a plausible-looking absence.
 type ReadOutcome = { rows: unknown[]; failed: boolean };
 
-// A read that was never issued: nothing was asked, so there is nothing to
-// distrust. Distinct from a read that was issued and failed.
 const NOT_ISSUED: ReadOutcome = { rows: [], failed: false };
 
-// CLASSIFICATION ONLY -- the convention lib/sessions/last-treatment-loader.ts
-// and the client profile already use. The SQLSTATE answers the one operational
-// question (permission vs. schema vs. timeout); the studio id and the row-scope
-// count answer "how big, and whose".
-//
-// Never logged: the raw message, client ids, session ids, or any clinical
-// value. `error.message` routinely echoes the failing statement, and these
-// statements embed both the ids and every clinical column name in the select.
 function logReadFailure(
   event: string,
   studioId: string,
@@ -184,13 +118,6 @@ function logReadFailure(
   );
 }
 
-// Run one read and report BOTH failure channels.
-//
-// PostgREST returns permission, schema and statement-timeout failures on
-// `error`. A dropped socket or an aborted fetch REJECTS the invocation instead
-// and never sets `error` at all, so the call itself is wrapped too -- letting
-// that rejection escape would take the whole dashboard down, which is a
-// different defect rather than a quieter one.
 async function readRows(
   event: string,
   studioId: string,
@@ -204,39 +131,25 @@ async function readRows(
       return { rows: [], failed: true };
     }
     const rows = Array.isArray(data) ? data : [];
-    // FAIL CLOSED at the API row cap. The blocks and areas reads are ordered by sort_order / display_order, not
-    // recency, so a result at the cap may have lost rows of ANY session, the newest included. A cut read is
-    // not an answer. (The sessions read is bounded below the cap by its own limit, so it never trips this.)
     if (mayBeTruncated(rows.length)) {
       logReadFailure(`${event.replace(/_failed$/, "")}_row_cap_reached`, studioId, null, scopeCount);
       return { rows: [], failed: true };
     }
     return { rows, failed: false };
   } catch {
-    // Nothing is taken from the thrown value: a driver error carries the
-    // statement in its message exactly as a PostgREST error does.
     logReadFailure(event, studioId, null, scopeCount);
     return { rows: [], failed: true };
   }
 }
 
-// HON-10. The width of the sessions read, shared with the truncation check
-// below so the two can never drift apart.
 const SESSION_WINDOW = 400;
 
-// HON-10. One booking on today's roster. The preview is "before THIS visit":
-// it excludes the visit's own session and anything that starts at or after the
-// visit, exactly as the prep loader beside it (`before: starts_at`,
-// `excludeAppointmentId`) already does. Without it the line could quote a
-// visit's own note back as the one from last time.
 export type RosterVisit = {
   clientId: string;
   appointmentId: string;
   startsAt: string;
 };
 
-// Keyed by APPOINTMENT id for every client that has a visit in `visits`, and by
-// client id for any other id in `clientIds`.
 export async function getBeforeTodayPreviews(
   studioId: string,
   clientIds: ReadonlyArray<string>,
@@ -266,9 +179,6 @@ export async function getBeforeTodayPreviews(
   const sessions = sessionsRead.rows as SessionRow[];
 
   const sessionIds = sessions.map((s) => s.id);
-  // Still ONE round trip for the pair. `readRows` resolves rather than rejects,
-  // so a failure on either side no longer rejects the whole `Promise.all` and
-  // each outcome is read on its own below.
   const [blocksRead, clientsRead] = await Promise.all([
     sessionIds.length > 0
       ? readRows(
@@ -301,10 +211,6 @@ export async function getBeforeTodayPreviews(
   ]);
   const blocks = blocksRead.rows as BlockRow[];
 
-  // Migration 0128: attach the structured area rows so every summary surface
-  // (last treatment, appointment prep, before-today) shows EVERY treated area +
-  // laterality, not just the legacy primary_area. One bounded, studio-scoped
-  // query over the loaded block ids, no N+1, no cross-studio rows.
   let areasFailed = false;
   if (blocks.length > 0) {
     const areasRead = await readRows(
@@ -324,9 +230,6 @@ export async function getBeforeTodayPreviews(
           .order("created_at", { ascending: true }),
     );
     areasFailed = areasRead.failed;
-    // On failure `structured_areas` is left UNSET rather than assigned `[]`.
-    // Unset is the field's own "not loaded" state; `[]` says "loaded, and this
-    // block has none", which is the same false absence one level down.
     if (!areasFailed) {
       const areasByBlock = new Map<string, SessionBlockArea[]>();
       for (const areaRow of areasRead.rows as SessionBlockArea[]) {
@@ -340,21 +243,8 @@ export async function getBeforeTodayPreviews(
     }
   }
 
-  // WHICH FAILURE MEANS WHAT.
-  //
-  // The three CLINICAL reads are one evidence set: the sessions, their blocks,
-  // and those blocks' structured areas all feed the same watch/plan, setup and
-  // treatment-area claims, so any one of them failing leaves all of those
-  // claims unknown rather than absent.
-  //
-  // The clients read is deliberately NOT in that set. It carries no clinical
-  // evidence, and blanking a history that WAS read because a phone number could
-  // not be fetched would hide facts the practitioner is entitled to.
   const clinicalUnavailable =
     sessionsRead.failed || blocksRead.failed || areasFailed;
-  // ...and the converse. The clients read is the only source of the
-  // missing-from-record reminders, so when it fails every field looks blank and
-  // all three chips would be invented from a row nobody read.
   const clientRecordUnavailable = clientsRead.failed;
 
   const clientFields = new Map(
@@ -369,7 +259,7 @@ export async function getBeforeTodayPreviews(
   const sessionsByClient = new Map<string, SessionRow[]>();
   for (const s of sessions) {
     const list = sessionsByClient.get(s.client_id) ?? [];
-    list.push(s); // already newest-first
+    list.push(s);
     sessionsByClient.set(s.client_id, list);
   }
   const blocksBySession = new Map<string, BlockRow[]>();
@@ -379,13 +269,6 @@ export async function getBeforeTodayPreviews(
     blocksBySession.set(b.session_id, list);
   }
 
-  // HON-10. The preview is "before THIS visit", so it is built PER VISIT and
-  // keyed by appointment id: a visit excludes the session linked to itself (a
-  // session can start a few minutes before its booking's scheduled time) and
-  // anything starting at or after its own start. A client booked twice today
-  // gets two answers; the second sees the first visit's session as history,
-  // which is exactly what it is. A client with no visit passed keeps one
-  // unbounded answer keyed by client id.
   type Target = { key: string; clientId: string; visit: RosterVisit | null };
   const targets: Target[] = [];
   const clientsWithVisits = new Set(visits.map((v) => v.clientId));
@@ -397,8 +280,6 @@ export async function getBeforeTodayPreviews(
       targets.push({ key: clientId, clientId, visit: null });
     }
   }
-  // A full window means the read stopped at its cap, so the history of any
-  // client without a hit inside it is unproven rather than empty.
   const windowFull = sessions.length >= SESSION_WINDOW;
 
   for (const { key, clientId, visit } of targets) {
@@ -413,7 +294,6 @@ export async function getBeforeTodayPreviews(
       )
       .map((s) => ({
       ...s,
-      // Migration 0114: voided passes never count in the dashboard preview.
       electrolysis_entries: (s.electrolysis_entries ?? []).filter(
         (e) => !e.deleted_at,
       ),
@@ -453,8 +333,6 @@ export async function getBeforeTodayPreviews(
       : [];
     const lastSummary = lastTreatment
       ? buildLastSessionSummary({
-          // Charting unification: feed live entries' observation_chips so the
-          // reaction line reads the unified representation.
           blocks: lastBlocks.map((b) => ({
             ...b,
             observation_chips_list: (b.electrolysis_entries ?? [])
@@ -487,19 +365,10 @@ export async function getBeforeTodayPreviews(
         phone: fields?.phone ?? null,
         address: fields?.address ?? null,
       },
-      // The two facts the builder needs to tell "nothing recorded" from
-      // "nothing read". Batch-wide by construction: these reads are issued once
-      // for the whole roster, so a failure is a failure for every row on it.
-      // HON-10. A source found inside a full window is still the newest one
-      // (everything newer than it is also inside the window); only a MISS is
-      // unproven.
       clinicalUnavailable:
         clinicalUnavailable || (windowFull && !(lastTreatment && watchSource)),
       clientRecordUnavailable,
     });
-    // WHERE each line came from. This describes the picks made above; it never changes them. "The latest
-    // visit" is the newest live, non-void session before this appointment (a draft or incomplete session
-    // counts: it is a charting state, not evidence of no visit).
     const latestVisit = pickNewestNonVoidSession(clientSessions);
     const sources: MemorySources = {
       ...NO_MEMORY_SOURCES,
@@ -507,10 +376,6 @@ export async function getBeforeTodayPreviews(
       notes: watchSource
         ? { at: watchSource.started_at, isLatest: watchSource.id === latestVisit?.id }
         : null,
-      // The setup line is read from the area treated most recently across ALL the client's blocks
-      // (intelligence.areas[0]), which is not necessarily the visit pickLastTreatment chose: a newer visit
-      // with only electrolysis or laser entries is "the last treatment" but supplies no setup. So the
-      // source is the date of the area that supplies THIS line, never the chosen visit's.
       setup:
         briefing.latestSetupLine && intelligence.areas[0]?.lastTreated
           ? {

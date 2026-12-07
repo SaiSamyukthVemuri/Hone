@@ -3,35 +3,9 @@ import { apilusModalityLabel } from "@/lib/constants";
 import { unifiedReactionLabels } from "@/lib/sessions/reaction-unified";
 import { resolveBlockAreas, type BlockArea } from "@/lib/sessions/block-areas";
 
-// PR #210: Client Treatment Intelligence Summary. Pure builder that
-// turns a client's recorded treatment history (sessions + treatment
-// areas) into the practitioner summary shown on the profile Overview.
-//
-// This is RECORDED-HISTORY analytics, never advice: every label the
-// UI derives from this module says "recorded", "historically used",
-// "latest", or "commonly recorded". Nothing here suggests settings,
-// makes causal or outcome claims, or projects anything. Missing
-// values stay null and render "Not recorded"; nothing is invented.
-//
-// Data conventions (matching the rest of the app):
-//   * minutes  = session_blocks.minutes_performed (same source the
-//     treatment-time tracker uses; entry-level legacy minutes are
-//     deliberately not double-counted)
-//   * hairs    = electrolysis_entries.hairs_treated, attributed to an
-//     area via the entry's block
-//   * a session counts as charted when it has treatment areas or raw
-//     entries (same rule as pickLastTreatment)
-//   * areas group by trimmed, case-insensitive name (primary_area,
-//     falling back to legacy block_name); the most recent original
-//     spelling is kept as the display label; blank/null area names
-//     never crash and are excluded from area cards (their minutes and
-//     hairs still count toward the overall totals)
-
 export type IntelligenceSessionInput = {
   id: string;
   started_at: string;
-  // HON-10 row 1: required so every caller selects it; void sessions and every
-  // block keyed to them are dropped before anything is counted.
   record_status: string | null;
   next_session_note?: string | null;
   electrolysis_entries: ReadonlyArray<{ hairs_treated: number | null }>;
@@ -42,11 +16,6 @@ export type IntelligenceBlockInput = {
   session_id: string;
   primary_area: string | null;
   side?: string | null;
-  // Migration 0128: the structured treated areas for this block. When present the
-  // block contributes to EVERY area's intelligence (not just primary_area), so a
-  // "Cheeks + Sideburns" block appears under both. Grouping stays by area NAME
-  // (laterality is a per-session record detail, aggregated out of the memory
-  // card), keeping legacy single-area grouping unchanged.
   structured_areas?: ReadonlyArray<BlockArea> | null;
   block_name: string | null;
   mode: string | null;
@@ -57,10 +26,6 @@ export type IntelligenceBlockInput = {
   minutes_performed: number | null;
   tolerance_rating: number | null;
   reaction_type: string | null;
-  // Charting unification: reactions may live as chips in the block's live
-  // entries' observation_chips (canonical going forward) as well as legacy
-  // reaction_type. Carry ALL live entries' observation_chips so reaction
-  // summaries read the unified representation. Optional for legacy-only inputs.
   observation_chips_list?: ReadonlyArray<unknown>;
   caution_for_next_session: boolean;
   caution_note: string | null;
@@ -121,10 +86,6 @@ function hairsPerMinute(
   return Math.round((hairs / minutes) * 10) / 10;
 }
 
-// The distinct area names a block treated, in display order, deduped
-// case-insensitively. Structured rows (0128) win; otherwise the legacy
-// primary_area, then block_name. Blank names are dropped (they never form a
-// card but their minutes/hairs still land in the overall totals).
 function blockAreaNames(block: IntelligenceBlockInput): string[] {
   const resolved = resolveBlockAreas(block.structured_areas ?? null, {
     primary_area: block.primary_area,
@@ -154,15 +115,10 @@ function modeLabelFor(block: IntelligenceBlockInput): string | null {
   return null;
 }
 
-// The UNIFIED reaction labels for a block (legacy reaction_type + reaction chips
-// in its live entries' observation_chips), retaining every reaction.
 function blockReactionLabels(b: IntelligenceBlockInput): string[] {
   return unifiedReactionLabels(b.reaction_type, b.observation_chips_list ?? []);
 }
 
-// Most frequent reaction LABEL across blocks; ties prefer the most RECENT
-// occurrence (inputs must be ordered oldest -> newest). Each block may carry
-// several reaction labels: ALL are counted (retain all), never collapsed.
 function commonReaction(
   perBlockLabelsOldestFirst: ReadonlyArray<ReadonlyArray<string>>,
 ): string | null {
@@ -194,12 +150,6 @@ export function buildTreatmentIntelligence(input: {
   sessionsNewestFirst: ReadonlyArray<IntelligenceSessionInput>;
   blocks: ReadonlyArray<IntelligenceBlockInput>;
 }): TreatmentIntelligence {
-  // HON-10 row 1 (Sam): a void session contributes NOTHING — not as a charted
-  // session, not through its blocks, not through its entries. The blocks are
-  // read by session id from the caller's window, so a void session in that
-  // window would otherwise feed its blocks straight into the totals, the area
-  // cards and the "latest" fields. Same exclusion as pickLastTreatment,
-  // pickNewestChartedSession and 0157's SQL.
   const voidIds = new Set(
     input.sessionsNewestFirst
       .filter((s) => s.record_status === "void")
@@ -220,7 +170,6 @@ export function buildTreatmentIntelligence(input: {
     blocksBySession.set(b.session_id, list);
   }
 
-  // Charted sessions: same rule as the Last treatment card.
   const chartedSessions = sessionsNewestFirst.filter(
     (s) =>
       (blocksBySession.get(s.id)?.length ?? 0) > 0 ||
@@ -248,17 +197,6 @@ export function buildTreatmentIntelligence(input: {
     };
   }
 
-  // Blocks ordered oldest -> newest by their session date so "latest"
-  // and tie-breaks are well-defined.
-  //
-  // F3: `session_id` ascending breaks a same-date tie, mirroring the shared
-  // recency rule (which resolves an equal `started_at` by id, newest = greatest
-  // id — so oldest-first here means id ascending). Without it two sessions
-  // sharing a date compared equal, the sort fell back to input order, and input
-  // order is the block read's `sort_order` interleaved across sessions — so
-  // which session supplied `latest` depended on the query plan. Blocks WITHIN
-  // one session still keep their `sort_order` sequence, which Array#sort
-  // preserves because this comparator now returns 0 only for genuine ties.
   const blocksOldestFirst = [...blocks].sort((a, b) => {
     const da = sessionDate.get(a.session_id) ?? "";
     const db = sessionDate.get(b.session_id) ?? "";
@@ -270,10 +208,6 @@ export function buildTreatmentIntelligence(input: {
         : 0;
   });
 
-  // Overall totals. Hairs come from entries (via blocks) PLUS legacy
-  // blockless entries on the session rows, never double-counted: a
-  // session's entries are counted from the session row only when it
-  // has no blocks.
   let totalMinutes = 0;
   let totalHairs = 0;
   for (const b of blocksOldestFirst) {
@@ -289,8 +223,6 @@ export function buildTreatmentIntelligence(input: {
     .map((s) => s.started_at)
     .sort();
 
-  // Area grouping: trimmed case-insensitive key; most recent original
-  // spelling wins as display label; blank names excluded from cards.
   type AreaAcc = {
     label: string;
     sessionIds: Set<string>;
@@ -305,10 +237,6 @@ export function buildTreatmentIntelligence(input: {
   const areasByKey = new Map<string, AreaAcc>();
   for (const b of blocksOldestFirst) {
     const date = sessionDate.get(b.session_id) ?? "";
-    // Migration 0128: a block contributes to EVERY structured area it treated
-    // (grouped by area name, laterality aggregated out of the memory card), so a
-    // "Cheeks + Sideburns" block appears under both. Legacy single-area blocks
-    // resolve to their primary_area, then block_name, unchanged grouping.
     for (const rawName of blockAreaNames(b)) {
       const key = rawName.toLowerCase();
       const acc = areasByKey.get(key) ?? {
@@ -322,7 +250,7 @@ export function buildTreatmentIntelligence(input: {
         latest: b,
         latestWatchNote: null,
       };
-      acc.label = rawName; // newest spelling wins (oldest-first iteration)
+      acc.label = rawName;
       acc.sessionIds.add(b.session_id);
       acc.blockCount += 1;
       acc.minutes += positive(b.minutes_performed);
@@ -385,7 +313,6 @@ export function buildTreatmentIntelligence(input: {
           (x.name < y.name ? -1 : x.name > y.name ? 1 : 0),
     );
 
-  // Client-level reaction / tolerance / watch / plan.
   const allReactionsOldestFirst = blocksOldestFirst.map((b) =>
     blockReactionLabels(b),
   );
@@ -394,7 +321,6 @@ export function buildTreatmentIntelligence(input: {
   let latestWatchNote: string | null = null;
   for (const b of blocksOldestFirst) {
     const labels = blockReactionLabels(b);
-    // Retain ALL reactions from the latest block that has any.
     if (labels.length > 0) latestReactionLabel = labels.join(", ");
     if (b.tolerance_rating != null) {
       latestToleranceRating = b.tolerance_rating;

@@ -15,21 +15,6 @@ import {
   type WholeSessionCopyDraftInput,
 } from "@/lib/sessions/whole-session-copy-normalize";
 
-// Whole-session "Copy areas and settings" (migration 0157).
-//
-// getWholeSessionCopySourceAction: READ-ONLY. Asks the DB for the SERVER-derived
-// canonical previous session (whole_session_copy_source_descriptor) + its
-// fingerprint, then loads that source's blocks so the client can render an
-// EPHEMERAL preview. The browser never chooses which session is the source.
-//
-// commitWholeSessionCopyAction: the single explicit write. It (1) re-checks
-// auth + session lineage, (2) canonically NORMALIZES the reviewed draft
-// server-side (rejecting any forged area/laterality/mode/probe/numeric), then
-// (3) calls the service-role-only copy_session_setup RPC, passing a
-// server-derived practitioner id and the preview's source fingerprint. The RPC
-// is the single writer and independently enforces every source/target invariant.
-// RPC errors are mapped to fixed, non-leaky messages.
-
 const GENERIC_ERROR = "Couldn't copy right now. Please try again.";
 const LINEAGE_ERROR = "That session couldn't be found.";
 
@@ -53,7 +38,6 @@ export async function getWholeSessionCopySourceAction(input: {
     return { ok: false, error: "Inactive practitioners cannot copy sessions." };
   }
   try {
-    // The destination (today) session must belong to this client + studio.
     await assertSessionForClient(studio.id, input.clientId, input.sessionId);
   } catch (e) {
     if (e instanceof SessionLineageError) return { ok: false, error: LINEAGE_ERROR };
@@ -62,9 +46,6 @@ export async function getWholeSessionCopySourceAction(input: {
 
   const supabase = await createClient();
 
-  // SERVER-authoritative source: the DB derives the canonical eligible previous
-  // session and returns its fingerprint. The browser gets neither choice nor
-  // authority over which session is copied.
   const { data: descriptor, error: descErr } = await supabase.rpc(
     "whole_session_copy_source_descriptor",
     { p_studio_id: studio.id, p_target_session_id: input.sessionId },
@@ -99,9 +80,6 @@ export async function getWholeSessionCopySourceAction(input: {
     .is("deleted_at", null)
     .order("sort_order", { ascending: true });
   if (blockErr) return { ok: false, error: GENERIC_ERROR };
-  // A MultiPlex (native) area is NOT OFFERED (a legacy xCell area still is: see isNativeMachineBlock) for copying. The copy writes a legacy block through the copy RPC, which carries no machine identity
-  // or native readings and stores the database default pulse_count 1; offering it would create a machineless area that looks like a copy. Copying a
-  // native area needs a database change and is tracked separately. The source fingerprint is computed in SQL over the whole session and is unaffected.
   const copyable = (blocks ?? []).filter((b) => !isNativeMachineBlock(b as Parameters<typeof isNativeMachineBlock>[0]));
   if (copyable.length === 0) {
     return {
@@ -147,7 +125,7 @@ export async function getWholeSessionCopySourceAction(input: {
   const firstEntryByBlock = new Map<string, NonNullable<typeof entries>[number]>();
   for (const e of entries ?? []) {
     const id = e.block_id as string;
-    if (!firstEntryByBlock.has(id)) firstEntryByBlock.set(id, e); // earliest wins
+    if (!firstEntryByBlock.has(id)) firstEntryByBlock.set(id, e);
   }
 
   const source: CopySourceBlock[] = copyable.map((b) => {
@@ -186,7 +164,6 @@ export async function getWholeSessionCopySourceAction(input: {
             galvanic_ma: (fe.galvanic_ma as number | null) ?? null,
             galvanic_duration_seconds:
               (fe.galvanic_duration_seconds as number | null) ?? null,
-            // galvanic_intensity_percent retired, not part of the copy source.
             units_of_lye: (fe.units_of_lye as number | null) ?? null,
             pulse_count: (fe.pulse_count as number | null) ?? null,
             pulse_delay_seconds: (fe.pulse_delay_seconds as number | null) ?? null,
@@ -196,10 +173,6 @@ export async function getWholeSessionCopySourceAction(input: {
     };
   });
 
-  // Consistency: the source rows above were read in separate queries after the
-  // descriptor. Re-request the descriptor and confirm the source id + fingerprint
-  // are unchanged, so the preview never returns rows from a different revision
-  // than the fingerprint the practitioner will commit against.
   const { data: descriptor2, error: descErr2 } = await supabase.rpc(
     "whole_session_copy_source_descriptor",
     { p_studio_id: studio.id, p_target_session_id: input.sessionId },
@@ -232,9 +205,6 @@ export type WholeSessionCopyCommitResult =
   | { ok: true; createdBlockIds: string[]; copiedBlockCount: number; idempotentReplay: boolean }
   | { ok: false; error: string };
 
-// Map the RPC's stable custom SQLSTATEs (class 'HN') to fixed, non-leaky
-// messages. Any other code (or a driver error) becomes a generic message. Raw
-// Postgres/Supabase text, SQLSTATE, UUIDs and constraint names never leak.
 function safeCommitError(code: string | undefined): string {
   switch (code) {
     case "HN001":
@@ -278,20 +248,14 @@ export async function commitWholeSessionCopyAction(input: {
   if (!input.idempotencyKey || input.idempotencyKey.trim() === "") {
     return { ok: false, error: "Reload the preview and try again." };
   }
-  // Source identity + fingerprint are REQUIRED: reject before any write.
   if (!input.sourceSessionId || !input.sourceFingerprint) {
     return { ok: false, error: "Reload the preview and try again." };
   }
 
-  // Canonical server-side validation of the browser draft BEFORE any DB write.
   const normalized = normalizeWholeSessionCopy(input.drafts);
   if (!normalized.ok) return { ok: false, error: normalized.error };
 
-  // The RPC is the single writer, callable ONLY by service_role. We pass a
-  // server-derived practitioner id + the preview's source fingerprint; the RPC
-  // re-derives the canonical source, re-checks target eligibility/emptiness
-  // under a row lock, verifies the fingerprint, and is atomic + idempotent.
-  const admin = createAdminClient(); // scope: server-derived studio + getCurrentPractitionerWithStudio
+  const admin = createAdminClient();
   const { data, error } = await admin.rpc("copy_session_setup", {
     p_studio_id: studio.id,
     p_target_session_id: input.sessionId,

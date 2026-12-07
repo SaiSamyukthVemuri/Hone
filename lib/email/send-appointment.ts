@@ -48,13 +48,6 @@ import {
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import type { Appointment, Service, Studio } from "@/lib/types/database";
 
-// Token-FREE studio portal login URL for the "secure client portal" CTA in
-// transactional emails. Returns null when the studio has no slug so the CTA is
-// simply omitted. NOT a magic link: the client enters their email at this page
-// to receive a secure sign-in link.
-//
-// HON-47: also null when the studio has turned client portal access off, so no
-// email variant ever links a client to a portal that will refuse them.
 function portalLoginUrlForStudio(
   studio: Pick<Studio, "slug"> & ClientSelfServiceStudioFlags,
 ): string | null {
@@ -66,11 +59,6 @@ function portalLoginUrlForStudio(
 
 type AnyAppointment = Appointment;
 
-// HON-47. The ONE place the client email variants decide which self-service
-// links they carry. Applied here in the senders, not at the call sites, so every
-// caller (public booking, portal rebook, reschedule, staff booking, the reminder
-// cron) inherits it and a future caller cannot forget it. Default policy, all
-// TRUE, passes every URL through unchanged.
 function selfServiceLinksFor(
   studio: ClientSelfServiceStudioFlags,
   urls: { cancellationUrl: string; rescheduleUrl: string | null },
@@ -82,8 +70,6 @@ function selfServiceLinksFor(
   };
 }
 
-// HON-47. "Book another" links reach returning-client online booking, which the
-// portal flag governs.
 function rebookUrlFor<T extends string | null | undefined>(
   studio: Studio,
   rebookUrl: T,
@@ -91,15 +77,6 @@ function rebookUrlFor<T extends string | null | undefined>(
   return clientSelfServicePolicyFromStudio(studio).portal ? rebookUrl : undefined;
 }
 
-// Typed delivery result so call sites can stamp DB columns conditionally.
-// Replaces the old safeSend() void return that silently swallowed Resend
-// errors. Callers MUST inspect `ok` before treating a send as delivered.
-//
-// MSG-LOG-RAW-ERROR: `error` is a CLOSED category, never free text. Callers log
-// it and store it (portal notification_email_error, the receipt failure row,
-// ops-alert details), so it must never carry the destination (the old
-// "Invalid recipient: <to>" did) or the provider's own message, which can echo
-// a recipient or account address. The provider detail is dropped here.
 export const EMAIL_SEND_FAILURES = [
   "not_configured",
   "no_recipient",
@@ -117,8 +94,6 @@ export type EmailSendResult =
 
 const RESEND_TIMEOUT_MS = 15_000;
 
-/** The send payload, derived from the transport itself so the real client and
- *  the E2E fake cannot drift apart from what this path actually builds. */
 type EmailPayload = Parameters<
   NonNullable<ReturnType<typeof getResendTransport>>["emails"]["send"]
 >[0];
@@ -129,10 +104,6 @@ type RawResendError = {
   message?: string;
 };
 
-// Inspect Resend's error envelope and decide whether to retry. Default
-// to retryable=true when the shape is unfamiliar so we don't give up on
-// transient network blips. Only the status code and the error NAME are read:
-// the message is never returned (see EmailSendResult).
 function classifyResendError(err: RawResendError): {
   error: EmailSendFailure;
   retryable: boolean;
@@ -143,7 +114,6 @@ function classifyResendError(err: RawResendError): {
     if (status >= 500) return { error: "provider_unavailable", retryable: true };
     if (status >= 400) return { error: "provider_rejected", retryable: false };
   }
-  // Specific Resend error names that we know are non-retryable.
   if (
     err.name === "validation_error" ||
     err.name === "invalid_to_address" ||
@@ -160,30 +130,9 @@ export async function sendEmailSafely(opts: {
   html: string;
   text: string;
   icsContent?: string;
-  /**
-   * PAY-RECEIPT-PDF. Additional files to attach, already rendered to bytes.
-   *
-   * There is exactly ONE Resend path in this codebase and this widens it
-   * rather than forking it: a second transport would fork From-header
-   * sanitisation, Reply-To handling, the 15s timeout and the retryable /
-   * terminal classification that the receipt row depends on.
-   */
   attachments?: ReadonlyArray<{ filename: string; content: Buffer }>;
-  /**
-   * COMMS-01A. Server-resolved studio identity. OPTIONAL on purpose: a caller
-   * that has no studio in scope (ops alerts, team invitations — Hone speaking
-   * as Hone) omits it and keeps today's exact From with no Reply-To.
-   */
   studioIdentity?: StudioEmailIdentity;
 }): Promise<EmailSendResult> {
-  // RESCHEDULE-E2E-01. The transport is RESOLVED, not imported: in production
-  // `getResendTransport()` returns the same real Resend client this used to
-  // import directly, so delivery, the From header, Reply-To, the 15s timeout
-  // and the retryable/terminal classification are byte-identical. Under the
-  // E2E lane's server-only fake marker it returns the fake instead, which is
-  // what makes a refusal deterministic rather than a live-provider accident.
-  // Reading the raw `resend` export here was the bypass: the onboarding path
-  // already used this resolver, the appointment path never did.
   const transport = getResendTransport();
   if (!transport) {
     return {
@@ -196,15 +145,11 @@ export async function sendEmailSafely(opts: {
   if (!opts.to || !opts.to.includes("@")) {
     return {
       ok: false,
-      // Never the address itself: a malformed one may be a phone number.
       error: opts.to ? "invalid_recipient" : "no_recipient",
       retryable: false,
     };
   }
 
-  // The From header is built in ONE place. `buildFromHeader` sanitises the
-  // studio name, so an operator-supplied name cannot inject a header here, and
-  // an absent/unsafe name yields exactly FROM_ADDRESS.
   const payload: EmailPayload = {
     from: opts.studioIdentity
       ? buildFromHeader(opts.studioIdentity.displayName)
@@ -214,15 +159,9 @@ export async function sendEmailSafely(opts: {
     html: opts.html,
     text: opts.text,
   };
-  // Reply-To is attached ONLY when the studio has a usable address. A missing
-  // or malformed one omits the header rather than inventing a destination.
   if (opts.studioIdentity?.replyTo) {
     payload.replyTo = opts.studioIdentity.replyTo;
   }
-  // ONE array, built once. This was previously a direct ASSIGNMENT for the
-  // calendar invite, so a second `payload.attachments = [...]` for any other
-  // file would have silently clobbered it. Accumulating is what makes adding
-  // the receipt PDF safe.
   const attachments: Array<{ filename: string; content: Buffer }> = [];
   if (opts.icsContent) {
     attachments.push({
@@ -241,9 +180,6 @@ export async function sendEmailSafely(opts: {
   const timeout = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
 
   try {
-    // The Resend SDK doesn't accept an AbortSignal directly, so we race
-    // its promise against a manually-rejected timer. Whichever resolves
-    // first wins; the loser is ignored.
     const sendPromise = transport.emails.send(payload);
     const timeoutPromise = new Promise<never>((_, reject) => {
       controller.signal.addEventListener("abort", () =>
@@ -272,15 +208,10 @@ export async function sendEmailSafely(opts: {
         retryable: true,
       };
     }
-    // Network errors throw synchronously / asynchronously and rarely
-    // carry structured shape; treat as retryable. The thrown message is not
-    // returned: a transport error can quote the request it failed on.
     return { ok: false, error: "unknown", retryable: true };
   }
 }
 
-// Messaging diagnostics are a closed vocabulary. safeLog removes record IDs,
-// but intentionally does not sanitize arbitrary provider text; never pass it.
 const EMAIL_LOG_TYPES = new Set([
   "confirmation", "reminder_24h", "reminder_2h", "no_show",
   "intake_reminder_7d", "intake_reminder_3d",
@@ -292,8 +223,6 @@ function emailAttemptForLog(value: unknown): number | null {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= 3 ? value : null;
 }
 
-// A failed diagnostic must not replace settlement or suppress the existing
-// final-attempt event. Raw provider/RPC errors never enter this helper.
 function logEmailDiagnostic(payload: string): void {
   try { safeLog.error(payload); } catch { /* Best-effort logging only. */ }
 }
@@ -304,15 +233,6 @@ export type EmailType =
   | "reminder_2h"
   | "no_show";
 
-// Atomic single-statement DB update via the record_email_attempt RPC
-// (migration 0028). Increments the matching _send_attempts column AND
-// stamps _sent_at only when success is true. Both branches share the
-// same code path so we can't accidentally double-increment.
-//
-// We don't backfill or null out *_sent_at columns populated by the old
-// (broken) safeSend code path. This fix applies to all new sends going
-// forward. A separate optional SQL block in migration 0028 resets
-// stuck attempt counters for future-dated appointments only.
 export async function recordEmailAttempt(
   admin: SupabaseClient,
   appointmentId: string,
@@ -336,9 +256,6 @@ export async function recordEmailAttempt(
   }
 }
 
-// PR #189 (pilot safety). Email types covered by the claim_email_send
-// RPC (migration 0080). no_show keeps the unclaimed 0028 path;
-// postcare has its own conditional-UPDATE claim (0043).
 export type ClaimableEmailType =
   | "confirmation"
   | "reminder_24h"
@@ -347,15 +264,6 @@ export type ClaimableEmailType =
   | "intake_reminder_7d"
   | "intake_reminder_3d";
 
-// Atomically reserve the right to send one email of the given type
-// for the given appointment (claim_email_send, migration 0080).
-// Returns true when this process won the claim and should call
-// Resend. Mirrors claimSmsSend (lib/sms/send-appointment.ts): the
-// claim increments _send_attempts and stamps _claimed_at in one
-// statement, so two overlapping cron runs can never both send.
-// Errors are treated as "claim not won" so an RPC outage cannot
-// cause a duplicate send.
-/** Preserve the legacy fail-closed boolean contract for other email callers. */
 export async function claimEmailSend(
   admin: SupabaseClient,
   appointmentId: string,
@@ -364,8 +272,6 @@ export async function claimEmailSend(
   return (await claimEmailSendOutcome(admin, appointmentId, emailType)) === "claimed";
 }
 
-/** A definite DB false may advance the scan; failure to learn claim authority
- * must not. No retry, counter refund or provider action occurs in this seam. */
 export async function claimEmailSendOutcome(
   admin: SupabaseClient,
   appointmentId: string,
@@ -378,15 +284,10 @@ export async function claimEmailSendOutcome(
     });
     if (error === null && typeof data === "boolean") return data ? "claimed" : "not_claimed";
   } catch { /* A lost/throwing reply is not a proven collision. */ }
-  // Fixed diagnostic only; no RPC error text, identifiers or hostile getters.
   try { console.error(JSON.stringify({ event: "claim_email_send_failed", timestamp: new Date().toISOString() })); } catch { /* Best effort cannot grant permission. */ }
   return "unavailable";
 }
 
-// Record the outcome of a CLAIMED send (record_email_result,
-// migration 0080): success stamps _sent_at, both branches clear
-// _claimed_at. Does NOT increment attempts; claimEmailSend already
-// did. Unclaimed call sites keep using recordEmailAttempt above.
 export async function recordEmailResult(
   admin: SupabaseClient,
   appointmentId: string,
@@ -399,10 +300,6 @@ export async function recordEmailResult(
     p_success: success,
   });
   if (error) {
-    // Do not throw. A failure here leaves the claim in place; the
-    // 5-minute staleness window in claim_email_send bounds how long
-    // the row stays blocked, and _sent_at remaining null means the
-    // next pass may retry under the attempts cap.
     logEmailDiagnostic(
       JSON.stringify({
         event: "record_email_result_failed",
@@ -414,27 +311,14 @@ export async function recordEmailResult(
   }
 }
 
-// PR #153. Threshold used to surface a final-failure ops alert.
-// Matches MAX_ATTEMPTS in /api/cron/appointment-reminders/route.ts
-// (which also caps retries at 3). Importing that constant would
-// create a cyclic dependency; the documented contract is "three
-// strikes". A future refactor can move the threshold into a single
-// shared source.
 const EMAIL_GIVE_UP_ATTEMPT_THRESHOLD = 3;
 
 export function logEmailFailure(opts: {
   appointmentId: string;
-  // Log-only union (never hits a DB RPC), so it can carry the claimable
-  // intake-reminder types (PR #306) as well as the legacy EmailType values.
   emailType: EmailType | ClaimableEmailType;
   error: string;
   retryable: boolean;
   attemptNumber?: number;
-  // PR #153. Optional studio id surfaces on the ops alert so the
-  // operator can filter by studio. Cron paths that already have
-  // the studio on the appointment join should pass it; legacy
-  // call sites can omit and fall back to studio_id=null on the
-  // alert row.
   studioId?: string | null;
 }): void {
   const emailType = emailTypeForLog(opts.emailType);
@@ -448,18 +332,11 @@ export function logEmailFailure(opts: {
       timestamp: new Date().toISOString(),
     }),
   );
-  // PR #153. Record a durable ops alert ONLY when the attempt was
-  // the final one (3-strike cap reached or marked non-retryable).
-  // Lower-numbered retryable attempts are normal noise and stay
-  // log-only. Operator email is deferred in PR #153, so the alert
-  // is DB + structured log only; no recursion path back through
-  // this email helper exists.
   const isFinalAttempt =
     !opts.retryable ||
     (typeof opts.attemptNumber === "number" &&
       opts.attemptNumber >= EMAIL_GIVE_UP_ATTEMPT_THRESHOLD);
   if (!isFinalAttempt) return;
-  // Fire-and-forget; the helper never throws to the caller.
   void (async () => {
     try {
       const { recordOpsAlert } = await import("@/lib/ops/alerts");
@@ -485,8 +362,6 @@ export function logEmailFailure(opts: {
   })();
 }
 
-/** The communication name for a client email, loaded at the send boundary through the CALLER's existing admin client (no new service-role
- * call site). With no reader given there is nothing to read and the stored name comes back at once. Never throws. */
 async function communicationNameAtSendBoundary(nameReader: unknown, studioId: string, clientId: string | null | undefined, storedName: string): Promise<string> {
   if (!nameReader) return storedName;
   try {
@@ -519,14 +394,11 @@ export async function sendBookingConfirmationToClient(params: {
   intakeUrl: string | null;
   treatmentTimeLine: string | null;
   appBaseUrl: string;
-  /** The caller's existing admin client, used ONLY to read the client's preferred name. Absent: the stored name is used and nothing is read. */
   nameReader?: unknown;
 }): Promise<EmailSendResult> {
   if (!params.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  // HON-50. Everything below (body and .ics LOCATION) reads the email view:
-  // its address is null when the owner chose booking-page-only.
   params = { ...params, studio: forAppointmentEmail(params.studio) };
 
   const start = new Date(params.appointment.starts_at);
@@ -553,8 +425,6 @@ export async function sendBookingConfirmationToClient(params: {
     bookingReference: emailBookingReference(params.appointment.id),
   });
 
-  // HON-58: the invite names the attendee by the name they go by (the communication name), loaded here at the send boundary.
-  // A failed or slow read, a missing column or no preferred name leaves the stored name; the send never depends on the read.
   const attendeeName = await communicationNameAtSendBoundary(params.nameReader, params.studio.id, params.appointment.client_id, params.clientName);
   const ics = buildIcs({
     uid: params.appointment.id,
@@ -592,12 +462,7 @@ export async function sendBookingNotificationToPractitioner(params: {
   clientPhone: string | null;
   notes: string | null;
   appointmentUrl: string;
-  // PR #163. Practitioner-facing display string for "How did you
-  // hear about us?". Already mapped through referralSourceLabel by
-  // the caller (the public booking action) so this helper does not
-  // need to know about the canonical option set.
   referralSourceLabel: string | null;
-  /** The caller's existing admin client, used ONLY to read the client's preferred name. Absent: the stored name is used and nothing is read. */
   nameReader?: unknown;
 }) {
   if (!params.practitionerEmail) return;
@@ -634,16 +499,12 @@ export async function sendCancellationEmail(params: {
   serviceName: string;
   durationMinutes: number;
   startsAt: Date;
-  // Server-derived actor (never browser-supplied). actorName is the display name
-  // (null → the safe role-only fallback); actorRole drives the label.
   actorName: string | null;
   actorRole: CancellationActorRole;
   reason: string | null;
   isClient: boolean;
   rebookUrl?: string;
-  // Per-event subject reference (tests/lib/email/email-subject-sweep.test.ts).
   appointmentId: string;
-  /** The caller's existing admin client, used ONLY to read the client's preferred name. Absent: the stored name is used and nothing is read. */
   nameReader?: unknown;
 }): Promise<EmailSendResult> {
   if (!params.to) return { ok: false, error: "no_recipient", retryable: false };
@@ -663,12 +524,6 @@ export async function sendCancellationEmail(params: {
     rebookUrl: rebookUrlFor(params.studio, params.rebookUrl),
   });
   return sendEmailSafely({
-    // ONE helper, TWO recipients. `isClient` decides who is reading:
-    //   true  -> the CLIENT: brand as the studio, reply to the studio.
-    //   false -> the STUDIO OWNER: stay Hone. Branding this would make the
-    //            owner receive mail apparently from their own studio, with
-    //            replies routed to their own postcare inbox.
-    // The recipient decides the identity; the function name never does.
     studioIdentity: params.isClient
       ? identityFor(params.studio)
       : undefined,
@@ -692,10 +547,6 @@ type ReminderInput = {
   cancellationUrl: string;
   rescheduleUrl: string | null;
   treatmentTimeLine: string | null;
-  // A FRESH secure intake link, or null. The reminder cron passes non-null
-  // ONLY when it decided, against LIVE intake state read after the claim,
-  // that this send should carry the intake CTA. The template does not
-  // re-derive eligibility.
   intakeUrl?: string | null;
 };
 
@@ -705,7 +556,6 @@ export async function send24hReminderToClient(
   if (!p.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  // HON-50. The email view of the studio: address per visibility.
   p = { ...p, studio: forAppointmentEmail(p.studio) };
 
   const start = new Date(p.appointment.starts_at);
@@ -736,7 +586,6 @@ export async function send2hReminderToClient(
   if (!p.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  // HON-50. The email view of the studio: address per visibility.
   p = { ...p, studio: forAppointmentEmail(p.studio) };
 
   const start = new Date(p.appointment.starts_at);
@@ -761,15 +610,6 @@ export async function send2hReminderToClient(
   return sendEmailSafely({ studioIdentity: identityFor(p.studio), to: p.clientEmail, subject, html, text });
 }
 
-// STANDALONE intake-form reminder, sent by the reminder cron at the ~24h or
-// ~2h window when the studio has that appointment reminder OFF but intake
-// reminders ON and the latest intake is still in_progress. When the
-// appointment reminder is ON the intake nudge is COMPOSED into it instead
-// (send24hReminderToClient / send2hReminderToClient take `intakeUrl`), so at
-// most one email is sent per appointment per window. Carries a FRESH secure
-// link minted + stamped by the caller; this function only builds + sends.
-// No PII and no completion state in the subject, no medical claim, no
-// delivery overclaim.
 export async function sendIntakeReminderToClient(p: {
   kind: IntakeReminderKind;
   clientEmail: string;
@@ -777,7 +617,6 @@ export async function sendIntakeReminderToClient(p: {
   startsAt: Date;
   timezone: string;
   intakeUrl: string;
-  // Per-event subject reference (tests/lib/email/email-subject-sweep.test.ts).
   appointmentId: string;
 }): Promise<EmailSendResult> {
   if (!p.clientEmail) {
@@ -799,7 +638,6 @@ export async function sendNoShowFollowupToClient(params: {
   clientEmail: string;
   studio: Studio;
   rebookUrl: string | null;
-  // Per-event subject reference (tests/lib/email/email-subject-sweep.test.ts).
   appointmentId: string;
 }): Promise<EmailSendResult> {
   if (!params.clientEmail) {
@@ -814,21 +652,6 @@ export async function sendNoShowFollowupToClient(params: {
   return sendEmailSafely({ studioIdentity: identityFor(params.studio), to: params.clientEmail, subject, html, text });
 }
 
-
-// Postcare email sender: RENDER + PROVIDER ONLY, for both the manual and the
-// automatic path. Pure renderer-around-template: takes already-loaded studio +
-// appointment + service context and dispatches via Resend. It reports whether
-// the provider accepted, and whether a failure is retryable. That is all.
-//
-// It performs NO bookkeeping. Since B8 / 0177 the claim and the settlement are
-// owned by the database commands `claim_postcare_send` and
-// `settle_postcare_send`, which the CALLERS invoke around this function:
-// claim, then this call, then settle under the claim's exact token. Nothing
-// here may write a postcare column, and no caller may derive one from this
-// return value: the DB clock stamps sent_at, and the safe last_error is
-// derived in SQL from the retryable boolean so no provider payload (which can
-// carry recipient addresses and vendor internals) reaches a field
-// practitioners read. record_email_attempt is still NOT used for postcare.
 export async function sendPostcareToClient(params: {
   clientName: string;
   clientEmail: string;
@@ -841,17 +664,11 @@ export async function sendPostcareToClient(params: {
   productRecommendationsText: string | null;
   reviewUrl: string | null;
   reviewPromptText: string | null;
-  // Per-event subject reference (tests/lib/email/email-subject-sweep.test.ts).
   appointmentId: string;
 }): Promise<EmailSendResult> {
   if (!params.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
   }
-  // Contact-line priority: studios.postcare_contact_email overrides
-  // studios.owner_email when set. Never the client's email; if
-  // neither is set we pass null and the template omits the line
-  // entirely (no "Contact: undefined"). The PostcareSettingsForm UI
-  // surfaces the same fallback to the practitioner.
   const studioContactEmail = postcareContactEmail(params.studio);
   const { subject, html, text } = buildPostcareEmail({
     bookingReference: emailBookingReference(params.appointmentId),
@@ -871,21 +688,12 @@ export async function sendPostcareToClient(params: {
   return sendEmailSafely({ studioIdentity: identityFor(params.studio), to: params.clientEmail, subject, html, text });
 }
 
-// Resolve which email to render in the postcare Contact line. The
-// preview and the real send share this helper so they never diverge.
-// Returns null when neither value is usable; the template suppresses
-// the Contact line in that case.
 export function postcareContactEmail(
   studio: Pick<Studio, "postcare_contact_email" | "owner_email">,
 ): string | null {
-  // COMMS-01A: delegates to the shared authority so the postcare Contact line
-  // and the transactional Reply-To can never disagree about which address is
-  // the studio's client-facing contact.
   return studioClientContactEmail(studio);
 }
 
-// COMMS-01A. Build the sender identity for a client-facing send from a studio
-// row we already loaded server-side. Callers never assemble headers themselves.
 function identityFor(studio: {
   name?: string | null;
   postcare_contact_email?: string | null;
@@ -897,18 +705,10 @@ function identityFor(studio: {
   };
 }
 
-// Practitioner-triggered intake reissue email. Sent when the
-// practitioner clicks "Request intake update" (or "Resend email" on
-// an existing in-progress row) from the client profile. Independent
-// of the booking-confirmation flow; carries only the secure tokenized
-// link plus a neutral one-line ask. Failure is surfaced to the
-// practitioner UI; no DB bookkeeping (no record_email_attempt
-// equivalent for this surface today).
 export async function sendIntakeUpdateRequestToClient(params: {
   clientEmail: string;
   studioName: string;
   intakeUrl: string;
-  // Per-event subject reference (tests/lib/email/email-subject-sweep.test.ts).
   intakeId: string;
 }): Promise<EmailSendResult> {
   if (!params.clientEmail) {
@@ -922,9 +722,6 @@ export async function sendIntakeUpdateRequestToClient(params: {
   return sendEmailSafely({ studioIdentity: { displayName: params.studioName, replyTo: null }, to: params.clientEmail, subject, html, text });
 }
 
-// Pinned Resend exposes its captured credential as a public readonly key;
-// its constructor builds Authorization from THAT same capture. Account
-// identity must come from the exact resolved SDK, never a second env capture.
 const operationHash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 function operationRuntime(transport: NonNullable<ReturnType<typeof getResendTransport>>) {
   const fake = isE2eFakeResendEnabled();
@@ -941,19 +738,12 @@ function operationRuntime(transport: NonNullable<ReturnType<typeof getResendTran
 }
 
 type VisibilityRead = { data: unknown; error: { code?: string | null; message?: string | null } | null };
-/** Visibility for the operation render. An undefined `address_visibility` column
- * (before any migration creates it) is the legacy default, "both" (address shown,
- * as addressVisibilityOf does for an absent value); every other failure or a
- * missing row hides the address: less disclosure, never more. */
 export function resolveOperationAddressVisibility(read: VisibilityRead): unknown {
   if (read.error) return isMissingColumnError(read.error, "address_visibility") ? "both" : "booking_page";
   if (!read.data) return "booking_page";
   return (read.data as { address_visibility?: unknown }).address_visibility;
 }
 
-/** The portal switch is not in the sealed projection, so it is read separately, once, before the request is frozen. An absent column is
- * today's default (portal on, as the policy loader reads it); a missing row, any other read failure or a non-boolean value is CLOSED:
- * no link is better than a link the portal will refuse. */
 export function resolveOperationPortalEnabled(read: VisibilityRead): boolean {
   if (read.error) return isMissingColumnError(read.error, "client_portal_enabled");
   if (!read.data || typeof read.data !== "object") return false;
@@ -962,16 +752,12 @@ export function resolveOperationPortalEnabled(read: VisibilityRead): boolean {
   return v === undefined ? true : v === true;
 }
 
-/** Whether the client-self-service links are withheld from an operation email. A studio that manages appointments itself withholds them, and so does one
- * whose policy cannot be read: an unreadable policy withdraws the links but never stops the reminder. A decision only; it returns no text from the read. */
 export function resolveOperationStudioManaged(read: VisibilityRead): boolean {
   if (read.error) return true;
   if (!read.data) return true;
   return studioManagesAppointments(read.data as object);
 }
 
-/** Trusted renderer consumes ONLY the closed SQL projection, never a cron
- * joined row. This creates no dispatch permission; URL bytes are frozen once. */
 export function buildAppointmentEmailOperationPayload(projection: EmailOperationRender, purpose: "reminder_24h" | "reminder_2h", appointmentId: string, addressVisibility: unknown, nameFields: ClientIdentityFields | undefined, portalEnabled: boolean, studioManaged = false): EmailPayload | null {
   const origin = getRequiredAppOrigin();
   const kind = purpose === "reminder_24h" ? "24h" : "2h";
@@ -988,21 +774,15 @@ export function buildAppointmentEmailOperationPayload(projection: EmailOperation
   if (!token) return null;
   const content = (kind === "24h" ? build24hReminderEmail : build2hReminderEmail)({
     clientName: p.client.name, studioName: p.studio.name,
-    // HON-50: address per visibility, as the legacy reminder renders it. The SQL
-    // projection carries the raw address only, so visibility is read separately
-    // and an unreadable value hides the address.
     studioAddress: appointmentEmailAddress({ address: p.studio.address, address_visibility: addressVisibility }),
     practitionerName: clientFacingPractitionerName(p.practitioner), // HON-48: never the email
     serviceName: p.service?.name ?? "Appointment", preCareInstructions: p.service?.pre_care_instructions ?? null,
     durationMinutes: p.appointment.duration_minutes, startsAt: new Date(p.appointment.starts_at), endsAt: new Date(p.appointment.ends_at),
     timezone: p.studio.timezone,
-    // HON-47: the same self-service decision every other client email makes.
     ...selfServiceLinksFor(
       { client_cancellation_enabled: p.studio.client_cancellation_enabled ?? undefined, client_reschedule_enabled: p.studio.client_reschedule_enabled ?? undefined, studio_managed_appointments: studioManaged },
       { cancellationUrl: `${origin}/cancel/${token}`, rescheduleUrl: `${origin}/reschedule/${token}` },
     ),
-    // The portal switch is not in the sealed projection, so the caller reads it (see resolveOperationPortalEnabled) and it is REQUIRED here:
-    // a caller that forgets it fails to compile, rather than silently keeping a portal link that the portal will refuse.
     portalLoginUrl: p.studio.slug?.trim() ? portalLoginUrlForStudio({ slug: p.studio.slug.trim(), client_portal_enabled: portalEnabled }) : null,
     treatmentTimeLine: p.treatmentTime ? buildTreatmentTimeLine({ enabled: true, client: nameFields ?? { name: p.client.name }, context: p.treatmentTime }) : null,
     intakeUrl,
@@ -1013,14 +793,8 @@ export function buildAppointmentEmailOperationPayload(projection: EmailOperation
     ...(identity.replyTo ? { replyTo: identity.replyTo } : {}) };
 }
 
-/** Matching 0247 source caller. No legacy RPC fallback. Not rollout approval.
- * RPC JSON carries the render transiently; durable authority has epochs only.
- * The original frozen projection goes to BOTH authorize and late observation. */
 export async function sendAppointmentReminderOperation(admin: SupabaseClient, studioId: string, appointmentId: string, purpose: "reminder_24h" | "reminder_2h") {
   const held = { kind: "held" as const };
-  // An authoritative "no" from the database is a hold (skip, row handled). An RPC
-  // that errored, threw or answered with something unreadable is NOT an answer:
-  // the caller must retain the candidate and not count the run a success.
   const unavailable = { kind: "unavailable" as const };
   const readable = (data: unknown): boolean =>
     typeof data === "object" && data !== null && typeof (data as { kind?: unknown }).kind === "string";
@@ -1044,26 +818,15 @@ export async function sendAppointmentReminderOperation(admin: SupabaseClient, st
     const frozenAuthority = parseEmailOperationAuthority(p.authority);
     if (!render || !frozenAuthority || typeof p.operationId !== "string" || !p.operationId || typeof p.providerKey !== "string" || !p.providerKey || typeof p.leaseToken !== "string" || !p.leaseToken) return held;
     if (runtime.binding !== operationRuntime(transport).binding) return held;
-    // Address visibility is not in the 0247 projection. Read it once, before the
-    // request is frozen (the frozen bytes are what dispatch and the digest bind).
-    // The column does not exist in any migration yet: that specific error is
-    // today's legacy default ("both"). Any OTHER failure renders NO address.
     const addressVisibility = resolveOperationAddressVisibility(
       await admin.from("studios").select("address_visibility").eq("id", studioId).maybeSingle());
-    // The portal switch is not in the projection either: read it once here, before the request is frozen. The column does not exist yet,
-    // so today this is the missing-column default (on); once it exists, an owner who turned the portal off drops the portal link.
     const selfServiceRead = await admin.from("studios").select("*").eq("id", studioId).maybeSingle();
     const portalEnabled = resolveOperationPortalEnabled(selfServiceRead);
-    // An unreadable policy withdraws links but does not stop appointment reminders.
     const studioManaged = resolveOperationStudioManaged(selfServiceRead);
-    // HON-58: the treatment-time sentence names the client by the name they go by. The 0247 projection carries only the stored
-    // name, so the preferred name is read here, once, before the request is frozen; a failed read leaves the stored name.
     const nameFields = "kind" in render ? undefined : await loadTreatmentTimeNameFields(admin, studioId, render.client.id, render.client.name);
     const intakeOnly = "kind" in render;
     if (intakeOnly ? p.composition !== "intake_only" : p.composition !== (render.intake ? "reminder_with_intake" : "reminder_only")) return held;
     let attemptNumber = 0; let projection: "current" | "superseded" | "unverified" | "unchanged" | undefined;
-    // Installed Resend accepts the second idempotency option. The existing
-    // minimal fake accepts one argument and safely ignores the second.
     const sendWithIdempotency: (payload: EmailPayload, options: Readonly<{ idempotencyKey: string }>) => Promise<unknown> = transport.emails.send.bind(transport.emails);
     const adapter = createProjectedEmailOperationDispatchAdapter({
       render: (original) => buildAppointmentEmailOperationPayload(original, purpose, appointmentId, addressVisibility, nameFields, portalEnabled, studioManaged),

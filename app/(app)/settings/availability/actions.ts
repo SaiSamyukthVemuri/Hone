@@ -19,10 +19,6 @@ import type { Practitioner, Studio } from "@/lib/types/database";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
 
-// Typed result used by every action that can hit the unified shadow's
-// gist exclusion (sqlstate 23P01). Owner-facing UI displays
-// result.error inline rather than relying on a thrown Server Action
-// exception, which Next.js production masks to a generic message.
 export type BlockActionResult =
   | { ok: true }
   // `stale` (HON-48): the block was changed or deleted by someone else after
@@ -32,30 +28,15 @@ export type BlockActionResult =
 const FALLBACK_CONFLICT_MESSAGE =
   "This time overlaps an existing appointment or blocked period. Choose another time or resolve the existing calendar item first.";
 
-// Conflict-message time honours the studio's 12h/24h preference via the shared
-// TimeFormat contract (no hardcoded hour12). Always in the studio timezone.
 function formatTimeInTz(iso: string, tz: string, format: TimeFormat): string {
   return formatTimeForStudio(new Date(iso), tz, format);
 }
 
-// Studio-local long date for the conflict message ("Tuesday, June 4").
-// Strips the trailing year so the message stays scannable; the year is
-// noise for owner-facing diagnostics that always refer to a near-term
-// appointment. Reuses the shared lib/booking/tz.ts helper so the
-// format never drifts from the email / SMS day-string format.
 function formatDateInTz(iso: string, tz: string): string {
   const long = localLongDate(new Date(iso), tz);
   return long.replace(/,\s*\d{4}$/, "");
 }
 
-// PR B 3E-7 + §10: resource-aware, PII-safe conflict description. The two
-// SECURITY DEFINER RPCs (find_scoped_calendar_conflict / find_recurring_break_
-// conflict, migration 0139) filter to the resource set that actually reserves
-// the proposed source, so an appointment for practitioner A never produces a
-// conflict message for a B-only block, and return ONLY source kind + interval
-// + resource_key. They are service_role-only, so these run on the admin client.
-// The rendered message exposes only the conflicting item's KIND and studio-local
-// date/time, never a client, service, note, practitioner name, or token.
 type ConflictRow = {
   source_kind: string;
   starts_at: string;
@@ -87,9 +68,6 @@ function conflictMessageFromRow(
   }
 }
 
-// One-off (timed-block / blockout) conflict lookup. `practitionerId` is the
-// proposed source's scope (null = studio-wide); `exclude` removes the source
-// being edited so it never self-conflicts.
 async function describeTimedConflict(
   admin: SupabaseClient,
   args: {
@@ -114,9 +92,6 @@ async function describeTimedConflict(
   return conflictMessageFromRow(row, args.tz, args.format, FALLBACK_CONFLICT_MESSAGE);
 }
 
-// Recurring-break conflict projection: projects the proposed pattern across the
-// horizon in the studio timezone (DST-correct) and returns the earliest actual
-// collision, excluding the edited rule's own future occurrences.
 async function describeRecurringConflict(
   admin: SupabaseClient,
   args: {
@@ -144,10 +119,6 @@ async function describeRecurringConflict(
   return conflictMessageFromRow(row, args.tz, args.format, RECURRING_BREAK_CONFLICT_MESSAGE);
 }
 
-// Bounded operational marker for an unexpected DB error: action + stage +
-// SQLSTATE only. NEVER the raw DB/PostgREST message, row data, private note,
-// client, appointment, practitioner, or token. Owner-facing copy is always a
-// fixed safe string chosen by the caller.
 function logAvailabilityDbError(
   action: string,
   stage: string,
@@ -165,20 +136,6 @@ function nullable(value: FormDataEntryValue | null): string | null {
   return t.length === 0 ? null : t;
 }
 
-// Resolve the per-practitioner scope a create/update should apply.
-//
-//   field ABSENT (a Legacy form that never renders a scope selector, or a
-//     tampered request that drops the field)   -> preserve `existing`
-//   field PRESENT but empty ("All practitioners") -> studio-wide (null)
-//   field PRESENT with a UUID                    -> that practitioner
-//
-// The DB is the source of truth for validity: the composite FK
-// (studio_id, practitioner_id) rejects a cross-tenant practitioner (23503),
-// and guard_scoped_source_capacity rejects assigning a scope while capacity
-// is OFF (42501) or to an inactive practitioner (23514). We never interpret
-// a missing field as a reset to studio-wide, that would silently widen a
-// scoped source. `existing` is undefined for CREATE (no prior row), so an
-// absent field there resolves to studio-wide, the correct Legacy default.
 function resolveSubmittedScope(
   formData: FormData,
   existing: string | null | undefined,
@@ -188,9 +145,6 @@ function resolveSubmittedScope(
   return raw === "" ? null : raw;
 }
 
-// Maps the scope-guard sqlstates raised by the DB into owner-facing copy.
-// Returns null when the code is not a scope-guard violation so the caller
-// falls through to its generic error branch. No PII: codes only.
 function scopeGuardMessage(code: string | undefined): string | null {
   switch (code) {
     case "42501":
@@ -215,7 +169,6 @@ async function assertOwnerWithStudio(): Promise<{
   return { studio, practitioner };
 }
 
-// HON-124 item 19: the owner gate as a RETURNED refusal (a thrown message is redacted in production), used by the actions that return ActionResult.
 async function ownerOrFailure(): Promise<
   { ok: true; studioId: string; practitionerId: string } | { ok: false; error: string }
 > {
@@ -228,8 +181,6 @@ async function ownerOrFailure(): Promise<
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-// Upserts one day-of-week row. Lets the inline editor save a single day
-// without restating the other six. Returns nothing on success.
 export async function upsertDayDefaultAction(formData: FormData): Promise<ActionResult> {
   const owner = await ownerOrFailure();
   if (!owner.ok) return owner;
@@ -252,9 +203,6 @@ export async function upsertDayDefaultAction(formData: FormData): Promise<Action
       return actionFailed("The closing time must be after the opening time.");
   }
 
-  // Part 4 Item 2: the single-row weekday write goes through the atomic,
-  // lock-taking command (studios row → capacity advisory lock), so it serializes
-  // with booking / move / retirement. Studio-wide scope = NULL.
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("upsert_availability_day_locked", {
     p_studio_id: studioId,
@@ -273,7 +221,6 @@ export async function upsertDayDefaultAction(formData: FormData): Promise<Action
   return ACTION_OK;
 }
 
-// Saves the weekly default in one round-trip. Form encodes seven rows.
 export async function saveWeeklyDefaultsAction(formData: FormData): Promise<ActionResult> {
   const owner = await ownerOrFailure();
   if (!owner.ok) return owner;
@@ -304,12 +251,6 @@ export async function saveWeeklyDefaultsAction(formData: FormData): Promise<Acti
     });
   }
 
-  // Part 4 Item 2: ONE atomic RPC writes all seven days in a single transaction
-  // under the studios-row + capacity advisory lock. A bad day rolls the whole week
-  // back (no more half-applied week), and the save serializes with booking /
-  // retirement / the timezone rebuild. Studio-wide scope = NULL (unchanged rows);
-  // the owner is resolved server-side above, so the admin (service_role) client is
-  // safe here.
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("save_weekly_availability", {
     p_studio_id: studioId,
@@ -346,7 +287,6 @@ export async function upsertOverrideAction(formData: FormData): Promise<ActionRe
       return actionFailed("The closing time must be after the opening time.");
   }
 
-  // Part 4 Item 2: single-row date-override write through the locked command.
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("upsert_availability_override_locked", {
     p_studio_id: studioId,
@@ -388,23 +328,8 @@ export async function deleteOverrideAction(formData: FormData): Promise<ActionRe
   return ACTION_OK;
 }
 
-// ===========================================================================
-// PR B Part 2, per-practitioner (scoped) availability actions. Every action:
-// derives the studio from the authenticated OWNER (never a client-supplied
-// studio id), requires role owner, validates any target practitioner as ACTIVE
-// + same-studio, requires the capacity flag ON for practitioner-scoped writes
-// (studio-wide writes remain allowed OFF), validates strict HH:MM + open<close,
-// always sends an explicit practitioner_id + the 3-column conflict target, and
-// scopes deletes by studio + practitioner + weekday/date. Returns a typed,
-// user-safe result; the DB guard + owner-only RLS enforce the same rules.
-// ===========================================================================
-
 export type AvailabilityActionResult = { ok: true } | { ok: false; error: string };
 
-// Resolves + validates a requested practitioner target. Empty => studio-wide.
-// A non-empty target requires the flag ON, and must be an ACTIVE practitioner of
-// the OWNER's studio; anything else fails closed WITHOUT revealing whether the
-// id belongs to another studio.
 async function resolveScopeTarget(
   supabase: SupabaseClient,
   studio: Studio,
@@ -441,8 +366,6 @@ function validateHours(
   return null;
 }
 
-// Save ONE weekday for the studio-wide (empty practitioner_id) or a specific
-// practitioner scope. Customizing a practitioner weekday persists a scoped row.
 export async function upsertScopedDayDefaultAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
@@ -479,8 +402,6 @@ export async function upsertScopedDayDefaultAction(
   return { ok: true };
 }
 
-// Reset ONE practitioner weekday to the studio default: deletes ONLY that
-// practitioner's scoped row for that weekday; never touches the studio-wide row.
 export async function resetPractitionerDayAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
@@ -510,8 +431,6 @@ export async function resetPractitionerDayAction(
   return { ok: true };
 }
 
-// Customize a practitioner's FULL week from the studio default: copies each
-// studio-wide weekday into a scoped practitioner row (upsert; idempotent).
 export async function customizePractitionerWeekAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
@@ -547,9 +466,6 @@ export async function customizePractitionerWeekAction(
       close_time: s?.is_open ? (s?.close_time ?? null) : null,
     };
   });
-  // Part 4 Item 2: route the full-week practitioner customize through the same
-  // atomic, lock-taking RPC as the studio-wide save (one transaction, serialized
-  // with booking / retirement). The scope practitioner is re-validated in-DB.
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("save_weekly_availability", {
     p_studio_id: studio.id,
@@ -566,7 +482,6 @@ export async function customizePractitionerWeekAction(
   return { ok: true };
 }
 
-// Reset a practitioner's FULL week, one atomic DELETE of all their weekly rows.
 export async function resetPractitionerWeekAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
@@ -581,7 +496,6 @@ export async function resetPractitionerWeekAction(
   if (scope.practitionerId === null)
     return { ok: false, error: "Choose a practitioner to reset." };
 
-  // Full-week reset = the locked day-delete with a NULL weekday (all days).
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("delete_availability_day_locked", {
     p_studio_id: studio.id,
@@ -594,7 +508,6 @@ export async function resetPractitionerWeekAction(
   return { ok: true };
 }
 
-// Save a date override for the studio-wide or a specific practitioner scope.
 export async function upsertScopedOverrideAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
@@ -633,8 +546,6 @@ export async function upsertScopedOverrideAction(
   return { ok: true };
 }
 
-// Reset a practitioner date override: deletes ONLY the (studio, practitioner,
-// date) row; the studio-wide date override for that date is untouched.
 export async function resetPractitionerOverrideAction(
   formData: FormData,
 ): Promise<AvailabilityActionResult> {
@@ -688,11 +599,6 @@ export async function createBlockoutAction(
   });
   if (error) {
     if (error.code === "23P01") {
-      // Recompute the UTC range the trigger used so the lookup
-      // matches exactly. Half-open: [local midnight starts, local
-      // midnight (ends + 1)) in the studio's tz. A full-day blockout is
-      // studio-wide (practitionerId = null), so the resource-aware lookup
-      // spans every practitioner.
       const startUtc = utcInstantFromLocal(starts, "00:00", studio.timezone);
       const endDateStr = addDaysToIso(ends, 1);
       const endUtc = utcInstantFromLocal(endDateStr, "00:00", studio.timezone);
@@ -714,8 +620,6 @@ export async function createBlockoutAction(
   return { ok: true };
 }
 
-// Internal helper: adds N days to a YYYY-MM-DD string, returns
-// YYYY-MM-DD. Uses UTC arithmetic so DST does not introduce drift.
 function addDaysToIso(dateStr: string, n: number): string {
   const d = new Date(`${dateStr}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -742,14 +646,6 @@ export async function deleteBlockoutAction(formData: FormData): Promise<ActionRe
   return ACTION_OK;
 }
 
-// -------------------------------------------------------------------------
-// One-off timed blocks (migration 0030). Owner-only via RLS. The DB
-// trigger mirrors writes into studio_calendar_reservations, where the
-// unified gist exclusion enforces no overlap with appointments,
-// other blocks, or full-day blockouts. A 23P01 from PostgREST means
-// the block conflicts; we surface a clean message.
-// -------------------------------------------------------------------------
-
 const TIMED_BLOCK_CATEGORIES = [
   "lunch",
   "break",
@@ -772,12 +668,6 @@ function buildBlockUtcRange(
   return { startsAt: start.toISOString(), endsAt: end.toISOString() };
 }
 
-// PR #139. All-day block helper. Half-open range in studio-local
-// time: [local 00:00 of dateStr, local 00:00 of dateStr + 1). DST-
-// safe via utcInstantFromLocal which uses Intl.DateTimeFormat for
-// the tz resolution rather than naive Date arithmetic. The
-// matching pattern is the createBlockoutAction conflict-window
-// computation already used elsewhere in this file.
 function buildAllDayBlockUtcRange(
   dateStr: string,
   tz: string,
@@ -788,9 +678,6 @@ function buildAllDayBlockUtcRange(
   return { startsAt: start.toISOString(), endsAt: end.toISOString() };
 }
 
-// Local mirror of addDaysToIso so this helper lives next to the
-// build* family. Same UTC-noon trick: adds N days to a YYYY-MM-DD
-// string and returns YYYY-MM-DD without DST drift.
 function addDaysToIsoLocal(dateStr: string, n: number): string {
   const d = new Date(`${dateStr}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() + n);
@@ -802,16 +689,6 @@ export async function createTimedBlockAction(
 ): Promise<BlockActionResult> {
   const { studio, practitioner } = await assertOwnerWithStudio();
   const dateStr = trimmed(formData.get("date"));
-  // PR #139. All-day blocks. When 'all_day=true' is posted the
-  // start_local / end_local time inputs are ignored and the action
-  // synthesises a full studio-local-day UTC range:
-  //   starts_at = utc(dateStr 00:00 in tz)
-  //   ends_at   = utc((dateStr + 1) 00:00 in tz)
-  // The existing slot-exclusion logic in lib/booking/slots.ts treats
-  // any timed_block row as a slot-killer for its range, so a row
-  // shaped this way kills the entire day for public booking and
-  // internal quick-book without a schema change. Timezone-safe
-  // because both endpoints flow through utcInstantFromLocal.
   const allDay = trimmed(formData.get("all_day")).toLowerCase() === "true";
   const startLocal = trimmed(formData.get("start_local"));
   const endLocal = trimmed(formData.get("end_local"));
@@ -849,13 +726,6 @@ export async function createTimedBlockAction(
     return { ok: false, error: "Blocked time must end in the future." };
   }
 
-  // A timed block (including a whole-day one) may be studio-wide (NULL) or
-  // scoped to one practitioner. A practitioner-scoped all-day block takes that
-  // practitioner's entire day off without closing the studio for anyone else
-  // (the synchronizer keys the reservation to the practitioner, not the
-  // studio). This stays a studio_timed_blocks row with a local-midnight →
-  // next-local-midnight interval; studio_blockouts remain studio-wide date
-  // closures and are unaffected.
   const scope = resolveSubmittedScope(formData, undefined);
 
   const supabase = await createClient();
@@ -895,17 +765,12 @@ export async function updateTimedBlockAction(
 ): Promise<BlockActionResult> {
   const { studio } = await assertOwnerWithStudio();
   const id = trimmed(formData.get("id"));
-  // The edit form sends the block's CURRENT mode explicitly, so editing
-  // category / note / date / scope preserves all-day (or timed) mode, and the
-  // owner converts modes only by toggling the checkbox. All-day builds the
-  // local-midnight → next-local-midnight range and ignores start/end.
   const allDay = trimmed(formData.get("all_day")).toLowerCase() === "true";
   const dateStr = trimmed(formData.get("date"));
   const startLocal = trimmed(formData.get("start_local"));
   const endLocal = trimmed(formData.get("end_local"));
   const category = trimmed(formData.get("category")).toLowerCase();
   const privateNote = nullable(formData.get("private_note"));
-  // HON-48: the version the form loaded this block at (absent = legacy form).
   const expected = readExpectedBlockVersion(formData.get("expected_updated_at"));
   if (expected.kind === "invalid") {
     return { ok: false, error: "This edit could not be checked against the latest version. Reload and try again." };
@@ -942,9 +807,6 @@ export async function updateTimedBlockAction(
   }
 
   const supabase = await createClient();
-  // Load the existing row by id + authenticated studio BEFORE mutating. This
-  // confirms tenant ownership and gives us the current scope to preserve when
-  // the request omits practitioner_id (a Legacy form, or a tampered request).
   const { data: existing, error: loadErr } = await supabase
     .from("studio_timed_blocks")
     .select("practitioner_id, updated_at")
@@ -956,7 +818,6 @@ export async function updateTimedBlockAction(
     return { ok: false, error: "Could not update this block. Please try again." };
   }
   if (!existing) {
-    // With a version the form HAD this block, so "gone" means someone deleted it.
     return expected.kind === "present"
       ? { ok: false, error: STALE_BLOCK_MESSAGE, stale: true }
       : { ok: false, error: "Block not found." };
@@ -966,9 +827,6 @@ export async function updateTimedBlockAction(
   }
   const scope = resolveSubmittedScope(formData, existing.practitioner_id);
 
-  // The write itself is conditional on the version too: the check above can be
-  // overtaken by another save between the read and this statement, and only a
-  // conditional UPDATE is atomic. Zero rows back means someone else won.
   let update = supabase
     .from("studio_timed_blocks")
     .update({
@@ -988,11 +846,6 @@ export async function updateTimedBlockAction(
   }
   if (error) {
     if (error.code === "23P01") {
-      // Exclude the block we are editing from the conflict lookup
-      // so we don't report a self-conflict. The shadow still holds
-      // this row's pre-rollback values because the UPDATE was
-      // aborted by the exclusion check. Scope-aware: only the resource(s)
-      // this block actually reserves are considered.
       const message = await describeTimedConflict(createAdminClient(), {
         studioId: studio.id,
         tz: studio.timezone,
@@ -1017,11 +870,6 @@ export async function updateTimedBlockAction(
 export async function deleteTimedBlockAction(
   formData: FormData,
 ): Promise<BlockActionResult> {
-  // Returns a BlockActionResult (not void) so a delete that fails the lock
-  // trigger or RLS surfaces inline instead of a masked production throw.
-  // Deleting a scoped block is always permitted: the lock/dormancy triggers
-  // fire, but no scope guard blocks removal, so a block whose practitioner
-  // later went inactive can still be cleaned up.
   const { studio } = await assertOwnerWithStudio();
   const id = trimmed(formData.get("id"));
   if (!id) return { ok: false, error: "Missing block id." };
@@ -1030,9 +878,6 @@ export async function deleteTimedBlockAction(
     return { ok: false, error: "This delete could not be checked against the latest version. Reload and try again." };
   }
   const supabase = await createClient();
-  // HON-48: with a version the delete only applies to the block the person was
-  // looking at; a block edited by someone else since is NOT deleted (they may
-  // not have meant that one), and one already deleted is simply done.
   let del = supabase
     .from("studio_timed_blocks")
     .delete()
@@ -1063,25 +908,9 @@ export async function deleteTimedBlockAction(
   return { ok: true };
 }
 
-// -------------------------------------------------------------------------
-// Recurring break rules (migration 0031). Owner-only via RLS. The
-// rule CRUD goes through SECURITY DEFINER RPCs so the rule update,
-// future-occurrence delete, and re-materialization happen in a
-// single transaction. A 23P01 from the shadow's exclusion is looked
-// up the same way createTimedBlockAction does, so the owner sees the
-// specific conflicting time.
-// -------------------------------------------------------------------------
-
-// Migration 0037 (Breaks & blocks cleanup): the previous enum
-// whitelist (lunch/break/admin/other) was relaxed to a length-only
-// check on the column. The action validates length here so the
-// practitioner sees a friendly error rather than an opaque CHECK
-// violation. Labels are private to the studio: clients only see the
-// slot as unavailable on the booking page.
 const RECURRING_BREAK_LABEL_MAX_LENGTH = 60;
 
 function parseDaysOfWeek(value: FormDataEntryValue | null): number[] {
-  // The form posts a single comma-separated string like "1,3,5".
   const raw = trimmed(value);
   if (!raw) return [];
   const parts = raw.split(",").map((p) => Number(p.trim()));
@@ -1095,12 +924,6 @@ function parseDaysOfWeek(value: FormDataEntryValue | null): number[] {
 }
 
 function horizonEndDateInStudioTz(tz: string): string {
-  // When a recurring break rule is created/updated/toggled, materialize forward
-  // to today + the SINGLE recurring-break horizon = maxPublicBookingHorizonDays()
-  // (12 months × 31 = 372) + 14 days margin = 386. Derived from the max
-  // configurable public horizon so a studio raising its horizon never sees a
-  // coverage gap before the next cron run (3E-3; the stale 186/90 are removed).
-  // The DB timezone-rebuild uses the matching public.recurring_break_horizon_days().
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,
     year: "numeric",
@@ -1113,30 +936,13 @@ function horizonEndDateInStudioTz(tz: string): string {
   return `${noon.getUTCFullYear()}-${String(noon.getUTCMonth() + 1).padStart(2, "0")}-${String(noon.getUTCDate()).padStart(2, "0")}`;
 }
 
-// Generic conflict message used when a recurring-break RPC raises
-// 23P01. The previous implementation queried the shadow for the
-// soonest future non-recurring reservation, but that row is not
-// guaranteed to be the one whose interval actually overlapped a
-// projected occurrence. The precise lookup (project the proposed pattern in the
-// studio timezone, check each occurrence against the relevant resource set,
-// return the first colliding one) is now implemented in describeRecurringConflict
-// (find_recurring_break_conflict, migration 0139). This static string is the
-// safe fallback used only when the projection returns no row (e.g. the colliding
-// reservation was resolved between the failed write and the lookup).
 const RECURRING_BREAK_CONFLICT_MESSAGE =
   "This recurring break overlaps an existing appointment, blocked period, or full-day blockout. Edit or remove the conflicting item first, then try again.";
 
 export async function createRecurringBreakRuleAction(
   formData: FormData,
 ): Promise<BlockActionResult> {
-  // Session client + owner assertion for auth. The RPC EXECUTE grant
-  // is service_role only, so the actual RPC call goes through the
-  // admin client below.
   const { studio, practitioner } = await assertOwnerWithStudio();
-  // Migration 0037: preserve practitioner-supplied capitalization
-  // (e.g. "Dinner") instead of lowercasing: the label is private,
-  // displayed verbatim on the practitioner calendar, and the DB
-  // CHECK is now length-based, not enum-based.
   const label = trimmed(formData.get("label"));
   const days = parseDaysOfWeek(formData.get("days_of_week"));
   const startLocal = trimmed(formData.get("start_local"));
@@ -1208,8 +1014,6 @@ export async function updateRecurringBreakRuleAction(
 ): Promise<BlockActionResult> {
   const { studio } = await assertOwnerWithStudio();
   const id = trimmed(formData.get("id"));
-  // Migration 0037: preserve practitioner-supplied capitalization,
-  // length-only validation; see createRecurringBreakRuleAction.
   const label = trimmed(formData.get("label"));
   const days = parseDaysOfWeek(formData.get("days_of_week"));
   const startLocal = trimmed(formData.get("start_local"));
@@ -1236,10 +1040,6 @@ export async function updateRecurringBreakRuleAction(
     return { ok: false, error: "End time must be after start time." };
   }
 
-  // Load the existing rule by id + authenticated studio first: confirms tenant
-  // ownership and yields the current scope to preserve when the request omits
-  // practitioner_id. Without this, the RPC's p_practitioner_id default (NULL)
-  // would silently widen a scoped rule to studio-wide on every edit.
   const supabase = await createClient();
   const { data: existing, error: loadErr } = await supabase
     .from("studio_recurring_break_rules")
@@ -1256,9 +1056,6 @@ export async function updateRecurringBreakRuleAction(
 
   const horizonEnd = horizonEndDateInStudioTz(studio.timezone);
   const admin = createAdminClient();
-  // p_studio_id is the asserted owner's studio so the RPC cannot
-  // touch a rule outside their tenant even if a tampered request
-  // sent another studio's rule id.
   const { error } = await admin.rpc(
     "update_recurring_break_rule_and_rematerialize",
     {
@@ -1288,8 +1085,6 @@ export async function updateRecurringBreakRuleAction(
       });
       return { ok: false, error: message };
     }
-    // 23514 = enabling / reassigning a scoped rule to an inactive practitioner
-    // (guard_scoped_recurring_rule_capacity, migration 0139).
     if (error.code === "23514") {
       return {
         ok: false,
@@ -1315,8 +1110,6 @@ export async function toggleRecurringBreakRuleActiveAction(
   const active = trimmed(formData.get("active")) === "true";
   if (!id) return { ok: false, error: "Missing rule id." };
 
-  // Owner-visible read via the session client (RLS allows member
-  // SELECT).
   const supabase = await createClient();
   const { data: rule, error: lookupErr } = await supabase
     .from("studio_recurring_break_rules")
@@ -1365,8 +1158,6 @@ export async function toggleRecurringBreakRuleActiveAction(
       });
       return { ok: false, error: message };
     }
-    // 23514 = enabling / saving an active scoped rule whose practitioner is now
-    // inactive (guard_scoped_recurring_rule_capacity, migration 0139).
     if (error.code === "23514") {
       return {
         ok: false,

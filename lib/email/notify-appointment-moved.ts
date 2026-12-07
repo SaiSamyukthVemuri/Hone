@@ -12,24 +12,6 @@ import { emailBookingReference } from "@/lib/email/booking-reference";
 import { withReference } from "@/lib/email/subject-reference";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
 
-// Practitioner Move appointment: the NARROW client "appointment updated" notification.
-//
-// Sent AFTER (and only after) a successful move commit. It reuses the existing safe
-// send primitive (sendEmailSafely) + the stateless HMAC manage/reschedule link
-// (generateCancellationToken, no stored raw token), and NEVER touches the one-time
-// confirmation email/SMS claim slots (reusing them would suppress this move email or
-// overwrite the truth of the original confirmation, per the feature contract). It adds
-// no migration, no new DB column, and no durable outbox.
-//
-// SMS is intentionally NOT sent for a move in this feature: the only SMS send paths
-// claim the one-time "confirmation" slot (which this must not reuse), and a dedicated
-// "moved" SMS type would require a new column/migration (out of scope here). Email is
-// the move notification; SMS delivery for moves is a later, separately-scoped decision.
-//
-// Fail-open + PHI-free: a provider failure returns "degraded" (the appointment stays
-// moved) and records only a safe category signal, never a client identity, appointment
-// content, or raw provider body.
-
 export type MoveNotificationStatus = "sent" | "skipped" | "degraded";
 
 function esc(s: string): string {
@@ -46,7 +28,6 @@ async function safeMoveAlert(studioId: string, appointmentId: string, category: 
       studioId,
       appointmentId,
       route: "lib/email/notify-appointment-moved",
-      // Safe category/code only, no client PII, appointment content, or raw provider body.
       safeDetails: { channel: "email", reason: category },
     });
   } catch {
@@ -54,27 +35,16 @@ async function safeMoveAlert(studioId: string, appointmentId: string, category: 
   }
 }
 
-// Item 7: the move can be a time move, a same-time practitioner reassignment, or
-// both. The email must be TRUTHFUL for each: a reassignment does not claim the
-// time changed. Defaults to "moved" for the pre-Item-7 callers.
 export type MoveNotificationKind = "moved" | "reassigned" | "moved_and_reassigned";
 
-/**
- * The "appointment updated" email, as a pure builder (no I/O), so the subject
- * sweep (tests/lib/email/email-subject-sweep.test.ts) can render every kind.
- */
 export function buildAppointmentMovedEmail(p: {
   kind: MoveNotificationKind;
   studioName: string;
-  // HON-50. The studio's public address, as the confirmation and reminders
-  // show it. Omitted or null (a home-based studio) adds nothing.
   studioAddress?: string | null;
   serviceName: string;
   startsAt: Date;
   timezone: string;
   practitionerName: string | null;
-  // HON-47. Null when the studio does not offer that path online; the line
-  // then names only what IS offered, or how to reach the studio.
   manageUrl: string | null;
   rescheduleUrl: string | null;
   bookingReference: string;
@@ -82,16 +52,11 @@ export function buildAppointmentMovedEmail(p: {
   const { kind, studioName, serviceName, practitionerName, manageUrl, rescheduleUrl } = p;
   const dateStr = localLongDate(p.startsAt, p.timezone);
   const timeStr = formatTimeForStudio(p.startsAt, p.timezone, "12h");
-  // SUBJECT RULE (HIPAA-READY-01, #828): no service, date or time in a
-  // subject. They stay in the body, which names the new time. The booking
-  // reference keeps one booking's updates out of another booking's thread
-  // (Codex 4355360162; tests/lib/email/email-subject-sweep.test.ts).
   let subject: string;
   let headline: string;
   let bodyHtml: string;
   let bodyText: string;
   if (kind === "reassigned") {
-    // Practitioner changed, TIME UNCHANGED, never claim the time moved.
     const who = practitionerName ? `<strong>${esc(practitionerName)}</strong>` : "a different practitioner";
     const whoText = practitionerName ? practitionerName : "a different practitioner";
     subject = `Your appointment with ${studioName} has been updated`;
@@ -112,17 +77,12 @@ export function buildAppointmentMovedEmail(p: {
     bodyText = `Your ${serviceName} appointment at ${studioName} has been moved to ${dateStr} at ${timeStr}. Everything else stays the same.`;
   }
   subject = withReference(subject, p.bookingReference);
-  // HON-50: where the appointment is, under the details it belongs to.
   const studioAddress = p.studioAddress?.trim() || null;
   if (studioAddress) {
     bodyHtml += `<br/><br/>${esc(studioAddress)}`;
     bodyText += `\n\n${studioAddress}`;
   }
 
-  // PREVIEW RULE (HIPAA-READY-01, #828): a client that strips the preheader
-  // filler previews the first body text, so the body opens with a lead that
-  // names only the studio. The client's name is not repeated; the service and
-  // the new time follow the lead.
   const lead = `${studioName} has updated your appointment. The details are below.`;
   const changeHtml =
     manageUrl && rescheduleUrl
@@ -178,7 +138,7 @@ export async function notifyAppointmentMoved(
       .eq("id", input.appointmentId)
       .eq("studio_id", input.studioId)
       .maybeSingle();
-    if (!data) return "degraded"; // could not re-load the moved appointment
+    if (!data) return "degraded";
     const row = data as unknown as {
       id: string;
       starts_at: string;
@@ -195,22 +155,15 @@ export async function notifyAppointmentMoved(
     };
 
     const email = row.client?.email ?? null;
-    if (!email) return "skipped"; // no client email on file -> nothing to send
+    if (!email) return "skipped";
 
     const tz = row.studio?.timezone ?? "America/Toronto";
     const start = new Date(row.starts_at);
     const serviceName = row.service?.name ?? "your appointment";
     const studioName = row.studio?.name ?? "the studio";
-    // Post-commit row → the NEW practitioner. Never an id or an email address
-    // (HON-48): a blank or email-shaped name reads "your practitioner"; no
-    // practitioner at all falls back to neutral phrasing.
     const practitionerName = clientFacingPractitionerName(row.practitioner);
 
-    // Stateless HMAC token (no stored raw token) → the neutral manage + reschedule links.
     const token = generateCancellationToken(row.id, start);
-    // HON-47. The studio's client self-service policy decides which links this
-    // email may carry. An unreadable policy withdraws them all: the email still
-    // delivers, with the contact line, rather than linking into a refusal.
     const policyRead = await loadClientSelfServicePolicy(admin, input.studioId);
     const policy = policyRead.ok ? policyRead.policy : null;
     const manageUrl =
@@ -246,7 +199,6 @@ export async function notifyAppointmentMoved(
       text,
     });
     if (res.ok) return "sent";
-    // Provider failure → degraded + a safe category signal (never the raw provider error).
     await safeMoveAlert(input.studioId, input.appointmentId, res.retryable ? "provider_retryable" : "provider_permanent");
     return "degraded";
   } catch (e) {

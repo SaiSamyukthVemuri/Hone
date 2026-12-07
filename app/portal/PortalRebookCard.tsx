@@ -14,30 +14,6 @@ import {
   loadPortalRebookSlotsAction,
 } from "./rebook-actions";
 
-// EMERG-PORTAL-REBOOK-01 — "Book another appointment" for a signed-in client.
-//
-// THE THIRD SIDE OF A TRIANGLE THAT HAD TWO. `/book/<slug>` sends a returning
-// client to the portal, and the portal could only manage appointments that
-// already existed. There was no way back to booking.
-//
-// WHAT THIS COMPONENT DELIBERATELY DOES NOT COLLECT: email, name, phone, or any
-// client identifier. It posts a service, a start time and an optional note.
-// Identity is resolved server-side from the portal session, which is the
-// property the whole unit rests on — see rebook-actions.ts. Adding an identity
-// field here would be the regression, so its absence is the contract and
-// tests/source-guards/portal-rebook-identity.test.ts pins it.
-//
-// THIS IS A CAPABILITY, NOT A TASK. It renders wherever the portal puts it,
-// independently of whether the client currently owes paperwork — an established
-// client with nothing outstanding is exactly the person most likely to want it.
-// The "is it rendered at all" decision belongs to the page and is pinned there.
-//
-// The slot list is fetched through a server action rather than rendered ahead
-// of time: availability moves, and a list baked into the page at request time
-// would invite a stale pick. The server re-checks the chosen start against the
-// same public authority, and the database re-checks it again under the studio
-// lock.
-
 type Service = {
   id: string;
   name: string;
@@ -65,9 +41,7 @@ export function PortalRebookCard({
 }: {
   services: readonly Service[];
   timezone: string;
-  /** Today in the STUDIO's calendar, resolved server-side. */
   minDate: string;
-  /** The last date inside the studio's public booking horizon. */
   maxDate: string;
   studioName: string;
 }) {
@@ -76,88 +50,31 @@ export function PortalRebookCard({
   const [serviceId, setServiceId] = useState<string>(services[0]?.id ?? "");
   const [date, setDate] = useState<string>(minDate);
   const [slots, setSlots] = useState<Slot[]>([]);
-  // WHY THE OUTCOME IS TRACKED SEPARATELY FROM THE LIST. An empty list has
-  // two causes with opposite meanings: the day really has no times, or the
-  // read did not answer. Collapsing both into `slots.length === 0` renders
-  // "No times are available on that date" after a failed read — which is the
-  // exact false statement the server-side failure propagation exists to stop.
   const [slotLoad, setSlotLoad] = useState<
     "idle" | "loading" | "loaded" | "failed"
   >("loading");
-  // THE ONE PREDICATE EVERY AVAILABILITY CONCLUSION HANGS OFF, stated
-  // positively and used positively. Reading it off `slotLoad` at each site
-  // invited the mistakes: the useful question is not "which state is it" but
-  // "did we actually read this day", and a negative form (`!== "failed"`) is
-  // one new state away from being wrong. It is also what makes the source rule
-  // tractable — "is this conclusion inside something that requires
-  // `dayWasRead`" is a question about one identifier on the TRUE side, not a
-  // judgement about which branch of which comparison implies what.
   const dayWasRead = slotLoad === "loaded";
   const [picked, setPicked] = useState<Slot | null>(null);
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [noneInHorizon, setNoneInHorizon] = useState(false);
-  // Bumping this re-runs the ONE slot effect below. It exists so a refusal
-  // can ask for a refresh WITHOUT starting a second, parallel slot load that
-  // would carry the service/date captured when the submit began.
   const [slotReloadNonce, setSlotReloadNonce] = useState(0);
   const [done, setDone] = useState<Confirmation | null>(null);
   const [loadingSlots, startLoadingSlots] = useTransition();
   const [findingNext, startFindingNext] = useTransition();
   const [booking, startBooking] = useTransition();
 
-  // ONE PRESS, ONE ATTEMPT. `useTransition`'s pending flag disables the button,
-  // but a second activation dispatched in the same tick (a double click, a
-  // repeated Enter, an assistive-tech double activation) can still reach this
-  // handler before React re-renders. The ref closes that window synchronously.
-  // It is released again on a REFUSAL — "that time is gone" is meant to be
-  // retried — and deliberately not on success, where the form is replaced.
-  //
-  // THE DURABLE GUARANTEE IS NOT THIS REF. `create_public_appointment` takes the
-  // studio lock, re-derives the slot grid and re-checks the overlap constraint,
-  // so a second submission for the same instant is refused BY THE DATABASE even
-  // if two browsers press at once. This only spares the client a pointless round
-  // trip and a confusing second error.
   const submittedRef = useRef(false);
 
-  // THE SELECTION MUST NOT MOVE UNDERNEATH AN IN-FLIGHT REQUEST. Both the
-  // booking and the next-available search read the service and the date when
-  // they START and act on them when they FINISH, so anything the client changes
-  // in between opens a gap between what was asked and what is applied.
   const inFlight = booking || findingNext;
 
-  // The CURRENT selection, readable from inside an async closure that captured
-  // an older one. Written from an effect rather than during render, so nothing
-  // mutates a ref while React is rendering.
   const selectionRef = useRef({ serviceId, date });
   useEffect(() => {
     selectionRef.current = { serviceId, date };
   }, [serviceId, date]);
 
-  // Any change to the service or date invalidates the slot list. Leaving a
-  // stale list on screen would let someone submit a time that was offered for a
-  // different service — refused by the server, but confusing to read.
-  //
-  // IT IS ALSO THE ONLY SLOT LOADER. A refusal that wants fresh times bumps
-  // `slotReloadNonce` rather than calling the action itself: a second call sited
-  // in the submit handler would close over the service and date as they were
-  // when the submit STARTED, and writing its answer back could show one
-  // service's times under another's if the client changed the selection while
-  // the booking was in flight. Here the values are always the current ones, and
-  // the cancellation flag retires any answer that arrives after they move.
-  //
-  // The error is NOT cleared here. Clearing it would wipe "that time is no
-  // longer available" the moment the refusal asked for the refresh that proves
-  // it. Changing the service or the date clears it instead, which is the moment
-  // it actually stops being true.
   useEffect(() => {
     if (!serviceId || !date) {
-      // NOTHING IS SELECTED, SO NEITHER AVAILABILITY CONCLUSION IS TRUE. This
-      // branch used to return BEFORE the resets below, leaving `slotLoad` on
-      // its previous `loaded` and `noneInHorizon` on a previous verdict — so
-      // clearing the date rendered "No times are available on that date" for a
-      // date that no longer existed. An early return must still leave the state
-      // it skipped in a coherent place.
       setSlots([]);
       setPicked(null);
       setSlotLoad("idle");
@@ -167,14 +84,8 @@ export function PortalRebookCard({
     let cancelled = false;
     setPicked(null);
     setNoneInHorizon(false);
-    // Set synchronously, so a reload never shows the previous run's verdict.
     setSlotLoad("loading");
     startLoadingSlots(async () => {
-      // A REJECTED ACTION MUST NOT REACH THE ERROR BOUNDARY. An unhandled
-      // rejection inside this transition propagates to the route boundary and
-      // can replace the whole portal page — for a transient network blip on a
-      // background slot fetch. It is caught and reported like any other
-      // unavailable, honouring the same cancellation flag.
       let res: Awaited<ReturnType<typeof loadPortalRebookSlotsAction>> | null = null;
       try {
         res = await loadPortalRebookSlotsAction({ serviceId, date });
@@ -206,17 +117,12 @@ export function PortalRebookCard({
 
   function onNextAvailable() {
     if (!serviceId) return;
-    // NOTHING SENSIBLE TO SEARCH FROM. The control is disabled in this state,
-    // so this is the second line of defence rather than the first.
     const fromDate = nextCalendarDay(date);
     if (fromDate === null) return;
     setError(null);
     setNoneInHorizon(false);
-    // The selection this search is ABOUT, captured before it starts.
     const asked = { serviceId, date };
     startFindingNext(async () => {
-      // Same containment as the slot fetch: a rejected action here would reach
-      // the route's error boundary instead of the card's own error line.
       let res: Awaited<
         ReturnType<typeof loadPortalRebookNextAvailableAction>
       > | null = null;
@@ -224,21 +130,11 @@ export function PortalRebookCard({
       try {
         res = await loadPortalRebookNextAvailableAction({
           serviceId: asked.serviceId,
-          // Walk forward from the day AFTER the one on screen, so pressing this
-          // repeatedly keeps advancing instead of re-finding the same date.
           fromDate,
         });
       } catch {
         rejected = true;
       }
-      // A SUPERSEDED ANSWER IS DISCARDED, WHOLE. The controls are inert while
-      // this runs, so the selection should not have moved — but if it did, this
-      // answer is about service A and would move service B to a date that is
-      // not its next available one, or overwrite a date the client just picked
-      // by hand. Every branch below is about `asked`, so the guard covers the
-      // error and the none-in-horizon verdict too, not only the date.
-      // The staleness guard runs ONCE, before every branch — including the
-      // rejection branch, which is about `asked` exactly as the others are.
       const now = selectionRef.current;
       if (now.serviceId !== asked.serviceId || now.date !== asked.date) return;
       if (rejected || res === null) {
@@ -264,10 +160,6 @@ export function PortalRebookCard({
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (submittedRef.current) return;
-    // A NEXT-AVAILABLE SEARCH IS IN FLIGHT, so the date on screen is about to
-    // move. Submitting now books the slot the client picked for the PREVIOUS
-    // date while the UI is visibly looking for a later one. The button is
-    // disabled in this state; this covers a keyboard submit that bypasses it.
     if (inFlight) return;
     if (!picked || !serviceId) {
       setError("Please choose a time first.");
@@ -277,7 +169,6 @@ export function PortalRebookCard({
     submittedRef.current = true;
 
     const fd = new FormData();
-    // CHOICES ONLY — no identity travels with this request.
     fd.set("serviceId", serviceId);
     fd.set("startsAt", picked.start);
     fd.set("notes", notes.trim());
@@ -288,19 +179,11 @@ export function PortalRebookCard({
       try {
         res = await bookAnotherAppointmentAction(fd);
       } catch {
-        // THE LATCH MUST NOT SURVIVE A REJECTION. A transient network failure or
-        // an unexpected pre-commit exception rejects the action rather than
-        // returning a structured refusal. React clears the pending flag, so the
-        // button looks usable again — but without this the latch stays set and
-        // every later press returns at it, leaving the client unable to book
-        // until they reload the page. Nothing was committed on this path, so the
-        // honest answer is retryable copy.
         submittedRef.current = false;
         setError(PORTAL_REBOOK_GENERIC_REFUSAL);
         return;
       }
       if (!res.ok) {
-        // A refusal is retryable, so the one-press latch is released.
         submittedRef.current = false;
         if (res.code === "session_expired") {
           router.push("/portal/login");
@@ -308,9 +191,6 @@ export function PortalRebookCard({
         }
         setError(res.error);
         if (res.code === "slot_taken") {
-          // The time is gone. Ask the ONE loader above for fresh times against
-          // whatever is selected NOW, rather than loading them here against a
-          // selection that may already have moved.
           setPicked(null);
           setSlotReloadNonce((n) => n + 1);
         }
@@ -350,16 +230,9 @@ export function PortalRebookCard({
   if (services.length === 0) return null;
 
   if (done) {
-    // TRUTHFUL ACKNOWLEDGEMENT. The narrative comes from the SAME pure builder
-    // the public booking confirmation uses, so the two surfaces cannot drift
-    // into describing one provider outcome two different ways. The management
-    // link is unconditional: it is the client's guaranteed path to this
-    // appointment and depends on no provider.
     const copy = buildBookingConfirmationCopy({
       emailStatus: done.emailStatus,
       email: done.email ?? "the address on file",
-      // The card links to /manage (manageUrl is always present here), and the
-      // studio's own flags decide which email links exist.
       selfService: { ...done.selfService, manageLink: true },
     });
     return (
@@ -467,30 +340,6 @@ export function PortalRebookCard({
         </div>
       </label>
 
-      {/* HORIZON EXHAUSTION IS TWO DIFFERENT FACTS, and saying the stronger
-          one while bookable times are on screen is simply false.
-
-          "Next available" searches forward from the day AFTER the one
-          displayed. So a null answer on a day that HAS times means only that
-          there is nothing LATER — not that the studio has nothing. The single
-          sentence this replaced said "No open times left in <studio>'s booking
-          window" directly above a list of still-bookable slots.
-
-          Both sentences are the PUBLIC picker's own, verbatim
-          (app/book/[slug]/PublicBookForm.tsx), which already distinguishes
-          these two states. A second voice for the same fact is how the two
-          surfaces start disagreeing. */}
-      {/* AND THE CONCLUSION NEEDS A SUCCESSFULLY READ DAY TO STAND ON.
-          `slots.length === 0` has the SAME two causes it had one paragraph
-          above: the day is genuinely empty, or its read failed. Branching the
-          horizon copy on the list alone therefore reintroduced the very defect
-          the `slotLoad` state was added to kill — a failed current-day read
-          followed by a null forward search announced that the whole booking
-          window is empty, on the strength of a day nobody managed to read.
-
-          So the horizon claim renders only from a LOADED day. After a failed
-          read the error line already says what happened, which is the true
-          thing to say; characterising the window is not available to us. */}
       {noneInHorizon && dayWasRead && (
         <p
           data-testid="portal-rebook-none-in-horizon"

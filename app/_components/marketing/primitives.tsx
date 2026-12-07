@@ -5,11 +5,6 @@ import { MarketingAnalytics } from "./MarketingAnalytics";
 import { BackToTop, BACK_TO_TOP_TARGET_ID } from "./BackToTop";
 import { marketingSans } from "./fonts";
 
-// Marketing design-system primitives (server components). These encapsulate the
-// type scale, spacing rhythm, and the single mineral-teal accent so pages stay
-// declarative. Tokens resolve to app/globals.css `@theme` colors
-// (bg-paper / text-ink / text-mineral / bg-band / border-hairline …).
-
 const displayStyle = (
   clamp: string,
   extra?: CSSProperties,
@@ -22,7 +17,6 @@ const displayStyle = (
   ...extra,
 });
 
-/** Page wrapper, applies the marketing surface (font + paper background). */
 export function MarketingSurface({
   children,
   className = "",
@@ -43,7 +37,6 @@ export function MarketingSurface({
   );
 }
 
-/** Centered content column. `size="prose"` narrows for long-form reading. */
 export function Container({
   children,
   className = "",
@@ -53,18 +46,12 @@ export function Container({
   className?: string;
   size?: "default" | "prose" | "wide";
 }) {
-  // One coherent fluid shell for header/hero/sections/footer (`default` +
-  // `wide`); a narrower reading shell for long-form articles (`prose`). Widths
-  // are defined in app/globals.css so every route shares the same edges.
   const shell = size === "prose" ? "mk-shell-reading" : "mk-shell";
   return <div className={`${shell} ${className}`}>{children}</div>;
 }
 
 type Tone = "paper" | "warm" | "band";
 
-/** A vertical-rhythm section. `tone="band"` is the one dark comparison band.
- *  Padding is the site-wide `--mk-section-pad` (app/globals.css), so every
- *  marketing page shares one rhythm instead of each section choosing its own. */
 export function Section({
   children,
   id,
@@ -93,9 +80,6 @@ export function Section({
   );
 }
 
-/** Short label above a heading, in sentence case. It names what the block is
- *  about; it is not decoration, so it is set as words rather than as a tracked
- *  all-caps device (MKT-03 retired the uppercase treatment site-wide). */
 export function Eyebrow({
   children,
   onBand = false,
@@ -116,31 +100,12 @@ export function Eyebrow({
   );
 }
 
-// ONE TYPE SCALE FOR EVERY MARKETING PAGE (MKT-03 revision 2). The H1 ran
-// 64-72px at a 1.02 line height: Instrument Sans' ascenders and descenders
-// nearly met between lines, five-line headlines filled a half-width hero, and
-// each page's opening sat at a different size. Now every page's H1 shares one
-// clamp, and every heading has room for its glyphs:
-//
-//   H1  Display    34 -> 52px   line-height 1.1
-//   H2  Title      28 -> 40px   line-height 1.14
-//   H3  Subtitle   18 -> 21px   line-height 1.3
-//
-// REVISION 3 BROUGHT THE H1 DOWN TO 48-52PX ON A DESKTOP (it reached 58px at
-// 1440). At 58px the homepage headline needed most of the shell's width for two
-// lines, so nothing could sit beside it and the film was pushed below the
-// first screen. The ceiling is 52px, reached at about 1510px; a 1280px laptop
-// gets 48px and 1440 gets 51px. It is still one clamp for every page.
-//
-// The values are fluid between the widths that matter (320, 768, 1024, 1440),
-// and the guard in tests/app/marketing-desktop.test.ts pins the scale.
 export const TYPE_SCALE = {
   display: "clamp(2.125rem, 1.6rem + 1.75vw, 3.25rem)",
   title: "clamp(1.75rem, 1.45rem + 1.25vw, 2.5rem)",
   subtitle: "clamp(1.125rem, 1.06rem + 0.3vw, 1.3125rem)",
 } as const;
 
-/** Page H1. The same size on every marketing page. */
 export function Display({
   children,
   className = "",
@@ -158,7 +123,6 @@ export function Display({
   );
 }
 
-/** Section heading (H2). */
 export function Title({
   children,
   as = "h2",
@@ -182,7 +146,6 @@ export function Title({
   );
 }
 
-/** Sub-heading / row title (H3). */
 export function Subtitle({
   children,
   as = "h3",
@@ -206,7 +169,6 @@ export function Subtitle({
   );
 }
 
-/** Lead / body paragraph. */
 export function Lede({
   children,
   onBand = false,
@@ -227,7 +189,6 @@ export function Lede({
   );
 }
 
-/** 1px hairline separator. */
 export function Hairline({
   className = "",
   strong = false,
@@ -250,7 +211,6 @@ export function Hairline({
   );
 }
 
-/** Small teal-wash chip/pill. */
 export function Chip({ children }: { children: ReactNode }) {
   return (
     <span className="inline-flex items-center rounded-full bg-wash px-3 py-1 text-[0.8125rem] font-medium text-[color:var(--color-mineral-deep)]">
@@ -261,19 +221,6 @@ export function Chip({ children }: { children: ReactNode }) {
 
 type CTAVariant = "primary" | "secondary" | "outline";
 
-/**
- * Walkthrough or nav CTA. Renders a Link. `event` is a privacy-safe analytics
- * event name (from lib/marketing/content ANALYTICS_EVENTS) attached as
- * data-event; no PII is ever attached here.
- *
- * ONE FILLED BUTTON PER VIEW. `primary` is the walkthrough request, the one
- * conversion. Everything else on the same screen is `outline` (the header) or
- * `secondary` (an underlined text action), so the filled button is never
- * competing with a copy of itself.
- *
- * FOCUS IS AN OUTLINE, NOT A RING (DESIGN LAW 6). A box-shadow ring vanishes
- * in forced-colours mode; an outline is redrawn in the system colour.
- */
 export function CTAButton({
   href,
   children,

@@ -4,11 +4,6 @@ import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// OWNER-ONLY BY DESIGN (see page.tsx): a configurable staff "reassign" permission must not reach this action.
-// Sam 1 Nov: an existing assignment changes ONLY when the owner explicitly confirms a correction, and the
-// change is audited (the command writes a 'reassigned' audit row with the previous and new practitioner:
-// 0220 move_appointment_core). No client email is sent: this corrects an internal record, the time is unchanged.
-
 export type CheckReassignResult = { ok: true } | { ok: false; error: string };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -35,18 +30,12 @@ export async function reassignOpenAppointmentAction(formData: FormData): Promise
   if (appt.status !== "confirmed") return { ok: false, error: "This appointment is no longer open. Refresh the page to see its current state." };
   if (appt.practitioner_id === targetId) return { ok: false, error: "That practitioner is already recorded." };
   if (new Date(appt.starts_at as string).getTime() <= Date.now()) {
-    // The reviewed command only covers appointments whose time has not come. A past-date, unfinished one needs
-    // a separately reviewed command that does not exist yet; nothing is changed. (A past date is not a recorded
-    // treatment start, so the wording does not claim the visit began.)
     return {
       ok: false,
       error: "This appointment's date has passed, so its practitioner is not changed here. Refresh the page to see its current state, or open the appointment to complete it.",
     };
   }
 
-  // A linked live session is the record that treatment began, whatever the date. Re-read it here (the page's phase can be
-  // stale, or the request hand-made): reassigning would make the appointment's practitioner disagree with the chart's performer.
-  // A failed read refuses (fail closed).
   const { count: sessionCount, error: sessionErr } = await admin
     .from("sessions")
     .select("id", { count: "exact", head: true })
@@ -61,8 +50,6 @@ export async function reassignOpenAppointmentAction(formData: FormData): Promise
     };
   }
 
-  // The command skips the target's active check for an owner actor in a capacity-OFF studio (0220, 0152), so the
-  // dropdown is not enough: check on the server that the target is an ACTIVE practitioner of THIS studio.
   const { data: target } = await admin
     .from("practitioners")
     .select("id, active")

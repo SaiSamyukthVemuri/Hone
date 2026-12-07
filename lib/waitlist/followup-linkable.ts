@@ -1,18 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FollowUpRow } from "./followups-owner";
 
-// 0325 — which of a person's EXISTING appointments an owner may link to their open follow-up. Read with the owner's RLS-scoped client, after the
-// page's owner check. The database decides eligibility (same studio, same client email as the entry, not cancelled, not already linked); this only
-// matches clients on clients.normalized_email (0032: case-folded, trimmed), so a stored mixed-case address still matches; it offers the person's own upcoming, non-cancelled appointments so the owner never types an id. Labels are a date and time only: no name, no service.
 export type LinkableAppointment = { id: string; label: string };
-/** `more` is true when the person has more eligible appointments than are offered: the card then says which ones are shown. */
 export type LinkableList = { items: LinkableAppointment[]; more: boolean };
 
-// Per person, newest-BOOKED first (created_at), so the booking the owner has just made with "Book now" is always among them, however many earlier
-// appointments the person has. One extra row is read to know whether more exist.
 export const CAP_APPOINTMENTS = 10;
-// Id lists stay short URLs, and per-person appointment reads run a few at a time. EVERY displayed open follow-up gets its candidates: nothing is
-// capped by position, so the 25th card has the same Link booking control as the first.
 const ID_CHUNK = 50;
 const PARALLEL = 10;
 
@@ -55,7 +47,6 @@ export async function loadLinkableAppointments(
     }
     const allClientIds = [...new Set([...clientIdsByEmail.values()].flat())];
     if (allClientIds.length === 0) return out;
-    // One bounded read PER PERSON, so one client with many upcoming appointments can never starve another's candidates.
     const apptsByClient = new Map<string, { appts: Array<{ id: string; starts_at: string; created_at: string }>; more: boolean }>();
     for (const part of chunks(allClientIds, PARALLEL)) {
       const results = await Promise.all(

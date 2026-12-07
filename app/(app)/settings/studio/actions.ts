@@ -15,9 +15,6 @@ function nullableString(value: FormDataEntryValue | null): string | null {
   return trimmed.length === 0 ? null : trimmed;
 }
 
-// Migration 0040: closed preset list for the birthday reminder accent.
-// Validated server-side; an unknown/absent value falls back to 'purple'
-// (the column default), never an arbitrary string.
 const BIRTHDAY_COLOR_VALUES: ReadonlyArray<BirthdayReminderColor> = [
   "purple",
   "orange",
@@ -34,11 +31,6 @@ function parseBirthdayColor(
     : null;
 }
 
-// Studio details: the name and the legal entity name ONLY. The studio-wide
-// display preferences (birthday colour, time format) are written by
-// updateStudioDisplayPreferencesAction below. This action must never read or
-// write them: it used to default both when absent (12h, purple), so a form that
-// merely omitted the fields would have reset a saved choice.
 export async function updateStudioAction(formData: FormData): Promise<ActionResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") {
@@ -73,11 +65,6 @@ export type StudioDisplayPreferencesResult =
   | { ok: true }
   | { ok: false; error: string };
 
-// Studio-wide display preferences (Calendar > Display preferences, "Applies to
-// the whole studio."). Owner-only, enforced here and by RLS "studios: owners
-// update". Writes ONLY birthday_reminder_color and time_format_preference.
-// Both values must be present and valid: a partial or crafted POST is refused
-// rather than silently defaulted over a saved value.
 export async function updateStudioDisplayPreferencesAction(
   formData: FormData,
 ): Promise<StudioDisplayPreferencesResult> {
@@ -93,16 +80,11 @@ export async function updateStudioDisplayPreferencesAction(
   }
 
   const supabase = await createClient();
-  // ONE statement for both columns, so a failure leaves neither written (an
-  // atomic pair, not "the colour saved, the time format not").
   const { error } = await supabase
     .from("studios")
     .update({ birthday_reminder_color: color, time_format_preference: rawTimeFormat })
     .eq("id", studio.id);
   if (error) {
-    // 0109 is applied on every database (hosted history is complete below it),
-    // so a missing time_format_preference column is a real error here, never a
-    // reason to report "Saved" for a write that stored only the colour.
     return { ok: false, error: userFacingDbFailure("save the display preferences", error, "update_studio_display_prefs_failed") };
   }
 
@@ -130,36 +112,17 @@ export async function setStudioEmailSettingsAction(
     };
   }
 
-  // P0 (Blocker 1): the two no-show toggles are server-side force-off
-  // for the entire duration of the pre-Stripe hardening pass. A
-  // disabled checkbox in the UI is not a security boundary; a crafted
-  // server-action POST must not be able to re-enable the unsafe
-  // automatic no-show workflow. We literally ignore the submitted
-  // form values for these two fields and ALWAYS write `false`. The
-  // EmailSettingsForm.tsx UI is wired to match (force-OFF display).
-  //
-  // This branch removes the toggle's submit pathway entirely. The
-  // toggles can be re-enabled in a subsequent migration / branch
-  // only after the safe lifecycle redesign (ends_at + grace,
-  // claim-token, duplicate-send protection) ships and is approved.
   const supabase = await createClient();
   const { error } = await supabase
     .from("studios")
     .update({
       send_confirmation_emails: readBool(formData, "send_confirmation_emails"),
-      // Migration 0047: practitioner new-booking notification toggle.
-      // Default at the DB level is true; this form always writes the
-      // explicit value the practitioner toggled, so a missing key here
-      // would persist false (which is the intended off behavior).
       notify_practitioner_on_new_booking: readBool(
         formData,
         "notify_practitioner_on_new_booking",
       ),
       send_24h_reminders: readBool(formData, "send_24h_reminders"),
       send_2h_reminders: readBool(formData, "send_2h_reminders"),
-      // Migration 0186. Independent of the two reminder toggles above: a
-      // studio may run intake reminders with appointment reminders off, and
-      // the cron then sends the intake nudge standalone in the same window.
       send_intake_reminders: readBool(formData, "send_intake_reminders"),
       auto_mark_no_shows: false,                  // FORCE-OFF (Blocker 1)
       send_no_show_followup: false,               // FORCE-OFF (Blocker 1)
@@ -184,18 +147,6 @@ export async function setStudioEmailSettingsAction(
   revalidatePath("/settings/studio", "layout");
   return { ok: true };
 }
-
-// ---------------------------------------------------------------------------
-// setClientSelfServiceAction (HON-47)
-// ---------------------------------------------------------------------------
-// Owner-only. Writes exactly the two 0234 flags on the CALLER'S studio and
-// nothing else: the studio id comes from the signed-in owner's session, never
-// from the form. Both values must be the literal "true" or "false"; anything
-// else is refused rather than coerced, so a crafted POST cannot flip a flag by
-// omission. The RLS policy "studios: owners update" is the second wall.
-//
-// Reminders, postcare and every other studio setting are untouched: this action
-// never reads or writes them, and they never read these flags.
 
 export async function setClientSelfServiceAction(
   formData: FormData,
@@ -236,8 +187,6 @@ export async function setClientSelfServiceAction(
   return { ok: true };
 }
 
-/** The selected studio comes from the authenticated session, never the form.
- * The database command independently verifies ownership of that studio. */
 export async function setStudioManagedAppointmentsAction(formData: FormData): Promise<EmailSettingsResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false, error: "Only studio owners can change appointment management." };
@@ -252,18 +201,6 @@ export async function setStudioManagedAppointmentsAction(formData: FormData): Pr
   revalidatePath("/settings/studio", "layout");
   return { ok: true };
 }
-
-// ---------------------------------------------------------------------------
-// updateStudioPostcareAction
-// ---------------------------------------------------------------------------
-// Saves per-studio postcare email content. Owner-only. All four fields
-// are nullable; blank input persists as NULL. Validates only that
-// review_url is a sane http(s) URL when set; the body text fields are
-// passed through verbatim (Hone never invents medical advice).
-//
-// Does NOT enable any auto-send behavior. The "Send postcare" button
-// on the appointment page is the only send trigger. See
-// app/(app)/calendar/actions.ts sendPostcareEmailAction.
 
 const POSTCARE_REVIEW_URL_RE = /^https?:\/\/[^\s]+$/;
 
@@ -286,18 +223,9 @@ export async function updateStudioPostcareAction(
   if (reviewUrl && !POSTCARE_REVIEW_URL_RE.test(reviewUrl)) {
     return actionFailed("The review link must be a full web address starting with https://. Fix it, or clear the field.");
   }
-  // Migration 0048: optional override for the review prompt wording.
-  // Stored verbatim; rendered only when reviewUrl is set; no discount /
-  // reward / completion tracking attached.
   const reviewPromptText = nullableString(
     formData.get("postcare_review_prompt_text"),
   );
-  // Migration 0048: optional business contact email rendered in the
-  // postcare email Contact line. Blank → fall back to owner_email at
-  // render time (see lib/email/send-appointment.ts postcareContactEmail).
-  // Light validation only; requiring it to look like an email keeps
-  // common typos from silently shipping in client-facing copy without
-  // adding a heavy dependency.
   const contactEmail = nullableString(formData.get("postcare_contact_email"));
   if (contactEmail) {
     const looksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail);
@@ -322,11 +250,6 @@ export async function updateStudioPostcareAction(
     return actionFailed(userFacingDbFailure("save the postcare settings", error, "update_studio_postcare_failed"));
   }
 
-  // Migration 0110: postcare delivery mode (manual | auto_on_complete). Written
-  // SEPARATELY + best-effort so that, in the window after this code deploys but
-  // before 0110 is applied, the rest of postcare settings still save. Any error
-  // OTHER than "column does not exist" is surfaced. Once 0110 is applied this is
-  // a normal write.
   const deliveryMode =
     formData.get("postcare_delivery_mode") === "auto_on_complete"
       ? "auto_on_complete"
@@ -344,31 +267,11 @@ export async function updateStudioPostcareAction(
     return actionFailed(userFacingDbFailure("save the postcare delivery mode", modeError, "update_studio_postcare_mode_failed"));
   }
 
-  // F4: the form is rendered on /settings/intake, so that page must refresh too.
   revalidatePath("/settings/studio", "layout");
   revalidatePath("/settings/forms", "layout");
   return ACTION_OK;
 }
 
-// ---------------------------------------------------------------------------
-// updateStudioPolicyAction (C2a-core)
-// ---------------------------------------------------------------------------
-// Saves the studio's cancellation / no-show policy text. Owner-only.
-// Both text fields are nullable; blank input persists as NULL.
-//
-// Version bookkeeping: policy_version + policy_updated_at are bumped
-// ONLY when the saved text actually differs from what's currently on
-// the row. A no-op save (e.g. owner clicks Save without editing) does
-// not advance the version, which keeps version stable as the future
-// `payment_consents.policy_version` reference.
-//
-// Does NOT:
-//   - enable card-on-file or write to require_card_on_file
-//   - touch studio_payment_settings
-//   - write payment_consents rows (no consent collection exists yet)
-//   - change booking, appointment, or session behavior
-//   - send any email
-// ---------------------------------------------------------------------------
 export async function updateStudioPolicyAction(
   formData: FormData,
 ): Promise<ActionResult> {
@@ -384,8 +287,6 @@ export async function updateStudioPolicyAction(
 
   const supabase = await createClient();
 
-  // Read the current values to decide whether to bump policy_version.
-  // Same-text saves leave version + timestamp untouched.
   const { data: current, error: readErr } = await supabase
     .from("studios")
     .select("cancellation_policy_text, no_show_policy_text, policy_version, policy_updated_at")

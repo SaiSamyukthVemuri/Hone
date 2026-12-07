@@ -3,20 +3,6 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/admin";
 
-// HON-57: platform-operator runtime probe (CVE-2026-111497 verification).
-//
-// Returns the Node version of the function instance that served the request,
-// so an operator can read it on production. Version metadata only; it reads
-// no table and holds no service-role client. See docs/ops/runtime-probe.md for
-// the procedure and for what one reading does and does not prove.
-//
-// The gate is the same ADMIN_EMAILS allowlist the /admin surface uses
-// (lib/admin.ts isAdmin, fail-closed in production when the variable is unset
-// or empty). Every refusal is the same 404 with an empty body: anonymous (if
-// the middleware ever lets one through), a non-admin, a missing email, an auth
-// error returned by getUser, and anything thrown while resolving the user. A
-// refusal never carries version metadata or exception text.
-
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;

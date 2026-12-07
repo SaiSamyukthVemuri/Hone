@@ -21,15 +21,9 @@ type Status =
   | { kind: "sent" }
   | { kind: "error"; message: string };
 
-// The checkbox is an IDENTITY / invitation confirmation, not legal acceptance,
-// Hone is invite-only and this gate just confirms the person is using their
-// invited address (the current Terms/Privacy versions are confirmed later, when
-// they actually join a studio). The un-ticked-box error must say THAT, never
-// "agree to the Terms of Service and Privacy Policy".
 const CONFIRM_INVITED_EMAIL_MESSAGE =
   "Confirm that you're using the email address your studio invitation was sent to.";
 
-// Both options come from the server page (lib/auth/sign-in-options.ts). Production: Google shown, code entry off.
 export type LoginFormProps = { googleEnabled: boolean; codeEntryEnabled: boolean };
 
 export default function LoginForm({ googleEnabled, codeEntryEnabled }: LoginFormProps) {
@@ -66,11 +60,6 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled }: LoginForm
     }
     setStatus({ kind: "sending" });
 
-    // PR #189 (pilot safety): the magic-link request goes through a
-    // server action that gates auth-user creation on a pending
-    // invitation (shouldCreateUser=false for everyone else). Hone is
-    // invite-only during the pilot; uninvited unknown emails see the
-    // same generic "sent" state and no account or studio is created.
     const result = await requestPractitionerMagicLinkAction(email);
     if (!result.ok) {
       setStatus({ kind: "error", message: result.error });
@@ -86,7 +75,6 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled }: LoginForm
       return;
     }
     setStatus({ kind: "verifying" });
-    // On success the action redirects (the same landing as the emailed link); it only returns on failure, with fixed copy.
     const result = await verifyLoginCodeAction(email, code);
     setStatus({ kind: "error", message: result.error });
   }
@@ -124,9 +112,6 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled }: LoginForm
           Sign in to Hone
         </h1>
 
-        {/* PR #253: Hone is invite-only for supervised studios. This is a
-            sign-IN page, not self-serve signup; uninvited emails create no
-            account or studio. */}
         <p
           className="mb-10 text-center text-[14px] leading-[1.55]"
           style={{ color: PALETTE.muted }}
@@ -326,9 +311,6 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled }: LoginForm
 }
 
 function GoogleGIcon() {
-  // Official multicolor Google G. Google's brand guidelines require the
-  // multicolor mark when present, so this is the one place the no-color
-  // rule yields.
   return (
     <svg
       width="18"

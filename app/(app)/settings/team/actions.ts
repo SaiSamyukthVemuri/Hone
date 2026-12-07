@@ -52,11 +52,6 @@ async function assertOwner(): Promise<OwnerContext> {
   };
 }
 
-// Sends the invitation email through the SHARED transport (getResendTransport:
-// the real Resend client, or the capture-ledger fake under the E2E marker, so a
-// run can see and retry it like every other app email). Never throws; logs failures
-// and lets the caller continue, since the pending_invitations row plus the
-// share-message UI are the source of truth.
 async function sendInvitationEmail(params: {
   inviteeEmail: string;
   inviteeDisplayName: string | null;
@@ -88,10 +83,6 @@ async function sendInvitationEmail(params: {
   }
 }
 
-// MSG-LOG-RAW-ERROR: the provider's error object and a thrown error can carry
-// the destination address and provider text, so the log line is a closed
-// category, an error name only when it is a bare identifier, and a retryable
-// flag (429 and 5xx retry, other 4xx do not, a throw is a transport failure).
 const ERROR_NAME_RE = /^[A-Za-z_]{1,64}$/;
 
 function invitationEmailFailure(
@@ -143,7 +134,6 @@ export async function invitePractitionerAction(
 
   const supabase = await createClient();
 
-  // Already an active practitioner in this studio?
   const { data: existingPractitioner, error: existingErr } = await supabase
     .from("practitioners")
     .select("id")
@@ -161,8 +151,6 @@ export async function invitePractitionerAction(
     };
   }
 
-  // Already on this studio's front desk? The owner reads the studio's receptionist rows under RLS (0216). Accepting a second receptionist invitation
-  // would reactivate in place, harmlessly, but it is a confusing no-op, so refuse it the way a duplicate practitioner is refused.
   if (role === "receptionist") {
     const { data: existingDesk, error: deskErr } = await supabase
       .from("studio_receptionists")
@@ -180,7 +168,6 @@ export async function invitePractitionerAction(
     }
   }
 
-  // Already invited at this studio (still pending)?
   const { data: existingInvite, error: inviteErr } = await supabase
     .from("pending_invitations")
     .select("id")
@@ -208,8 +195,6 @@ export async function invitePractitionerAction(
   });
 
   if (error) {
-    // The front-desk guard on pending_invitations refuses a receptionist invitation while Front Desk is off for the studio or no seat is free.
-    // Say which, in plain words; any other refusal keeps the generic message below.
     const seatRefusal = error.code === PG_RAISE_EXCEPTION ? seatRefusalMessage(error) : null;
     if (seatRefusal) return { ok: false, error: seatRefusal };
     if (error.code === PG_UNIQUE_VIOLATION) {
@@ -221,8 +206,6 @@ export async function invitePractitionerAction(
     return { ok: false, error: userFacingDbFailure("send the invite", error, "team_invite_insert_failed") };
   }
 
-  // Fire-and-forget the email. Any failure stays inside sendInvitationEmail
-  // and is logged; the invite row + share-message UI cover the user path.
   await sendInvitationEmail({
     inviteeEmail: email,
     inviteeDisplayName: displayName,
@@ -265,11 +248,6 @@ export async function removePractitionerAction(formData: FormData): Promise<void
     throw new Error("You cannot remove yourself.");
   }
 
-  // Part 4 Item 2: deactivation goes through the locked command (studios row →
-  // capacity advisory lock), which validates the target (same-studio, not the
-  // owner) and sets active=false atomically, no raw active=false browser write,
-  // no leaked DB text. This is per-practitioner deactivation, NOT studio
-  // structural retirement; the target's appointments are preserved.
   const admin = createAdminClient();
   const { data, error } = await admin.rpc("set_practitioner_active_locked", {
     p_studio_id: studioId,

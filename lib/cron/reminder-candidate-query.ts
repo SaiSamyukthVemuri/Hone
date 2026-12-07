@@ -1,16 +1,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ReminderScanCursor } from "@/lib/cron/reminder-scan-coordinator";
 
-// The appointment-reminders cron's candidate query, extracted so a database
-// test can run the EXACT builder the route runs against the real chain
-// (MSG-ARCH-01: an embedded-filter typo would silently select nothing, and a
-// fake client cannot show that). The route owns everything after the read.
 export const PER_RUN_LIMIT = 50;
 export const MAX_ATTEMPTS = 3;
 
-// Widened to accept SMS column names too. The same join shape works
-// for both email and SMS passes; the difference is purely which
-// _sent_at / _send_attempts columns we filter on.
 export type SentColumn =
   | "reminder_24h_sent_at"
   | "reminder_2h_sent_at"
@@ -54,8 +47,6 @@ export function buildReminderCandidateQuery(
     .limit(Math.min(PER_RUN_LIMIT, opts.limit))
     .abortSignal(opts.signal);
   if (opts.after) {
-    // A total keyset order survives rows leaving the candidate set as this
-    // pass records results. OFFSET would skip unsent work after those writes.
     const time = JSON.stringify(opts.after.startsAt);
     const id = JSON.stringify(opts.after.id);
     query = query.or(`starts_at.gt.${time},and(starts_at.eq.${time},id.gt.${id})`);

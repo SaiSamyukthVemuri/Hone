@@ -26,10 +26,6 @@ export default async function StudioDetailsPage() {
         initialLegalEntity={studio.legal_entity_name ?? ""}
         ownerEmail={studio.owner_email}
       />
-      {/* The approved artifact shows location and time zone on Studio details.
-          They already exist as studio settings and are edited, with their own
-          save and conflict handling, in Booking window. Shown here read-only with
-          a link, not duplicated as a second editable source. */}
       <section aria-labelledby="studio-location-heading" className="flex flex-col gap-3">
         <h3 id="studio-location-heading" className="text-base font-medium">
           Location and time zone

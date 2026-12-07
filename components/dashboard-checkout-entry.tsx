@@ -21,7 +21,6 @@ function unavailableReason(state: AppointmentPaymentState, card: CardOnFileStatu
 }
 
 const isNewPayment = (state: AppointmentPaymentState) => state === "chargeable" || state === "no_session";
-// While the dialog stays open and Stripe is unavailable, the facts are re-read on focus, on becoming visible and on this interval.
 const RECHECK_MS = 5000;
 
 function defaultMethod(state: AppointmentPaymentState, card: CardOnFileStatus | null | undefined): CheckoutMethod | null {
@@ -29,8 +28,6 @@ function defaultMethod(state: AppointmentPaymentState, card: CardOnFileStatus | 
   return card === "card_on_file" ? "stripe" : null;
 }
 
-// This owner-only row receives the same financially scoped facts as its status badge.
-// Method choice is an intention. The modal re-reads eligibility after completion.
 export function DashboardCheckoutEntry({
   appointmentId,
   startsAt,
@@ -55,20 +52,15 @@ export function DashboardCheckoutEntry({
   const [feeDraft, setFeeDraft] = useState<CheckoutFeeDraft | undefined>();
   const [currency, setCurrency] = useState<PaymentCurrency | null>(null);
   const [loadingQuote, setLoadingQuote] = useState(false);
-  // HON-11: the props are a snapshot from page load. Opening the dialog re-reads them; a failed read keeps the snapshot.
   const [fresh, setFresh] = useState<{ paymentState: AppointmentPaymentState; cardOnFile: CardOnFileStatus | null } | null>(null);
   const quoteRequest = useRef(0);
   const methodChosen = useRef(false);
-  // The request id whose read is in flight: a stale read (closed, reopened) never blocks or clears the current one.
   const readInFlight = useRef<number | null>(null);
   const unavailableNow = useRef(false);
   const [announce, setAnnounce] = useState(false);
-  // The dialog is open (set on open, cleared on cancel or completion). It drives the re-read while Stripe is unavailable.
   const [dialogOpen, setDialogOpen] = useState(false);
-  // Mirrors methodChosen for rendering: an unchosen default is not passed to the payment review.
   const [chosen, setChosen] = useState(false);
   const newPayment = isNewPayment(paymentState);
-  // Only a fresh answer that is still a new payment replaces the snapshot; anything else (paid elsewhere, unavailable) keeps it.
   const live = fresh && isNewPayment(fresh.paymentState) ? fresh : { paymentState, cardOnFile };
   const existingOutcome = paymentState === "settled_owing" || paymentState === "refunded_full";
   const stripeUnavailable = unavailableReason(live.paymentState, live.cardOnFile);
@@ -80,10 +72,7 @@ export function DashboardCheckoutEntry({
     return getDashboardCheckoutStateAction(appointmentId).then(state => {
       if (request !== quoteRequest.current || !state || !isNewPayment(state.paymentState)) return;
       setFresh(state);
-      // An unchosen default that flips to Stripe is announced; an owner's own choice is not touched.
       if (!methodChosen.current && unavailableNow.current && !unavailableReason(state.paymentState, state.cardOnFile)) setAnnounce(true);
-      // An unchosen default follows the fresh facts. A Stripe choice made earlier is dropped when the fresh read
-      // makes Stripe unavailable (no chart, no card, status unverified); the owner's other choices stand.
       setMethod(prev => !methodChosen.current || (prev === "stripe" && unavailableReason(state.paymentState, state.cardOnFile))
         ? defaultMethod(state.paymentState, state.cardOnFile)
         : prev);
@@ -92,7 +81,6 @@ export function DashboardCheckoutEntry({
     }).finally(() => { if (readInFlight.current === request) readInFlight.current = null; });
   }, [appointmentId]);
 
-  // Charted or card added from another device while this dialog stays open: re-read without a reload or reopen.
   useEffect(() => {
     if (!dialogOpen || status !== "confirmed" || !newPayment || !stripeUnavailable) return;
     const request = quoteRequest.current;
@@ -204,7 +192,6 @@ export function DashboardCheckoutEntry({
         <QuickCheckoutModal
           appointmentId={appointmentId}
           open
-          // An unchosen default never pins the e-transfer default on a visit that is now eligible: the review then prefers Stripe, from its own fresh facts.
           initialMethod={!chosen && method === "paid_e_transfer" && !stripeUnavailable ? "stripe" : method ?? undefined}
           initialFeeDraft={feeDraft}
           onClose={() => setOpen(false)}

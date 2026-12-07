@@ -7,26 +7,6 @@ import { recordOpsAlert } from "@/lib/ops/alerts";
 import { cancelPaymentIntentConfirmed } from "@/lib/billing/session-payment-charge";
 import { thrownErrorClass, stripeErrorFields } from "@/lib/logging/error-class";
 
-// ---------------------------------------------------------------------------
-// Close the ORIGINAL Stripe attempt once Hone has recorded a session payment as failed (the owner's decision).
-// ---------------------------------------------------------------------------
-//
-// A card decline leaves the PaymentIntent on Stripe in requires_payment_method, which Stripe can still complete
-// (a new method, an out-of-band confirm). Hone has already recorded the attempt failed and staff may prepare a
-// replacement payment straight away, so the old intent must not stay live next to it.
-//
-// This runs ONLY after the attempt is already failed (the failed write is never repeated or undone here), and it does
-// exactly one thing: cancel THE intent stored on THIS attempt, through the single cancel site
-// (cancelPaymentIntentConfirmed), and record stripe_status='canceled' only from Stripe's own confirmed answer.
-// It never reads, writes or cancels any other attempt, so a replacement payment is untouched by construction.
-//
-// VERIFY FIRST, every time: the row is this studio's failed, uncharged session_payment in this mode; the event's intent
-// id is the one stored on the row; Stripe's intent has that id, the row's amount, currency and mode, carries this
-// attempt's id in its metadata, has nothing received, and is STILL requires_payment_method. Anything else cancels nothing.
-//
-// RETRY: a failed cancel is the only thing retried. The caller turns `retry` into a webhook failure so Stripe redelivers
-// the same event; the redelivery finds the attempt already failed and runs only this cleanup again. It stops after
-// CLEANUP_RETRY_WINDOW_MS from the event's creation with a critical alert, so it is bounded.
 export const CLEANUP_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 export type DeclinedSessionCleanupResult =
@@ -35,7 +15,6 @@ export type DeclinedSessionCleanupResult =
   | { outcome: "retry"; reason: string }
   | { outcome: "gave_up"; reason: string };
 
-// The attempt id the intent carries: either key Hone writes, at least one present, and EVERY present one equal to this attempt.
 const ATTEMPT_ID_KEYS = ["hone_payment_charge_attempt_id", "hone_session_payment_charge_attempt_id"] as const;
 function metadataNamesOnly(metadata: Stripe.Metadata | null | undefined, attemptId: string): boolean {
   const present = ATTEMPT_ID_KEYS.map((k) => (metadata?.[k] ?? "").trim()).filter((v) => v.length > 0);
@@ -56,7 +35,6 @@ export async function cancelDeclinedSessionIntent(args: {
   attemptId: string;
   studioId: string;
   eventPaymentIntentId: string;
-  /** Stripe event.created, in seconds: bounds how long a failing cleanup keeps being retried. */
   eventCreatedSeconds: number;
   now?: () => number;
 }): Promise<DeclinedSessionCleanupResult> {
@@ -90,7 +68,6 @@ export async function cancelDeclinedSessionIntent(args: {
     });
     return { outcome: "refused", reason };
   };
-  // EVERY retry path is bounded the same way: past the window it stops with one critical alert instead of retrying on.
   const failed = async (reason: string, cause?: unknown): Promise<DeclinedSessionCleanupResult> => {
     if (cause !== undefined) {
       logInternal("session_payment_decline_cleanup_failed", {
@@ -127,7 +104,6 @@ export async function cancelDeclinedSessionIntent(args: {
 
   const piId = row.stripe_payment_intent_id as string | null;
 
-  // Not a failed, uncharged session payment of this mode and intent: nothing to clean up here.
   if (
     row.charge_reason !== "session_payment" ||
     row.status !== "failed" ||
@@ -170,14 +146,12 @@ export async function cancelDeclinedSessionIntent(args: {
       return failed("cancel_not_confirmed", err);
     }
   } else {
-    // Succeeded, processing, requires_action, requires_capture, ...: money may be moving. Never cancel.
     return refuse("not_awaiting_method");
   }
   if (confirmed.status !== "canceled" || confirmed.amount_received !== 0) {
     return refuse("cancel_unconfirmed");
   }
 
-  // Record the confirmed cancel on THIS row only. The failed status is not touched.
   const { data: updated, error: writeError } = await admin
     .from("payment_charge_attempts")
     .update({ stripe_status: "canceled" })
@@ -190,7 +164,6 @@ export async function cancelDeclinedSessionIntent(args: {
     .is("stripe_charge_id", null)
     .select("id");
   if (writeError || !updated || updated.length !== 1) {
-    // The intent IS canceled; only the stored fact is missing. A redelivery re-confirms and writes it.
     return failed("persist_failed");
   }
   await recordOpsAlert({

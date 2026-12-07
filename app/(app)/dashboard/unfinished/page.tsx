@@ -5,8 +5,6 @@ import { RosterScopeToggle } from "../roster-scope-toggle";
 import { loadUnfinishedPage, parseUnfinishedPage, UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
 import { unfinishedTotalLabel } from "../unfinished-visits-note";
 
-// HON-45: every charted visit that has ended but is not yet finished, newest first, paginated. Links to each visit's session page
-// (where the explicit Finish appointment control lives). It reads only: it completes, sends and charges nothing.
 export const dynamic = "force-dynamic";
 
 function fmt(iso: string, tz: string): string {
@@ -22,8 +20,6 @@ export default async function UnfinishedVisitsPage({
   const isOwner = practitioner.role === "owner";
   const sp = await searchParams;
   const page = parseUnfinishedPage(sp.page);
-  // HON-48 B1: the same Mine / Everyone choice as the dashboard, with the same role defaults. It narrows the studio-scoped read
-  // to the viewer's own visits for Mine; it never widens it.
   const scope = resolveRosterScope(sp.who, { isOwner });
   const who = rosterScopeParam(scope, { isOwner });
   const mine = scope === "mine";

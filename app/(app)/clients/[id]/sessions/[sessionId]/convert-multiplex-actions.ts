@@ -1,22 +1,5 @@
 "use server";
 
-// HON-8: switch a SAVED legacy treatment area to MultiPlex, by an explicit step. See lib/machines/multiplex-convert.ts for why (0310 refuses a native identity on
-// an area that holds legacy readings). It uses only commands that already exist: the area create command with its identity (0301) and a retry key, then the
-// photo-safe retire (the existing pass-void and the block-only soft-delete; never the 0123 area-remove, which voids photos). No new write path, no migration.
-//
-//   1. The OLD area is read from the database (never from the browser): its body areas, probe, lot and confirmation, response, minutes and its first entry's
-//      hair count, note and chips. The legacy readings are the one thing NOT carried.
-//   2. The NEW native area is created through createTreatmentAreaWithEntryAction, identity only (no readings), keyed by the old area's id. A retry of a press
-//      whose answer was lost presents the same key and is answered with the area already made.
-//   3. Only then is the OLD area retired, ALWAYS by the photo-safe route (never the 0123 area-remove, which voids block-scoped photos, and a photo added in another
-//      tab after a count of 0 would be lost): its passes are voided one by one with the existing pass-void, then the block alone is retired, then the area
-//      is re-checked for a pass added in between. Nothing touches a photo; a retry finishes whichever steps are left. (A photo's link to its area is immutable,
-//      0093, so it stays on the retired area; the visit's photos and the client's Photos page read by session and client, not by a live area.)
-//   The keyed create can replay an area that has since been DELETED: then nothing is retired and a fresh attempt (a new key generation) is offered.
-//   A separate FINISH action is retire-only for an interrupted switch: it never creates.
-// A failure after step 2 and before step 3 finishes leaves two areas until the practitioner presses again; the press finishes the retire and makes no second
-// area. A failure at step 2 leaves the old area exactly as it was.
-
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { assertSessionForClient, SessionLineageError } from "@/lib/sessions/session-lineage";
@@ -38,8 +21,8 @@ import { createTreatmentAreaWithEntryAction, softDeleteSessionBlockAction } from
 import { deleteElectrolysisEntryAction } from "./actions";
 
 export type ConvertToMultiplexResult =
-  | { ok: true; newBlockId: string; /** A line the practitioner must read before moving on (a pass added while switching was set aside). */ notice?: string }
-  | { ok: false; error: string; /** The create may have committed: press again to finish. */ partial?: boolean; /** Press Switch again with this key generation: a fresh attempt. */ nextGeneration?: number };
+  | { ok: true; newBlockId: string; notice?: string }
+  | { ok: false; error: string; partial?: boolean; nextGeneration?: number };
 
 type OldBlock = {
   id: string;
@@ -74,9 +57,7 @@ export async function convertAreaToMultiplexAction(input: {
   clientId: string;
   sessionId: string;
   blockId: string;
-  /** The MultiPlex route's unit (the registered xCell unit, or the placeholder), exactly as the new-area MultiPlex choice sends it. */
   multiplexDeviceId: string;
-  /** 0 for the first attempt; a fresh attempt after the area it made was deleted uses the generation the answer named. */
   generation?: number;
 }): Promise<ConvertToMultiplexResult> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
@@ -91,7 +72,6 @@ export async function convertAreaToMultiplexAction(input: {
   }
 
   const supabase = await createClient();
-  // The old area, LIVE OR RETIRED: a retry after the retire committed still finds it and answers from the key.
   const { data: oldRow, error: oldErr } = await supabase
     .from("session_blocks")
     .select(
@@ -103,7 +83,6 @@ export async function convertAreaToMultiplexAction(input: {
   if (oldErr || !oldRow) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
   const old = oldRow as unknown as OldBlock;
   if (old.session_id !== input.sessionId) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
-  // Only a legacy area converts. One that already has a machine identity (native MultiPlex or any registered unit) is never rewritten here.
   if (old.machine_profile_id !== null || old.studio_machine_id !== null) {
     return { ok: false, error: "This area already has a machine recorded, so it cannot be switched." };
   }
@@ -122,13 +101,10 @@ export async function convertAreaToMultiplexAction(input: {
       .limit(1),
   ]);
   if (areaErr || entryErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
-  // ONE reader of the legacy area, shared with the preview: body areas (rows, else primary_area + side), the probe, and the first pass's carried content.
   const { payload } = buildLegacyCarry(
     { ...old, structured_areas: (areaRows ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) },
     (entryRows ?? []) as never,
   );
-  // THE RECORDED LOT IS WHAT IS STORED. A linked create re-derives the lot from the inventory item's CURRENT row, which differs when the lot was edited in Records after
-  // charting. So the link rides along only while the item's lot still equals the recorded one; otherwise the recorded lot is carried as the typed snapshot (no link).
   if (payload.probeInventoryItemId) {
     const { data: item, error: itemErr } = await supabase
       .from("record_keeping_sterile_items")
@@ -136,15 +112,12 @@ export async function convertAreaToMultiplexAction(input: {
       .eq("studio_id", studio.id)
       .eq("id", payload.probeInventoryItemId)
       .maybeSingle();
-    // The link survives only where the create's own current validation would ACCEPT it and store the recorded lot: the same lot, the same probe, and (an item that is
-    // discarded or expired is linkable only on an explicit package confirmation) a confirmed block. Anything else carries the typed lot and no link.
     const todayIso = new Date().toISOString().slice(0, 10);
     const lotSame = !itemErr && !!item && String(item.lot_number ?? "").trim() === String(old.probe_lot_number ?? "").trim() && String(item.lot_number ?? "").trim() !== "";
     const probeSame = !!item && String(item.probe_key ?? "").trim() === String(payload.probeOptionKey ?? "").trim() && String(payload.probeOptionKey ?? "").trim() !== "";
     const notCurrent = !!item && (item.date_discarded != null || (item.expiry_date != null && String(item.expiry_date) < todayIso));
     if (!(lotSame && probeSame && (!notCurrent || payload.probeLotConfirmed))) payload.probeInventoryItemId = null;
   }
-  // A stale panel: the area was retired elsewhere by something other than this switch. Refuse BEFORE any create (it would make a MultiPlex area and retire nothing).
   if (old.deleted_at !== null && old.delete_reason !== MULTIPLEX_CONVERT_RETIRE_REASON) {
     return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
   }
@@ -152,7 +125,6 @@ export async function convertAreaToMultiplexAction(input: {
   const created = await createTreatmentAreaWithEntryAction({
     clientId: input.clientId,
     sessionId: input.sessionId,
-    // The native area carries no legacy mode, modality, energy or frequency: those are the readings being replaced.
     mode: null,
     apilusModality: null,
     energyLevel: null,
@@ -162,15 +134,11 @@ export async function convertAreaToMultiplexAction(input: {
     machineIdentity: { machineId: input.multiplexDeviceId, modeKey: XCELL_MULTIPLEX_MODE_KEY, profileId: XCELL_PUR_PROFILE_ID },
   });
   if (!created.ok) {
-    // Nothing was retired. An UNRESOLVED answer means the create may have committed; pressing again presents the same key.
     if (/already used|save key|retry key/i.test(created.error)) return { ok: false, error: MULTIPLEX_CONVERT_CHANGED, nextGeneration: Math.max(0, Math.trunc(input.generation ?? 0)) + 1 };
     return { ok: false, error: created.error, ...(created.unresolved ? { partial: true } : {}) };
   }
   const newBlockId = created.block.id;
 
-  // FAIL CLOSED: a replayed key can answer with an area that was deleted since. Retiring this area then would leave the visit with none.
-  // A read that FAILS (or finds no row) is not "deleted": it says nothing about the area, so it must not hand out a fresh key (that would make a second MultiPlex
-  // area and leave this one unretired). Only a row that is read and carries deleted_at offers a fresh attempt.
   const { data: made, error: madeErr } = await supabase.from("session_blocks").select("id, deleted_at").eq("studio_id", studio.id).eq("id", newBlockId).maybeSingle();
   if (madeErr || !made) return { ok: false, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true };
   if (made.deleted_at !== null) {
@@ -178,7 +146,6 @@ export async function convertAreaToMultiplexAction(input: {
   }
 
   {
-    // EVERY press runs the idempotent retire, even when the block is already retired: a pass added late whose cleanup failed after the block was retired is finished by the retry.
     const retired = await retireLegacyArea({ supabase, clientId: input.clientId, sessionId: input.sessionId, blockId: old.id });
     if (!retired.ok) return { ok: false, error: MULTIPLEX_CONVERT_PARTIAL, partial: true };
     if (retired.latePass) return { ok: true, newBlockId, notice: MULTIPLEX_CONVERT_LATE_PASS };
@@ -186,12 +153,7 @@ export async function convertAreaToMultiplexAction(input: {
   return { ok: true, newBlockId };
 }
 
-/**
- * THE ONE RETIRE, photo-safe: void the area's live passes, retire the block alone, then re-check for a pass added in between and void it too. Never the 0123
- * area-remove (it voids block-scoped photos). Every step is safe to repeat. Returns false when a step failed (a retry finishes the rest).
- */
 async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof createClient>>; clientId: string; sessionId: string; blockId: string }): Promise<{ ok: boolean; latePass: boolean }> {
-  // Returns how many live passes it voided (null when a step failed).
   const voidLive = async (): Promise<number | null> => {
     const { data: live, error } = await input.supabase.from("electrolysis_entries").select("id").eq("block_id", input.blockId).is("deleted_at", null);
     if (error) return null;
@@ -206,30 +168,23 @@ async function retireLegacyArea(input: { supabase: Awaited<ReturnType<typeof cre
         await deleteElectrolysisEntryAction(form);
         voided += 1;
       } catch (err) {
-        // Already voided (a retry, or another tab) is the state we want. Anything else stops here.
         if (!(err instanceof Error && /already been removed/i.test(err.message))) return null;
       }
     }
     return voided;
   };
   if ((await voidLive()) === null) return { ok: false, latePass: false };
-  // An unreadable (or missing) state is NOT "already retired": report it so the press is retried, never success with the old area still live.
   const { data: blk, error: blkErr } = await input.supabase.from("session_blocks").select("deleted_at").eq("id", input.blockId).maybeSingle();
   if (blkErr || !blk) return { ok: false, latePass: false };
   if (blk.deleted_at === null) {
     const r = await softDeleteSessionBlockAction({ clientId: input.clientId, sessionId: input.sessionId, blockId: input.blockId, reason: MULTIPLEX_CONVERT_RETIRE_REASON });
     if (!r.ok) return { ok: false, latePass: false };
   }
-  // A pass added to the area between the void loop and the retire would stay live on a retired block: void it now, and say so.
   const late = await voidLive();
   if (late === null) return { ok: false, latePass: false };
   return { ok: true, latePass: late > 0 };
 }
 
-/**
- * FINISH an interrupted switch: RETIRE-ONLY, it NEVER creates. The server proves the twin is live, native MultiPlex, in this session and studio, and LATER than the
- * legacy area, and that the legacy area is live with no machine identity. Only then is the legacy area retired by the same photo-safe route.
- */
 export async function finishMultiplexSwitchAction(input: { clientId: string; sessionId: string; legacyBlockId: string; twinBlockId: string }): Promise<{ ok: true; notice?: string } | { ok: false; error: string }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) return { ok: false, error: "Inactive practitioners cannot log sessions." };
@@ -258,7 +213,6 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   ) {
     return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   }
-  // The twin must be a look-alike in substance too: the same probe and lot, and the same body areas (read here, not trusted from the browser).
   if (carriedProbeKey(legacy) !== carriedProbeKey(twin) || legacy.probe_lot_number !== twin.probe_lot_number) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
   const { data: areaRows, error: areaErr } = await supabase.from("session_block_areas").select("session_block_id, area, laterality").in("session_block_id", [legacy.id, twin.id]);
   if (areaErr) return { ok: false, error: MULTIPLEX_FINISH_REFUSED };
@@ -269,7 +223,6 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   return retired.ok ? { ok: true } : { ok: false, error: "The earlier area could not be fully removed yet. Nothing new was made. Press Remove this earlier area again to finish." };
 }
 
-/** How many live photos are attached to this area, for the panel's line about them. Read-only. */
 export async function areaPhotoCountAction(input: { clientId: string; sessionId: string; blockId: string }): Promise<{ ok: true; count: number } | { ok: false }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) return { ok: false };

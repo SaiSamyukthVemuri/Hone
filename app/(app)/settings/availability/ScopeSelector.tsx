@@ -3,9 +3,6 @@ import { PendingContainerLink } from "@/components/pending-link";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import type { ScopePractitioner } from "@/lib/booking/practitioner-availability";
 
-// Owner-only schedule scope selector (flag ON). Server-rendered links; the
-// selected scope is re-validated on the server on every navigation, so a
-// tampered ?practitioner= id simply falls back to Studio default.
 export function ScopeSelector({
   practitioners,
   selected,

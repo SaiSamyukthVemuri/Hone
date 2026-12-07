@@ -4,44 +4,7 @@ import { timed } from "@/lib/observability/perf-timing";
 import type { Studio } from "@/lib/types/database";
 import { thrownErrorClass } from "@/lib/logging/error-class";
 
-// Postcare auto-send (migration 0110). When a studio opts into
-// postcare_delivery_mode = 'auto_on_complete', postcare is sent automatically
-// after an appointment is marked complete, no manual "Send postcare" click.
-//
-// Design guarantees, stated as what is actually PROVEN:
-//   * ONE LIVE CLAIM, NOT EXACTLY-ONCE DELIVERY. Auto and manual share the
-//     appointments.postcare_email_* columns and (since B8/0177) the COMMANDS
-//     that write them, so concurrent auto/manual attempts contend for a single
-//     DB claim and at most ONE live claim may reach the provider at a time.
-//     That is a database property and it is all this is.
-//
-//     It is NOT global exactly-once external delivery, and must not be
-//     described as such. A transaction cannot make Postgres and an email
-//     provider atomic. The documented non-atomicity is provider-success +
-//     settlement-uncertain: the message is out, `postcare_email_sent_at` was
-//     never written, and the claim is left to go stale. A later reclaim is
-//     then legitimate and CAN produce a second external send, which is
-//     exactly why that outcome is reported as its own `settle_failed` rather
-//     than as `sent` or `failed`, and why the manual surface refuses to invite
-//     an immediate retry.
-//   * NEVER sends for cancelled/no_show, claim_postcare_send refuses any
-//     status other than 'completed', in SQL, for both paths.
-//   * Reuses the EXISTING SAFE postcare email (studio settings only; no
-//     clinical/intake data). No new email variant, no health data.
-//   * FAIL-SOFT: never throws. A send failure must never fail appointment
-//     completion. A provider failure is ATTEMPTED to be durably settled
-//     (failed_at + safe last_error) and is then resendable from the
-//     appointment page, but the settlement itself can fail, and when it
-//     cannot be confirmed the outcome is `settle_failed`, not `failed`.
-//     "Failures are recorded" would assert a row state that may not exist.
-//   * Studio-scoped: every query filters studio_id.
-
-
 export type PostcareAutoOutcome =
-  // B8 / 0177: `sent` means provider success AND settle_postcare_send returned
-  // `settled`. Provider truth and persisted truth are different facts, and the
-  // outcome vocabulary must not blur them: a send Hone cannot record is not a
-  // send Hone can claim.
   | "sent"
   // Provider FAILED and that failure was durably recorded.
   | "failed"
@@ -58,11 +21,6 @@ export type PostcareAutoOutcome =
   | "load_error"
   | "threw";
 
-// Pure eligibility gate (unit-testable). Auto-send ONLY when: the studio opted
-// into auto_on_complete; the appointment is completed (never cancelled/no_show);
-// it is not a bare consultation (the auto path has no "treatment performed"
-// attestation, so consultations are skipped for safety); the client has an
-// email; and the studio has aftercare text configured.
 export function shouldAutoSendPostcare(a: {
   deliveryMode: string | null | undefined;
   status: string | null | undefined;
@@ -86,7 +44,6 @@ function pickOne<T>(v: T | T[] | null | undefined): T | null {
 }
 
 function logOutcome(appointmentId: string, outcome: PostcareAutoOutcome): PostcareAutoOutcome {
-  // Observability: one structured line per auto-send decision (never PII).
   console.log(
     JSON.stringify({
       event: "postcare_auto_send",
@@ -98,7 +55,6 @@ function logOutcome(appointmentId: string, outcome: PostcareAutoOutcome): Postca
   return outcome;
 }
 
-// Minimal structural type for the admin client so tests can inject a fake.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AdminLike = { from: (table: string) => any; rpc: (fn: string, args: Record<string, unknown>) => any };
 
@@ -116,18 +72,9 @@ type StudioPostcareRow = {
   postcare_contact_email: string | null;
 };
 
-// Idempotent, FAIL-SOFT postcare auto-send. Call after an appointment is marked
-// complete; it is a no-op unless the studio opted into auto_on_complete. Returns
-// an outcome for logging/tests; it NEVER throws.
 export async function autoSendPostcareOnComplete(
   appointmentId: string,
   studioId: string,
-  // B8 / 0177: the SERVER-RESOLVED practitioner completing the appointment.
-  // The call site authenticates the human; the database then VALIDATES that
-  // this practitioner is active and same-studio. Auto-send therefore needs a
-  // real one, and both completion call sites already have it. Inventing a
-  // system actor would have put an identity in the boundary that no human is
-  // accountable for.
   actorPractitionerId: string,
   deps?: {
     admin?: AdminLike;
@@ -167,17 +114,6 @@ export async function autoSendPostcareOnComplete(
     });
     if (!gate.ok) return logOutcome(appointmentId, gate.reason);
 
-    // B8 / 0177, CLAIM THROUGH THE COMMAND, never a direct UPDATE.
-    //
-    // The database owns the claim timestamp, the attempt counter, the
-    // five-minute stale window, the completed-only rule and the actor check;
-    // this helper owns none of them. Exactly one caller wins the claim, so a
-    // duplicate completion, or a concurrent MANUAL send, which runs the same
-    // command: cannot double-send. `p_is_resend: false` makes this a
-    // first-send claim: an appointment that already has a real
-    // postcare_email_sent_at is refused, never silently re-emailed.
-    // The return is a row set, not an affected-row count; `result` is the
-    // outcome and `claimed_at` is the token settlement must present.
     const { data: claimRows, error: claimErr } = await admin.rpc(
       "claim_postcare_send",
       {
@@ -191,19 +127,11 @@ export async function autoSendPostcareOnComplete(
       | { result: string; claimed_at: string | null }
       | null
       | undefined;
-    // Any refusal, including the app-first window where 0177 is not yet
-    // applied and the function does not exist: ends here, BEFORE the provider.
-    // There is deliberately no direct-UPDATE fallback.
     if (claimErr || !claim || claim.result !== "claimed" || !claim.claimed_at) {
       return logOutcome(appointmentId, "not_claimed");
     }
-    // Forwarded byte-for-byte; re-deriving it would break the token.
     const claimToken = claim.claimed_at;
 
-    // SESSION-START-01. This is the OUTBOUND PROVIDER CALL, and on the
-    // linked-appointment path the practitioner is waiting behind it: the
-    // session-start action awaits this whole helper before redirect(). Timed
-    // separately from the enclosing mark-complete so the two are not conflated.
     const result = await timed("session-start.postcare", () =>
       send({
         appointmentId,
@@ -224,11 +152,6 @@ export async function autoSendPostcareOnComplete(
     );
 
     if (!result.ok) {
-      // Record the failure honestly (safe generic last_error, never raw
-      // provider/PII) and clear the claim so it stays resendable. Do NOT set
-      // sent_at, a failed first send stays "not sent".
-      // Settle the failure under the exact token. Safe copy is derived in SQL
-      // from `retryable` alone; no provider text crosses this boundary.
       const { data: fRows, error: fErr } = await admin.rpc("settle_postcare_send", {
         p_appointment_id: appointmentId,
         p_studio_id: studioId,
@@ -241,17 +164,11 @@ export async function autoSendPostcareOnComplete(
         | null
         | undefined;
       if (fErr || fSettled?.result !== "settled") {
-        // The send failed AND the failure did not persist. Reporting `failed`
-        // would assert a DB state that does not exist. No repair, no retry
-        // under another token: the claim goes stale and becomes reclaimable.
         return logOutcome(appointmentId, "settle_failed");
       }
       return logOutcome(appointmentId, "failed");
     }
 
-    // Provider success: now (and only now) stamp sent_at and clear failure +
-    // claim. The appointment page's existing status UI reflects this.
-    // Settle the success under the exact token. The DB clock stamps sent_at.
     const { data: sRows, error: sErr } = await admin.rpc("settle_postcare_send", {
       p_appointment_id: appointmentId,
       p_studio_id: studioId,
@@ -264,15 +181,10 @@ export async function autoSendPostcareOnComplete(
       | null
       | undefined;
     if (sErr || sSettled?.result !== "settled") {
-      // THE EMAIL IS OUT, but Hone has no durable sent_at. `sent` would be a
-      // lie and `failed` would be a different lie. No direct repair and no
-      // second settlement under another token.
       return logOutcome(appointmentId, "settle_failed");
     }
     return logOutcome(appointmentId, "sent");
   } catch (err) {
-    // FAIL-SOFT: a postcare auto-send failure must NEVER fail appointment
-    // completion. Swallow + log.
     console.error(
       JSON.stringify({
         event: "postcare_auto_send_threw",

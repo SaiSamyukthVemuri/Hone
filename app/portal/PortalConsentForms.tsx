@@ -4,30 +4,8 @@ import { useState, useTransition } from "react";
 import type { ConsentFormTemplateForPortal } from "@/lib/consent/queries";
 import { signConsentFormAction } from "./consent-actions";
 
-// PR #134. Portal-side consent form list + sign drawer. Two surfaces
-// in one component:
-//   1. The collapsed list of unsigned active templates. Each row
-//      shows the title + description + a Review and sign button.
-//   2. The expanded reading view for one selected template. Shows
-//      the body, asks for a typed name + an "I have read and agree"
-//      checkbox, posts to signConsentFormAction.
-// After a successful sign the server-side revalidatePath('/portal')
-// refreshes the parent page so the just-signed template moves to
-// the "Signed" list and disappears from the unsigned list. Client-
-// side we do not optimistically remove because the revalidate is
-// fast and an optimistic remove on failure would mislead.
-//
-// The "Signed" list is rendered directly in the parent page (server
-// component) because it's a read-only summary; this client
-// component owns only the unsigned + signing surfaces.
-
 const SIGNATURE_MAX = 200;
 
-// The template as handed to the signing surface: the portal row plus the
-// canonical hash of the exact (title, body, version) being rendered. The
-// parent server component derives it with withRenderedTemplateHash; this
-// component only carries it back to the action as a comparand, and never
-// reads or interprets it.
 export type ConsentFormTemplateForSigning = ConsentFormTemplateForPortal & {
   renderedTemplateHash: string;
 };
@@ -114,11 +92,6 @@ function PortalConsentSignForm({
 }) {
   const [signatureName, setSignatureName] = useState("");
   const [agreed, setAgreed] = useState(false);
-  // PR #137. Photo-consent allow / deny. For non-photo templates
-  // photoResponse stays null and the legacy "Sign form" submit
-  // shape is preserved. For photo_consent templates the client
-  // must pick one before the submit can fire; the server action
-  // re-validates the same rule.
   const isPhotoConsent = template.form_type === "photo_consent";
   const [photoResponse, setPhotoResponse] = useState<
     "accepted" | "denied" | null
@@ -150,9 +123,6 @@ function PortalConsentSignForm({
     fd.set("template_id", template.id);
     fd.set("signature_name", trimmed);
     fd.set("agreed", "true");
-    // Comparand for the stale-render check. The server recomputes the
-    // canonical hash of the row it resolves and refuses if it differs, so
-    // this value is never trusted as data -- only compared.
     fd.set("rendered_template_hash", template.renderedTemplateHash);
     fd.set("rendered_form_type", template.form_type);
     if (isPhotoConsent && photoResponse != null) {
@@ -209,11 +179,6 @@ function PortalConsentSignForm({
         {template.body}
       </div>
 
-      {/* PR #137. Photo-consent allow / deny radio. Renders only
-          for photo_consent templates; every other form_type uses
-          the legacy single-button sign shape below. The radio is
-          a fieldset so a screen reader announces the group label
-          alongside each option. */}
       {isPhotoConsent && (
         <fieldset className="flex flex-col gap-2">
           <legend

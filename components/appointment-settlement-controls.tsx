@@ -22,27 +22,10 @@ import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdi
 import { formatCadFromCents } from "@/lib/billing/cad-amount";
 import { settlementCoverage } from "@/lib/billing/settlement-coverage";
 
-// PAY-SETTLE. The outcome controls, rendered UNDER the existing Charge path
-// inside SessionPaymentPrepareCard.
-//
-// WHY IT LIVES IN THE CARD AND NOT IN AppointmentCheckoutCell. The recon
-// conclusion that the cell is "the single checkout chokepoint" is true for the
-// dashboard and calendar ROWS, and the cell keeps that job: it renders the
-// entry point and the settled badge. But the card has a THIRD render site the
-// cell never reaches — app/(app)/clients/[id]/sessions/[sessionId]/page.tsx —
-// so controls placed only in the cell would leave the session-detail page
-// card-only, which is the surface a practitioner uses when she is already
-// looking at the chart. Putting the controls in the card covers all three
-// surfaces with one implementation; the cell keeps the badge.
-//
-// THE CHARGE PATH IS UNTOUCHED. Nothing here prepares, executes, refunds or
-// receipts anything, and no Stripe call is reachable from this component.
-
 type Props = {
   initialMethod?: CheckoutMethod;
   initialFeeDraft?: CheckoutFeeDraft;
   feeDraft?: CheckoutFeeDraft;
-  /** Tells a parent (the quick checkout) the fee draft as it stands, so a split bill is made at the reviewed fee. Observation only. */
   onDraftObserved?: (draft: CheckoutFeeDraft | undefined) => void;
   onFeeChange?: (draft: CheckoutFeeDraft) => void;
   stripeForm?: ReactNode;
@@ -51,30 +34,11 @@ type Props = {
   preparingCard?: boolean;
   appointmentId: string;
   isOwner: boolean;
-  /** The live disposition, when one already exists. */
   settledMethod?: SettlementMethod | null;
-  /** The live record's id. Present only so an owner can correct exactly that record. */
   settledId?: string | null;
   settledAmountCents?: number | null;
-  /** The quoted price at record time, so a part payment is not shown as the visit paid. */
   settledQuotedCents?: number | null;
-  /** Hidden entirely once Hone has verified card money — see the card. */
   defaultAmountCents?: number | null;
-  /**
-   * Called after a settlement is successfully recorded, BEFORE the submission
-   * stops being pending.
-   *
-   * WHY THIS EXISTS. `router.refresh()` re-renders the SERVER tree, which is
-   * enough for the session detail page — its settlement props come from a
-   * server component. It is NOT enough inside QuickCheckoutModal, which holds
-   * its trusted checkout context in CLIENT state (`ctx`) and refreshes it with
-   * its own `fetchContext`. Without this hook the modal kept its pre-record
-   * context: the buttons stayed, and the only thing stopping a second record
-   * was the command answering `already_settled` — a refusal doing a UI's job.
-   *
-   * The modal passes a silent refetch here. Optional, because a caller whose
-   * props already come from the server refresh needs nothing more.
-   */
   onRecorded?: () => void | Promise<void>;
 };
 
@@ -111,15 +75,12 @@ export function AppointmentSettlementControls({
   const [note, setNote] = useState("");
   const [localDraft, setLocalDraft] = useCheckoutFeeDraft(isOwner ? defaultAmountCents : null, initialFeeDraft);
   const draft = feeDraft ?? localDraft;
-  useEffect(() => { onDraftObserved?.(draft); }); // after every render: observation only, the parent keeps it in a ref
+  useEffect(() => { onDraftObserved?.(draft); });
   const changeDraft = onFeeChange ?? setLocalDraft;
   const finalCents = draft ? checkoutDraftAmount(draft.finalFee) : null;
   const zeroWaiver = Boolean(draft && finalCents === 0);
   const receivedCents = draft ? checkoutDraftAmount(draft.received ?? draft.finalFee) : parseAmountToCents(amount);
 
-  // ALREADY SETTLED. The record is shown as a fact, and there is no edit
-  // control here for anyone: a correction is owner-only and append-only, and it
-  // is deliberately not a casual inline affordance next to the amount box.
   if (settledMethod) {
     return (
       <div
@@ -148,10 +109,6 @@ export function AppointmentSettlementControls({
             ? " Only the studio owner can correct this, and the original record is kept."
             : " Ask the studio owner if this needs correcting."}
         </p>
-        {/* HON-45 G1. A visit left as "Still owes" can later be paid outside
-            Hone. Only the owner can record that, through the existing
-            append-only correction: the "Still owes" record is kept and a
-            replacement is added. Nothing here takes a payment. */}
         {isOwner && settledMethod === "still_owes" && settledId && (
           <ReceivedPaymentCorrection
             appointmentId={appointmentId}
@@ -171,7 +128,6 @@ export function AppointmentSettlementControls({
       return;
     }
     const operation = zeroWaiver ? "waived" : method;
-    // A fee waiver always carries a short reason: the adjustment reason when the fee was cut to zero, otherwise this note.
     if (operation === "waived" && !(draft?.reason.trim() && zeroWaiver) && !note.trim()) {
       setError("Enter a reason for the fee waiver.");
       return;
@@ -200,16 +156,8 @@ export function AppointmentSettlementControls({
         r = await recordAppointmentSettlementAction(fd);
       }
       if (r.ok) {
-        // 1. close the local method form
         setOpen(null);
-        // 2. refresh the server tree (enough on its own for the session page)
         router.refresh();
-        // 3. AWAIT the caller's own refresh while the submission is still
-        //    pending, so the buttons never reappear for the instant between
-        //    "recorded" and the new context arriving. A failure here must not
-        //    look like a failed RECORD — the settlement is already committed —
-        //    so it is swallowed; the worst case is the pre-existing stale view,
-        //    and the command still refuses a duplicate.
         if (onRecorded) {
           try {
             await onRecorded();
@@ -250,7 +198,6 @@ export function AppointmentSettlementControls({
         </p>
       )}
 
-      {/* Owner-only, and said out loud rather than left as a missing button. */}
       {!isOwner && (
         <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400">
           Waiving a fee is a studio-owner decision.
@@ -316,8 +263,6 @@ export function AppointmentSettlementControls({
   );
 }
 
-// Local, deliberately strict. The server re-parses and the database bounds the
-// value, so this exists to give immediate feedback, never to decide anything.
 function parseAmountToCents(raw: string): number | null {
   const text = raw.trim();
   if (!/^\d{1,5}(\.\d{1,2})?$/.test(text)) return null;
@@ -327,10 +272,6 @@ function parseAmountToCents(raw: string): number | null {
     : null;
 }
 
-// HON-45 G1. Owner-only: record that the money for a "Still owes" visit has now
-// been received outside Hone. It calls the EXISTING supersede command, which
-// owns every rule (owner check, required reason, stale target, card-money
-// refusal); this form adds no fee, deposit or policy rule of its own.
 const RECEIVED_METHODS = ["paid_cash", "paid_e_transfer", "paid_other_external"] as const;
 
 function ReceivedPaymentCorrection({

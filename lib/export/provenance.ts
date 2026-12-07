@@ -1,35 +1,3 @@
-// ===========================================================================
-// EXPORT QUERY PROVENANCE — the select that ran, and the rows it produced
-// ===========================================================================
-//
-// Two Codex P2s on 327b3487, and they are one problem seen from two ends.
-//
-// CAPTURE THE FINAL SELECT. The previous design recorded the string handed to
-// `exportSelect(resource, columns)` at the moment it was passed to `.select()`.
-// That is not the selection PostgREST receives. postgrest-js writes `select`
-// into the request URL and a LATER `.select()` on the same builder REPLACES it:
-//
-//     .select("id, name, email").select("id")   -> select=id
-//
-// so the recorder could hold `id,name,email` while the request asked for `id`,
-// the audit stayed green and the CSV column came back blank. There is no longer
-// a wrapper to desynchronise: the select is read OFF THE BUILT REQUEST, at
-// execution, which is the only copy PostgREST can act on.
-//
-// BIND ROWS TO THE QUERY THAT PRODUCED THEM. `writeCsv(resource, rows)` took a
-// bare array, so rows fetched for one resource could be serialized as another
-// whenever the destination already had a recorded select. Rows now travel
-// inside an envelope carrying the resource and the executed select, and the
-// brand is a symbol, so a hand-built object cannot impersonate one.
-//
-// THE TWO HALVES REINFORCE EACH OTHER RATHER THAN DRIFTING. They are the same
-// envelope: the audit reads its select, `writeCsv` reads its resource. There is
-// no second map to fall out of step with the first, which is precisely how the
-// earlier static declaration failed.
-//
-// PRIVILEGE. Like `paginate`, this module holds no Supabase client. It only
-// observes a builder the caller already constructed.
-
 import {
   fetchAllRows,
   type FetchAllRowsOptions,
@@ -37,23 +5,14 @@ import {
   type PageResult,
 } from "./paginate";
 
-// OPS-DAT-EXPORT-01: every exported read is boundary-checked. Its key defaults
-// to `id`, which every exported resource selects and orders by last; a resource
-// keyed otherwise (client_budget_context: client_id) passes its own `rowKey`.
 function rowId<T>(row: T): string {
   return (row as { id?: string }).id as string;
 }
 
-/**
- * Runtime brand. A plain object literal cannot carry it, so `provenanceOf`
- * cannot be satisfied by rows that merely look right.
- */
 export const EXPORT_PROVENANCE: unique symbol = Symbol("hone.export.provenance");
 
 export type QueryProvenance = {
-  /** The resource whose CSV these rows become. */
   readonly resource: string;
-  /** The `select` parameter as it appeared on the executed request. */
   readonly select: string;
 };
 
@@ -61,12 +20,6 @@ export type ExportRead<T> = PageResult<T> & {
   readonly [EXPORT_PROVENANCE]: QueryProvenance;
 };
 
-/**
- * The `select` on a built postgrest-js request, or null when it cannot be read.
- *
- * Deliberately defensive: an unreadable request must FAIL CLOSED at the caller
- * rather than silently audit as "selected nothing".
- */
 export function readFinalSelect(page: unknown): string | null {
   const url = (page as { url?: unknown } | null | undefined)?.url;
   if (!url || typeof url !== "object") return null;
@@ -84,13 +37,6 @@ function brand<T>(result: PageResult<T>, provenance: QueryProvenance): ExportRea
   }) as ExportRead<T>;
 }
 
-/**
- * Read every row for `resource`, capturing the select actually sent.
- *
- * Every page is observed, not only the first: a factory whose selection varies
- * by page would otherwise let page 1 satisfy the audit while later pages
- * fetched something narrower.
- */
 export async function fetchExportRows<T>(
   resource: string,
   makePage: PageFactory<T>,
@@ -138,32 +84,16 @@ export async function fetchExportRows<T>(
   return brand(result, { resource, select: observed });
 }
 
-// ---------------------------------------------------------------------------
-// THE RPC SOURCE KIND
-// ---------------------------------------------------------------------------
-//
-// Some studio-owned data lives in a table that no browser role may read (RLS on, no policy), so the owner's export cannot SELECT it. Its owner-gated
-// export function is the only door. There is no `select` on such a request to read back, so the evidence is different but the rule is the same:
-// the columns the function actually RETURNED are compared with the columns the registry declares it returns, in BOTH directions, row by row, and
-// that observed list is what the registry audit sees. A function that grows a column nobody declared, or loses one the CSV needs, fails the export
-// rather than shipping a blank or an unexplained cell.
-//
-// Paging is keyset: each call passes the last key it saw and the loop stops at the first SHORT page. A key that does not strictly increase, or a
-// page budget that runs out, is a refusal ("refusing to return a partial table"), never a silent truncation.
-
 export type RpcPageFactory<T> = (afterId: string | null, limit: number) => PromiseLike<PageResult<T>>;
 
 export type RpcSourceSpec = {
-  /** The column the function pages by, ascending. */
   readonly keyColumn: string;
-  /** The columns the function is declared to return, exactly. */
   readonly returns: readonly string[];
 };
 
 export const EXPORT_RPC_PAGE_LIMIT = 1000;
 const MAX_RPC_PAGES = 10_000;
 
-/** The envelope for an rpc-sourced resource that is deliberately not read (its feature is off): zero rows, the declared select, no error. */
 export function emptyExportRpcRead<T>(resource: string, source: RpcSourceSpec): ExportRead<T> {
   return brand<T>({ data: [], error: null }, { resource, select: source.returns.join(", ") });
 }
@@ -193,7 +123,6 @@ export async function fetchExportRpcRows<T extends Record<string, unknown>>(
     if (result.error) {
       const failed = fail(`read failed: ${result.error.message}`);
       const code = (result.error as { code?: string }).code;
-      // the database code travels with the refusal so the caller can tell "the function does not exist" from every other failure
       if (code) (failed.error as { code?: string }).code = code;
       return failed;
     }
@@ -206,8 +135,6 @@ export async function fetchExportRpcRows<T extends Record<string, unknown>>(
       if (extra.length > 0) return fail(`function returned undeclared column(s): ${extra.join(", ")}`);
       const key = row[source.keyColumn];
       if (typeof key !== "string" || key.length === 0) return fail(`row has no usable ${source.keyColumn}`);
-      // Every key must be strictly greater than the one before it, across rows AND pages (the first row of a page is compared with the
-      // cursor it was asked after). An unsorted page whose keys are all above the cursor would otherwise skip rows without any signal.
       if (lastKey !== null && key <= lastKey) return fail(`${source.keyColumn} did not strictly increase between rows (refusing to return a partial table)`);
       lastKey = key;
       rows.push(row);
@@ -220,11 +147,6 @@ export async function fetchExportRpcRows<T extends Record<string, unknown>>(
   return fail("exceeded the page budget (refusing to return a partial table)");
 }
 
-/**
- * Transform the rows while keeping the envelope. The export joins display names
- * onto several resources between reading and writing; without this the
- * provenance would be dropped at exactly the step that makes a swap plausible.
- */
 export function mapExportRows<A, B>(
   read: ExportRead<A>,
   fn: (rows: A[]) => B[],
@@ -236,12 +158,6 @@ export function mapExportRows<A, B>(
   );
 }
 
-/**
- * The rows an envelope carries, but ONLY for the resource that produced them.
- *
- * This is the function `writeCsv` calls, so a test that exercises it is
- * exercising the real write-side guard rather than a restatement of it.
- */
 export function rowsForResource<T>(resource: string, read: ExportRead<T>): T[] {
   const provenance = provenanceOf(read);
   if (!provenance) {
@@ -257,7 +173,6 @@ export function rowsForResource<T>(resource: string, read: ExportRead<T>): T[] {
   return read.data ?? [];
 }
 
-/** The provenance carried by a value, or null if it carries none. */
 export function provenanceOf(value: unknown): QueryProvenance | null {
   if (value === null || typeof value !== "object") return null;
   const provenance = (value as Record<symbol, unknown>)[EXPORT_PROVENANCE];
@@ -267,11 +182,6 @@ export function provenanceOf(value: unknown): QueryProvenance | null {
   return { resource, select };
 }
 
-/**
- * The executed selects, keyed by resource, in the shape the registry audit
- * consumes. Built from the envelopes themselves, so a resource that was never
- * read simply has no entry and the audit refuses on the absence.
- */
 export function selectedColumnsByResource(
   reads: ReadonlyArray<ExportRead<unknown>>,
 ): Record<string, string[]> {

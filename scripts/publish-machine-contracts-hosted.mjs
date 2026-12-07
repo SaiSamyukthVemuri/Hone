@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-// HON-8 D4: hosted contract publication. OPERATOR'S OWN MACHINE ONLY. Design: machines/HON8-D4-HOSTED-RUNNER-DESIGN.md v2.
-// Nothing runs without an approval token that Sam wrote and whose sha256 he quoted. --dry-run (the default) is what the VPS runs:
-// it prints the plan and its sha256, never reads the key, and makes no network call. The logic and every refusal live in
-// scripts/lib/hosted-publish.mjs and are tested against fakes; this file only wires the real effects.
-// KNOWN LIMITS, stated so nobody reads the refusals as more than they are. The startup checks do not refuse NODE_USE_SYSTEM_CA, --use-openssl-ca or
-// --require / --import preloads, and `git status` does not see gitignored or skip-worktree files. Each needs a machine that is already compromised,
-// and a changed plan or catalogue would change the plan sha256 the approver quoted.
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { join, resolve, relative, isAbsolute } from "node:path";
@@ -38,16 +31,12 @@ function buildPlan() {
     if (diagnostics.length) throw new Error(ts.formatDiagnosticsWithColorAndContext(diagnostics, { getCanonicalFileName: (f) => f, getCurrentDirectory: () => root, getNewLine: () => "\n" }));
     program.emit();
     const plan = createRequire(import.meta.url)(join(output, "contract-publication.js")).planContractPublication();
-    // Same hash as publish-machine-contracts.mjs --dry-run, so the operator compares it with the sha256 the VPS recorded.
     return { plan, planSha256: sha256(JSON.stringify(plan)) };
   } finally { rmSync(output, { recursive: true, force: true }); }
 }
 
-// Only the DECLARED git/fs/tty effects; every child process gets a scrubbed environment so the key can never be inherited.
 const scrubbed = { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" };
 const git = (a) => execFileSync("git", a, { cwd: root, env: scrubbed, encoding: "utf8" }).trim();
-// `main` once the production branch is renamed, else the old name: the remote answers, so a stale local ref cannot. LAZY and memoised: a dry run (or no arguments) must make
-// no network call, so nothing asks the remote until the publish path actually needs the name (after the dry-run return in runHosted).
 let productionBranchMemo = null;
 const productionBranch = () => (productionBranchMemo ??= resolveProductionBranch({
   override: null,

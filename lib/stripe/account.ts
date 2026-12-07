@@ -1,12 +1,3 @@
-// Stripe Connect Express account create-or-load + onboarding link.
-// Phase 1: onboarding and status only. No charges, no SetupIntents,
-// no PaymentIntents, no customer card collection.
-//
-// Identity discipline: every public function takes a server-resolved
-// studioId. Callers MUST use getCurrentPractitionerWithStudio() (or an
-// equivalent authenticated resolver) and pass that studio.id in. None
-// of the helpers below trust browser-supplied IDs.
-
 import type Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import type { PaymentCountry } from "@/lib/billing/payment-jurisdiction";
@@ -25,26 +16,10 @@ function logInternalStripeError(event: string, detail: unknown) {
   }
 }
 
-// ---------------------------------------------------------------------------
-// createOrLoadConnectedAccountForStudio
-// ---------------------------------------------------------------------------
-//
-// Uses the SECURITY DEFINER RPC `create_or_claim_stripe_account_provisioning`
-// (migration 0032) to serialize concurrent calls. Stripe's accounts.create
-// is invoked at most once per studio. A second concurrent call sees the
-// in-flight or already-provisioned attempt and returns the existing
-// stripe_account_id.
-//
-// Returns the canonical stripe account id for the studio.
-// ---------------------------------------------------------------------------
 export type CreateOrLoadResult = {
   stripeAccountId: string;
   livemode: boolean;
   alreadyProvisioned: boolean;
-  // #1035 P1-B. True only when THIS call created the account and Hone recorded
-  // its country as the studio's payment country. Absent when no Account object
-  // was to hand (an existing or in-flight account); the next status refresh or
-  // account webhook records it.
   accountCountryConfirmed?: boolean;
 };
 
@@ -54,19 +29,7 @@ export async function createOrLoadConnectedAccountForStudio(
   const admin = createAdminClient();
   const livemode = inferStripeLivemode();
 
-  // HON-90 (Insurance P2): a cheap, NON-AUTHORITATIVE availability probe BEFORE the claim. The claim leaves a provisioning attempt row even
-  // when it is later marked failed, and 0214's set_studio_payment_jurisdiction treats ANY attempt as a payment trace and then refuses to
-  // change the country (refused_payment_account). So a studio wrongly recorded as US, on a deployment with no US platform, must be refused
-  // HERE, with no row and no Stripe call, or one press of Connect would freeze its wrong country for good. The probe only routes the studio's
-  // CURRENT jurisdiction (no client is built). The post-claim stamped-country selection below stays the authority: the probe can only be
-  // wrong if the country changes between the probe and the claim AND the new country's platform is also unavailable.
-  // The probe uses "existing_account", NOT "new_money", on purpose. This function also LOADS: a legacy studio with no jurisdiction row
-  // but an already-bound connected account resumes onboarding through the already-provisioned short-circuit below, and "new_money" (which
-  // requires a verified row) would refuse it as "missing". The permissive purpose cannot create anything for such a studio: the 0214
-  // trigger still raises payment_jurisdiction_missing on a provisioning-attempt INSERT without a row, so a studio with neither a row nor
-  // an account is still stopped at the claim.
   const probe = await resolveStudioPlatform(studioId, "existing_account");
-  // A transient read failure is not a country problem: it gets the generic retry sentence, not the payment-country wording.
   if (!probe.ok && probe.reason === "read_failed") throw new Error("Could not start Stripe onboarding. Please try again.");
   if (!probe.ok) throw new StripePlatformUnavailableError(probe.reason);
 
@@ -87,8 +50,6 @@ export async function createOrLoadConnectedAccountForStudio(
     throw new Error("Could not start Stripe onboarding. Please try again.");
   }
 
-  // Already-provisioned short-circuit. The studio's settings row holds
-  // a stripe_account_id; reuse it.
   if (claim.already_provisioned && claim.out_stripe_account_id) {
     return {
       stripeAccountId: claim.out_stripe_account_id,
@@ -97,13 +58,7 @@ export async function createOrLoadConnectedAccountForStudio(
     };
   }
 
-  // If another worker is mid-claim we wait by returning the existing
-  // in-flight account id (if Stripe has already issued one), Stripe's
-  // accounts.create is idempotency-keyed below so the second worker's
-  // retry collapses with the first.
   if (!claim.should_execute_stripe_call) {
-    // The RPC told us not to call Stripe. If an account id is already
-    // recorded against the attempt we can resolve immediately.
     if (claim.out_stripe_account_id) {
       return {
         stripeAccountId: claim.out_stripe_account_id,
@@ -111,19 +66,12 @@ export async function createOrLoadConnectedAccountForStudio(
         alreadyProvisioned: false,
       };
     }
-    // Otherwise the caller should retry later. We surface a clear
-    // user-facing message and DO NOT call Stripe.
     throw new Error(
       "Stripe onboarding is already starting in another window. " +
         "Refresh in a few seconds.",
     );
   }
 
-  // #1035 P1-A. The account's country is the one 0214 stamped on THIS claim
-  // from the studio's payment jurisdiction, never the deployment-wide
-  // STRIPE_CONNECT_COUNTRY. A connected account's country is immutable on
-  // Stripe's side, so anything short of a readable CA/US stamp for this attempt
-  // and this claim token stops here, before any Stripe call.
   const country = await readStampedPaymentCountry(admin, claim);
   if (!country) {
     await markProvisioningFailed(admin, claim, "payment_country_unverified", "payment_country_unverified");
@@ -132,10 +80,6 @@ export async function createOrLoadConnectedAccountForStudio(
     );
   }
 
-  // HON-90 (Codex P2): the platform is chosen from THIS claim's stamped country, after the claim, so the Stripe client and the account
-  // payload come from one authoritative read. A lookup before the claim could see a different country than the one the claim stamps
-  // (set_studio_payment_jurisdiction can run in between for a studio with no provisioning history), which would create the account on
-  // one platform and bind it locally under the other. An unavailable platform refuses here, before any Stripe call.
   const platform = stripeForStampedCountry(country);
   if (!platform.ok) {
     await markProvisioningFailed(admin, claim, "payment_platform_unavailable", "payment_platform_unavailable");
@@ -143,23 +87,16 @@ export async function createOrLoadConnectedAccountForStudio(
   }
   const stripe = platform.stripe;
 
-  // We own the claim. Call Stripe.accounts.create with the RPC-supplied
-  // idempotency key so retries collapse on Stripe's side.
-  // HON-90 (Codex P2): the connected account's id is persisted (the claim completed) as soon as Stripe has created it, BEFORE any follow-up read.
-  // For a US studio the v1 view is fetched only after the binding exists, so a failed read there can never leave a created account unbound (which
-  // would let a retry mint a SECOND account).
   let accountId: string;
   let account: Stripe.Account | null = null;
   try {
     if (country === "CA") {
-      // Canada: the legacy v1 Express creation, unchanged and pinned byte-for-byte.
       account = await stripe.accounts.create(
         connectedAccountCreateParams("CA", studioId),
         { idempotencyKey: claim.out_idempotency_key ?? undefined },
       );
       accountId = account.id;
     } else {
-      // US (HON-90 Option A): Accounts v2, then the v1 view of the same account, which is what the rest of Hone reads and records.
       const created = await stripe.v2.core.accounts.create(usAccountCreateParams(studioId), {
         idempotencyKey: claim.out_idempotency_key ?? undefined,
       });
@@ -170,7 +107,6 @@ export async function createOrLoadConnectedAccountForStudio(
       studioId,
       stripeError: extractStripeError(err),
     });
-    // Mark the provisioning attempt failed so a future caller can retry.
     await markProvisioningFailed(
       admin,
       claim,
@@ -187,7 +123,6 @@ export async function createOrLoadConnectedAccountForStudio(
       p_claim_token: claim.out_processing_claim_token,
       p_stripe_account_id: accountId,
       p_stripe_livemode: livemode,
-      // 0404 (Codex P2): the owning platform is saved IN the binding, in one statement, from the client that created the account.
       p_stripe_platform: platform.platform,
     },
   );
@@ -197,22 +132,14 @@ export async function createOrLoadConnectedAccountForStudio(
       studioId,
       stripeAccountId: accountId,
     });
-    // Stripe account exists on Stripe's side; the local binding failed
-    // to install. Surface a clear error; the next call will see the
-    // existing attempt row and reconcile.
     throw new Error(
       "Connected account created on Stripe but local binding failed. " +
         "Refresh status from Stripe to reconcile.",
     );
   }
 
-  // #1035 P1-B. Bound now, so the record can find the settings row. The
-  // account exists and is bound whatever happens here, so a failure (including
-  // a reply that stored nothing) is reported as unconfirmed rather than thrown: the eligibility verdict and the
-  // 0214 charge guard already refuse an unconfirmed non-CA account.
   let accountCountryConfirmed = false;
   if (account === null) {
-    // US: the binding is saved; now read the v1 view. A failure here is reported as unconfirmed (like a failed record), never thrown or rolled back.
     try {
       account = await stripe.accounts.retrieve(accountId);
     } catch (readErr) {
@@ -250,8 +177,6 @@ type ProvisioningClaim = {
   out_processing_claim_token: string | null;
 };
 
-// The stamped country for this attempt AND this claim token. A row a later
-// claim has re-stamped no longer matches the token, so it reads as missing.
 async function readStampedPaymentCountry(
   admin: AdminClient,
   claim: ProvisioningClaim,
@@ -307,24 +232,6 @@ async function markProvisioningFailed(
   }
 }
 
-// ---------------------------------------------------------------------------
-// recordAccountJurisdiction (#1035 P1-B)
-// ---------------------------------------------------------------------------
-//
-// Records what Stripe says an account's country is, through 0214's
-// record_stripe_account_jurisdiction. Call it wherever an AUTHORITATIVE Account
-// object for the studio's bound account is in hand: after creation, after a
-// status refresh, and from the account webhooks. Without it the observed
-// country stays NULL and a US studio can never become chargeable.
-//
-// THROWS whenever no observation was stored, so each caller decides what a
-// failed write means: an rpc error, not_bound, invalid_input, an empty or
-// unreadable reply, or an Account that is not the bound one (#1035 Codex P2
-// 4352568927 — resolving on those let a refresh report success and the webhook
-// acknowledge an event that recorded nothing). Only a PERSISTED outcome
-// resolves: recorded, refreshed, or country_conflict. A persisted mismatch or
-// conflict is `confirmed: false`, and charging needs nothing more, because the
-// eligibility verdict and the 0214 guard read the persisted state.
 const PERSISTED_JURISDICTION_RESULTS = new Set(["recorded", "refreshed", "country_conflict"]);
 
 export type AccountJurisdictionRecord = {
@@ -341,7 +248,6 @@ export async function recordAccountJurisdiction(
     account: Pick<Stripe.Account, "id" | "country" | "default_currency">;
   },
 ): Promise<AccountJurisdictionRecord> {
-  // Only the bound account's own object may speak for it.
   if (params.account.id !== params.stripeAccountId) {
     logInternalStripeError("record_account_jurisdiction_identity_unverified", {
       studioId: params.studioId,
@@ -384,14 +290,6 @@ export async function recordAccountJurisdiction(
   return { confirmed, result };
 }
 
-// ---------------------------------------------------------------------------
-// createConnectOnboardingLink
-// ---------------------------------------------------------------------------
-//
-// Creates a one-shot Stripe AccountLink. The returned URL is short-lived
-// (currently ~5 minutes from Stripe) and must be redirected to from the
-// server action that called this helper.
-// ---------------------------------------------------------------------------
 export async function createConnectOnboardingLink(params: {
   studioId: string;
   stripeAccountId: string;
@@ -417,23 +315,12 @@ export async function createConnectOnboardingLink(params: {
   }
 }
 
-// ---------------------------------------------------------------------------
-// createExpressDashboardLoginLink
-// ---------------------------------------------------------------------------
-//
-// Returns a Stripe-hosted login link to the Express dashboard for an
-// already-onboarded connected account. Only call when
-// charges_enabled || payouts_enabled is true; Stripe rejects login
-// link requests for accounts that haven't completed onboarding.
-// ---------------------------------------------------------------------------
 export const FULL_DASHBOARD_SIGN_IN_URL = "https://dashboard.stripe.com/login";
 
 export async function createExpressDashboardLoginLink(
   studioId: string,
   stripeAccountId: string,
 ): Promise<string> {
-  // US accounts are Option A: a FULL Stripe Dashboard. Stripe has no Express login link for them (createLoginLink is refused), so the
-  // studio signs in at Stripe directly. Canada is the unchanged Express login link below.
   const route = await resolveStudioPlatform(studioId, "existing_account");
   if (route.ok && route.platform === "US") return FULL_DASHBOARD_SIGN_IN_URL;
   const stripe = await requireStripeForStudio(studioId, "existing_account");
@@ -449,16 +336,6 @@ export async function createExpressDashboardLoginLink(
   }
 }
 
-// ---------------------------------------------------------------------------
-// refreshAccountStatusFromStripe
-// ---------------------------------------------------------------------------
-//
-// Reads the connected account from Stripe and syncs the cached status
-// columns onto studio_payment_settings via the sync_studio_account_status
-// RPC. Returns the freshly synced status fields. Callers MUST already
-// have a stripe_account_id bound for the studio (i.e. createOrLoad has
-// been run at least once).
-// ---------------------------------------------------------------------------
 export type AccountStatusSnapshot = {
   status: "pending" | "restricted" | "enabled" | "rejected";
   chargesEnabled: boolean;
@@ -478,8 +355,6 @@ export async function refreshAccountStatusFromStripe(params: {
   let account: Stripe.Account;
   try {
     account = await stripe.accounts.retrieve(params.stripeAccountId);
-    // A response must belong to the bound account before any readiness or
-    // completion fact is derived or synchronized onto that studio.
     if (account?.id !== params.stripeAccountId) {
       throw new Error("stripe_account_refresh_identity_unverified");
     }
@@ -495,45 +370,12 @@ export async function refreshAccountStatusFromStripe(params: {
 
   const admin = createAdminClient();
 
-  // Preserve-first-completion semantics. sync_studio_account_status
-  // uses `coalesce(p_onboarding_completed_at, sps.stripe_onboarding_completed_at)`
-  // so a non-null timestamp overwrites the stored value. We never
-  // want to bump the first-completion timestamp on subsequent
-  // refreshes: that would forge the "when did onboarding finish"
-  // record. We therefore SEND null to the RPC if the stored value
-  // is already set; only the first observation of charges_enabled
-  // (when the stored timestamp is still null) writes a real value.
-  // Mode-scoped (0103): a studio can hold one settings row per Stripe mode;
-  // read the CURRENT deployment mode's row only.
   const { data: existingSettings, error: existingSettingsErr } = await admin
     .from("studio_payment_settings")
     .select("stripe_onboarding_completed_at")
     .eq("studio_id", params.studioId)
     .eq("stripe_livemode", livemode)
     .maybeSingle();
-  // PAY-READ-01 R-32. A FAILED READ IS NOT "no first completion recorded".
-  // PostgREST leaves `data` null on failure, so the `!= null` test below could
-  // not tell a timeout from a studio that has never onboarded, and answered
-  // both by sending the CURRENT snapshot timestamp into the RPC. Because the
-  // RPC coalesces, that OVERWRITES the stored value: the studio's historical
-  // first-completion date silently became "now". This is the same collapse
-  // #582 closed in the webhook route's equivalent block.
-  //
-  // We THROW rather than defaulting to null. Sending null would be safe against
-  // overwriting, but it is not correct: when the stored value genuinely is null
-  // and this refresh is the first observation of charges_enabled, null would
-  // SUPPRESS a legitimate first-completion write and lose the fact entirely.
-  // Neither branch of the conditional is answerable without a successful read,
-  // so the only honest outcome is to refuse and let the caller retry.
-  //
-  // Nothing has been written at this point - the RPC below is the only writer -
-  // so refusing here leaves local state stale, never corrupted.
-  //
-  // The message is deliberately generic and carries no database text. It is
-  // also deliberately absent from SAFE_USER_FACING_MESSAGES in
-  // app/(app)/settings/payments/actions.ts, so `sanitizeForUser` collapses it
-  // to the existing retryable GENERIC_STRIPE_ERROR copy, exactly as it already
-  // does for the two sibling throws in this function.
   if (existingSettingsErr) {
     logInternalStripeError("studio_payment_settings_preserve_read_failed", {
       code: dbErrorCode(existingSettingsErr),
@@ -565,9 +407,6 @@ export async function refreshAccountStatusFromStripe(params: {
     throw new Error("Stripe status refresh succeeded but local sync failed.");
   }
 
-  // #1035 P1-B. This is the refresh the practitioner is told to run when a
-  // US account's country is unconfirmed, so it must actually record it. A
-  // failed write fails the refresh, with the same message as a failed sync.
   try {
     await recordAccountJurisdiction(admin, {
       studioId: params.studioId,
@@ -585,10 +424,6 @@ export async function refreshAccountStatusFromStripe(params: {
 
   return snapshot;
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 export function accountToStatusSnapshot(
   account: Stripe.Account,
@@ -624,7 +459,6 @@ export function accountToStatusSnapshot(
 
 function extractStripeError(err: unknown): Record<string, unknown> {
   if (typeof err === "object" && err !== null) {
-    // Avoid serializing the entire error (may contain raw key fragments).
     const anyErr = err as Record<string, unknown>;
     return {
       type: anyErr.type ?? null,

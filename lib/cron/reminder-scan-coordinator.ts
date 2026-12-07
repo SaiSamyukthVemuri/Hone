@@ -3,9 +3,6 @@ import { randomUUID } from "node:crypto";
 import { Redis } from "@upstash/redis";
 import { reminderWindowIso } from "./reminder-schedule";
 
-// Existing Upstash only; server-side credentials never leave this module.
-// The checkpoint namespace is separate from the aggregate heartbeat.
-// No new service/account/credential or SQL authority is introduced.
 export const REMINDER_SCAN_PASSES = ["email24h", "email2h", "sms24h", "sms2h"] as const;
 export type ReminderScanPass = (typeof REMINDER_SCAN_PASSES)[number];
 export const REMINDER_SCAN_TTL_SECONDS = 3 * 60 * 60;
@@ -13,14 +10,9 @@ export const REMINDER_SCAN_LEASE_SECONDS = 120;
 export const REMINDER_SCAN_MAX_CANDIDATES = 200;
 export const REMINDER_SCAN_MAX_QUERIES = 8;
 const PAGE_SIZE = 50;
-// The single read retry asks for a lighter page after a short pause. The first
-// timeout is evidence that a full page (appointments plus four embeds) did not
-// answer inside its 1 s budget; repeating the identical request immediately
-// fails the same way. Resume is keyset-based, so a smaller page loses nothing.
 const RETRY_PAGE_SIZE = 10;
 const RETRY_BACKOFF_MS = 250;
 const ATTEMPTS_PER_PASS = 50;
-// Four pass records plus rotation metadata fit the approved 2 KiB ceiling.
 const MAX_PASS_BYTES = 448;
 const MAX_ROTATION_BYTES = 256;
 const PREFIX = "reminder_scan:v1:";
@@ -48,8 +40,6 @@ export type ReminderScanRedis = {
 const READ = "if redis.call('get', KEYS[1]) ~= ARGV[1] then return {0,''} end; return {1,redis.call('get',KEYS[2]) or ''}";
 const RENEW = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('expire',KEYS[1],ARGV[2]) else return 0 end";
 const RELEASE = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del',KEYS[1]) else return 0 end";
-// Checkpoint + next-pass publication is atomic and belongs to this owner only.
-// Each pass has its OWN absolute-expiry key. Another pass cannot renew its ID.
 const SAVE = "if redis.call('get', KEYS[1]) ~= ARGV[1] then return 0 end; redis.call('set',KEYS[2],ARGV[2]); redis.call('pexpireat',KEYS[2],ARGV[3]); if redis.call('exists',KEYS[2]) == 0 then return 0 end; redis.call('set',KEYS[3],ARGV[4],'EX',ARGV[5]); redis.call('expire',KEYS[1],ARGV[6]); return 1";
 const yes = (v: unknown) => v === 1 || v === "1";
 const passIsValid = (v: unknown): v is ReminderScanPass => typeof v === "string" && (REMINDER_SCAN_PASSES as readonly string[]).includes(v);
@@ -65,7 +55,6 @@ function cursorIsValid(v: unknown): v is ReminderScanCursor {
   const r = v as Record<string, unknown>;
   return Object.keys(r).length === 2 && validTime(r.startsAt) && typeof r.id === "string" && UUID.test(r.id);
 }
-// Fixed diagnostics only: never serialize a caught error, row, cursor or key.
 const DIAGNOSTIC_SQLSTATES = new Set([
   "08000", "08001", "08003", "08004", "08006", "08007", "08P01",
   "22000", "22007", "22008", "23502", "23503", "23505", "23514",
@@ -78,22 +67,17 @@ function diagnosticSqlState(value: unknown): string | undefined {
 }
 class ScanTimeout extends Error { constructor() { super("Reminder scan step timed out"); } }
 class InvalidCheckpoint extends Error { constructor() { super("Reminder scan checkpoint invalid"); } }
-/** Loader preserves a validated code and its own abort state, never DB text. */
 export class ReminderScanReadFailure extends Error {
   readonly sqlState: string | undefined;
   readonly hasQueryErrorCode: boolean;
   constructor(code: unknown, readonly timedOut: boolean) {
     super("Reminder candidate read failed");
     this.sqlState = diagnosticSqlState(code);
-    // Retain presence only: PostgREST/network codes are not SQLSTATEs and
-    // must not become retryable merely because diagnostics withhold them.
     this.hasQueryErrorCode = code !== undefined && code !== null && code !== "";
   }
 }
 function isReadTimeout(error: unknown): boolean {
   try {
-    // An expired abort signal is not authority to retry a structured SQL
-    // rejection that happened to arrive at the same boundary.
     return error instanceof ScanTimeout || (error instanceof ReminderScanReadFailure
       && error.hasQueryErrorCode === false && error.sqlState === undefined && error.timedOut === true);
   }
@@ -128,8 +112,6 @@ function rotationIsValid(v: unknown): v is Rotation {
     Array.isArray(r.known) && r.known.length <= 4 && r.known.every(passIsValid) && new Set(r.known).size === r.known.length;
 }
 
-// Bounded reads/coordination only. A lost Redis write reply is never assumed
-// committed; token fencing and the unchanged DB claims remain authoritative.
 async function bounded<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new ScanTimeout()), 1000); });
@@ -206,12 +188,6 @@ function compare(a: ReminderScanCursor, b: ReminderScanCursor): number {
   return left === right ? (a.id < b.id ? -1 : a.id > b.id ? 1 : 0) : left < right ? -1 : 1;
 }
 
-/** Bounded driver. Ports use the existing query and MSG005/claim/send
- * laws. This coordinator only orders attempts, never authorizes a provider call.
- * Results contain aggregates/categories, NEVER checkpoint tuples or lease IDs.
- * Partial/outage/error results must not become a healthy success heartbeat.
- * Handle is awaited: no detached SDK work or cancellation promise is introduced.
- * Its existing transport/record bounds still need final route integration proof. */
 export async function runReminderScanBatch<T extends Candidate>(ports: {
   coordinator: Coordinator;
   readPage: (pass: ReminderScanPass, query: Window & { after: ReminderScanCursor | null; limit: number }, signal: AbortSignal) => Promise<readonly T[]>;
@@ -242,8 +218,6 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
   try {
     stage = "rotation";
     const { missing, ...rotation } = await ports.coordinator.rotation(token);
-    // No durable history also means no proof that an earlier finite cycle
-    // finished. Bootstrap/total TTL loss must not report healthy coverage.
     if (missing) result.coverageUnconfirmed = true;
     let index = REMINDER_SCAN_PASSES.indexOf(rotation.next);
     while (done.size < 4 && result.scanned < REMINDER_SCAN_MAX_CANDIDATES && result.queries < REMINDER_SCAN_MAX_QUERIES) {
@@ -269,7 +243,6 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
         };
         states.set(pass, state);
         if (reset && rotation.known.includes(pass)) {
-          // Loss/expiry is visible, not silently interpreted as prior coverage.
           result.coverageUnconfirmed = true;
           rotation.next = REMINDER_SCAN_PASSES[index];
           if (!await save(pass, state, rotation)) return unavailable("coordination", "coordination_unavailable");
@@ -281,8 +254,6 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
       rotation.next = REMINDER_SCAN_PASSES[index];
       const coveredThrough = state.after && micros(state.after.startsAt) > micros(state.lower) ? state.after.startsAt : state.lower;
       if (micros(window.startIso) > micros(coveredThrough)) {
-        // An unvisited time range aged out while this finite cycle was pending.
-        // Never call that empty success or send its rows outside CURRENT bounds.
         result.coverageUnconfirmed = true;
         state.lower = window.startIso;
       }
@@ -296,23 +267,14 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
         rows = Date.parse(endIso) < Date.parse(window.startIso) ? [] : await bounded(ports.readPage(pass, query, AbortSignal.timeout(1000)));
       } catch (error) {
         if (!isReadTimeout(error)) throw error;
-        // At most ONE extra SELECT per invocation; no handler has run for
-        // this page. A late losing read can only return data, never dispatch.
         if (result.readRetry) { result.readRetry.timeouts = 2; throw error; }
         result.readRetry = { attempted: false, recovered: false, timeouts: 1 };
-        // Reserve the existing bounded renew AND read without extending the
-        // 45s deadline or consuming the handler's existing 20s reserve.
         if (result.queries >= REMINDER_SCAN_MAX_QUERIES || now() + 22_000 >= deadline) throw error;
         stage = "renew";
         if (!await ports.coordinator.renew(token)) return unavailable("coordination", "coordination_unavailable");
-        // The backoff is spent BEFORE the reserve check below, so the check
-        // still bounds the retry's end at the same 25 s and the handler
-        // reserve (20 s) is untouched.
         await sleep(RETRY_BACKOFF_MS);
         stage = "read";
         if (now() + 21_000 >= deadline) throw error;
-        // `limit` follows the retry page so the exhausted test below compares
-        // against the size actually asked for.
         limit = Math.min(limit, RETRY_PAGE_SIZE);
         query = { ...query, limit };
         result.queries++;
@@ -346,17 +308,14 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
           attempts.set(pass, (attempts.get(pass) ?? 0) + 1);
         }
         if (outcome.kind === "claim_unavailable") {
-          // No authoritative handling occurred: retain the handled prefix so
-          // the next fire can retry this row while its CURRENT window permits.
           if (!await save(pass, state, rotation)) return unavailable("coordination", "coordination_unavailable");
           stage = "handler";
           return unavailable("claim_unavailable", "claim_unavailable");
         }
-        // Last ACTUALLY handled candidate, not page end or refreshed timestamp.
         state.after = cursor;
         if ((attempts.get(pass) ?? 0) >= ATTEMPTS_PER_PASS) {
           exhausted = false;
-          done.add(pass); // preserve per-invocation attempt cap; cursor resumes
+          done.add(pass);
           break;
         }
       }
@@ -367,9 +326,6 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
     if (result.coverageUnconfirmed) return finish("partial", "coverage_unconfirmed");
     return [...states.values()].every((s) => s.complete) && done.size === 4 ? finish("complete", "complete") : result;
   } catch (error) {
-    // Rejection values can be hostile proxies or instances with throwing
-    // getters. Even instanceof can invoke getPrototypeOf: guard the ENTIRE
-    // refinement so diagnostics never escape into the outer raw-message path.
     let category: ScanFailureCategory = stage === "read" ? "rejected_query"
       : stage === "handler" ? "handler_error"
       : stage === "validate" ? "invalid_row" : "coordination_error";
@@ -387,9 +343,6 @@ export async function runReminderScanBatch<T extends Candidate>(ports: {
   }
 }
 
-// Same configured service and fail-closed binding as the established Google
-// coordinator. Construction performs no operation; tests replace this factory
-// with the existing mocked Redis seam. No memory-only production fallback.
 export function createUpstashReminderScanCoordinator() {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;

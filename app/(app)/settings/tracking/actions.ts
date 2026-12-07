@@ -6,12 +6,6 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { encryptTrackingProviderToken } from "@/lib/conversion/token-crypto";
 import { TRACKING_PROVIDERS, type TrackingProvider } from "@/lib/conversion/types";
 
-// Owner-only, self-serve marketing/analytics provider configuration. Studio
-// owners add their own Pixel/Dataset id + CAPI token; the token is encrypted
-// (AES-256-GCM) server-side and only the ciphertext + last4 are stored. Raw
-// tokens are never persisted, never returned to the client, never logged.
-// Ordinary practitioners are rejected here (owner-gate mirrors RLS 0107).
-
 type Result = { ok: true; last4?: string | null } | { ok: false; error: string };
 
 function fdStr(fd: FormData, k: string): string {
@@ -31,8 +25,6 @@ async function requireOwner() {
   return { ok: true as const, studioId: studio.id };
 }
 
-// Upsert a provider's config. If a non-empty token is supplied it is encrypted
-// and stored (add or rotate); an empty token leaves the existing token intact.
 export async function saveTrackingProviderConfigAction(
   formData: FormData,
 ): Promise<Result> {
@@ -46,7 +38,7 @@ export async function saveTrackingProviderConfigAction(
   const testEventCode = fdStr(formData, "test_event_code") || null;
   const consentMode = fdStr(formData, "consent_mode") || "explicit";
   const enabled = formData.get("enabled") === "true";
-  const rawToken = fdStr(formData, "token"); // optional; never stored raw
+  const rawToken = fdStr(formData, "token");
 
   const admin = createAdminClient();
   const { data: existing } = await admin
@@ -69,7 +61,6 @@ export async function saveTrackingProviderConfigAction(
   if (rawToken) {
     const enc = encryptTrackingProviderToken(rawToken);
     if (!enc.ok) {
-      // e.g. encryption key not configured: do NOT store anything.
       return { ok: false, error: `Could not secure the token (${enc.reason}).` };
     }
     patch.encrypted_server_token = enc.encrypted;
@@ -93,7 +84,6 @@ export async function saveTrackingProviderConfigAction(
   return { ok: true, last4 };
 }
 
-// Remove a stored token (config row stays; token_status → absent → sender skips).
 export async function clearTrackingTokenAction(
   formData: FormData,
 ): Promise<Result> {

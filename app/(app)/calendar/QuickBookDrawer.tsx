@@ -2,24 +2,6 @@
 
 import { useDashboardRebook } from "./dashboard-rebook-context";
 
-// Phase C calendar-first booking drawer.
-//
-// Drives an internal practitioner-side booking for an existing OR
-// newly-created client. Reuses three server actions:
-//   - bookAppointmentForClientAction       (./actions, unchanged)
-//   - fetchSlotsForClientBookingAction     (../clients/[id]/booking-actions, unchanged)
-//   - createClientForCalendarBookingAction (./actions, added in
-//     Phase C: narrow authenticated insert that mirrors the
-//     existing createClientAction but returns the new row instead
-//     of redirecting)
-//
-// The drawer does not touch slot computation, conflict detection,
-// reservation logic, public booking, Stripe, payment collection, or
-// require_card_on_file. The new-client action uses the user-scoped
-// Supabase client (RLS-enforced), no createAdminClient. Only the
-// minimal name/email/phone/pronouns fields are collected; the full
-// client profile is filled in later from /clients/[id].
-
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { Service } from "@/lib/types/database";
@@ -42,10 +24,6 @@ import {
 import { buttonClasses } from "@/components/ui/button";
 import { CONTROL_COMPACT_FINE_POINTER, CONTROL_MIN_TOUCH, FOCUS_RING, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS, PRESS_TRANSITION, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 
-// Rebook shortcut: a client's "last service" (lazy-fetched when an
-// existing client is selected). serviceName/durationMinutes describe the
-// last appointment; serviceId is validated against the active service
-// list before the "Use this service" button is offered.
 type LastService = {
   serviceId: string;
   serviceName: string;
@@ -54,25 +32,12 @@ type LastService = {
 };
 
 export type QuickBookDraft = {
-  // YYYY-MM-DD in studio local time
   localDate: string;
-  // HH:MM in studio local time, snapped to 15-minute increments
   localTime: string;
-  // Optional duration in minutes, snapped to 15-minute increments,
-  // produced by the click-and-drag selection in DayColumn. When
-  // present, the drawer auto-enables the "Outside your regular
-  // availability" override (because a custom duration cannot match
-  // the service default's slot list) and pre-fills the override
-  // duration input. A bare click (no drag) leaves this undefined and
-  // the drawer keeps the standard slot-picker flow.
   durationMinutes?: number;
-  // A verified search result seeds the standard slot picker. Its UTC instant distinguishes repeated local times.
   opening?: { start: string; end: string; serviceId: string; clientId?: string };
 };
 
-// Trimmed shape sent from the calendar server component. Avoids
-// pushing the full Client row (notes, intake fields, timestamps)
-// into the RSC payload for the drawer.
 export type QuickBookClient = {
   id: string;
   name: string;
@@ -88,25 +53,12 @@ type Props = {
   draft: QuickBookDraft | null;
   clients: QuickBookClient[];
   services: Service[];
-  // Studio IANA timezone. Required by the "Outside your regular
-  // availability" override path to interpret the free-form time
-  // input as studio-local before posting an ISO UTC instant. The
-  // standard slot picker does not need it (slots arrive pre-built
-  // with ISO start strings).
   studioTimezone: string;
-  // Studio 12h/24h preference (migration 0109). Formats the DISPLAYED header
-  // time only; localTime stays a 24h HH:MM machine value used for submission.
   timeFormat: TimeFormat;
-  // Part 4 Item 6: practitioner capacity. When ON + owner, a practitioner
-  // selector is shown and drives target-specific slots + assignment. Identical
-  // targeting rules on desktop (DayColumn) and mobile (CalendarMobileDayView).
   practitionerCapacityEnabled: boolean;
   isOwner: boolean;
   currentPractitionerId: string;
   currentPractitionerName: string;
-  // HON-48 team day view: the column's practitioner. When the owner selector
-  // is shown, a new draft starts on this practitioner while they are eligible
-  // (the same preserve-if-eligible rule below); otherwise it is ignored.
   preferredPractitionerId?: string;
   onClose: () => void;
   onBooked?: () => void;
@@ -114,11 +66,6 @@ type Props = {
 
 const MAX_CLIENT_RESULTS = 12;
 
-// Local-only client search. Uses ClientSearch's matching rule
-// (lib/clients/name-search.ts, HON-58) but is a selection control rather
-// than a navigation control. ClientSearch renders <Link> rows that would
-// navigate away from /calendar and destroy the drawer state, so it cannot
-// be reused here.
 function formatLocalDate(localDate: string): string {
   const [y, m, d] = localDate.split("-").map(Number);
   if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
@@ -133,7 +80,6 @@ function formatLocalDate(localDate: string): string {
     year: sameYear ? undefined : "numeric",
   });
 }
-
 
 export function QuickBookDrawer({
   open,
@@ -168,9 +114,6 @@ export function QuickBookDrawer({
     ? services.find(service => service.id === rebook.serviceId)?.id ?? ""
     : serviceGroups[0]?.services[0]?.id ?? "";
 
-  // Item 6: owner practitioner selector (same rules as the client-profile
-  // surface). Shown ONLY when capacity is ON and the actor is an owner; members
-  // and Legacy studios always book the acting practitioner.
   const showSelector = isOwner;
   const [eligible, setEligible] = useState<EligiblePractitioner[]>([]);
   const [eligibleError, setEligibleError] = useState<string | null>(null);
@@ -179,8 +122,6 @@ export function QuickBookDrawer({
   const [target, setTarget] = useState<string>(initialTarget);
   const [loadingPractitioners, startLoadingPractitioners] = useTransition();
   const eligibleReq = useRef(0);
-  // Default-target rule (identical to BookAppointment): preserve a still-eligible
-  // selection → else the current owner when eligible → else the first eligible.
   function resolveDefaultTarget(list: EligiblePractitioner[], current: string): string {
     if (list.some((p) => p.id === current)) return current;
     if (list.some((p) => p.id === currentPractitionerId)) return currentPractitionerId;
@@ -191,11 +132,6 @@ export function QuickBookDrawer({
   const [clientQuery, setClientQuery] = useState("");
   const [selectedClient, setSelectedClient] =
     useState<QuickBookClient | null>(() => rebookClient ?? clients.find((c) => c.id === draft?.opening?.clientId) ?? null);
-  // Clients created during this drawer session. The server-passed
-  // `clients` prop only updates after a full router.refresh(), which
-  // happens after booking. We merge `clients + extraClients` so a
-  // freshly-created client is immediately searchable + selectable
-  // without a page reload.
   const [extraClients, setExtraClients] = useState<QuickBookClient[]>([]);
   const [newClientName, setNewClientName] = useState("");
   const [newClientEmail, setNewClientEmail] = useState("");
@@ -209,36 +145,11 @@ export function QuickBookDrawer({
   const [slots, setSlots] = useState<Slot[]>([]);
   const [pickedSlot, setPickedSlot] = useState<Slot | null>(null);
   const [notes, setNotes] = useState("");
-  // Override toggle. Defaults off so the standard slot flow stays
-  // identical to today. When on:
-  //   - the slot picker is replaced by a free-form HH:MM input that
-  //     defaults to the drag-time the practitioner clicked.
-  //   - a confirmation checkbox must be ticked before Save enables.
-  //   - the form posts allow_outside_availability=true and a UTC
-  //     instant computed from the local time + studio timezone.
   const [overrideEnabled, setOverrideEnabled] = useState(false);
   const [overrideConfirmed, setOverrideConfirmed] = useState(false);
   const [overrideLocalTime, setOverrideLocalTime] = useState<string>("");
-  // Drag-derived duration (minutes). Empty string when the drawer was
-  // opened by a bare click; the override duration input is hidden in
-  // that case and the booking uses the service default. When the
-  // practitioner drags out a range, this is pre-filled and the input
-  // is shown so the duration is editable before save.
   const [overrideDurationMinutes, setOverrideDurationMinutes] =
     useState<string>("");
-  // Soft-vs-explicit override tracking (PR #128). A drag-opened drawer
-  // auto-enables the override path because a custom drag duration
-  // cannot be matched against the standard service-default slot list
-  // up front. That auto-enable is a HINT, not the practitioner's
-  // intent: when the picked service has an exact standard slot at the
-  // drag's start time (Part 1), or when the practitioner picks a
-  // different service after the drag (Part 2), the soft override
-  // should drop back to standard mode and use the service duration.
-  // Any explicit interaction with the override controls (toggle the
-  // checkbox, edit the start time, edit the duration field, or tick
-  // the confirmation) promotes the override to "explicit" so the
-  // drop-out logic stops touching it. Ref-backed so the slot-fetch
-  // effect can read the current value without re-running on toggles.
   const autoOverrideRef = useRef(false);
   function markOverrideExplicit() {
     autoOverrideRef.current = false;
@@ -247,9 +158,6 @@ export function QuickBookDrawer({
   const [loadingSlots, startLoadingSlots] = useTransition();
   const [booking, startBooking] = useTransition();
 
-  // Reset all drawer state whenever the drawer closes or a fresh
-  // draft is shown. Keeping this in a single effect avoids a tangle
-  // of "did the draft change?" checks scattered across handlers.
   useEffect(() => {
     if (!open) {
       setClientMode("search");
@@ -281,35 +189,15 @@ export function QuickBookDrawer({
   const selectedService = services.find(service => service.id === serviceId);
   const differentPreviousDuration = rebook && rebook.serviceId === selectedService?.id
     && rebook.durationMinutes !== selectedService?.default_duration_minutes ? rebook.durationMinutes : null;
-  // The booking command accepts custom durations in 15-minute increments from 15 through 360.
   const rebookDuration = differentPreviousDuration !== null && differentPreviousDuration >= 15
     && differentPreviousDuration <= 360 && differentPreviousDuration % 15 === 0 ? differentPreviousDuration : null;
 
-  // When the drawer opens (or the draft time changes), seed the
-  // override time field with the time the practitioner clicked on
-  // the grid. They can edit it freely before saving. Standard slot
-  // flow ignores this value.
   useEffect(() => {
     if (open && draft?.localTime) {
       setOverrideLocalTime(draft.localTime);
     }
   }, [open, draft?.localTime]);
 
-  // Drag-to-create: when the draft carries a durationMinutes value
-  // (always 15-min granular from DayColumn), the override flow is
-  // soft-enabled and the duration field pre-filled because a custom
-  // duration cannot match the service-default slot list up front.
-  // autoOverrideRef tracks that the enable was a drag hint, not the
-  // practitioner's choice; the slot-fetch effect and the service-
-  // change effect (PR #128) can drop back out when a standard slot
-  // covers the same start time or when the picked service implies a
-  // different duration. The confirmation checkbox is NOT pre-ticked:
-  // even in true override mode the practitioner must explicitly
-  // acknowledge they are booking outside published availability
-  // before the Save button enables. A bare click leaves both flags
-  // off and the duration field empty. Effect runs only on draft
-  // identity so toggling the override checkbox manually is not undone
-  // by a re-render.
   useEffect(() => {
     if (!open) return;
     const dragMinutes = draft?.durationMinutes;
@@ -319,8 +207,6 @@ export function QuickBookDrawer({
       setOverrideConfirmed(false);
       autoOverrideRef.current = true;
     } else {
-      // A bare click starts a fresh draft. A rebook with a custom duration needs
-      // the existing override flow; it always requires fresh confirmation.
       setOverrideDurationMinutes(rebookDuration === null ? "" : String(rebookDuration));
       setOverrideEnabled(rebookDuration !== null);
       setOverrideConfirmed(false);
@@ -332,16 +218,6 @@ export function QuickBookDrawer({
     // intentionally do NOT add overrideEnabled / overrideConfirmed to the deps.
   }, [open, draft?.localDate, draft?.localTime, draft?.durationMinutes, rebookDuration]);
 
-  // Service change after a drag (PR #128, Part 2). A drag of 105 min
-  // followed by picking a 60-minute service should book at the
-  // service duration, not at 105 minutes. When the soft override is
-  // still active (autoOverrideRef.current) and the practitioner
-  // changes serviceId, we drop the drag-derived duration hint so the
-  // service default takes over. The slot-fetch effect below will then
-  // re-evaluate against the new service and, if a standard slot
-  // exists at the drag start time, drop out of override entirely.
-  // Practitioner can still type a custom duration; once they do, the
-  // explicit-promote in the input onChange disables this snap.
   useEffect(() => {
     if (!open) return;
     if (autoOverrideRef.current) {
@@ -352,18 +228,13 @@ export function QuickBookDrawer({
     // different service, not on every override-mode toggle.
   }, [open, serviceId]);
 
-  // Item 6: load the eligible practitioners for the selected service (owner +
-  // capacity ON only). Resolves the default target; FAILS CLOSED: a lookup
-  // error or an empty list leaves target "" so the slot effect below does not
-  // fetch and booking is blocked (never a silent self-slot fallback).
-  // Latest-request-wins: a stale service response cannot overwrite a newer one.
   useEffect(() => {
     if (!open || !showSelector || !serviceId) return;
     const req = ++eligibleReq.current;
     setEligibleError(null);
     startLoadingPractitioners(async () => {
       const r = await fetchEligiblePractitionersAction(serviceId);
-      if (req !== eligibleReq.current) return; // stale service response
+      if (req !== eligibleReq.current) return;
       if (!r.ok) {
         setEligibleError(r.error);
         setEligible([]);
@@ -381,11 +252,6 @@ export function QuickBookDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, showSelector, serviceId]);
 
-  // Lazy rebook lookup: fetch the selected client's last service only
-  // when a client is selected (never prefetched for the whole list).
-  // Brand-new inline-created clients have no history, so this returns
-  // null and the rebook card stays hidden. Runs on client change only;
-  // does not touch slot fetching, availability, or booking.
   useEffect(() => {
     if (!open || !selectedClient || rebook) {
       setLastService(null);
@@ -406,7 +272,6 @@ export function QuickBookDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, selectedClient?.id, rebook]);
 
-  // Close on Esc.
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
@@ -416,14 +281,7 @@ export function QuickBookDrawer({
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  // Fetch slots whenever (serviceId, draft.localDate) changes. The
-  // clicked time from Phase A is only a hint: we preselect it if it
-  // matches an available slot exactly, otherwise the practitioner picks
-  // from the offered slots. We never send an arbitrary time to the
-  // booking action.
   useEffect(() => {
-    // Fail closed: when the owner selector is shown but no eligible target is
-    // resolved (empty/failed lookup), do NOT fetch self slots as a fallback.
     if (!open || !draft || !serviceId || (showSelector && !target)) {
       setSlots([]);
       setPickedSlot(null);
@@ -436,9 +294,6 @@ export function QuickBookDrawer({
       const r = await fetchSlotsForClientBookingAction({
         serviceId,
         date: targetDate,
-        // Item 6: the EXACT target drives the slots. Changing target re-runs this
-        // effect (cleanup cancels the old response), so an A slot is never treated
-        // as valid for B and the picked time is recomputed for the new target.
         practitionerId: showSelector ? target : undefined,
       });
       if (cancelled) return;
@@ -449,11 +304,6 @@ export function QuickBookDrawer({
         return;
       }
       setError(null);
-      // Display-only past-time guard for the internal calendar: never offer a
-      // slot whose start instant is already in the past (today's earlier
-      // hours). Absolute UTC comparison on the ISO slot.start. The shared
-      // slot fetcher and public booking are untouched; the server action
-      // re-checks this on submit.
       const nowMs = Date.now();
       const futureSlots = r.slots.filter(
         (s) => new Date(s.start).getTime() > nowMs,
@@ -468,17 +318,6 @@ export function QuickBookDrawer({
       if (sameBooking && !exact) {
         setError("That opening is no longer available. Choose another time.");
       }
-      // PR #128 Part 1. If the picked service has an exact-match
-      // standard slot at the drag's start time AND the override path
-      // was only soft-enabled by the drag (not explicitly chosen by
-      // the practitioner), drop back to standard mode and preselect
-      // that slot. This is the false-positive fix: drag 12:00 to
-      // 1:45, then pick a 60-min service whose 12:00 slot is inside
-      // availability, and the drawer no longer shows the outside-
-      // availability warning, no longer posts allow_outside, and
-      // books at the service duration. True override (no standard
-      // slot at the drag start, or practitioner explicitly toggled
-      // override) is untouched.
       if (exact && autoOverrideRef.current) {
         setOverrideEnabled(false);
         setOverrideConfirmed(false);
@@ -496,10 +335,6 @@ export function QuickBookDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, draft?.localDate, draft?.localTime, serviceId, showSelector, target]);
 
-  // extraClients (created this drawer session) sort first so a
-  // just-added client lands at the top of the list before the user
-  // has typed anything. Hook is invoked unconditionally so its
-  // call-order is stable across open/closed states.
   const allClients = useMemo(
     () => [...extraClients, ...clients],
     [extraClients, clients],
@@ -509,9 +344,6 @@ export function QuickBookDrawer({
 
   const formattedDate = formatLocalDate(draft.localDate);
   const formattedTime = formatClockLabel(draft.localTime, timeFormat);
-  // Compute the end label when a drag duration is present so the
-  // drawer header reads "11:00 AM to 11:45 AM" instead of just the
-  // start. Pure local-clock math against the HH:MM start; no UTC.
   function addMinutesToLocalHHMM(hhmm: string, minutes: number): string {
     const [hStr, mStr] = hhmm.split(":");
     const h = Number(hStr);
@@ -538,12 +370,6 @@ export function QuickBookDrawer({
   const clientMatches = ranked.matches;
   const totalMatches = ranked.total;
 
-  // Save-enabled rule: standard flow needs a picked slot; override
-  // flow needs a typed HH:MM AND the explicit confirmation
-  // checkbox; if the duration field is shown (drag-to-create flow)
-  // it must parse to a 15-min multiple in [15, 360]. Override and
-  // standard cannot both be active because the slot picker is hidden
-  // when overrideEnabled is true.
   const overrideTimeValid = /^\d{2}:\d{2}$/.test(overrideLocalTime);
   const parsedOverrideDuration = (() => {
     if (!overrideDurationMinutes) return null;
@@ -555,10 +381,7 @@ export function QuickBookDrawer({
   })();
   const overrideDurationValid =
     overrideDurationMinutes === "" || parsedOverrideDuration != null;
-  // Item 6: when the owner selector is shown, the current target MUST be a
-  // resolved eligible practitioner (fail closed: empty/failed lookup → "").
   const targetValid = !showSelector || eligible.some((p) => p.id === target);
-  // The practitioner this booking assigns (for the "With <name>" line).
   const assignedName = showSelector
     ? (eligible.find((p) => p.id === target)?.displayName ?? "")
     : currentPractitionerName;
@@ -600,7 +423,6 @@ export function QuickBookDrawer({
 
   function handleSubmit() {
     if (!selectedClient || !serviceId) return;
-    // Item 6: an owner selector with no resolved eligible target blocks booking.
     if (showSelector && !eligible.some((p) => p.id === target)) return;
     if (overrideEnabled) {
       if (!overrideTimeValid || !overrideConfirmed) return;
@@ -611,15 +433,8 @@ export function QuickBookDrawer({
     const fd = new FormData();
     fd.set("client_id", selectedClient.id);
     fd.set("service_id", serviceId);
-    // Item 6: an owner (capacity ON) assigns the selected target on BOTH the
-    // normal-slot and outside-hours paths; the server re-validates it. Members /
-    // Legacy send none → the server books the acting practitioner.
     if (showSelector && target) fd.set("practitioner_id", target);
     if (overrideEnabled) {
-      // Compute the UTC instant from the practitioner's typed time
-      // interpreted in the studio's timezone. DST-safe via the
-      // existing utcInstantFromLocal helper; we never use naive
-      // browser-local Date math.
       const utc = utcInstantFromLocal(
         draft!.localDate,
         overrideLocalTime,
@@ -627,9 +442,6 @@ export function QuickBookDrawer({
       );
       fd.set("starts_at", utc.toISOString());
       fd.set("allow_outside_availability", "true");
-      // Drag-to-create duration override (only sent when present).
-      // The booking action validates the value server-side; an
-      // unsupplied or empty field falls through to service default.
       if (parsedOverrideDuration != null) {
         fd.set(
           "duration_minutes_override",
@@ -645,23 +457,13 @@ export function QuickBookDrawer({
       const r = await bookAppointmentForClientAction(fd);
       if (!r.ok) {
         setError(r.error);
-        // A failed attempt must NOT leave the outside-availability override
-        // stuck on for the next attempt (Chloe feedback). Reset it off; the
-        // practitioner must explicitly re-check it to retry outside
-        // availability. The error copy stays visible so the reason is clear.
         setOverrideEnabled(false);
         setOverrideConfirmed(false);
         autoOverrideRef.current = false;
-        // Race-safe UX: if the booking server tells us the slot was
-        // taken (or any failure), refetch slots so the picker reflects
-        // current availability without reloading the page. Skip the
-        // refetch when override was used; those slots are not the
-        // source of truth for the override flow.
         if (!overrideEnabled) {
           const refetch = await fetchSlotsForClientBookingAction({
             serviceId,
             date: targetDate,
-            // The failure refetch stays scoped to the CURRENT target.
             practitionerId: showSelector ? target : undefined,
           });
           if (refetch.ok) {
@@ -720,7 +522,6 @@ export function QuickBookDrawer({
           </button>
         </header>
 
-        {/* Step 1: client */}
         <section className="flex flex-col gap-2">
           <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
             Client
@@ -908,18 +709,11 @@ export function QuickBookDrawer({
           )}
         </section>
 
-        {/* Step 2: service */}
         <section className="flex flex-col gap-2">
           <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
             Service
           </span>
 
-          {/* Rebook shortcut. Only for an existing selected client with a
-              last service that is still active (present in `services`).
-              "Use this service" just selects it: the same path as picking
-              it manually, which re-triggers slot loading. Never auto-books,
-              never bypasses availability. Hidden entirely (no placeholder)
-              when there's no eligible last service. */}
           {selectedClient && loadingLastService && (
             <p className="text-xs text-neutral-500">Loading last service…</p>
           )}
@@ -984,9 +778,6 @@ export function QuickBookDrawer({
           )}
         </section>
 
-        {/* Item 6: owner practitioner selector: active, service-eligible,
-            same-studio practitioners only (display names only, ids never shown).
-            Changing the target re-runs the slot effect for that practitioner. */}
         {showSelector && (
           <section className="flex flex-col gap-2">
             <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -1018,15 +809,10 @@ export function QuickBookDrawer({
           </section>
         )}
 
-        {/* Step 3: time */}
         <section className="flex flex-col gap-2">
           <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
             Available times
           </span>
-          {/* Override toggle. Default off; when on, the slot picker
-              hides and a free-form time field appears below with a
-              confirmation checkbox. Public booking does not have or
-              read this flag. */}
           <label className="flex cursor-pointer items-start gap-2 rounded-md border border-neutral-200 p-3 text-xs dark:border-neutral-800">
             <input
               type="checkbox"
@@ -1036,9 +822,6 @@ export function QuickBookDrawer({
                 if (!e.target.checked) {
                   setOverrideConfirmed(false);
                 }
-                // Explicit toggle (either direction) means the
-                // practitioner owns the override state from here on.
-                // The soft-drag drop-out logic stops touching it.
                 markOverrideExplicit();
               }}
               className="mt-0.5 h-4 w-4 flex-none rounded border-neutral-400"
@@ -1107,12 +890,6 @@ export function QuickBookDrawer({
                   Duration must be a 15-minute multiple between 15 and 360.
                 </p>
               )}
-              {/* Drag-to-book explanatory line. Renders only when the
-                  drawer was opened via drag (overrideDurationMinutes
-                  is pre-filled). Tells the practitioner why the
-                  override path lit up and what they need to do next.
-                  Manual override (checkbox clicked, no drag) keeps the
-                  shorter amber warning below as its sole explanation. */}
               {overrideDurationMinutes !== "" && (
                 <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
                   This custom duration uses the internal override. Confirm
@@ -1175,7 +952,6 @@ export function QuickBookDrawer({
           )}
         </section>
 
-        {/* Step 4: notes */}
         <section className="flex flex-col gap-2">
           <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
             Notes (optional)

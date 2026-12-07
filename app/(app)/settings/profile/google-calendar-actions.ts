@@ -46,35 +46,19 @@ import {
   setWriteCalendar,
 } from "@/lib/google-calendar/connection";
 
-// Google Calendar: Phase A + B2.2 + B2.4 server actions. Every action:
-//   * runs authenticated (getCurrentPractitionerWithStudio),
-//   * enforces the studio connection flag SERVER-SIDE (UI gating alone is
-//     insufficient),
-//   * DESTINATION actions additionally require the studio OWNER role,
-//   * never returns a token/secret to the client,
-//   * fails closed when crypto/OAuth env is not configured.
-// NO event sync happens here: B2.4 is destination SETUP only. Nothing enqueues,
-// syncs, or turns on the outbound flag / worker.
-
 type StartResult = { ok: true; url: string } | { ok: false; error: string };
 type SimpleResult = { ok: true } | { ok: false; error: string };
 type CalendarsResult =
   | { ok: true; calendars: GoogleCalendarListEntry[] }
   | { ok: false; error: string; reconnectRequired?: boolean };
 
-// The fixed display name of the secondary calendar Hone creates for the dedicated
-// destination. Human-readable only; never contains PHI / account data.
 const DEDICATED_CALENDAR_NAME = "Hone Appointments";
 const OWNER_SAVE_ERROR = "Couldn't update the studio calendar. Please try again.";
-// A machine-readable, NON-SENSITIVE marker embedded in a created calendar's
-// description so an ambiguous provider response can be reconciled by EXACT token.
 const PROVISIONING_MARKER_PREFIX = "hone-provisioning-attempt:";
 function provisioningDescription(attemptToken: string): string {
   return `Created by Hone for appointment scheduling. Do not delete. [${PROVISIONING_MARKER_PREFIX}${attemptToken}]`;
 }
 
-// Shared gate: resolve the actor + require the connection flag. Returns the
-// practitioner/studio context or a typed error (never throws to the client).
 async function requireConnectionContext() {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (studio.google_calendar_connection_enabled !== true) {
@@ -86,10 +70,6 @@ async function requireConnectionContext() {
   return { ok: true as const, practitioner, studio };
 }
 
-// Owner-only gate for DESTINATION management (choose / upgrade / provision / list /
-// select). Defense-in-depth: the page hides these for non-owners, the nav is
-// owner-only, AND every destination action re-authorizes here. Hidden UI is never
-// authorization.
 async function requireOwnerConnectionContext() {
   const ctx = await requireConnectionContext();
   if (!ctx.ok) return ctx;
@@ -99,14 +79,10 @@ async function requireOwnerConnectionContext() {
   return ctx;
 }
 
-// Re-mint an access token from the stored (encrypted) refresh token. Marks the
-// connection reconnect_required on a dead/undecryptable grant. Never returns the
-// refresh token; the access token stays server-side.
 type TokenResult =
   | { ok: true; accessToken: string }
   | { ok: false; error: string; reconnectRequired?: boolean };
 
-// The member is told to reconnect either way; a mark that did not stick is logged (not silent) and the next call retries it.
 async function markReconnectOrLog(studioId: string, practitionerId: string, code: string): Promise<void> {
   try {
     await markReconnectRequired(studioId, practitionerId, code);
@@ -135,9 +111,6 @@ async function mintAccessToken(studioId: string, practitionerId: string): Promis
   return { ok: true, accessToken: refreshed.accessToken };
 }
 
-// returnPath: the in-app page to return to after the callback. Validated against
-// the open-redirect allowlist (safeReturnPath), a browser-supplied value can only
-// ever resolve to an allow-listed settings path, never an arbitrary URL.
 export async function startGoogleCalendarConnectAction(
   returnPath?: string,
 ): Promise<StartResult> {
@@ -145,16 +118,11 @@ export async function startGoogleCalendarConnectAction(
   if (!ctx.ok) return { ok: false, error: ctx.error };
   const { practitioner, studio } = ctx;
 
-  // Fail closed if the integration is not provisioned (missing key / client).
   if (!isGoogleTokenCryptoConfigured() || !getGoogleOAuthClient()) {
     return { ok: false, error: "Google Calendar sync is not configured yet. Contact support." };
   }
 
   const existing = await getOwnConnectionMetadata(studio.id, practitioner.id);
-  // Force consent only when we need a fresh refresh token: first connect, or a
-  // grant that is missing/reconnect-required/revoked. A healthy reconnect does
-  // not force consent (Google will reuse the existing grant; we preserve the
-  // stored refresh token if it withholds a new one).
   const forceConsent =
     !existing ||
     existing.connectionStatus === "reconnect_required" ||
@@ -179,8 +147,6 @@ export async function startGoogleCalendarConnectAction(
   });
   if (!url) return { ok: false, error: "Google Calendar sync is not configured yet." };
 
-  // httpOnly nonce cookie for the double-submit callback binding. SameSite=Lax
-  // (NOT Strict) so it is sent on Google's top-level cross-site redirect back.
   const jar = await cookies();
   jar.set({
     name: OAUTH_NONCE_COOKIE,
@@ -195,10 +161,6 @@ export async function startGoogleCalendarConnectAction(
   return { ok: true, url };
 }
 
-// B2.4, OWNER-only: choose the appointment DESTINATION mode. NO-SWITCH: once a
-// mode is chosen it cannot be changed to the other (setDestinationMode enforces
-// this; switching is a future product/data-lifecycle decision). Records the mode
-// only; the scope-upgrade + target config are separate steps.
 export async function chooseDestinationModeAction(
   mode: string,
   returnPath?: string,
@@ -229,13 +191,6 @@ export async function chooseDestinationModeAction(
   return { ok: true };
 }
 
-// B2.2/B2.4, OWNER-only: start the incremental-authorization EVENT-SCOPE UPGRADE.
-// The requested scope DERIVES from the connection's chosen destination
-// (calendar.app.created for dedicated, calendar.events.owned for existing-owned),
-// broad calendar.events is never requested. include_granted_scopes=true preserves
-// the Phase-A grant; prompt=consent re-issues a refresh token (doubles as
-// reconnect). The chosen mode + its EXACT required scope are BOUND onto the OAuth
-// state so the callback rejects a destination/scope that changed. Enqueues nothing.
 export async function startGoogleCalendarEventScopeUpgradeAction(
   returnPath?: string,
 ): Promise<StartResult> {
@@ -243,8 +198,6 @@ export async function startGoogleCalendarEventScopeUpgradeAction(
   if (!ctx.ok) return { ok: false, error: ctx.error };
   const { practitioner, studio } = ctx;
 
-  // Hard guard: the outbound sync flag must remain OFF. Requesting the write
-  // scope must never be entangled with enabling synchronization.
   if (studio.google_calendar_outbound_sync_enabled === true) {
     return { ok: false, error: "Outbound sync is enabled; the scope upgrade is managed separately." };
   }
@@ -257,7 +210,6 @@ export async function startGoogleCalendarEventScopeUpgradeAction(
     return { ok: false, error: "Connect your Google account first." };
   }
 
-  // The destination MUST be chosen first: the required scope derives from it.
   const mode = existing.destinationMode;
   const requiredScopes = requiredEventScopesForDestination(mode);
   const requiredScope = requiredEventScopeFor(mode);
@@ -299,14 +251,6 @@ export async function startGoogleCalendarEventScopeUpgradeAction(
   return { ok: true, url };
 }
 
-// B2.4 dedicated: OWNER-only: provision (or reconcile+adopt) the Hone Appointments
-// calendar. IDEMPOTENT + concurrency-safe via a STABLE attempt token embedded in
-// the created calendar description and reconciled by EXACT match (never by name):
-//   * already provisioned (app_created_calendar_id set) -> converge + succeed.
-//   * ambiguous flagged -> needs attention, never auto-create.
-//   * a stable attempt token is minted ONCE (CAS); every retry reconciles under it.
-//   * reconcile 1 match -> adopt; >1 -> fail closed (ambiguous); 0 -> create one.
-// Creates only an EMPTY secondary calendar, NO event, NO sync, NO worker.
 export async function provisionDedicatedCalendarAction(
   returnPath?: string,
 ): Promise<SimpleResult> {
@@ -331,7 +275,6 @@ export async function provisionDedicatedCalendarAction(
       error: "Multiple Hone calendars were found for this connection. It needs attention: contact support.",
     };
   }
-  // Idempotency: already provisioned -> re-affirm + succeed (never re-create).
   if (existing.appCreatedCalendarId) {
     const conv = await setDedicatedCalendarDestination(studio.id, practitioner.id, {
       calendarId: existing.appCreatedCalendarId,
@@ -342,7 +285,6 @@ export async function provisionDedicatedCalendarAction(
     revalidatePath(safeReturnPath(returnPath));
     return { ok: true };
   }
-  // Must hold the EXACT app.created scope (granted via the upgrade) before creating.
   if (!hasRequiredEventScopes("dedicated_app_created", existing.grantedScopes)) {
     return { ok: false, error: "Grant calendar permission before creating the calendar." };
   }
@@ -350,8 +292,6 @@ export async function provisionDedicatedCalendarAction(
   const token = await mintAccessToken(studio.id, practitioner.id);
   if (!token.ok) return { ok: false, error: token.error };
 
-  // Establish a STABLE attempt token (mint once via CAS). A retry / concurrent call
-  // re-reads the already-claimed token so every attempt reconciles under ONE token.
   let attemptToken = existing.provisioningAttemptToken;
   if (!attemptToken) {
     const fresh = randomUrlToken(24);
@@ -367,11 +307,9 @@ export async function provisionDedicatedCalendarAction(
     }
   }
 
-  // Reconcile FIRST: a prior/concurrent attempt may have created a calendar we
-  // never persisted. Match by EXACT token in the description (never by name).
   const rec = await findCalendarsByDescriptionToken(token.accessToken, attemptToken);
   if (!rec.ok) {
-    return { ok: false, error: "Couldn't verify calendar creation. Please try again." }; // fail closed
+    return { ok: false, error: "Couldn't verify calendar creation. Please try again." };
   }
   if (rec.calendarIds.length > 1) {
     await markDedicatedProvisioningAmbiguous(studio.id, practitioner.id);
@@ -388,18 +326,13 @@ export async function provisionDedicatedCalendarAction(
     return { ok: true };
   }
 
-  // Zero matches -> create ONE calendar under the SAME stable token.
   const created = await createSecondaryCalendar(token.accessToken, {
     summary: DEDICATED_CALENDAR_NAME,
     description: provisioningDescription(attemptToken),
   });
   if (!created.ok) {
-    // Ambiguous vs definite failure: the token stays persisted so the NEXT retry
-    // reconciles by it (adopting an orphan if Google actually created one). We do
-    // NOT create another calendar now.
     return { ok: false, error: "Couldn't create the calendar on Google. Please try again." };
   }
-  // Re-reconcile to detect a concurrent double-create before adopting.
   const post = await findCalendarsByDescriptionToken(token.accessToken, attemptToken);
   if (post.ok && post.calendarIds.length > 1) {
     await markDedicatedProvisioningAmbiguous(studio.id, practitioner.id);
@@ -411,7 +344,6 @@ export async function provisionDedicatedCalendarAction(
     displayName: DEDICATED_CALENDAR_NAME,
   });
   if (!saved.ok) {
-    // Do NOT delete: the token lets a retry reconcile + adopt this exact calendar.
     return { ok: false, error: "Created the calendar but couldn't save it. Please try again." };
   }
   if (!(await designateStudioCalendarOwner(studio.id, practitioner.id))) return { ok: false, error: OWNER_SAVE_ERROR };
@@ -419,9 +351,6 @@ export async function provisionDedicatedCalendarAction(
   return { ok: true };
 }
 
-// B2.4 existing-owned, OWNER-only: list the calendars the connected account OWNS
-// (exact accessRole === "owner"), for selection. Re-mints an access token; never
-// returns the token. Writer/reader/freeBusy/unknown roles are excluded.
 export async function listOwnedCalendarsAction(): Promise<CalendarsResult> {
   const ctx = await requireOwnerConnectionContext();
   if (!ctx.ok) return { ok: false, error: ctx.error };
@@ -435,10 +364,6 @@ export async function listOwnedCalendarsAction(): Promise<CalendarsResult> {
   return { ok: true, calendars: owned };
 }
 
-// B2.4 existing-owned, OWNER-only: select an OWNED calendar as the destination.
-// The browser submits only a candidate id; the server re-fetches Google's own list
-// and confirms the candidate has exact accessRole === "owner" (ignores any browser
-// role). Stores nothing on validation failure. Reads/creates NO event.
 export async function selectOwnedCalendarAction(
   calendarId: string,
   returnPath?: string,
@@ -465,7 +390,6 @@ export async function selectOwnedCalendarAction(
   if (!token.ok) return { ok: false, error: token.error };
   const list = await fetchCalendarList(token.accessToken);
   if (!list.ok) return { ok: false, error: "Couldn't load your Google calendars." };
-  // Server-side ownership revalidation: EXACT owner role, ignore browser claims.
   const entry = list.calendars.find((c) => c.id === calendarId && c.accessRole === "owner");
   if (!entry) {
     return { ok: false, error: "Choose a calendar you own." };
@@ -488,12 +412,6 @@ export async function disconnectGoogleCalendarAction(
   if (!ctx.ok) return { ok: false, error: ctx.error };
   const { practitioner, studio } = ctx;
 
-  // Best-effort revoke at Google BEFORE destroying local state, so we never
-  // orphan a live grant. If revoke fails we still proceed to clear locally
-  // (the token is destroyed regardless), a failed revoke is logged, not fatal.
-  // NOTE (B2.4 §17): disconnect NEVER deletes a Hone-created Google calendar; it
-  // only revokes credentials + clears local connection state. Calendar deletion is
-  // a separate future product decision.
   const ciphertext = await getRefreshTokenCiphertext(studio.id, practitioner.id);
   if (ciphertext) {
     const dec = decryptGoogleSecret(ciphertext);
@@ -512,9 +430,6 @@ export async function disconnectGoogleCalendarAction(
   return { ok: true };
 }
 
-// List the connection's Google calendars (writer role) for the generic Phase-A
-// selection. Re-mints an access token from the stored refresh token; never returns
-// the token. (Superseded by the destination flow for B2.4 write targets.)
 export async function listWritableCalendarsAction(): Promise<CalendarsResult> {
   const ctx = await requireConnectionContext();
   if (!ctx.ok) return { ok: false, error: ctx.error };
@@ -527,9 +442,6 @@ export async function listWritableCalendarsAction(): Promise<CalendarsResult> {
   return { ok: true, calendars: list.calendars };
 }
 
-// Validate the chosen calendar id against Google's OWN list for this connection
-// (never trust an arbitrary browser-supplied id), then store it. Generic Phase-A
-// write-calendar selection (does not set destination provenance).
 export async function selectWriteCalendarAction(formData: FormData): Promise<SimpleResult> {
   const ctx = await requireConnectionContext();
   if (!ctx.ok) return { ok: false, error: ctx.error };
@@ -551,7 +463,6 @@ export async function selectWriteCalendarAction(formData: FormData): Promise<Sim
     await setWriteCalendar(studio.id, practitioner.id, calendarId);
   } catch (e) {
     if (!(e instanceof ConnectionWriteError)) throw e;
-    // Never report a saved choice that was not saved.
     console.error(`google_calendar_error:select_write_calendar:${e.step}`);
     return { ok: false, error: "Couldn't save your calendar choice. Please try again." };
   }
@@ -559,9 +470,6 @@ export async function selectWriteCalendarAction(formData: FormData): Promise<Sim
   return { ok: true };
 }
 
-// Owner-only: designate the caller's own connection as the studio's calendar
-// owner. Requires a connected account. (The destination-config actions also
-// designate the owner automatically on completion.)
 export async function designateSelfAsCalendarOwnerAction(): Promise<SimpleResult> {
   const ctx = await requireOwnerConnectionContext();
   if (!ctx.ok) return { ok: false, error: ctx.error };

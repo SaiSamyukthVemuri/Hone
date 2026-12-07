@@ -1,16 +1,3 @@
-// PAY-CCY-02 (#824). A studio's PAYMENT COUNTRY and its CHARGE CURRENCY.
-//
-// Two facts, kept apart on purpose. The country is where the studio's business
-// is, and so where its Stripe connected account must be. The currency is what
-// its charges are denominated in. Today the only allowed pairs are CA/cad and
-// US/usd (public.studio_payment_jurisdictions, migration 0214), but nothing in
-// this module derives one from the other: an account is checked against the
-// studio's COUNTRY, and a charge is prepared in the studio's CURRENCY. An
-// account's own default currency is never used to decide what to charge.
-//
-// Pure and framework-free; the server read lives in
-// payment-jurisdiction-server.ts.
-
 export type PaymentCountry = "CA" | "US";
 export type PaymentCurrency = "cad" | "usd";
 
@@ -19,7 +6,6 @@ export type StudioPaymentJurisdiction = {
   currency: PaymentCurrency;
 };
 
-/** Parse a stored row. Anything outside the two allowed pairs is refused. */
 export function parseJurisdiction(row: {
   payment_country?: unknown;
   payment_currency?: unknown;
@@ -31,30 +17,18 @@ export function parseJurisdiction(row: {
   return null;
 }
 
-/** "CAD" / "USD": how money is labelled to people. */
 export function currencyLabel(currency: PaymentCurrency): "CAD" | "USD" {
   return currency === "usd" ? "USD" : "CAD";
 }
 
-/** "Canadian dollars" / "US dollars": the spoken name, for accessible labels. */
 export function currencyName(currency: PaymentCurrency): "Canadian dollars" | "US dollars" {
   return currency === "usd" ? "US dollars" : "Canadian dollars";
 }
 
-/**
- * Exactly cad or usd, or null. A stored or posted value outside the two allowed
- * currencies is UNKNOWN, never a default: callers refuse on null.
- */
 export function parsePaymentCurrency(value: unknown): PaymentCurrency | null {
   return value === "cad" || value === "usd" ? value : null;
 }
 
-/**
- * Compare what a card DISPLAYED (posted as expected_currency) with the currency
- * the server holds. "unverified": the server's own value is not cad/usd.
- * "changed": the posted value is absent, unsupported, or differs. Callers
- * refuse on anything but "ok"; the posted value is never used as a currency.
- */
 export function checkDisplayedCurrency(
   serverCurrency: unknown,
   postedCurrency: unknown,
@@ -64,11 +38,6 @@ export function checkDisplayedCurrency(
   return parsePaymentCurrency(postedCurrency) === server ? "ok" : "changed";
 }
 
-/**
- * "$50.00 USD". The code is always printed so what a person reads is the
- * currency the charge is denominated in. A null currency is printed as unknown
- * rather than guessed.
- */
 export function formatMoney(cents: number, currency: PaymentCurrency | null): string {
   const sign = cents < 0 ? "-" : "";
   const abs = Math.abs(cents);
@@ -77,7 +46,6 @@ export function formatMoney(cents: number, currency: PaymentCurrency | null): st
 }
 
 export type AccountCountryVerdict =
-  // Stripe reported the account's country and it is the studio's.
   | "match"
   // Stripe reported a different country. Fails closed everywhere.
   | "mismatch"
@@ -91,12 +59,6 @@ export type AccountCountryVerdict =
   // Never observed, on a non-Canadian studio: refused until observed.
   | "unobserved_refused";
 
-/**
- * Compare the account's OBSERVED country (studio_payment_settings.
- * stripe_account_country) with the studio's payment country. Mirrors the
- * database guard on payment_charge_attempts, which is the authority; this
- * exists so the application can refuse with a useful message first.
- */
 export function accountCountryVerdict(
   studioCountry: PaymentCountry,
   observedAccountCountry: string | null | undefined,
@@ -115,7 +77,6 @@ export function accountCountryChargeable(verdict: AccountCountryVerdict): boolea
   return verdict === "match" || verdict === "unobserved_legacy_ca";
 }
 
-/** Practitioner-facing refusal for a non-chargeable verdict. No raw codes. */
 export function accountCountryBlockingReason(
   verdict: AccountCountryVerdict,
 ): string | null {

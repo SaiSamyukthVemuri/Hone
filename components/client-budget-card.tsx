@@ -1,28 +1,5 @@
 "use client";
 
-// CLIENT BUDGET CONTEXT card.
-//
-// Renders on the Consultation & Skin/Hair tab as a peer of "Consultation
-// notes" and "Skin & hair analysis", but it is explicitly NOT a clinical
-// note: it is mutable current context (one row per client, overwritten on
-// save), not an append-only dated clinical record.
-//
-// Bound to updateClientBudgetContextAction via <form action>. The three
-// levels are toggle buttons rather than a radio group so a practitioner can
-// UNSET a level (press the selected chip again, or use Clear) and return the
-// client to "no broad level recorded" — a radio group has no native way back
-// to nothing. Each chip is a real <button>, so Tab/Enter/Space work without
-// custom key handling, and aria-pressed announces the selection.
-//
-// The chip and the free text are INDEPENDENT: either can exist without the
-// other, and selecting a chip never writes boilerplate into the textarea.
-//
-// This component is rendered ONLY on the authenticated client profile page
-// (app/(app)/clients/[id]/page.tsx) under the "consultation" tab. It must NOT
-// be imported by app/book/*, app/portal/*, lib/email/*, lib/sms/*,
-// app/intake/*, app/cancel/*, app/reschedule/*, app/api/cron/* or
-// app/api/stripe/*.
-
 import { useActionState, useRef, useState } from "react";
 import { latestDraft, type DraftActions } from "@/lib/note-drafts/draft-registry";
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
@@ -43,11 +20,6 @@ export type BudgetCardActionState =
 
 const INITIAL_STATE: BudgetCardActionState = { status: "idle" };
 
-// Shown when the budget read FAILED (permission, RLS, network, timeout —
-// anything that is not the proven migration-skew condition). It renders no
-// textarea, no chips and no Save button, because the whole hazard is a blank
-// editable form that a practitioner saves over their real data. Consultation
-// notes and Skin & hair analysis are separate cards and stay usable.
 export function ClientBudgetCardUnavailable({ draft = null }: { draft?: StoredNoteDraft | null }) {
   return (
     <section
@@ -67,7 +39,6 @@ export function ClientBudgetCardUnavailable({ draft = null }: { draft?: StoredNo
         Nothing has been changed. Any budget already saved for this client is
         still there. Reload the page to try again.
       </p>
-      {/* A saved draft is never silently invisible: its text is shown read-only (no form, so nothing can be saved over unseen data). */}
       {draft && (
         <div className="rounded-md border border-neutral-300 p-3 text-xs" data-testid="budget-draft-unavailable">
           <p className="font-medium">{DRAFT_COPY.budgetFound}</p>
@@ -88,7 +59,6 @@ export function ClientBudgetCard({
 }: {
   draft?: StoredNoteDraft | null;
   draftActions?: DraftActions;
-  /** The page could not read the caller's saved drafts: a notice is shown and no draftActions are passed, so no autosave begins. Saving still works. */
   draftsUnavailable?: boolean;
   clientId: string;
   initial: {
@@ -100,14 +70,11 @@ export function ClientBudgetCard({
   ) => Promise<{ ok: true } | { ok: false; error: string }>;
 }) {
   const draftKey: NoteDraftKey = { clientId, kind: "budget", target: "current" };
-  // Start from the NEWEST text this tab knows (held after a failed flush, or saved since the page loaded), else the page's stored draft.
   const [start] = useState(() => (draftActions ? latestDraft(draftKey, restored, draftActions.scope) : null));
   const [level, setLevel] = useState<ClientBudgetLevel | null>(
     (start?.fields.budget_level as ClientBudgetLevel | undefined) ?? initial.budgetLevel,
   );
-  // HON-130: budget draft. The saved record is written only by the Save button; the same transaction clears the draft.
   const [budgetText, setBudgetText] = useState(start?.fields.budget_notes ?? initial.budgetNotes);
-  // Uncontrolled textarea (defaultValue, as before); a reset remounts it with a new key.
   const [notesInit, setBudgetInit] = useState(budgetText);
   const [notesKey, setNotesKey] = useState(0);
   function resetBudgetText(next: string) {
@@ -115,32 +82,23 @@ export function ClientBudgetCard({
     setBudgetInit(next);
     setNotesKey((k) => k + 1);
   }
-  // ONE busy flag for the card (Save, Discard): while it is set every control and input is disabled, so the two can never overlap.
   const [busy, setBusy] = useState(false);
-  // A confirmed Discard of this key resets the card, whichever mount started it (see subscribeDiscarded).
   const draft = useNoteDraft(draftKey, restored, draftActions ?? { scope: "none", save: async () => ({ status: "error" }), discard: async () => ({ ok: false }) }, Boolean(draftActions), resetAfterDiscard);
   function resetAfterDiscard() {
     setRestoredAt(null);
     resetBudgetText(initial.budgetNotes);
-    setLevel(initial.budgetLevel); // a reset is not a typed change: nothing reports it, so it cannot start an autosave
+    setLevel(initial.budgetLevel);
   }
-  // Locked by this card's busy flag OR by an operation an earlier mount left out on the key's registry entry (a tab switch mid-Save).
   const locked = busy || draft.opBusy;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
-  // Use theirs replaces the card with the other window's draft: what the person had typed stays on screen here until they dismiss it.
   const [yourVersion, setYourVersion] = useState<{ level: ClientBudgetLevel | null; notes: string } | null>(null);
-  // A chip change is a draft change too, reported from the PRESS handler (never from an effect on `level`): a programmatic reset (a discard, or adopting
-  // the other window's level) changes `level` without being a typed change and must never start an autosave that would bring the draft back.
   function chooseLevel(next: ClientBudgetLevel | null) {
     setLevel(next);
     touch({ level: next });
   }
-  // The card's CURRENT values, kept fresh every render, for the moment a failed Discard resumes (its closure is older than the typing).
   const currentFields = useRef<NoteDraftFields>({ budget_level: level ?? "", budget_notes: budgetText });
   currentFields.current = { budget_level: level ?? "", budget_notes: budgetText };
   function touch(next: { level?: ClientBudgetLevel | null; notes?: string }) {
-    // While the real Save is pending the card is locked (below). An edit that still arrives (a script, an assistive tool) is not taken: it would
-    // reach the draft but not the submitted FormData, and the settle that follows a successful Save would then delete it unseen.
     if (!draftActions || locked) return;
     setRestoredAt(null);
     const l = next.level !== undefined ? next.level : level;
@@ -155,9 +113,7 @@ export function ClientBudgetCard({
       try {
         const r = await action(formData);
         if (!r.ok) return { status: "error", message: r.error };
-        draft.settle(); // the save cleared the draft in its own transaction
-        // React resets an uncontrolled field to its DEFAULT after a successful form action. The default is the text the card opened with, so the saved
-        // text becomes the new default (and the field remounts on it) or the box would snap back to the old text right after "saved".
+        draft.settle();
         resetBudgetText(String(formData.get("budget_notes") ?? ""));
         return { status: "saved", at: Date.now() };
       } finally {
@@ -179,11 +135,7 @@ export function ClientBudgetCard({
       className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
     >
       <input type="hidden" name="client_id" value={clientId} />
-      {/* The level travels as a hidden field so the chips stay plain
-          buttons. An empty string means "no broad level recorded"; the
-          server action treats absent and empty identically. */}
       <input type="hidden" name="budget_level" value={level ?? ""} />
-      {/* The draft lifecycle this Save ends (same transaction). Empty when autosave is off. */}
       <input type="hidden" name="draft_generation" value={draft.generation() ?? ""} />
       {draftsUnavailable && <NoteDraftsUnavailableNotice />}
 
@@ -215,7 +167,6 @@ export function ClientBudgetCard({
                 aria-pressed={selected}
                 disabled={locked}
                 onClick={() => chooseLevel(selected ? null : value)}
-                // min-h-11 == 44px: the iPad/phone touch-target floor.
                 className={
                   selected
                     ? "min-h-11 rounded-full border border-neutral-900 bg-neutral-900 px-4 py-2 text-sm font-medium text-white dark:border-white dark:bg-white dark:text-neutral-900"
@@ -290,7 +241,7 @@ export function ClientBudgetCard({
               setYourVersion({ level, notes: budgetText });
               if (t.budget_notes !== undefined) resetBudgetText(t.budget_notes);
               if (t.budget_level !== undefined) {
-                setLevel((t.budget_level || null) as ClientBudgetLevel | null); // adopting the other window's level is not a typed change
+                setLevel((t.budget_level || null) as ClientBudgetLevel | null);
               }
             }
           }}
@@ -298,8 +249,6 @@ export function ClientBudgetCard({
             setBusy(true);
             const ok = await draft.discard().finally(() => setBusy(false));
             if (!ok) {
-              // Failed: the card stays exactly as it was and the status says so. Text that reached the form in the one frame before the lock
-              // rendered never reached the saver (edits are ignored while a Discard is out): hand the CURRENT values over so they are sent.
               const cur = currentFields.current;
               if (JSON.stringify(cur) !== JSON.stringify(draft.latest())) draft.change(cur);
               return;

@@ -1,33 +1,4 @@
 #!/usr/bin/env node
-// ---------------------------------------------------------------------------
-// The committed public-schema snapshot: table and function NAMES, derived from
-// supabase/migrations/*.sql in apply order. Never hand-written.
-//
-//   npm run schema:snapshot                # check: exit 1 when stale (verify:prepush runs it)
-//   npm run schema:snapshot -- --write     # regenerate after adding or editing a migration
-//
-// It exists so the "does application code still reference what the export
-// registry claims" checks can run as UNIT tests on every application change,
-// instead of walking app/, lib/ and components/ from the DB lane (OPS ruling
-// 20261023T1430Z, option b).
-//
-// WHAT IT IS NOT: the schema authority. Migration text is parsed, in file
-// order, for public tables (CREATE [UNLOGGED] TABLE, DROP TABLE a, b, ALTER
-// TABLE ... RENAME TO; temp tables and other schemas ignored) and public
-// functions keyed by name AND input argument types (CREATE [OR REPLACE],
-// DROP of one overload or a bare name, ALTER FUNCTION ... RENAME TO), with
-// comments stripped outside string literals. A CREATE built at run time with
-// EXECUTE format(...) cannot be parsed; none exists today for a table or
-// function. The DB lane checks this snapshot against the LIVE catalogue in
-// BOTH directions (tests/db/export-resource-registry.db.test.ts; functions
-// exclude extension members), so a parse the database disagrees with is
-// caught there, nightly at the latest.
-//
-// FRESHNESS: the snapshot records a hash over every migration's name and
-// bytes. tests/lib/export/registry-app-references.test.ts regenerates it and
-// fails on any difference, so a new or edited migration without --write is
-// red in the unit lane.
-// ---------------------------------------------------------------------------
 
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -37,14 +8,6 @@ import { fileURLToPath } from "node:url";
 export const REPO_ROOT = fileURLToPath(new URL("..", import.meta.url));
 export const SNAPSHOT_PATH = "supabase/schema-snapshot.json";
 
-// ---- Lexing ---------------------------------------------------------------
-
-/**
- * SQL with comments removed, so DDL quoted in prose is never read as DDL. A
- * `--` or `/*` inside a single-quoted string is text, not a comment (Photos F2
- * P5: `select '--'; create table ...` hid the CREATE). Dollar-quoted bodies are
- * scanned as code: a DO block's DDL really runs at migration time.
- */
 export function stripComments(sql) {
   let out = "";
   let i = 0;
@@ -78,20 +41,14 @@ export function stripComments(sql) {
   return out;
 }
 
-// [schema.]name, either part optionally double-quoted. The trailing guard stops
-// a backtrack to a shorter name and refuses a name followed by `.`, so
-// `private.zz` reads as schema private + name zz, never as a table called
-// "private" (Photos F2 P1).
 const QUALIFIED = String.raw`(?:"?([a-z_][a-z0-9_]*)"?\s*\.\s*)?"?([a-z_][a-z0-9_]*)"?(?![a-z0-9_$"]|\s*\.)`;
 const re = (src) => new RegExp(src, "giy");
 
-/** The public object a match names, or null for another schema. */
 function publicName(schema, name) {
   if (schema !== undefined && schema.toLowerCase() !== "public") return null;
   return name.toLowerCase();
 }
 
-/** The balanced `( ... )` starting at sql[open] (which must be `(`): [inner text, index after `)`]. */
 function balanced(sql, open) {
   let depth = 0;
   for (let i = open; i < sql.length; i++) {
@@ -117,11 +74,6 @@ function splitTopLevel(text) {
   return parts;
 }
 
-// ---- Function identity -----------------------------------------------------
-// PostgreSQL identifies a function by name AND input argument types, so one
-// DROP of f(int) must not remove a live f(text) (Photos F2 P2). Parameter names,
-// defaults, OUT parameters and type modifiers are not part of the identity.
-
 const TYPE_ALIASES = new Map([
   ["int", "integer"], ["int4", "integer"], ["int8", "bigint"], ["int2", "smallint"],
   ["bool", "boolean"], ["varchar", "character varying"], ["char", "character"],
@@ -129,7 +81,6 @@ const TYPE_ALIASES = new Map([
   ["timestamptz", "timestamp with time zone"], ["timestamp", "timestamp without time zone"],
   ["timetz", "time with time zone"], ["time", "time without time zone"],
 ]);
-// Words that begin a (possibly multi-word) type, so they are never mistaken for a parameter name.
 const TYPE_START = new Set(["double", "character", "bit", "timestamp", "time", "interval", "national", "varchar", "char"]);
 
 function canonicalType(raw) {
@@ -140,7 +91,6 @@ function canonicalType(raw) {
   return (TYPE_ALIASES.get(t) ?? t) + array;
 }
 
-/** The identity signature of an argument list: input types only, canonicalised. */
 export function functionSignature(args) {
   const types = [];
   for (const part of splitTopLevel(args)) {
@@ -155,8 +105,6 @@ export function functionSignature(args) {
   return types.join(",");
 }
 
-// ---- Statements --------------------------------------------------------------
-
 const CREATE_TABLE = String.raw`\bcreate\s+(?:(?:global|local)\s+)?(temp|temporary|unlogged)?\s*table\s+(?:if\s+not\s+exists\s+)?`;
 const DROP_TABLE = String.raw`\bdrop\s+table\s+(?:if\s+exists\s+)?`;
 const ALTER_TABLE = String.raw`\balter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?`;
@@ -165,7 +113,6 @@ const DROP_FUNCTION = String.raw`\bdrop\s+function\s+(?:if\s+exists\s+)?`;
 const ALTER_FUNCTION = String.raw`\balter\s+function\s+`;
 const STATEMENT = new RegExp(`${CREATE_TABLE}|${DROP_TABLE}|${ALTER_TABLE}|${CREATE_FUNCTION}|${DROP_FUNCTION}|${ALTER_FUNCTION}`, "gi");
 
-/** Applies one migration's DDL, in textual order, to the running state. */
 function applyMigration(sql, tables, functions) {
   const readName = (pos) => {
     const r = re(String.raw`\s*${QUALIFIED}`);
@@ -193,7 +140,7 @@ function applyMigration(sql, tables, functions) {
     const at = m.index + m[0].length;
     if (/^create\b[\s\S]*\btable\b/.test(head)) {
       const n = readName(at);
-      if (!n || /^temp/i.test(m[1] ?? "")) continue; // temp/temporary tables are not schema; UNLOGGED ones are
+      if (!n || /^temp/i.test(m[1] ?? "")) continue;
       const name = publicName(n.schema, n.name);
       if (name) tables.add(name);
     } else if (/^drop\s+table/.test(head)) {
@@ -254,12 +201,10 @@ function applyMigration(sql, tables, functions) {
   }
 }
 
-/** The snapshot of the public schema as the migrations in `dir` describe it. */
 export function buildSchemaSnapshot(dir = path.join(REPO_ROOT, "supabase/migrations")) {
   const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
   const hash = createHash("sha256");
   const tables = new Set();
-  /** name -> the identity signatures of its live overloads */
   const functions = new Map();
   for (const f of files) {
     const raw = readFileSync(path.join(dir, f));

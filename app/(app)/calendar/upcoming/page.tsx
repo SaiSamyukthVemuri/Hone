@@ -22,8 +22,6 @@ export default async function UpcomingPage() {
   const endUtc = utcInstantFromLocal(addDays(end, 1), "00:00", studio.timezone);
 
   const supabase = await createClient();
-  // HON-58: show the preferred name where one exists. Fails soft to the stored
-  // name on a database that does not have the column yet.
   const { data, error } = await readWithPreferredName((includePreferred) =>
     supabase
       .from("appointments")

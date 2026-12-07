@@ -6,8 +6,6 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 import { StatementPrintView } from "../../statement-print-view";
 
-// The printable client statement. Owner-only, READ-ONLY; the gate is on the page, before any read (the loader repeats it as its first statement).
-// FINANCIAL TRUTH IS NEVER CACHED.
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Statement (print)" };

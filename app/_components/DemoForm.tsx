@@ -41,10 +41,6 @@ const COUNT_OPTIONS: ReadonlyArray<{
   { value: "5+", label: "More than 5" },
 ];
 
-// The same two checks app/actions/demo.ts makes, run first in the browser so a
-// missing name or a mistyped email is named beside its own field, with focus
-// on it, instead of as one line under the button after a round trip. The
-// server action still runs both and stays the authority.
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 type FieldErrors = Partial<Record<"name" | "email", string>>;
 
@@ -60,8 +56,6 @@ export function DemoForm() {
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [, startTransition] = useTransition();
-  // Fire "form started" at most once, on first interaction. Event NAME only,
-  // never any field value (no name/email/studio/free text sent to analytics).
   const startedRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
 
@@ -71,7 +65,6 @@ export function DemoForm() {
       track(ANALYTICS_EVENTS.walkthroughFormStarted);
     }
     setValues((v) => ({ ...v, [key]: value }));
-    // A field stops being marked wrong as soon as it is being corrected.
     if (key === "name" || key === "email") {
       const field: keyof FieldErrors = key;
       setFieldErrors((errs) => (errs[field] ? { ...errs, [field]: undefined } : errs));
@@ -98,7 +91,6 @@ export function DemoForm() {
         setStatus({ kind: "error", message: result.error });
         return;
       }
-      // Success, event name only, no submitted values.
       track(ANALYTICS_EVENTS.walkthroughFormSubmitted);
       setStatus({ kind: "fading" });
       window.setTimeout(() => setStatus({ kind: "done" }), 220);
@@ -194,8 +186,6 @@ export function DemoForm() {
         onChange={(v) => update("notes", v)}
       />
 
-      {/* A refusal from the server (the rate limit, or a failed save) is
-          announced and stated in full, above the button it is about. */}
       {status.kind === "error" && (
         <p
           role="alert"
@@ -219,15 +209,9 @@ export function DemoForm() {
   );
 }
 
-// FIELDS ARE BOXES, 44px TALL, WITH A VISIBLE FOCUS (DESIGN LAWS 5 and 6). They
-// were underlines whose colour was set inline — which outranks the `focus:`
-// class, so a focused field looked exactly like an idle one — at 29px tall.
-// The focus ring is an outline, so forced-colours mode redraws it.
 const FIELD_LABEL = "text-[0.9375rem] font-medium text-ink";
 const FIELD_BOX =
   "min-h-11 w-full rounded-[8px] border bg-white px-3.5 text-[1rem] text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color:var(--color-mineral)]";
-// An error is the system's danger tone (DESIGN LAW 9: the caller says what a
-// state MEANS), never the brand green, which would read as "done".
 const FIELD_ERROR = "text-[0.875rem] font-medium text-[color:var(--color-danger-fg)]";
 
 function BoxField({
@@ -328,10 +312,6 @@ function RadioGroup({
   onChange: (v: string) => void;
   options: ReadonlyArray<{ value: string; label: string }>;
 }) {
-  // The real radio is visually hidden, so its LABEL carries the focus ring:
-  // `has-[:focus-visible]` draws the outline on the label whenever the input
-  // inside it holds keyboard focus. Without it, arrowing through the options
-  // moved focus with nothing on screen to show where it went.
   return (
     <fieldset className="flex flex-col gap-1">
       <legend className={FIELD_LABEL}>{label}</legend>

@@ -4,36 +4,6 @@ import { buttonClasses } from "@/components/ui/button";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import type { ClientAppointmentTimelineRow } from "@/lib/supabase/queries";
 
-// PR #157. Appointment timeline rendered on the client profile's
-// Sessions tab. Subsumes the prior "Visits awaiting charting" section
-// by surfacing the full appointment history (upcoming + past +
-// cancelled + no-show) with explicit Chart session / View session
-// affordances per row, using the PR #156 appointment_id FK to decide
-// which row already has a session attached.
-//
-// Server component. The grouping logic runs once per page render;
-// row-level date/time formatting is delegated to the existing
-// <FormattedDateTime> client component so the AM/PM rendering stays
-// in the user's browser timezone (the same component the rest of the
-// app already uses).
-//
-// Buckets, in order of practitioner urgency:
-//   1. Upcoming           confirmed AND starts_at > now
-//   2. Needs charting     past AND (confirmed | completed) AND no linked session
-//   3. Charted            linked session exists
-//   4. Cancelled          status = cancelled
-//   5. No-show            status = no_show
-//
-// An appointment with status='cancelled' that nevertheless somehow has
-// a linked session still appears under "Cancelled" with an extra
-// "View session" affordance, not under "Charted". The status takes
-// precedence so the practitioner is not visually told a cancelled
-// appointment was treated.
-//
-// Sections render only when non-empty; an empty timeline renders a
-// single calm "no appointments on file" line so the surface does not
-// collapse to zero height.
-
 type Bucket =
   | "upcoming"
   | "needsCharting"
@@ -52,7 +22,6 @@ function classify(
     return "upcoming";
   }
   if (row.linked_session) return "charted";
-  // Past + confirmed/completed + no linked session.
   return "needsCharting";
 }
 
@@ -71,12 +40,6 @@ export function ClientAppointmentTimeline({
   rows: ReadonlyArray<ClientAppointmentTimelineRow>;
 }) {
   const nowMs = Date.now();
-  // PR #191 (Chloe smoke feedback): "Needs charting" renders ABOVE
-  // "Upcoming". Charting debt is the actionable item on this tab;
-  // upcoming appointments are reference. PR #194: everything except
-  // Needs charting is collapsible (Upcoming can be huge when clients
-  // book weeks ahead; charted history grows forever); cancelled and
-  // no-shows share one collapsed group.
   const groups: Group[] = [
     {
       key: "needsCharting",
@@ -95,7 +58,6 @@ export function ClientAppointmentTimeline({
     groupByKey.get(key)?.rows.push(row);
   }
 
-  // PR #194: cancelled + no-show render as ONE collapsed group.
   const cancelledGroup = groupByKey.get("cancelled");
   const noShowGroup = groupByKey.get("noShow");
   if (cancelledGroup && noShowGroup && noShowGroup.rows.length > 0) {
@@ -143,10 +105,6 @@ function TimelineGroup({
   clientId: string;
   nowMs: number;
 }) {
-  // PR #194 (Chloe retest): only "Needs charting" stays expanded by
-  // default; Upcoming, Charted, and Cancelled/no-shows collapse so a
-  // heavily-booked or long-history client does not bury the tab.
-  // Native <details> keeps this dependency-free and server-rendered.
   const openByDefault = group.key === "needsCharting";
   return (
     <details open={openByDefault} className="flex flex-col gap-2">
@@ -224,9 +182,6 @@ function TimelineRow({
           </p>
         )}
         {row.postcare_email_sent_at && (
-          // Postcare send visibility (read-only). "Sent" is the recorded send
-          // timestamp, not a delivery confirmation. Only shown when a send
-          // was recorded, so this reads as a per-client postcare history.
           <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">
             Postcare sent{" "}
             <FormattedDateTime
@@ -318,10 +273,6 @@ function TimelineActions({
   bucket: Bucket;
   clientId: string;
 }) {
-  // Cancelled and no_show rows never expose "Chart session" because
-  // there is no treatment to record. They DO expose "View session" if
-  // a linked session exists (rare today but possible if a session was
-  // logged and the appointment was later cancelled).
   if (bucket === "cancelled" || bucket === "noShow") {
     return (
       <div className="flex flex-wrap gap-2">
@@ -342,8 +293,6 @@ function TimelineActions({
       </div>
     );
   }
-  // Charted: View session is primary; opening the appointment is
-  // secondary (calendar detail still surfaces the chart-state card).
   if (bucket === "charted" && row.linked_session) {
     return (
       <div className="flex flex-wrap gap-2">
@@ -362,9 +311,6 @@ function TimelineActions({
       </div>
     );
   }
-  // Needs charting: Chart session is primary. Carries the
-  // ?appointment_id query parameter so startSessionAction validates
-  // lineage (PR #156 patch) and stamps the FK on the new session row.
   if (bucket === "needsCharting") {
     return (
       <div className="flex flex-wrap gap-2">
@@ -383,12 +329,6 @@ function TimelineActions({
       </div>
     );
   }
-  // Upcoming: Open appointment only. We deliberately do NOT expose
-  // "Chart session" on a future row; the calendar appointment detail
-  // page is the right place to start charting at treatment time, and
-  // its own card already gates on appointment status. A practitioner
-  // who insists on charting early can still do so by opening the
-  // appointment and clicking the card.
   return (
     <PendingLink
       href={`/calendar/${row.id}`}

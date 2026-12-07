@@ -15,41 +15,20 @@ import {
   type ProbeResult,
 } from "@/lib/notifications/live-poller";
 
-// HON-40 shell contract: the once-per-page notification host. Mounted in layout.tsx above BOTH header containers, because the header
-// renders every control twice (one per header mode) and a poller inside a control would run twice. HON-106 owns this file. Props:
-//   initialPersistedUnread  the server-read count of unread persisted notifications for this viewer
-//   computedUnread          the computed overdue-disinfectant count (no row, no event); the live count ADDS it and never drops it,
-//                           only the persisted part is live
-//   renderRevision          a value the layout sets on EVERY server render (the render time). A render with a new revision is
-//                           authoritative for the persisted count even when its number equals the previous render's: a mark-all-read
-//                           that brings the server number back to 0 after a poll said 5 must show 0, and the dependency on the number
-//                           alone would never see it
-//
-// WHAT IT DOES: one poll of /api/notifications/summary per tab (see lib/notifications/live-poller for the rules), keeps the last known
-// persisted count on any failure, and records the ids of notifications that ARRIVED after the page loaded, each once. A server render
-// that carries a new count (a navigation, a mark-as-read) replaces the polled one: the server's number wins.
-// WHAT IT DOES NOT DO YET: show a toast. Which events toast, and where, is a product decision; the arrival ids are exposed for the
-// toast host that decision will add inside this provider.
-
 const SEEN_KEY = "hone:notifications-seen";
 const SUMMARY_URL = "/api/notifications/summary";
 
 export type NotificationsLive = {
-  /** persisted unread (live) + computed overdue disinfectant alerts (server render) */
   unread: number;
-  /** ids that arrived after this screen loaded, each once, newest last */
   arrivals: readonly string[];
 };
 
 const NotificationsContext = createContext<NotificationsLive | null>(null);
 
-/** The live bell count, or null when no provider is mounted (the caller falls back to the server-rendered number). */
 export function useNotificationsLive(): NotificationsLive | null {
   return useContext(NotificationsContext);
 }
 
-// The seen set is stored WITH an opaque marker of the viewer it belongs to (from the summary answer), so another person signing in
-// in the same tab never inherits the first person's ids: the poller discards a set whose marker differs from the first answer's.
 function readSeen(): { viewer: string | null; seen: string[] } {
   try {
     const raw = window.sessionStorage.getItem(SEEN_KEY);
@@ -78,7 +57,6 @@ function readEnv(): PollerEnv {
 }
 
 async function classify(res: Response): Promise<ProbeResult> {
-  // The session middleware answers an unauthorized or role-less caller with a redirect; with redirect:"manual" that is an opaque redirect.
   const kind = classifyProbeStatus(res.status, res.type);
   if (kind !== "ok") return { kind };
   try {
@@ -139,7 +117,7 @@ export function NotificationsProvider({
       if (effect.type === "probe") void startProbe(effect.generation);
       else {
         const c = controller;
-        controller = null; // its late answer is dropped
+        controller = null;
         window.clearTimeout(timeout);
         c?.abort();
       }
@@ -157,7 +135,7 @@ export function NotificationsProvider({
         result = { kind: "transient" };
       }
       window.clearTimeout(timeout);
-      if (controller !== c) return; // aborted because the tab was hidden, or superseded
+      if (controller !== c) return;
       controller = null;
       run({ type: "probed", nowMs: Date.now(), env: readEnv(), result, jitter: Math.random(), generation });
     }
@@ -187,8 +165,6 @@ export function NotificationsProvider({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A new server render (its revision differs) is authoritative for the persisted count: show it and tell the machine. The first run
-  // carries the revision the machine started with, which the machine ignores.
   useEffect(() => {
     setPersisted(initialPersistedUnread);
     feedBaseline.current?.(initialPersistedUnread, renderRevision);

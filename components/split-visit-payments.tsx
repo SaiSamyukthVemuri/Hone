@@ -14,18 +14,7 @@ import {
   voidTransferAction, cancelSplitCardAttemptAction, recheckCardRefundAction, resolveRefundReviewAction, type SplitActionResult, type SplitState,
 } from "@/app/(app)/visit-payment-actions";
 
-/** Free-text fields on money records are never shown to the client and are kept out of logs and messages, but they are still stored: keep names and health details out of them. */
 const REASON_HELP = "No client or personal details.";
-
-// ===========================================================================
-// Split payments on one visit (HON-123 / HON-122): the checkout panel.
-// ===========================================================================
-// Shown only for a studio with split_payments switched on (the server decides; this component never does). Every amount rule is the
-// database's; this panel shows what the database answered, in plain words, and keeps what the person typed when something is refused.
-//
-// While a card payment's outcome is UNKNOWN (the response never arrived, or Stripe has not said yet) the panel shows exactly
-// "Checking payment status" and offers NO charge control: a second click could make a second charge. Checking again is safe: the same
-// attempt id is the Stripe idempotency key.
 
 const btn = "inline-flex min-h-[44px] items-center justify-center rounded-md px-4 text-sm font-medium disabled:opacity-50";
 const primary = `${btn} bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900`;
@@ -41,9 +30,7 @@ export type SplitVisitPaymentsProps = {
   currency: VisitCurrency;
   country?: "CA" | "US" | null;
   state: SplitState;
-  /** False when the studio's split_payments rollout is off: an existing bill's ledger and its recovery actions (confirm or void a transfer, refund recheck, review acknowledgement) stay; new collection and new refunds (which the database refuses) are withdrawn. Default true. */
   collectionEnabled?: boolean;
-  /** HON-140: the visit's client, for each card payment's View receipt link. Absent: no link. */
   clientId?: string | null;
   onChanged: (next: SplitState | null) => void;
 };
@@ -54,14 +41,11 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState<{ tone: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  // One submission id per distinct intent (see submissionFor): a retry of the same command reuses it, a different command never does.
   const subsRef = useRef<Submissions>({});
   const subFor = (fp: string) => { const r = submissionFor(subsRef.current, fp, () => crypto.randomUUID()); subsRef.current = r.next; return r.id; };
   const settleSub = (fp: string) => { subsRef.current = settleSubmission(subsRef.current, fp); };
-  // A card attempt's id is bound to the ATTEMPT it produced; any definite outcome of that attempt, by ANY path, releases it (see releaseCardAttempt).
   const boundRef = useRef<AttemptBindings>({});
   const releaseAttempt = (attemptId: string) => { const r = releaseCardAttempt(subsRef.current, boundRef.current, attemptId); subsRef.current = r.subs; boundRef.current = r.bound; };
-  // A refund whose answer was LOST keeps its id, bound to its row; the ledger, or a definite recheck of that row, releases it.
   const awaitingRef = useRef<Awaiting>([]);
   const pendingRefundIds = ledger.refunds.filter((r) => r.status === "pending_stripe").map((r) => r.id).sort().join(",");
   useEffect(() => {
@@ -73,7 +57,6 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const fmt = (c: number) => formatMoney(c, currency);
   const ownCollectable = balance?.collectableCents ?? 0;
   const cardCollectable = balance?.cardCollectableCents ?? 0;
-  // The database judges a tender by its mode: cash and transfers on REAL money only (an old test payment never blocks them); a card by its own row's mode. The screen never offers what the database would refuse.
   const collectable = tender === "card" ? cardCollectable : ownCollectable;
 
   useEffect(() => { setAmount((a) => (a === "" && collectable > 0 ? (collectable / 100).toFixed(2) : a)); }, [collectable]);
@@ -81,7 +64,6 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const apply = useCallback((r: SplitActionResult & { checking?: boolean; refundId?: string | null }, fp?: string) => {
     setNote(r.note);
     if (r.state) onChanged(r.state);
-    // A definite answer ends this intent (the next ask is a new command). A refusal or a lost answer keeps the id and what was typed.
     if (idDisposition(r) === "release") { if (fp) settleSub(fp); if (r.ok) setAmount(""); }
     else if (fp) awaitingRef.current = awaitFromAnswer(awaitingRef.current, fp, r);
   }, [onChanged]);
@@ -93,11 +75,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
     return f;
   };
 
-  // --- card -------------------------------------------------------------
   const runCard = useCallback(async (attemptId: string) => {
     let tries = 0;
-    // ONE generation per check, taken here: starting any later check bumps pollRef and so retires this whole loop, including a copy asleep between polls (Codex P2 on #1827).
-    // A loop that wakes up after that returns BEFORE calling the server, and every answer is bound to its attempt id so the reducer ignores one for a different attempt.
     const gen = ++pollRef.current;
     const attempt = async (): Promise<void> => {
       if (gen !== pollRef.current) return;
@@ -109,7 +88,6 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         if (out.outcome === "failed") { dispatch({ type: "result", outcome: "failed", text: out.message, attemptId }); setNote({ tone: "blocked", message: out.message }); releaseAttempt(attemptId); return; }
         dispatch({ type: "result", outcome: "unknown", attemptId });
       } catch {
-        // The connection dropped: we do NOT know whether Stripe took the charge. Never offer a second charge; ask again.
         if (gen === pollRef.current) dispatch({ type: "lost_response", attemptId });
       }
       tries += 1;
@@ -121,12 +99,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appointmentId, onChanged]);
 
-  // A reload (or a second device) while a card payment is unresolved: show "Checking payment status" and check it, offering NO charge control.
-  // Evaluated on every ledger change, not once per mount: an attempt another device starts later is restored too, and checking ends when the ledger proves the outcome.
-  // The attempt id is the idempotency key, so checking is safe; one check loop per attempt.
   const checkingRef = useRef<string | null>(null);
-  // A closed panel stops its poll loop at once: bumping the generation retires the loop, so it does not keep re-checking until POLL_MAX (Insurance P3 on #1827).
-  // Declared after checkingRef so the same cleanup frees it: under Strict Mode's mount, cleanup, mount pass the second mount must be allowed to start its own check.
   useEffect(() => () => { pollRef.current += 1; checkingRef.current = null; }, []);
   const pendingId = unresolvedCardAttempt(ledger);
   useEffect(() => {
@@ -137,7 +110,6 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       void runCard(pendingId);
       return;
     }
-    // Nothing pending any more: if we were checking an attempt, the ledger now says how it ended.
     const was = checkingRef.current;
     if (was) {
       checkingRef.current = null;
@@ -152,12 +124,10 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
     if (!canStartCharge(phase)) return;
     dispatch({ type: "submit" });
     setBusy(true);
-    // The intent is fixed HERE, at the start: an amount edited while the payment is being checked never changes which id the answer settles.
     const fp = chargeFingerprint({ tender: "card", cents, currency });
     try {
       const prep = await prepareSplitCardPaymentAction(form({ amount_dollars: amount, submission_id: subFor(fp), expected_currency: currency }));
       if (!prep.ok) {
-        // submission_reused releases the id (it is bound to another row); every other refusal keeps it (a retry is the same command).
         if (idDisposition(prep) === "release") settleSub(fp);
         dispatch({ type: "prepare_refused", text: prep.note.message });
         setNote(prep.note);
@@ -175,7 +145,6 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
     }
   }
 
-  // --- cash / transfer ----------------------------------------------------
   async function recordExternal() {
     setBusy(true);
     try {
@@ -191,10 +160,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const cents = parseDollarsToCents(amount);
   const unknown = showCheckingStatus(phase);
   const transfers = ledger.externals.filter((e) => e.state === "pending_confirmation");
-  // Choose ONE payment to refund against. Cash and transfers are recorded at once; a card refund asks Stripe (and may say "Checking refund status").
   const stillRefundable = (match: (r: (typeof ledger.refunds)[number]) => boolean, total: number) =>
     total - ledger.refunds.filter((r) => r.status !== "failed" && match(r)).reduce((n, r) => n + r.amountCents, 0);
-  // A live deployment cannot refund a Stripe TEST payment (the server refuses it before any refund row exists), so it is not offered.
   const refundable = [
     ...ledger.cards.filter((c) => c.status === "succeeded" && !(ledger.cardAssumesLive === true && c.test === true)).map((c) => ({ key: `card:${c.id}`, label: "Card", cents: stillRefundable((r) => r.attemptId === c.id, c.amountCents), id: c.id, card: true })),
     ...ledger.externals.filter((e) => e.state === "confirmed").map((e) => ({ key: `ext:${e.id}`, label: methodLabel(e.method), cents: stillRefundable((r) => r.externalPaymentId === e.id, e.amountCents), id: e.id, card: false })),
@@ -267,7 +234,6 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
           onVoid={async (reason) => { setBusy(true); try { apply(await voidTransferAction(form({ payment_id: t.id, reason }))); } finally { setBusy(false); } }} />
       ))}
 
-      {/* HON-140: open a card payment's receipt in Hone. Sends nothing; offered whether or not it was sent. */}
       {clientId && ledger.cards.filter((c) => c.status === "succeeded").map((c) => (
         <PendingLink key={`view-${c.id}`} href={receiptViewHref(clientId, c.id)} className={secondary} data-testid="split-view-receipt">
           View receipt for {fmt(c.amountCents)} card payment
@@ -336,10 +302,9 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null}
           onSubmit={async (v) => {
             setBusy(true);
-            // One id per distinct refund (payment, amount, kind, reason): a lost answer keeps it, so asking again re-reads the one refund; a different refund never replays it.
             const fp = refundFingerprint({ paymentId: v.paymentId, cents: parseDollarsToCents(v.amount), kind: v.kind, reason: v.reason });
             const sid = subFor(fp);
-            let done = false; // the typed refund is cleared only when this intent is finished; a lost answer keeps what was typed so the retry is the same command
+            let done = false;
             try {
               if (v.card) {
                 const r = await refundCardPaymentAction(form({ attempt_id: v.paymentId, amount_dollars: v.amount, kind: v.kind, reason: v.reason, submission_id: sid }));
@@ -384,7 +349,6 @@ function PendingTransfer(props: { id: string; label: string; amount: string; bus
   );
 }
 
-/** What confirming a refund really does, in the studio's words. It never promises a reopened balance: returned money does not make the client owe it again. */
 export function refundEffectCopy(v: { kind: "price_reduction" | "payment_reversal"; amount: string; card: boolean; method: string; balanceDue: string | null; settled: boolean }): string {
   const where = v.card ? "to the card" : `back to the client (${v.method.toLowerCase()})`;
   const verb = v.kind === "price_reduction" ? `Reduce the bill by ${v.amount} and refund ${v.amount}` : `Refund ${v.amount}`;
@@ -398,7 +362,6 @@ function RefundForm(props: {
 }) {
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState(props.received[0]?.id ?? "");
-  // The choice follows the ledger: a payment that is no longer refundable (refunded elsewhere, a review opened) never stays selected under a stale id.
   const paymentId = reconcileRefundSelection(picked, props.received);
   const selected = props.received.find((r) => r.id === paymentId);
   const [amount, setAmount] = useState("");

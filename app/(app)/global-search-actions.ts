@@ -39,71 +39,18 @@ import {
   sortByMatchRank,
 } from "@/lib/clients/name-search";
 
-// Global Search server action (V1: PR #232 · V2-A: settings + navigation).
-//
-// Security posture:
-//   * Requires an authenticated practitioner; resolves the CURRENT
-//     studio and filters every query by studio_id explicitly, with
-//     RLS as the backstop (user-scoped client only; no admin client,
-//     no service role anywhere in this file).
-//   * Returns only sanitized result objects (id/type/title/subtitle/
-//     href/date/badge). No tokens, no Stripe ids, no payment rows,
-//     no exposure incident content, no audit payloads.
-//   * Every href is app-internal.
-//   * V2-A: navigation/settings results are resolved from the static
-//     registry against a SERVER-DERIVED context: the practitioner's real
-//     role and the studio's real feature flags, never anything supplied by
-//     the browser. Search advertises only what its caller could already
-//     open; it grants nothing.
-//
-// Each category is capped; queries are simple ILIKE scans bounded by
-// studio + limit, fine at pilot scale (documented follow-up: add
-// trigram indexes if a studio ever grows past that).
-
 const CLIENT_CAP = 5;
 
-// HON-58: rows per page of a wide candidate read. Candidates are read page by
-// page until CLIENT_CAP of them are confirmed, none remain, or the read reaches
-// CLIENT_SCAN_CAP_PER_READ. They are never cut at a fixed count before
-// confirmation (Codex P2 4366960913), and a read that stops at the scan bound
-// says so rather than passing as complete.
 const CLIENT_CANDIDATE_PAGE = 1000;
 const APPOINTMENT_CAP = 4;
 const MEMORY_CAP = 4;
 const RECORD_CAP = 3;
 
-// Child (structured treatment area) candidates to consider before deduplication.
-// A small multiple of MEMORY_CAP, not MEMORY_CAP itself: several areas can point
-// at the SAME block ("Left Cheek" + "Right Cheek"), and a block already found by
-// the direct path can appear here too, so a cap of 4 area rows could easily
-// resolve to fewer than 4 distinct new blocks. The final memory list is still
-// capped at MEMORY_CAP after the merge, so widening this changes recall, never
-// how many results a practitioner sees.
 const MEMORY_CHILD_CANDIDATE_CAP = MEMORY_CAP * 5;
 
-// Selected once and reused by BOTH memory paths (direct text match and the
-// parent fetch for child-area matches). Sharing the literal is what lets the two
-// result sets be merged as interchangeable rows, if they drifted, a block found
-// only via its child area could render a different subtitle from the same block
-// found directly.
-// `!inner` is load-bearing, not decoration. A plain embed filters the EMBED, not
-// the parent: with `session:sessions(...)` a block whose session is soft-deleted
-// or void still comes back, just with `session: null`, which then renders an
-// href of `/clients/undefined/sessions/…`. Measured against the local stack:
-//   session_blocks, no filter ................................. 283
-//   `!inner` + session.record_status=neq.void ................. 280  ← parents dropped
-//   plain embed + session.record_status=neq.void .............. 283  ← nothing dropped
-// So the inner join is what makes the parent-session filters below actually
-// remove rows, and it removes them in the DATABASE: before ordering and before
-// the cap, so an inactive record can never occupy one of the four slots.
 const MEMORY_BLOCK_SELECT =
   "id, session_id, primary_area, side, block_name, caution_note, reaction_notes, probe_label, probe_lot_number, created_at, session:sessions!inner(client_id, started_at, deleted_at, record_status, client:clients(name))";
 
-// A treatment record is SEARCHABLE only while its parent session is active.
-// `sessions.record_status` is `text NOT NULL check (record_status in ('draft',
-// 'finalized','void'))`, so `neq` is safe here: a NULL would make `<>` yield
-// NULL and silently drop the row, and the column cannot be NULL.
-// 'void' is the retired/withdrawn record; 'draft' and 'finalized' are both live.
 const SESSION_ACTIVE_FILTERS = {
   deletedAt: "session.deleted_at",
   recordStatus: "session.record_status",
@@ -139,9 +86,6 @@ function fmtDate(iso: string | null | undefined): string | undefined {
   return d.toISOString().slice(0, 10);
 }
 
-// DAT-002: a failed read is not an empty one. Every non-client read ends in
-// rowsOrFail, so a failure aborts the search with { ok: false } (shown as
-// "Search could not be loaded.") instead of reading as "nothing matched".
 class SearchReadFailed extends Error {}
 
 function rowsOrFail<T>(r: { data: T[] | null; error: unknown }): T[] {
@@ -157,27 +101,8 @@ type ClientSearchRow = {
   phone: string | null;
 };
 
-// truncated: some read stopped at CLIENT_SCAN_CAP_PER_READ before it had
-// CLIENT_CAP matches, so a matching client may exist beyond what was scanned.
 type ClientSearch = { rows: ClientSearchRow[]; truncated: boolean };
 
-// Clients (HON-58). The direct ILIKE is today's rule (a literal substring of
-// name, email or phone), so nothing it found is lost. The candidate reads add
-// what ILIKE alone cannot see:
-// word order ("smith jane"), a preferred name inside the stored string
-// ("Jane (Janie) Smith" by "janie smith"), punctuation ("obrien") and
-// diacritics ("jose", "Šimon"), and phone formatting. Together they admit
-// every row the shared matcher can accept (lib/clients/name-search.ts), and
-// every candidate must pass the same matchesClientSearch the client-side
-// lists use before it counts toward the cap.
-//
-// Returns null when any page of any read fails (DAT-002): a failed page is not
-// "no more rows", and a partial list would look like a complete one. For the
-// same reason, a read cut short by the scan bound sets `truncated`.
-// HON-58: the preferred name is searched and shown where the database has it.
-// Before 0258 there is no such column, and a read that names it fails 42703. The
-// whole search then runs once more without it (today's behaviour exactly); any
-// other error is untouched, so a real failure is never retried or swallowed.
 class MissingPreferredNameColumn extends Error {}
 
 async function searchClientRows(
@@ -208,18 +133,11 @@ async function searchClientRowsWith(
       .eq("studio_id", studioId)
       .is("archived_at", null);
 
-  // Name order, then id, so offset pages neither repeat nor skip a row.
   const confirmed = async (
     read: () => ReturnType<typeof base>,
   ): Promise<ClientSearch | null> => {
-    // Best CLIENT_CAP confirmed rows so far, by match rank. The scan does NOT stop
-    // at the fifth match in name order: a better match (an exact name) can sort
-    // after it alphabetically, and ranking only the first five would drop it.
     let found: ClientSearchRow[] = [];
     for (let offset = 0; ; ) {
-      // The last request reaches one row PAST the bound (index
-      // CLIENT_SCAN_CAP_PER_READ), never scanned: it only tells "stopped at
-      // the bound" apart from "ran out of candidates".
       const { data, error } = await read()
         .order("name")
         .order("id")
@@ -236,7 +154,6 @@ async function searchClientRowsWith(
         found.push(row);
       }
       found = sortByMatchRank(found, query).slice(0, CLIENT_CAP);
-      // A server row cap can shorten a page, so advance by what arrived.
       offset += page.length;
     }
   };
@@ -246,17 +163,12 @@ async function searchClientRowsWith(
   const none = Promise.resolve<ClientSearch>({ rows: [], truncated: false });
 
   const [direct, asciiNamed, otherNamed, phoned, otherPreferred] = await Promise.all([
-    // The direct read is confirmed and paged like every other client read
-    // (Codex P2 4367010228): no row reaches the cap unconfirmed.
     confirmed(() =>
       base().or(orIlike(includePreferred ? ["name", "preferred_name", "email", "phone"] : ["name", "email", "phone"], like)),
     ),
     namePatterns.length > 0
       ? confirmed(() => {
           let q = base();
-          // Each query word must be in the stored name OR the preferred name
-          // (repeated or= filters are ANDed), so "janie smith" is a candidate
-          // for a stored "Jane Smith" whose preferred name is "Janie".
           for (const pattern of namePatterns) {
             q = includePreferred ? q.or(orIlike(["name", "preferred_name"], pattern)) : q.ilike("name", pattern);
           }
@@ -289,8 +201,6 @@ async function searchClientRowsWith(
   };
 }
 
-// clientsTruncated: the client scan stopped at its bound, so the client results
-// are the first matches, not necessarily all of them (SEARCH-SCAN-BOUND).
 type GlobalSearchResponse =
   | { ok: true; results: SearchResult[]; clientsTruncated?: true; referenceTruncated?: true }
   | { ok: false };
@@ -308,17 +218,10 @@ export async function globalSearchAction(
 
 async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> {
   let studioId: string;
-  // Navigation visibility is derived HERE, from the resolved session: the
-  // same source that scopes every data query below. There is no code path
-  // that lets a caller state its own role or flags.
   let navContext: NavSearchContext;
   try {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     studioId = studio.id;
-    // Both checks are written as positive equality against the privileged
-    // value, so anything unexpected: missing, null, a renamed role, a flag
-    // that is undefined because the column has not been read: resolves to
-    // the LEAST privileged view rather than the most. Fail closed.
     navContext = {
       isOwner: practitioner?.role === "owner",
       googleCalendarEnabled: studio.google_calendar_connection_enabled === true,
@@ -329,8 +232,6 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
 
   const query = sanitizeQuery(rawQuery ?? "");
   if (query.length < SEARCH_MIN_CHARS) {
-    // Capped through the same helper as the full path, so there is exactly
-    // one definition of "how many results may leave this action".
     return { ok: true, results: capResults(navResults("", navContext)) };
   }
   const like = containsPattern(query);
@@ -364,17 +265,6 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
       .order("created_at", { ascending: false })
       .limit(MEMORY_CAP)
       .then(rowsOrFail),
-    // Structured treatment areas (migration 0128). The block columns above
-    // only carry the LEGACY primary_area, so a block charted as
-    // "Left Cheek · Right Sideburn" is stored with primary_area "Cheek" and
-    // searching "Sideburn" matched nothing: the secondary area was displayed
-    // correctly but was unreachable. This is a bounded id-only probe; the
-    // parent blocks themselves are fetched in the next wave under the SAME
-    // rules as the direct path: studio scope, live block, and an ACTIVE
-    // non-void parent session, so a stale, foreign or withdrawn child can
-    // never become a result on its own. session_block_areas has no soft-delete
-    // column of its own: it cascades with the parent, so every liveness
-    // decision belongs to the parent fetch.
     supabase
       .from("session_block_areas")
       .select("session_block_id")
@@ -412,22 +302,11 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
       .limit(2)
       .then(rowsOrFail),
   ]);
-  // A failed client read fails the search: the panel says search is
-  // unavailable rather than showing no clients, or some of them, as if that
-  // were the answer.
   if (clientSearch === null) return { ok: false };
   const clientRows = clientSearch.rows;
 
-  // Appointments: by matched client, by service-name match, and by
-  // status keyword. Bounded follow-up reads, deduped by id.
   const clientIds = clientRows.map((c) => c.id as string);
   const status = statusForQuery(query);
-  // Parent blocks for the child-area matches: ONE bounded query for all matching
-  // child block ids (never one query per area row, and never one area query per
-  // block). Every integrity check the direct path applies is re-applied here,
-  // explicit studio scoping, soft-delete exclusion, and RLS as the backstop,
-  // because a child row is only ever a POINTER; the parent is what is allowed to
-  // become a result.
   const childBlockIds = [
     ...new Set(
       (childAreaRows as Array<{ session_block_id?: unknown }>)
@@ -519,32 +398,18 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
     results.push(appointmentResult(a));
   }
 
-  // Merge the two memory paths into one result set. Deduplication by block id
-  // happens BEFORE the cap, so a block that matched both directly and through a
-  // child area consumes one slot rather than two: capping first would let a
-  // duplicate hide a distinct treatment. Ordering stays the existing newest-first
-  // clinical-memory order.
   const memoryBlockRows = mergeMemoryBlockRows<MemoryBlockRow>(
     blockRows as unknown as MemoryBlockRow[],
     childBlockRows as unknown as MemoryBlockRow[],
     MEMORY_CAP,
   );
 
-  // Migration 0128: resolve the full multi-area label per matched block so a
-  // memory result shows every treated area + laterality, not just the first,
-  // including for a block found ONLY through a secondary area, which is the
-  // whole point of the child-area path above.
   const searchAreasByBlock = await getSessionBlockAreasByBlockIds(
     memoryBlockRows.map((b) => b.id),
     studioId,
   );
   for (const b of memoryBlockRows) {
     const session = Array.isArray(b.session) ? b.session[0] : b.session;
-    // Belt and braces behind the inner join. If a parent ever arrives missing,
-    // malformed, or (impossibly, given `!inner`) inactive, DROP the row rather
-    // than emit `/clients/undefined/sessions/…`, a link that 404s is worse
-    // than no result, and a defensive render must not resurrect what the
-    // database filters were written to remove.
     if (
       !session ||
       typeof session.client_id !== "string" ||
@@ -619,8 +484,6 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
 
   results.push(...navResults(query, navContext));
 
-  // An exact appointment reference leads the list: it is a precise identifier, so
-  // its matches come before the fuzzy ones and are never pushed out by the caps.
   const reference = normalizeAppointmentReference(query);
   const byReference = reference
     ? await appointmentReferenceResults(supabase, studioId, reference)
@@ -635,8 +498,6 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
   };
 }
 
-// One appointment row projected onto the shared result shape. Used by the ordinary appointment results and by the
-// reference lookup, so the stored client name is read in exactly one place here.
 function appointmentResult(a: {
   id?: unknown; starts_at?: unknown; status?: unknown; client?: unknown; service?: unknown;
 }): SearchResult {
@@ -654,11 +515,6 @@ function appointmentResult(a: {
   };
 }
 
-// Appointment reference (the six characters in a booking or cancellation email
-// subject). Scoped to the caller's studio with the user client; the reference is
-// recomputed from ids the caller can already read, so it is an identifier and not a
-// credential. Cancelled appointments are included. A read failure fails the whole
-// search like every other read here (DAT-002); a scan that reaches its bound says so.
 async function appointmentReferenceResults(
   supabase: Awaited<ReturnType<typeof createClient>>,
   studioId: string,
@@ -679,7 +535,6 @@ async function appointmentReferenceResults(
     matched.push(...appointmentIdsForReference(reference, page.map((r) => r.id)));
     offset += page.length;
     if (offset >= REFERENCE_SCAN_CAP) {
-      // At the bound: one probe row says whether anything lies beyond it.
       const probe = await supabase.from("appointments").select("id").eq("studio_id", studioId).order("id").range(offset, offset);
       if (probe.error) throw new SearchReadFailed();
       truncated = (probe.data ?? []).length > 0;
@@ -701,9 +556,6 @@ async function appointmentReferenceResults(
   };
 }
 
-// Registry matches, projected onto the shared SearchResult shape. The registry
-// itself is pure and permission-aware; this only renames its fields. `id` is
-// the registry's stable entry id, never a database id.
 function navResults(query: string, ctx: NavSearchContext): SearchResult[] {
   return matchNavEntries(query, ctx).map(({ entry }) => ({
     id: `page:${entry.id}`,

@@ -21,46 +21,12 @@ import {
   type SmsProvisioningProvider,
 } from "./types";
 
-// The real Twilio provisioning adapter (COMMS-01B).
-//
-// PHILOSOPHY, INHERITED FROM lib/sms/twilio.ts AND NOT RE-LITIGATED HERE:
-//   * direct `fetch` against the REST API; the `twilio` npm SDK is NOT added.
-//     Convenience is not a measured reason, and an SDK here would put a large
-//     dependency between Hone and the only calls it makes that spend money.
-//   * Basic Auth with the deployment-global account credentials.
-//   * every call is bounded by an AbortController timeout.
-//   * failures collapse to the shared taxonomy; nothing throws to the caller.
-//
-// LOGGING DISCIPLINE. This file emits NO logs at all. That is the simplest
-// defensible position for a module holding an Auth Token, full phone numbers
-// and raw provider payloads in local scope: there is no log statement to audit,
-// so none can drift into carrying one of them. Failures are returned as tags
-// and the orchestration decides what is safe to record.
-//
-// FAIL-CLOSED PARSING. Every field read from a response goes through the
-// validators in ./types. A 200 whose body we do not recognise is
-// `provider_response_unparseable`, not a partially-populated success. We never
-// persist a SID we did not verify the shape of.
-//
-// THE CLAIM KEY IS THE POINT. Every resource this file creates is tagged with
-// `hone-sms-claim:<claimKey>` as its FriendlyName, and lookupResourcesByClaim
-// searches on exactly that. This is what lets Hone discover a number it bought
-// but failed to write down, instead of buying a second one.
-
 const API_BASE = "https://api.twilio.com/2010-04-01";
 const MESSAGING_BASE = "https://messaging.twilio.com/v1";
 const TIMEOUT_MS = 15_000;
 
-/** Upper bound on the Services pagination walk; reaching it fails closed. */
 const SERVICE_PAGE_LIMIT = 50;
 
-/**
- * Twilio error codes that genuinely mean "this number cannot be bought".
- *   21422 - phone number is not available for purchase
- *   21421 - phone number is invalid
- *   21452 - no phone numbers found matching the request
- * Any other 400 is a rejection choosing a different number will not fix.
- */
 const NUMBER_UNAVAILABLE_CODES = new Set<number>([21421, 21422, 21452]);
 
 type Credentials = { accountSid: string; authToken: string };
@@ -72,7 +38,6 @@ function readCredentials(): Credentials | null {
   return { accountSid, authToken };
 }
 
-/** Map a transport/HTTP outcome onto the shared taxonomy. */
 function httpError(status: number): ProviderError {
   if (status === 401 || status === 403) {
     return providerError("provider_unauthorized", false);
@@ -84,12 +49,6 @@ function httpError(status: number): ProviderError {
 
 type RawResponse = { status: number; json: unknown };
 
-/**
- * One bounded request. Returns the status and parsed JSON, or a taxonomy
- * error. The Auth Token is used here and never leaves this function; the
- * response body is returned to the caller in-process and is never logged or
- * persisted by anyone.
- */
 async function request(
   creds: Credentials,
   url: string,
@@ -121,9 +80,6 @@ async function request(
     return { ok: true, status: res.status, json };
   } catch (err) {
     const timedOut = err instanceof Error && err.name === "AbortError";
-    // A timeout is the AMBIGUOUS case: the request may have been executed.
-    // Both are retryable so the attempt is parked with its claim intact and
-    // reconciliation resolves the ambiguity by asking the provider.
     return providerError(
       timedOut ? "provider_timeout" : "provider_network",
       true,
@@ -140,7 +96,6 @@ function parseCandidate(raw: unknown, country: string): AvailableNumberCandidate
   if (!phoneNumber) return null;
   const capabilities = asRecord(rec.capabilities) ?? {};
   const smsCapable = asBoolean(capabilities.SMS ?? capabilities.sms);
-  // A number that cannot carry SMS is not a candidate for an SMS sender.
   if (!smsCapable) return null;
   return {
     phoneNumber,
@@ -183,7 +138,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     const candidates: AvailableNumberCandidate[] = [];
     for (const raw of list) {
       const candidate = parseCandidate(raw, input.country);
-      // A malformed entry is skipped, not guessed at. The bound still holds.
       if (candidate) candidates.push(candidate);
       if (candidates.length >= input.limit) break;
     }
@@ -200,15 +154,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     const creds = readCredentials();
     if (!creds) return providerError("provider_not_configured", false);
 
-    // `Contains` MATCHES ON DIGITS AND `*`, NOT ON E.164. Passing the leading
-    // `+` makes Twilio answer 400, which this adapter maps to a rejection --
-    // so with the live provider armed, EVERY provisioning attempt would have
-    // died here, before any purchase, on a number that was perfectly
-    // available. The fake never saw it because a fake does not enforce a
-    // provider's parameter grammar.
-    //
-    // Send digits; keep the E.164 comparison on the RESPONSE, where the
-    // provider does speak E.164.
     const params = new URLSearchParams();
     params.set("Contains", input.phoneNumber.replace(/\D/g, ""));
     params.set("SmsEnabled", "true");
@@ -227,7 +172,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     const list = body ? asArray(body.available_phone_numbers) : null;
     if (!list) return providerError("provider_response_unparseable", false);
 
-    // Fail closed on identity: an entry only counts when it is THAT number.
     const available = list.some((raw) => {
       const rec = asRecord(raw);
       return rec !== null && asE164(rec.phone_number) === input.phoneNumber;
@@ -235,26 +179,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     return { ok: true, available };
   },
 
-  /**
-   * WILLOW ADOPTION -- read-only ownership + a COMPLETE association census.
-   *
-   * GETs only. This function issues no POST, PUT, PATCH or DELETE, so calling
-   * it can never purchase, attach, detach, move or create. That is what makes
-   * it safe to run before an operator has decided anything.
-   *
-   * WHY A CENSUS AND NOT A MEMBERSHIP CHECK. Asking only "is it in the service
-   * you named" can answer no, but cannot say WHERE the number is -- and an
-   * operator told "not in service X" will reasonably assume it is free to
-   * attach. Twilio exposes no reverse index from a number to its Messaging
-   * Service, so completeness costs one request per service. For an
-   * operator-only adoption flow that is the right trade: a wrong answer here
-   * silently moves a number out of a service that is carrying live traffic.
-   *
-   * INCOMPLETE IS NOT ABSENT. Any page that fails, any membership probe that
-   * answers something other than 200/404, and any walk that hits the page bound
-   * yields `unavailable`. `not_associated` is claimed ONLY after every page has
-   * been read and every service probed.
-   */
   async lookupOwnedNumber(input: {
     phoneNumber: string;
     expectedMessagingServiceSid: string;
@@ -262,9 +186,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     const creds = readCredentials();
     if (!creds) return providerError("provider_not_configured", false);
 
-    // 1. Does THIS account own the number? Filtering by PhoneNumber returns the
-    //    account's own inventory only, so a number belonging to someone else is
-    //    simply absent -- which is the refusal we want, not an error.
     const url =
       `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}` +
       `/IncomingPhoneNumbers.json?PhoneNumber=${encodeURIComponent(input.phoneNumber)}&PageSize=2`;
@@ -283,7 +204,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     };
     if (numbers.length === 0) return { ok: true, facts: unowned };
     if (numbers.length > 1) {
-      // One E.164 cannot legitimately be two records. Refuse to choose.
       return providerError("provider_resource_mismatch", false);
     }
 
@@ -293,7 +213,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     if (!sid || !num) return providerError("provider_response_unparseable", false);
     if (num !== input.phoneNumber) return providerError("provider_resource_mismatch", false);
 
-    // 2. THE CENSUS. Every service, every page, then one membership probe each.
     const services: string[] = [];
     let nextUrl: string | null = `${MESSAGING_BASE}/Services?PageSize=100`;
     let pagesFetched = 0;
@@ -308,12 +227,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
       pagesFetched += 1;
 
       const page: ProviderResult<RawResponse> = await request(creds, nextUrl, { method: "GET" });
-        // A PROVIDER FAILURE IS NOT A CENSUS GAP, and the difference is
-        // operationally material: "we could not finish looking" invites a retry,
-        // while 401/403 is a credential problem no retry fixes and an operator
-        // has to see. Transport errors are returned as they came, and a non-2xx
-        // is classified by httpError -- the mapping that already gets this right
-        // -- BEFORE anything here calls the census incomplete.
         if (!page.ok) return page;
         if (page.status !== 200) return httpError(page.status);
       const pageBody = asRecord(page.json);
@@ -325,13 +238,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
         };
       }
       for (const raw of list) {
-        // AN ENTRY WE CANNOT READ MAKES THE CENSUS INCOMPLETE, and this is the
-        // same rule already applied to whole pages -- it simply was not applied
-        // to the entries inside one. Skipping a malformed entry and continuing
-        // would report a COMPLETE census over a list we only partly understood,
-        // and the skipped service could be the one holding the number. The
-        // verdict would then be `not_associated`: exactly the reading that
-        // licenses attaching a number out of a service that already has it.
         const svc = asRecord(raw);
         const svcSid = svc ? asMessagingServiceSid(svc.sid) : null;
         if (!svcSid) {
@@ -347,8 +253,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
         services.push(svcSid);
       }
 
-      // Only an EXPLICIT null ends the walk. Absent or non-string metadata means
-      // we cannot know whether more pages exist, so the census is incomplete.
       const meta = pageBody ? asRecord(pageBody.meta) : null;
       const cursor = meta ? meta.next_page_url : undefined;
       if (cursor === null) {
@@ -374,10 +278,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
         if (probe.status === 200) {
           holders.push(svcSid);
         } else if (probe.status !== 404) {
-          // 404 is the ONE status this endpoint defines as an ANSWER: the number
-          // is not a member of this service. Every other non-2xx is a provider
-          // failure and keeps its own classification -- flattening 401 here was
-          // how a credential problem became a retryable census gap.
           return httpError(probe.status);
         }
     }
@@ -388,10 +288,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     };
   },
 
-  /**
-   * WILLOW ADOPTION -- read the service's current webhook configuration.
-   * GET only; adoption compares against this and never writes it.
-   */
   async readMessagingServiceConfig(input: {
     messagingServiceSid: string;
   }): Promise<ProviderResult<{ config: MessagingServiceConfig }>> {
@@ -430,7 +326,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
       messagingServiceSid: null,
     };
 
-    // 1. Did a number get purchased under this claim?
     const numbersUrl =
       `${API_BASE}/Accounts/${encodeURIComponent(creds.accountSid)}` +
       `/IncomingPhoneNumbers.json?FriendlyName=${encodeURIComponent(tag)}&PageSize=2`;
@@ -442,8 +337,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     const numbers = numbersBody ? asArray(numbersBody.incoming_phone_numbers) : null;
     if (!numbers) return providerError("provider_response_unparseable", false);
     if (numbers.length > 1) {
-      // Two numbers under one claim is the exact catastrophe this design
-      // exists to prevent. Refuse to choose; an operator must look.
       return providerError("provider_resource_mismatch", false);
     }
     if (numbers.length === 1) {
@@ -455,25 +348,11 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
       found.phoneNumber = num;
     }
 
-    // 2. Did a messaging service get created under this claim? Twilio's
-    //    Messaging API has no FriendlyName filter, so this is a scan of Hone's
-    //    OWN services -- never of tenant state.
-    //
-    //    IT MUST FOLLOW EVERY PAGE. One service per SMS-enabled studio means
-    //    the account crosses a single page at ~100 studios, and a first-page-only
-    //    scan would then report "no service under this claim" while the service
-    //    sits on page two. Reconciliation would create a second one, and the
-    //    number already attached to the missed service would take the
-    //    already-in-pool path -- leaving provisioning quietly inconsistent.
-    //    An incomplete scan is not absence, so exhausting the pages is the only
-    //    reading of "not found" this function is allowed to make.
     const matches: unknown[] = [];
     let nextUrl: string | null = `${MESSAGING_BASE}/Services?PageSize=100`;
     let pagesFetched = 0;
 
     while (nextUrl) {
-      // Bound the walk so a malformed `next_page_url` cannot loop forever.
-      // Reaching the bound is NOT treated as absence; it fails closed.
       if (pagesFetched >= SERVICE_PAGE_LIMIT) {
         return providerError("provider_response_unparseable", false);
       }
@@ -496,15 +375,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
         if (rec !== null && asString(rec.friendly_name) === tag) matches.push(rec);
       }
 
-      // Twilio paginates via `meta.next_page_url`, explicitly null on the last
-      // page. AN EXPLICIT null IS THE ONLY THING THAT ENDS THIS SCAN.
-      //
-      // Collapsing "absent metadata", "a non-string cursor" and "a cursor
-      // pointing somewhere else" into null would let a 200 with a valid
-      // `services` array but broken pagination read as proof that no matching
-      // service exists -- and creating the duplicate that proof licenses is
-      // exactly what the exhaustive scan exists to prevent. Malformed is not
-      // finished.
       const meta = servicesBody ? asRecord(servicesBody.meta) : null;
       if (!meta || !("next_page_url" in meta)) {
         return providerError("provider_response_unparseable", false);
@@ -514,8 +384,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
         nextUrl = null;
       } else {
         const next = asString(rawNext);
-        // Only follow Twilio's own host; a redirected cursor is not a page of
-        // ours, and is a response we refuse rather than quietly truncate on.
         if (!next || !next.startsWith(MESSAGING_BASE)) {
           return providerError("provider_response_unparseable", false);
         }
@@ -544,9 +412,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     if (!creds) return providerError("provider_not_configured", false);
 
     const form = new URLSearchParams();
-    // The claim key IS the friendly name. The operator-facing label is not
-    // used here: the name has to be machine-findable for reconciliation, and
-    // two purposes on one field is how a lookup silently stops matching.
     form.set("FriendlyName", claimFriendlyName(input.claimKey));
 
     const res = await request(creds, `${MESSAGING_BASE}/Services`, {
@@ -569,12 +434,7 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     if (!creds) return providerError("provider_not_configured", false);
 
     const form = new URLSearchParams();
-    // EXACT number only. Twilio also accepts AreaCode here, which would let it
-    // pick something else; passing it would be a silent substitution and is
-    // deliberately absent.
     form.set("PhoneNumber", input.phoneNumber);
-    // The claim key, written into the billable resource itself. This is the
-    // handle a lookup finds when Hone loses the finalize write.
     form.set("FriendlyName", claimFriendlyName(input.claimKey));
 
     const res = await request(
@@ -585,15 +445,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     if (!res.ok) return res;
 
     if (res.status === 400 || res.status === 404) {
-      // READ THE CODE, DO NOT ASSUME IT. Twilio returns 400 for plenty that has
-      // nothing to do with availability -- invalid configuration, a missing
-      // regulatory bundle or address, an account restriction. Telling an owner
-      // "that number is gone, pick another" when the real problem follows them
-      // to every number sends them round a loop that cannot terminate.
-      //
-      // Only the documented unavailable-number codes mean what the retry advice
-      // implies; everything else is a rejection the owner cannot fix by
-      // choosing differently.
       const code = asRecord(res.json)?.code;
       const unavailable =
         typeof code === "number" && NUMBER_UNAVAILABLE_CODES.has(code);
@@ -627,8 +478,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
       { method: "POST", form },
     );
     if (!res.ok) return res;
-    // 409 means the number is already in the pool -- the retry case, and a
-    // success for our purposes.
     if (res.status === 409) return { ok: true };
     if (res.status !== 201 && res.status !== 200) return httpError(res.status);
     return { ok: true };
@@ -688,11 +537,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
     form.set("MessagingServiceSid", input.messagingServiceSid);
     form.set("To", input.to);
     form.set("Body", input.body);
-      // BOTH, when the caller names its sender. Twilio accepts the pair when
-      // the number is in that service's sender pool and REFUSES the message
-      // when it is not -- so the acknowledgement arrives with the create call
-      // rather than in a `from` field that may not be populated yet. Omitted
-      // entirely by the purchase path, whose service holds one sender.
       if (input.fromPhoneNumber) form.set("From", input.fromPhoneNumber);
 
     const res = await request(
@@ -706,10 +550,6 @@ export const twilioProvisioningProvider: SmsProvisioningProvider = {
       const rec = asRecord(res.json);
       const sid = asString(rec?.sid);
     if (!sid) return providerError("provider_response_unparseable", false);
-      // Twilio reports the sender it selected from the service on the Message
-      // resource itself, so exact-sender proof needs no second call and no
-      // second message. Parsed fail-closed: anything that is not E.164 becomes
-      // null, and null is never read as "the number we asked for".
       return { ok: true, messageSid: sid, sentFrom: asE164(rec?.from) };
   },
 };

@@ -7,17 +7,6 @@ import {
   type SessionPaymentAmountResult,
 } from "@/lib/billing/session-payment-amount";
 
-// The appointment-keyed sibling of lib/billing/authoritative-session-payment.ts, for a fee on a cancelled or no-show
-// appointment (which has no session). It calls the SAME pure resolver; it adds no second pricing rule.
-//
-// The caller passes the service-role client and has already proven the viewer is the studio owner. Scope: the
-// appointment is read with studio_id in the predicate, the client is taken from that appointment row (never an argument),
-// and client_pricing is read for that same (studio, client).
-//
-// CUSTOM-PRICING DATE. `today` is the current date in the studio's timezone, exactly as the session path uses. A
-// cancelled appointment's own date may be earlier or later than today; this is a stated definition, and a question
-// for the platform operator and the studio, in the PR body.
-
 export type AppointmentPriceLoad =
   | { ok: true; result: SessionPaymentAmountResult }
   | { ok: false; reason: "appointment_not_found" | "read_failed" };
@@ -51,7 +40,6 @@ export async function loadAppointmentSessionPrice(args: {
     .select("service_name, price_cents, notes, effective_from")
     .eq("studio_id", args.studioId)
     .eq("client_id", (apptRow as { client_id: string }).client_id);
-  // A failed read is not "no custom pricing": never call the resolver with a pricing set that may be incomplete.
   if (pricingError) return { ok: false, reason: "read_failed" };
 
   const result = resolveAuthoritativeSessionPaymentAmount({

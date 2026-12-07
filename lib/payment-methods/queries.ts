@@ -3,18 +3,6 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// PR #135. Server-only reads for client_payment_methods. Every
-// function is scoped by explicit (studioId, clientId) that callers
-// must resolve from the practitioner session (requirePractitionerWithStudio()
-// in a page, getCurrentPractitionerWithStudio() in an action) or
-// getCurrentPortalSession() (portal side).
-//
-// We DELIBERATELY do not select Stripe id columns
-// (stripe_customer_id, stripe_payment_method_id, stripe_setup_intent_id,
-// stripe_account_id) into the UI surface; those are operational
-// fields the audit query can read via the service-role admin client
-// when needed but should not flow into rendered HTML.
-
 export type ActiveCardSummary = {
   id: string;
   brand: string;
@@ -25,7 +13,6 @@ export type ActiveCardSummary = {
   cardAuthorizationSignatureId: string | null;
 };
 
-/** Undefined means the read failed. Null means the account has no active card in this mode. */
 export async function readActiveCardForStudioClient(
   studioId: string,
   clientId: string,
@@ -68,7 +55,6 @@ export async function readActiveCardForStudioClient(
   };
 }
 
-/** The practitioner profile preserves its existing nullable summary. */
 export async function getActiveCardForStudioClient(
   studioId: string,
   clientId: string,

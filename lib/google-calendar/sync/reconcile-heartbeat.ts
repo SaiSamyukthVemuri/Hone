@@ -4,46 +4,23 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import type { ReconcileCoordinator, ReconcileRunResult, RunOutcome } from "./reconcile";
 
-// Google Calendar: Phase B2.3-b: operator-visible heartbeat + health/dead-row
-// alerting for the reconciliation sweep. Mirrors lib/cron/reminder-heartbeat.ts: a
-// single overwritten Upstash key (NOT the append-only ops_alerts table), FAIL-OPEN,
-// non-sensitive scalars only.
-//
-// FAIL-OPEN posture: the heartbeat/alert writes are best-effort and never throw: a
-// failure must never break a reconcile run (and the run itself never touches a
-// booking). This is DISTINCT from the reconcile LOCK + CONTINUATION, which are
-// FAIL-CLOSED correctness state: observability failing open must not be confused
-// with those.
-//
-// NON-SENSITIVE ONLY: timestamps + aggregate run counts + a coarse outcome/error
-// class + (for a studio alert) a studio_id + count. NEVER a client name/email/phone,
-// appointment content, Google event id, calendar id, OAuth token, or the CRON_SECRET.
-//
-// STALE-RUN + DEAD-ROW ALERTING ARE BUILT BUT NOT SCHEDULED IN B2.3-b. The reconcile
-// route has no cron cadence yet (that is B2.3-c), so an always-on stale alert would
-// fire spuriously during dormancy. The pure classifiers + recorders below are
-// provided (and unit-tested) so B2.3-c can wire them to a schedule; the route DOES
-// call the dead-row sweep on each (authorized) invocation, which is safe because it
-// only fires when real dead rows exist (production has none).
-
 const HEARTBEAT_KEY = "gcal_reconcile:last_run";
-const HEARTBEAT_TTL_SECONDS = 60 * 60 * 24 * 7; // 7d
+const HEARTBEAT_TTL_SECONDS = 60 * 60 * 24 * 7;
 
-// Only meaningful once a cron cadence exists (B2.3-c). Conservative default.
-export const RECONCILE_STALE_AFTER_MINUTES = 60 * 25; // ~25h
+export const RECONCILE_STALE_AFTER_MINUTES = 60 * 25;
 
-export type ReconcileOutcome = RunOutcome; // "ok" | "degraded" | "error"
+export type ReconcileOutcome = RunOutcome;
 
 export type ReconcileHeartbeat = {
-  at: string; // ISO completion time of the last run
-  startedAt?: string; // ISO start time (retained separately)
+  at: string;
+  startedAt?: string;
   outcome: ReconcileOutcome;
   durationMs?: number;
   eligibleStudios?: number;
   studiosAttempted?: number;
   studiosCompleted?: number;
   studiosTruncated?: number;
-  studiosDeferred?: number; // eligible studios not attempted this invocation
+  studiosDeferred?: number;
   studiosSkippedHeld?: number;
   studiosSkippedUnavailable?: number;
   studiosContinuationFailed?: number;
@@ -67,8 +44,6 @@ function getRedis(): Redis | null {
   return url && token ? new Redis({ url, token }) : null;
 }
 
-// Build a PHI-free heartbeat from a run result. `at` = completion time. Pure. The
-// `outcome` passed in may already be downgraded (e.g. dead-row work deferred).
 export function reconcileHeartbeatFromRun(
   run: ReconcileRunResult,
   opts: { at: string; startedAt?: string; durationMs?: number; errorClass?: string; outcome?: ReconcileOutcome; deadRowDeferred?: boolean },
@@ -124,7 +99,6 @@ export async function readReconcileHeartbeat(): Promise<ReconcileHeartbeat | nul
   }
 }
 
-// A recent run is NOT healthy merely because it is recent: its OUTCOME matters.
 export type ReconcileSchedulerStatus = {
   status: "healthy" | "degraded" | "error" | "stale" | "missing";
   lastRunAt: string | null;
@@ -144,7 +118,6 @@ export function computeReconcileStatus(heartbeat: ReconcileHeartbeat | null, now
   if (ageMinutes > RECONCILE_STALE_AFTER_MINUTES) {
     return { status: "stale", lastRunAt: heartbeat!.at, outcome, ageMinutes, ...base };
   }
-  // Recent: reflect the run outcome.
   const status = outcome === "error" ? "error" : outcome === "degraded" ? "degraded" : "healthy";
   return { status, lastRunAt: heartbeat!.at, outcome, ageMinutes, ...base };
 }
@@ -160,8 +133,6 @@ export type ReconcileAlertPlan =
   | { shouldAlert: false; reason: "healthy" | "deduped" }
   | { shouldAlert: true; event: string; severity: "warning" | "critical" };
 
-// healthy -> none; error/missing -> critical; degraded/stale -> warning; an existing
-// unresolved alert for the SAME event -> deduped.
 export function decideReconcileAlert(status: ReconcileSchedulerStatus, hasUnresolvedAlertForEvent: boolean): ReconcileAlertPlan {
   if (status.status === "healthy") return { shouldAlert: false, reason: "healthy" };
   if (hasUnresolvedAlertForEvent) return { shouldAlert: false, reason: "deduped" };
@@ -180,7 +151,6 @@ export function reconcileAlertSafeDetails(status: ReconcileSchedulerStatus, nowM
   };
 }
 
-// Deduped scheduler-health alert. Fail-open; NOT invoked by any cron in B2.3-b.
 export async function recordReconcileSchedulerHealthAlert(nowMs: number = Date.now()): Promise<{
   status: ReconcileSchedulerStatus["status"];
   alerted: boolean;
@@ -209,18 +179,11 @@ export async function recordReconcileSchedulerHealthAlert(nowMs: number = Date.n
   return { status: status.status, alerted: true, deduped: false };
 }
 
-// ---------------------------------------------------------------------------
-// §8, dead-row operational signal. The phase register assigns dead-row alerting
-// to B2.3-b. A PHI-free, deduped, per-studio ops alert for terminal dead outbox
-// work. It NEVER touches an outbox row (a dead row is never reopened under its
-// idempotency key). A resolved alert recurs when NEW dead rows appear.
-// ---------------------------------------------------------------------------
 export const DEAD_ROW_EVENT = "calendar_outbox_dead_rows";
 
-// Pure decider: alert only when there are dead rows AND no unresolved alert exists.
 export function decideDeadRowAlert(deadCount: number, hasUnresolvedAlert: boolean): { shouldAlert: boolean } {
-  if (deadCount <= 0) return { shouldAlert: false }; // none -> no alert; existing resolved alerts stay resolved
-  if (hasUnresolvedAlert) return { shouldAlert: false }; // dedupe
+  if (deadCount <= 0) return { shouldAlert: false };
+  if (hasUnresolvedAlert) return { shouldAlert: false };
   return { shouldAlert: true };
 }
 
@@ -228,7 +191,6 @@ export function deadRowAlertSafeDetails(studioId: string, deadCount: number, now
   return { studio_id: studioId, dead_count: deadCount, checked_at: new Date(nowMs).toISOString() };
 }
 
-// Record a deduped PHI-free dead-row alert for ONE studio. Fail-open (never throws).
 export async function recordCalendarDeadRowAlert(
   studioId: string,
   deadCount: number,
@@ -262,37 +224,23 @@ export async function recordCalendarDeadRowAlert(
     });
     return { alerted: true, deduped: false };
   } catch {
-    return { alerted: false, deduped: false }; // fail-open
+    return { alerted: false, deduped: false };
   }
 }
 
-// The dead-row alert campaign's explicit outcome model (§10).
 export type DeadRowSweepOutcome = "completed" | "deferred" | "skipped_held" | "unavailable" | "error";
 export type DeadRowSweepResult = {
   outcome: DeadRowSweepOutcome;
   coordinatorStatus: "ok" | "held" | "unavailable";
-  studios: number; // examined this invocation
-  alerted: number; // new alerts created
-  deduped: number; // suppressed by an existing unresolved alert
+  studios: number;
+  alerted: number;
+  deduped: number;
   deferred: boolean;
-  cursor: string | null; // last fully-processed studio id (safe operational field)
+  cursor: string | null;
   errorClass?: string;
   cursorPersistFailed?: boolean;
 };
 
-// Run the dead-row alert campaign under its OWN dead-alert coordinator (a separate
-// lock + durable cursor namespace from the main reconciliation coordinator: the two
-// are never held simultaneously by one invocation). It reads the pre-aggregated
-// `calendar_sync_queue_health` view via **durable cursor** pagination (immutable
-// studio_id) (no raw 10k-row scan) resuming AFTER the persisted cursor, bounded by
-// the per-invocation studio cap + the route deadline, ownership-atomically persisting
-// the cursor after each fully-processed studio and clearing it on completion.
-//
-// FAIL-CLOSED coordination: a held coordinator -> `skipped_held` (no unlocked sweep);
-// an unavailable backend, or a cursor read I/O error -> `unavailable` (never run from
-// an unknown position). A store/inventory failure -> `error` (NOT a completed sweep).
-// The alert INSERT + best-effort signalling remain fail-open (business ops never
-// blocked), but a failure is reported truthfully: fail-open ≠ "maintenance succeeded".
 export async function sweepCalendarDeadRowAlerts(
   store: { pageStudiosWithDeadOutbox(afterStudioId: string | null, limit: number): Promise<{ studioId: string; deadCount: number }[]> },
   coordinator: ReconcileCoordinator,
@@ -306,17 +254,15 @@ export async function sweepCalendarDeadRowAlerts(
 
   const acq = await coordinator.acquire();
   if (!acq.ok) {
-    // held = a concurrent campaign owns it (benign); unavailable = backend down.
     return { ...empty, outcome: acq.reason === "held" ? "skipped_held" : "unavailable", coordinatorStatus: acq.reason };
   }
   const token = acq.token;
   try {
     const cur = await coordinator.readCursor();
     if (!cur.ok) {
-      // Read I/O error: do NOT run from an unknown position (distinct from absent).
       return { ...empty, outcome: "unavailable", coordinatorStatus: "unavailable" };
     }
-    let after = cur.cursor; // absent (null) => start at the beginning
+    let after = cur.cursor;
     let studios = 0;
     let alerted = 0;
     let deduped = 0;
@@ -332,11 +278,11 @@ export async function sweepCalendarDeadRowAlerts(
           break;
         }
         if (!(await coordinator.renew(token))) {
-          deferred = true; // lost the lease -> stop; last persisted cursor stands
+          deferred = true;
           break;
         }
         const page = await store.pageStudiosWithDeadOutbox(after, pageSize);
-        if (page.length === 0) break; // fully drained
+        if (page.length === 0) break;
         let broke = false;
         for (const r of page) {
           if (now() >= deadlineMs || studios >= maxStudios) {
@@ -344,12 +290,10 @@ export async function sweepCalendarDeadRowAlerts(
             broke = true;
             break;
           }
-          // The alert decision finishes BEFORE the cursor advances.
           const res = await recordCalendarDeadRowAlert(r.studioId, r.deadCount, now());
           if (res.alerted) alerted++;
           if (res.deduped) deduped++;
           studios++;
-          // Ownership-atomically persist ONLY after the studio is fully processed.
           if (!(await coordinator.writeCursor(token, r.studioId))) {
             cursorPersistFailed = true;
             broke = true;
@@ -359,10 +303,9 @@ export async function sweepCalendarDeadRowAlerts(
           lastProcessed = r.studioId;
         }
         if (broke) break;
-        if (page.length < pageSize) break; // drained
+        if (page.length < pageSize) break;
       }
     } catch (err) {
-      // Inventory/processing failure -> truthful error (NOT a completed sweep).
       return {
         outcome: "error",
         coordinatorStatus: "ok",
@@ -381,7 +324,6 @@ export async function sweepCalendarDeadRowAlerts(
     if (deferred) {
       return { outcome: "deferred", coordinatorStatus: "ok", studios, alerted, deduped, deferred: true, cursor: lastProcessed };
     }
-    // Reached the end -> ownership-atomically clear the durable cursor.
     const cleared = await coordinator.writeCursor(token, null);
     return cleared
       ? { outcome: "completed", coordinatorStatus: "ok", studios, alerted, deduped, deferred: false, cursor: null }
@@ -391,10 +333,6 @@ export async function sweepCalendarDeadRowAlerts(
   }
 }
 
-// §11, the final reconciliation-heartbeat tier given the main run + the dead-row
-// sweep. `error` is reserved for a reconciliation-run failure. A successful run whose
-// dead-row campaign was anything other than `completed` (deferred / skipped_held /
-// unavailable / error) is at least `degraded`, never falsely `ok`.
 export function finalHeartbeatOutcome(runOutcome: RunOutcome, deadOutcome: DeadRowSweepOutcome): RunOutcome {
   if (runOutcome === "error") return "error";
   if (deadOutcome !== "completed") return "degraded";
