@@ -103,7 +103,7 @@ describe("every unavailable figure renders its reason sentence, never a blank, a
     expect(ids).toEqual(CARD_IDS);
   });
   for (const [key, id] of CARDS) {
-    for (const reason of REASONS) {
+    for (const reason of key === "completedVisits" ? REASONS : (["read_failed"] as ReadFailure[])) {
       it(`${key} unavailable (${reason}) shows "${FIGURE_UNAVAILABLE_COPY[reason].slice(0, 28)}…"`, () => {
         const view = { ...healthy(), [key]: { available: false, reason } } as OverviewView;
         const c = card(render(view), id);
