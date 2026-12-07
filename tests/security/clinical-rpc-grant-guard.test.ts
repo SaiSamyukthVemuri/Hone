@@ -52,6 +52,21 @@ function migrationFiles(): string[] {
     .sort();
 }
 
+// Every migration with comments stripped and whitespace collapsed, read and
+// normalised ONCE per file run. The revoke and grant checks below search every
+// migration for every command; doing the read inside that search re-read the
+// whole directory once per command, per role, per helper.
+let normalisedMemo: string[] | undefined;
+function normalisedMigrations(): string[] {
+  return (normalisedMemo ??= migrationFiles().map((f) =>
+    readFileSync(join(MIG_DIR, f), "utf8")
+      .split("\n")
+      .map((l) => l.replace(/--.*$/, ""))
+      .join(" ")
+      .replace(/\s+/g, " "),
+  ));
+}
+
 /** Functions CREATED by a migration, with whether they gate on auth.uid(). */
 function createdFunctions(file: string): Created[] {
   const sql = readFileSync(join(MIG_DIR, file), "utf8");
@@ -112,18 +127,11 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
       for (const c of authOnly) {
         // The revoke may live in the creating migration or a later repair one,
         // so search every migration for a revoke naming this function + role.
-        const revoked = migrationFiles().some((f) => {
-          const sql = readFileSync(join(MIG_DIR, f), "utf8")
-            .split("\n")
-            .map((l) => l.replace(/--.*$/, ""))
-            .join(" ")
-            .replace(/\s+/g, " ");
-          const re = new RegExp(
-            `revoke\\s+execute\\s+on\\s+function\\s+public\\.${c.fn}\\s*\\([^)]*\\)\\s*from\\s+${role}\\b`,
-            "i",
-          );
-          return re.test(sql);
-        });
+        const re = new RegExp(
+          `revoke\\s+execute\\s+on\\s+function\\s+public\\.${c.fn}\\s*\\([^)]*\\)\\s*from\\s+${role}\\b`,
+          "i",
+        );
+        const revoked = normalisedMigrations().some((sql) => re.test(sql));
         if (!revoked) missing.push(`${c.fn} (created in ${c.file})`);
       }
       expect(
@@ -146,28 +154,16 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
    * assert_session_writable, assert_block_in_session, write_electrolysis_entry.)
    */
   function isInternalHelper(fn: string): boolean {
-    const revoked = migrationFiles().some((f) => {
-      const sql = readFileSync(join(MIG_DIR, f), "utf8")
-        .split("\n")
-        .map((l) => l.replace(/--.*$/, ""))
-        .join(" ")
-        .replace(/\s+/g, " ");
-      return new RegExp(
-        `revoke\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s*from\\s+authenticated\\b`,
-        "i",
-      ).test(sql);
-    });
-    const granted = migrationFiles().some((f) => {
-      const sql = readFileSync(join(MIG_DIR, f), "utf8")
-        .split("\n")
-        .map((l) => l.replace(/--.*$/, ""))
-        .join(" ")
-        .replace(/\s+/g, " ");
-      return new RegExp(
-        `grant\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s*to\\s+authenticated\\b`,
-        "i",
-      ).test(sql);
-    });
+    const revokeRe = new RegExp(
+      `revoke\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s*from\\s+authenticated\\b`,
+      "i",
+    );
+    const grantRe = new RegExp(
+      `grant\\s+execute\\s+on\\s+function\\s+public\\.${fn}\\s*\\([^)]*\\)\\s*to\\s+authenticated\\b`,
+      "i",
+    );
+    const revoked = normalisedMigrations().some((sql) => revokeRe.test(sql));
+    const granted = normalisedMigrations().some((sql) => grantRe.test(sql));
     return revoked && !granted;
   }
 
@@ -187,13 +183,7 @@ describe("clinical RPC grant guard — authenticated-only commands", () => {
   it("every authenticated-only COMMAND grants EXECUTE to authenticated", () => {
     const missing: string[] = [];
     // Each migration is read and normalised ONCE, not once per command (the per-command re-read timed out under host load).
-    const normalised = migrationFiles().map((f) =>
-      readFileSync(join(MIG_DIR, f), "utf8")
-        .split("\n")
-        .map((l) => l.replace(/--.*$/, ""))
-        .join(" ")
-        .replace(/\s+/g, " "),
-    );
+    const normalised = normalisedMigrations();
     for (const c of authOnly.filter((x) => !isInternalHelper(x.fn))) {
       const granted = normalised.some((sql) => {
         return new RegExp(
