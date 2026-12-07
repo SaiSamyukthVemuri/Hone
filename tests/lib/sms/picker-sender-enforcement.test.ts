@@ -48,9 +48,21 @@ function approvedRows(bindingVerified: boolean, extra: unknown[] = []) {
   if (!row || row.status !== "active" || !bindingVerified) return extra;
   return [{ messaging_service_sid: row.messagingServiceSid, phone_number: row.phoneNumber }, ...extra];
 }
+function emptyRows() {
+  const q = {
+    not: () => q,
+    gt: () => q,
+    order: () => q,
+    limit: () => Promise.resolve({ data: [], error: null }),
+    select: () => q,
+  };
+  return q;
+}
 function admin(senderRows: unknown[], keywords: Array<Record<string, string | null>> = []) {
   return {
+    from: () => emptyRows(),
     rpc(fn: string) {
+      if (fn === "waitlist_prospect_suppression_candidates") return emptyRows();
       if (fn === "resolve_approved_studio_sms_sender") return Promise.resolve({ data: senderRows, error: null });
       if (fn === "sms_send_permission_facts") {
         return Promise.resolve({ data: { phone: "+16475550123", purposes: BOTH, unworded_consent: false, keywords }, error: null });
@@ -129,9 +141,18 @@ describe("STOP and START on the picked number", () => {
     expect(out).toEqual({ ok: true, messageSid: SID });
     expect(sentForm().get("From")).toBe(CHOSEN);
   });
-  it("a STOP on another studio's number does not block this studio's picked number", async () => {
+  it("Sam 7 Dec: a STOP on another studio's number blocks this studio's picked number too (STOP is phone-wide)", async () => {
     const out = await send(admin(approvedRows(true), [{ sender: OTHER_STUDIO_NUMBER, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: null }]));
-    expect(out).toEqual({ ok: true, messageSid: SID });
+    expect(out).toEqual({ ok: false, skipped: true, reason: "stopped" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("Sam 7 Dec: a later START to the picked number restores it; a START to the other number would not", async () => {
+    const stopElsewhere = { sender: OTHER_STUDIO_NUMBER, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: null };
+    expect(await send(admin(approvedRows(true), [stopElsewhere, { sender: CHOSEN, last_stop_at: null, last_start_at: "2026-12-03T00:00:00Z" }]))).toEqual({ ok: true, messageSid: SID });
+    fetchMock.mockClear();
+    const startElsewhereOnly = { sender: OTHER_STUDIO_NUMBER, last_stop_at: "2026-12-02T00:00:00Z", last_start_at: "2026-12-03T00:00:00Z" };
+    expect(await send(admin(approvedRows(true), [startElsewhereOnly, { sender: CHOSEN, last_stop_at: "2026-12-04T00:00:00Z", last_start_at: null }]))).toEqual({ ok: false, skipped: true, reason: "stopped" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
 describe("one approved sender per studio", () => {

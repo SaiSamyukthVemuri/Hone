@@ -61,13 +61,19 @@ function db(init: { senders?: Sender[]; binding?: Binding | null; stateFails?: b
       if (fn === "sms_send_permission_facts") {
         return Promise.resolve({ data: { phone: "+16475550123", purposes: ["appointment_confirmations", "appointment_reminders"], unworded_consent: false, keywords: [] }, error: null });
       }
+      if (fn === "waitlist_prospect_suppression_candidates") return noOptOuts();
       return Promise.resolve({ data: true, error: null });
     },
     from(table: string) {
+      if (table === "clients") return noOptOuts();
       throw new Error(`no direct table read (${table})`);
     },
   } as unknown as SupabaseClient;
   return { admin, writes, binding: () => binding };
+}
+function noOptOuts() {
+  const q = { select: () => q, not: () => q, gt: () => q, order: () => q, limit: () => Promise.resolve({ data: [], error: null }) };
+  return q;
 }
 let provider: FakeSmsProvisioningProvider;
 beforeEach(() => {
