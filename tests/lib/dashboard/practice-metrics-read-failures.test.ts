@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const fixture = vi.hoisted(() => ({ fail: "", empty: false, studios: [] as unknown[] }));
+const fixture = vi.hoisted(() => ({ fail: "", capped: "", empty: false, studios: [] as unknown[] }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/supabase/queries", () => ({ getSessionBlockAreasByBlockIds: async () => new Map() }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -23,6 +23,8 @@ vi.mock("@/lib/supabase/server", () => ({
         charted_blocks: [{ session_id: "session", created_at: "2026-10-20T11:00:00Z" }],
         procedure_sessions: [{ id: "session", started_at: "2026-10-20T10:00:00Z", clients: null }],
       };
+      // A chunked read whose chunk reaches PostgREST's max_rows (1000) may be cut.
+      if (fixture.capped === key) return { data: Array.from({ length: 1000 }, () => rows[key][0] ?? {}), error: null };
       return { data: rows[key], error: null };
     };
     const query: Record<string, unknown> = {
@@ -38,7 +40,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 import { getPracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 
-beforeEach(() => { fixture.fail = ""; fixture.empty = false; fixture.studios = []; });
+beforeEach(() => { fixture.fail = ""; fixture.capped = ""; fixture.empty = false; fixture.studios = []; });
 
 describe("DAT-002 metrics read failure is unknown, never zero activity", () => {
   it.each([
@@ -67,4 +69,16 @@ describe("DAT-002 metrics read failure is unknown, never zero activity", () => {
     expect(metrics.chartedWithin24h).toEqual({ completedCount: 1, chartedWithin24hCount: 1 });
     expect(metrics.actions.reviewedSessions).toBe(1);
   });
+
+  // These reads are chunked (lib/dashboard/in-chunks.ts) and had no row-cap
+  // check before: a chunk at the cap may be cut, so it refuses like an error.
+  it.each(["linked_sessions", "charted_blocks", "procedure_blocks"])(
+    "refuses a partial snapshot when a %s chunk reaches the row cap",
+    async (key) => {
+      fixture.capped = key;
+      const result = await getPracticeDashboardMetrics("studio-A", "America/Toronto", "week", { viewerIsOwner: true }).catch((error: unknown) => error);
+      expect(result).toBeInstanceOf(Error);
+      expect((result as Error).message).toMatch(/^Failed to load (practice metrics|procedure records)$/);
+    },
+  );
 });

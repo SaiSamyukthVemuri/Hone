@@ -479,8 +479,15 @@ const PREVIEWS = read("lib/dashboard/before-today-previews.ts");
 
 describe("no read on this path may discard its error again", () => {
   it("every read goes through the fail-closed wrapper", () => {
-    expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(4);
-    expect(PREVIEWS.match(/readRows\(\s*\n?\s*"before_today_previews_/g)?.length).toBe(4);
+    // Sessions and clients through readRows, blocks through its chunked twin,
+    // and the areas read through the shared chunked loader inside a try/catch
+    // that marks the clinical set unavailable.
+    expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(3);
+    expect(PREVIEWS.match(/readRows\(\s*\n?\s*"before_today_previews_/g)?.length).toBe(2);
+    expect(PREVIEWS.match(/readRowsInChunks\(\s*\n?\s*"before_today_previews_/g)?.length).toBe(1);
+    expect(PREVIEWS).toMatch(
+      /try \{\s*areasByBlock = await getSessionBlockAreasByBlockIds\([\s\S]{0,400}?\} catch \{[\s\S]{0,400}?areasFailed = true;/,
+    );
     // The exact shape that lost the error: `data` destructured on its own from
     // an awaited query.
     expect(PREVIEWS).not.toMatch(/const \{ data[^}]*\} = await supabase/);

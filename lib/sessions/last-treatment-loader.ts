@@ -18,6 +18,7 @@ import type {
 import type { BlockArea } from "@/lib/sessions/block-areas";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { mayBeTruncated } from "@/lib/supabase/row-cap";
+import { readInChunks } from "@/lib/dashboard/in-chunks";
 
 // THE loader behind every "last treatment" surface changed by this PR.
 //
@@ -690,14 +691,29 @@ export async function loadLastChartedTreatmentsForClients(input: {
   let blocksBySession = new Map<string, RawBlock[]>();
   let blocksUnavailable = false;
   if (allCandidateIds.length > 0) {
-    const { data: blockData, error: blockError } = await supabase
-      .from("session_blocks")
-      .select(BLOCK_COLUMNS)
-      // RLS already scopes to the caller's studio; explicit for defence in depth.
-      .eq("studio_id", input.studioId)
-      .in("session_id", allCandidateIds)
-      .is("deleted_at", null)
-      .order("sort_order", { ascending: true });
+    // CHUNKED (lib/dashboard/in-chunks.ts). Up to 600 candidate ids in ONE
+    // `.in()` overran the gateway's ~8 KiB request line. Every chunk carries the
+    // studio filter; ANY errored or row-capped chunk fails the whole read. The
+    // first error is captured here so the log keeps its code, and a failure with
+    // no error seen is the row cap.
+    // `as`: assigned inside the chunk callback, which control-flow analysis cannot see.
+    let blockError = null as { code?: unknown } | null;
+    const blockRead = await readInChunks<RawBlock>(allCandidateIds, async (chunk) => {
+      const res = await supabase
+        .from("session_blocks")
+        .select(BLOCK_COLUMNS)
+        // RLS already scopes to the caller's studio; explicit for defence in depth.
+        .eq("studio_id", input.studioId)
+        .in("session_id", chunk)
+        .is("deleted_at", null)
+        .order("sort_order", { ascending: true });
+      if (res.error && !blockError) blockError = res.error as { code?: unknown };
+      // Only the classified code leaves the callback, never the error object.
+      return {
+        data: (res.data ?? null) as unknown as RawBlock[] | null,
+        error: res.error ? dbErrorCode(res.error) : null,
+      };
+    });
     if (blockError) {
       console.error(
         JSON.stringify({
@@ -709,10 +725,9 @@ export async function loadLastChartedTreatmentsForClients(input: {
         }),
       );
       blocksUnavailable = true;
-    } else if (mayBeTruncated((blockData ?? []).length)) {
-      // FAIL CLOSED. This read is ordered by sort_order, not recency, across every candidate session, so a
-      // result at the API row cap may have lost blocks of ANY session, the newest included. A cut read is not an
-      // answer: say "could not be loaded" rather than build a treatment from part of the blocks.
+    } else if (!blockRead.ok) {
+      // FAIL CLOSED. A chunk at the API row cap may have lost blocks of ANY of its sessions, the newest included.
+      // A cut read is not an answer: say "could not be loaded" rather than build a treatment from part of the blocks.
       console.error(
         JSON.stringify({
           event: "appointment_prep_blocks_batch_row_cap_reached",
@@ -724,8 +739,12 @@ export async function loadLastChartedTreatmentsForClients(input: {
       );
       blocksUnavailable = true;
     } else {
+      // Each chunk is sorted; a stable sort of the merge restores the single read's global sort_order order
+      // (Postgres ascending puts nulls last).
       blocksBySession = groupBlocksBySession(
-        (blockData ?? []) as unknown as RawBlock[],
+        blockRead.rows.sort(
+          (a, b) => (a.sort_order ?? Number.POSITIVE_INFINITY) - (b.sort_order ?? Number.POSITIVE_INFINITY),
+        ),
       );
     }
   }

@@ -459,12 +459,15 @@ describe("the client profile preserves both session_blocks read errors", () => {
     );
   });
 
-  it("destructures `error` on the intelligence read and flags it", () => {
+  it("reads the intelligence blocks through the chunked reader and flags a failed read", () => {
+    // The read lives in lib/clients/profile-intelligence-blocks.ts (chunked:
+    // one `.in()` of 200 session ids overran the gateway's URL limit). Its
+    // `{ ok: false }` covers both an errored and a row-capped chunk.
     expect(PAGE_CODE).toMatch(
-      /const \{ data: intelBlocks, error: intelBlocksError \} =/,
+      /const intelRead = await readProfileIntelligenceBlocks<IntelBlockRow>\(/,
     );
     expect(PAGE_CODE).toMatch(
-      /if \(intelBlocksError\) \{[\s\S]{0,400}?intelligenceUnavailable = true;/,
+      /if \(!intelRead\.ok\) \{[\s\S]{0,400}?intelligenceUnavailable = true;/,
     );
   });
 
@@ -501,8 +504,12 @@ describe("the client profile preserves both session_blocks read errors", () => {
   });
 
   it("does not add a query or widen the reads", () => {
-    // Same two session_blocks reads, same selects, same tab gates.
-    expect(PAGE_CODE.match(/\.from\("session_blocks"\)/g)?.length).toBe(2);
+    // Same two session_blocks reads, same selects, same tab gates. The
+    // intelligence read moved to the chunked reader, which owns ONE query.
+    expect(PAGE_CODE.match(/\.from\("session_blocks"\)/g)?.length).toBe(1);
+    expect(PAGE_CODE.match(/readProfileIntelligenceBlocks</g)?.length).toBe(1);
+    const INTEL_CODE = codeOnly(read("lib/clients/profile-intelligence-blocks.ts"));
+    expect(INTEL_CODE.match(/\.from\("session_blocks"\)/g)?.length).toBe(1);
     expect(PAGE_CODE).toMatch(
       /if \(needsLastTreatment && recentSessions\.length > 0\) \{/,
     );

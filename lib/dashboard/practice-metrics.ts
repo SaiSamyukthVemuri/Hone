@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { readInChunks } from "./in-chunks";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
 // The period vocabulary and its range algorithm live in the PURE layer
@@ -343,30 +344,37 @@ export async function getPracticeDashboardMetrics(
   }>;
   const firstChartedByAppointment = new Map<string, string>();
   if (completedRows.length > 0) {
-    const { data: linkedSessions, error: linkedError } = await supabase
-      .from("sessions")
-      .select("id, appointment_id")
-      .eq("studio_id", studioId)
-      .in("appointment_id", completedRows.map((r) => r.id))
-      .is("deleted_at", null);
-    if (linkedError) throw new Error("Failed to load practice metrics");
+    // CHUNKED (lib/dashboard/in-chunks.ts): a week of completed appointments,
+    // and their sessions, in one `.in()` could overrun the gateway's ~8 KiB
+    // request line, and neither read had a row-cap check. Any errored or
+    // row-capped chunk refuses the snapshot, exactly as an error did.
+    const linkedRead = await readInChunks<{ id: string; appointment_id: string }>(
+      completedRows.map((r) => r.id),
+      (chunk) =>
+        supabase
+          .from("sessions")
+          .select("id, appointment_id")
+          .eq("studio_id", studioId)
+          .in("appointment_id", chunk)
+          .is("deleted_at", null),
+    );
+    if (!linkedRead.ok) throw new Error("Failed to load practice metrics");
     const sessionToAppointment = new Map(
-      ((linkedSessions ?? []) as Array<{ id: string; appointment_id: string }>).map(
-        (s) => [s.id, s.appointment_id],
-      ),
+      linkedRead.rows.map((s) => [s.id, s.appointment_id]),
     );
     if (sessionToAppointment.size > 0) {
-      const { data: blockRows, error: blocksError } = await supabase
-        .from("session_blocks")
-        .select("session_id, created_at")
-        .eq("studio_id", studioId)
-        .in("session_id", [...sessionToAppointment.keys()])
-        .is("deleted_at", null);
-      if (blocksError) throw new Error("Failed to load practice metrics");
-      for (const b of (blockRows ?? []) as Array<{
-        session_id: string;
-        created_at: string;
-      }>) {
+      const blocksRead = await readInChunks<{ session_id: string; created_at: string }>(
+        [...sessionToAppointment.keys()],
+        (chunk) =>
+          supabase
+            .from("session_blocks")
+            .select("session_id, created_at")
+            .eq("studio_id", studioId)
+            .in("session_id", chunk)
+            .is("deleted_at", null),
+      );
+      if (!blocksRead.ok) throw new Error("Failed to load practice metrics");
+      for (const b of blocksRead.rows) {
         const apptId = sessionToAppointment.get(b.session_id);
         if (!apptId) continue;
         const existing = firstChartedByAppointment.get(apptId);

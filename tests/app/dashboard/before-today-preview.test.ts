@@ -139,13 +139,19 @@ describe("placement + reuse", () => {
 
   it("batched: four bounded reads for the roster, never per-appointment", () => {
     // sessions, session_blocks, clients, and (migration 0128) session_block_areas
-    // — each ONE bounded query over the whole roster, never a per-appointment or
-    // per-session read (no N+1). The areas read is keyed by the loaded block ids.
-    expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(4);
+    // — each a bounded read over the whole roster, never a per-appointment or
+    // per-session read (no N+1). The blocks read is chunked by session id (one
+    // `.in()` of 400 ids overran the gateway's URL limit) and the areas read goes
+    // through the shared chunked loader, keyed by the loaded block ids.
+    expect(PREVIEWS.match(/\.from\(/g)?.length).toBe(3);
     expect(PREVIEWS).toMatch(/\.in\("client_id", ids\)/);
-    expect(PREVIEWS).toMatch(/\.in\("session_id", sessionIds\)/);
-    expect(PREVIEWS).toMatch(/\.from\("session_block_areas"\)/);
-    expect(PREVIEWS).toMatch(/\.in\(\s*\n?\s*"session_block_id",/);
+    expect(PREVIEWS).toMatch(
+      /readRowsInChunks\(\s*"before_today_previews_blocks_read_failed",\s*studioId,\s*sessionIds,/,
+    );
+    expect(PREVIEWS).toMatch(/\.in\("session_id", chunk\)/);
+    expect(PREVIEWS).toMatch(
+      /getSessionBlockAreasByBlockIds\(\s*blocks\.map\(\(b\) => b\.id\),\s*studioId,\s*\)/,
+    );
     // One previews call per page load, fed with the whole roster.
     expect(PAGE).toMatch(
       /getBeforeTodayPreviews\(\s*\n?\s*studio\.id,\s*\n?\s*visibleAppointments\.map/,

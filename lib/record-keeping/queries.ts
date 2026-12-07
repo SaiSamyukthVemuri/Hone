@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { isRecordUuid } from "@/lib/record-keeping/disinfectant-focus";
 import { getSessionBlockAreasByBlockIds } from "@/lib/supabase/queries";
+import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { blockAreasLabel } from "@/lib/sessions/block-areas";
 import {
   normalizeProbeLabel,
@@ -595,6 +596,19 @@ export const FILTERED_PROCEDURE_RECORD_LIMIT = 200;
 // can show an honest "showing most recent N" notice when the cap is hit.
 export const UNFILTERED_PROCEDURE_RECORD_LIMIT = 30;
 
+type ProcedureBlockRow = {
+  id: string;
+  session_id: string;
+  sort_order: number;
+  primary_area: string | null;
+  side: string | null;
+  block_name: string | null;
+  probe_label: string | null;
+  probe_lot_number: string | null;
+  minutes_performed: number | null;
+  machine_frequency: string | null;
+};
+
 export async function getClientProcedureRecords(
   studioId: string,
   filter: ProcedureRecordFilter = {},
@@ -626,16 +640,22 @@ export async function getClientProcedureRecords(
   if (!sessions || sessions.length === 0) return [];
 
   const sessionIds = sessions.map((s) => s.id as string);
-  const [{ data: blocks, error: blocksError }, { data: practitioners, error: practitionersError }] = await Promise.all([
-    supabase
-      .from("session_blocks")
-      .select(
-        "id, session_id, sort_order, primary_area, side, block_name, probe_label, probe_lot_number, minutes_performed, machine_frequency",
-      )
-      .eq("studio_id", studioId)
-      .in("session_id", sessionIds)
-      .is("deleted_at", null)
-      .order("sort_order", { ascending: true }),
+  // The blocks read is CHUNKED by session id (lib/dashboard/in-chunks.ts): a
+  // filtered pull of 200 (or a caller's larger `limit`) session ids in one
+  // `.in()` reached the gateway's ~8 KiB request line, and the single read had
+  // no row-cap check. Any errored or row-capped chunk throws, as an error did.
+  const [blocksRead, { data: practitioners, error: practitionersError }] = await Promise.all([
+    readInChunks<ProcedureBlockRow>(sessionIds, (chunk) =>
+      supabase
+        .from("session_blocks")
+        .select(
+          "id, session_id, sort_order, primary_area, side, block_name, probe_label, probe_lot_number, minutes_performed, machine_frequency",
+        )
+        .eq("studio_id", studioId)
+        .in("session_id", chunk)
+        .is("deleted_at", null)
+        .order("sort_order", { ascending: true }),
+    ),
     supabase
       .from("practitioners")
       .select("id, display_name, email")
@@ -643,12 +663,15 @@ export async function getClientProcedureRecords(
   ]);
   // A missing read must not become zero records, zero areas or an apparently
   // incomplete chart. Callers can use their existing unavailable/error boundary.
-  if (blocksError || practitionersError) throw new Error("Failed to load procedure records");
+  if (!blocksRead.ok || practitionersError) throw new Error("Failed to load procedure records");
+  // Each chunk is sorted; a stable sort of the merge restores the single read's
+  // global sort_order order.
+  const blocks = blocksRead.rows.sort((a, b) => a.sort_order - b.sort_order);
 
   // Migration 0128: resolve EVERY treated area + laterality per block so a
   // procedure record never shows only the first of several areas.
   const procedureAreasByBlock = await getSessionBlockAreasByBlockIds(
-    (blocks ?? []).map((b) => b.id as string),
+    blocks.map((b) => b.id),
     studioId,
   );
 
@@ -663,7 +686,7 @@ export async function getClientProcedureRecords(
     string,
     ClientProcedureRecord["areas"]
   >();
-  for (const b of blocks ?? []) {
+  for (const b of blocks) {
     const sid = b.session_id as string;
     const list = blocksBySession.get(sid) ?? [];
     list.push({
