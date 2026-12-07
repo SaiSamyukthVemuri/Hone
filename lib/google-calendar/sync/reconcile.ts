@@ -1,4 +1,5 @@
 import "server-only";
+import type { LockAcquire } from "./upstash";
 
 // Google Calendar: Phase B2.3-b: the transport-neutral reconciliation SWEEP core.
 //
@@ -83,7 +84,7 @@ export type ReconcileStore = {
   pageStudiosWithDeadOutbox(afterStudioId: string | null, limit: number): Promise<{ studioId: string; deadCount: number }[]>;
 };
 
-export type LockAcquire = { ok: true; token: string } | { ok: false; reason: "held" | "unavailable" };
+export type { LockAcquire };
 export type ReconcileLock = {
   acquire(studioId: string): Promise<LockAcquire>;
   release(studioId: string, token: string): Promise<void>;
@@ -93,7 +94,7 @@ export type ReconcileLock = {
 // Global route coordinator: serializes invocations + owns the durable studio cursor
 // (the last-attempted immutable studio id). Cursor writes are ownership-token-atomic.
 export type ReconcileCoordinator = {
-  acquire(): Promise<{ ok: true; token: string } | { ok: false; reason: "held" | "unavailable" }>;
+  acquire(): Promise<LockAcquire>;
   release(token: string): Promise<void>;
   renew(token: string): Promise<boolean>;
   readCursor(): Promise<{ ok: true; cursor: string | null } | { ok: false }>;

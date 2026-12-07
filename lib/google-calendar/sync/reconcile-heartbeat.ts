@@ -1,8 +1,8 @@
 import "server-only";
-import { Redis } from "@upstash/redis";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import type { ReconcileCoordinator, ReconcileRunResult, RunOutcome } from "./reconcile";
+import { createHeartbeatKey } from "./upstash";
 
 // Google Calendar: Phase B2.3-b: operator-visible heartbeat + health/dead-row
 // alerting for the reconciliation sweep. Mirrors lib/cron/reminder-heartbeat.ts: a
@@ -25,9 +25,6 @@ import type { ReconcileCoordinator, ReconcileRunResult, RunOutcome } from "./rec
 // provided (and unit-tested) so B2.3-c can wire them to a schedule; the route DOES
 // call the dead-row sweep on each (authorized) invocation, which is safe because it
 // only fires when real dead rows exist (production has none).
-
-const HEARTBEAT_KEY = "gcal_reconcile:last_run";
-const HEARTBEAT_TTL_SECONDS = 60 * 60 * 24 * 7; // 7d
 
 // Only meaningful once a cron cadence exists (B2.3-c). Conservative default.
 export const RECONCILE_STALE_AFTER_MINUTES = 60 * 25; // ~25h
@@ -60,12 +57,6 @@ export type ReconcileHeartbeat = {
   byClass?: Record<string, number>;
   errorClass?: string;
 };
-
-function getRedis(): Redis | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? new Redis({ url, token }) : null;
-}
 
 // Build a PHI-free heartbeat from a run result. `at` = completion time. Pure. The
 // `outcome` passed in may already be downgraded (e.g. dead-row work deferred).
@@ -101,28 +92,9 @@ export function reconcileHeartbeatFromRun(
   };
 }
 
-export async function recordReconcileRun(heartbeat: ReconcileHeartbeat): Promise<void> {
-  try {
-    const redis = getRedis();
-    if (!redis) return;
-    await redis.set(HEARTBEAT_KEY, heartbeat, { ex: HEARTBEAT_TTL_SECONDS });
-  } catch {
-    // A heartbeat write must never break the reconcile run.
-  }
-}
-
-export async function readReconcileHeartbeat(): Promise<ReconcileHeartbeat | null> {
-  try {
-    const redis = getRedis();
-    if (!redis) return null;
-    const raw = await redis.get<ReconcileHeartbeat | string>(HEARTBEAT_KEY);
-    if (!raw) return null;
-    const hb = typeof raw === "string" ? (JSON.parse(raw) as ReconcileHeartbeat) : raw;
-    return hb && typeof hb.at === "string" ? hb : null;
-  } catch {
-    return null;
-  }
-}
+const heartbeat = createHeartbeatKey<ReconcileHeartbeat>("gcal_reconcile:last_run", 60 * 60 * 24 * 7); // 7d TTL
+export const recordReconcileRun = heartbeat.record;
+export const readReconcileHeartbeat = heartbeat.read;
 
 // A recent run is NOT healthy merely because it is recent: its OUTCOME matters.
 export type ReconcileSchedulerStatus = {

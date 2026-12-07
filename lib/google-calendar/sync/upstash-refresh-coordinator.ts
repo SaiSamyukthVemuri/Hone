@@ -1,7 +1,6 @@
 import "server-only";
-import { randomUUID } from "node:crypto";
-import { Redis } from "@upstash/redis";
 import type { RefreshCoordinator } from "./token-manager";
+import { createOwnershipLock, ownershipRedisFromEnv, type OwnershipRedis } from "./upstash";
 
 // Google Calendar: Phase B2.3-c2: the PRODUCTION cross-process token-refresh
 // mutex, backed by the Upstash Redis that already powers public rate limiting,
@@ -40,26 +39,16 @@ import type { RefreshCoordinator } from "./token-manager";
 // the connection id / raw Redis error is never logged or surfaced.
 
 // The tiny redis seam the coordinator needs: trivially mockable in tests.
-export type RefreshLockRedis = {
-  set(key: string, value: string, opts: { nx: true; ex: number }): Promise<unknown>;
-  eval(script: string, keys: string[], args: (string | number)[]): Promise<unknown>;
-};
+export type RefreshLockRedis = Pick<OwnershipRedis, "set" | "eval">;
 
 // Fixed TTL. Safely exceeds both the whole worker-route budget and the single
 // refresh critical section (a bounded ~10s Google refresh + encrypted-token +
 // expiry persistence). NOT caller-controlled. Matches the reconcile lock's 120s.
 export const GCAL_REFRESH_LOCK_TTL_SECONDS = 120;
 
-const KEY_PREFIX = "gcal_refresh:lock:";
-
 export function refreshLockKey(connectionId: string): string {
-  return `${KEY_PREFIX}${connectionId}`;
+  return `gcal_refresh:lock:${connectionId}`;
 }
-
-// Release: delete the key ONLY if it still holds our exact token, so a slow holder
-// whose lease already expired can never delete a DIFFERENT invocation's lock.
-const RELEASE_LUA =
-  "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
 
 // A safe, typed internal error. Carries NO connection id and NO raw Redis message
 // (only a coarse reason), so nothing sensitive can leak if it is ever logged. The
@@ -79,53 +68,24 @@ export function createRefreshCoordinator(
   redis: RefreshLockRedis | null,
   opts: { ttlSeconds?: number; newToken?: () => string } = {},
 ): RefreshCoordinator {
-  const ttlSeconds = Math.max(1, Math.floor(opts.ttlSeconds ?? GCAL_REFRESH_LOCK_TTL_SECONDS));
-  const newToken = opts.newToken ?? (() => randomUUID());
+  const lock = createOwnershipLock(redis, { ttlSeconds: opts.ttlSeconds ?? GCAL_REFRESH_LOCK_TTL_SECONDS, newToken: opts.newToken });
 
   return {
     async runExclusive<T>(connectionId: string, fn: () => Promise<T>): Promise<T> {
-      // No backend configured -> fail-CLOSED (never refresh uncoordinated).
-      if (!redis) throw new RefreshLockUnavailableError("unavailable");
+      // Atomic acquire (SET NX EX). No backend, a held lock, or a thrown Redis error
+      // all fail CLOSED with a typed throw: no busy-wait, no retry loop, never an
+      // uncoordinated refresh.
       const key = refreshLockKey(connectionId);
-      const token = newToken();
-
-      // Atomic acquire: SET key token NX EX ttl. Only "OK" means acquired; a null
-      // reply means another invocation holds it -> fail-closed (no busy-wait, no
-      // retry loop). A thrown Redis error is NOT "free to proceed" -> fail-closed.
-      let acquired = false;
-      try {
-        const r = await redis.set(key, token, { nx: true, ex: ttlSeconds });
-        if (r !== "OK") throw new RefreshLockUnavailableError("held");
-        acquired = true;
-      } catch (err) {
-        if (err instanceof RefreshLockUnavailableError) throw err;
-        throw new RefreshLockUnavailableError("unavailable");
-      }
-
+      const acquired = await lock.acquire(key);
+      if (!acquired.ok) throw new RefreshLockUnavailableError(acquired.reason);
       try {
         return await fn();
       } finally {
-        // Best-effort ownership-safe release. If it fails, the TTL expires the lease.
-        if (acquired) {
-          try {
-            await redis.eval(RELEASE_LUA, [key], [token]);
-          } catch {
-            // never let a release failure corrupt the completed callback result
-          }
-        }
+        // Best-effort ownership-safe release (never corrupts the completed callback
+        // result). If it fails, the TTL expires the lease.
+        await lock.release(key, acquired.token);
       }
     },
-  };
-}
-
-function getRefreshLockRedis(): RefreshLockRedis | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
-  const client = new Redis({ url, token });
-  return {
-    set: (key, value, o) => client.set(key, value, o),
-    eval: (script, keys, args) => client.eval(script, keys, args),
   };
 }
 
@@ -135,5 +95,5 @@ function getRefreshLockRedis(): RefreshLockRedis | null {
 // rather than refreshing without cross-process mutual exclusion. Never falls back
 // to inProcessOnlyCoordinator; never logs an env value.
 export function createUpstashRefreshCoordinator(): RefreshCoordinator {
-  return createRefreshCoordinator(getRefreshLockRedis());
+  return createRefreshCoordinator(ownershipRedisFromEnv());
 }
