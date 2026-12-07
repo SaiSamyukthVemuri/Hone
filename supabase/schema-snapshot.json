@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 304,
-    "last": "0432_studio_taxes.sql",
-    "sha256": "7b085c7f083147597359d73f95f59d4a9990f1cbe267133b808907523046eab3"
+    "count": 305,
+    "last": "0433_signup_invite_only_hook.sql",
+    "sha256": "e33026cf60d248dabbd492bc813020f7e6974435cc12178e7a4373822cfdfb7b"
   },
   "public": {
     "tables": [
@@ -14,6 +14,7 @@
       "appointment_settlements",
       "appointments",
       "audit_logs",
+      "auth_signup_policy",
       "block_write_receipts",
       "booking_tracking_consents",
       "calendar_connection_secrets",
@@ -399,6 +400,7 @@
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
+      "hone_before_user_created",
       "import_legacy_waitlist_entry",
       "imported_treatment_memory_audit_row",
       "initialize_studio_payment_jurisdiction_from_history",
