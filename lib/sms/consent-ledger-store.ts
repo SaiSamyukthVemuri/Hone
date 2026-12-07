@@ -207,7 +207,7 @@ export async function noteProviderOptOut(
 }
 
 /**
- * The read-back behind Hone's START reply. For this phone and today's outbound sender: does at least one previously agreed purpose, at
+ * The read-back behind Hone's START reply. For this phone and the number the START was sent to: does at least one previously agreed purpose, at
  * any studio holding the number, now pass the full send verdict (`resumes`)? And does a block still stand (`stillBlocked`: an
  * unknown-sender STOP, or a Twilio-STOP row stamp the ledger has not lifted)? `{ ok: false }` when anything could not be read: the caller
  * then says nothing rather than guess.
@@ -215,10 +215,12 @@ export async function noteProviderOptOut(
 export async function readTextingResumes(
   admin: SupabaseClient,
   phone: string,
+  startedNumber: string,
 ): Promise<{ ok: true; resumes: boolean; stillBlocked: boolean } | { ok: false }> {
   const e164 = normalizePhoneForSms(phone);
   if (!e164) return { ok: true, resumes: false, stillBlocked: false };
-  const sender = currentSmsSender();
+  // START restores only the number that received it (Sam, 7 Dec 2026), so "back on" is judged for texts FROM that number.
+  const sender = normalizePhoneForSms(startedNumber);
   try {
     const base = await readSmsPermissionFacts(admin, null, e164);
     if (!base.ok) return { ok: false };
