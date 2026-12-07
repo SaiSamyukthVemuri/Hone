@@ -14,9 +14,6 @@ export const WAITLIST_BOOKING_RESULTS = [
 export type WaitlistBookingResult = (typeof WAITLIST_BOOKING_RESULTS)[number];
 
 export const NESTED_APPOINTMENT_PREFIX = "appointment:";
-export const NESTED_CONVERSION_PREFIX = "conversion:";
-export const INCONSISTENT_APPOINTMENT = "inconsistent:appointment_without_id";
-
 export type NormalizedBookingResult =
   | { kind: "created" }
   | { kind: "booking_refusal"; code: string }
