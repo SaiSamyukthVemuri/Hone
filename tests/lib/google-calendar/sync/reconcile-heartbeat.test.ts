@@ -12,12 +12,7 @@ import {
   type ReconcileSchedulerStatus,
 } from "@/lib/google-calendar/sync/reconcile-heartbeat";
 import type { ReconcileRunResult } from "@/lib/google-calendar/sync/reconcile";
-
-// Phase B2.3-b — heartbeat outcome model + alert deciders + dead-row alert. Pure
-// cores are deterministic (nowMs injected). Observability is fail-open.
-
 const NOW = Date.UTC(2026, 6, 14, 12, 0, 0);
-
 function run(over: Partial<ReconcileRunResult> = {}): ReconcileRunResult {
   return {
     runStartedAtIso: new Date(NOW).toISOString(),
@@ -45,7 +40,6 @@ function run(over: Partial<ReconcileRunResult> = {}): ReconcileRunResult {
     ...over,
   };
 }
-
 const status = (over: Partial<ReconcileSchedulerStatus>): ReconcileSchedulerStatus => ({
   status: "healthy",
   lastRunAt: new Date(NOW).toISOString(),
@@ -54,7 +48,6 @@ const status = (over: Partial<ReconcileSchedulerStatus>): ReconcileSchedulerStat
   staleAfterMinutes: RECONCILE_STALE_AFTER_MINUTES,
   ...over,
 });
-
 describe("computeReconcileStatus — recency AND outcome", () => {
   it("no heartbeat -> missing", () => {
     expect(computeReconcileStatus(null, NOW).status).toBe("missing");
@@ -76,7 +69,6 @@ describe("computeReconcileStatus — recency AND outcome", () => {
     expect(computeReconcileStatus(hb, NOW).status).toBe("stale");
   });
 });
-
 describe("decideReconcileAlert", () => {
   it("healthy -> none", () => {
     expect(decideReconcileAlert(status({ status: "healthy" }), false)).toEqual({ shouldAlert: false, reason: "healthy" });
@@ -91,7 +83,6 @@ describe("decideReconcileAlert", () => {
     expect(decideReconcileAlert(status({ status: "degraded", outcome: "degraded" }), true)).toEqual({ shouldAlert: false, reason: "deduped" });
   });
 });
-
 describe("PHI-free payloads", () => {
   it("heartbeat carries only aggregate scalars + outcome", () => {
     const hb = reconcileHeartbeatFromRun(run({ outcome: "degraded", enqueued: 3, studiosTruncated: 1 }), {
@@ -108,7 +99,6 @@ describe("PHI-free payloads", () => {
     expect(d).toMatchObject({ status: "degraded", outcome: "degraded" });
   });
 });
-
 describe("finalHeartbeatOutcome — §11 tiers", () => {
   it("reconciliation error stays error regardless of the dead-row outcome", () => {
     for (const d of ["completed", "deferred", "unavailable", "error", "skipped_held"] as const) {
@@ -125,7 +115,6 @@ describe("finalHeartbeatOutcome — §11 tiers", () => {
     }
   });
 });
-
 describe("§8 dead-row alert deciders", () => {
   it("no dead rows -> no alert", () => {
     expect(decideDeadRowAlert(0, false)).toEqual({ shouldAlert: false });

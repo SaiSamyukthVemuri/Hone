@@ -10,56 +10,6 @@ import {
 } from "@/lib/billing/provider-money-facts";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// ---------------------------------------------------------------------------
-// PR #179. Stripe webhook reconciliation for payment_charge_attempts.
-// ---------------------------------------------------------------------------
-//
-// Test-mode-only reconciliation helpers. The webhook route dispatches
-// to these four exported handlers; each handler is responsible for
-// safely reflecting a Stripe event onto a payment_charge_attempts row
-// (or refusing to do so + recording an ops_alert when the local state
-// would be corrupted by the mutation).
-//
-// Critical safety invariants (every handler):
-//   * NO new PaymentIntent / Charge / Refund / SetupIntent / Checkout
-//     Stripe call. The handlers only READ Stripe payloads passed in
-//     by the webhook route + WRITE to payment_charge_attempts +
-//     ops_alerts.
-//   * Live-mode events: if event.livemode === true, the handler
-//     returns a summary documenting the ignore + records a warning
-//     ops_alert. No row mutation. The payment_charge_attempts_livemode
-//     _false_check is the structural backstop even if a handler were
-//     to forget the guard.
-//   * Studio / client / charge_reason metadata mismatch: critical
-//     ops_alert + no row mutation. Better to leave a row out of
-//     sync (visible via the dashboard) than to overwrite it with
-//     untrusted ids.
-//   * Amount / currency mismatch (PAY-CCY-01): the PaymentIntent or
-//     Charge must state exactly the row's prepared amount_cents and
-//     currency. Otherwise critical ops_alert + no row mutation.
-//   * Status transitions are conditional. A row that's already in a
-//     terminal local state (failed / cancelled / blocked /
-//     refund_status=succeeded) is NEVER silently flipped by a webhook;
-//     a mismatch fires a critical ops_alert.
-//   * Each handler is idempotent: rerunning on the same row produces
-//     no additional mutations + no duplicate alerts.
-//
-// Reason-agnostic by construction. The handlers read the row's
-// charge_reason; they never branch on it. The same code reconciles
-// session_payment today and future late_cancellation_fee /
-// no_show_fee rows without change.
-//
-// What this module does NOT do:
-//   * No new Stripe API calls.
-//   * No automatic refund triggers (a charge.dispute.created event
-//     records an ops_alert only; this module deliberately does not
-//     invoke the Stripe refund SDK, and the gate script counts
-//     substring occurrences across runtime source files).
-//   * No client portal mutation.
-//   * No email / SMS.
-//   * No manual_fee_charge_attempts touch.
-//   * No live-mode CHECK relaxation.
-
 const FAILURE_CODE_MAX = 100;
 const ROUTE = "app/api/stripe/webhook";
 
@@ -92,30 +42,11 @@ type AttemptRow = {
 const ATTEMPT_COLUMNS =
   "id, studio_id, client_id, charge_reason, status, stripe_livemode, stripe_account_id, stripe_customer_id, stripe_payment_intent_id, stripe_charge_id, amount_cents, currency, charged_at, refund_status, refund_amount_cents, refunded_at, stripe_refund_id";
 
-// ---------------------------------------------------------------------------
-// Sanitisers (mirror lib/billing/session-payment-charge.ts +
-// lib/billing/payment-refund.ts so the webhook outcome columns are
-// formatted identically to the action-layer outcome columns).
-// ---------------------------------------------------------------------------
 function sanitizeFailureCode(raw: string | null | undefined): string | null {
   if (!raw) return null;
   return raw.slice(0, FAILURE_CODE_MAX);
 }
 
-// ---------------------------------------------------------------------------
-// Live-mode dormancy guard. Webhook handlers MUST call this first.
-// Returns true when the event was a live-mode event that we ignored
-// (and the caller should return its summary unchanged). Returns false
-// when the handler should proceed with test-mode reconciliation.
-// ---------------------------------------------------------------------------
-// Exported (PR #319) so the setup_intent.succeeded handler applies the SAME
-// guard the four money handlers use. PR #323: this is now a MODE-MATCHING guard,
-// not a "live is structurally disabled" guard: the reconcilers process ONLY
-// events whose mode matches the current deployment mode (inferStripeLivemode()),
-// and safely IGNORE mismatched-mode events (record a warning ops alert, mutate
-// nothing). In test env inferStripeLivemode() is false, so this is identical to
-// before: test events process, live events are ignored. After the #324 env flip
-// it flips to: live events process, stray test events are ignored.
 export async function shouldIgnoreLiveModeEvent(
   event: Stripe.Event,
   ctx: WebhookCtx,
@@ -124,11 +55,8 @@ export async function shouldIgnoreLiveModeEvent(
   const eventLive = event.livemode === true;
   const deploymentLive = inferStripeLivemode();
   if (eventLive === deploymentLive) {
-    // Event mode matches the deployment mode → process it.
     return false;
   }
-  // Mode mismatch (e.g. a live event delivered to a test deployment, or vice
-  // versa) → ignore safely. Never mutate a row from a mismatched-mode event.
   await recordOpsAlert({
     severity: "warning",
     event: "stripe_webhook_livemode_event_ignored",
@@ -148,20 +76,6 @@ export async function shouldIgnoreLiveModeEvent(
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// Attempt row resolver. Returns the row + an indicator of which key
-// was used so the payload_summary can record provenance.
-//
-// Lookup order:
-//   1. metadata canonical key 'hone_payment_charge_attempt_id'
-//      (PR #178 refund) -- ALWAYS check this first.
-//   2. metadata charge-specific key 'hone_session_payment_charge
-//      _attempt_id' (PR #173 session_payment charge) -- read second
-//      for backward compatibility on PaymentIntent events.
-//   3. Fallback by stripe_payment_intent_id (for PI events) or
-//      stripe_charge_id (for Charge events) -- the caller picks
-//      which fallback applies.
-// ---------------------------------------------------------------------------
 type Resolution =
   | { ok: true; attempt: AttemptRow; via: "canonical_metadata" | "legacy_metadata" | "stripe_id_fallback" }
   | { ok: false; reason: "not_found" | "database_error"; detail?: string };
@@ -179,7 +93,6 @@ async function resolveAttemptByMetadataOrId(args: {
   const legacyId =
     (meta["hone_session_payment_charge_attempt_id"] ?? "").trim();
 
-  // 1. Canonical metadata.
   if (canonicalId) {
     const { data, error } = await admin
       .from("payment_charge_attempts")
@@ -201,7 +114,6 @@ async function resolveAttemptByMetadataOrId(args: {
     }
   }
 
-  // 2. Legacy metadata (PR #173 session_payment-specific key).
   if (legacyId) {
     const { data, error } = await admin
       .from("payment_charge_attempts")
@@ -223,7 +135,6 @@ async function resolveAttemptByMetadataOrId(args: {
     }
   }
 
-  // 3. Stripe id fallback.
   if (args.fallbackByPaymentIntentId) {
     const { data, error } = await admin
       .from("payment_charge_attempts")
@@ -268,12 +179,6 @@ async function resolveAttemptByMetadataOrId(args: {
   return { ok: false, reason: "not_found" };
 }
 
-// ---------------------------------------------------------------------------
-// Metadata-consistency guard. The webhook never trusts metadata
-// blindly; if the metadata claims a studio / client / charge_reason
-// different from what's stamped on the row we resolved, that's a
-// critical mismatch + we refuse to mutate the row.
-// ---------------------------------------------------------------------------
 async function metadataMismatchOpsAlert(args: {
   attempt: AttemptRow;
   metadata: Record<string, string>;
@@ -351,13 +256,6 @@ async function verifyMetadataAgainstRow(args: {
   return true;
 }
 
-// ---------------------------------------------------------------------------
-// Money-consistency guard (PAY-CCY-01, #824). Metadata names WHICH attempt an
-// event is about; this asks whether it is about the SAME MONEY. A PaymentIntent
-// or Charge whose amount or currency differs from the prepared attempt is not
-// that attempt's charge as prepared, so nothing is reflected from it: critical
-// alert, no mutation, exactly the metadata-mismatch posture above.
-// ---------------------------------------------------------------------------
 async function verifyProviderMoneyAgainstRow(args: {
   attempt: AttemptRow;
   provider: { amount: unknown; currency: unknown };
@@ -392,11 +290,6 @@ async function verifyProviderMoneyAgainstRow(args: {
   return false;
 }
 
-// Codex P2 4368957763 (Team W-O1; ports #1081 review M1 onto the governed
-// path). A refund refusal answers 2xx only when its critical alert is DURABLY
-// recorded. If the ops_alerts row could not be written, this is thrown instead,
-// so the route releases the claim, answers 500 and Stripe redelivers: the
-// refusal is never both unrecorded and final. No payment row is touched.
 export class PaymentRefundRefusalUnrecordedError extends Error {
   constructor() {
     super("stripe_webhook_refund_refusal_unrecorded");
@@ -404,8 +297,6 @@ export class PaymentRefundRefusalUnrecordedError extends Error {
   }
 }
 
-// A normal create/confirm-to-persistence race, distinct from a genuine handler
-// failure. The route recognizes this exact server-only type, never message text.
 export class PaymentOriginalBindingPendingError extends Error {
   constructor() {
     super("stripe_webhook_payment_original_binding_pending");
@@ -413,9 +304,6 @@ export class PaymentOriginalBindingPendingError extends Error {
   }
 }
 
-// The cleanup of a declined session payment could not finish yet and is retried by Stripe's own redelivery. Like the binding
-// race above it is an EXPECTED retry, not a handler failure: the route recognizes this exact type, never message text, and
-// raises no critical processing alert for it (the cleanup raises one warning per retry and one critical alert when it gives up).
 export class PaymentDeclineCleanupRetryError extends Error {
   constructor() {
     super("payment_intent_failed_cleanup_retry");
@@ -423,8 +311,6 @@ export class PaymentDeclineCleanupRetryError extends Error {
   }
 }
 
-// The signature proves the event came from Stripe. It does not let metadata
-// replace the account/customer/provider object stamped on this durable attempt.
 async function verifyPaymentEventIdentity(args: {
   attempt: AttemptRow;
   event: Stripe.Event;
@@ -449,11 +335,6 @@ async function verifyPaymentEventIdentity(args: {
   }
   if (mismatches.length === 0) return true;
 
-  // create(confirm:true) can deliver this event before the charge request has
-  // persisted its returned PI/charge. Missing pending originals are not a
-  // contradictory identity: preserve delivery through the route's existing
-  // release-claim/500 path. Never bind IDs from the event or invoke Stripe here.
-  // Any known contradictory account/customer/mode/object/metadata still refuses.
   const awaitingOriginalBinding = attempt.status === "pending_stripe"
     && !!args.paymentIntentId
     && mismatches.every((mismatch) =>
@@ -461,17 +342,12 @@ async function verifyPaymentEventIdentity(args: {
       || (mismatch === "charge" && args.requireCharge
         && !attempt.stripe_charge_id && !!args.chargeId));
   if (awaitingOriginalBinding) {
-    // A missing original is expected only when the existing optional metadata
-    // contract also agrees. Preserve its critical refusal before suppressing
-    // handler-failure alerts for a normal binding race.
     if (!(await verifyMetadataAgainstRow({
       attempt,
       metadata: args.metadata,
       stripeEventId: event.id,
       targetEvent: event.type,
     }))) return false;
-    // Expected binding retries must agree with the existing money contract too.
-    // Reuse each event object's actual amount/currency, never a row default.
     const provider = event.data.object as Stripe.PaymentIntent | Stripe.Charge | Stripe.Refund;
     if (!(await verifyProviderMoneyAgainstRow({
       attempt,
@@ -497,15 +373,11 @@ async function verifyPaymentEventIdentity(args: {
   return false;
 }
 
-// A cumulative charge observation is not a single full Refund object. Keep
-// only the bound evidence needed by the locked command; no provider lookup.
 function isCumulativeChargeRefund(charge: Stripe.Charge): boolean {
   return (charge.refunds?.data?.length ?? 0) > 1
     || charge.refunds?.data?.[0]?.amount !== charge.amount;
 }
 
-// The charge omits its refund list (field absent, not an empty or partial list) and the row has already recorded a successful refund
-// of the whole payment that Stripe's own totals on this charge confirm.
 export function chargeRefundAlreadyRecorded(charge: Stripe.Charge, attempt: Pick<AttemptRow, "amount_cents" | "currency" | "refund_status" | "refund_amount_cents" | "stripe_refund_id">): boolean {
   return !("refunds" in charge && charge.refunds != null)
     && attempt.refund_status === "succeeded"
@@ -574,9 +446,6 @@ async function reconcileBoundEvent(event: Stripe.Event, ctx: WebhookCtx, attempt
     p_stripe_account_id: ctx.stripeAccountId,
     p_livemode: ctx.livemode,
     p_object: {
-      // Refund events carry original PI/charge IDs, not a customer in this
-      // pinned API. Their customer remains the immutable original attempt fact;
-      // the signed PI/charge pair must independently match before this command.
       customer_id: isStandaloneRefund ? attempt.stripe_customer_id : objectId(isRefund ? charge.customer : pi.customer),
       payment_intent_id: isStandaloneRefund ? objectId(refund?.payment_intent) : isRefund ? objectId(charge.payment_intent) : pi.id,
       charge_id: isStandaloneRefund ? objectId(refund?.charge) : isRefund ? charge.id : objectId(pi.latest_charge),
@@ -603,16 +472,11 @@ async function reconcileBoundEvent(event: Stripe.Event, ctx: WebhookCtx, attempt
       studioId: ctx.studioId, stripeEventId: event.id, route: ROUTE,
       safeDetails: { attempt_id: attempt.id, result: outcome?.result, event_type: event.type },
     };
-    // A refund event's refusal stays retryable until its alert is kept. Other
-    // event types keep the best-effort writer (#1081's scope, not widened).
     if (isRefund || isStandaloneRefund) {
       if (outcome?.result !== "refund_evidence_refused") {
-        // identity_mismatch, invalid_input, terminal_refund_mismatch: the event was refused, nothing is placed or flagged. A billed payment keeps a durable OPERATOR alert
-        // (no studio, client or visit); a legacy visit keeps the studio alert as before.
         if ((await billedForRefusal(attempt.id, event)) === "billed") await recordBilledRefundOperatorAlert(attempt.id, event, "unplaceable_refund");
         else if ((await recordOpsAlertDurably(alert)) !== true) throw new PaymentRefundRefusalUnrecordedError();
       } else {
-      // A refund on a BILLED payment is placed (or flagged) in the database and the studio-attributed alert is NOT written; only a legacy visit keeps it.
       const billed = isStandaloneRefund ? await flagStandaloneRefund(attempt.id, event, event.data.object as Stripe.Refund) : await flagChargeRefunds(attempt.id, event, event.data.object as Stripe.Charge);
       if (billed.kind === "billed") {
         if (billed.failClosed) await recordBilledRefundOperatorAlert(attempt.id, event, billed.failClosed);
@@ -622,13 +486,9 @@ async function reconcileBoundEvent(event: Stripe.Event, ctx: WebhookCtx, attempt
       await recordOpsAlert(alert);
     }
   }
-  // Callers only test the error and log its code, so only the code leaves.
   return { data, error: error ? { code: dbErrorCode(error) } : null };
 }
 
-// ---------------------------------------------------------------------------
-// payment_intent.succeeded
-// ---------------------------------------------------------------------------
 export async function handlePaymentIntentSucceeded(
   event: Stripe.Event,
   ctx: WebhookCtx,
@@ -700,10 +560,6 @@ export async function handlePaymentIntentSucceeded(
     };
   }
 
-  // Defence in depth: the row's stripe_livemode must be false. The
-  // CHECK constraint refuses a live row anyway; this guards against
-  // an event resolved by a fallback path against a row that the CHECK
-  // never enforced (impossible today; future-proofing).
   if (attempt.stripe_livemode !== inferStripeLivemode()) {
     await recordOpsAlert({
       severity: "critical",
@@ -726,9 +582,7 @@ export async function handlePaymentIntentSucceeded(
     };
   }
 
-  // PAY-CCY-01. Before ANY branch below, including the idempotent charge-id
-  // stamp: a PaymentIntent about different money must not lend this row its
-  // charge id either.
+  // Security: a PaymentIntent for different money must not lend this row its charge id.
   if (
     !(await verifyProviderMoneyAgainstRow({
       attempt,
@@ -745,44 +599,6 @@ export async function handlePaymentIntentSucceeded(
     };
   }
 
-  // PAY-SETTLE / 0187. THE TERMINAL SHORTCUT USED TO LIVE HERE, AND IT HID THE
-  // ANSWER.
-  //
-  // A locally terminal row (failed / cancelled / blocked) returned straight
-  // out with a generic "row is in a terminal local state" alert, before the
-  // locked command was ever called. But the MOST LIKELY way this row becomes
-  // terminal is a settlement retiring it — the settlement usually commits well
-  // before the webhook arrives — so the common case reported the least useful
-  // thing: "terminal", when the truth was "Stripe took money for a visit the
-  // studio recorded as paid in cash, and somebody has to refund it or supersede
-  // the record".
-  //
-  // The status branches now live INSIDE the command, after its settlement
-  // conflict check and under the shared lock, which is the only place that can
-  // tell those two apart. Terminal rows still reach the same critical alert and
-  // the same return shape; they simply get there by a route that can recognise
-  // the conflict first.
-
-  // ready / pending_stripe: reconcile to succeeded. Conditional
-  // UPDATE on status='ready' OR 'pending_stripe' so a concurrent
-  // action-layer write that already moved the row to succeeded is
-  // not double-stamped.
-
-  // PAY-SETTLE / 0187. THE WRITE MOVED INTO THE DATABASE, UNDER THE SHARED
-  // APPOINTMENT ADVISORY KEY.
-  //
-  // This used to be a direct conditional UPDATE with no lock, and it was the
-  // one writer that could turn a RETIRABLE state (`ready`) into money while a
-  // settlement was deciding. Two orderings, both bad: a settlement could pass
-  // its card-money check on the still-`ready` row, this could commit
-  // `succeeded`, and the settlement would insert anyway — a card charge and an
-  // external settlement on the same visit. Or the settlement retired the row
-  // first and a real Stripe success survived only as an ops alert.
-  //
-  // The command takes the same key the settlement commands and the claim
-  // command take, so all three now serialize. Nothing about which transitions
-  // are legal changed: it is still ready/pending_stripe -> succeeded only, and
-  // still conditional, so a concurrent action-layer write is not double-stamped.
   const { data: rpcRows, error: rpcErr } = await reconcileBoundEvent(event, ctx, attempt);
   if (rpcErr) {
     throw new Error(
@@ -794,23 +610,12 @@ export async function handlePaymentIntentSucceeded(
     | null;
   const reconcileResult = outcome?.result ?? null;
   if (!["reconciled", "already_succeeded", "zero_rows", "not_found", "terminal_mismatch", "settled_externally_conflict"].includes(reconcileResult ?? "")) {
-    // A refusal or malformed command response is never a successful write and
-    // must not dispatch a receipt, even if the earlier application read matched.
+    // Constraint: a refused or malformed command response is never a successful write; send no receipt.
     return { eventType: event.type, attemptId: attempt.id, commandRefused: true };
   }
 
-  // The status the command read UNDER THE LOCK. Preferred over the pre-lock
-  // read wherever it is reported, because the pre-lock one can be stale by
-  // exactly the race this command exists to serialize.
   const statusBefore = outcome?.status_before ?? null;
 
-  // STRIPE SAYS MONEY MOVED AND THE STUDIO SAYS THE VISIT WAS SETTLED IN CASH.
-  //
-  // Both cannot be collected, and neither fact may be quietly discarded. The
-  // command refused to flip the row, so no double collection exists in the
-  // data; what exists is a contradiction that a person has to resolve — refund
-  // the card, or supersede the settlement. That is not a decision a webhook
-  // handler is entitled to make, so it is raised at CRITICAL and left alone.
   if (reconcileResult === "settled_externally_conflict") {
     await recordOpsAlert({
       severity: "critical",
@@ -835,13 +640,6 @@ export async function handlePaymentIntentSucceeded(
     };
   }
 
-  // Carried unchanged: a locally terminal row is never flipped. The command
-  // re-checks this under the lock, so the earlier read cannot go stale.
-  // Genuinely terminal for reasons that have nothing to do with a settlement —
-  // a failed charge, an operator cancellation, a blocked row. Same alert, same
-  // event name and same return shape as before this moved; the status reported
-  // is the one the command read UNDER THE LOCK (`status_before`), which cannot
-  // be stale the way the pre-read could.
   if (reconcileResult === "terminal_mismatch") {
     const terminalStatus = statusBefore ?? attempt.status;
     await recordOpsAlert({
@@ -867,19 +665,6 @@ export async function handlePaymentIntentSucceeded(
     };
   }
 
-  // PAY-SETTLE / 0187 — P2. ANOTHER LEGITIMATE WRITER WON THE ROW.
-  //
-  // The row was ready/pending_stripe at the read above, and the action-layer
-  // success writer committed before this command took the lock. THIS WEBHOOK
-  // CHANGED NOTHING, so it must not claim it did: falling through to the
-  // success return below would report `reconciledFromStatus` for a
-  // reconciliation that never happened, which is precisely the
-  // no-false-reconciliation contract this handler has always kept (before the
-  // command existed, the same race produced the zero-row warning).
-  //
-  // Reported as the ordinary idempotent outcome, the same shape the
-  // already-succeeded-at-read-time branch returns, because it is the same fact
-  // observed a moment later.
   if (reconcileResult === "already_succeeded") {
     return {
       eventType: event.type,
@@ -889,10 +674,6 @@ export async function handlePaymentIntentSucceeded(
     };
   }
 
-  // PR #263: zero-row detection. The status-conditional UPDATE matched
-  // no row: the attempt left ready/pending_stripe between the read
-  // above and this write (a concurrent action-layer or webhook write).
-  // Do NOT report a reconciliation that did not happen.
   if (reconcileResult === "zero_rows" || reconcileResult === "not_found") {
     await recordOpsAlert({
       severity: "warning",
@@ -917,7 +698,6 @@ export async function handlePaymentIntentSucceeded(
     };
   }
 
-  // Reached only on `reconciled`: the command actually moved the row.
   return {
     eventType: event.type,
     attemptId: attempt.id,
@@ -926,9 +706,6 @@ export async function handlePaymentIntentSucceeded(
   };
 }
 
-// ---------------------------------------------------------------------------
-// payment_intent.payment_failed
-// ---------------------------------------------------------------------------
 export async function handlePaymentIntentPaymentFailed(
   event: Stripe.Event,
   ctx: WebhookCtx,
@@ -977,14 +754,6 @@ export async function handlePaymentIntentPaymentFailed(
   }
   const attempt = resolution.attempt;
 
-  // Preserve the existing mode-specific refusal before general identity checks.
-  // Resolved-row mode guard (mirrors payment_intent.succeeded + charge.refunded).
-  // The event-mode guard above only checks event.livemode; the resolver + the
-  // metadata guard historically did not check the row's mode. The bound identity
-  // guard now does too; retain this independent mode refusal. Post-0105 a session
-  // can hold both a test and a live attempt with the same studio/client/reason,
-  // so a mode-matching failed event could resolve the OTHER mode's row: refuse
-  // to mutate it and alert, exactly as the two other mutating handlers do.
   if (attempt.stripe_livemode !== inferStripeLivemode()) {
     await recordOpsAlert({
       severity: "critical",
@@ -1032,9 +801,6 @@ export async function handlePaymentIntentPaymentFailed(
     };
   }
 
-  // PAY-CCY-01. A failure report about different money is not this attempt's
-  // failure. Flipping the row to `failed` on its word would retire a prepared
-  // charge whose own PaymentIntent may still succeed.
   if (
     !(await verifyProviderMoneyAgainstRow({
       attempt,
@@ -1075,12 +841,6 @@ export async function handlePaymentIntentPaymentFailed(
   }
 
   if (attempt.status === "failed") {
-    // Idempotent. Safe fields may be refreshed from the latest
-    // event's error, but we leave them alone for v1: a webhook
-    // refresh on an already-failed row is rare and the action-
-    // layer write is the canonical source.
-    //
-    // A redelivery lands here after a cleanup that could not finish: it runs ONLY the cancel again.
     const cleanup = await closeDeclinedOriginalIntent(event, attempt, pi);
     return {
       eventType: event.type,
@@ -1113,10 +873,6 @@ export async function handlePaymentIntentPaymentFailed(
     };
   }
 
-  // A verified card decline may finish this ATTEMPT with an intent awaiting
-  // a new payment method; it is not autonomous completion of an existing
-  // payment. PR320 separately keeps requires_action/in-progress/unknown
-  // outcomes unresolved. This observer never confirms or cancels the provider.
   const knownOriginalIntent = typeof attempt.stripe_payment_intent_id === "string" &&
     attempt.stripe_payment_intent_id.length > 0 && attempt.stripe_payment_intent_id === pi.id;
   const observedCardDecline = pi.status === "requires_payment_method" &&
@@ -1144,7 +900,6 @@ export async function handlePaymentIntentPaymentFailed(
     };
   }
 
-  // ready / pending_stripe: reconcile to failed.
   const { data: commandRows, error: updateErr } = await reconcileBoundEvent(event, ctx, attempt);
   const commandResult = (Array.isArray(commandRows) ? commandRows[0] : commandRows)?.result;
   const updatedRows = commandResult === "reconciled" ? [{ id: attempt.id }] : [];
@@ -1154,7 +909,6 @@ export async function handlePaymentIntentPaymentFailed(
       `payment_intent_failed_update_failed:${dbErrorCode(updateErr)}`,
     );
   }
-  // PR #263: zero-row detection (see handlePaymentIntentSucceeded).
   if (!updatedRows || updatedRows.length === 0) {
     await recordOpsAlert({
       severity: "warning",
@@ -1179,7 +933,6 @@ export async function handlePaymentIntentPaymentFailed(
     };
   }
 
-  // The attempt is now failed. Close the ORIGINAL Stripe attempt so it cannot be completed later beside a replacement.
   const cleanup = await closeDeclinedOriginalIntent(event, attempt, pi);
   return {
     eventType: event.type,
@@ -1189,16 +942,12 @@ export async function handlePaymentIntentPaymentFailed(
   };
 }
 
-// Cancels the original PaymentIntent of a session payment that Hone has already recorded failed, only for a verified card
-// decline. It never repeats or changes the failed write. A cancel that could not finish throws, so the route releases the
-// claim and answers 500 and Stripe redelivers the same event; the redelivery runs only this cleanup (bounded by the helper).
 async function closeDeclinedOriginalIntent(
   event: Stripe.Event,
   attempt: { id: string; studio_id: string },
   pi: Stripe.PaymentIntent,
 ): Promise<Record<string, unknown>> {
   if (pi.status !== "requires_payment_method" || pi.last_payment_error?.type !== "card_error") return {};
-  // Loaded when a decline needs it, so the webhook module does not pull the Stripe client in for every event type.
   const { cancelDeclinedSessionIntent } = await import("@/lib/billing/cancel-declined-session-intent");
   const result = await cancelDeclinedSessionIntent({
     attemptId: attempt.id,
@@ -1210,16 +959,6 @@ async function closeDeclinedOriginalIntent(
   return { declinedIntentCleanup: result.outcome };
 }
 
-// ---------------------------------------------------------------------------
-// charge.refunded
-// ---------------------------------------------------------------------------
-//
-// Full refund only is reconciled to the row. Partial refunds (out-of-
-// band Stripe Dashboard issuing a partial) record a critical ops_alert
-// and DO NOT touch the row's refund_status -- v1 schema cannot
-// truthfully represent partial state. A future PR may add a
-// refund_out_of_band_amount_cents column.
-// ---------------------------------------------------------------------------
 export async function handleChargeRefunded(
   event: Stripe.Event,
   ctx: WebhookCtx,
@@ -1314,10 +1053,6 @@ export async function handleChargeRefunded(
     };
   }
 
-  // PAY-CCY-01. The charge Stripe refunded must be the prepared charge: the
-  // same captured amount, in the same currency. Checked before the partial /
-  // full decision below, which compares Stripe's two numbers with each other
-  // and so cannot see a charge that is wholly different money.
   if (
     !(await verifyProviderMoneyAgainstRow({
       attempt,
@@ -1340,17 +1075,11 @@ export async function handleChargeRefunded(
     charge.refunded === true && amountRefunded === amountCaptured;
 
   if (!isFullRefund) {
-    // A BILLED (split-payment) card payment: every refund in the list is flagged for review in the database, under the visit lock, and nothing
-    // studio-attributed is emitted for it. A legacy visit ('not_billed') keeps the older path and its alert below, unchanged.
     const billedPartial = await flagChargeRefunds(attempt.id, event, charge);
     if (billedPartial.kind === "billed") {
       if (billedPartial.failClosed) await recordBilledRefundOperatorAlert(attempt.id, event, billedPartial.failClosed);
       return { eventType: event.type, attemptId: attempt.id, partialRefundReviewed: true, amountRefunded, amountCaptured };
     }
-    // Partial refund. v1 schema does not have a column to
-    // truthfully represent "Stripe refunded X but only Y of Z".
-    // Record a critical ops_alert; do NOT touch the row. The
-    // operator must reconcile via Stripe Dashboard.
     await recordOpsAlert({
       severity: "critical",
       event: "charge_refunded_partial_out_of_band",
@@ -1378,22 +1107,12 @@ export async function handleChargeRefunded(
   }
 
   const cumulative = isCumulativeChargeRefund(charge);
-  // Stripe API versions from 2022-11-15 no longer embed `refunds` in a charge, so a charge.refunded for an ordinary single full
-  // refund arrives with no list and reads as "cumulative" above. When the row ALREADY records this full refund (refund.* events or
-  // the refund action wrote it: succeeded, the whole amount, a Stripe refund id) and Stripe's charge totals agree, there is nothing
-  // to reconcile and nothing to alert. An event that does carry a list, a row that has not recorded the refund, or any other
-  // shape still takes the fail-closed evidence check below.
   if (cumulative && chargeRefundAlreadyRecorded(charge, attempt)) {
     return { eventType: event.type, attemptId: attempt.id, alreadyRefunded: true, refundListOmitted: true };
   }
   if (cumulative && !cumulativeChargeRefundEvidence(event, ctx, attempt)) {
-    // A full-amount charge.refunded whose list is incomplete (has_more) or conflicting, on a BILLED payment: fail closed with ONE durable operator alert
-    // and no studio, client or visit on it. No review is opened and nothing is frozen (accepted residual: the books stay un-refunded until an operator acts).
-    // The probe writes nothing; it only learns whether the payment is billed.
     const billedFull = await noRow(attempt.id, event, "list_incomplete");
     if (billedFull.kind === "billed" && refundListOmitted(charge)) {
-      // The event OMITTED the list (current API versions do): read the complete list from Stripe and place each refund under the visit lock,
-      // exactly as a partial refund is. Only a fetched list that is itself incomplete, or a refund the database cannot place, still alerts.
       const placed = await flagChargeRefunds(attempt.id, event, charge);
       if (placed.kind === "billed") {
         if (placed.failClosed) await recordBilledRefundOperatorAlert(attempt.id, event, placed.failClosed);
@@ -1411,16 +1130,10 @@ export async function handleChargeRefunded(
     return { eventType: event.type, attemptId: attempt.id, cumulativeRefundEvidenceRefused: true };
   }
 
-  // Resolve the Stripe refund id. Prefer the most recent refund
-  // object on the charge (refunds.data is ordered newest-first by
-  // Stripe in the standard payload).
   const latestRefund = charge.refunds?.data?.[0];
   const stripeRefundId = cumulative ? null : latestRefund?.id ?? null;
 
   if (attempt.refund_status === "pending_stripe") {
-    // PR #178 helper claimed the row but the action either lost
-    // the writeOk leg or the webhook beat the helper's UPDATE.
-    // Either way: reconcile to succeeded.
     const { data: commandRows, error: updateErr } = await reconcileBoundEvent(event, ctx, attempt);
     const commandResult = (Array.isArray(commandRows) ? commandRows[0] : commandRows)?.result;
     const updatedRows = commandResult === "reconciled" ? [{ id: attempt.id }] : [];
@@ -1431,8 +1144,6 @@ export async function handleChargeRefunded(
         `charge_refunded_pending_update_failed:${dbErrorCode(updateErr)}`,
       );
     }
-    // PR #263: zero-row detection. refund_status left pending_stripe
-    // before this write (a concurrent helper/webhook reconciled it).
     if (!updatedRows || updatedRows.length === 0) {
       await recordOpsAlert({
         severity: "warning",
@@ -1462,10 +1173,6 @@ export async function handleChargeRefunded(
     };
   }
 
-  // null OR 'failed': this is an out-of-band full refund (Stripe
-  // Dashboard or another tool). Reconcile to succeeded so the UI
-  // truthfully reflects state, but flag the origin via a warning
-  // ops_alert so the operator knows.
   const refundAmountCents = attempt.amount_cents;
   const { data: commandRows, error: updateErr } = await reconcileBoundEvent(event, ctx, attempt);
   const commandResult = (Array.isArray(commandRows) ? commandRows[0] : commandRows)?.result;
@@ -1477,11 +1184,6 @@ export async function handleChargeRefunded(
       `charge_refunded_out_of_band_update_failed:${dbErrorCode(updateErr)}`,
     );
   }
-  // PR #263: zero-row detection. The conditional matched no row
-  // (refund_status was concurrently moved off null/failed, e.g. a refund
-  // helper just claimed pending_stripe). Do NOT emit the "out-of-band
-  // reconciled" alert for a reconciliation that did not happen; surface
-  // the zero-row instead so an operator can verify the row state.
   if (!updatedRows || updatedRows.length === 0) {
     await recordOpsAlert({
       severity: "warning",
@@ -1531,8 +1233,6 @@ export async function handleChargeRefunded(
   };
 }
 
-// Standalone Refund status events are authoritative only through their signed
-// account/mode AND original charge/PI pair. No extra provider read is necessary.
 export async function handleRefundStatusEvent(event: Stripe.Event, ctx: WebhookCtx): Promise<Record<string, unknown>> {
   if (await shouldIgnoreLiveModeEvent(event, ctx, event.type)) return { eventType: event.type, livemodeEventIgnored: true };
   const refund = event.data.object as Stripe.Refund;
@@ -1545,9 +1245,6 @@ export async function handleRefundStatusEvent(event: Stripe.Event, ctx: WebhookC
     return { eventType: event.type, noMatch: true };
   }
   const attempt = resolution.attempt;
-  // Some provider API versions include customer on Refund. If present it must
-  // agree too; otherwise the signed original PI/charge pair binds the stored
-  // customer without inventing a new observation or doing a provider lookup.
   const refundCustomer = "customer" in refund ? refund.customer : undefined;
   const observedCustomer = refundCustomer === undefined ? attempt.stripe_customer_id
     : typeof refundCustomer === "string" ? refundCustomer
@@ -1560,9 +1257,6 @@ export async function handleRefundStatusEvent(event: Stripe.Event, ctx: WebhookC
   if (!(await verifyMetadataAgainstRow({ attempt, metadata, stripeEventId: event.id, targetEvent: event.type }))) {
     return { eventType: event.type, attemptId: attempt.id, metadataMismatch: true };
   }
-  // A refund may be PART of the payment (a $40 dashboard refund of a $100 card payment): its amount is checked to lie within the payment (0 < refund <= payment) and its currency
-  // must equal the payment's, instead of equalling the whole charge, so a partial refund's status event reaches the locked command that updates or closes its review (Codex P1 on
-  // #1827). An amount above the payment, a zero or non-integer amount, or another currency is still a mismatch and mutates nothing.
   const withinPayment = Number.isInteger(refund.amount) && refund.amount > 0 && refund.amount <= attempt.amount_cents;
   if (!(await verifyProviderMoneyAgainstRow({ attempt, provider: { amount: withinPayment ? attempt.amount_cents : refund.amount, currency: refund.currency },
     stripeEventId: event.id, targetEvent: event.type }))) {
@@ -1574,14 +1268,6 @@ export async function handleRefundStatusEvent(event: Stripe.Event, ctx: WebhookC
   return { eventType: event.type, attemptId: attempt.id, refundObservationResult: result ?? "unknown" };
 }
 
-// ---------------------------------------------------------------------------
-// charge.dispute.created
-// ---------------------------------------------------------------------------
-//
-// Alert-only. No automated dispute response. No mutation of the
-// charge row. The operator runbook handles the dispute via Stripe
-// Dashboard.
-// ---------------------------------------------------------------------------
 export async function handleChargeDisputeCreated(
   event: Stripe.Event,
   ctx: WebhookCtx,

@@ -2,23 +2,14 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-
-// HON-48 slice 1a (migration 0414): every availability writer applies ONE editor
-// rule in the database. An active owner may write any scope in their studio; an
-// active practitioner only their OWN scope; the studio-wide (NULL) scope stays
-// owner-only. The server actions apply the same rule first
-// (tests/app/settings/practitioner-self-availability-actions.test.ts); this file
-// proves the database refuses the same cases when called directly.
-
 let B: SynthStudio;
 let serviceId: string;
 const owner = () => B.practitioners[0].practitionerId;
 const me = () => B.practitioners[1].practitionerId;
 const colleague = () => B.practitioners[2].practitionerId;
-const DATE = "2031-09-15"; // a Monday
+const DATE = "2031-09-15";
 const DOW = 1;
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
   await adminQuery(
@@ -40,7 +31,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const one = (sql: string, args: unknown[]) => adminQuery(sql, args).then((r) => r.rows[0].r as string);
 const dayUpsert = (actor: string, scope: string | null, open = "10:00", close = "14:00") =>
   one(`select public.upsert_availability_day_locked($1,$2,$3,$4,true,$5::time,$6::time) r`, [B.studioId, actor, scope, DOW, open, close]);
@@ -75,7 +65,6 @@ const breakDelete = (actor: string, id: string) =>
 const refused = async (p: Promise<unknown>) => {
   await expect(p).rejects.toMatchObject({ code: "42501" });
 };
-
 describe("0414 — the owner-or-self editor rule, in the database", () => {
   it("a practitioner writes their own weekly hours, day off and full week", async () => {
     expect(await dayUpsert(me(), me())).toBe("ok");
@@ -86,7 +75,6 @@ describe("0414 — the owner-or-self editor rule, in the database", () => {
     expect(await dayDelete(me(), me())).toBe("ok");
     expect(await rowCount("studio_availability_default", me())).toBe(0);
   });
-
   it("a practitioner is refused for a colleague and for the studio-wide scope, and nothing is written", async () => {
     expect(await dayUpsert(me(), colleague())).toBe("not_authorized");
     expect(await dayUpsert(me(), null)).toBe("not_authorized");
@@ -99,7 +87,6 @@ describe("0414 — the owner-or-self editor rule, in the database", () => {
     expect(await rowCount("studio_availability_overrides", colleague())).toBe(0);
     expect(await rowCount("studio_availability_overrides", null)).toBe(0);
   });
-
   it("a colleague's or the studio's date override cannot be deleted by id or by date", async () => {
     expect(await overrideUpsert(owner(), colleague())).toBe("ok");
     expect(await overrideUpsert(owner(), null, "2031-09-16")).toBe("ok");
@@ -112,20 +99,17 @@ describe("0414 — the owner-or-self editor rule, in the database", () => {
     expect(await rowCount("studio_availability_overrides", colleague())).toBe(1);
     expect(await rowCount("studio_availability_overrides", null)).toBe(1);
   });
-
   it("the owner writes any practitioner's scope and the studio-wide scope", async () => {
     expect(await dayUpsert(owner(), colleague())).toBe("ok");
     expect(await overrideUpsert(owner(), me())).toBe("ok");
     expect(await weekSave(owner(), colleague())).toBe("ok");
     expect(await dayUpsert(owner(), null, "09:00", "17:00")).toBe("ok");
   });
-
   it("an inactive practitioner and an unknown actor are refused", async () => {
     await adminQuery(`update public.practitioners set active=false where id=$1`, [me()]);
     expect(await dayUpsert(me(), me())).toBe("not_authorized");
     expect(await dayUpsert(randomUUID(), me())).toBe("not_authorized");
   });
-
   it("scoped writes still need per-practitioner scheduling on", async () => {
     await adminQuery(
       `update public.studios set practitioner_capacity_booking_enabled=false, practitioner_capacity_enabled=false where id=$1`,
@@ -134,7 +118,6 @@ describe("0414 — the owner-or-self editor rule, in the database", () => {
     expect(await dayUpsert(me(), me())).toBe("capacity_disabled");
     expect(await weekSave(me(), me())).toBe("capacity_disabled");
   });
-
   it("repeating breaks: own scope only, and an existing colleague's rule is refused even with the caller's own scope", async () => {
     const mine = await breakCreate(me(), me());
     expect(mine).toMatch(/^[0-9a-f-]{36}$/);
@@ -149,7 +132,6 @@ describe("0414 — the owner-or-self editor rule, in the database", () => {
     const left = await adminQuery(`select practitioner_id from public.studio_recurring_break_rules where studio_id=$1`, [B.studioId]);
     expect(left.rows.map((r) => r.practitioner_id)).toEqual([colleague()]);
   });
-
   it("closing a booked day saves the change and leaves the appointment exactly as booked", async () => {
     const booked = await adminQuery(
       `select result, appointment_id from public.create_internal_appointment_v2($1,$2,$3,$4,$5,$6::timestamptz,$7,null,null,false)`,
@@ -162,7 +144,6 @@ describe("0414 — the owner-or-self editor rule, in the database", () => {
     const after = await adminQuery(`select status, starts_at, ends_at, practitioner_id from public.appointments where id=$1`, [booked.rows[0].appointment_id]);
     expect(after.rows).toEqual(before.rows);
   });
-
   it("the booking engine reads the practitioner's saved hours", async () => {
     expect(await dayUpsert(me(), me(), "10:00", "14:00")).toBe("ok");
     const book = (start: string) =>
@@ -174,7 +155,6 @@ describe("0414 — the owner-or-self editor rule, in the database", () => {
     expect(await book("10:00")).toBe("created");
     expect(await book("13:30")).not.toBe("created");
   });
-
   it("every 0414 command is service_role only", async () => {
     const fns = [
       "public.schedule_editor_allowed(uuid, uuid, uuid)",

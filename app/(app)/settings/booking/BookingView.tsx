@@ -227,8 +227,6 @@ export async function BookingView({
         <BookingLinkCard slug={studio.slug} origin={appOrigin} variant="card" />
       </section>
 
-      {
-}
       <section id="admission-options" className="flex scroll-mt-36 flex-col gap-3">
         <label
           id="new-client-admission"

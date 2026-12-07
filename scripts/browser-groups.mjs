@@ -320,13 +320,20 @@ export function specsForGroups(groups) {
   return [...out].sort();
 }
 
-export const TARGETED_SPECS_PER_SHARD = 25;
+// Constraint: public ubuntu-24.04 runner = 4 vCPUs; the shard job nproc guard refuses fewer.
+export const BROWSER_RUNNER_VCPUS = 4;
 
-export const EXTENDED_SHARDS = 4;
+// Constraint: each worker chain (chromium + next-server + postgres) needs ~2 cores, measured.
+export const BROWSER_WORKERS = Math.max(1, Math.floor(BROWSER_RUNNER_VCPUS / 2));
+
+export const TARGETED_SPECS_PER_SHARD = 25 * BROWSER_WORKERS;
+
+// Constraint: worst suite 56.9 min at 2 workers / 3 + 8.5 setup + native 3G = ~30.5 min < 35 ceiling.
+export const EXTENDED_SHARDS = 3;
 
 export function browserShardTotal({ extended, specCount }) {
   if (extended) return EXTENDED_SHARDS;
-  const wanted = Math.max(3, Math.ceil(specCount / TARGETED_SPECS_PER_SHARD));
+  const wanted = Math.ceil(specCount / TARGETED_SPECS_PER_SHARD);
   return Math.max(1, Math.min(specCount, EXTENDED_SHARDS, wanted));
 }
 

@@ -17,10 +17,6 @@ import { RESOURCE_ARTICLES, RESOURCE_AUTHOR } from "@/lib/marketing/resources";
 import { ANALYTICS_EVENTS } from "@/lib/marketing/content";
 import { marketingMetadata } from "@/lib/marketing/metadata";
 
-// Resource hub: /resources. Lists the shipped guides only (no "coming soon"
-// filler). Authored by the real organization; each guide carries dates and an
-// operational-information disclaimer.
-
 export const metadata: Metadata = marketingMetadata("/resources");
 
 export default function ResourcesPage() {
@@ -43,8 +39,6 @@ export default function ResourcesPage() {
           </Lede>
         </Container>
 
-        {/* A ruled list of guides, not a pair of white cards. Each entry is one
-            link named by its title; nothing is appended to the label. */}
         <Container className="pb-[var(--mk-section-pad)] pt-[clamp(1.75rem,1rem+2vw,3rem)]">
           <ul className="grid gap-x-[clamp(2rem,4vw,4rem)] md:grid-cols-2">
             {RESOURCE_ARTICLES.map((a) => (

@@ -28,7 +28,6 @@ export function WaitlistForm() {
         return;
       }
 
-      // Fade out the form, then swap in the confirmation line.
       setStatus({ kind: "fading" });
       window.setTimeout(() => setStatus({ kind: "done" }), 220);
     });

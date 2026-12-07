@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
-
 const legacy = { id: "L", sort_order: 1, machine_profile_id: null, studio_machine_id: null, machine_mode_key: null, probe_key: "p", probe_lot_number: "LOT", primary_area: "Chin", side: "left", structured_areas: [{ area: "Chin", laterality: "left" }] };
 const twin = { ...legacy, id: "N", sort_order: 2, machine_profile_id: "dectro-apilus:xcell-pur", machine_mode_key: "multiplex" };
-
 describe("HON-8: an interrupted switch is found again when the visit is reopened", () => {
   it("a live legacy area with a later MultiPlex twin is pending", () => {
     expect([...pendingMultiplexConversions([legacy, twin])]).toEqual([["L", "N"]]);

@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 import { buildNeedsAttention } from "@/lib/dashboard/needs-attention-model";
 import { buildMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 import type { DashboardTodo, DashboardTodoItem } from "@/lib/dashboard/todo-model";
-
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/dashboard/attention-actions", () => ({ dismissAttentionAction: vi.fn(), restoreAttentionAction: vi.fn() }));
 vi.mock("next/link", () => ({
@@ -14,8 +13,6 @@ vi.mock("next/link", () => ({
 const { NeedsAttentionPanel, hiddenCardsLabel, NEEDS_ATTENTION_COMPACT_COUNT } = await import(
   "@/app/(app)/dashboard/needs-attention-panel"
 );
-
-// Synthetic fixtures only. Insurance PEER-1308 D-2.
 const todoItem = (over: Partial<DashboardTodoItem>): DashboardTodoItem => ({
   id: "t",
   kind: "treatment_memory",
@@ -28,7 +25,6 @@ const todoItem = (over: Partial<DashboardTodoItem>): DashboardTodoItem => ({
   tone: "normal",
   ...over,
 });
-
 function build(opts: { docClients: number; prepClients?: number; studio?: boolean }) {
   const sessions = Array.from({ length: opts.docClients }, (_, i) => ({
     sessionId: `s${i}`,
@@ -64,7 +60,6 @@ function build(opts: { docClients: number; prepClients?: number; studio?: boolea
     upcomingVisitClientIds: new Set(prep.map((p) => p.clientId)),
   });
 }
-
 describe("reaction/watch cards sort ahead of documentation-tier cards", () => {
   it("a reaction-only client that is OLDER than seven documentation clients still sorts before them", () => {
     const out = build({ docClients: 7 });
@@ -79,7 +74,6 @@ describe("reaction/watch cards sort ahead of documentation-tier cards", () => {
     expect(out.clients[2].clientId).toBe("r1");
   });
 });
-
 describe("the compact cut: studio card exempt, button names what it hides", () => {
   it("with 7+ cards the reaction-only client is inside the visible six", () => {
     const html = renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: build({ docClients: 7 }) }));
@@ -92,7 +86,6 @@ describe("the compact cut: studio card exempt, button names what it hides", () =
     const html = renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: build({ docClients: 9, studio: true }) }));
     expect(html).toContain("data-attention-studio");
     expect((html.match(/data-attention-client=/g) ?? []).length).toBe(NEEDS_ATTENTION_COMPACT_COUNT);
-    // the studio card is not counted as a hidden client
     expect(html).toContain("Show 4 more clients");
     expect(html).not.toContain("studio items");
   });

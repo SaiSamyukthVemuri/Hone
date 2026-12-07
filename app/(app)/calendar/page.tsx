@@ -334,8 +334,6 @@ export default async function CalendarPage({
         rebookId: params.rebook, rebook: rebookSource, clientName: drawerClients.find((c) => c.id === rebookSource?.clientId)?.name }}
     >
     <div className="flex flex-col gap-6">
-      {
-}
       <CalendarToolbar
         rebook={rebook}
         view="week"
@@ -359,8 +357,6 @@ export default async function CalendarPage({
       <CalendarOpeningBooking date={initialSelectedDate} clientId={rebookSource?.clientId} clients={drawerClients}
         services={services} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
         capacityEnabled={studio.practitioner_capacity_enabled === true} viewer={{id: practitioner.id, name: practitioner.display_name}} />
-      {
-}
       <CalendarBlockTime key={initialSelectedDate} showTrigger={byPractitioner} date={initialSelectedDate} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner} currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
       {multiPersonWeek && <nav aria-label="Week layout" className="flex w-fit gap-1 rounded-lg bg-neutral-100 p-1 text-sm">
         {[{ label: "By practitioner", grid: false }, { label: "Time grid", grid: true }].map(({ label, grid }) => {
@@ -378,10 +374,6 @@ export default async function CalendarPage({
         </p>
       )}
 
-      {
-}
-      {
-}
       {sidebar.selection.mode === "none" ? (
         <EmptySelection />
       ) : byPractitioner ? (
@@ -407,9 +399,6 @@ export default async function CalendarPage({
         timeGrid={explicitTimeGrid}
       />
 
-      {}
-      {
-}
       <CalendarScrollArea period={weekStart} firstHour={firstVisibleHour(mobileDays, studio.timezone)} className="hidden max-h-[calc(100dvh-13rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-sm md:block dark:border-neutral-800 dark:bg-neutral-950">
         <div>
           <div className="sticky top-0 z-20 grid grid-cols-[60px_repeat(7,_minmax(0,1fr))] border-b border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900">
@@ -428,8 +417,6 @@ export default async function CalendarPage({
                       : "")
                   }
                 >
-                  {
-}
                   <div
                     className={
                       "text-[11px] uppercase tracking-wide " +
@@ -455,11 +442,7 @@ export default async function CalendarPage({
             })}
           </div>
 
-          {
-}
           <div className="grid grid-cols-[60px_repeat(7,_minmax(0,1fr))]">
-            {
-}
             <div
               className="sticky left-0 z-30 border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
               style={{ height: GRID_HEIGHT }}
@@ -649,8 +632,6 @@ async function renderMonthView(opts: {
         rebookId: opts.rebookId, rebook: await getCalendarRebookSource(studio.id, opts.rebookId) }}
     >
     <div className="flex flex-col gap-6">
-      {
-}
       <CalendarToolbar
         rebook={rebook}
         view="month"
@@ -850,8 +831,6 @@ async function renderTeamDayView(opts: {
         </p>
       )}
 
-      {
-}
       <CalendarScrollArea
         period={date}
         firstHour={firstVisibleHour(columns, studio.timezone)}
@@ -878,8 +857,6 @@ async function renderTeamDayView(opts: {
             ))}
           </div>
           <div className="grid" style={{ gridTemplateColumns: gridColumns }}>
-            {
-}
             <div
               className="sticky left-0 z-[15] border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
               style={{ height: GRID_HEIGHT }}
@@ -1002,8 +979,6 @@ function TeamDayColumnHeader({
       data-color={column.colorLabel}
       className={`min-w-0 border-l border-neutral-300 px-3 py-2 dark:border-neutral-700 ${column.headerBgClass} ${column.headerTextClass}`}
     >
-      {
-}
       <div className="flex min-w-0 items-start gap-2">
         <span
           aria-hidden="true"

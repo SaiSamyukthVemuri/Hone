@@ -9,7 +9,7 @@ const PAGE = readFileSync(
 const OFF_GATE = "if (!hoursOn)";
 const off = PAGE.slice(
   PAGE.indexOf(OFF_GATE),
-  PAGE.indexOf("// ---- Flag ON"),
+  PAGE.indexOf("\n  }\n", PAGE.indexOf(OFF_GATE)),
 );
 const offCode = off.replace(/\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
 describe("Availability page: flag-OFF contract", () => {

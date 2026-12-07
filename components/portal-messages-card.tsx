@@ -17,9 +17,6 @@ type ActionFn<T> = (formData: FormData) => Promise<T>;
 
 type CreateResult = { ok: true; messageId: string; emailSent: boolean } | { ok: false; error: string };
 type ArchiveResult = { ok: true } | { ok: false; error: string };
-// markPortalReplySeenAction returns void to fit the <form action>
-// binding; success is observed via the page revalidating with the new
-// "Seen" badge.
 type MarkSeenAction = (formData: FormData) => Promise<void>;
 
 type Props = {
@@ -28,30 +25,14 @@ type Props = {
   clientHasEmail: boolean;
   clientIsArchived: boolean;
   messages: PortalMessageForPractitioner[];
-  // PR #129. Client replies to messages above. Pre-grouped by
-  // parent message_id in this component so each row renders its own
-  // reply thread without re-filtering on every render. Sorted
-  // ascending by created_at upstream so the thread reads top-down.
   replies: PortalMessageReplyForPractitioner[];
   createAction: ActionFn<CreateResult>;
   archiveAction: ActionFn<ArchiveResult>;
   markReplySeenAction: MarkSeenAction;
   practitionerNames: Record<string, string>;
-  /** HON-47. FALSE hides the composer and shows a note. Absent means ON. The server refuses either way. */
   portalEnabled?: boolean;
 };
 
-// Practitioner-side composer + list for one-way secure portal
-// messages. Sits on the client profile overview tab. New messages
-// auto-publish; the action creates the row, attempts the email,
-// then stamps notification_email_* on the same row so this card can
-// render the email-state badge on the next render.
-//
-// Archive is soft only (status='archived' + archived_at stamped).
-// Archived rows render muted but stay visible on the practitioner
-// card; the portal home filters them out so a misclick can be
-// recovered later (a future un-archive action can simply clear the
-// columns).
 export function PortalMessagesCard({
   clientId,
   clientName,
@@ -65,11 +46,6 @@ export function PortalMessagesCard({
   practitionerNames,
   portalEnabled = true,
 }: Props) {
-  // Group replies by parent message id once per render so the message
-  // rows don't each re-filter the full array. Memoised on the replies
-  // reference identity; this is a small array (likely < 50 rows per
-  // client) so the work is trivial, but it also keeps a stable shape
-  // for the unread-count badge below.
   const repliesByMessageId = useMemo(() => {
     const m = new Map<string, PortalMessageReplyForPractitioner[]>();
     for (const r of replies) {
@@ -93,14 +69,8 @@ export function PortalMessagesCard({
   const [pending, startTransition] = useTransition();
   const [archivePending, startArchiveTransition] = useTransition();
   const [archiveError, setArchiveError] = useState<string | null>(null);
-  // WHICH message the confirmation is for. A native confirm() carried this
-  // implicitly in its call stack; a mounted dialog has to be told.
   const [archiveTarget, setArchiveTarget] = useState<string | null>(null);
 
-  // The destructive-action focus contract, shared with the tags card and the
-  // schedule editor. See components/use-return-focus.ts: the opener here is
-  // the row's Archive button, and a successful archive moves the row into the
-  // archived list, which renders `onArchive={null}`.
   const { anchorRef: headingRef, arm: armHeadingFocus } =
     useReturnFocus<HTMLHeadingElement>(archiveTarget);
 
@@ -140,17 +110,6 @@ export function PortalMessagesCard({
     });
   }
 
-  // UI-05. This was `window.confirm()`. confirm-dialog.tsx records why that is
-  // a correctness problem rather than a cosmetic one: iOS Safari can SUPPRESS a
-  // native confirm silently, and when it does the guard returns false and the
-  // archive never happens — a practitioner taps Archive, sees nothing, and
-  // cannot tell refusal from being ignored. This message is visible to a
-  // CLIENT, so "did that actually archive?" is a question with real stakes.
-  //
-  // The mutation is untouched and still owned here. The dialog adds what a
-  // native one cannot: role="alertdialog", a focus trap, focus restored to the
-  // opener, Escape that closes only while idle so an in-flight archive is never
-  // abandoned, and an error region that keeps the dialog open to be read.
   function archive(messageId: string) {
     setArchiveError(null);
     setArchiveTarget(messageId);
@@ -182,8 +141,6 @@ export function PortalMessagesCard({
         <div>
           <h2
             ref={headingRef}
-            // Programmatic focus target only: -1 keeps it out of the Tab order,
-            // and `outline-hidden` (not `outline-none`) per DESIGN.md LAW 3/6.
             tabIndex={-1}
             className="text-sm font-medium uppercase tracking-wider text-neutral-500 outline-hidden"
           >
@@ -314,17 +271,12 @@ export function PortalMessagesCard({
         </div>
       )}
 
-      {/* `!archiveTarget` so a failure is not rendered twice — the dialog owns
-          the message while open, this card owns it afterwards. */}
       {archiveError && !archiveTarget && (
         <p className="text-xs text-red-700 dark:text-red-400" role="alert">
           {archiveError}
         </p>
       )}
 
-      {/* One dialog for the card, driven by WHICH message is targeted, rather
-          than one per row: only ever one confirmation is open, and a row that
-          disappears on success cannot take its own open dialog with it. */}
       <ConfirmDialog
         open={archiveTarget !== null}
         title="Archive this message?"
@@ -488,9 +440,6 @@ function MessageRow({
         )}
       </div>
 
-      {/* PR #129. Client replies under this parent message. Renders
-          only when at least one reply exists; the practitioner card
-          stays compact for messages that haven't been replied to. */}
       {replies.length > 0 && (
         <div className="mt-1 flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
@@ -513,15 +462,6 @@ function MessageRow({
   );
 }
 
-// PR #129. One client reply rendered under its parent message on the
-// practitioner card. Surfaces the reply body, timestamp, an "Unseen"
-// badge when the practitioner has not yet acknowledged it, and the
-// notification-email send state (Email sent / Email failed / Email
-// not sent) using the same pill tones as the parent-message email
-// badges so the card stays visually uniform. The Mark seen button
-// posts the existing markPortalReplySeenAction; on success the
-// server-side revalidatePath refreshes the row with a stamped
-// practitioner_seen_at.
 function ReplyRow({
   r,
   clientId,

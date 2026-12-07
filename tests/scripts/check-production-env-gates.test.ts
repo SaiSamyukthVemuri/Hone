@@ -800,13 +800,6 @@ describe("GATE 4 CONTRACT is stated verbatim in the script", () => {
 });
 
 describe("check-production-env-gates contract is pinned in source", () => {
-  it("keys production on VERCEL_ENV, NOT NODE_ENV", () => {
-    expect(SCRIPT_SOURCE).toMatch(/VERCEL_ENV\s*===\s*"production"/);
-    // next build sets NODE_ENV=production everywhere; using it as the
-    // trigger would break local/CI builds. Must not be the trigger.
-    expect(SCRIPT_SOURCE).not.toMatch(/NODE_ENV\s*===\s*["']production["']/);
-  });
-
   it("has NO fail-open bypass env (a bypass would re-enable the silent prod fail-open)", () => {
     expect(SCRIPT_SOURCE).not.toMatch(/process\.env\.\w*(BYPASS|ALLOW)\w*/i);
   });

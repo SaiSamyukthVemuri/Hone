@@ -11,8 +11,6 @@ export type CalendarRebookSource = {
   practitionerId: string | null;
 };
 
-// The link carries only the source appointment. Resolve booking defaults against
-// the signed-in calendar's studio, including the active client and service.
 export async function getCalendarRebookSource(
   studioId: string,
   appointmentId: string | undefined,

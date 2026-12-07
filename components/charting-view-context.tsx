@@ -7,15 +7,10 @@ export type ChartingViewValue = { view: ChartingView; setView: (v: ChartingView)
 
 export const ChartingViewContext = createContext<ChartingViewValue | null>(null);
 
-/** The view being shown. Outside the switch (every other page, every test that mounts a bare form) it is Current. */
 export function useChartingView(): ChartingView {
   return useContext(ChartingViewContext)?.view ?? "current";
 }
 
-/**
- * A numbered step heading that exists ONLY in New view. In Current view the caller renders nothing in its place, so
- * Current's markup is exactly what it always was. It is a heading and nothing else: it holds no state and no control.
- */
 export function NewViewStep({ n, title, optional = false }: { n: number; title: string; optional?: boolean }) {
   return (
     <h3
@@ -34,10 +29,6 @@ export function NewViewStep({ n, title, optional = false }: { n: number; title: 
   );
 }
 
-/**
- * The same heading for a SERVER-rendered page, which cannot read the view itself: it renders the step in New view and NOTHING in Current view,
- * so Current's markup is exactly what it always was. Like NewViewStep it holds no state and no control.
- */
 export function NewViewOnlyStep({ n, title }: { n: number; title: string }) {
   return useChartingView() === "new" ? <NewViewStep n={n} title={title} /> : null;
 }
@@ -46,9 +37,6 @@ export function ChartingViewProvider({ value, children }: { value: ChartingViewV
   return <ChartingViewContext.Provider value={value}>{children}</ChartingViewContext.Provider>;
 }
 
-/**
- * A line of guidance that exists ONLY in New view: Current renders nothing in its place. Display only; it holds no state and no control.
- */
 export function NewViewHint({ testId, children }: { testId: string; children: ReactNode }) {
   if (useChartingView() !== "new") return null;
   return (

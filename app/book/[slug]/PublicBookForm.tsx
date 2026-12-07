@@ -534,8 +534,6 @@ export function PublicBookForm({
   return (
     <form onSubmit={submit} className="flex flex-col gap-8">
       {progress && <BookingProgress progress={progress} />}
-      {
-}
       <div className="flex items-baseline justify-between gap-3">
         <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
           Booking as a{" "}
@@ -712,8 +710,6 @@ export function PublicBookForm({
               })}
             </div>
 
-            {
-}
             {noneInHorizon ? (
               <p className="text-sm text-[#6B6B6B]">
                 No later availability is currently published. Please
@@ -793,16 +789,12 @@ export function PublicBookForm({
         />
       </Field>
 
-      {
-}
       <AppointmentSmsConsent
         studioName={studioName}
         checked={smsConsent}
         onChange={setSmsConsent}
       />
 
-      {
-}
       <div className="text-[14px] leading-[1.5]">
         <label className="flex items-start gap-3">
           <input
@@ -825,8 +817,6 @@ export function PublicBookForm({
         </details>
       </div>
 
-      {
-}
       {clientType === "new" && (
         <Field
           label="What areas are you wanting treated?"
@@ -842,8 +832,6 @@ export function PublicBookForm({
         </Field>
       )}
 
-      {
-}
       <Field label="Anything else?">
         <textarea
           rows={3}
@@ -854,8 +842,6 @@ export function PublicBookForm({
         />
       </Field>
 
-      {
-}
       <Field
         label="How did you hear about us?"
         helperText="Optional. Helps the studio understand where new clients come from."
@@ -889,8 +875,6 @@ export function PublicBookForm({
         >
           {submitting ? "Booking…" : "Book appointment"}
         </button>
-        {
-}
         <span role="alert" data-testid="booking-error" className="text-[13px] text-red-600">
           {error ?? ""}
         </span>
@@ -949,8 +933,6 @@ function ClientTypeChooser({
           treatment time.
         </p>
       </div>
-      {
-}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
         <button
           type="button"
@@ -1072,8 +1054,6 @@ function ConfirmationView({
         </h2>
       </div>
 
-      {
-}
       <dl
         className="flex flex-col gap-3 p-6"
         style={{
@@ -1104,8 +1084,6 @@ function ConfirmationView({
         </ConfirmationRow>
       </dl>
 
-      {
-}
       <div className="flex flex-col gap-3">
         <h3
           className="text-[12px] font-medium uppercase"
@@ -1120,8 +1098,6 @@ function ConfirmationView({
         </ul>
       </div>
 
-      {
-}
       {confirmation.manageUrl ? (
       <div className="flex flex-col gap-3">
         <a
@@ -1148,8 +1124,6 @@ function ConfirmationView({
         </p>
       )}
 
-      {
-}
       {clientPortalEnabled && (
       <div className="flex flex-col gap-2">
         <a
@@ -1166,8 +1140,6 @@ function ConfirmationView({
       </div>
       )}
 
-      {
-}
       <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
         No payment was collected for this booking.
       </p>
