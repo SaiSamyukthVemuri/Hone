@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { readInChunks } from "@/lib/dashboard/in-chunks";
 
 export type NeedsAttention =
   | { kind: "unknown" }
@@ -23,14 +24,17 @@ export async function loadNeedsAttention(db: SupabaseClient, studioId: string): 
     }
     if (invited.data.length === 0) return { kind: "ok", total: 0, shown: [] };
     const ids = invited.data.map((r) => r.id);
-    const redeemed: { data: Array<{ entry_id: string }> | null; error: unknown } = await db
-      .from("new_client_waitlist_invitations")
-      .select("entry_id")
-      .eq("studio_id", studioId)
-      .in("entry_id", ids)
-      .not("redeemed_at", "is", null);
-    if (redeemed.error || !redeemed.data) return { kind: "unknown" };
-    const spent = new Set(redeemed.data.map((r) => r.entry_id));
+    const redeemed = await readInChunks<{ entry_id: string }>(ids, async (chunk) => {
+      const res: { data: Array<{ entry_id: string }> | null; error: unknown } = await db
+        .from("new_client_waitlist_invitations")
+        .select("entry_id")
+        .eq("studio_id", studioId)
+        .in("entry_id", chunk)
+        .not("redeemed_at", "is", null);
+      return { data: res.data, error: res.error ? "read_failed" : res.data ? null : "no_data" };
+    });
+    if (!redeemed.ok) return { kind: "unknown" };
+    const spent = new Set(redeemed.rows.map((r) => r.entry_id));
     const stuck = invited.data.filter((r) => spent.has(r.id));
     return {
       kind: "ok",

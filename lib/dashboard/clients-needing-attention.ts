@@ -2,6 +2,7 @@ import { TODO_DISCLOSURE_LIMIT } from "@/lib/dashboard/todo-model";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { createClient } from "@/lib/supabase/server";
+import { readInChunks } from "@/lib/dashboard/in-chunks";
 import {
   NOTABLE_CODED_REACTION_TYPES,
   type ReactionType,
@@ -229,21 +230,20 @@ export async function getClientsNeedingAttention(
     })
     .filter((r): r is AttentionSessionInput => r !== null);
 
-  const { data: blockRows, error: blocksError } =
-    sessions.length > 0
-      ? await supabase
-          .from("session_blocks")
-          .select(
-            "session_id, caution_for_next_session, caution_note, reaction_type, tolerance_rating, electrolysis_entries(observation_chips, deleted_at)",
-          )
-          .eq("studio_id", studioId)
-          .in(
-            "session_id",
-            sessions.map((s) => s.id),
-          )
-          .is("deleted_at", null)
-      : { data: [], error: null };
-  if (blocksError) throw new Error("Failed to load clients needing attention");
+  const blocksRead = await readInChunks<unknown>(
+    sessions.map((s) => s.id),
+    (chunk) =>
+      supabase
+        .from("session_blocks")
+        .select(
+          "session_id, caution_for_next_session, caution_note, reaction_type, tolerance_rating, electrolysis_entries(observation_chips, deleted_at)",
+        )
+        .eq("studio_id", studioId)
+        .in("session_id", chunk)
+        .is("deleted_at", null),
+  );
+  if (!blocksRead.ok) throw new Error("Failed to load clients needing attention");
+  const blockRows = blocksRead.rows;
 
   type RawBlock = {
     session_id: string;

@@ -349,12 +349,12 @@ describe("the client profile preserves both session_blocks read errors", () => {
       /if \(recentBlocksError\) \{[\s\S]{0,400}?clinicalHistoryUnavailable = true;/,
     );
   });
-  it("destructures `error` on the intelligence read and flags it", () => {
+  it("reads the intelligence blocks through the chunked reader and flags a failed read", () => {
     expect(PAGE_CODE).toMatch(
-      /const \{ data: intelBlocks, error: intelBlocksError \} =/,
+      /const intelRead = await readProfileIntelligenceBlocks<IntelBlockRow>\(/,
     );
     expect(PAGE_CODE).toMatch(
-      /if \(intelBlocksError\) \{[\s\S]{0,400}?intelligenceUnavailable = true;/,
+      /if \(!intelRead\.ok\) \{[\s\S]{0,400}?intelligenceUnavailable = true;/,
     );
   });
   it("never builds the summaries from a failed read", () => {
@@ -383,7 +383,10 @@ describe("the client profile preserves both session_blocks read errors", () => {
     expect(logger).not.toMatch(/client\.|client_id|caution|notes|email|name/);
   });
   it("does not add a query or widen the reads", () => {
-    expect(PAGE_CODE.match(/\.from\("session_blocks"\)/g)?.length).toBe(2);
+    expect(PAGE_CODE.match(/\.from\("session_blocks"\)/g)?.length).toBe(1);
+    expect(PAGE_CODE.match(/readProfileIntelligenceBlocks</g)?.length).toBe(1);
+    const INTEL_CODE = codeOnly(read("lib/clients/profile-intelligence-blocks.ts"));
+    expect(INTEL_CODE.match(/\.from\("session_blocks"\)/g)?.length).toBe(1);
     expect(PAGE_CODE).toMatch(
       /if \(needsLastTreatment && recentSessions\.length > 0\) \{/,
     );
