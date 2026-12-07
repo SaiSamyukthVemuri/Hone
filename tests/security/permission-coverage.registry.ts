@@ -850,6 +850,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   discard_client_note_draft: "-u-D",
   end_studio_tax: "-u-D",
   save_client_note_draft: "-u-D",
+  set_studio_tax_service_choice: "-u-D",
   sweep_client_note_drafts: "--sD",
   upsert_client_budget_context: "-u-I",
   add_electrolysis_pass: "-u-D",
