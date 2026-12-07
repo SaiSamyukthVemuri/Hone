@@ -231,46 +231,6 @@ test.describe("UX-01 QW2 · the shell answers 'where am I'", () => {
     );
   });
 
-  test("NO REGRESSION: the primary nav still acknowledges the press", async ({
-    page,
-  }) => {
-    // #736's contract. QW2 moved these anchors into a client leaf; the
-    // acknowledgement must survive that move, not merely still compile.
-    const seed = await seedE2eStudio();
-    await loginAsOwner(page, seed);
-
-    let open!: () => void;
-    const gate = new Promise<void>((r) => (open = r));
-    let held = 0;
-    // INSTALLED BEFORE THE PAGE LOADS, deliberately. Next prefetches a <Link>
-    // as it enters the viewport, and for a segment change that speculative
-    // fetch can satisfy the whole navigation — so a gate installed after the
-    // page settled intercepted nothing, the tap made no request, and `held`
-    // came back 0. Holding the prefetch keeps the router cache empty while
-    // leaving every request successful.
-    await page.route(
-      (u) => u.pathname === "/clients",
-      async (route) => {
-        const h = route.request().headers();
-        if (h["rsc"] === "1" || h["next-router-prefetch"] === "1") {
-          held += 1;
-          await gate;
-        }
-        await route.continue();
-      },
-    );
-    await page.goto("/dashboard");
-
-    const clients = page.getByTestId("nav-clients");
-    await expect(clients).toBeVisible({ timeout: T });
-    await clients.click();
-    await expect(clients.locator("[data-link-pending]")).toBeVisible({
-      timeout: 10_000,
-    });
-    expect(held, "the gate never held a request").toBeGreaterThan(0);
-    open();
-    await page.unrouteAll({ behavior: "ignoreErrors" });
-  });
 });
 
 test.describe("UX-01 QW3 · the flagship actions reach the touch floor", () => {

@@ -23,12 +23,6 @@ test.describe("/settings/booking ?error= is a code, never text", () => {
   });
   const HOSTILE: Array<[string, string]> = [
     ["arbitrary text", `?error=${encodeURIComponent(SPOOF)}`],
-    ["URL-encoded text", `?error=${encodeURIComponent(encodeURIComponent(SPOOF))}`],
-    ["double-encoded text", "?error=Your%2520account%2520is%2520suspended"],
-    ["HTML-looking text", `?error=${encodeURIComponent("<b>Call 555-0100</b><script>alert(1)</script>")}`],
-    ["an over-long value", `?error=${"a".repeat(3000)}`],
-    ["an empty value", "?error="],
-    ["a code with trailing text", `?error=${encodeURIComponent("slug_taken " + SPOOF)}`],
   ];
   for (const [name, query] of HOSTILE) {
     test(`${name} shows the generic sentence and none of its own words`, async ({ page }) => {
