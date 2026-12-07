@@ -163,6 +163,18 @@ describe("request identity reads membership while getUser verifies the token", (
     expect(unhandled).toEqual([]);
   });
 
+  it("a failed early membership read for the user getUser confirms stays loud", async () => {
+    state.sessionUser = ALICE;
+    state.verifiedUser = ALICE;
+    state.failMembershipFor = "alice";
+    const unhandled = await unhandledRejectionsDuring(async () => {
+      await expect(resolveWhenGetUserStarts(queries.getCurrentPractitionerWithStudio())).rejects.toThrow("Failed to load practitioner");
+    });
+    expect(state.membershipUserIds).toEqual(["alice"]);
+    expect(state.events.indexOf("membership:alice")).toBeLessThan(state.events.indexOf("getUser:end"));
+    expect(unhandled).toEqual([]);
+  });
+
   it("an unreadable token skips the speculative read and still resolves through getUser", async () => {
     state.sessionUser = { id: "", email: null };
     state.verifiedUser = ALICE;
