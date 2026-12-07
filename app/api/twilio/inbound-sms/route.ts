@@ -210,7 +210,7 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   if (isStartKeyword(body)) {
-    // START lifts only a STOP standing on (To, From); it writes nothing otherwise. No row is touched and no consent is created.
+    // START lifts the block on To only (Sam, 7 Dec 2026: START restores only the number that received it); it writes nothing otherwise. No row is touched and no consent is created.
     const startAdmin = createAdminClient();
     const recorded = await recordSmsKeyword(startAdmin, { sender: to, phone: from, kind: "start", messageSid });
     if (recorded === "error") {
@@ -234,7 +234,7 @@ export async function POST(req: Request): Promise<Response> {
     }
     // THE REPLY TELLS ONLY WHAT IS TRUE (Sam, 4 Dec 2026): "back on" only after the send verdict is read back ok for an agreed purpose;
     // "can't turn texts back on" while another block stands; nothing when nothing was stopped or the read-back failed.
-    const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from) : null;
+    const readBack = recorded === "restored" || recorded === "noop" ? await readTextingResumes(startAdmin, from, to) : null;
     const reply = chooseStartReply({
       outcome: recorded === "restored" ? "restored" : recorded === "duplicate" ? "duplicate" : "noop",
       readBack: readBack && readBack.ok ? { resumes: readBack.resumes, stillBlocked: readBack.stillBlocked } : null,

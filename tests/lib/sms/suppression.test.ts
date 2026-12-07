@@ -53,14 +53,17 @@ describe("the two suppression scopes are named and different", () => {
   });
 });
 
-describe("STOP across two studio senders (number-scoped sending; phone-wide row record)", () => {
+describe("STOP across two studio senders (phone-wide STOP; START per number; phone-wide row record)", () => {
   const A = "+16045550100";
   const B = "+16045550200";
 
-  it("STOP on studio A's number blocks A's number and has no effect on studio B's", () => {
+  it("STOP on studio A's number blocks A's number and studio B's (Sam, 7 Dec 2026); a START to B lifts B only", () => {
     const keywords = [{ sender: A, lastStopAt: OPTED_OUT, lastStartAt: null }];
     expect(stopBlocks(keywords, A)).toBe(true);
-    expect(stopBlocks(keywords, B)).toBe(false);
+    expect(stopBlocks(keywords, B)).toBe(true);
+    const startedB = [...keywords, { sender: B, lastStopAt: null, lastStartAt: "2099-01-01T00:00:00Z" }];
+    expect(stopBlocks(startedB, B)).toBe(false);
+    expect(stopBlocks(startedB, A)).toBe(true);
     // The row RECORD is still phone-wide: both rows carrying the number are stamped.
     const { targets } = selectHoneSuppressionTargets({
       candidates: [client({ id: "a-client", studio_id: "studio-a" }), client({ id: "b-client", studio_id: "studio-b" })],
@@ -94,8 +97,8 @@ describe("STOP across two studio senders (number-scoped sending; phone-wide row 
     expect(passesConsentGate({ studio, client: stamped, smsType: "reminder_24h" })).toEqual({ ok: false, reason: "client_opted_out" });
     // honeSuppressionAllowsSend (the row-level summary) is unchanged.
     expect(honeSuppressionAllowsSend({ sms_consent_at: "2026-01-01T00:00:00Z", sms_opted_out_at: OPTED_OUT })).toBe(false);
-    // And B's own sender is not blocked by A's STOP in the ledger.
-    expect(stopBlocks([{ sender: A, lastStopAt: OPTED_OUT, lastStartAt: null }], B)).toBe(false);
+    // And A's STOP in the ledger blocks B's own sender too, until a START to B.
+    expect(stopBlocks([{ sender: A, lastStopAt: OPTED_OUT, lastStartAt: null }], B)).toBe(true);
   });
 
   it("matches across stored formats, so a real STOP cannot miss", () => {

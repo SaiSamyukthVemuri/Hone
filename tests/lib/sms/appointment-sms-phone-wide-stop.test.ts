@@ -197,16 +197,31 @@ const allSkipped = (reason: string) => ({
 describe("phone-wide STOP with the keyword ledger: every sender blocked, and only an explicit START restores", () => {
   it("a STOP sent to ANOTHER number blocks texts from this one, before any claim (STOP is phone-wide, not per sender)", async () => {
     const { client, rpcs } = admin({ clients: [], keywords: [{ sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null }] });
-    expect(await sends(client)).toEqual(allSkipped("phone_opted_out"));
+    // The number-scoped verdict itself now refuses (Sam, 7 Dec 2026), before the phone-wide list is even read.
+    expect(await sends(client)).toEqual(allSkipped("stopped"));
     expect(claims(rpcs)).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("START on the number that received the STOP restores every appointment text, even with the old row stamps still in place", async () => {
+  it("Sam 7 Dec: START on the number that received the STOP restores ONLY that number; this number stays blocked", async () => {
     const { client, rpcs } = admin({
       clients: [stopped],
       prospects: [{ id: "p-1", studio_id: "studio-a", phone: PHONE, sms_opted_out_at: "2026-12-01T00:00:00Z" }],
       keywords: [{ sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: "2026-12-02T00:00:00Z" }],
+    });
+    expect(await sends(client)).toEqual(allSkipped("stopped"));
+    expect(claims(rpcs)).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a START to THIS number after the STOP restores every appointment text from it, even with the old row stamps still in place", async () => {
+    const { client, rpcs } = admin({
+      clients: [stopped],
+      prospects: [{ id: "p-1", studio_id: "studio-a", phone: PHONE, sms_opted_out_at: "2026-12-01T00:00:00Z" }],
+      keywords: [
+        { sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: "2026-12-02T00:00:00Z" },
+        { sender: SENDER_A, last_stop_at: null, last_start_at: "2026-12-03T00:00:00Z" },
+      ],
     });
     const r = await sends(client);
     expect(r.confirmation).toEqual({ ok: true, messageSid: SID });
@@ -214,15 +229,36 @@ describe("phone-wide STOP with the keyword ledger: every sender blocked, and onl
     expect(fetchMock).toHaveBeenCalled();
   });
 
-  it("START on a DIFFERENT number restores nothing: the STOP on the first number still stands", async () => {
+  it("START to ANOTHER number restores nothing here: the STOP to the first number still blocks this one", async () => {
     const { client } = admin({
+      clients: [stopped],
+      keywords: [
+        { sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null },
+        { sender: "+15550003333", last_stop_at: null, last_start_at: "2026-12-02T00:00:00Z" },
+      ],
+    });
+    expect(await sends(client)).toEqual(allSkipped("stopped"));
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a START to THIS number restores it even though the STOP went to another number; a START before that STOP does not", async () => {
+    const later = admin({
       clients: [stopped],
       keywords: [
         { sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null },
         { sender: SENDER_A, last_stop_at: null, last_start_at: "2026-12-02T00:00:00Z" },
       ],
     });
-    expect(await sends(client)).toEqual(allSkipped("phone_opted_out"));
+    expect((await sends(later.client)).confirmation).toEqual({ ok: true, messageSid: SID });
+    fetchMock.mockClear();
+    const earlier = admin({
+      clients: [stopped],
+      keywords: [
+        { sender: SENDER_B, last_stop_at: "2026-12-01T00:00:00Z", last_start_at: null },
+        { sender: SENDER_A, last_stop_at: null, last_start_at: "2026-11-30T00:00:00Z" },
+      ],
+    });
+    expect(await sends(earlier.client)).toEqual(allSkipped("stopped"));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -287,7 +323,8 @@ describe("EVERY SMS send path asks the phone-wide STOP list first", () => {
 
   it("appointment texts: every ledgered send is preceded by the appointment-scoped check, once per send function", () => {
     const src = readFileSync(join(process.cwd(), "lib/sms/send-appointment.ts"), "utf8");
-    expect(src).toContain('lookupPhoneWideSuppression(admin, p, { scope: "appointment" })');
+    // Scoped to the number the text goes from: START restores only the number that received it (Sam, 7 Dec 2026).
+    expect(src).toMatch(/lookupPhoneWideSuppression\(admin, p, \{ scope: "appointment", sender: [^}]+ \}\)/);
     const sendsAt = [...src.matchAll(/await sendWithLedgerRow\(\{/g)].map((m) => m.index ?? 0);
     const checksAt = [...src.matchAll(/await phoneWideStopSkip\(/g)].map((m) => m.index ?? 0);
     expect(sendsAt.length).toBeGreaterThan(0);

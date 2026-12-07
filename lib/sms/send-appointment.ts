@@ -28,6 +28,7 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
+import { currentSmsSender } from "./consent-ledger";
 import { checkAppointmentSmsPermission, noteProviderOptOut } from "./consent-ledger-store";
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
 
@@ -38,8 +39,8 @@ type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 // client row that has the number when it arrives; a row created later (a booking at another studio, an owner adding the
 // client) carries no stamp, and fresh consent on it must not reopen the number. So after the row's own gate, the send
 // asks whether the NUMBER is on the STOP list anywhere in Hone, at ANY sender (a STOP to one number blocks every number).
-// A read that fails or cannot be shown complete does not send. Nothing here restores consent: only an explicit START on the
-// number that received the STOP lifts it (lib/sms/phone-suppression-lookup.ts, appointment scope).
+// A read that fails or cannot be shown complete does not send. Nothing here restores consent: only an explicit START to the
+// number this text goes from lifts it, for that number only (Sam, 7 Dec 2026; lib/sms/phone-suppression-lookup.ts, appointment scope).
 // Checked AFTER the 0409/0410 permission check (so its specific reasons survive) and BEFORE the claim, so a refusal spends
 // no attempt and raises no alert.
 async function phoneWideStopSkip(
@@ -47,7 +48,7 @@ async function phoneWideStopSkip(
   normalizedPhone: string,
   read: PhoneSuppressionRead | undefined,
 ): Promise<"phone_opted_out" | "suppression_check_failed" | null> {
-  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p, { scope: "appointment" })))(normalizedPhone);
+  const answer = await (read ?? ((p: string) => lookupPhoneWideSuppression(admin, p, { scope: "appointment", sender: currentSmsSender() })))(normalizedPhone);
   if (!answer.ok) return "suppression_check_failed";
   return answer.suppressed ? "phone_opted_out" : null;
 }
