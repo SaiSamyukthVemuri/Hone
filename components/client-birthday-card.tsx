@@ -18,13 +18,8 @@ import { resolveBirthdayColor } from "@/lib/birthday-colors";
 import type { BirthdayReminderColor } from "@/lib/types/database";
 
 type Props = {
-  // YYYY-MM-DD from clients.date_of_birth, or null when unset.
   dateOfBirth: string | null;
-  // Studio-local today, used to compute the "today" and "this month"
-  // callouts. Computed by the server component from todayInTz().
   studioToday: { month: number; day: number };
-  // Studio-chosen birthday accent (migration 0040). Never red/rose.
-  // Falls back to purple if unset.
   accentColor: BirthdayReminderColor;
 };
 
@@ -62,8 +57,6 @@ export function ClientBirthdayCard({
   accentColor,
 }: Props) {
   const md = parseMonthDay(dateOfBirth);
-  // PR #194: surface a REAL stored year (sentinel/placeholder years
-  // outside the plausible range stay hidden).
   const storedYear = dateOfBirth ? parseInt(dateOfBirth.slice(0, 4), 10) : NaN;
   const realYear =
     Number.isFinite(storedYear) &&

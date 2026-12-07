@@ -69,10 +69,6 @@ export function ClientPersonalNotesEditor({
     INITIAL_STATE,
   );
 
-  // <details> with `open` set only when there is existing content makes
-  // the section discoverable for editing while still defaulting to
-  // closed for empty/new clients. Practitioners can collapse it at any
-  // time; the textarea inside keeps its value across collapse/expand.
   const hasWarnings = initial.private_warnings.length > 0;
 
   // Plain-text bullet helpers, applied directly to the UNCONTROLLED Personal
@@ -96,7 +92,7 @@ export function ClientPersonalNotesEditor({
   }
   function onNotesKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     const ta = e.currentTarget;
-    if (ta.selectionStart !== ta.selectionEnd) return; // only act on a collapsed caret
+    if (ta.selectionStart !== ta.selectionEnd) return;
     if (e.key === "Enter") {
       const edit = bulletEnter(ta.value, ta.selectionStart, MAX_NOTE_LENGTH);
       if (edit) {

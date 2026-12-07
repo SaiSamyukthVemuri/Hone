@@ -7,11 +7,6 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 
 export const MAX_LENGTH = 200;
 
-/**
- * Pinned notes are single-line (Enter saves), but a pasted value can carry line
- * breaks a single-line <input> used to drop silently. Keep that behaviour: a
- * break becomes a space, so editing never introduces stored newlines.
- */
 export function toSingleLine(value: string): string {
   return value.replace(/\r\n|\r|\n/g, " ");
 }
@@ -27,13 +22,6 @@ type FieldProps = {
   className?: string;
 };
 
-/**
- * HON-9: the FULL pinned note stays readable while it is being edited or added.
- * A wrapping <textarea> that grows to fit its text replaces the old single-line
- * <input>, which scrolled a 200-character note sideways inside one line on a
- * phone. Keyboard behaviour is unchanged: Enter saves, Escape cancels, and no
- * newline can be typed or pasted (toSingleLine).
- */
 export function PinnedNoteField({
   value,
   onChange,
@@ -64,7 +52,7 @@ export function PinnedNoteField({
     if (typeof ResizeObserver === "undefined") return;
     let lastWidth = el.clientWidth;
     const ro = new ResizeObserver(() => {
-      if (el.clientWidth === lastWidth) return; // our own height change: ignore
+      if (el.clientWidth === lastWidth) return;
       lastWidth = el.clientWidth;
       fit();
     });
@@ -99,12 +87,6 @@ export function PinnedNoteField({
   );
 }
 
-/**
- * HON-44 (Sam decision 12): who may do what to a pinned caution. The owner edits
- * and removes any; a practitioner edits only a caution they added and removes
- * none. The server action and, since 0254, the database enforce the same rule;
- * this only withdraws the controls that would always be refused.
- */
 export function pinnedNotePermissions(
   note: Pick<ClientPinnedNote, "created_by_practitioner_id">,
   viewer: { isOwner: boolean; practitionerId: string },
@@ -120,7 +102,6 @@ export function pinnedNotePermissions(
 
 type Props = {
   clientId: string;
-  /** The signed-in viewer, derived on the server; it decides which controls show. */
   viewer: { isOwner: boolean; practitionerId: string };
   notes: ClientPinnedNote[];
   addAction: (formData: FormData) => Promise<DataResult<unknown>>;
@@ -139,12 +120,9 @@ export function ClientPinnedNotesCard({
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  // Inline edit: which note is open, its working text, and the text that was on
-  // screen when it opened (the optimistic-concurrency token). Only one at a time.
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState("");
   const [editOriginal, setEditOriginal] = useState("");
-  // Chloe (6 Dec 2026): Delete lives inside the Edit panel, behind a confirmation. The note awaiting confirmation, or null.
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   function submitAdd() {
@@ -162,7 +140,7 @@ export function ClientPinnedNotesCard({
       try {
         const result = await addAction(fd);
         if (isActionFailure(result)) {
-          setError(result.error); // the typed note stays
+          setError(result.error);
           return;
         }
         setText("");
@@ -175,8 +153,8 @@ export function ClientPinnedNotesCard({
   function startEdit(note: ClientPinnedNote) {
     setError(null);
     setEditingId(note.id);
-    setEditText(note.text); // pre-fill current text
-    setEditOriginal(note.text); // capture the on-screen text for the concurrency guard
+    setEditText(note.text);
+    setEditOriginal(note.text);
   }
 
   function cancelEdit() {
@@ -200,13 +178,13 @@ export function ClientPinnedNotesCard({
     fd.set("client_id", clientId);
     fd.set("note_id", noteId);
     fd.set("text", trimmed);
-    fd.set("original_text", editOriginal); // optimistic-concurrency token
+    fd.set("original_text", editOriginal);
     setError(null);
     startTransition(async () => {
       try {
         const result = await editAction(fd);
         if (isActionFailure(result)) {
-          setError(result.error); // the edit stays open with the typed text
+          setError(result.error);
           return;
         }
         setEditingId(null);
@@ -260,8 +238,6 @@ export function ClientPinnedNotesCard({
         <ul className="mt-3 flex flex-col gap-2">
           {notes.map((n) =>
             editingId === n.id ? (
-              // Inline editor: full-width fields that wrap on narrow (iPhone)
-              // widths so nothing overflows horizontally.
               <li
                 key={n.id}
                 className="flex flex-col gap-2 rounded-md border border-amber-300 bg-white px-3 py-2 dark:border-amber-700 dark:bg-neutral-950"
@@ -276,7 +252,6 @@ export function ClientPinnedNotesCard({
                 />
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {pinnedNotePermissions(n, viewer).canRemove && (
-                    // Destructive, so it sits apart from Save and asks first. Who may delete is unchanged (owner only).
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteId(n.id)}

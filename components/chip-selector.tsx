@@ -6,9 +6,7 @@ type Props = {
   options: ReadonlyArray<string>;
   value: string;
   onChange: (v: string) => void;
-  // Custom-input label shown when "Other" is selected.
   otherPlaceholder?: string;
-  // Optional: label used to render a hidden form input, when this needs to participate in <form> submission.
   name?: string;
 };
 
@@ -39,7 +37,6 @@ export function ChipSelector({
   const [otherText, setOtherText] = useState(isOtherMode ? value : "");
   const [otherOpen, setOtherOpen] = useState(isOtherMode);
 
-  // Keep local "other" text aligned with external value (e.g. copy-from-last fills a custom string).
   useEffect(() => {
     if (options.includes(value)) {
       setOtherOpen(false);

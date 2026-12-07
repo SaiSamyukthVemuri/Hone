@@ -4,20 +4,10 @@ import { CheckoutButton } from "@/components/checkout-button";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 
-// The dashboard/calendar checkout cell for one appointment. Renders the SAME
-// quick-checkout entry (CheckoutButton → shared modal) for chargeable
-// appointments, or a status-labelled badge (never colour-only) for
-// paid/processing/refunded, so an already-paid appointment shows "Paid", not a
-// misleading Checkout. Dashboard callers may also offer an explicit completion
-// step for a confirmed appointment before opening the shared payment flow.
-// The five attested outcomes and their badge copy. Kept here, beside the
-// emerald branch it must never be confused with, rather than imported from the
-// vocabulary module — so anyone editing one is looking directly at the other.
 const SETTLED_LABEL: Partial<Record<AppointmentPaymentState, string>> = {
   settled_cash: "Paid \u00b7 cash",
   settled_e_transfer: "Paid \u00b7 e-transfer",
   settled_other: "Paid \u00b7 other",
-  // HON-45: collected, but less than the quoted price.
   settled_cash_part: "Part paid \u00b7 cash",
   settled_e_transfer_part: "Part paid \u00b7 e-transfer",
   settled_other_part: "Part paid \u00b7 other",
@@ -33,7 +23,6 @@ type AppointmentCheckoutProps = {
   dashboardStartsAt?: string;
   dashboardVisitLabel?: string;
   dashboardCardOnFile?: CardOnFileStatus | null;
-  /** The Dashboard action row passes one button look so Checkout / Mark completed match the other actions. */
   buttonClassName?: string;
   /** The visit has a split-payments bill: a paid or unavailable badge then also offers "Manage payments" (refund, pending-payment recheck). */
   billed?: boolean;
@@ -60,7 +49,6 @@ export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel
 }
 
 function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, buttonClassName, billed }: AppointmentCheckoutProps) {
-  // A BILLED visit that is paid, or whose payment/refund is still with Stripe, keeps a way back into the payment panel (see BilledPaymentEntry, below).
   if (billed && billedEntryState(paymentState)) {
     return <BilledPaymentEntry appointmentId={appointmentId} status={status} state={paymentState} buttonClassName={buttonClassName} />;
   }
@@ -78,21 +66,6 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
         <span aria-hidden>✓</span> {label}
       </span>
     );
-    // THE DOOR OPENS ONLY ON A PROVEN FULL REFUND.
-    //
-    // `refunded` and `refunded_full` present identically — both are truthfully
-    // "Refunded", and both keep the card fact and the refund fact intact. They
-    // differ in one thing: whether the studio is still holding card money.
-    //
-    // A PARTIAL refund (and a refund whose amount cannot be read) stays
-    // `refunded` and gets NO settlement entry point. Offering one there would
-    // be a promise the next screen cannot keep — the payment card's cents-based
-    // check would correctly hide every control, leaving a button that opens
-    // onto nothing. Worse, it would invite recording a cash payment for money
-    // the studio has not actually given back.
-    //
-    // The row state already carries the answer, so this branch makes no second
-    // eligibility guess of its own.
     if (paymentState !== "refunded_full") return badge;
 
     // PAY-SETTLE / 0187. A REFUNDED VISIT NEEDS A ROUTE BACK.
@@ -162,9 +135,6 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
     );
     if (paymentState !== "settled_owing") return badge;
 
-    // The SAME shared entry point every other surface uses, in the same
-    // badge-plus-control shape as the full-refund branch above. Nothing about
-    // quick checkout is duplicated or re-implemented here.
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
         {badge}
@@ -249,7 +219,6 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
     );
   }
 
-  // no_session (and anything else) → the ordinary Checkout entry alone.
   return (
     <CheckoutButton appointmentId={appointmentId} status={status} variant="compact" />
   );

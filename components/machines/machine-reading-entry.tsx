@@ -63,34 +63,9 @@ import type { ReadingSubmission } from "@/lib/machines/machine-queries";
 export type MachineReadingEntryProps = {
   profile: MachineProfile;
   mode: MachineMode;
-  /** The treatment block being charted. */
   blockId: string;
   deviceId: string;
-  /**
-   * WHAT IS ALREADY RECORDED against this block, used for one thing only:
-   * recovering which setting groups exist so a change is attributed to the
-   * probe it was made on.
-   *
-   * Identities, never values. The form restores no number and no channel from
-   * this - see `groupsFromRecorded`. It is a required prop rather than an
-   * optional one because a caller that forgets it does not get a degraded
-   * form, it gets the misattribution defect back, silently; an empty array is
-   * the honest way to say "nothing recorded".
-   */
   recordedGroups: readonly RecordedGroupIdentity[];
-  /**
-   * Submits ONE SAVE - every settings group at once. Injected so the panel
-   * owns the transport.
-   *
-   * IT USED TO SUBMIT ONE GROUP, and this form looped over it. That made a
-   * partial save representable: the first group committed and the second did
-   * not, with nothing in the database tying them together. The command behind
-   * this is atomic now, so the loop and all its bookkeeping are gone.
-   *
-   * `idempotencyKey` identifies the SAVE and is reused on every retry of it,
-   * which is what makes retrying safe after a lost response. Its lifetime is
-   * `lib/machines/save-attempt.ts`, not this component.
-   */
   onRecord: (input: {
     blockId: string;
     machineId: string;
@@ -127,30 +102,14 @@ export type MachineReadingEntryProps = {
      * immutable capture (Codex, #860 4301722737).
      */
     code?: string;
-    /** Captures the submission holds, as the database counted them. */
     captures?: number;
     written?: number;
-    /** The retry key matched an existing submission; nothing was duplicated. */
     reused?: boolean;
   }>;
-  /** Injected by tests so the retry key is deterministic. */
   mintKey?: () => string;
-  /**
-   * TRUE WHILE A MACHINE OR MODE CHANGE IS BEING WRITTEN. On a saved area the pick is written first and
-   * applied after; in between, this entry still belongs to the OLD machine while the record may already hold the new one, so a save
-   * here would submit the old machine's readings under the new machine. Submission is held until the change settles; the entry is
-   * then remounted for the new machine (its key) or, on a refusal, stays and works again. The draft itself is kept.
-   */
   submissionHeld?: boolean;
 };
 
-/**
- * The recorded group keys, deduplicated and ordered.
- *
- * NAMED ONCE because it is read at mount AND at every re-seed, and two
- * spellings of "the set this draft was built from" is how a staleness
- * comparison comes to be made against the wrong baseline.
- */
 function recordedKeysOf(
   recorded: readonly RecordedGroupIdentity[],
 ): string[] {
@@ -199,32 +158,7 @@ export function MachineReadingEntry({
       modeKey: mode.key,
     }),
   );
-  // MONOTONIC, never derived from the list AFTERWARDS: a removed group's
-  // identity is retired for the life of the mount. See addGroup for why reuse
-  // would corrupt a group's revision history.
-  //
-  // IT STARTS FROM THE SEED, THOUGH, and must. The counter's job is to never
-  // reissue an identity, and a restored draft begins with identities this
-  // mount did not issue - so starting at a flat 1 beside a seeded g1 and g2
-  // would mint a SECOND g2 on the next add, collapsing two probes into one
-  // revision history. That is the defect this whole path exists to prevent,
-  // arriving through its repair, which is why it is read from the seed once
-  // rather than tracked separately.
   const [groupOrdinal, setGroupOrdinal] = useState(() => highestOrdinal(groups));
-  /**
-   * THE RECORDED GROUP KEYS THIS DRAFT WAS BUILT FROM (Codex, #860
-   * 4305780322).
-   *
-   * Captured ONCE, at the same moment `groupOrdinal` is seeded from them,
-   * because the two are the same fact: the next identity this form will mint
-   * is a function of exactly this set. If the set has moved by the time she
-   * saves, the identity it produced is no longer the next one, and the command
-   * would file her new group as a REVISION of someone else's.
-   *
-   * Sent with the save and compared SERVER-SIDE rather than re-read here: the
-   * comparison then happens in the same request as the write, so the window is
-   * the action's own microseconds instead of a user-visible round trip.
-   */
   const [expectedGroupKeys, setExpectedGroupKeys] = useState<string[]>(() =>
     recordedKeysOf(recordedGroups),
   );
@@ -252,30 +186,12 @@ export function MachineReadingEntry({
     setGroupOrdinal((prev) => Math.max(prev, highestOrdinal(seeded)));
     setExpectedGroupKeys(recordedKeysOf(recordedGroups));
   };
-  // THE WHOLE SAVE, as one state machine.
-  //
-  // THIS REPLACED FIVE PIECES OF PER-GROUP BOOKKEEPING - a saved-group set, an
-  // unknown-group set, a boolean, a message and a capture count - and the
-  // reduction is a consequence of the command, not a tidy-up. A Save was
-  // several independent calls, so the form had to remember which groups had
-  // committed, which had been refused and which had an unknown outcome, and
-  // send only the untold remainder on a retry. One atomic call makes every one
-  // of those states unreachable: either the save committed or it did not.
-  //
-  // The rules live in lib/machines/save-attempt.ts because this repository has
-  // no jsdom, so logic inside a component is provable only by mounting a
-  // browser - and what this decides is whether a clinical capture is written,
-  // written twice, or reported as written when nobody knows.
   const [save, setSave] = useState<SaveState>(initialSaveState);
   const [pending, setPending] = useState(false);
 
   // `channelChoices` and `supportsDistinctGroups` moved with the fields they
   // drive; what stays here is what the SAVE needs to decide.
   const readiness = groups.map((g) => groupReadiness(fieldGroups, g));
-  // SAVEABLE when something is complete and nothing is half-finished. A
-  // partially filled group blocks rather than being skipped: skipping would
-  // silently discard numbers she typed, and submitting it would be refused by
-  // the command.
   const partial = groups.filter((_, i) => readiness[i] === "partial");
   // CROSS-GROUP CONFLICTS, from the rule that already existed - and now
   // ENFORCED IN THE DATABASE TOO, by record_treatment_setup_submission. This
@@ -283,13 +199,8 @@ export function MachineReadingEntry({
   // kept because warning her before a round trip is better than refusing her
   // after one, not because the database would otherwise miss it.
   const issues = groupIssues(profile, groups);
-  // A VALUE OUTSIDE A DOCUMENTED RANGE WARNS AND NEEDS HER TICK, never a clamp
-  // and never a refusal. The tick is a client gate only: nothing records it
-  // until the range-confirmation command (0267) is applied and wired.
   const warnings = rangeWarningsForDraft(profile, mode, groups);
   const [confirmed, setConfirmed] = useState<ReadonlySet<string>>(new Set());
-  // A confirmation belongs to the value it was given for: when that value
-  // changes or goes, so does the tick (a key binds group, field, value, code).
   const warningKeys = warnings.map(warningKey).join("|");
   useEffect(() => {
     setConfirmed((prev) => {
@@ -323,30 +234,6 @@ export function MachineReadingEntry({
   // payload was already snapshotted when it began.
   const frozen = !canEditDraft(save, pending);
 
-  // TOLD TO THE PANEL, because the controls that can destroy this save's
-  // retry key are not in this component. Reported on every change of the
-  // flag, including back to false when the retry settles, so the freeze
-  // lifts rather than sticking.
-  //
-  /**
-   * WHAT THE HOST HAS TO FREEZE, which is NOT the same as what this form has
-   * to freeze (Codex, #860 4305364945).
-   *
-   * The last round reported `frozen` upward, and `frozen` is
-   * `!canEditDraft(save, pending)` — which is also false once a save is
-   * ACKNOWLEDGED. So after an ordinary successful capture the host's machine
-   * picker, mode picker and Cancel stayed disabled until she pressed "record
-   * a setting change". A confirmed save should release the form, not hold it.
-   *
-   * The host's controls are frozen for exactly one reason: each of them can
-   * DISCARD THIS SAVE'S RETRY KEY, and that only matters while a key is at
-   * risk — the request is in flight, or its outcome is unknown. An
-   * acknowledged save has no key left to protect.
-   *
-   * `frozen` keeps `recorded` for the entry's OWN fields, which is right:
-   * after a recorded save she starts a new capture rather than editing the
-   * one in the record.
-   */
   const transportHold = pending || save.unresolved;
 
   // NOT AFTER AN ACKNOWLEDGED SAVE. The typed values stay in `groups`
@@ -359,8 +246,6 @@ export function MachineReadingEntry({
   // REPORTED AS LEVELS TO THE HOST'S REGISTRY (draft-registry.tsx): the current flags on every change of their value, removed on unmount only.
   // The controls that can destroy this save's retry key are outside this component, and they read the registry's derived view.
   useReportDraft({ draft: hasDraft, unresolved: transportHold });
-  // "This visit" (New view): a refused save, or one whose outcome is unknown, needs attention until it is settled. Display only: this reports
-  // and never reads it back. A request still in flight is not yet a failure.
   useReportVisitDraft(`readings:${useId()}`, {
     machine: null,
     draftAreas: [],
@@ -368,10 +253,6 @@ export function MachineReadingEntry({
     attention: readingsSaveNeedsAttention({ pending, ...save }),
   });
 
-  // EVERY DRAFT CHANGE CLOSES THE OPEN SAVE, which is how the retry key keeps
-  // meaning what it says: a changed draft is a DIFFERENT save and must mint a
-  // new key. Without this, she could fix a refused value and have the database
-  // absorb the corrected save as a retry of the one it refused.
   const editDraft = (f: (prev: SettingGroupDraft[]) => SettingGroupDraft[]) => {
     // REFUSED AT THE HANDLER TOO, not only at the controls. Disabling the
     // controls is what the practitioner sees; this is what makes the payload
@@ -403,10 +284,6 @@ export function MachineReadingEntry({
     // transaction, so either every group committed or none did.
     const submissions = assembleGroupSubmissions(fieldGroups, groups);
 
-    // THE KEY IS TAKEN BEFORE THE CALL AND HELD ACROSS RETRIES, which is the
-    // entire mechanism. Minting one per attempt would make every retry look
-    // like a new save; never minting a new one would make a deliberate second
-    // capture impossible.
     const key = keyForSave(save, mintKey ?? (() => crypto.randomUUID()));
     setSave((prev) => ({ ...prev, key }));
 
@@ -420,8 +297,6 @@ export function MachineReadingEntry({
         groups: submissions,
         expectedGroupKeys,
       });
-      // THE MAPPING LIVES IN `save-attempt`, not here, so a test can drive
-      // it: this component cannot be mounted in this repository.
       outcome = outcomeFromRecordResult(out, submissions.length);
     } catch {
       // THE TRANSPORT FAILED, SO THE ANSWER IS UNKNOWN - not failed. The write
@@ -431,7 +306,6 @@ export function MachineReadingEntry({
       // offered instead (Codex, ef45a4b0 and #860 6157725545).
       outcome = { kind: "unknown" };
     } finally {
-      // ALWAYS, so a throw cannot leave the form pending for ever.
       setPending(false);
     }
 
@@ -510,15 +384,6 @@ export function MachineReadingEntry({
               // actually holds rather than the placeholders this mount
               // invented.
               reseedFromRecord();
-              // THE ORDINAL IS NOT RESET, and must not be: it is monotonic so
-              // a removed group's id is never reused. Resetting it to 1 while
-              // g1 and g2 are still on screen would mint a SECOND g2 on the
-              // next "add group".
-              // A NEW SAVE, WITH A NEW KEY. Inheriting the previous one would
-              // make the database absorb this as a retry of the capture just
-              // recorded - settings she has deliberately re-read off the
-              // machine, silently discarded. The capture COUNT survives: it is
-              // what this mount has recorded against the treatment.
               setSave(afterRecordAnother);
             }}
             data-testid="machine-reading-record-change"
@@ -547,10 +412,6 @@ export function MachineReadingEntry({
         onAdvanceOrdinal={() => setGroupOrdinal((n) => n + 1)}
         setValue={setValue}
         flipChannel={flipChannel}
-        // THE REVISION PATH'S HALF OF THE FREEZE. `canEditDraft` is also
-        // false once a save is ACKNOWLEDGED, which is already correct here:
-        // after a recorded save she presses "record a setting change" to
-        // start a new capture rather than editing the one in the record.
         frozen={frozen}
       />
 
@@ -616,11 +477,6 @@ export function MachineReadingEntry({
         )}
         {partial.length > 0 && (
           <span className="text-xs text-amber-700 dark:text-amber-500" role="status">
-            {/*
-              NAMED, not skipped. A group with some values and a missing
-              required field is neither ready nor empty, and silently leaving it
-              out would discard numbers she had typed.
-            */}
             Setting group
             {partial.length > 1 ? "s " : " "}
             {partial

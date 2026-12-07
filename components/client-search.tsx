@@ -5,16 +5,11 @@ import { useMemo, useState } from "react";
 import type { Client } from "@/lib/types/database";
 import { matchesClientSearch } from "@/lib/clients/name-search";
 
-// DAT-001: exactly the fields this list renders and searches. Every prop of a
-// client component is serialized to the browser, so a caller projects to this
-// shape rather than passing whole client rows.
 export type ClientSearchRow = Pick<Client, "id" | "name" | "pronouns" | "phone" | "email">;
 
 type Props = {
   clients: ClientSearchRow[];
-  /** Hide these client IDs from results (used to skip clients already on today's roster). */
   excludeIds?: ReadonlyArray<string>;
-  /** When true, render an empty state until the query meets minChars. Default false (shows every client). */
   searchOnly?: boolean;
   minChars?: number;
   placeholder?: string;
@@ -33,8 +28,6 @@ export function ClientSearch({
 }: Props) {
   const [query, setQuery] = useState("");
 
-  // Defensive: skip any non-string / empty entries so a malformed array
-  // can't accidentally exclude everything.
   const excludeSet = useMemo(() => {
     const set = new Set<string>();
     for (const id of excludeIds ?? []) {
@@ -47,16 +40,10 @@ export function ClientSearch({
   const queryLower = trimmedQuery.toLowerCase();
   const minimumMet = queryLower.length >= minChars;
 
-  // HON-58: the shared rule (folded name in any word order, email, phone
-  // digits), so this list, the calendar drawer and global search agree.
   function nameMatches(c: ClientSearchRow): boolean {
     return matchesClientSearch(c, trimmedQuery);
   }
 
-  // visible: the clients shown in the list right now.
-  // suppressedByExclude: clients that would have matched the query but were
-  // filtered out because they're already in today's roster. Used to surface
-  // a hint so the user doesn't think the search is broken.
   const { visible, suppressedByExclude } = useMemo(() => {
     if (searchOnly && !minimumMet) {
       return { visible: [] as ClientSearchRow[], suppressedByExclude: 0 };
@@ -73,7 +60,6 @@ export function ClientSearch({
     const inExclude = matches.filter((c) => excludeSet.has(c.id)).length;
     const shown = matches.filter((c) => !excludeSet.has(c.id));
     return { visible: shown, suppressedByExclude: inExclude };
-    // trimmedQuery is derived from `query`; including only the inputs the memo really depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [clients, excludeSet, trimmedQuery, minimumMet, searchOnly]);
 

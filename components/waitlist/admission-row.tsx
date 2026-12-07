@@ -57,23 +57,13 @@ import {
 export type AdmissionEntry = {
   id: string;
   name: string;
-  /** Kept, though the product's row sketch shows only the name: a queue of
-   *  strangers is exactly where two people share one, and this is the surface
-   *  whose job is telling them apart. Rendered quietly, never as a heading. */
   email: string;
   /** The prospect's own stated availability, already summarised by the caller
    *  — "Weekday availability", "Evenings and weekends". `null` where they gave
    *  none, which renders nothing rather than an empty-looking line. */
   availabilityLabel: string | null;
-  /** WHOLE DAYS IN THE QUEUE, COMPUTED SERVER-SIDE. This component performs no
-   *  date arithmetic and no timezone work: "41 days" straddles a boundary that
-   *  only the studio's own clock can settle, and a browser's guess at it would
-   *  differ from the queue order the database actually used. */
   waitingDays: number;
   status: WaitlistEntryStatus;
-  /** What the caller knows about the current invitation. Absent fields mean
-   *  "not known", which several rulings deliberately treat as a refusal rather
-   *  than as a negative — see the fail-closed notes in the model. */
   invitation?: AdmissionContext;
 };
 
@@ -84,10 +74,6 @@ function StatusPill({
   status: WaitlistEntryStatus;
   context: AdmissionContext | undefined;
 }) {
-  // Status is carried by TEXT. Colour is reinforcement and never the carrier:
-  // the states are not distinguishable by hue for a colour-blind practitioner,
-  // and two of them ("Ready to return" and "Removed") are one decision apart in
-  // consequence.
   const emphasised = status === "invited" || status === "expired";
   return (
     <span
@@ -129,8 +115,6 @@ function ActionControl({
   item: PractitionerActionItem;
   capabilities: AdapterCapabilities | null;
   variant: "primary" | "secondary";
-  /** A consequence worth stating even when the control is perfectly available
-   *  — distinct from a refusal, which explains why it is not. */
   note?: string;
 }) {
   const state = controlState(item, capabilities);
@@ -158,17 +142,11 @@ function ActionControl({
             size: variant === "primary" ? "md" : "sm",
             fullWidth: true,
           }),
-          // One column on a phone; the secondary controls sit side by side only
-          // where there is room. The primary stays full width at every size —
-          // it is the row's whole purpose and never competes for a line.
           variant === "secondary" && "sm:w-auto",
         )}
       >
         {item.label}
       </button>
-      {/* The reason sits WITH the control, not in a tooltip: a tooltip is
-          unreachable by touch, which is the pointer this surface is most used
-          with. */}
       {state.reason && (
         <span
           id={reasonId}
@@ -254,11 +232,7 @@ function DestructiveDisclosure({
 
   const consequence =
     item.action === "cancel_invitation"
-      ? // CANCELLING SETS THEM ASIDE. `cancelInvitation` ends at `released`,
-        // which is not the queue — returning them is a second, explicit act.
-        // Copy promising they "keep their place" read as reassurance and would
-        // leave a practitioner stopping one step early with the person silently
-        // inactive.
+      ?
         `The booking link stops working straight away. ${entryName} will be set aside and will not be active on the waitlist until you return them to it. ${CANCEL_CAN_BE_RETURNED}`
       : `${entryName} is taken off the waitlist and loses their place in the queue. This cannot be undone.`;
 
@@ -306,9 +280,6 @@ export function AdmissionActions({
   const surface = entryActionSurface(status, context);
   if (!surface.primary && surface.secondary.length === 0) return null;
 
-  // A link the invitee can still use right now. Unknown facts count as "maybe",
-  // and the warning is shown — telling someone a link might stop working is
-  // recoverable; not telling them is not.
   const facts = normalizeInvitationContext(status, context);
   const liveLinkExists =
     status === "invited" &&
@@ -346,9 +317,6 @@ export function AdmissionActions({
                 capabilities={capabilities}
                 variant="secondary"
                 note={
-                  // Only where a WORKING link exists to be invalidated. On an
-                  // invitation that has already run out there is nothing left
-                  // to break, and the warning would be noise.
                   item.action === "resend_invitation" && liveLinkExists
                     ? RESEND_MINTS_A_NEW_LINK
                     : item.action === "return_to_waitlist"
@@ -382,18 +350,10 @@ export function AdmissionRow({
     <li
       data-testid="admission-row"
       data-entry-id={entry.id}
-      // MOBILE FIRST, AND THE TABLET IS A THUMB. One column on a phone; the
-      // action column moves beside the identity column only at `sm:`. There is
-      // no `md:`/`lg:` step, because an iPad in portrait is 768px and still a
-      // touch device — the controls keep their 44px floor at every width and
-      // relax only on a fine pointer, which the primitive handles.
       className="flex flex-col gap-3 border-b border-line px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6"
     >
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-2">
-          {/* break-words, never truncate: a clipped name is a
-              misidentification risk on the one surface whose job is telling
-              two waiting people apart. */}
           <span className="break-words font-medium text-fg">{entry.name}</span>
           <StatusPill status={entry.status} context={context} />
         </div>
@@ -416,8 +376,6 @@ export function AdmissionRow({
         <span className="break-words text-xs text-fg-muted">{entry.email}</span>
       </div>
 
-      {/* `sm:max-w-xs` keeps the action column from stretching the full width of
-          a desktop table while the primary control stays full-width inside it. */}
       <div className="w-full sm:max-w-xs">
         <AdmissionActions
           entryId={entry.id}

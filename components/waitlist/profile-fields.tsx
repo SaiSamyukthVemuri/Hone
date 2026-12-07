@@ -159,32 +159,7 @@ export function ProfileFields({
    * decision at every call site.
    */
   collectsSmsConsent: boolean;
-  /**
-   * Render the email as READ-ONLY text instead of an input.
-   *
-   * Set on the completion surface, where it is a security property rather than
-   * a convenience. That surface is reached by possession of a link, and the
-   * address on the entry is where every future invitation is sent — so an
-   * editable email field would let whoever holds the link redirect the studio's
-   * next offer to an address of their choosing. Every legacy entry already has
-   * an email (that is the one field they all have), so nothing is lost by
-   * fixing it: changing it is a support conversation with the studio, not a
-   * form field on a bearer-reachable page.
-   */
   emailLocked?: boolean;
-  /**
-   * Render the mobile as READ-ONLY text instead of an input.
-   *
-   * Set on the completion surface WHENEVER THE ENTRY ALREADY HOLDS A NUMBER,
-   * for the same reason as `emailLocked` and against a sharper threat: the
-   * mobile is where SMS goes, so a bearer link able to replace it would point
-   * the studio's texts at whoever holds the link — and a consent tick in the
-   * same submission would arrive looking like agreement for the new number.
-   *
-   * A legacy entry with NO number leaves this false: supplying one is the whole
-   * point of that visit. What it supplies is a CANDIDATE, never a verified
-   * destination — see `showMobileCandidateNote`.
-   */
   mobileLocked?: boolean;
   /**
    * Say out loud where agreed texts will go.
@@ -195,12 +170,6 @@ export function ProfileFields({
    * their own; it never promises a confirmation step.
    */
   showMobileCandidateNote?: boolean;
-  /**
-   * Offer "I have one legal name". Absent means false: the control is not rendered and the form is
-   * exactly the two-name form it was. Passed true only once the single-name command exists
-   * (WAIT_04B_CAPABILITIES.singleLegalName, held migration 0286). Ticking it hides the last-name
-   * field and empties it; no family name is ever invented or split from the first name.
-   */
   singleNameOption?: boolean;
 }) {
   const firstId = useId();
@@ -218,9 +187,6 @@ export function ProfileFields({
 
   return (
     <div className="flex w-full max-w-full flex-col gap-5" data-testid="waitlist-profile-fields">
-      {/* Two fields, not one. A single "Name" box cannot be addressed properly
-          later, and splitting one afterwards is the guess this product refuses
-          to make. */}
       <div className="flex w-full flex-col gap-5 sm:flex-row sm:gap-4">
         <TextField
           id={firstId}
@@ -270,10 +236,6 @@ export function ProfileFields({
           <span className="text-[12px] uppercase tracking-[0.1em]" style={{ color: MUTED }}>
             Email
           </span>
-          {/* Plain text, not a disabled input: a greyed-out box invites someone
-              to try to enable it, and a disabled input is still a form control
-              a forged post could carry a value for. There is no email control
-              on this surface at all. */}
           <p className="py-2 text-[16px]" style={{ color: INK }}>
             {draft.email}
           </p>
@@ -316,22 +278,10 @@ export function ProfileFields({
           >
             Mobile
           </span>
-          {/* Plain text, not a disabled input. A disabled control is still a
-              control a forged post could carry a value for; there is no mobile
-              control on this surface at all when a number is on file. */}
           <p className="py-2 text-[16px]" style={{ color: INK }}>
             {draft.mobile}
           </p>
           {errors.mobile ? (
-            // THE STORED NUMBER IS PRESENT BUT UNUSABLE. Presence keeps it
-            // immutable here; validity is what completeness needs, and it does
-            // not have it — so Save is refused and this is the only thing on
-            // screen that says why. Without it the prospect presses Save
-            // forever against a form that changes nothing.
-            //
-            // `errors.mobile` is the CONDITION, not the message: its text tells
-            // someone to enter a number, and there is deliberately no field to
-            // enter one into.
             <span
               id={mobileLockedErrorId}
               role="alert"
@@ -427,7 +377,6 @@ export function ProfileFields({
               type="radio"
               name="availability_preference"
               value={preference}
-              // NOT defaulted. An unanswered group has no checked radio.
               checked={draft.availabilityPreference === preference}
               disabled={disabled}
               onChange={() => onChange({ ...draft, availabilityPreference: preference })}
@@ -480,8 +429,6 @@ export function ProfileFields({
             data-testid="waitlist-field-sms-consent"
             type="checkbox"
             name={SMS_OPERATIONAL_CONSENT_FIELD}
-            // Opt-in. Never defaulted true, and never derived from the mobile
-            // field having a value in it.
             checked={draft.smsOperationalConsent}
             disabled={disabled}
             onChange={(e) =>
@@ -499,10 +446,6 @@ export function ProfileFields({
           />
           <span>{SMS_OPERATIONAL_CONSENT_LABEL}</span>
         </label>
-        {/* Not rendered at all when checked — an absent element cannot be
-            announced, and hiding it with CSS would leave it in the accessibility
-            tree. The label itself already states what agreeing means and how to
-            stop, so the checked state needs no substitute description. */}
         {!draft.smsOperationalConsent && (
           <p
             id={consentNoteId}

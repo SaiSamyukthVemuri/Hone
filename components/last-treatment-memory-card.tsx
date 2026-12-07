@@ -39,9 +39,6 @@ function Chip({ children }: { children: React.ReactNode }) {
 export function LastTreatmentMemoryCard({
   clientId,
   memory,
-  // Deep link to the client's full, authenticated clinical-note history. The
-  // card never renders a whole note body; it shows a short excerpt and points
-  // here for the rest.
   notesHref,
 }: {
   clientId: string;
@@ -53,7 +50,6 @@ export function LastTreatmentMemoryCard({
     (a) => a.responseLine || a.toleranceLine || a.responseNote,
   );
   const hasNotes = !!memory.consultationNote || !!memory.skinHairNote;
-  // A charted visit with no settings blocks (laser, or pre-block legacy).
   const hasBlockDetail = memory.areas.length > 0;
 
   return (
@@ -61,7 +57,6 @@ export function LastTreatmentMemoryCard({
       data-testid="last-treatment-memory"
       className="flex flex-col gap-4 rounded-lg border border-line p-5"
     >
-      {/* ---- HEADLINE: zero taps ---- */}
       <header className="flex flex-col gap-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
@@ -79,8 +74,6 @@ export function LastTreatmentMemoryCard({
           <span className="capitalize"> · {memory.modality}</span>
           {memory.totalMinutes != null && ` · ${memory.totalMinutes} min`}
         </p>
-        {/* A newer session exists but nothing was charted on it. Say so rather
-            than implying this was the very last visit. */}
         {memory.supersededByEmptySession && (
           <p className="text-xs text-neutral-500">
             Most recent charted treatment. A newer session has no treatment
@@ -109,7 +102,6 @@ export function LastTreatmentMemoryCard({
         </p>
       ) : (
         <>
-      {/* ---- AREAS TREATED, with laterality ---- */}
       <div>
         <SectionLabel size="caption" as="h3">Areas treated</SectionLabel>
         <p
@@ -124,7 +116,6 @@ export function LastTreatmentMemoryCard({
         </p>
       </div>
 
-      {/* ---- CLIENT RESPONSE + TOLERANCE ---- */}
       <div>
         <SectionLabel size="caption" as="h3">Response &amp; tolerance</SectionLabel>
         {responseAreas.length > 0 ? (
@@ -138,9 +129,6 @@ export function LastTreatmentMemoryCard({
                   {a.responseLine && `: ${a.responseLine}`}
                   {a.toleranceLine && ` · Tolerance ${a.toleranceLine}`}
                 </span>
-                {/* Kept whole. The compact pre-treatment summary drops a
-                    reaction note longer than 140 characters; at the point of
-                    care it wraps instead. */}
                 {a.responseNote && (
                   <span className="mt-0.5 block whitespace-pre-wrap break-words text-neutral-700 dark:text-neutral-300">
                     {a.responseNote}
@@ -156,7 +144,6 @@ export function LastTreatmentMemoryCard({
         </>
       )}
 
-      {/* ---- WATCH / PLAN. Blue is the established treatment-memory colour. ---- */}
       {hasWatchOrPlan && (
         <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/40">
           <SectionLabel as="h3" tone="inherit" className="text-blue-800 dark:text-blue-300">
@@ -168,8 +155,6 @@ export function LastTreatmentMemoryCard({
                 <span className="font-medium">Watch:</span> {line}
               </p>
             ))}
-            {/* Omitted when the page is already showing this exact plan text
-                above the card, so the same guidance never appears twice. */}
             {memory.plan && (
               <p className="whitespace-pre-wrap break-words">
                 <span className="font-medium">Plan:</span> {memory.plan}
@@ -179,7 +164,6 @@ export function LastTreatmentMemoryCard({
         </div>
       )}
 
-      {/* ---- SETUP DETAIL: expanded by default, collapsible ---- */}
       {memory.areas.length > 0 && (
         <details open className="group">
           <summary className="flex min-h-[44px] cursor-pointer items-center justify-between text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -189,15 +173,6 @@ export function LastTreatmentMemoryCard({
               <span className="hidden group-open:inline">Hide</span>
             </span>
           </summary>
-          {/* UI-06 item 3. Each row was its own bordered box at JSX depth 3.
-              The box carried nothing the list did not already say, so it is
-              replaced by a hairline divider and row padding — `gap-3` goes
-              with it, because a divider plus py-2.5 already does the
-              separating and keeping both produced a double gap.
-
-              `divide-line` is the semantic token, so no hand-maintained dark:
-              pair is needed. Flattening must not cost scanning: the divider is
-              what preserves it. */}
           <ul className="mt-2 flex flex-col divide-y divide-line">
             {memory.areas.map((a) => (
               <li
@@ -218,8 +193,6 @@ export function LastTreatmentMemoryCard({
                   {a.probeLine && <Chip>{a.probeLine}</Chip>}
                   {a.modeLabel && <Chip>{a.modeLabel}</Chip>}
                   {a.modalityLabel && <Chip>{a.modalityLabel}</Chip>}
-                  {/* Mode-gated: a thermolysis block never shows stale
-                      galvanic readings left behind by an earlier mode. */}
                   {a.readings.map((r) => (
                     <Chip key={r.field}>{r.value}</Chip>
                   ))}
@@ -247,9 +220,6 @@ export function LastTreatmentMemoryCard({
         </details>
       )}
 
-      {/* ---- CONSULTATION / SKIN & HAIR CONTEXT ----
-          A short excerpt only. The full dated record stays behind the
-          authenticated client link; long bodies are never dumped here. */}
       <div className="border-t border-line pt-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <SectionLabel size="caption" as="h3">Consultation &amp; skin/hair</SectionLabel>

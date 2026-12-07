@@ -52,7 +52,6 @@ export function AddToWaitlistPanel({
   importAction: AddEntryFormAction;
   initialAddState?: WaitlistProfileActionResult | null;
   initialImportState?: WaitlistProfileActionResult | null;
-  /** A real prop, not a test hook: a deep link may open the panel on either tab. */
   initialTab?: Tab;
 }) {
   const [tab, setTab] = useState<Tab>(initialTab);
@@ -141,9 +140,6 @@ export function AddToWaitlistPanel({
           <NameEmailPhone idPrefix={`${ids}-import`} />
           <fieldset className="flex flex-col gap-2">
             <legend className="text-xs text-neutral-500">When did they join?</legend>
-            {/* NEITHER OPTION IS PRE-SELECTED. The choice decides where this
-                person lands relative to everyone already waiting, so it is the
-                one field on this form that must be answered deliberately. */}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="radio"

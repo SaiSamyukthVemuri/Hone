@@ -39,11 +39,8 @@ export type SettingDraftFieldsProps = {
   profile: MachineProfile;
   mode: MachineMode;
   groups: SettingGroupDraft[];
-  /** Monotonic, so a removed group's id is never reused. See `addGroup`. */
   groupOrdinal: number;
-  /** Applies a change to the draft AND closes any open save. */
   editDraft: (f: (prev: SettingGroupDraft[]) => SettingGroupDraft[]) => void;
-  /** Advances the monotonic ordinal, so a removed group's id is retired. */
   onAdvanceOrdinal: () => void;
   setValue: (groupId: string, key: string, value: string) => void;
   flipChannel: (groupId: string, channel: number) => void;
@@ -109,13 +106,6 @@ export function SettingDraftFields({
               <SectionLabel size="caption">
                 Setting group {settingIndex + 1}
               </SectionLabel>
-              {/*
-                NO PER-GROUP OUTCOME BADGE ANY MORE. "recorded" and "outcome
-                unknown" described a state that one atomic save cannot reach:
-                a group cannot be recorded while its neighbour is not. Leaving
-                them would be a UI that can report a mixed outcome the
-                database can no longer produce.
-              */}
               {readiness[settingIndex] === "empty" && (
                 <Button
                   type="button"
@@ -133,17 +123,6 @@ export function SettingDraftFields({
             </div>
           )}
 
-          {/*
-            CHANNEL ASSOCIATION, offered only where the contract declares
-            channels, and never required: `associationRequired` is false by a
-            recorded practitioner ruling, so a setup saves without naming
-            probes.
-
-            THE EMPTY STATE IS NAMED HONESTLY. An unassociated group records NO
-            association - it does NOT mean "every probe". Saying "all channels"
-            here would assert a clinical fact nobody entered, which is the one
-            thing this surface must not do.
-          */}
           {channels.length > 0 && (
             <div className="flex flex-col gap-1.5">
               <span className="text-xs text-neutral-600 dark:text-neutral-400">
@@ -193,8 +172,6 @@ export function SettingDraftFields({
                   return (
                     <label key={k} className="flex flex-col gap-1">
                       <span className="text-sm font-medium">
-                        {/* Same ids as the panel's read-only list; only one of
-                            the two renders at a time. See the note there. */}
                         <span data-testid={`field-label-${f.key}`}>{f.label}</span>
                         {f.unit && (
                           <span
@@ -240,16 +217,8 @@ export function SettingDraftFields({
                         type={f.valueKind === "text" ? "text" : "number"}
                         inputMode={f.valueKind === "text" ? "text" : "decimal"}
                         step={f.valueKind === "text" ? undefined : f.decimals === 0 ? 1 : 1 / 10 ** f.decimals}
-                        // NOT DISABLED by `editable: false`: that flag means
-                        // she cannot change the value ON THE MACHINE, not that
-                        // it cannot be charted, and nothing else populates it
-                        // (Codex, 15cc6c99).
                         value={setting.values[k] ?? ""}
                         onChange={(e) => setValue(setting.id, k, e.target.value)}
-                        // FROZEN is a different reason from `editable: false`
-                        // above, and the comment there is why both exist:
-                        // that flag is about the MACHINE, this is about an
-                        // in-flight save whose payload must not move.
                         disabled={frozen}
                         data-testid={
                           groups.length > 1

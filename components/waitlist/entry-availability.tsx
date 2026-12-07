@@ -9,7 +9,6 @@ import {
   type AvailabilityPreference,
 } from "@/lib/waitlist/join-profile";
 
-/** The `(previousState, formData) => nextState` shape `useActionState` binds. */
 export type AvailabilityFormAction = (
   prev: WaitlistProfileActionResult | null,
   formData: FormData,
@@ -35,15 +34,6 @@ export type AvailabilityFormAction = (
 // records a value on the way past it while scrolling a phone. The explicit
 // button is one more press and one fewer wrong answer.
 
-/**
- * WHAT THE ROW KNOWS about this person's availability.
- *
- * THREE CASES, AND THE THIRD IS NOT THE SECOND. "Not recorded" is a claim about
- * the PERSON — they have not told us. "Unknown" is a fact about the READ — we
- * could not look. Collapsing them would tell an operator that someone never
- * answered when in truth the query failed, and the operator would then ask a
- * question that had already been answered.
- */
 export type AvailabilityView =
   | { kind: "recorded"; preference: AvailabilityPreference; confirmedAtLabel: string | null }
   | { kind: "unrecorded" }
@@ -57,7 +47,6 @@ export function EntryAvailability({
   initialState = null,
 }: {
   entryId: string;
-  /** Names the person in the control's own label, so a queue of fifty rows has fifty distinguishable controls. */
   entryName: string;
   availability: AvailabilityView;
   action: AvailabilityFormAction;
@@ -69,9 +58,6 @@ export function EntryAvailability({
 
   return (
     <div className="flex flex-col gap-1" data-testid="entry-availability">
-      {/* The `unknown` case renders NO status line at all. The control below
-          still appears, because being unable to read what someone said is no
-          reason to stop being able to record it. */}
       {availability.kind === "unrecorded" && (
         <p className="text-sm text-neutral-500" data-testid="availability-unrecorded">
           Availability not recorded
@@ -107,9 +93,6 @@ export function EntryAvailability({
             className="rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"
             data-testid="availability-select"
           >
-            {/* The placeholder is NOT a submittable value: it carries the empty
-                string, which the server rejects as "choose one of three"
-                rather than silently writing a default. */}
             <option value="">Choose…</option>
             {AVAILABILITY_PREFERENCES.map((preference) => (
               <option key={preference} value={preference}>

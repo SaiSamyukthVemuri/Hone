@@ -49,7 +49,6 @@ export function createRetainedStore(): RetainedStore {
       emit();
     },
     discard(key) {
-      // The key itself and every `${key}:...` entry, so an editor's several retained values go together.
       let removed = map.delete(key);
       for (const k of [...map.keys()]) if (k.startsWith(`${key}:`)) removed = map.delete(k) || removed;
       if (removed) emit();
@@ -79,7 +78,6 @@ export function useRetainedState<T>(
 ): [T, Dispatch<SetStateAction<T>>] {
   const store = useContext(Ctx);
   const [local, setLocal] = useState<T>(init);
-  // A missing or EMPTY key is keyless: never a shared entry. Retention needs a real, non-empty key.
   const hasKey = typeof key === "string" && key !== "";
   const retained = store !== null && hasKey;
   const box = useSyncExternalStore(
@@ -88,8 +86,6 @@ export function useRetainedState<T>(
     () => undefined,
   );
   const value = retained && box !== undefined ? (box.v as T) : local;
-  // The setter's identity is stable per (store, key) and reads the CURRENT value, so a functional
-  // update composes exactly as it does with useState.
   const valueRef = useRef(value);
   valueRef.current = value;
   const set = useCallback<Dispatch<SetStateAction<T>>>(
@@ -104,7 +100,6 @@ export function useRetainedState<T>(
   return [value, set];
 }
 
-/** Drop a retained entry: on cancel and after a successful save. A no-op without a provider. */
 export function useDiscardRetained(): (key: string | null | undefined) => void {
   const store = useContext(Ctx);
   return useCallback(

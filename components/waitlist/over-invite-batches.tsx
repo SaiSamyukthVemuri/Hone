@@ -9,7 +9,6 @@ import type { OverInviteResult } from "@/lib/waitlist/over-invite-result";
 // click; this panel only REPORTS. The one control is a separate, explicitly confirmed retry of deliveries the provider refused. An outcome we do
 // not know is never retried.
 
-/** Disabled while its form is pending, so a double click or a second tap cannot submit twice. */
 function SubmitOnce({ children }: { children: string }) {
   const { pending } = useFormStatus();
   return (

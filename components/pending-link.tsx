@@ -120,10 +120,6 @@ type LinkProps = ComponentProps<typeof Link>;
 export type PendingLinkProps = Omit<LinkProps, "className" | "children"> & {
   children: ReactNode;
   className?: string;
-  /**
-   * What a screen reader hears while the navigation is in flight. It must
-   * describe the REQUEST, never the outcome: "Opening…", not "Opened".
-   */
   pendingLabel?: string;
 };
 
@@ -199,8 +195,6 @@ function PendingLabel({
       >
         {children}
       </span>
-      {/* The mark that replaces the label. Decorative — the sentence a screen
-          reader gets is the live region below, not this. */}
       {pending && (
         <span
           data-link-pending="true"
@@ -217,11 +211,6 @@ function PendingScrim({ pendingLabel }: { pendingLabel: string }) {
   const { pending } = useLinkStatus();
   return (
     <>
-      {/* Out of flow, so the control it covers is laid out exactly as it was.
-          `rounded-[inherit]` adopts whatever radius the anchor has, so the
-          scrim cannot square off a rounded control. It carries the same
-          `data-link-pending` hook as the label form's mark: one mechanism, one
-          thing for a proof to look for. */}
       {pending && (
         <span
           data-link-pending="true"
@@ -229,8 +218,6 @@ function PendingScrim({ pendingLabel }: { pendingLabel: string }) {
           className={cx(
             "pointer-events-none absolute inset-0 rounded-[inherit]",
             "flex items-center justify-center",
-            // Dim, never blank. The row's own words stay legible underneath —
-            // this says "opening", it does not take the row away.
             "bg-white/60 dark:bg-neutral-950/60",
           )}
         >
@@ -251,10 +238,6 @@ export function PendingLink({
   return (
     <Link
       {...rest}
-      // `relative` is owned here, not by the call site: the spinner is
-      // absolutely positioned so the control cannot change width mid-tap, and
-      // a caller that forgot this class would let the mark escape to the
-      // nearest positioned ancestor.
       className={cx("relative", className)}
     >
       <PendingLabel pendingLabel={pendingLabel}>{children}</PendingLabel>
@@ -262,16 +245,6 @@ export function PendingLink({
   );
 }
 
-/**
- * The same acknowledgement for a link that IS a layout.
- *
- * Use this when the anchor's content is its own flex/grid arrangement — the
- * dashboard appointment row body — and `PendingLink` when the content is a
- * label. The only structural difference is the one that matters: `children`
- * are rendered as the anchor's own children and nothing wraps them, so every
- * flex track, every basis and every `min-w-0` the call site established is the
- * same box it was before this component existed.
- */
 export function PendingContainerLink({
   children,
   className,
@@ -281,9 +254,6 @@ export function PendingContainerLink({
   return (
     <Link
       {...rest}
-      // Same reason as above, plus one specific to this form: the scrim is
-      // sized `inset-0` against THIS anchor, and a call site that forgot
-      // `relative` would stretch it across a distant ancestor instead.
       className={cx("relative", className)}
     >
       {children}

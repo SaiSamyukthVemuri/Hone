@@ -59,12 +59,7 @@ export type MachineSettingDraftProps = {
   frozen?: boolean;
   profile: MachineProfile;
   mode: MachineMode;
-  /**
-   * MEMORY-ONLY PARKING (switch away and back). When the host chose another machine or mode and then came back to THIS identity, it hands the
-   * typed values back here so nothing she typed is lost. Never stored anywhere: the host holds them in memory for this open area only.
-   */
   restore?: ParkedSettingDraft | null;
-  /** Called after every change with what to park for this identity. */
   onPark?: (parked: ParkedSettingDraft) => void;
   /**
    * Reports the draft after every change.
@@ -79,26 +74,12 @@ export type MachineSettingDraftProps = {
   }) => void;
 };
 
-/**
- * Clears the host's collected draft, and renders nothing.
- *
- * WHY A COMPONENT AND NOT A CALL. The panel decides whether a collector
- * renders at all - no machine chosen, or no mode resolved, and there is
- * none. The host form would then keep the last draft it was told about and
- * save it, which is the stale-draft defect in a second shape: not "she
- * switched machines" but "she cleared the machine". A component can own that
- * as an effect; the panel's render body cannot call setState on its parent.
- */
 export function MachineSettingDraftReset({
   onSettingDraft,
 }: {
   onSettingDraft: (draft: null) => void;
 }) {
   useEffect(() => {
-    // NULL, NOT AN EMPTY DRAFT. With no machine chosen there is no setup
-    // identity to report, and inventing one would be worse than saying
-    // nothing: an empty draft carrying a plausible identity is exactly the
-    // shape the host is meant to be able to trust.
     onSettingDraft(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -135,15 +116,10 @@ export function MachineSettingDraft({
   // effect keyed on the identity instead would fire on a re-render and clear
   // a draft she was still typing into.
   useEffect(() => {
-    // A RESTORED DRAFT IS REPORTED IN FULL, under THIS identity (the panel adds it), so the host never holds another identity's values; a fresh
-    // mount reports the empty draft, as before.
     if (restore) report(restore.groups, new Set(restore.confirmed));
     else onDraftChange({ groups: [], blocking: null });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // MONOTONIC, never derived from the list: a removed group's identity is
-  // retired for the life of the mount, because reuse would corrupt a group's
-  // revision history. Same rule as the entry form, same reason.
   const [groupOrdinal, setGroupOrdinal] = useState(() => (restore ? Math.max(restore.groupOrdinal, restore.groups.length + 1, highestOrdinal(restore.groups)) : 1));
 
   /**
@@ -186,8 +162,6 @@ export function MachineSettingDraft({
         rangeConfirmationBlocking(nextWarnings, live),
     };
     setHasEntries(machineDraftHasEntries(payload));
-    // THE LARGER OF THE COUNTER AND THE HIGHEST ID IN THIS DRAFT: an add reports before its ordinal advance has applied, so the counter alone is one
-    // behind the group just added, and restoring from it issued the same id twice after an add, remove and switch back.
     onPark?.({ groups: next, groupOrdinal: Math.max(ordinalRef.current, highestOrdinal(next)), confirmed: [...live] });
     onDraftChange(payload);
   };
@@ -210,7 +184,6 @@ export function MachineSettingDraft({
     if (frozen) return;
     setGroups((prev) => {
       const next = f(prev);
-      // A tick belongs to the value it was given for.
       const live = pruneConfirmations(
         confirmedRef.current,
         rangeWarningsForDraft(profile, mode, next),
@@ -233,13 +206,6 @@ export function MachineSettingDraft({
 
   return (
     <div className="flex flex-col gap-3" data-testid="machine-setting-draft">
-      {/*
-        SAID OUT LOUD, because the difference from the entry form is not
-        visible in the fields themselves: these values are saved WITH the
-        treatment area, by the same press of Save, rather than by a separate
-        action. Without the line she has no way to know whether the area's
-        Save will carry them.
-      */}
       <p className="text-xs text-neutral-500" data-testid="setting-draft-note">
         These settings are saved together with the treatment area — one save,
         both recorded.

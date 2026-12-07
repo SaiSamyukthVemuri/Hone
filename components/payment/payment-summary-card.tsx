@@ -23,9 +23,7 @@ export function PaymentSummaryCard({
 }: {
   summary: PaymentSummary;
   heading?: string;
-  // e.g. "Jul 12, 2026 at 3:03 PM" or a receipt line: small secondary text.
   subLine?: React.ReactNode;
-  // actions, receipt status, technical disclosure.
   children?: React.ReactNode;
 }) {
   const amount = summary.amountCents == null ? "" : formatMoney(summary.amountCents, summary.currency);
@@ -44,7 +42,6 @@ export function PaymentSummaryCard({
             aria-hidden
             className={`inline-block h-2 w-2 shrink-0 rounded-full ${TONE_DOT[summary.tone]}`}
           />
-          {/* status is in the words, not just the dot colour */}
           <span>
             {summary.headline}
             {amount ? ` · ${amount}` : ""}

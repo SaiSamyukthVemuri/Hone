@@ -28,8 +28,6 @@ export function ClinicalUnavailableNotice({
   children,
 }: {
   testId: string;
-  // Anything that DID load and is still worth showing underneath. Never a
-  // clinical absence.
   children?: ReactNode;
 }) {
   return (

@@ -28,15 +28,6 @@ export function MultiAreaEditor({
   onChange: (areas: BlockArea[]) => void;
   idPrefix: string;
 }) {
-  // The region picker is an ADD affordance: selecting an area appends it (with a
-  // default "N/A" side) unless it is already present, then resets.
-  //
-  // CANONICAL CHIP vs CUSTOM TEXT (Chloe charting hotfix). A chip tap is a
-  // complete, deliberate choice, so it still adds immediately. Free text is NOT:
-  // the picker used to call this on every keystroke, so typing "Glabella" appended
-  // (and persisted) "G", "Gl", "Gla", "Glab", "Glabe", "Glabel", "Glabell", "Glabella". Custom text is
-  // now local draft state inside the picker and only reaches `commitCustomArea`
-  // on an explicit Add / Enter.
   const [pending, setPending] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -44,14 +35,9 @@ export function MultiAreaEditor({
     setPending("");
     setNotice(null);
     const result = commitAreaToSet(value, next);
-    // Blank → nothing to add. Duplicate → the set is returned unchanged, so one
-    // submission still adds exactly one row (or none).
     if (result.status === "added") onChange([...result.value]);
   }
 
-  // Explicit custom-area commit. Returns true when the picker should clear its
-  // draft: on a successful add AND on a duplicate (the area is already in the
-  // list, so the draft has served its purpose). A blank draft never gets here.
   function commitCustomArea(raw: string): boolean {
     const result = commitAreaToSet(value, raw);
     if (result.status === "blank") {
@@ -95,7 +81,6 @@ export function MultiAreaEditor({
         </p>
       </div>
 
-      {/* Selected areas: each with its own laterality + remove. */}
       {value.length > 0 ? (
         <ul className="flex flex-col gap-2" data-testid="selected-areas">
           {value.map((a, i) => (
@@ -163,8 +148,6 @@ export function MultiAreaEditor({
         </div>
       )}
 
-      {/* Add-area affordance: the region picker appends to the list. Canonical
-          chips add on tap; custom text needs an explicit Add area / Enter. */}
       <div className="flex flex-col gap-1.5 border-t border-neutral-100 pt-3 dark:border-neutral-900">
         <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
           Add an area

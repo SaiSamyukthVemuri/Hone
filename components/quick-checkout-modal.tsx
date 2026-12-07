@@ -59,25 +59,21 @@ export function QuickCheckoutModal({
   const [ctx, setCtx] = useState<QuickCheckoutContextResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // HON-123. Only a studio with split_payments switched on (the server decides) ever sees the split panel; everyone else is unchanged.
   const [split, setSplit] = useState<{ enabled: boolean; state: SplitState | null } | null>(null);
   const [splitNote, setSplitNote] = useState<string | null>(null);
   const titleId = useId();
   const descId = useId();
   const { panelRef, initialFocusRef: closeRef } = useDialogKeyboard<HTMLDivElement, HTMLButtonElement>({
     open,
-    busy: false, // Preserve existing Escape/Close behavior; payment gates are unchanged.
+    busy: false,
     onClose,
   });
 
-  // Track open state + the latest request so a response that lands after the
-  // modal closed (or after a newer request started) is ignored.
   const openRef = useRef(open);
   useEffect(() => {
     openRef.current = open;
   }, [open]);
   const requestSeq = useRef(0);
-  // The fee draft as the two checkout children hold it right now (they report it; this never re-renders).
   const feeDraftRef = useRef<CheckoutFeeDraft | undefined>(undefined);
 
   // Resolve trusted server context. `silent` re-resolves WITHOUT tearing down
@@ -98,7 +94,6 @@ export function QuickCheckoutModal({
         getSplitStateAction(appointmentId).catch(() => ({ enabled: false, state: null as SplitState | null })),
       ])
         .then(([result, splitResult]) => {
-          // Drop stale / post-close responses.
           if (seq !== requestSeq.current || !openRef.current) return;
           setCtx(result);
           setSplit(splitResult);
@@ -106,9 +101,6 @@ export function QuickCheckoutModal({
         })
         .catch(() => {
           if (seq !== requestSeq.current || !openRef.current) return;
-          // A silent refetch failure keeps the last good context (the card's
-          // own in-session success state still shows); only the loud initial
-          // load surfaces an error.
           if (!silent) {
             setLoadError(
               "Could not load checkout.",
@@ -122,8 +114,6 @@ export function QuickCheckoutModal({
     [appointmentId],
   );
 
-  // Re-read trusted server context every time the modal opens, so a stale local
-  // view (e.g. a charge that succeeded in another tab) is never authoritative.
   useEffect(() => {
     if (!open) return;
     void fetchContext();
@@ -162,10 +152,8 @@ export function QuickCheckoutModal({
 
   if (!open) return null;
 
-  // An EXISTING bill is shown whatever the rollout says (its pending transfers, refund rechecks and reviews must stay reachable); only starting a bill and new collection need `enabled`.
   const splitBill = split?.state?.ledger.bill ?? null;
   const splitActive = !loading && !!splitBill && !!split?.state;
-  // Offered only where splitting is possible: switched on, a finished visit, and nothing recorded or charged yet.
   const canOfferSplit =
     !loading && !!ctx && !!split?.enabled && !splitBill && !!ctx.settlement?.canRecord && !ctx.settlement.settledMethod &&
     (ctx.settlement.quotedAmountCents ?? 0) > 0 &&
@@ -180,7 +168,6 @@ export function QuickCheckoutModal({
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4"
       onMouseDown={(e) => {
-        // Backdrop click closes; clicks inside the panel do not.
         if (e.target === e.currentTarget) onClose();
       }}
     >
@@ -303,11 +290,6 @@ export function QuickCheckoutModal({
               {ctx.appointment.serviceName && <> · {ctx.appointment.serviceName}</>}
             </div>
 
-            {/* The EXISTING payment card: prepare / confirm / charge / receipt /
-                refund all run through the same hardened server actions, with the
-                compact (owner-gated) display from PR #418. The actions are wrapped
-                with withRefresh so a successful step advances this modal's view to
-                the persisted next state without a close/reopen. */}
             <SessionPaymentPrepareCard
               initialFeeDraft={initialFeeDraft}
               onDraftObserved={(d) => { feeDraftRef.current = d; }}
@@ -345,7 +327,6 @@ export function QuickCheckoutModal({
               type="button"
               className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
               onClick={() => {
-                // The fee the owner reviewed (the dashboard draft, or what they edited since) travels with the bill: never the booked price by default.
                 const fee = splitBillFeeFields(feeDraftRef.current ?? initialFeeDraft, ctx?.settlement?.quotedAmountCents ?? 0);
                 if (!fee.ok) { setSplitNote(fee.message); return; }
                 const f = new FormData();

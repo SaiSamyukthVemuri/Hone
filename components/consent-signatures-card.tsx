@@ -40,7 +40,6 @@ export function ConsentSignaturesCard({
     "id" | "title" | "form_type" | "version"
   >[];
   latestSignatures: PractitionerSignatureSummary[];
-  // The template read FAILED: say so; never render the empty state or a summary.
   unavailable?: boolean;
 }) {
   const latestByTemplateId = new Map<string, PractitionerSignatureSummary>();
@@ -50,8 +49,6 @@ export function ConsentSignaturesCard({
     }
   }
 
-  // Pre-treatment summary across the studio's non-card consent forms, so a
-  // missing / out-of-date required form is obvious before charting a session.
   const summary = summarizeConsent(unavailable ? [] : activeTemplates, latestByTemplateId);
 
   return (

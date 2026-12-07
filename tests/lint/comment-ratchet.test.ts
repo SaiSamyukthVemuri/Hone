@@ -1,0 +1,131 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { RuleTester } from "eslint";
+import tsParser from "@typescript-eslint/parser";
+import { describe, expect, it } from "vitest";
+import { noComments } from "../../scripts/eslint/no-comments.mjs";
+import {
+  BASELINE_PATH,
+  census,
+  countsByFile,
+  deleteComments,
+  fileComments,
+  readBaseline,
+  ratchetViolations,
+} from "../../scripts/comments/census.mjs";
+
+const ROOT = path.resolve(__dirname, "../..");
+const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
+const strip = (file: string, code: string) => deleteComments(code, fileComments(file, code).filter((c) => !c.exempt));
+
+RuleTester.describe = describe;
+RuleTester.it = it;
+const tester = new RuleTester({
+  languageOptions: { parser: tsParser, parserOptions: { ecmaFeatures: { jsx: true } } },
+});
+
+tester.run("no-comments", noComments, {
+  valid: [
+    { code: "const a = 1;", filename: path.join(process.cwd(), "lib/new.ts") },
+    { code: "// eslint-disable-next-line no-console\nconsole.log(1);", filename: path.join(process.cwd(), "lib/new.ts") },
+    { code: "// @ts-expect-error legacy\nconst a: number = '';", filename: path.join(process.cwd(), "lib/new.ts") },
+    { code: "const url = 'https://x.test/a'; const re = /\\/\\//;", filename: path.join(process.cwd(), "lib/new.ts") },
+    {
+      code: "// one\nconst a = 1; // two",
+      filename: path.join(process.cwd(), "lib/old.ts"),
+      options: [{ allowed: { "lib/old.ts": 2 } }],
+    },
+  ],
+  invalid: [
+    { code: "// why\nconst a = 1;", filename: path.join(process.cwd(), "lib/new.ts"), errors: [{ messageId: "banned" }] },
+    {
+      code: "const a = 1; /* why */ const b = 2; // and why",
+      filename: path.join(process.cwd(), "lib/new.ts"),
+      errors: [{ messageId: "banned" }, { messageId: "banned" }],
+    },
+    {
+      code: "// one\n// two\nconst a = 1;",
+      filename: path.join(process.cwd(), "lib/old.ts"),
+      options: [{ allowed: { "lib/old.ts": 1 } }],
+      errors: [{ messageId: "banned" }],
+    },
+  ],
+});
+
+describe("comment census", () => {
+  it("finds only real comments, never comment-shaped strings, regexes or JSX text", () => {
+    const code = [
+      "const u = 'http://a//b /* no */';",
+      "const r = /\\/\\/ not/;",
+      "const t = `// not ${1 /* yes */}`;",
+      "const j = <p>// not text {/* yes */}</p>;",
+      "// yes",
+    ].join("\n");
+    expect(fileComments("x.tsx", code).map((c) => c.text.trim())).toEqual(["yes", "yes", "yes"]);
+  });
+
+  it("reads SQL line, nested block and quoted text correctly", () => {
+    const code = "select '-- not' as a; -- yes\n/* yes /* nested */ still */ select 1;";
+    expect(fileComments("x.sql", code)).toHaveLength(2);
+  });
+
+  it("marks tool directives and licence notices exempt", () => {
+    const exempt = fileComments(
+      "x.ts",
+      "// @vitest-environment jsdom\n// eslint-disable-next-line\n/// <reference types=\"x\" />\n/* SPDX-License-Identifier: MIT */\n// plain\n",
+    ).map((c) => c.exempt);
+    expect(exempt).toEqual(["directive", "directive", "directive", "license", null]);
+  });
+});
+
+describe("comment deletion codemod", () => {
+  it("removes whole-line blocks without leaving a double blank line", () => {
+    expect(strip("x.ts", "const a = 1;\n\n// one\n// two\n\nconst b = 2;\n")).toBe("const a = 1;\n\nconst b = 2;\n");
+  });
+
+  it("removes a trailing comment and the space before it", () => {
+    expect(strip("x.ts", "const a = 1; // why\n")).toBe("const a = 1;\n");
+  });
+
+  it("removes an empty JSX comment container with its braces", () => {
+    expect(strip("x.tsx", "const j = (\n  <div>\n    {/* why */}\n    <p />\n  </div>\n);\n")).toBe(
+      "const j = (\n  <div>\n    <p />\n  </div>\n);\n",
+    );
+  });
+
+  it("keeps the braces of a block whose only content was a comment", () => {
+    expect(strip("x.ts", "try { f(); } catch { /* ignore */ }\n")).toBe("try { f(); } catch { }\n");
+  });
+
+  it("keeps directives in place", () => {
+    const code = "// @ts-expect-error legacy\nconst a: number = '';\n";
+    expect(strip("x.ts", code)).toBe(code);
+  });
+});
+
+describe("comment ratchet", () => {
+  it(
+    "no file has more comments than the baseline, and the baseline holds no slack",
+    async () => {
+      const { comments, failures } = await census(ROOT);
+      expect(failures).toEqual([]);
+      const { grown, stale } = ratchetViolations(countsByFile(comments), readBaseline(ROOT));
+      expect(grown, "new code carries no comments: put the reason in a name, a type, a test, or docs/decisions/").toEqual([]);
+      expect(stale, "comments were removed: run `npm run comments:baseline`").toEqual([]);
+    },
+    120_000,
+  );
+
+  it("the PR's baseline allows no file more comments than its target branch's baseline (pull_request runs only)", () => {
+    const eventPath = process.env.GITHUB_EVENT_PATH;
+    if (process.env.GITHUB_EVENT_NAME !== "pull_request" || !eventPath || !existsSync(eventPath)) return;
+    const pr = (JSON.parse(readFileSync(eventPath, "utf8")) as { pull_request: { base: { sha: string }; head: { sha: string } } })
+      .pull_request;
+    if (git("ls-tree", "--name-only", pr.base.sha, "--", BASELINE_PATH).trim() === "") return;
+    const target: Record<string, number> = JSON.parse(git("show", `${pr.base.sha}:${BASELINE_PATH}`));
+    const proposed: Record<string, number> = JSON.parse(git("show", `${pr.head.sha}:${BASELINE_PATH}`));
+    const raised = Object.entries(proposed).filter(([file, n]) => n > (target[file] ?? 0));
+    expect(raised).toEqual([]);
+  });
+});

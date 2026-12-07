@@ -24,9 +24,6 @@ export function ClientTagsCard({ clientId, tags, addAction, removeAction }: Prop
   // without it.
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
 
-  // Same destructive-action focus contract as the other two UI-05 surfaces:
-  // the opener is the tag's own Remove control, and a successful removal takes
-  // it off the screen. See components/use-return-focus.ts.
   const { anchorRef: headingRef, arm: armHeadingFocus } =
     useReturnFocus<HTMLHeadingElement>(removeTarget);
 
@@ -41,7 +38,7 @@ export function ClientTagsCard({ clientId, tags, addAction, removeAction }: Prop
       try {
         const result = await addAction(fd);
         if (isActionFailure(result)) {
-          setError(result.error); // the typed tag stays
+          setError(result.error);
           return;
         }
         setLabel("");
@@ -78,15 +75,12 @@ export function ClientTagsCard({ clientId, tags, addAction, removeAction }: Prop
       try {
         const result = await removeAction(fd);
         if (isActionFailure(result)) {
-          setError(result.error); // dialog stays open so the failure is read and retryable
+          setError(result.error);
           return;
         }
-        // Success only — the catch below leaves the dialog open and the
-        // opener on screen, where the primitive's restoration is correct.
         armHeadingFocus();
         setRemoveTarget(null);
       } catch (err) {
-        // Dialog stays open so the failure is read and retryable.
         setError(actionFailureMessage(err, "Could not remove the tag. Check your connection and try again."));
       }
     });
@@ -97,8 +91,6 @@ export function ClientTagsCard({ clientId, tags, addAction, removeAction }: Prop
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <h2
           ref={headingRef}
-          // Programmatic focus target only; -1 keeps it out of the Tab order,
-          // and `outline-hidden` (not `outline-none`) per DESIGN.md LAW 3/6.
           tabIndex={-1}
           className="text-sm font-medium uppercase tracking-wider text-neutral-500 outline-hidden"
         >
@@ -180,8 +172,6 @@ export function ClientTagsCard({ clientId, tags, addAction, removeAction }: Prop
           </button>
         </div>
       )}
-      {/* `!removeTarget` so a failure is not rendered twice — the dialog owns
-          the message while open, the card owns it afterwards. */}
       {error && !removeTarget && (
         <p className="mt-2 text-xs text-red-700">{error}</p>
       )}

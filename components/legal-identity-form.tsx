@@ -28,22 +28,16 @@ export function LegalIdentityForm({
 }: {
   clientId: string;
   initial: LegalIdentityValues;
-  /** The parts as stored when the page loaded, or null when there was no legal name yet. */
   stored: LegalStoredBaseline;
 }) {
   const [values, setValues] = useState(initial);
-  // The baseline the next save is conditional on: the stored value, then whatever the last save wrote.
   const [stored, setStored] = useState<LegalStoredBaseline>(initialStored);
   const [conflict, setConflict] = useState<LegalNameParts | null>(null);
-  // What is stored right now: the loaded value, then whatever the last successful save wrote.
   const [saved, setSaved] = useState(initial);
   const dirty = values.given !== saved.given || values.middle !== saved.middle || values.family !== saved.family;
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pending, startTransition] = useTransition();
 
-  // This is a separate form from the client form, so saving the client (or reloading) would silently drop a
-  // legal name typed here. Ask the browser to confirm closing or reloading while it differs from what is
-  // stored. Limit, stated: an in-app link click is not intercepted; the visible notice below is the cue.
   useEffect(() => {
     if (!dirty) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -69,10 +63,7 @@ export function LegalIdentityForm({
       try {
         const result = await saveLegalIdentityAction(fd);
         if (result.ok) {
-          // The server's normalised values are what is stored now: they are the new baseline.
           setSaved(result.value);
-          // Keep anything typed while the request was pending: adopt the normalised values only when the draft
-          // still equals what was submitted (otherwise the form stays dirty and the unsaved notice shows).
           setValues((cur) =>
             cur.given === submitted.given && cur.middle === submitted.middle && cur.family === submitted.family
               ? result.value

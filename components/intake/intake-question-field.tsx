@@ -205,8 +205,6 @@ function renderControl(
               key={opt.value}
               type="button"
               onClick={() => {
-                // "None of the above" is exclusive: selecting it clears any
-                // other choices; selecting any other option clears it.
                 if (isNone) {
                   onChange(isSel ? [] : [noneValue]);
                   return;
@@ -231,19 +229,7 @@ function renderControl(
     );
   }
   if (q.type === "checkbox") {
-    // Unchecked unless the stored answer is exactly `true`. Nothing here
-    // defaults a checkbox to checked, and no code path ticks it on the
-    // client's behalf: opening the step or continuing past an earlier one
-    // never marks an acknowledgement accepted. The practitioner-assisted
-    // editor never renders this step at all; the server additionally strips
-    // every client-owned key from an assisted save.
     const checked = value === true;
-    // A checkbox is the one control type this component renders without the
-    // top label block, so before this it was the only one with no `id`, no
-    // required marker and no help text at all: required-ness was
-    // discoverable only by pressing Continue and failing. The wrapping
-    // <label> already names the input; what was missing is the required
-    // signal, the help text, and a programmatic tie to the error.
     const helpId = q.helpText ? `${q.key}_help` : undefined;
     const errorId = error ? `${q.key}_error` : undefined;
     const describedBy = [helpId, errorId].filter(Boolean).join(" ") || undefined;

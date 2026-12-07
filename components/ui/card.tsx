@@ -27,18 +27,14 @@ export type CardTone = "default" | "sunken";
 
 const TONE: Record<CardTone, string> = {
   default: "bg-surface border-line",
-  // For wells and secondary panels — the same ground `SURFACE_PRESS` uses, so a
-  // pressed row and a sunken panel cannot drift apart.
   sunken: "bg-surface-sunken border-line",
 };
 
 export type CardProps = {
   children: ReactNode;
   tone?: CardTone;
-  /** False when the content draws its own edges (a divided list). */
   padded?: boolean;
   className?: string;
-  /** Escape hatch for a semantic element — `section`, `ul`, `li`. */
   as?: "div" | "section" | "ul" | "li" | "article";
   "aria-label"?: string;
   /**

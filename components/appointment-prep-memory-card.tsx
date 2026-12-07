@@ -124,21 +124,6 @@ export function AppointmentPrepMemoryCard({
   // presentation is how two surfaces start disagreeing about what a treatment
   // looked like.
   embedded = false,
-  // MAY THIS PRESENTATION NAVIGATE AWAY? An explicit capability, deliberately
-  // NOT derived from `embedded`.
-  //
-  // `embedded` is a LAYOUT fact (heading rank + chrome). Whether a surface is
-  // allowed to offer a link that leaves it is a PRODUCT fact, and the two are
-  // not the same question: inferring one from the other is how a styling flag
-  // quietly acquires navigation policy.
-  //
-  // On the appointment-preparation screen the full-chart link is the point:
-  // she is already on a page about this appointment and wants the prior chart.
-  // Inside the Dashboard Today disclosure it is a trap: she expanded a row to
-  // READ something, and the only controls in reach must not throw her off the
-  // worklist. The Dashboard therefore passes `false`; every other caller keeps
-  // the link. Reaching the full chart from Today is still one tap: the row's
-  // own resolved action button, outside the disclosure, does exactly that.
   showFullChartLink = true,
 }: {
   clientId: string;
@@ -165,7 +150,6 @@ export function AppointmentPrepMemoryCard({
           : "flex flex-col gap-4 rounded-lg border border-line p-5"
       }
     >
-      {/* ---- HEADLINE: zero taps ---- */}
       <header className="flex flex-col gap-1">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           {embedded ? (
@@ -188,15 +172,11 @@ export function AppointmentPrepMemoryCard({
           )}
         </div>
         <p className="text-sm text-neutral-700 dark:text-neutral-300">
-          {/* A session's started_at is a real instant, so it follows the
-              viewer's zone, unlike a clinical note's occurred_at. */}
           <FormattedDateTime iso={memory.startedAt} format="date" />
           <span className="capitalize"> · {memory.modality}</span>
           {memory.totalMinutes != null && ` · ${memory.totalMinutes} min`}
           {memory.totalHairs != null && ` · ${memory.totalHairs} hairs`}
         </p>
-        {/* A newer session row exists but nothing was charted on it. Say so
-            rather than implying this was the very last visit. */}
         {memory.supersededByEmptySession && (
           <p
             data-testid="prep-superseded"
@@ -208,7 +188,6 @@ export function AppointmentPrepMemoryCard({
         )}
       </header>
 
-      {/* ---- AREAS TREATED, with laterality ---- */}
       {hasBlockDetail ? (
         <div>
           <SectionLabel size="caption" as="h3">Areas treated</SectionLabel>
@@ -236,14 +215,6 @@ export function AppointmentPrepMemoryCard({
             {memory.blocklessNote
               ?? "This previous visit has no charted treatment areas. Open the full chart to review what was recorded."}
           </p>
-          {/* The SECOND full-chart affordance, and it obeys the same
-              capability. The blockless COPY above is shared with the charting
-              card and the /sessions/new panel (and is source-pinned there), so
-              it is never rewritten per surface. It keeps saying that the full
-              chart is where the rest lives. On a surface that may not navigate,
-              that sentence is guidance and the row's own action button is the
-              control; leaving the link here would reintroduce exactly the
-              off-Dashboard jump the capability exists to prevent. */}
           {showFullChartLink && (
             <p className="mt-2 text-xs">
               <Link
@@ -257,10 +228,6 @@ export function AppointmentPrepMemoryCard({
         </div>
       )}
 
-      {/* ---- LAST SESSION NOTES: the whole practitioner narrative, in one
-              place, at full length. Rendered for a blockless visit too: a
-              laser or legacy visit still has notes, and hiding them behind the
-              fallback copy is exactly the dead end this replaces. ---- */}
       <div
         data-testid="prep-notes"
         className="border-t border-line pt-3"
@@ -269,8 +236,6 @@ export function AppointmentPrepMemoryCard({
         {notes.hasAny ? (
           <div className="mt-1.5 flex flex-col gap-3">
             {notes.forNextVisit && (
-              /* Blue is the established treatment-memory colour. The plan and
-                 the cautions are what change what she does today, so they lead. */
               <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/40">
                 <SectionLabel
                   as="p"
@@ -341,8 +306,6 @@ export function AppointmentPrepMemoryCard({
         )}
       </div>
 
-      {/* ---- WHAT HAPPENED: outcomes, per area, structured. Distinct from the
-              setup below. This is the result, not the recipe. ---- */}
       {hasBlockDetail && (
         <div className="border-t border-line pt-3">
           <SectionLabel size="caption" as="h3">What happened</SectionLabel>
@@ -365,9 +328,6 @@ export function AppointmentPrepMemoryCard({
                   </p>
                 ) : null}
                 <div className="mt-1 flex flex-wrap gap-1.5">
-                  {/* Absent values are ABSENT. A missing minute count is never
-                      rendered as 0, and a missing response is never rendered as
-                      "no reaction". */}
                   {area.outcome.minutes != null && (
                     <Chip>{area.outcome.minutes} min</Chip>
                   )}
@@ -389,8 +349,6 @@ export function AppointmentPrepMemoryCard({
         </div>
       )}
 
-      {/* ---- SETUP USED: expanded by default, collapsible. Native <details>,
-              so there is no client state on this card. ---- */}
       {hasBlockDetail && (
         <details open className="group border-t border-line pt-3">
           <summary className="flex min-h-[44px] cursor-pointer items-center justify-between text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -400,15 +358,6 @@ export function AppointmentPrepMemoryCard({
               <span className="hidden group-open:inline">Hide</span>
             </span>
           </summary>
-          {/* UI-06 item 3. Each row was its own bordered box at JSX depth 3.
-              The box carried nothing the list did not already say, so it is
-              replaced by a hairline divider and row padding — `gap-3` goes
-              with it, because a divider plus py-2.5 already does the
-              separating and keeping both produced a double gap.
-
-              `divide-line` is the semantic token, so no hand-maintained dark:
-              pair is needed. Flattening must not cost scanning: the divider is
-              what preserves it. */}
           <ul className="mt-2 flex flex-col divide-y divide-line">
             {memory.areas.map((area) => (
               <li
@@ -431,9 +380,6 @@ export function AppointmentPrepMemoryCard({
                     <Chip key={r.field}>{r.value}</Chip>
                   ))}
                 </div>
-                {/* The readings above are the FIRST pass's. When a later pass
-                    recorded different ones, say so rather than letting her prep
-                    to a value the session moved away from. */}
                 {area.settingsChangedDuringSession && (
                   <p
                     data-testid="prep-settings-changed"

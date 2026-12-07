@@ -14,21 +14,6 @@ import {
   modeFields,
 } from "@/lib/machines/profile-contract";
 
-// MPX-03 — the next-visit payoff.
-//
-// WHY THIS EXISTS AT ALL. New capture without accurate retrieval is incomplete:
-// the reason to record what the machine showed is to be able to reproduce or
-// adjust it next time. This renders the most recent recorded setup in the
-// studio, which is the question a practitioner actually asks.
-//
-// IT RENDERS AGAINST THE RECORDED VERSION. A reading's
-// label is taken only from the exact retained recorded version. If that version
-// is unavailable the recorded key is shown. Units always come from the row.
-// Relabelling an old number with a
-// newer contract's words is how a record quietly starts lying.
-//
-// Server-safe: no state, no directive, no transport.
-
 export type MachinePriorSetupProps = {
   readings: RecordedReading[];
   catalogue: readonly MachineProfile[];
@@ -47,14 +32,6 @@ export type MachinePriorSetupProps = {
    * which has no retired filter, and passes only what this component needs.
    */
   unitNames?: Readonly<Record<string, string>>;
-  /**
-   * The read FAILED, which an empty list cannot express.
-   *
-   * Separate from `readings` for the same reason
-   * `recordedSetupUnavailable` is separate: "there is no previous
-   * treatment" and "I could not find out" are different facts and only one
-   * of them is safe to act on.
-   */
   unavailable?: boolean;
 };
 
@@ -71,24 +48,10 @@ function formatValue(r: RecordedReading): string {
   return r.value.value.toFixed(Math.max(r.decimals, own));
 }
 
-/**
- * A field's identity WITHIN A MODE, which is the stage and the key together.
- *
- * Keying a label map on the field key alone silently merges two stages that
- * reuse one key - MultiPlex repeats "Duration" and "Intensity" under "Slow
- * thermolysis" and "Snap" - so the second stage's label was shown for both
- * (Codex, #860 4301851853).
- */
 function fieldIdentity(stageKey: string | null | undefined, fieldKey: string) {
   return `${stageKey ?? ""}::${fieldKey}`;
 }
 
-/**
- * One group's rows, split into the machine's own stages, in first-seen order.
- *
- * An UNSTAGED profile yields exactly one bucket keyed `null`, which renders
- * with no heading - identical to the flat list this replaced.
- */
 function byStage(
   rows: readonly RecordedReading[],
 ): Map<string | null, RecordedReading[]> {
@@ -141,13 +104,8 @@ export function MachinePriorSetup({
   const historical = !profile;
   const mode = profile ? findMode(profile, first.modeKey) : undefined;
 
-  // LABELS ONLY, NO UNITS. The unit always comes from the reading itself
-  // (see the render below), so this map deliberately does not carry one -
-  // the component cannot print today's unit because it never holds it.
   const labels = new Map<string, { label: string }>();
   if (mode) {
-    // KEYED BY STAGE AND FIELD. `{ field }` alone merged two stages that
-    // reuse a key (Codex, #860 4301851853).
     for (const { field, stageKey } of modeFields(mode)) {
       labels.set(fieldIdentity(stageKey, field.key), { label: field.nativeLabel });
     }
@@ -160,7 +118,6 @@ export function MachinePriorSetup({
     for (const stage of mode.stages) stageLabels.set(stage.key, stage.nativeLabel);
   }
 
-  // Group the readings the way they were recorded, so two probe groups stay two.
   const byGroup = new Map<string, RecordedReading[]>();
   for (const r of readings) {
     const list = byGroup.get(r.groupKey) ?? [];
@@ -172,9 +129,6 @@ export function MachinePriorSetup({
     ? machineModelLabel(profile)
     : first.profileId;
 
-  // THE PHYSICAL UNIT, named where the studio can recognise it. The id itself
-  // is never shown - a bare uuid is noise to a practitioner - so an unresolved
-  // unit simply leaves the model standing alone, as before.
   const unitName = unitNames[first.deviceId] ?? null;
 
   // WHEN IT WAS RECORDED, from the reading's own timestamp.
@@ -209,23 +163,6 @@ export function MachinePriorSetup({
       className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800"
       data-testid="machine-prior-setup"
     >
-      {/*
-        "PREVIOUS TREATMENT", in Sam's own words, and dated.
-
-        Sam's screenshot asked "is this all prepopulated" - which is the
-        question a reader asks when past values are rendered in the same visual
-        register as the fields they are about to fill in. Nothing here ever WAS
-        prepopulated: the entry draft starts empty and
-        tests/.../setting-groups prove a new capture begins blank. The defect
-        was that it READ as prepopulated.
-
-        So this says what it is, in three ways at once: the label names it as
-        previous rather than "last recorded", the date makes it unambiguously a
-        past event, and the line below states that these are not today's
-        entries. Honest timing is also what the engineering decision requires -
-        independently timed revisions must not be presented as one instant
-        (#860 6156583955, 6157725545).
-      */}
       <SectionLabel size="caption">Previous treatment</SectionLabel>
       <p className="text-sm text-neutral-700 dark:text-neutral-300">
         {unitName ? (
@@ -245,12 +182,6 @@ export function MachinePriorSetup({
           </span>
         )}
       </p>
-      {/*
-        THE ONE LINE THAT ANSWERS SAM'S QUESTION. Reference, not entries, and
-        not a default: a value she has not re-read off the machine today is not
-        a reading, and the record must not be able to acquire one by her
-        failing to notice a pre-filled box.
-      */}
       <p
         className="text-xs text-neutral-500"
         data-testid="prior-setup-reference-note"
@@ -294,19 +225,6 @@ export function MachinePriorSetup({
                 <li
                   key={`${groupKey}:${r.stageKey ?? ""}:${r.fieldKey}`}
                   className="text-sm text-neutral-700 dark:text-neutral-300"
-                  // ADDRESSABLE PER GROUP AND FIELD, so a proof can ask what
-                  // THIS probe's current reads rather than searching the
-                  // panel's text. Two attempts at the latter failed on
-                  // coincidences - "202" inside the rendered year, then "300"
-                  // inside another field's "300.5" - and a substring search
-                  // over a surface that prints dates, units and several
-                  // numbers cannot tell a clinical value from any of them.
-                  // THE STAGE IS PART OF THE ID when there is one: two
-                  // stages sharing a field key would otherwise render two
-                  // elements with the SAME testid, and a proof asking for
-                  // one of them would silently get whichever came first.
-                  // An unstaged profile keeps the original id, so the
-                  // existing browser proofs are untouched.
                   data-testid={
                     r.stageKey
                       ? `prior-setup-${groupKey}-${r.stageKey}-${r.fieldKey}`
@@ -351,13 +269,6 @@ export function MachinePriorSetup({
                       {recordedUnitLabel(r.nativeUnit)}
                     </span>
                   ) : null}
-                  {/*
-                    SAME RULE, THE OTHER SURFACE. Codex named the recorded
-                    history; this renderer dropped the source too, and here
-                    it is guidance she may reproduce — reproducing an
-                    ESTIMATE as though it were a machine reading is the
-                    error worth preventing.
-                  */}
                   {observationSourceLabel(r.observationSource) ? (
                     <span
                       className="ml-1 text-xs text-neutral-500"

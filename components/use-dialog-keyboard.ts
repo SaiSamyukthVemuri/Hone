@@ -50,7 +50,6 @@ export function useDialogKeyboard<
   F extends HTMLElement = HTMLElement,
 >(opts: {
   open: boolean;
-  /** While true, Escape is suppressed so an in-flight request is never abandoned. */
   busy?: boolean;
   onClose: () => void;
 }): { panelRef: RefObject<P | null>; initialFocusRef: RefObject<F | null> } {
@@ -59,28 +58,17 @@ export function useDialogKeyboard<
   const initialFocusRef = useRef<F | null>(null);
   const openerRef = useRef<Element | null>(null);
 
-  // Capture the opener, move focus in, and restore it on close.
-  //
-  // Keyed ONLY on `open`, deliberately. Keying on `busy` as well would re-run
-  // the cleanup every time a request starts or finishes and yank focus back to
-  // the page mid-dialog — the same trap `confirm-dialog` documents.
   useEffect(() => {
     if (!open) return;
     openerRef.current = document.activeElement;
-    // A frame's grace: the panel is being mounted in this same commit, so the
-    // node may not be attached at effect time on the first open.
     const target = initialFocusRef.current ?? panelRef.current;
     target?.focus();
     return () => {
       const opener = openerRef.current;
-      // `focus()` on a detached node is a silent no-op that drops the user at
-      // <body>. Where the OPENER ITSELF is removed by the action, the caller
-      // wants `use-return-focus` instead; here the opener survives.
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [open]);
 
-  // Idle-gated Escape + focus trap.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -95,8 +83,6 @@ export function useDialogKeyboard<
         panel.querySelectorAll<HTMLElement>(FOCUSABLE),
       ).filter((el) => el.offsetParent !== null);
       if (focusables.length === 0) {
-        // Everything disabled mid-submit: park focus on the panel so Tab
-        // cannot walk out behind the modal.
         e.preventDefault();
         panel.focus();
         return;
@@ -114,22 +100,15 @@ export function useDialogKeyboard<
   return { panelRef, initialFocusRef };
 }
 
-// Native disclosures are tab stops too: only the first summary of a details
-// element is natively focusable. Respect an explicit tabindex=-1; other explicit
-// tab stops remain covered by the final selector, as before.
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),details > summary:first-of-type:not([tabindex="-1"]),[tabindex]:not([tabindex="-1"])';
 
-
-// The existing trap's boundary decision, kept pure so both Tab directions can
-// be exercised without a browser. Interior Tab uses normal DOM order; focus
-// outside the tabbable set (including the panel itself) returns inside.
 export function dialogTabTarget(
   focusables: readonly HTMLElement[],
   active: Element | null,
   shiftKey: boolean,
 ): HTMLElement | null {
-  if (focusables.length === 0) return null; // the caller parks on its panel
+  if (focusables.length === 0) return null;
   const first = focusables[0]!;
   const last = focusables[focusables.length - 1]!;
   if (!focusables.includes(active as HTMLElement)) return shiftKey ? last : first;

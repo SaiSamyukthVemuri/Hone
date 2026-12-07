@@ -29,27 +29,8 @@ import { cx } from "./control-base";
 
 export type PageHeaderProps = {
   title: ReactNode;
-  /** The sentence under the title. Optional — not every page earns one. */
   description?: ReactNode;
-  /**
-   * A single primary action, baseline-aligned with the title.
-   *
-   * Deliberately one slot, not a children array: a page header with a row of
-   * competing actions is the layout this is meant to stop, and the census found
-   * no surface that legitimately needed two.
-   */
   action?: ReactNode;
-  /**
-   * The heading level for the title. **Defaults to 1** — a page header is
-   * normally the page's one top-level heading, and /notifications relies on
-   * that (no ancestor layout there renders an h1).
-   *
-   * IT IS NOT ALWAYS 1, AND ASSUMING SO SHIPPED A REGRESSION. `settings/layout.tsx`
-   * renders `<h1>Settings</h1>` for every settings route, so a hard-coded h1
-   * here gave /settings/data TWO top-level headings and made "Your data" a peer
-   * of "Settings" in heading navigation. A page that already sits under a
-   * heading passes its real depth instead.
-   */
   headingLevel?: 1 | 2 | 3 | 4 | 5 | 6;
   /**
    * Mark the title as the Settings view heading (programmatically focusable,
@@ -67,8 +48,6 @@ export function PageHeader({
   focusTitle = false,
   className,
 }: PageHeaderProps) {
-  // Card's `as: Tag` idiom. Same classes at every level: the level changes the
-  // DOCUMENT OUTLINE, never the visual size.
   const Title = `h${headingLevel}` as const;
   return (
     <header

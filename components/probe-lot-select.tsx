@@ -26,9 +26,9 @@ import {
 //   * Studio isolation + probe_key filtering are enforced upstream (options are
 //     already studio-scoped and probe-specific); this component only renders.
 type Props = {
-  value: string; // the displayed lot NUMBER (manual text or a linked lot's number)
-  selectedInventoryItemId: string | null; // the linked inventory id (null = manual)
-  options: ReadonlyArray<ProbeLotOption>; // options for the selected probe (active + expired)
+  value: string;
+  selectedInventoryItemId: string | null;
+  options: ReadonlyArray<ProbeLotOption>;
   onSelectInventory: (option: ProbeLotOption) => void;
   onManualChange: (value: string) => void;
   inventoryHref: string;
@@ -50,9 +50,6 @@ export function ProbeLotSelect({
   const inputRef = useRef<HTMLInputElement>(null);
   const open = listMode !== "closed";
   const listId = useId();
-  // Migration 0182: the shortlist is CURRENT STOCK, which now means neither
-  // expired NOR discarded. Shared predicate so this cannot drift from the
-  // server-side selectors.
   const active = useMemo(() => options.filter(isCurrentStock), [options]);
   const hasActiveInventory = active.length > 0;
   const isManual = selectedInventoryItemId == null && value.trim() !== "";
@@ -95,8 +92,6 @@ export function ProbeLotSelect({
           data-testid="probe-lot-input"
           value={value}
           onChange={(e) => {
-            // Typing is ALWAYS a manual edit; never auto-replaced, and it breaks
-            // any inventory link.
             onManualChange(e.target.value);
             setListMode("search");
           }}
@@ -144,9 +139,6 @@ export function ProbeLotSelect({
                           Expired
                         </span>
                       )}
-                      {/* 0182: shown alongside Expired, not instead of it —
-                          both facts are true and both matter when deciding
-                          whether to record this lot for a past treatment. */}
                       {o.isDiscarded && (
                         <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
                           Discarded
