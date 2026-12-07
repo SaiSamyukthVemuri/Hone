@@ -41,7 +41,7 @@ const BG = untypedBrowserGroups as {
 
 const LANE_BUDGET = untypedLaneBudget as {
   laneForArtifact: (artifact: string) => string | null;
-  POLICY: { threshold: number; floorSeconds: number; minFactorKeys: number; runnerQuantile: number; upperQuantile: number; factorBand: [number, number] };
+  POLICY: { threshold: number; floorSeconds: number; minFactorKeys: number; runnerQuantile: number; upperQuantile: number; factorBand: [number, number]; smallLaneSeconds: number; smallLaneMinDeltaSeconds: number };
   LANES: Record<string, { minDeltaSeconds: number; unitMinDeltaSeconds: number | null }>;
 };
 
@@ -3520,6 +3520,9 @@ describe("lane time budget: every timed lane checks its test time from the JUnit
       expect(text, lane).toContain(`baselined at >= ${P.floorSeconds} s, kept within ${P.factorBand[0]}-${P.factorBand[1]}, and fixed at ${P.factorBand[1]} when fewer than ${P.minFactorKeys} of them ran`);
       expect(text, lane).toContain(`The lane fails above +${P.threshold * 100}% and +${L.minDeltaSeconds} s over baseline x runner factor while also over baseline x the upper-quartile ratio.`);
       expect(text, lane).toContain(`A median ratio above ${P.factorBand[1]} is a runner too slow to judge: the step passes with a notice. The upper quartile is not capped.`);
+      expect(text, lane).toContain(
+        `With fewer than ${P.minFactorKeys} such units, a lane above ${P.factorBand[1]}x its baseline is not judged either. A lane at or under its baseline in raw seconds never fails, and one whose baseline is under ${P.smallLaneSeconds} s needs +${P.smallLaneMinDeltaSeconds} s over its expected time.`,
+      );
       expect(text, lane).toContain(
         L.unitMinDeltaSeconds === null
           ? "Tests are not judged one at a time."

@@ -8,10 +8,24 @@ import * as untypedBudget from "../../scripts/ci/lane-time-budget.mjs";
 import * as untypedGenerator from "../../scripts/ci/lane-time-budget-baseline.mjs";
 
 type Lane = { artifact: RegExp; minDeltaSeconds: number; unitMinDeltaSeconds: number | null; selectsPerPr: boolean };
-type Policy = { threshold: number; floorSeconds: number; minFactorKeys: number; runnerQuantile: number; upperQuantile: number; factorBand: [number, number] };
+type Policy = {
+  threshold: number;
+  floorSeconds: number;
+  minFactorKeys: number;
+  runnerQuantile: number;
+  upperQuantile: number;
+  factorBand: [number, number];
+  smallLaneSeconds: number;
+  smallLaneMinDeltaSeconds: number;
+};
 type Result = {
-  verdict: "within-budget" | "over-budget" | "no-comparable-time" | "unmatched" | "invalid" | "runner-too-slow";
+  verdict: "within-budget" | "over-budget" | "no-comparable-time" | "unmatched" | "invalid" | "runner-too-slow" | "not-judged";
   ratio: number | null;
+  rawRatio: number | null;
+  netFaster: boolean;
+  minDeltaSeconds: number;
+  baseSeconds: number;
+  currentSeconds: number;
   factor: number;
   measuredFactor: number | null;
   upperFactor: number;
@@ -33,6 +47,7 @@ const budget = untypedBudget as {
   parseJUnit(xml: string, source?: string): { units: Map<string, number>; testcases: number; skipped: number; failures: number };
   compareLane(baseline: Record<string, number>, current: Map<string, number>, lane: Omit<Lane, "artifact">, policy?: Policy): Result;
   main(argv: string[], io: { log: (s: string) => void; error: (s: string) => void; summaryFile?: string }): number;
+  PASSING_VERDICTS: Set<string>;
 };
 const generator = untypedGenerator as {
   jobForArtifact(artifact: string, jobs: Job[]): Job | null;
@@ -116,6 +131,13 @@ function spedUp(base: Record<string, number>, runner: number, count: number, kee
 // The google lane's shape: 12 tests of 2.2-5.5 s, about 49 s.
 const GOOGLE = [2.2, 2.2, 3.6, 3.7, 3.8, 4.2, 4.2, 4.6, 4.7, 4.8, 5.2, 5.5];
 const googleLane = () => Object.fromEntries(GOOGLE.map((s, i) => [`google.spec.ts › [chromium] g${String(i).padStart(2, "0")}`, s]));
+// The db lane's shape in the Dec 2026 baseline: one 84.7 s file, 14 of 4.9-24 s, then 42 measurable and 267 small ones, about 383 s.
+const DB_HEAVY = [84.7, 24, 23, 13.2, 9.9, 9.8, 8.3, 7.7, 7.4, 6.9, 6.8, 5.4, 5.2, 5.1, 4.9];
+const dbLane = (): Record<string, number> => ({
+  ...Object.fromEntries(DB_HEAVY.map((s, i) => [`tests/db/h${String(i).padStart(2, "0")}.db.test.ts`, s])),
+  ...Object.fromEntries(Array.from({ length: 42 }, (_, i) => [`tests/db/m${String(i).padStart(2, "0")}.db.test.ts`, 1 + (i % 8) * 0.45])),
+  ...Object.fromEntries(Array.from({ length: 267 }, (_, i) => [`tests/db/s${String(i).padStart(3, "0")}.db.test.ts`, 0.19])),
+});
 
 describe("parseJUnit", () => {
   it("keys a Vitest report by file, with the suite time, and decodes entities", () => {
@@ -192,8 +214,6 @@ describe("compareLane", () => {
     expect(r.measuredFactor).toBeCloseTo(1.3, 5);
     expect(r.upperFactor).toBeCloseTo(1.9, 5);
     expect(r).toMatchObject({ verdict: "within-budget", overUnits: [], laneOver: false });
-    // An unmeasured lane is still judged at the assumed slowest runner, never skipped.
-    expect(budget.compareLane({ a: 4, b: 4, c: 4 }, new Map([["a", 8], ["b", 8], ["c", 40]]), budget.LANES.mobile).verdict).toBe("over-budget");
   });
 
   it("finds a localized slowdown on a slow runner too, up to the band's edge", () => {
@@ -254,11 +274,43 @@ describe("compareLane", () => {
     expect(r).toMatchObject({ laneOver: false, overUnits: [], verdict: "within-budget" });
   });
 
-  it("KNOWN LIMIT: speed-ups past about two thirds of the measurable files reach the upper quartile too", () => {
+  it("DELIBERATE BREAK: a shared helper that speeds up most files never fails the unchanged ones while the lane is faster in raw seconds (PR #2107 review)", () => {
+    const base = dbLane();
+    const heaviest = "tests/db/h00.db.test.ts";
+    // A 1.1x runner; every file but the heaviest 20-50% faster: the reviewer's case, 84.7 s reading 93.2 s.
+    const keep = (i: number) => 0.5 + 0.3 * ((i % 7) / 6);
+    const current = new Map(Object.entries(base).map(([k, s], i) => [k, s * 1.1 * (k === heaviest ? 1 : keep(i))]));
+    const r = budget.compareLane(base, current, budget.LANES.db);
+    expect(r.currentSeconds).toBeLessThan(r.baseSeconds);
+    expect(r).toMatchObject({ verdict: "within-budget", netFaster: true, laneOver: false, overUnits: [] });
+    // Without the gate the file rule fails it: the sped-up files pull the upper quartile to the 0.9 floor.
+    expect(r.upperFactor).toBe(budget.POLICY.factorBand[0]);
+    const wall = current.get(heaviest)!;
+    expect(wall).toBeGreaterThan(84.7 * r.upperFactor * (1 + budget.POLICY.threshold));
+    expect(wall - 84.7 * r.upperFactor).toBeGreaterThan(budget.LANES.db.unitMinDeltaSeconds!);
+  });
+
+  it("DELIBERATE BREAK: one file +21% and +5.9 s in an otherwise unchanged lane still fails; the gate does not cover it", () => {
+    const base = unitLane();
+    const one = new Map(Object.entries(base).map(([k, s]) => [k, k === "tests/u49.test.ts" ? s * 1.21 : s]));
+    const r = budget.compareLane(base, one, budget.LANES.unit);
+    expect(r).toMatchObject({ verdict: "over-budget", netFaster: false, laneOver: false });
+    expect(r.overUnits.map((u) => u.key)).toEqual(["tests/u49.test.ts"]);
+    expect(budget.compareLane(base, new Map(Object.entries(base).map(([k, s]) => [k, k === "tests/u49.test.ts" ? s * 1.19 : s])), budget.LANES.unit).verdict).toBe("within-budget");
+  });
+
+  it("KNOWN LIMIT: past the gate, a lane slower in raw seconds whose speed-ups pass two thirds of its files can still fail unchanged ones", () => {
     const base = unitLane();
     const r = budget.compareLane(base, spedUp(base, 1.3, 40, () => 0.6), budget.LANES.unit);
+    expect(r.currentSeconds).toBeGreaterThan(r.baseSeconds);
     expect(r.verdict).toBe("over-budget");
     expect(r.overUnits.map((u) => u.key)).toContain("tests/u50.test.ts");
+  });
+
+  it("KNOWN LIMIT: on a fast runner, a localized slowdown smaller than the runner's saving passes, since the lane is faster in raw seconds", () => {
+    const base = unitLane();
+    const hidden = new Map([...scaled(base, 0.85)].map(([k, s]) => [k, k === "tests/u50.test.ts" ? s + 40 : s]));
+    expect(budget.compareLane(base, hidden, budget.LANES.unit)).toMatchObject({ verdict: "within-budget", netFaster: true, overUnits: [] });
   });
 
   it("a small lane whose three heaviest tests slow by the whole lane's time still fails; the upper quartile does not absorb it", () => {
@@ -270,6 +322,15 @@ describe("compareLane", () => {
     expect(r.measuredFactor).toBe(1);
     expect(r.upperMeasuredFactor!).toBeGreaterThan(1);
     expect(r).toMatchObject({ laneOver: true, verdict: "over-budget" });
+  });
+
+  it("DELIBERATE BREAK: a lane under 120 s needs 40 s of excess, so one test's 39 s hiccup does not fail it, 41 s does (PR #2107 review)", () => {
+    const base = googleLane();
+    const bump = (extra: number) => new Map(Object.entries(base).map(([k, s], i) => [k, i === 0 ? s + extra : s]));
+    expect(budget.compareLane(base, bump(39), budget.LANES.google)).toMatchObject({ verdict: "within-budget", minDeltaSeconds: budget.POLICY.smallLaneMinDeltaSeconds });
+    expect(budget.compareLane(base, bump(41), budget.LANES.google)).toMatchObject({ verdict: "over-budget", laneOver: true });
+    // A lane at 120 s or more keeps its own minimum.
+    expect(budget.compareLane(forty(), localized(forty(), 0.21), budget.LANES.google)).toMatchObject({ verdict: "over-budget", minDeltaSeconds: budget.LANES.google.minDeltaSeconds });
   });
 
   it("KNOWN LIMIT: a slowdown spread over more than a quarter of the measurable units reads as runner speed, and over half past the band is not judged", () => {
@@ -290,12 +351,14 @@ describe("compareLane", () => {
     expect(budget.quantile([7], 0.75)).toBe(7);
   });
 
-  it("assumes the slowest runner when too few units can measure it, and needs the minimum absolute excess", () => {
+  it("DELIBERATE BREAK: with too few units to measure the runner, a lane up to 1.5x is judged at the slowest runner and one above is not judged (PR #2107 review)", () => {
     const small = { a: 4, b: 4, c: 4 };
-    const r = budget.compareLane(small, new Map([["a", 4], ["b", 4], ["c", 12]]), { minDeltaSeconds: 15, unitMinDeltaSeconds: null, selectsPerPr: false });
-    expect(r).toMatchObject({ measuredFactor: null, factor: budget.POLICY.factorBand[1], verdict: "within-budget" });
-    expect(budget.compareLane(small, new Map([["a", 4], ["b", 4], ["c", 40]]), { minDeltaSeconds: 15, unitMinDeltaSeconds: null, selectsPerPr: false }).verdict).toBe("over-budget");
-    expect(budget.compareLane({ a: 1 }, new Map([["a", 25]]), LANE).verdict).toBe("within-budget");
+    const at = (c: number) => budget.compareLane(small, new Map([["a", 4], ["b", 4], ["c", c]]), budget.LANES.mobile);
+    expect(at(9.88)).toMatchObject({ measuredFactor: null, factor: budget.POLICY.factorBand[1], verdict: "within-budget" });
+    expect(at(10.12)).toMatchObject({ measuredFactor: null, verdict: "not-judged" });
+    expect(at(40).verdict).toBe("not-judged");
+    expect(budget.PASSING_VERDICTS.has("not-judged")).toBe(true);
+    expect(budget.compareLane({ a: 1 }, new Map([["a", 25]]), LANE).verdict).toBe("not-judged");
   });
 
   it("leaves units with no baseline out of the ratio and lists them", () => {
@@ -350,17 +413,17 @@ describe("lane-time-budget CLI", () => {
 
   it("a test that failed once and passed on retry counts at its passing attempt, so it does not trip a small lane (PR #2107 review)", () => {
     const base = Object.fromEntries(GOOGLE.map((s, i) => [`google.spec.ts › [chromium] g${String(i).padStart(2, "0")}`, s]));
-    const retried = run("google", { "playwright-1.xml": flakyGoogleXml(5.5, 23, true) }, base);
+    const retried = run("google", { "playwright-1.xml": flakyGoogleXml(5.5, 45, true) }, base);
     expect(retried.code).toBe(0);
     expect(retried.out).toMatch(/WITHIN-BUDGET/);
     expect(budget.parseJUnit(flakyGoogleXml(5.5, 23, true)).units.get("google.spec.ts › [chromium] g11")).toBe(5.5);
-    // The same run written without includeRetries sums both attempts: one flaky test put this 49 s lane 47% over.
-    const summed = run("google", { "playwright-1.xml": flakyGoogleXml(5.5, 23, false) }, base);
+    // The same run written without includeRetries sums both attempts: one flaky test that timed out once put this 49 s lane 92% over.
+    const summed = run("google", { "playwright-1.xml": flakyGoogleXml(5.5, 45, false) }, base);
     expect(summed.code).toBe(1);
     expect(summed.out).toMatch(/The lane total is over budget/);
   });
 
-  it("prints the seconds to commit for an intended slowdown: now divided by the measured runner factor, or raw when it is not measured", () => {
+  it("prints the seconds to commit for an intended slowdown: now divided by the factor the rule applied", () => {
     const base = unitLane();
     const slow = new Map([...scaled(base, 1.25)].map(([k, s]) => [k, k === "tests/u49.test.ts" ? s * 1.5 : s]));
     const red = run("unit", { "vitest-unit.xml": vitestXml(Object.fromEntries(slow)) }, base);
@@ -368,10 +431,41 @@ describe("lane-time-budget CLI", () => {
     // 28.3 s x 1.25 runner x 1.5 = 53.1 s now; on the baseline's runner that is 28.3 x 1.5 = 42.5 s.
     expect(red.out).toMatch(/53\.1s vs 28\.3s x 1\.250 {2}set to 42\.5s {2}tests\/u49\.test\.ts/);
     expect(red.out).toMatch(/1 files are over budget on their own\. Make them faster\. When the slowdown is intended, set each slowed unit's entry in scripts\/ci\/lane-time-baseline\.json to its "set to" seconds above, in this PR\./);
-    const few = run("mobile", { "playwright-1.xml": playwrightXml({ a: 4, b: 4, c: 40 }) }, { "a.spec.ts › [chromium] a": 4, "a.spec.ts › [chromium] b": 4, "a.spec.ts › [chromium] c": 4 });
-    expect(few.code).toBe(1);
+    expect(red.out).toMatch(/"set to" is the seconds now \/ 1\.250, the factor the file rule applied/);
+    const few = run("mobile", { "playwright-1.xml": playwrightXml({ a: 4, b: 4, c: 9 }) }, { "a.spec.ts › [chromium] a": 4, "a.spec.ts › [chromium] b": 4, "a.spec.ts › [chromium] c": 4 });
+    expect(few.code).toBe(0);
     expect(few.out).toMatch(/runner factor 1\.500, assumed: only 3 baselined units take >= 1s, fewer than the 10 needed/);
-    expect(few.out).toMatch(/set to 40\.0s {2}a\.spec\.ts › \[chromium\] c/);
+    expect(few.out).toMatch(/set to 6\.0s {2}a\.spec\.ts › \[chromium\] c/);
+  });
+
+  it("DELIBERATE BREAK: on a runner faster than the band, \"set to\" divides by the 0.9 floor the rule applied, never the measured median (PR #2107 review)", () => {
+    const base = unitLane();
+    const fast = new Map([...scaled(base, 0.8)].map(([k, s]) => [k, k === "tests/u50.test.ts" ? s + 70 : s]));
+    const red = run("unit", { "vitest-unit.xml": vitestXml(Object.fromEntries(fast)) }, base);
+    expect(red.code).toBe(1);
+    // 29.4 x 0.8 + 70 = 93.5 s now: / 0.9 = 103.9 s, where the measured median 0.8 would print 116.9 s.
+    expect(red.out).toMatch(/median ratio 0\.800/);
+    expect(red.out).toMatch(/93\.5s vs 29\.4s x 0\.900 {2}set to 103\.9s {2}tests\/u50\.test\.ts/);
+    expect(red.out).not.toMatch(/set to 116\.9s/);
+  });
+
+  it("passes a lane with too few units to measure the runner above 1.5x its baseline, with a notice", () => {
+    const base = { "a.spec.ts › [chromium] a": 4, "a.spec.ts › [chromium] b": 4, "a.spec.ts › [chromium] c": 4 };
+    const unread = run("mobile", { "playwright-1.xml": playwrightXml({ a: 8, b: 8, c: 40 }) }, base);
+    expect(unread.code).toBe(0);
+    expect(unread.out).toMatch(/NOT-JUDGED/);
+    expect(unread.out).toMatch(/runner not measured: only 3 baselined units take >= 1s, fewer than the 10 needed, and the lane reads 4\.667x its baseline/);
+    expect(unread.out).toMatch(/this run is not judged and the step passes/);
+  });
+
+  it("says when the lane is at or under its baseline in raw seconds, and lists no file as over", () => {
+    const base = dbLane();
+    const current = new Map(Object.entries(base).map(([k, s]) => [k, k === "tests/db/h00.db.test.ts" ? s * 1.1 : s * 0.6]));
+    const ok = run("db", { "vitest-db.xml": vitestXml(Object.fromEntries(current)) }, base);
+    expect(ok.code).toBe(0);
+    expect(ok.out).toMatch(/WITHIN-BUDGET/);
+    expect(ok.out).toMatch(/the lane is at or under its baseline in raw seconds .*, so nothing in it is over budget/);
+    expect(ok.out).toMatch(/0 over/);
   });
 
   it("passes a runner above the band with a notice instead of a red, and says when a fast runner is judged at the floor", () => {

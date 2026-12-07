@@ -13,6 +13,9 @@ export const BASELINE_PATH = fileURLToPath(new URL("./lane-time-baseline.json", 
 // Constraint: the lane total uses the median ratio; the upper quartile alone hid +30-100% slowdowns.
 // Constraint: files use the upper quartile, since sped-up files drag the median down (PR #2107 review).
 // Constraint: a lane total also fails only above the upper quartile, for the same speed-up reason.
+// Constraint: a lane at or under its baseline in raw seconds is never over budget (PR #2107 review).
+// Constraint: an unmeasured runner leaves a lane above the band unjudged, as it reads as a slow runner.
+// Constraint: one Playwright test moved up to 38 s in green Dec 2026 runs; a small lane needs 40 s.
 export const POLICY = Object.freeze({
   threshold: 0.2,
   floorSeconds: 1,
@@ -20,6 +23,8 @@ export const POLICY = Object.freeze({
   runnerQuantile: 0.5,
   upperQuantile: 0.75,
   factorBand: Object.freeze([0.9, 1.5]),
+  smallLaneSeconds: 120,
+  smallLaneMinDeltaSeconds: 40,
 });
 
 // Constraint: Playwright tests are judged as a lane total only; one test moved 61 s between green runs.
@@ -147,24 +152,26 @@ export function compareLane(baseline, current, lane, policy = POLICY) {
   const factor = clamp(measuredFactor);
   const upperMeasuredFactor = measure(policy.upperQuantile);
   const upperFactor = upperMeasuredFactor === null ? hi : Math.max(lo, upperMeasuredFactor);
+  const minDeltaSeconds = baseSeconds < policy.smallLaneSeconds ? Math.max(lane.minDeltaSeconds, policy.smallLaneMinDeltaSeconds) : lane.minDeltaSeconds;
+  const netFaster = baseSeconds > 0 && currentSeconds <= baseSeconds;
+  const rawRatio = baseSeconds > 0 ? currentSeconds / baseSeconds : null;
   const expectedSeconds = baseSeconds * factor;
   const upperExpectedSeconds = baseSeconds * upperFactor;
   const excessSeconds = currentSeconds - expectedSeconds;
   const ratio = baseSeconds > 0 ? currentSeconds / expectedSeconds : null;
-  const normalised = (cur) => cur / (measuredFactor ?? 1);
-  const against = (f) =>
-    matched.map((m) => ({ ...m, excess: m.cur - m.base * f, normalised: normalised(m.cur) })).sort((a, b) => b.excess - a.excess);
+  const against = (f) => matched.map((m) => ({ ...m, excess: m.cur - m.base * f, normalised: m.cur / f })).sort((a, b) => b.excess - a.excess);
   const byExcess = against(factor);
   const overUnits =
-    lane.unitMinDeltaSeconds === null
+    lane.unitMinDeltaSeconds === null || netFaster
       ? []
       : against(upperFactor).filter((m) => m.cur > m.base * upperFactor * (1 + policy.threshold) && m.excess >= lane.unitMinDeltaSeconds);
   const laneOver =
-    ratio !== null && ratio > 1 + policy.threshold && excessSeconds >= lane.minDeltaSeconds && currentSeconds > upperExpectedSeconds;
+    !netFaster && ratio !== null && ratio > 1 + policy.threshold && excessSeconds >= minDeltaSeconds && currentSeconds > upperExpectedSeconds;
   const runnerOutOfBand = measuredFactor !== null && measuredFactor > hi;
+  const runnerUnreadable = measuredFactor === null && rawRatio !== null && rawRatio > hi;
   const facts = {
     matched: matched.length,
-    minDeltaSeconds: lane.minDeltaSeconds,
+    minDeltaSeconds,
     unitMinDeltaSeconds: lane.unitMinDeltaSeconds,
     unbaselined,
     baseSeconds,
@@ -178,6 +185,8 @@ export function compareLane(baseline, current, lane, policy = POLICY) {
     upperExpectedSeconds,
     excessSeconds,
     ratio,
+    rawRatio,
+    netFaster,
     laneOver,
     overUnits,
     worst: byExcess.slice(0, 10),
@@ -187,6 +196,7 @@ export function compareLane(baseline, current, lane, policy = POLICY) {
   }
   if (ratio === null) return { verdict: lane.selectsPerPr ? "no-comparable-time" : "unmatched", ...facts };
   if (runnerOutOfBand) return { verdict: "runner-too-slow", ...facts };
+  if (runnerUnreadable) return { verdict: "not-judged", ...facts };
   return { verdict: laneOver || overUnits.length > 0 ? "over-budget" : "within-budget", ...facts };
 }
 
@@ -205,24 +215,36 @@ export function describe(laneName, result, policy = POLICY) {
     lines.push(`  lane: ${fmt(result.currentSeconds)} now over ${result.matched} baselined units vs ${fmt(result.baseSeconds)} baseline.`);
     return lines.join("\n");
   }
+  if (result.verdict === "not-judged") {
+    lines.push(
+      `  runner not measured: only ${result.factorKeys} baselined units take >= ${policy.floorSeconds}s, fewer than the ${policy.minFactorKeys} needed, and the lane reads ${result.rawRatio.toFixed(3)}x its baseline.` +
+        ` Above ${policy.factorBand[1]}x a slow runner cannot be told from a slowed lane, so this run is not judged and the step passes.`,
+    );
+    lines.push(`  lane: ${fmt(result.currentSeconds)} now over ${result.matched} baselined units vs ${fmt(result.baseSeconds)} baseline.`);
+    return lines.join("\n");
+  }
   lines.push(
     result.measuredFactor === null
-      ? `  runner factor ${result.factor.toFixed(3)}, assumed: only ${result.factorKeys} baselined units take >= ${policy.floorSeconds}s, fewer than the ${policy.minFactorKeys} needed to measure it, so the slowest runner in the band ${policy.factorBand.join("-")} is assumed`
+      ? `  runner factor ${result.factor.toFixed(3)}, assumed: only ${result.factorKeys} baselined units take >= ${policy.floorSeconds}s, fewer than the ${policy.minFactorKeys} needed to measure it, so the slowest runner in the band ${policy.factorBand.join("-")} is assumed; the lane total can then fail only above ${policy.factorBand[1]}x its baseline, which is not judged, so this reading is a notice`
       : `  runner factor ${result.factor.toFixed(3)} (median ratio ${result.measuredFactor.toFixed(3)}) and upper-quartile factor ${result.upperFactor.toFixed(3)} (${result.upperMeasuredFactor.toFixed(3)}), over ${result.factorKeys} units >= ${policy.floorSeconds}s; the runner factor is kept within ${policy.factorBand.join("-")}, the upper quartile only floored at ${policy.factorBand[0]}`,
   );
   lines.push(
     `  lane: ${fmt(result.currentSeconds)} now over ${result.matched} baselined units vs ${fmt(result.baseSeconds)} baseline x ${result.factor.toFixed(3)} = ${fmt(result.expectedSeconds)}: ${pct}, excess ${fmt(result.excessSeconds)}.` +
       ` Fails above ${limit} and +${result.minDeltaSeconds}s while also above ${fmt(result.baseSeconds)} x ${result.upperFactor.toFixed(3)} = ${fmt(result.upperExpectedSeconds)}${result.laneOver ? ": OVER" : ""}`,
   );
+  if (result.netFaster) {
+    lines.push(`  the lane is at or under its baseline in raw seconds (${fmt(result.currentSeconds)} <= ${fmt(result.baseSeconds)}), so nothing in it is over budget, whatever the factors read`);
+  }
   if (result.measuredFactor !== null && result.measuredFactor < policy.factorBand[0]) {
     lines.push(`  runner faster than the band: judged at its floor ${policy.factorBand[0]}, which is lenient, never stricter`);
   }
   if (result.unitMinDeltaSeconds !== null) {
     lines.push(`  each file fails above ${limit} and +${result.unitMinDeltaSeconds}s over its baseline x ${result.upperFactor.toFixed(3)}: ${result.overUnits.length} over`);
     for (const u of result.overUnits) lines.push(`    ${fmt(u.excess).padStart(8)}  ${fmt(u.cur)} vs ${fmt(u.base)} x ${result.upperFactor.toFixed(3)}  set to ${fmt(u.normalised)}  ${u.key}`);
+    if (result.overUnits.length) lines.push(`    "set to" is the seconds now / ${result.upperFactor.toFixed(3)}, the factor the file rule applied`);
   }
   if (result.worst.length) {
-    lines.push(`  largest excess over baseline x ${result.factor.toFixed(3)}; "set to" is the seconds now / ${result.measuredFactor === null ? "1 (runner not measured)" : `${result.measuredFactor.toFixed(3)} (measured runner)`}:`);
+    lines.push(`  largest excess over baseline x ${result.factor.toFixed(3)}; "set to" is the seconds now / ${result.factor.toFixed(3)}, the factor the lane rule applied:`);
     for (const w of result.worst.slice(0, 10)) lines.push(`    ${fmt(w.excess).padStart(8)}  ${fmt(w.cur)} vs ${fmt(w.base)}  set to ${fmt(w.normalised)}  ${w.key}`);
   }
   if (result.unbaselined.length) {
@@ -248,7 +270,7 @@ export function describe(laneName, result, policy = POLICY) {
   return lines.join("\n");
 }
 
-export const PASSING_VERDICTS = new Set(["within-budget", "no-comparable-time", "runner-too-slow"]);
+export const PASSING_VERDICTS = new Set(["within-budget", "no-comparable-time", "runner-too-slow", "not-judged"]);
 
 export function loadBaseline(file = BASELINE_PATH) {
   const doc = JSON.parse(readFileSync(file, "utf8"));

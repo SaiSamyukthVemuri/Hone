@@ -353,13 +353,21 @@ job is required (storage-photos and webkit are not). Runner speed alone put unch
 lanes at 0.59x to 1.76x their baseline (median per-unit ratio; upper quartile up to
 1.96x; Dec 2026 main and PR runs), so it is read from the per-unit time ratios and
 divided out, within a band. A runner whose median reading is above the band is too
-slow to judge: the step passes with a notice, never a red. One below the band is
-judged at the band's floor, which is lenient. The median judges the lane total. The
-upper quartile judges each Vitest file, and a failing lane total must exceed it too,
-so a PR that speeds up most files cannot make the unchanged ones read slow; it is
-floored at the band but never capped, since a cap only makes a red easier. A slowdown
-spread over more than a quarter of a lane's units reads as runner speed, and one that
-lifts the median above the band is not judged at all. Playwright tests are judged only
+slow to judge: the step passes with a notice, never a red. A lane with too few timed
+units to read the runner is judged as if on the band's slowest runner, and one slower
+than that is not judged, so such a lane (mobile, a smoke-only shard) gives a notice,
+never a red. One below the band is judged at the band's floor, which is lenient. The
+median judges the lane total. The upper quartile judges each Vitest file, and a
+failing lane total must exceed it too; it is floored at the band but never capped,
+since a cap only makes a red easier. Two hard gates hold whatever those readings say:
+a lane at or under its baseline in raw seconds is never over budget, and a lane with
+a small baseline needs more excess than any one Playwright test moved in green runs,
+so google and mobile fail only when slowed by most of their own length. Known limits:
+a PR that speeds up most of a lane's files while the lane stays slower in raw seconds
+can still make unchanged files read slow; on a runner faster than the baseline's, a
+slowdown smaller than the runner's saving passes; a slowdown spread over more than a
+quarter of a lane's units reads as runner speed, and one that lifts the median above
+the band is not judged at all. Playwright tests are judged only
 as a lane total, and a test that passed on retry counts only its passing attempt
 (`includeRetries` on each Playwright config's JUnit reporter). Tests new since the
 baseline are listed, not budgeted, but new cases in an existing Vitest file count. For
