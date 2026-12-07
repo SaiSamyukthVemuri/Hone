@@ -1344,8 +1344,8 @@ export async function runSessionPaymentCharge(args: {
       },
     );
   } catch (err) {
-    // Constraint: a refused retry says nothing about a lost first send, so it is never terminal.
-    const refusedRetry = sends > 1 && !(err instanceof Stripe.errors.StripeCardError)
+    // Constraint: a refusal after any earlier send of this key says nothing about that send, so it is never terminal.
+    const refusedRetry = (sends > 1 || claim.result !== "claimed") && !(err instanceof Stripe.errors.StripeCardError)
       && !(err as { payment_intent?: unknown }).payment_intent;
     if (
       err instanceof Stripe.errors.StripeError &&
