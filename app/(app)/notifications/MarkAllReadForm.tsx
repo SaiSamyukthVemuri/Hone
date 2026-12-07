@@ -6,17 +6,14 @@ import { actionFailureMessage } from "@/lib/actions/action-result";
 
 type MarkAllResult = { ok: true; updated: number } | { ok: false; error: string };
 
-// HON-124 item 20. "Mark all read" used to fire and show nothing if it failed. The page keeps this component mounted, so the result stays
-// visible after the unread count drops to zero (the button then goes away, the confirmation does not). Confirms only after ok.
 export function MarkAllReadForm({ action, unreadCount }: { action: () => Promise<MarkAllResult>; unreadCount: number }) {
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
-  const [pending, startTransition] = useTransition(); // component-owned, so a redirect thrown from the action would reach Next's boundary
+  const [pending, startTransition] = useTransition();
   const submitting = useRef(false);
   return (
     <>
       {unreadCount > 0 ? (
         <form
-          // The server action stays attached directly (the post still reaches it before hydration or without JS); with JS the handler prevents that post and reads the result.
           action={action as unknown as (formData: FormData) => Promise<void>}
           onSubmit={(event) => {
             event.preventDefault();

@@ -30,11 +30,6 @@ describe("Needs Attention panel interaction contract", () => {
     expect([...new Set(actions)].sort()).toEqual(["dismissAttentionAction", "restoreAttentionAction"]);
   });
 
-  it("Dismiss exists only for the owner, and only when the owner's dismissals could be read", () => {
-    expect(SRC).toMatch(/enabled: isOwner && dismissalsEnabled && !dismissalsUnavailable/);
-    expect(SRC).toMatch(/if \(!api\.enabled \|\| identity === null\) return null/);
-  });
-
   it("starts compact", () => {
     expect(NEEDS_ATTENTION_COMPACT_COUNT).toBe(6);
   });

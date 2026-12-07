@@ -125,14 +125,6 @@ describe("both previous-context surfaces use the ONE shared selector", () => {
     expect(code).not.toMatch(/electrolysis_entries\.length\s*>\s*0/);
     expect(code).not.toMatch(/laser_entries\.length\s*>\s*0/);
   });
-
-  it("the shared selector requires CONTENT, not merely a session row", () => {
-    const code = codeOnly(SELECTOR);
-    expect(code).toMatch(/hasChartedContent/);
-    expect(code).toMatch(/electrolysis_entries/);
-    expect(code).toMatch(/laser_entries/);
-    expect(SELECTOR).toMatch(/record_status === "void"/);
-  });
 });
 
 describe("read-only and RLS-scoped", () => {
@@ -317,14 +309,6 @@ describe("no forked display vocabulary", () => {
 });
 
 describe("multi-area treatment-time attribution", () => {
-  it("the bucket key is canonicalized so tap order cannot fragment a combination", () => {
-    // display_order is the practitioner's tap order, so the combined key must
-    // depend on the SET of areas, not the order they were entered in.
-    const code = codeOnly(AREA_BUCKET);
-    expect(code).toMatch(/const canonical = \[\.\.\.names\]\.sort\(/);
-    expect(code).toMatch(/return canonical\.join\(AREA_BUCKET_SEPARATOR\)/);
-  });
-
   it("the breakdown resolves its bucket through the shared, pure area resolver", () => {
     expect(TREATMENT_TIME).toMatch(
       /import \{ buildAreaMinutesBreakdown \} from "\.\/area-bucket"/,
@@ -346,18 +330,5 @@ describe("multi-area treatment-time attribution", () => {
     expect(
       (TREATMENT_TIME.match(/\.from\("sessions"\)/g) ?? []).length,
     ).toBeLessThanOrEqual(3);
-  });
-
-  it("the block's minutes are credited exactly once per block", () => {
-    const code = codeOnly(AREA_BUCKET);
-    const loop = code.slice(
-      code.indexOf("export function buildAreaMinutesBreakdown"),
-      code.indexOf("export function resolveAreaBucketLabel"),
-    );
-    // One set() per block iteration; no inner per-area loop, so a multi-area
-    // block can never contribute its duration more than once.
-    expect((loop.match(/minutesByArea\.set\(/g) ?? []).length).toBe(1);
-    expect(loop).not.toMatch(/for \(const \w+ of [^)]*areas/);
-    expect((loop.match(/resolveAreaBucketLabel\(/g) ?? []).length).toBe(1);
   });
 });

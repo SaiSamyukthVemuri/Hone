@@ -1,26 +1,3 @@
-// Fitzpatrick skin-typing scoring helper.
-//
-// Reads the ten Fitzpatrick intake answers (each stored as a string
-// numeric "0".."4" in client_intake_forms.responses) and computes:
-//   * total score (0..40)
-//   * estimated type per the source form's bands:
-//       0..7   -> I
-//       8..16  -> II
-//       17..25 -> III
-//       26..30 -> IV
-//       > 30   -> V-VI
-//
-// Returns null when any answer is missing or malformed (e.g. an older
-// intake submitted before this PR's section was added). Pure compute;
-// no I/O. Safe to call from the practitioner intake review render
-// path -- old records simply show "not completed" instead of crashing.
-//
-// The estimate is intentionally NOT auto-synced to the clinical
-// `clients.fitzpatrick_type` column. Self-reported answers are an
-// intake estimate, not a clinical assessment; the practitioner sets
-// the canonical type manually after evaluating the client. See the
-// "Client profile sync decision" in the PR body.
-
 export const FITZ_QUESTION_KEYS = [
   "fitz_eye_color",
   "fitz_natural_hair_color",

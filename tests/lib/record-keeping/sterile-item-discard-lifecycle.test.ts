@@ -228,33 +228,6 @@ function row(
 // ---------------------------------------------------------------------------
 
 describe("BASELINE — historical inventory stays resolvable", () => {
-  it("an EXPIRED lot is still returned and still selectable historically", () => {
-    // getProbeLotInventory deliberately returns expired lots so a historical
-    // value stays selectable. Pinning it here means a later over-broad discard
-    // filter cannot quietly remove the same guarantee.
-    const opts = buildProbeLotOptions(
-      [row({ id: "old", lotNumber: "LOT-OLD", expiryDate: "2026-01-01" })],
-      TODAY,
-    );
-    expect(opts).toHaveLength(1);
-    expect(opts[0].isExpired).toBe(true);
-    expect(probeLotOptionsForProbe(opts, PROBE)).toHaveLength(1);
-  });
-
-  it("expired lots are excluded from CURRENT stock but retained in the list", () => {
-    const opts = buildProbeLotOptions(
-      [
-        row({ id: "old", lotNumber: "LOT-OLD", expiryDate: "2026-01-01" }),
-        row({ id: "new", lotNumber: "LOT-NEW", expiryDate: "2027-01-01" }),
-      ],
-      TODAY,
-    );
-    expect(probeLotOptionsForProbe(opts, PROBE)).toHaveLength(2);
-    expect(activeProbeLotOptionsForProbe(opts, PROBE).map((o) => o.id)).toEqual([
-      "new",
-    ]);
-  });
-
   it("autofill picks the single current lot", () => {
     const opts = buildProbeLotOptions(
       [

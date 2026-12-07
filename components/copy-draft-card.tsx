@@ -23,13 +23,6 @@ import type { CopyAreaDraft } from "@/lib/sessions/whole-session-copy";
 
 const CUSTOM_DETAIL_MAX = 60;
 
-// One EPHEMERAL, editable copy-preview card. It edits a CopyAreaDraft entirely in
-// the parent's React state via onChange, it performs ZERO server actions and
-// ZERO database writes. It reuses the SAME shared widgets/constants/mode-gating
-// as the block charting form (MultiAreaEditor, ProbePicker, ELECTROLYSIS_MODES,
-// MACHINE_FREQUENCIES, APILUS_MODALITIES_BY_MODE, resolveModeSections) so the two
-// never drift. Performed treatment time is intentionally NOT editable here,
-// today's minutes stay blank and are never copied.
 export function CopyDraftCard({
   draft,
   onChange,
@@ -42,18 +35,12 @@ export function CopyDraftCard({
   const idp = useId();
   const s = draft.setup;
   const sections = resolveModeSections(s.mode);
-  // Mirror the charting form's modality-level rule (block-setup-form.tsx): OmniBlend
-  // has NO thermolysis duration. Gate the duration input on !isOmniblend and clear
-  // any typed value when the practitioner switches to OmniBlend, so a reviewed copy
-  // card can't persist a thermolysis duration on an OmniBlend entry.
   const isOmniblend = s.apilusModality === "Omniblend";
 
   function patchSetup(patch: Partial<CopyAreaDraft["setup"]>) {
     onChange({ ...draft, setup: { ...draft.setup, ...patch } });
   }
 
-  // Changing mode re-gates the card the same way the data layer does, so an
-  // off-mode value never lingers in the UI (the server re-gates regardless).
   function setMode(mode: string) {
     const next = resolveModeSections(mode);
     onChange({
@@ -67,7 +54,6 @@ export function CopyDraftCard({
         thermolysisDurationSeconds: next.showThermo ? draft.setup.thermolysisDurationSeconds : "",
         galvanicMa: next.showGalv ? draft.setup.galvanicMa : "",
         galvanicDurationSeconds: next.showGalv ? draft.setup.galvanicDurationSeconds : "",
-        // galvanic_intensity_percent is retired, no card field to re-gate.
         unitsOfLye: next.showGalv ? draft.setup.unitsOfLye : "",
       },
     });
@@ -102,14 +88,12 @@ export function CopyDraftCard({
         </button>
       </div>
 
-      {/* Areas + laterality: shared MultiAreaEditor. */}
       <MultiAreaEditor
         value={draft.areas.map((a) => ({ area: a.area, laterality: a.laterality }) as BlockArea)}
         onChange={setAreas}
         idPrefix={`${idp}-areas`}
       />
 
-      {/* Custom-area detail. */}
       <label className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Area detail (optional)</span>
         <input
@@ -122,7 +106,6 @@ export function CopyDraftCard({
         />
       </label>
 
-      {/* Mode. */}
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Mode</span>
         <div className="flex flex-wrap gap-1.5">
@@ -141,7 +124,6 @@ export function CopyDraftCard({
         </div>
       </div>
 
-      {/* Machine frequency. */}
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Machine frequency</span>
         <div className="flex flex-wrap gap-1.5">
@@ -162,7 +144,6 @@ export function CopyDraftCard({
         </div>
       </div>
 
-      {/* Apilus modality + energy (thermo/blend only). */}
       {sections.showModality && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1.5">
@@ -171,8 +152,6 @@ export function CopyDraftCard({
               value={s.apilusModality}
               onChange={(e) => {
                 const next = e.target.value;
-                // OmniBlend has no thermolysis duration: clear it on switch so a
-                // now-hidden reading can't be committed (mirrors the charting form).
                 patchSetup({
                   apilusModality: next,
                   ...(next === "Omniblend" ? { thermolysisDurationSeconds: "" } : {}),
@@ -204,11 +183,6 @@ export function CopyDraftCard({
         </div>
       )}
 
-      {/* MACHINE ORDER (Chloe): energy level, then the complete galvanic group
-          (units of lye → duration → mA), then thermolysis (duration → intensity
-          → pulse count → pulse delay). Same order as the charting forms; the
-          canonical list lives in lib/sessions/reading-field-order.ts. */}
-      {/* Galvanic readings (galv/blend). */}
       {sections.showGalv && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1.5">
@@ -236,7 +210,6 @@ export function CopyDraftCard({
               className={READING_INPUT_CLS}
             />
           </label>
-          {/* The galvanic intensity reading is RETIRED (Phase A): no field here. */}
           <label className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">Galvanic mA</span>
             <input
@@ -253,7 +226,6 @@ export function CopyDraftCard({
         </div>
       )}
 
-      {/* Thermolysis readings (thermo/blend). */}
       {sections.showThermo && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     {!isOmniblend && (
@@ -284,8 +256,6 @@ export function CopyDraftCard({
               className={READING_INPUT_CLS}
             />
           </label>
-          {/* Pulse control lives INSIDE the thermolysis section (Phase A): pulse
-              is a thermolysis concept, shown only for thermo/blend. */}
           <label className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">Thermolysis pulse count</span>
             <input
@@ -296,7 +266,6 @@ export function CopyDraftCard({
               value={s.pulseCount}
               onChange={(e) => {
                 const v = e.target.value;
-                // single pulse clears the delay (UI mirror of the data-layer rule)
                 patchSetup({ pulseCount: v, ...(Number(v) > 1 ? {} : { pulseDelay: "" }) });
               }}
               data-testid={`copy-draft-${draft.key}-pulse-count`}
@@ -320,10 +289,6 @@ export function CopyDraftCard({
         </div>
       )}
 
-      {/* Pulse control moved INSIDE the thermolysis section above (Phase A:
-          pulse is thermolysis-specific, shown only for thermo/blend). */}
-
-      {/* Probe: shared ProbePicker (server derives decomposition from the key). */}
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Probe</span>
         <ProbePicker

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 // Review 3778160194 — the same read-failure class as 3777890267, in the
 // batched DISPLAY loader.
@@ -298,20 +298,40 @@ describe("read failure is UNAVAILABLE, never an affirmative payment fact", () =>
     expect(await stateFor()).toBe("chargeable");
   });
 
-  it("the unavailable surface renders no Checkout and claims nothing", () => {
-    const CELL = readFileSync(
-      join(process.cwd(), "components/appointment-checkout-cell.tsx"),
-      "utf8",
+  async function renderCell(paymentState: string) {
+    vi.resetModules();
+    vi.doMock("@/components/checkout-button", () => ({
+      CheckoutButton: () => createElement("button", { "data-stub": "checkout" }, "Checkout"),
+    }));
+    vi.doMock("@/components/billed-payment-entry", () => ({
+      BilledPaymentEntry: () => createElement("button", { "data-stub": "billed" }),
+      billedEntryState: () => null,
+    }));
+    vi.doMock("@/components/dashboard-checkout-entry", () => ({
+      DashboardCheckoutEntry: ({ children }: { children: unknown }) => children,
+    }));
+    const { AppointmentCheckoutCell } = await import("@/components/appointment-checkout-cell");
+    return renderToStaticMarkup(
+      createElement(AppointmentCheckoutCell, {
+        appointmentId: "appt-1",
+        status: "completed",
+        paymentState: paymentState as never,
+      }),
     );
-    const idx = CELL.indexOf('paymentState === "unavailable"');
-    expect(idx).toBeGreaterThan(-1);
-    const branch = CELL.slice(idx, CELL.indexOf("// chargeable or no_session", idx));
-    expect(branch.length).toBeGreaterThan(100);
-    expect(branch).toMatch(/Payment status unavailable/);
-    expect(branch).not.toMatch(/CheckoutButton/);
-    expect(branch).not.toMatch(/No payment required|Paid|Processing|Refunded/);
-    // and the branch precedes the Checkout fallback
-    expect(CELL.indexOf("CheckoutButton", idx)).toBeGreaterThan(idx);
+  }
+
+  it("the unavailable surface renders no Checkout and claims nothing", async () => {
+    const html = await renderCell("unavailable");
+    expect(html).toContain('data-testid="appointment-payment-unavailable"');
+    expect(html).toContain("Payment status unavailable");
+    expect(html).not.toContain('data-stub="checkout"');
+    expect(html).not.toMatch(/No payment required|Paid|Processing|Refunded|Not paid yet/);
+  });
+
+  it("the fallback states it is contrasted with do render Checkout", async () => {
+    expect(await renderCell("chargeable")).toContain('data-stub="checkout"');
+    expect(await renderCell("no_session")).toContain('data-stub="checkout"');
+    expect(await renderCell("no_session")).not.toContain("Not paid yet");
   });
 });
 

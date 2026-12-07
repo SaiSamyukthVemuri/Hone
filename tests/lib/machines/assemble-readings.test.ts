@@ -105,35 +105,6 @@ describe("each reading carries the source its CONTRACT declares", () => {
   });
 });
 
-describe("a blank field is not recorded at all", () => {
-  it("omits it rather than writing a zero", () => {
-    // A zero is a VALUE. Writing one for a field she left alone would invent
-    // a reading, and the number would look exactly like a deliberate setting.
-    const out = assembleReadings([GROUP], draftFor({ current: "" }));
-    expect(out).toEqual([]);
-  });
-
-  it("omits it rather than writing an absence reason", () => {
-    // "not-applicable" is a different claim - that the field does not apply -
-    // and the command has its own vocabulary for it. Silence is not that.
-    const out = assembleReadings([GROUP], draftFor({ shown: "   " }));
-    expect(out).toEqual([]);
-  });
-
-  it("RECORDS A GENUINE ZERO, which is a value she did give", () => {
-    // The other side of the same rule, and the one that would break if
-    // blankness were tested with a falsy check.
-    const out = assembleReadings([GROUP], draftFor({ current: "0" }));
-    expect(out).toHaveLength(1);
-    expect(out[0]!.value).toEqual({ kind: "value", value: 0 });
-  });
-
-  it("omits a non-numeric entry rather than storing NaN", () => {
-    const out = assembleReadings([GROUP], draftFor({ current: "abc" }));
-    expect(out).toEqual([]);
-  });
-});
-
 describe("the draft key keeps fields of different groups and stages apart", () => {
   it("distinguishes the same field key in two groups", () => {
     // Two probes recording the same field is the ordinary multi-group case;

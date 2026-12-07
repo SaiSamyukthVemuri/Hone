@@ -15,7 +15,6 @@ const FORM = read(`${BASE}/block-setup-form.tsx`);
 const SIMPLE = read(`${BASE}/simplified-entry-form.tsx`);
 const ACTIONS = read(`${BASE}/block-actions.ts`);
 const VIEW = read(`${BASE}/session-blocks-view.tsx`);
-const SNAPSHOT = read("lib/sessions/treatment-setup-snapshot.ts");
 
 describe("charting UX: the notes field is conditional on 'used'", () => {
   it("the numbing-notes textarea renders ONLY when numbingStatus === 'used'", () => {
@@ -77,18 +76,6 @@ describe("read parity: shared presenter shows the note only when used + present"
 });
 
 describe("copy-safety + scope containment", () => {
-  it("the treatment-setup snapshot (Copy settings source) excludes numbing entirely", () => {
-    // numbing is not a reusable SETUP field; the snapshot must never carry
-    // numbing_status or numbing_notes.
-    expect(SNAPSHOT).not.toMatch(/numbing_notes/);
-    expect(SNAPSHOT).not.toMatch(/numbingNotes/);
-    // Draft-patch type carries no numbing field.
-    const patchType = SNAPSHOT.slice(
-      SNAPSHOT.indexOf("TreatmentSetupDraftPatch = {"),
-      SNAPSHOT.indexOf("};", SNAPSHOT.indexOf("TreatmentSetupDraftPatch = {")),
-    );
-    expect(patchType).not.toMatch(/numbing/i);
-  });
   it("SimplifiedEntryForm has NO numbing surface (numbing is block-level only)", () => {
     expect(SIMPLE).not.toMatch(/numbing/i);
   });

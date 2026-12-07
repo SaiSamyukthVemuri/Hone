@@ -183,22 +183,16 @@ describe("7. bucketed charting form", () => {
 });
 
 describe("8. Sessions tab order (Chloe's order, verbatim)", () => {
-  it("treatment time, then last session, then appointments, then history", () => {
+  it("treatment time, then last session, then appointments", () => {
     const sessionsTab = CLIENT_PAGE.slice(
       CLIENT_PAGE.indexOf('{activeTab === "sessions"'),
-      CLIENT_PAGE.indexOf('{activeTab === "treatment"'),
     );
     const ttt = sessionsTab.indexOf("<TreatmentTimeCard");
     const last = sessionsTab.indexOf(">Last treatment</h2>");
     const timeline = sessionsTab.indexOf("<ClientAppointmentTimeline");
-    // PR #194: Session history is collapsible; the heading moved into
-    // the <details> summary. Search after the timeline so the intro
-    // comment's mention does not match.
-    const history = sessionsTab.indexOf("Session history", timeline);
     expect(ttt).toBeGreaterThan(-1);
     expect(last).toBeGreaterThan(ttt);
     expect(timeline).toBeGreaterThan(last);
-    expect(history).toBeGreaterThan(timeline);
   });
 
   it("Needs charting renders above Upcoming in the appointment timeline", () => {

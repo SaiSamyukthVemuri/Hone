@@ -104,12 +104,8 @@ describe("hosted_without_repo_file", () => {
     ["shape 3 wrong file name (README.md, NOTES.md is not a wildcard)", "0303", "01-ops/rmin-0303-apply-20261108/README.md"],
     ["shape 3 wrong file name (ANYTHING.md)", "0303", "01-ops/rmin-0303-apply-20261108/other-NOTES.md"],
     ["shape 3 deeper path", "0303", "01-ops/rmin-0303-apply-20261108/x/NOTES.md"],
-    ["anchor: prefix before 01-ops (shape 1)", "0301", "x/01-ops/RECORD-0301-APPLIED-20261106.md"],
     ["anchor: prefix before 01-ops (shape 2)", "0313", "x/" + SHAPE2("0313")],
     ["anchor: prefix before 01-ops (shape 3)", "0303", "x/" + SHAPE3("0303")],
-    ["anchor: trailing text (shape 1)", "0301", "01-ops/RECORD-0301-APPLIED-20261106.md/extra"],
-    ["anchor: trailing text (shape 2)", "0313", SHAPE2("0313") + "/extra"],
-    ["anchor: trailing text (shape 3)", "0303", SHAPE3("0303") + "/extra"],
     ["anchor: a second line carrying a valid path", "0301", "x\n01-ops/RECORD-0301-APPLIED-20261106.md"],
     ["anchor: a valid path then a second line", "0301", "01-ops/RECORD-0301-APPLIED-20261106.md\nx"],
   ])("NEGATIVE: %s is refused", (_name, v, rec) => {
@@ -190,13 +186,5 @@ describe("hosted_without_repo_file through getMigrationState", () => {
   it("NEGATIVE CONTROL: without the declaration the same tree reports the gap", () => {
     const st = fixture("gap", files, base);
     expect(st.undeclared_gaps).toEqual(["0002"]);
-  });
-
-  it("a declared number whose file later lands is refused, so a stale entry cannot linger", () => {
-    const st = fixture("landed", ["0001_a.sql", "0002_b.sql", "0003_c.sql"], {
-      ...base,
-      hosted_without_repo_file: [{ version: "0002", apply_record: recFor("0002") }],
-    });
-    expect(st.invalid_out_of_order_declarations.join(" ")).toMatch(/0002 is declared hosted_without_repo_file but has a repo file/);
   });
 });

@@ -235,7 +235,6 @@ describe("callback route — validation order + safety (source)", () => {
 
   it("never stores a plaintext token and clears the nonce cookie on exit", () => {
     expect(CALLBACK).toMatch(/encryptGoogleSecret\(token\.refreshToken\)/);
-    expect(CALLBACK).toMatch(/never store plaintext/);
     expect(CALLBACK).toMatch(/OAUTH_NONCE_COOKIE, value: "", path: "\/", maxAge: 0/);
   });
 

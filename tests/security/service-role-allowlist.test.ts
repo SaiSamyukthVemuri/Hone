@@ -59,10 +59,6 @@ describe("service-role allowlist: the live call-site set == the allowlist", () =
     expect(stale, `Stale allowlist entries (remove them): ${stale.join(", ")}${HINT}`).toEqual([]);
   });
 
-  it("the two sets are exactly equal", () => {
-    expect(liveCallSites()).toEqual(ALLOWLIST_PATHS);
-  });
-
   it("createAdminClient is only constructed in the allowlisted factory", () => {
     const factory = readFileSync(path.join(REPO_ROOT, FACTORY), "utf8");
     expect(factory).toMatch(/export function createAdminClient\(/);

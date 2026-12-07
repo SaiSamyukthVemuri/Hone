@@ -5,12 +5,6 @@ import type {
   TreatmentIntelligence,
 } from "@/lib/sessions/treatment-intelligence";
 
-// PR #210: Client Treatment Intelligence Summary, rendered on the
-// client profile Overview tab. Strictly recorded-history language:
-// "historically", "commonly recorded", "latest recorded", "watch
-// note". No superlatives, no causal or outcome claims, no advice
-// wording. Missing values render "Not recorded"; nothing is invented.
-
 function NotRecorded() {
   return <span className="text-neutral-400">Not recorded</span>;
 }
@@ -84,13 +78,6 @@ export function TreatmentIntelligenceCard({
   unavailable,
 }: {
   intelligence: TreatmentIntelligence;
-  // CLIN-01-B. TRUE only when the session_blocks read behind this card FAILED.
-  // The page builds a `blocks: []` intelligence value BEFORE that read, and
-  // `blocks: []` is byte-identical to what a client with no charted history
-  // yields: every stat renders as a known zero and `charted` renders "No
-  // charted treatment history yet.". Checked before `intelligence.charted` for
-  // that reason. An unavailable read must never be converted back into a
-  // known-empty clinical result.
   unavailable: boolean;
 }) {
   const o = intelligence.overall;

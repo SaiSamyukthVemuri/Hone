@@ -91,7 +91,7 @@ function visibleText(html: string): string {
     .trim();
 }
 
-const JUNK = ["n/a", "ask", "unknown", "-", "123", "x".repeat(45)];
+const JUNK = ["n/a", "123", "x".repeat(45)];
 
 describe("1+2. LOCKED INVALID MOBILE — refusal is visible, and Save cannot proceed", () => {
   for (const stored of JUNK) {

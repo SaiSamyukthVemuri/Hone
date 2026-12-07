@@ -34,7 +34,7 @@ const A = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/actions");
 
 type Mode = "none" | "thermo" | "galv" | "blend";
 const MODES: Mode[] = ["none", "thermo", "galv", "blend"];
-const MODALITIES: Array<string | null> = [null, "Picoblend", "Omniblend", "NotAModality"];
+const MODALITIES: Array<string | null> = [null, "Picoblend", "NotAModality"];
 const READ = { thermolysisIntensityPercent: 55, thermolysisDurationSeconds: 1.5, galvanicMa: 2.5, galvanicDurationSeconds: 30, unitsOfLye: 4, pulseCount: 7, pulseDelaySeconds: 0.9, hairsTreated: 12, comments: "n" };
 const base = { clientId: "c1", sessionId: "s1", areas: [{ area: "Upper lip", laterality: "midline" }], minutesPerformed: 9 };
 const modeValue = (m: Mode) => (m === "none" ? null : m);

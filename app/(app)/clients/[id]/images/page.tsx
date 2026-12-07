@@ -29,10 +29,6 @@ import { photoConsentSummary } from "@/lib/consent/signed-record";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { clientPortraitEnabled } from "@/lib/images/portrait-policy";
 
-// PR #271. Practitioner-only treatment images. Gated by the app shell's
-// requirePractitionerWithStudio layout; data is loaded with the RLS client
-// scoped to the resolved studio. Image bytes are NEVER served here, only
-// metadata; viewing mints a short-TTL signed URL via a server action.
 export const dynamic = "force-dynamic";
 
 export default async function ClientImagesPage({
@@ -56,17 +52,9 @@ export default async function ClientImagesPage({
   if (clientErr) throw new Error(`db_error:${dbErrorCode(clientErr)}`);
   if (!client) notFound();
 
-  // PR #274: also select the existing context links (session_id /
-  // session_block_id) and embed the attached session block's structured area
-  // fields (primary_area / side / custom_area_detail) so each card can show
-  // treatment-context tags. Display-only, no schema change; raw IDs are turned
-  // into labels server-side and never sent to the client.
   const { data: images, error: imgErr } = await supabase
     .from("treatment_images")
     .select(
-      // sessions ( started_at ) is a read-only embed (via the session_id FK)
-      // so the gallery can title a photo with its SESSION date instead of the
-      // raw filename. Display-only; no schema/security change.
       "id, original_filename, created_at, storage_bucket, storage_path, session_id, session_block_id, practitioner_note, capture_stage, sessions ( started_at, record_status ), session_blocks ( primary_area, side, custom_area_detail )",
     )
     .eq("studio_id", studio.id)
@@ -75,12 +63,6 @@ export default async function ClientImagesPage({
     .order("created_at", { ascending: false });
   if (imgErr) throw new Error(`db_error:${dbErrorCode(imgErr)}`);
 
-  // PR #273: server-side preview signing. Ownership is already verified (the
-  // RLS client load above is scoped to this studio + client). Short-TTL signed
-  // URLs are returned ONLY in this response, never stored in the DB, never
-  // public. storage_path stays server-side; only the signed URL reaches the
-  // client. A failed sign yields previewUrl=null → the card shows
-  // "Image not available" but keeps the date label + context tags + Archive.
   const meta = (images ?? []) as Array<{
     id: string;
     original_filename: string | null;
@@ -97,8 +79,6 @@ export default async function ClientImagesPage({
       | null;
     session_blocks: SessionBlockAreaInput | SessionBlockAreaInput[];
   }>;
-  // Migration 0128: batch-load the structured areas for every attached block so
-  // each photo's area tag shows the full multi-area set + laterality.
   const photoAreasByBlock = await getSessionBlockAreasByBlockIds(
     meta
       .map((m) => m.session_block_id)
@@ -110,9 +90,6 @@ export default async function ClientImagesPage({
     meta.map(async (m) => {
       let previewUrl: string | null = null;
       let thumbUrl: string | null = null;
-      // Trust boundary (PR #276): only sign a path that binds to this studio +
-      // client; a forged/malformed row yields previewUrl=null ("Image not
-      // available") instead of being signed.
       const pathOk = validateTreatmentImagePath({
         expectedStudioId: studio.id,
         rowStudioId: studio.id,
@@ -121,9 +98,6 @@ export default async function ClientImagesPage({
         storagePath: m.storage_path,
       }).ok;
       if (pathOk) {
-        // PERF-IMG-03. The ORIGINAL is always signed, unconditionally. It is the
-        // clinical record and the guaranteed fallback, so nothing about the
-        // derivative may make it unavailable.
         try {
           const { data } = await admin.storage
             .from(TREATMENT_IMAGES_BUCKET)
@@ -135,22 +109,6 @@ export default async function ClientImagesPage({
         } catch {
           previewUrl = null;
         }
-        // The grid derivative is signed SECOND, only as an optimisation, and
-        // ONLY IF THE ORIGINAL WAS SUCCESSFULLY SIGNED.
-        //
-        // That `previewUrl` guard is the load-bearing part: a derivative's
-        // authorization must never EXCEED the original's. Without it, an
-        // original whose signing failed would still hand the browser a working
-        // signed URL to derived clinical image content — the grid would not
-        // render it (availability keys off the original), but the URL would
-        // have been minted and shipped, which is authorization the original
-        // never obtained.
-        //
-        // VALIDATE FIRST, DERIVE SECOND: the key is derived from the path that
-        // just passed validateTreatmentImagePath, so it carries that same
-        // studio/client binding and no separate authorization is invented here.
-        // Rows uploaded before this change have no derivative; createSignedUrl
-        // fails for a missing object and thumbUrl simply stays null.
         const thumbPath = previewUrl
           ? buildTreatmentImageThumbPath(m.storage_path)
           : null;
@@ -165,12 +123,9 @@ export default async function ClientImagesPage({
           }
         }
       }
-      // Embedded to-one can arrive as an object or a single-element array.
       const rawBlock = Array.isArray(m.session_blocks)
         ? (m.session_blocks[0] ?? null)
         : (m.session_blocks ?? null);
-      // Migration 0128: attach the structured area set (keyed by the photo's
-      // session_block_id) so the tag shows every treated area, not just the first.
       const block: SessionBlockAreaInput = rawBlock
         ? {
             ...rawBlock,
@@ -182,27 +137,18 @@ export default async function ClientImagesPage({
       const session = Array.isArray(m.sessions)
         ? (m.sessions[0] ?? null)
         : (m.sessions ?? null);
-      // Compute labels server-side; only labels (never raw IDs) reach the client.
       return {
         id: m.id,
         clientScope: m.session_id == null && m.session_block_id == null,
-        // 0232: only a photo linked to a visit can carry a capture-stage label,
-        // and never one on a LEGACY finalized/void session (0159 retired the
-        // signed-record system; that artifact stays immutable).
         visitPhoto:
           m.session_id != null &&
           session?.record_status !== "finalized" &&
           session?.record_status !== "void",
         captureStage: m.capture_stage ?? null,
-        // Session date of the attached session (null for client-scope photos),
-        // used as the human card title in place of the raw filename.
         sessionDate: session?.started_at ?? null,
-        // PR #307: practitioner note/caption shown under the photo (null = none).
         note: m.practitioner_note ?? null,
         createdAt: m.created_at,
         previewUrl,
-        // Null whenever no derivative could be signed; the grid then renders
-        // previewUrl (the original) exactly as it did before this change.
         thumbUrl,
         scopeLabel: treatmentPhotoScopeLabel({
           sessionId: m.session_id,
@@ -213,11 +159,6 @@ export default async function ClientImagesPage({
     }),
   );
 
-  // PR #284: recent sessions (with their blocks' area fields) for the
-  // attach-at-upload context selector. RLS-client + studio/client scoped, so a
-  // practitioner only ever sees their own studio's sessions for this client.
-  // Only ids + display labels reach the client; the upload action re-validates
-  // every submitted id server-side. Bounded to keep the dropdown small.
   const { data: sessionRows, error: sessErr } = await supabase
     .from("sessions")
     .select(
@@ -229,8 +170,6 @@ export default async function ClientImagesPage({
     .limit(12);
   if (sessErr) throw new Error(`db_error:${dbErrorCode(sessErr)}`);
   type EmbeddedBlock = { id: string } & NonNullable<SessionBlockAreaInput>;
-  // Migration 0128: batch-load structured areas for every block in the selector
-  // so each option shows the full multi-area set + laterality.
   const optionAreasByBlock = await getSessionBlockAreasByBlockIds(
     (sessionRows ?? []).flatMap((s) => {
       const raw = s.session_blocks;
@@ -260,8 +199,6 @@ export default async function ClientImagesPage({
     };
   });
 
-  // P1-A: at-a-glance photo-consent status, right where photos are handled.
-  // null = the studio has no active photo-consent template (no banner).
   const photoConsentState = await getPhotoConsentStateForClient(studio.id, id);
   const photoConsent = photoConsentState ? photoConsentSummary(photoConsentState) : null;
 

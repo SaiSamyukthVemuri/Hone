@@ -22,8 +22,6 @@ import { FEE_ITEM_STATE_LABEL, VISIT_STATE_LABEL, balanceText, moneyLineTexts, v
 import { MONEY_LABELS, REFUND_PENDING_LABEL, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
 import { PrintButton } from "./print-button";
 
-// The printable statement. The same document as the screen, in one plain table that prints cleanly. The app's header, navigation and footer are
-// hidden by the print stylesheet below (it exists only while this page is mounted). A fixed label says what this is NOT, until issued invoices exist.
 export const PRINT_CSS = `
 @media print {
   /* the app shell's header, footer and navigation go; the statement's OWN header (marked) stays */
@@ -39,15 +37,11 @@ export type StatementPrintViewProps = {
   offDocumentWithMoney: number;
   backHref: string;
   format: (cents: number) => string;
-  /** The studio's IANA timezone ("America/Toronto"); the paper says "Toronto time". Absent: the line leaves it out. */
   timezone?: string | null;
-  /** The studio's payment currency ("cad"); the paper says "CAD" once in its header. Absent: the line leaves it out. */
   currency?: string | null;
-  /** The month's label ("November 2026"), for the scope line of a one-month statement. Absent: the document's own scope label is used. */
   monthLabel?: string | null;
 };
 
-/** The paper's payment lines for one visit: "Card · Collected · $120.00" for collected money; every other line (a refund, a waiver, a still-owing note, an unresolved or unreadable one) keeps its full verified wording. */
 function paymentLines(v: DocumentVisit, format: (c: number) => string): string[] {
   const out: string[] = [];
   for (const l of v.lines) {
@@ -70,12 +64,11 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
   const off = offDocumentMoneyNotice(offDocumentWithMoney);
   const byId = new Map(doc.visits.map((v) => [v.appointmentId, v]));
   const awaiting = doc.awaiting.map((a) => byId.get(a.appointmentId)).filter((v): v is DocumentVisit => v !== undefined);
-  // Latest first, as the approved paper. A DISPLAY order only: the document and the CSV keep their own order.
   const visits = [...doc.visits].sort(latestFirst);
   const meta = [`${doc.totals.visitCount} ${doc.totals.visitCount === 1 ? "visit" : "visits"}`, cityTime(timezone), currency ? currency.toUpperCase() : null].filter(Boolean).join(" · ");
   const scope = monthLabel && doc.scope.kind === "month" ? monthLabel : scopeLabel(doc.scope);
   const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), doc.awaiting.length, refundPendingCents(doc));
-  const amt = (cents: number) => splitCurrency(format(cents)).amount; // the currency is stated once, in the header line
+  const amt = (cents: number) => splitCurrency(format(cents)).amount;
 
   return (
     <div className="space-y-5 text-fg">

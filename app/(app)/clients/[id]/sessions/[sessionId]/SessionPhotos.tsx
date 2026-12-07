@@ -4,24 +4,6 @@ import Link from "next/link";
 import type { SessionPhoto } from "./session-photos";
 import { useGridPhotoRecovery } from "@/lib/images/use-grid-photo-recovery";
 
-// FETT photos (HON-43): the photos attached to this visit, on the visit's own
-// chart page, so before/after photos sit with the treatment they document.
-// Read-only: adding, captioning and archiving stay on the Photos tab, which
-// this links to. Renders nothing when the visit has no photos.
-//
-// Loading is EAGER on purpose (Codex P1 4301862700): the URLs live 60 s, and a
-// lazy image below the fold could be requested only after its URL expired.
-// Each cell runs the SAME bounded recovery as the Photos-tab grid (#913,
-// lib/images/grid-photo-recovery.ts): derivative, then original, re-minting an
-// EXPIRED URL once per variant (a chart left open, or restored from the router
-// cache), and only then the "reload" note, never a broken image.
-//
-// 0232: photos are GROUPED by their capture-stage label into STACKED sections,
-// "Before", "After" and "Other" (unlabelled), in that order, each its own grid;
-// an empty section is not shown, and when nothing is labelled the visit keeps
-// one plain grid. The sections are stacked on purpose: a paired, column-by-
-// column view is a comparison feature, which is deferred (PR #273 boundary,
-// pinned by tests/app/clients/treatment-photos-preview.test.ts).
 const GROUPS = [
   { key: "before", heading: "Before" },
   { key: "after", heading: "After" },
@@ -76,10 +58,6 @@ function PhotoGrid({ clientId, photos }: { clientId: string; photos: SessionPhot
 }
 
 function SessionPhotoCell({ clientId, photo: p }: { clientId: string; photo: SessionPhoto }) {
-  // The SHARED bounded recovery (lib/images/use-grid-photo-recovery.ts): an
-  // abortable GET to the signed-url route (never a server action), one retry
-  // on a timed-out or rejected re-mint, then terminal; the hydration-window
-  // check. Identical to the Photos grid and the ID photo.
   const { state, imgRef, onError } = useGridPhotoRecovery({
     previewUrl: p.url,
     thumbUrl: p.thumbUrl,

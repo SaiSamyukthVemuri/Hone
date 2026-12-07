@@ -1,38 +1,12 @@
 import "server-only";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 
-// Shared read-only payment status presenter (PR A of the app-wide
-// smart-payment-status plan). ONE place derives payment state and the copy
-// that describes it, so surfaces stop making static payments-are-off /
-// coming-later claims that drift from reality.
-//
-// Design rules:
-//   * Pure derivation over data the caller already holds: this module runs
-//     NO queries, calls NO Stripe SDK, and never writes. Unit-testable
-//     without a database.
-//   * Runtime mode comes from the DEPLOYMENT (inferStripeLivemode()), never
-//     from a nullable row (a not-yet-connected studio has no row; deriving
-//     mode from the row rendered "Test mode" on a live deployment: the
-//     row-null bug this PR fixes).
-//   * A studio is never called "ready" for charging unless charges_enabled
-//     AND payouts_enabled are BOTH true for the current mode. Charges
-//     without payouts is a WARNING, not ready.
-//   * Per-ROW artifacts (cards, attempts, refunds, receipts) must badge
-//     from the row's own stripe_livemode (see modeBadgeForRow) never from
-//     the runtime.
-
-// ---------------------------------------------------------------------------
-// 1. Runtime mode (deployment-level; env-derived)
-// ---------------------------------------------------------------------------
 export type RuntimeMode = "test" | "live";
 
 export function currentRuntimeMode(): RuntimeMode {
   return inferStripeLivemode() ? "live" : "test";
 }
 
-// ---------------------------------------------------------------------------
-// 2. Studio Connect capability (from the CURRENT-mode settings row)
-// ---------------------------------------------------------------------------
 export type ConnectCapability =
   | "not_connected"
   | "onboarding_started"
@@ -42,8 +16,6 @@ export type ConnectCapability =
   | "unknown";
 
 export type ConnectStatusInput = {
-  // The current-mode studio_payment_settings row as surfaced by
-  // get_studio_payment_settings_display; null = no row for this mode.
   accountStatus: string | null;
   chargesEnabled: boolean;
   payoutsEnabled: boolean;
@@ -52,7 +24,7 @@ export type ConnectStatusInput = {
 export function deriveConnectCapability(
   input: ConnectStatusInput | undefined,
 ): ConnectCapability {
-  if (input === undefined) return "unknown"; // read error, never all-clear
+  if (input === undefined) return "unknown";
   if (input === null) return "not_connected";
   const status = input.accountStatus;
   if (status === null) return "not_connected";
@@ -64,12 +36,9 @@ export function deriveConnectCapability(
   }
   if (status === "rejected") return "charges_disabled";
   if (status === "enabled" && !input.chargesEnabled) return "charges_disabled";
-  return "onboarding_started"; // pending / restricted, charges not enabled
+  return "onboarding_started";
 }
 
-// Headline + detail for the Settings → Payments status banner. Live-ready
-// and test-ready wording per the approved copy list; payouts-pending is a
-// warning and NEVER says ready.
 export function connectBannerCopy(
   mode: RuntimeMode,
   capability: ConnectCapability,
@@ -120,9 +89,6 @@ export function connectBannerCopy(
   };
 }
 
-// ---------------------------------------------------------------------------
-// 3. Portal card-on-file capability (first blocker wins)
-// ---------------------------------------------------------------------------
 export type PortalCardCapability =
   | "needs_connect"
   | "needs_authorization_template"
@@ -136,8 +102,6 @@ export function derivePortalCardCapability(args: {
   publishableKeyOk: boolean;
 }): PortalCardCapability {
   if (args.connect === "unknown") return "unknown";
-  // SetupIntents need an onboarded account (status enabled), not payouts:
-  // charges_enabled_payouts_pending and ready both permit card save.
   const connectOk =
     args.connect === "ready" ||
     args.connect === "charges_enabled_payouts_pending";
@@ -152,8 +116,6 @@ export function derivePortalCardCapability(args: {
 export function portalCardCopy(capability: PortalCardCapability): string {
   switch (capability) {
     case "available":
-      // Available means AVAILABLE, never "when card-on-file becomes
-      // available".
       return "Portal card-on-file is available. Clients can sign the card authorization and save a card in the client portal.";
     case "needs_connect":
       return "Portal card-on-file is not available yet: finish Stripe Connect onboarding first.";
@@ -166,16 +128,9 @@ export function portalCardCopy(capability: PortalCardCapability): string {
   }
 }
 
-// The publishable-key gate for a studio now lives in lib/stripe/studio-publishable-key.ts (HON-90): the key is the studio's PLATFORM's.
-
-// ---------------------------------------------------------------------------
-// 4. Public booking card collection: OFF today; single source of truth so
-//    every surface flips together the day a real setting ships.
-// ---------------------------------------------------------------------------
 export type BookingCardCollection = "off" | "on";
 
 export function bookingCardCollection(): BookingCardCollection {
-  // No setting exists yet; booking-time collection is off product-wide.
   return "off";
 }
 
@@ -185,9 +140,6 @@ export function bookingCardCopy(state: BookingCardCollection): string {
     : "Booking-time card collection is on.";
 }
 
-// ---------------------------------------------------------------------------
-// 5. Manual fee capability: configuration vs charging, made explicit.
-// ---------------------------------------------------------------------------
 export type ManualFeeCapability = "not_configured" | "configured_but_hold";
 
 export function deriveManualFeeCapability(args: {
@@ -200,16 +152,11 @@ export function deriveManualFeeCapability(args: {
 }
 
 export function manualFeeCopy(capability: ManualFeeCapability): string {
-  // Fees are never automatic and settings never charge; amounts are
-  // configuration only. "Money is not charged here" stays on the fee card.
   return capability === "configured_but_hold"
     ? "Manual fee amounts are configured. Fees are never charged automatically. A practitioner runs each fee explicitly, and only against a saved, authorized card."
     : "Manual fee amounts are not configured. Setting an amount is configuration only; saving it does not charge anyone.";
 }
 
-// ---------------------------------------------------------------------------
-// 7. Per-row payment record mode, ALWAYS the row's own stripe_livemode.
-// ---------------------------------------------------------------------------
 export type PaymentRecordBadge = "Live" | "Test" | "Unknown";
 
 export function modeBadgeForRow(

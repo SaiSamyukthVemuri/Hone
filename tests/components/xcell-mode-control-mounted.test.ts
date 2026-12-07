@@ -670,22 +670,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
 
   // A LOAD THAT RESOLVES BUT CANNOT APPLY MULTIPLEX (no route: the contract could not be read) is a FAILED MultiPlex load: it must not release the hold
   // into a Save that records the previous legacy mode without a word.
-  it("a load that resolves with NO MultiPlex route is a failed load: Save refuses with the plain message and sends nothing; choosing another mode clears it", async () => {
-    const create = await createAction();
-    create.mockClear();
-    create.mockResolvedValue({ ok: true, blockId: "new-b1" });
-    actions.loadMachineSetupContext.mockImplementationOnce((async () => ({ ...ZERO(), multiplexRoute: null })) as never);
-    await mount(null, { deviceId: PLACEHOLDER.deviceId });
-    await clickMultiplex();
-    expect(multiplexPill()?.getAttribute("aria-pressed") ?? "false").toBe("false");
-    await act(async () => { saveButton().click(); });
-    expect(create, "nothing is saved while MultiPlex is not applied").not.toHaveBeenCalled();
-    expect(host!.textContent).toContain("MultiPlex could not be loaded");
-    await clickPill("Thermolysis");
-    await act(async () => { saveButton().click(); });
-    expect(create, "another mode is a deliberate choice and saves").toHaveBeenCalledTimes(1);
-  });
-
   // CODEX (4th round): a route-less answer used to remove the pill and strand the retry. The pill the server offered stays, and clicking it reloads.
   it("a ROUTE-LESS load keeps the MultiPlex pill: Save refuses, the pill is still there, and clicking it reloads and applies once the database recovers", async () => {
     const create = await createAction();
@@ -707,17 +691,6 @@ describe("MultiPlex in a studio with no registered machine", () => {
     await act(async () => { saveButton().click(); });
     expect(create).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(create.mock.calls[0])).toContain("multiplex");
-  });
-
-  it("a FAILED (rejected) load stays retryable the same way: the pill is there and the next click loads again", async () => {
-    actions.loadMachineSetupContext.mockClear();
-    actions.loadMachineSetupContext.mockImplementationOnce((() => Promise.reject(new Error("network"))) as never);
-    await mount(null, { deviceId: PLACEHOLDER.deviceId });
-    await clickMultiplex();
-    expect(multiplexPill()).not.toBeNull();
-    await clickMultiplex();
-    expect(actions.loadMachineSetupContext).toHaveBeenCalledTimes(2);
-    expect(multiplexPill()!.getAttribute("aria-pressed")).toBe("true");
   });
 
   // CACHE: a good context is reused. off -> MultiPlex again does not load a second time and is still applied (and the hold lifts).

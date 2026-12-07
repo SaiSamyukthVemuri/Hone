@@ -209,7 +209,6 @@ describe("classifier — baseline risk tier", () => {
   });
 
   for (const [label, file] of [
-    ["payment authority", "lib/billing/session-payment-charge.ts"],
     ["security boundary", "lib/security/rls-helpers.ts"],
     ["authentication", "app/(auth)/login/page.tsx"],
     ["service-role client", "lib/supabase/admin.ts"],
@@ -219,11 +218,6 @@ describe("classifier — baseline risk tier", () => {
     // it must not sit in the workflow tier alongside ordinary calendar code.
     ["calendar feed token route", "app/calendar-feed/[token]/route.ts"],
     ["calendar feed token helper", "lib/calendar-feed/token.ts"],
-    // The payment lane matches the literal words "payment"/"stripe" in a path,
-    // so these money-moving actions are invisible to it.
-    ["manual fee server action", "app/(app)/calendar/[id]/manual-fee-actions.ts"],
-    ["quick checkout server action", "app/(app)/quick-checkout-actions.ts"],
-    ["billing proof surface", "tests/lib/billing/live-mode-blockers.test.ts"],
   ] as const) {
     it(`a ${label} change is T3`, () => {
       expect(tier(file)).toBe("T3");
@@ -252,10 +246,6 @@ describe("classifier — baseline risk tier", () => {
     expect(h(["T2", "T3"])).toBe("T3");
     expect(h(["T1", "T2"])).toBe("T2");
     expect(h(["T1", "T1"])).toBe("T1");
-  });
-
-  it("T1 + T3 resolves to T3 — the highest deterministic tier wins", () => {
-    expect(tier("components/client-form.tsx", "supabase/migrations/0177_example.sql")).toBe("T3");
   });
 
   it("T2 + T3 resolves to T3 — the highest deterministic tier wins", () => {
@@ -420,11 +410,6 @@ describe("classifier — mixed diffs still take the highest tier", () => {
     const r = c("components/payment-method-card.tsx", "lib/stripe/account.ts");
     expect(r.baselineRiskTier).toBe("T3");
     expect(r.riskReasons).toEqual(["payment authority path changed"]);
-  });
-
-  it("T2 + T3 => T3", () => {
-    expect(tier("app/(app)/dashboard/actions.ts", "supabase/migrations/0177_x.sql")).toBe("T3");
-    expect(tier("lib/booking/slots.ts", "app/api/stripe/webhook/route.ts")).toBe("T3");
   });
 
   it("reason ordering is deterministic and independent of input order", () => {

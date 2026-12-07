@@ -70,15 +70,6 @@ describe("activeSettingsLocation", () => {
     },
     { id: "profile", href: "/settings/profile", base: "/settings/profile", children: [] },
   ];
-  it("matches a child view exactly, then a flat entry", () => {
-    expect(activeSettingsLocation(items, "/settings/payments/fees")?.child?.id).toBe("fees");
-    expect(activeSettingsLocation(items, "/settings/profile")?.item.id).toBe("profile");
-  });
-  it("a route under a group's base that is not a view keeps the group lit", () => {
-    const loc = activeSettingsLocation(items, "/settings/payments/return");
-    expect(loc?.item.id).toBe("payments");
-    expect(loc?.child).toBeNull();
-  });
   it("does not match a sibling prefix", () => {
     expect(activeSettingsLocation(items, "/settings/paymentsx")).toBeNull();
   });

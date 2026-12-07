@@ -1,36 +1,5 @@
 import localFont from "next/font/local";
 
-// SELF-HOSTED FONTS. These modules replace the three `next/font/google`
-// calls that made `next build` depend on a live fetch from
-// fonts.googleapis.com / fonts.gstatic.com. That fetch failed often enough in
-// CI to produce repeated false reds on deterministic commits.
-//
-// The .woff2 files in this directory are the EXACT bytes the previous
-// next/font/google build downloaded and served from /_next/static/media, so
-// rendering is unchanged rather than merely similar. Provenance and per-file
-// sha256 are recorded in FONTS.md. Both families are SIL OFL 1.1; the full
-// notices are served from public/fonts/LICENSE-*.txt, because clause 2 requires
-// the licence to accompany the copies a BROWSER receives and only the .woff2
-// files are emitted here.
-//
-// WHY ONE CALL PER SUBSET: Google serves one variable .woff2 per
-// unicode-range subset, and `next/font/local` applies `declarations` to
-// every `src` entry of a call, so a single call cannot give two files
-// different unicode-ranges. Every call here declares the SAME `font-family`,
-// so the faces compose into one family exactly as the Google-served CSS did.
-// Only the latin call of each family carries the CSS variable, the preload and
-// the metric-adjusted fallback; the rest contribute @font-face rules only.
-//
-// WEIGHTS ARE DELIBERATELY NOT A RANGE. The root layout declares Inter
-// 400/500 only while the marketing surface declares 400/500/600/700.
-// Collapsing to a "400 700" variable range would start rendering TRUE 600 and
-// 700 in the authenticated app, where the browser currently matches the 500
-// face and synthesises bold. That would be a visual change.
-
-
-// --------------------------------------------------------------------------
-// Inter 400 + 500 - the app-wide body/UI face, exposed as --font-inter.
-// --------------------------------------------------------------------------
 export const interLatin = localFont({
   src: [
     { path: "./inter-latin.woff2", weight: "400", style: "normal" },
@@ -158,20 +127,6 @@ export const interGreekExt = localFont({
   ],
 });
 
-// --------------------------------------------------------------------------
-// Fraunces 400 + 700, normal AND italic - the display face, exposed as
-// --font-fraunces. Google paired Fraunces with a Times New Roman metric
-// fallback, not Arial, so that pairing is preserved here.
-//
-// NOTE: roughly 40 surfaces ASK for this face via `font-[var(--font-fraunces)]`
-// and none of them get it, on this branch or on production. Tailwind v4 reads
-// `font-[...]` as font-WEIGHT, so that class compiles to
-// `font-weight: var(--font-fraunces)` - an invalid weight, silently dropped -
-// and never sets font-family. The face is loaded and preloaded but never
-// rendered. That is a pre-existing defect, unchanged by self-hosting, and
-// deliberately NOT fixed here: fixing it would restyle ~40 surfaces from sans
-// to serif, which is a product decision, not a build fix. See FONTS.md.
-// --------------------------------------------------------------------------
 export const frauncesLatin = localFont({
   src: [
     { path: "./fraunces-latin.woff2", weight: "400", style: "normal" },
@@ -281,8 +236,6 @@ export const frauncesItalicVietnamese = localFont({
   ],
 });
 
-/** Inter 400/500. Exposes --font-inter. */
 export const inter = interLatin;
 
-/** Fraunces 400/700 normal+italic. Exposes --font-fraunces. */
 export const fraunces = frauncesLatin;

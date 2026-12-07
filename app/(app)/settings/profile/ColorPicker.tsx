@@ -19,7 +19,7 @@ export function ColorPicker({ initialColor }: Props) {
     if (token === selected || pending) return;
     setError(null);
     const previous = selected;
-    setSelected(token); // optimistic
+    setSelected(token);
     const fd = new FormData();
     fd.set("color", token);
     startTransition(async () => {

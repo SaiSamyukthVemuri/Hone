@@ -24,22 +24,6 @@ import { saveIntakeStepAction, submitIntakeAction } from "./actions";
 
 type Responses = Record<string, unknown>;
 
-// The consent forms are a wizard-LOCAL phase that follows step 5. It is
-// deliberately NOT a sixth step: `client_intake_forms.current_step` is bounded
-// by the questionnaire (1..TOTAL_STEPS) and every other surface: the assisted
-// editor's clamp, the hand-off, findMissingRequiredAnswers, reads that
-// contract. Persisting a 6 would be a schema change in all but name.
-//
-// So the phase lives only in this component's state, and every save it makes
-// persists `current_step = TOTAL_STEPS`. A client who abandons the intake on
-// the consent phase resumes on step 5 with their answers intact, which is
-// truthful: they have not completed the consent forms.
-
-// RETIRED (#518): this component used to attach a versioned electrolysis
-// acknowledgement claim to every save and submit. The acknowledgement is no
-// longer collected (#529's real studio consent forms replaced it) so the
-// claim is gone and the browser no longer sends anything under that key.
-//
 type Props = {
   questionnaireSnapshot: unknown;
   token: string;
@@ -48,9 +32,6 @@ type Props = {
   initialResponses: Responses;
   initialRevision: string | null;
   alreadySubmitted: boolean;
-  // The studio's live treatment/photo consent forms, resolved server-side.
-  // Empty when the studio has none live: the wizard then behaves exactly as
-  // it did before this feature: step 5 submits.
   consentForms: RenderedConsentForm[];
 };
 
@@ -78,13 +59,6 @@ export function IntakeWizard({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [savingError, setSavingError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
-  // The client's consent choices, keyed by template id.
-  //
-  // Seeded EMPTY, deliberately. A resumed draft may carry stored consent
-  // entries, but re-checking a box on the client's behalf because a previous
-  // session did is exactly the auto-acceptance this feature must not have,
-  // and the stored entry may be against a version that has since changed. The
-  // client re-reads the current text and answers again.
   const [consentAnswers, setConsentAnswers] = useState<
     Record<string, IntakeConsentResponse>
   >({});
@@ -93,9 +67,6 @@ export function IntakeWizard({
   const hasConsentPhase = consentForms.length > 0;
   const lastPhase = hasConsentPhase ? CONSENT_PHASE : TOTAL_STEPS;
 
-  // Attach the consent claims to whatever the wizard is about to send.
-  // Applied on top of the acknowledgement claim so both carve-outs travel
-  // together on every save and on submit.
   function withConsentClaims(base: Responses): Responses {
     if (!hasConsentPhase) return base;
     return {
@@ -117,9 +88,6 @@ export function IntakeWizard({
   ) {
     setConsentAnswers((prev) => {
       const next = { ...prev };
-      // Unticking a treatment checkbox CLEARS the answer rather than
-      // recording a denial: a treatment consent has no "denied" state, and
-      // storing one would be a false record of what the client did.
       if (response === null) delete next[templateId];
       else next[templateId] = response;
       return next;
@@ -135,10 +103,6 @@ export function IntakeWizard({
   const onConsentPhase = step === CONSENT_PHASE;
   const current: Step | undefined = stepById(step, INTAKE_STEPS);
 
-  // Conditional visibility comes from the shared questionnaire authority in
-  // lib/intake/questions.ts. This component used to carry a private `isVisible`
-  // fork of the same predicate; the fork is gone so the practitioner-assisted
-  // editor and this wizard cannot disagree about which questions apply.
   const visibleQuestions = useMemo(
     () => visibleQuestionsForStep(step, responses, INTAKE_STEPS),
     [step, responses, INTAKE_STEPS],
@@ -177,8 +141,6 @@ export function IntakeWizard({
       const res = await saveIntakeStepAction({
         token,
         expectedRevision: revision,
-        // The consent phase is not a persisted step: leaving it saves against
-        // the last real questionnaire step.
         step: Math.min(nextStep, TOTAL_STEPS),
         responses: outbound(),
       });
@@ -200,7 +162,6 @@ export function IntakeWizard({
   }
 
   function goNext() {
-    // The consent phase validates consent, not questionnaire answers.
     if (step === CONSENT_PHASE) {
       const incomplete = findIncompleteConsentForms(
         consentForms,
@@ -234,8 +195,6 @@ export function IntakeWizard({
         const res = await saveIntakeStepAction({
           token,
         expectedRevision: revision,
-          // Entering the consent phase still persists TOTAL_STEPS, the DB
-          // step contract is unchanged by this feature.
           step: Math.min(nextStep, TOTAL_STEPS),
           responses: outbound(),
         });
@@ -250,7 +209,6 @@ export function IntakeWizard({
       return;
     }
 
-    // No consent phase for this studio: step 5 submits, exactly as before.
     submit();
   }
 
@@ -345,8 +303,6 @@ function StepIndicator({
   currentStep: number;
   showConsent: boolean;
 }) {
-  // The consent phase gets a column only when the studio actually has live
-  // forms, so a studio with none sees the unchanged five-column indicator.
   const columns: Array<{ id: number; shortLabel: string }> = [
     ...INTAKE_STEPS.map((s) => ({ id: s.id, shortLabel: s.shortLabel })),
     ...(showConsent

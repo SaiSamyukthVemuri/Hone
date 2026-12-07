@@ -4,25 +4,15 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button, type ButtonSize, type ButtonVariant } from "@/components/ui/button";
 import { copyText, selectElementText, COPY_FAILED_MESSAGE } from "@/lib/clipboard/copy-text";
 
-// HON-124 item 11. The shared copy control (extracted from the booking-link card).
-//   * Composes the Hone Button primitive, so it has the 44px touch floor, the focus ring and the press acknowledgement.
-//   * "Copied" is shown only AFTER the clipboard write succeeded.
-//   * On failure it says so in a polite live region and SELECTS the visible text (selectTargetId) so the person can copy by hand.
-//     The ANNOUNCEMENT clears after a few seconds; a revealed fallback field (revealOnFail, for a value shown nowhere else) does NOT:
-//     it stays until the person dismisses it or a retry succeeds, because someone still pressing and holding to copy must not lose it.
 type Props = {
   value: string;
   label?: string;
   copiedLabel?: string;
-  /** id of the element that shows the same text; selected when the write fails. */
   selectTargetId?: string;
-  /** The value is not shown anywhere else: on failure, show it in a read-only field (already selected) to copy by hand. */
   revealOnFail?: boolean;
-  /** Accessible name when the visible label is generic ("Copy"). */
   ariaLabel?: string;
   variant?: ButtonVariant;
   size?: ButtonSize;
-  /** Layout only (width, margin). Colour, height and focus come from the primitive. */
   className?: string;
 };
 
@@ -45,8 +35,6 @@ export function CopyButton({
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
-  // The revealed field (and its Dismiss button) unmounts; a focused element that unmounts drops focus to <body>, which strands a keyboard user
-  // (and escapes a modal's focus handling). Put focus back on the copy control, which is always mounted.
   function focusCopyButton() {
     requestAnimationFrame(() => document.getElementById(buttonId)?.focus());
   }
@@ -61,7 +49,6 @@ export function CopyButton({
     }
     else {
       if (revealOnFail && !selectTargetId) setRevealed(true);
-      // wait one frame so a revealed field exists before it is selected
       requestAnimationFrame(() => selectElementText(selectTargetId ? document.getElementById(selectTargetId) : revealRef.current));
     }
     timer.current = window.setTimeout(() => setAnnounce("idle"), ok ? 1500 : 6000);

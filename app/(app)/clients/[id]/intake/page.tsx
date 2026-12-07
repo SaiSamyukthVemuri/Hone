@@ -2,10 +2,6 @@ import { questionnaireForRow, QUESTIONNAIRE_HISTORY_UNAVAILABLE } from "@/lib/in
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import Link from "next/link";
-// RESP-CLIENT-INTAKE-01. Only the back control was in the measured slice; the
-// "view current intake" and "assisted intake" links below stay bare <Link> on
-// purpose — they were not measured, and converting them would be exactly the
-// blanket adoption this slice is scoped against.
 import { PendingLink } from "@/components/pending-link";
 import { notFound } from "next/navigation";
 import {
@@ -83,24 +79,11 @@ function renderResponse(q: Question, value: unknown, notes: unknown, noneValue: 
     const selected = (value as unknown[]).filter(
       (v): v is string => typeof v === "string",
     );
-    // When the client selected the exclusive "None" sentinel, the
-    // raw answer alone reads as a vague "None of these apply to me"
-    // with no context for the practitioner about WHAT was negated.
-    // We surface the negated option set inline so the review is
-    // self-contained: e.g. "None of these apply to me (out of:
-    // pregnancy, diabetes, thyroid disorder, ...)". First five
-    // non-None options shown; the remainder collapses to "+N more"
-    // so very long lists (e.g. medical_conditions has 14) don't
-    // dominate the review grid.
     if (selected.length === 1 && selected[0] === noneValue) {
       const noneLabel = optionLabel(q, noneValue);
       const others = (q.options ?? [])
         .filter((o) => o.value !== noneValue)
         .map((o) => o.label);
-      // The truncate/expand UI lives in a tiny client component so the
-      // practitioner can reveal the full negated list on demand
-      // without paging away. No data is fetched on expand; the option
-      // list is read from the current INTAKE_STEPS at render time.
       return <NoneAnswerSummary noneLabel={noneLabel} options={others} />;
     }
     return (
@@ -158,37 +141,20 @@ export default async function ClientIntakePage({
   if (clientErr) throw new Error(`db_error:${dbErrorCode(clientErr)}`);
   if (!client) notFound();
 
-  // Photo consent lives in the CLIENT PORTAL, not in the intake, so the
-  // practitioner reviewing an intake would otherwise have no way to see
-  // whether this client has granted or denied photo use, which is exactly the
-  // gap Chloe hit ("I can't see the answers to the consent forms"). Loaded
-  // here and rendered beside the intake's own consent record, clearly labelled
-  // as a different source. Null when the studio runs no photo consent form.
-  // EVERY live photo form, not just one: a studio may run more than one, and
-  // each is a separate question the client answers separately.
   const portalPhotos = await getPortalPhotoConsentsForPractitionerView(
     studio.id,
     id,
   );
 
-  // Full history powers the new IntakeHistoryList and the latest-vs-
-  // requested resolution below. Cheap: small per-client cardinality.
   const history = await getIntakeHistoryForClient(studio.id, id);
   const latest = history[0] ?? null;
 
-  // Default to latest; respect ?intake=<id> when the practitioner
-  // clicked a non-latest row in the history. Falls back to latest if
-  // the requested id is not in this client's history (deleted /
-  // wrong-studio / typo).
   let intake = latest;
   if (requestedIntakeId) {
     const match = history.find((h) => h.id === requestedIntakeId);
     if (match) {
       intake = match;
     } else {
-      // Best-effort lookup so a direct deep link still works as long
-      // as the row is in this studio and not deleted; otherwise stay
-      // on latest.
       const looked = await getIntakeById(studio.id, requestedIntakeId);
       if (looked && looked.client_id === id) intake = looked;
     }
@@ -197,8 +163,6 @@ export default async function ClientIntakePage({
   if (!intake) {
     return (
       <div className="flex flex-col gap-6">
-        {/* RESP-CLIENT-INTAKE-01 (1 of 2 — the no-intake branch). Both branches
-            render the same back control and must acknowledge identically. */}
         <PendingLink
           href={`/clients/${id}`}
           pendingLabel="Opening client…"
@@ -229,8 +193,6 @@ export default async function ClientIntakePage({
   const responses = (intake.responses ?? {}) as Record<string, unknown>;
   const viewingNonLatest = latest != null && intake.id !== latest.id;
 
-  // Pre-resolve per-row reviewer / requester display names for the
-  // history list so the client component can stay pure UI.
   const historyRows = history.map((h) => ({
     id: h.id,
     status: h.status,
@@ -250,7 +212,6 @@ export default async function ClientIntakePage({
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-2">
-        {/* RESP-CLIENT-INTAKE-01 (2 of 2 — the normal branch). */}
         <PendingLink
           href={`/clients/${id}`}
           pendingLabel="Opening client…"
@@ -291,11 +252,6 @@ export default async function ClientIntakePage({
         )}
       </div>
 
-      {/* Practitioner-assisted entry. Offered only while the intake is still
-          being filled in: a submitted or reviewed intake is terminal and the
-          correction model is a NEW intake, never a rewrite. The editor covers
-          the questionnaire only; the client's own acknowledgements and the
-          submission stay with the client. */}
       {intake.status === "in_progress" && (
         <section className="rounded-lg border border-neutral-300 p-5 dark:border-neutral-700">
           <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-700 dark:text-neutral-300">
@@ -315,16 +271,11 @@ export default async function ClientIntakePage({
         </section>
       )}
 
-      {/* PR #293: primary resend CTA for an in-progress intake: refreshes
-          the link for THIS row and keeps saved answers. The reissue card
-          below is the secondary "start a brand-new blank intake" path. */}
       {intake.status === "in_progress" && (
         <IntakeResendCard
           clientId={id}
           intakeId={intake.id}
           clientHasEmail={!!client.email}
-          // Best-effort: an in-progress intake older than the 14-day link
-          // TTL means the last link the client got has likely expired.
           linkMaybeExpired={
             Date.now() - new Date(intake.started_at).getTime() >
             INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000
@@ -358,9 +309,6 @@ export default async function ClientIntakePage({
 
       <AllergiesSummary responses={responses} />
 
-      {/* #1035 P2 4354364701: the flags apply current clinical rules to the
-          stored answers, so they are withheld, like the Fitzpatrick summary,
-          when the saved questionnaire cannot be verified. */}
       {catalogue.kind !== "invalid" ? <IntakeReviewFlags responses={responses} steps={INTAKE_STEPS} /> : null}
 
       {catalogue.kind !== "invalid" ? <FitzpatrickSummary responses={responses} steps={INTAKE_STEPS} /> : null}
@@ -397,13 +345,6 @@ export default async function ClientIntakePage({
         This does not confirm that every question was read.
       </p> : <p role="alert">{QUESTIONNAIRE_HISTORY_UNAVAILABLE}</p>}
 
-      {/* Step-by-step intake answers, wrapped in native
-          <details open> disclosures so a practitioner can collapse a
-          long step once they have read it. Default open: nothing is
-          hidden on first scan; the critical-answer cards above
-          (EpiPen, Allergies, Fitzpatrick) keep doing their job. Slightly
-          more breathing room (gap-y-4) and a bolder per-question label
-          improve scannability without restructuring the data. */}
       <div className="flex flex-col gap-4">
         {INTAKE_STEPS.map((s) => (
           <details
@@ -430,11 +371,6 @@ export default async function ClientIntakePage({
             <div className="border-t border-neutral-200 px-5 py-5 dark:border-neutral-800">
               <dl className="grid grid-cols-1 gap-x-8 gap-y-5 text-sm md:grid-cols-2">
                 {s.questions.map((q) => {
-                  // Every question still gets a row: the reviewer sees the
-                  // whole form, not a form with holes in it, but WHAT the row
-                  // says is decided by the projection, which distinguishes an
-                  // answer from "you were never asked this" and from "this
-                  // record predates the question". See lib/intake/review-answers.
                   const state = reviewAnswerState(q, responses, intake.status, INTAKE_STEPS);
                   return (
                     <div key={q.key} className="flex flex-col gap-1">
@@ -450,11 +386,6 @@ export default async function ClientIntakePage({
                             catalogue.noneValue,
                           )
                         ) : (
-                          // Deliberately does NOT fall through to
-                          // renderResponse: for a non-applicable question a
-                          // stale value may still be sitting in the jsonb, and
-                          // rendering it would present an answer the client
-                          // retracted as if it still stood.
                           <span className="text-neutral-400">
                             {REVIEW_ANSWER_COPY[state]}
                           </span>
@@ -469,10 +400,6 @@ export default async function ClientIntakePage({
         ))}
       </div>
 
-      {/* F-CLIN-004: pass the ACTUAL server status. The previous
-          `alreadyReviewed` boolean collapsed in_progress and submitted into a
-          single "not reviewed" state, so the Mark reviewed CTA was rendered
-          for intakes the client had never submitted. */}
       <IntakeReviewForm
         intakeId={intake.id}
         clientId={id}
@@ -488,9 +415,6 @@ export default async function ClientIntakePage({
   );
 }
 
-// Resolve practitioner display name from the prefetched list. Falls
-// back to email if no display_name; returns null when the id is not
-// in the studio's active practitioner set.
 function practitionerName(
   practitioners: ReadonlyArray<{
     id: string;
@@ -504,15 +428,6 @@ function practitionerName(
   return match.display_name?.trim() ? match.display_name : match.email;
 }
 
-// PR #266 / #267. Practitioner-only intake review flags. Surfaces existing
-// intake answers Chloe wants reviewed before treatment (derived purely from
-// `responses` by lib/intake/review-flags.ts). PR #267 adds modality/category
-// badges from Chloe's clinic reference chart (thermolysis / continuous-galvanic
-// / authorization / precaution). Renders nothing when there are no flags. Hone
-// surfaces intake answers for review only and does not make treatment decisions
-// every flag cites the intake answer it came from and the card closes with
-// the professional-judgment caveat. Allergy / EpiPen signals live in their own
-// cards above; they are not duplicated here.
 function flagTone(level: IntakeReviewFlag["level"]): string {
   if (level === "authorization") {
     return "border-red-400 bg-red-50 text-red-900 dark:border-red-700 dark:bg-red-950/40 dark:text-red-100";
@@ -570,12 +485,6 @@ function IntakeReviewFlags({
   );
 }
 
-// Prominent allergy summary surfaced near the top of the intake review
-// (separate from the per-question grid below). Sits below the EpiPen
-// banner so EpiPen stays the single most-urgent signal, then the full
-// list is right under it for scan-once review. Renders nothing when the
-// client reported no allergies; otherwise renders as a rose card with
-// each reported allergy on its own line.
 function AllergiesSummary({
   responses,
 }: {
@@ -649,15 +558,6 @@ function AllergiesSummary({
   );
 }
 
-// Fitzpatrick estimate summary. Renders nothing for older intakes that
-// pre-date this section (computeFitzpatrickEstimate returns null when
-// any of the ten Fitzpatrick answers are missing or malformed). Hair
-// colour / texture in the treatment area are resolved to their option
-// labels via the per-question option lookup the rest of the review
-// already uses. The card is intentionally muted vs the Allergies one
-// above: Fitzpatrick is context, not a clinical alert. The bottom line
-// reminds the practitioner this is a self-reported intake estimate,
-// not a clinical assessment.
 function FitzpatrickSummary({
   responses, steps,
 }: {
@@ -676,9 +576,6 @@ function FitzpatrickSummary({
       ? resolveOptionLabel("hair_texture_in_treatment_area", hairTextureRaw, steps)
       : null;
 
-  // Nothing to render: this intake pre-dates the Fitzpatrick section
-  // and has no hair colour/texture either. Keep silent rather than
-  // showing a "Not completed" stub for every older record.
   if (!estimate && !hairColorLabel && !hairTextureLabel) {
     return null;
   }
@@ -716,19 +613,6 @@ function FitzpatrickSummary({
   );
 }
 
-// Versioned electrolysis acknowledgement. A pure projection of what the
-// row actually stores. It never re-validates the intake, never derives a
-// verdict, and offers no control that could change the client's answer.
-// The practitioner review surface reads this record; it does not author it.
-//
-// The wording shown for an acknowledged intake is the SNAPSHOT the client
-// read at submit time, not the current constant, so editing the wording
-// later cannot rewrite what a past client is shown to have agreed to.
-//
-// Every absent-record case is stated for what it is. An intake submitted
-// before this acknowledgement existed says so explicitly rather than
-// borrowing the question grid's "Not answered", which would attribute an
-// omission to a client who was never shown the question.
 function ElectrolysisAcknowledgementSummary({
   responses,
   status,
@@ -797,21 +681,6 @@ function ElectrolysisAcknowledgementSummary({
   );
 }
 
-// HOW THE QUESTIONNAIRE ANSWERS GOT HERE.
-//
-// Renders NOTHING for an ordinary, self-completed intake: the overwhelming
-// majority of rows carry no assisted-entry record, and an intake the client
-// filled in themselves must not gain a badge.
-//
-// Deliberately a SEPARATE section from the electrolysis acknowledgement card
-// below it. The two record different things by different people: this one says
-// a practitioner recorded the questionnaire; that one is the client's own
-// confirmation. Merging them would blur exactly the line this feature exists
-// to draw.
-//
-// Names and dates come from the STORED snapshot, never from a current
-// practitioner lookup: a practitioner who has since been deactivated must
-// still be named here.
 function IntakeEntrySummary({
   responses,
   reviewedBy,
@@ -875,10 +744,6 @@ function IntakeEntrySummary({
   );
 }
 
-// Look up the option label for a single_select / multi_select answer
-// by walking INTAKE_STEPS. Falls back to the raw value if the question
-// or option isn't found (e.g. an older intake whose key has since been
-// renamed). Pure, no React or I/O.
 function resolveOptionLabel(key: string, value: string, steps: ReadonlyArray<Step>): string {
   for (const step of steps) {
     const q = step.questions.find((qq) => qq.key === key);
@@ -890,24 +755,6 @@ function resolveOptionLabel(key: string, value: string, steps: ReadonlyArray<Ste
   return value;
 }
 
-// Read-only record of the studio's live consent forms as the client completed
-// them inside the intake.
-//
-// EVERY field rendered here comes from the SNAPSHOT stored at completion, not
-// from today's consent_form_templates row: a studio that has since edited or
-// retired a form must not change what a historical intake says the client read.
-//
-// Emits no form control: this is server-rendered prose, which is what makes it
-// structurally impossible for a practitioner to complete a client's consent
-// from the review surface (pinned by tests/source-guards/assisted-intake-guards).
-//
-// Vocabulary is constrained to INTAKE_CONSENT_REVIEW_COPY, "Acknowledged",
-// "Accepted", "Denied". Never "Signed": nothing here is a signature, and only
-// the portal's own signature records may be described that way.
-// The four portal states, in the practitioner's words. `not_signed` cannot
-// occur for photo consent (consentRowState returns `not_answered`) but is
-// mapped rather than left to fall through, so a future vocabulary change
-// cannot silently render an empty status.
 function portalPhotoLabel(state: PortalPhotoConsentView["state"]): string {
   switch (state) {
     case "granted":
@@ -931,9 +778,6 @@ function IntakeConsentFormsSummary({
   portalPhotos: PortalPhotoConsentView[];
 }) {
   const view = readIntakeConsentResponses(responses, status);
-  // ONE current answer per consent question, prior answers demoted to history.
-  // The partition and the supersession proof live in the pure model so they are
-  // unit-testable without a browser; this component only renders the result.
   const model = buildConsentReviewModel({
     intakeForms: view.state === "recorded" ? view.forms : [],
     portalPhotos,
@@ -947,20 +791,12 @@ function IntakeConsentFormsSummary({
         {INTAKE_CONSENT_REVIEW_COPY.heading}
       </h2>
 
-      {/* ================= 1 · CURRENT CONSENT =================
-          Highest visual priority, and FIRST in the DOM so it is also first at
-          a phone width where everything stacks. Every row is compact by
-          design: title, the answer, where the answer came from, when. The
-          legal wording is one click away and never inline: that combination
-          is what makes "can this client's photos be taken?" a sub-second
-          question instead of a reading exercise. */}
       {hasCurrent && (
         <div className="mt-3" data-testid="consent-current-block">
           <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
             {INTAKE_CONSENT_REVIEW_COPY.currentHeading}
           </h3>
           <div className="mt-2 flex flex-col gap-4 text-sm text-neutral-800 dark:text-neutral-200">
-            {/* Intake-owned and still current: treatment consent. */}
             {model.currentIntakeForms.map((form, i) => (
               <div
                 key={`${form.formType}-${i}`}
@@ -992,13 +828,6 @@ function IntakeConsentFormsSummary({
               </div>
             ))}
 
-            {/* Portal-owned and current: photo consent.
-                ONE ROW PER LIVE TEMPLATE, #545's multi-form correction, kept
-                exactly. Two live photo forms are two separate questions;
-                collapsing them into a single granted/denied would drop a real
-                consent record, and ranking them by `version` would do it
-                silently, since version is a template's own history and not a
-                ranking between templates. */}
             {model.currentPortalPhotos.map((photo) => (
               <div
                 key={photo.templateId}
@@ -1031,9 +860,6 @@ function IntakeConsentFormsSummary({
                     {PORTAL_PHOTO_CONSENT_COPY.needsReviewHint}
                   </p>
                 )}
-                {/* The existing signed-record viewer, reused rather than
-                    rebuilt, one signed-consent engine, as PR #405
-                    established. */}
                 {photo.record && (
                   <SignedConsentViewer
                     record={photo.record}
@@ -1064,16 +890,7 @@ function IntakeConsentFormsSummary({
           </p>
         )}
       </div>
-      {/* ================= 3 · PREVIOUS CONSENT HISTORY =================
-          Immutable. Nothing here is deleted, rewritten or relabelled: an
-          Accepted the client really gave still reads "Accepted", with its own
-          version and timestamp. What changed is that it can no longer be
-          mistaken for the operative answer: it is below the current block,
-          collapsed by default, and every entry states its provenance.
 
-          A client accepting at T1 and denying at T2 is a legitimate change of
-          mind and BOTH records survive. The thing that is now impossible is
-          the screen presenting them as two simultaneously current answers. */}
       {model.history.length > 0 && (
         <details
           className="mt-5 border-t border-neutral-200 pt-4 dark:border-neutral-800"
@@ -1111,10 +928,6 @@ function IntakeConsentFormsSummary({
                     </>
                   )}
                 </p>
-                {/* Provenance, and ONLY what the records prove. "Superseded"
-                    requires the SAME template_id carrying a demonstrably newer
-                    portal answer; a portal answer merely existing somewhere
-                    proves nothing about this record. */}
                 <p
                   data-testid="consent-history-provenance"
                   className="text-xs text-neutral-500"

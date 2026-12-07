@@ -1,25 +1,5 @@
 "use client";
 
-// Phase C: Treatment schedule (stages) editor for one treatment plan.
-//
-// Renders the list of stages, the inline add/edit form, and the
-// estimated-total summary. Wired to four narrow server actions defined
-// in app/(app)/clients/[id]/treatment-plans-actions.ts. Used inside
-// TreatmentPlansCard.
-//
-// Estimates are local UI-only: a small formula converts (stage length,
-// how often, visit length) into an approximate visit count and minute
-// total. This does NOT touch lib/treatment-time, TTT actual-logged
-// computations stay exactly as they are; Phase D will wire planned vs.
-// actual.
-//
-// Vocabulary (from product copy):
-//   "Treatment schedule", the ordered list of stages on a plan
-//   "Stage"             , one segment with its own timing and length
-//   "How often"         , Weekly / Every 2 weeks / Monthly
-//   "Visit length"      , minutes per visit
-//   "Estimated total"   , derived from stages, displayed with "about"
-
 import { useState, useTransition } from "react";
 import { useRef, type RefObject } from "react";
 import { useReturnFocus } from "@/components/use-return-focus";
@@ -49,8 +29,6 @@ export type TreatmentScheduleAction = (
 type Props = {
   planId: string;
   clientId: string;
-  // Closed plans render the schedule read-only, practitioners must
-  // reopen a plan (via a future action) to edit it.
   isClosed: boolean;
   stages: TreatmentPlanStage[];
   createStageAction: TreatmentScheduleAction;
@@ -77,14 +55,6 @@ const STAGE_LENGTH_UNIT_OPTIONS: ReadonlyArray<{
 
 const VISIT_LENGTH_PRESETS: ReadonlyArray<number> = [15, 30, 45, 60, 90];
 
-// ---- Display helpers (estimate helpers moved to lib/treatment-time/plans.ts) ----
-//
-// Phase D: the stages → estimate formula now lives in
-// lib/treatment-time/plans.ts so the same numbers appear here, in
-// TreatmentPlansCard's planned-vs-actual block, and in any future
-// surface. Same with formatMinutes, sourced from
-// lib/treatment-time/format.ts (already the canonical TTT formatter).
-
 function formatHowOften(unit: TreatmentPlanStageHowOftenUnit): string {
   return (
     HOW_OFTEN_OPTIONS.find((o) => o.value === unit)?.label ?? unit
@@ -103,8 +73,6 @@ function formatStageLength(stage: TreatmentPlanStage): string {
   return `${stage.stage_length_value} ${noun}`;
 }
 
-// ---- Component ----
-
 export function TreatmentScheduleEditor({
   planId,
   clientId,
@@ -114,7 +82,6 @@ export function TreatmentScheduleEditor({
   updateStageAction,
   deleteStageAction,
 }: Props) {
-  // One editor is open at a time per plan: either "add" or {edit: stageId}.
   const [openMode, setOpenMode] = useState<
     | { kind: "closed" }
     | { kind: "add" }
@@ -124,16 +91,8 @@ export function TreatmentScheduleEditor({
   const totalVisits = estimatePlanTotalVisits(stages);
   const totalMinutes = estimatePlanTotalMinutes(stages);
 
-  // Fixed-stage mode: a plan whose stages are exactly Clearing / Control /
-  // Maintenance in order (new plans). Names are read-only and there is no
-  // add / remove / reorder. Legacy plans (zero or custom stages) keep the
-  // free-form editor below.
   const fixedMode = isFixedStageSet(stages);
 
-  // The dialog here is mounted INSIDE the stage row, so the row owns the open
-  // state the handoff must key on — but the row's own controls are exactly what
-  // the revalidation replaces. The editor therefore owns the ANCHOR and hands
-  // the ref down; the row does the arming. See components/use-return-focus.ts.
   const scheduleLabelRef = useRef<HTMLParagraphElement>(null);
 
   return (
@@ -141,8 +100,6 @@ export function TreatmentScheduleEditor({
       <div className="flex items-baseline justify-between gap-2">
         <p
           ref={scheduleLabelRef}
-          // Programmatic focus target only; -1 keeps it out of the Tab order,
-          // and `outline-hidden` (not `outline-none`) per DESIGN.md LAW 3/6.
           tabIndex={-1}
           className="text-xs font-medium uppercase tracking-wider text-neutral-500 outline-hidden"
         >
@@ -205,8 +162,6 @@ export function TreatmentScheduleEditor({
         </ol>
       )}
 
-      {/* Add stage / add form are hidden in fixed-stage mode: the three
-          clinical stages are not user-managed. Legacy plans keep them. */}
       {!isClosed && !fixedMode && openMode.kind === "add" && (
         <StageForm
           mode="create"
@@ -235,8 +190,6 @@ export function TreatmentScheduleEditor({
   );
 }
 
-// ---- Stage display row ----
-
 function StageRow({
   index,
   stage,
@@ -262,28 +215,11 @@ function StageRow({
   const [confirming, setConfirming] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  // Keyed on this row's dialog open state, anchored on the editor's section
-  // label, which outlives the revalidation that replaces this row's controls.
   const { arm: armScheduleFocus } = useReturnFocus<HTMLParagraphElement>(
     confirming,
     anchorRef,
   );
 
-  // UI-05. This was `window.confirm()`, and confirm-dialog.tsx's own docblock
-  // explains why that is not merely a styling problem: iOS Safari can SUPPRESS
-  // a native confirm silently. When it does, the guard returns false and the
-  // removal simply never happens — a practitioner taps Remove, sees nothing,
-  // and has no way to tell whether Hone refused or ignored them. Two other
-  // surfaces in this repo already migrated away for exactly that reason and
-  // recorded it in their comments.
-  //
-  // ConfirmDialog is the shipped replacement and carries what a native dialog
-  // cannot: role="alertdialog", a focus trap, focus restored to the opener,
-  // Escape that closes ONLY while idle so an in-flight removal is never
-  // abandoned, and an error region that keeps the dialog open so the message
-  // can actually be read.
-  //
-  // The mutation is unchanged and still owned here; the dialog is presentation.
   function handleDelete() {
     setError(null);
     setConfirming(true);
@@ -298,13 +234,9 @@ function StageRow({
     startTransition(async () => {
       const r = await deleteAction(fd);
       if (r.ok) {
-        // Success only. Cancel and failure keep the primitive's opener
-        // restoration, because there the opener node is not replaced.
         armScheduleFocus();
         setConfirming(false);
       } else {
-        // Stay open so the failure is readable and retryable, per the dialog's
-        // error contract.
         setError(r.error);
       }
     });
@@ -330,8 +262,6 @@ function StageRow({
             >
               Edit
             </button>
-            {/* No Remove in fixed-stage mode: the three clinical stages are
-                not user-removable. Legacy plans keep Remove. */}
             {!fixedMode && (
               <button
                 type="button"
@@ -378,17 +308,12 @@ function StageRow({
           {stage.notes}
         </p>
       )}
-      {/* `!confirming` so a failure is not rendered TWICE — once inside the
-          dialog and once behind it. The dialog owns the message while it is
-          open; this row owns it afterwards. Same guard the mark-complete
-          consumer uses. */}
       {error && !confirming && (
         <p className="text-[11px] text-red-700 dark:text-red-400" role="alert">
           {error}
         </p>
       )}
 
-      {/* Inside the row, so the dialog unmounts with the stage it removes. */}
       <ConfirmDialog
         open={confirming}
         title={`Remove ${label}?`}
@@ -408,8 +333,6 @@ function StageRow({
   );
 }
 
-// ---- Stage form (create / edit) ----
-
 function StageForm({
   mode,
   planId,
@@ -424,9 +347,6 @@ function StageForm({
   planId: string;
   clientId: string;
   stage: TreatmentPlanStage | null;
-  // Fixed-stage mode: the stage name is a read-only clinical label. The name
-  // input + presets are hidden; the existing canonical name is still
-  // submitted unchanged, so the server action is untouched.
   lockName?: boolean;
   action: TreatmentScheduleAction;
   onDone: () => void;
@@ -480,8 +400,6 @@ function StageForm({
         {mode === "create" ? "Add stage" : "Edit stage"}
       </p>
       {lockName ? (
-        // Fixed-stage mode: name is a read-only clinical label. `name` state
-        // keeps the stage's canonical name and is still submitted unchanged.
         <div className="flex flex-col gap-0.5">
           <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
             {name || stage?.name}
@@ -497,9 +415,6 @@ function StageForm({
           <span className="text-[11px] uppercase tracking-wider text-neutral-500">
             Stage name (optional)
           </span>
-          {/* Electrolysis-language presets. Clicking fills the existing name
-              field; free typing still works and no preset is required. The
-              FormData `name` field and the server action are unchanged. */}
           <div className="flex flex-wrap gap-1.5">
             {["Clearing", "Control", "Maintenance"].map((preset) => (
               <button
