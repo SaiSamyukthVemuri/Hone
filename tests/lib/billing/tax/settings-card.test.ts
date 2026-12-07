@@ -1,0 +1,112 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+const rpc = vi.fn();
+const select = vi.fn();
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc }) }));
+vi.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({
+    from: (table: string) => ({
+      select: () => ({ eq: (_c: string, studioId: string) => ({ order: () => select(table, studioId) }) }),
+    }),
+  }),
+}));
+
+import { taxCardRows, type StudioTaxRow } from "@/lib/billing/tax/settings-card";
+import { loadTaxCardRows } from "@/lib/billing/tax/settings-card-server";
+import { TaxesCard } from "@/app/(app)/settings/payments/TaxesCard";
+
+const TORONTO = "America/Toronto";
+const startsJan1: StudioTaxRow = { label: "HST", rate_milli_pct: 13000, effective_from: "2027-01-01", effective_to: null };
+const current: StudioTaxRow = { label: "Studio tax", rate_milli_pct: 9975, effective_from: "2026-01-01", effective_to: null };
+
+describe("taxCardRows", () => {
+  it("a tax that starts in the future shows its start date in the settings date format", () => {
+    expect(taxCardRows([startsJan1], new Date("2026-12-07T15:00:00Z"), TORONTO)).toEqual([
+      { label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" },
+    ]);
+  });
+
+  it("a tax already in effect shows nothing extra", () => {
+    expect(taxCardRows([current], new Date("2026-12-07T15:00:00Z"), TORONTO)).toEqual([{ label: "Studio tax", rate: "9.975%", starts: null }]);
+  });
+
+  it("the start day is judged in the studio's timezone, not UTC", () => {
+    const lateDec31Toronto = new Date("2027-01-01T04:30:00Z");
+    const earlyJan1Toronto = new Date("2027-01-01T05:30:00Z");
+    expect(taxCardRows([startsJan1], lateDec31Toronto, TORONTO)[0].starts).toBe("Starts Jan 1, 2027");
+    expect(taxCardRows([startsJan1], earlyJan1Toronto, TORONTO)[0].starts).toBeNull();
+    expect(taxCardRows([startsJan1], lateDec31Toronto, "Pacific/Auckland")[0].starts).toBeNull();
+  });
+
+  it("an ended tax is left out; one ending today is still listed", () => {
+    const now = new Date("2026-12-07T15:00:00Z");
+    expect(taxCardRows([{ ...current, effective_to: "2026-12-06" }], now, TORONTO)).toEqual([]);
+    expect(taxCardRows([{ ...current, effective_to: "2026-12-07" }], now, TORONTO)).toHaveLength(1);
+  });
+});
+
+describe("loadTaxCardRows", () => {
+  const studio = { id: "studio-1", timezone: TORONTO };
+  const owner = { role: "owner" };
+  beforeEach(() => {
+    rpc.mockReset();
+    select.mockReset();
+    select.mockResolvedValue({ data: [startsJan1], error: null });
+  });
+
+  it("returns nothing and reads no tax when the studio_taxes rollout is off", async () => {
+    rpc.mockResolvedValue({ data: false, error: null });
+    expect(await loadTaxCardRows({ practitioner: owner, studio })).toBeNull();
+    expect(rpc).toHaveBeenCalledWith("platform_rollout_enabled_for", { p_key: "studio_taxes", p_studio: "studio-1" });
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("returns nothing when the rollout check fails", async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: "boom" } });
+    expect(await loadTaxCardRows({ practitioner: owner, studio })).toBeNull();
+  });
+
+  it("returns nothing to a practitioner who is not the owner, before any read", async () => {
+    rpc.mockResolvedValue({ data: true, error: null });
+    expect(await loadTaxCardRows({ practitioner: { role: "practitioner" }, studio })).toBeNull();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(select).not.toHaveBeenCalled();
+  });
+
+  it("lists the studio's own taxes for the owner when the rollout is on", async () => {
+    rpc.mockResolvedValue({ data: true, error: null });
+    const rows = await loadTaxCardRows({ practitioner: owner, studio, now: new Date("2026-12-07T15:00:00Z") });
+    expect(select).toHaveBeenCalledWith("studio_taxes", "studio-1");
+    expect(rows).toEqual([{ label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" }]);
+  });
+});
+
+describe("TaxesCard", () => {
+  it("renders the start date next to a future tax and nothing extra next to a current one", () => {
+    const html = renderToStaticMarkup(createElement(TaxesCard, {
+      rows: [{ label: "HST", rate: "13%", starts: "Starts Jan 1, 2027" }, { label: "Studio tax", rate: "9.975%", starts: null }],
+    }));
+    expect(html).toContain("HST");
+    expect(html).toContain("Starts Jan 1, 2027");
+    expect(html.match(/Starts /g)).toHaveLength(1);
+    expect(html).toContain("9.975%");
+  });
+
+  it("says when no tax is set up", () => {
+    expect(renderToStaticMarkup(createElement(TaxesCard, { rows: [] }))).toContain("No taxes set up");
+  });
+});
+
+describe("Settings → Payment setup wiring", () => {
+  it("loads the card only on the setup view, after the owner check, passing the practitioner so the loader re-checks", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("app/(app)/settings/payments/PaymentsView.tsx", "utf8");
+    const ownerGate = src.indexOf('if (practitioner.role !== "owner")');
+    const load = src.indexOf('view === "setup" ? await loadTaxCardRows({ practitioner, studio })');
+    expect(ownerGate).toBeGreaterThan(-1);
+    expect(load).toBeGreaterThan(ownerGate);
+    expect(src).toContain("{taxRows && <TaxesCard rows={taxRows} />}");
+  });
+});

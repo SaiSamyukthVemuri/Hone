@@ -421,6 +421,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "platform_rollout_enabled_for",
   },
   {
+    path: "lib/billing/tax/settings-card-server.ts",
+    purpose: "Settings → Payment setup's per-request read of whether studio taxes (HON-137) are switched on for the owner's own studio, to decide whether to show the read-only Taxes card.",
+    why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the page derived from the signed-in owner. It runs only after the owner check, is read-only and fails closed; the taxes themselves are read with the owner's session under RLS.",
+    scopeGuard: "platform_rollout_enabled_for",
+  },
+  {
     path: "lib/rollouts/charting-rollout.ts",
     purpose: "The server's per-request read of whether a studio is enabled for xCell MultiPlex and New view.",
     why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the CALLER derived from its own authenticated scope. It is read-only, never cached, and fails closed.",
