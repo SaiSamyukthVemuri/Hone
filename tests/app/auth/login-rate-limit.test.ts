@@ -5,6 +5,11 @@ const h = vi.hoisted(() => ({
   verifyOtp: vi.fn(),
   linkLimit: vi.fn(),
   codeLimit: vi.fn(),
+  redirect: vi.fn(),
+  jar: new Map<string, string>(),
+  setCookie: vi.fn(),
+  after: vi.fn(),
+  alert: vi.fn(),
 }));
 vi.mock("@/lib/auth/pending-invitation-lookup", () => ({ findPendingInvitationId: h.lookup }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
@@ -12,10 +17,23 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { signInWithOtp: h.signInWithOtp, verifyOtp: h.verifyOtp } }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.test" }));
-vi.mock("next/navigation", () => ({ redirect: vi.fn() }));
+vi.mock("next/navigation", () => ({ redirect: h.redirect }));
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => undefined, delete: () => {} }),
+  cookies: async () => ({
+    get: (name: string) => (h.jar.has(name) ? { name, value: h.jar.get(name) } : undefined),
+    set: (name: string, value: string, options: unknown) => {
+      h.setCookie(name, value, options);
+      h.jar.set(name, value);
+    },
+    delete: (name: string) => h.jar.delete(name),
+  }),
   headers: async () => new Headers({ "x-real-ip": "203.0.113.9" }),
+}));
+vi.mock("next/server", () => ({ after: h.after }));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: h.alert }));
+vi.mock("@/lib/auth/post-sign-in", () => ({
+  resolvePostSignInDestination: async () => ({ dest: "/dashboard", clearSelection: false }),
+  sameOriginDestination: (dest: string, base: string) => new URL(dest, base),
 }));
 vi.mock("@/lib/rate-limit/public", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/rate-limit/public")>()),
@@ -25,6 +43,25 @@ vi.mock("@/lib/rate-limit/public", async (importOriginal) => ({
 import { requestPractitionerMagicLinkAction, verifyLoginCodeAction } from "@/app/(auth)/login/actions";
 import { RATE_LIMIT_MESSAGE } from "@/lib/rate-limit/public";
 import { LOGIN_CODE_FAILED_MESSAGE } from "@/lib/auth/sign-in-options";
+import { SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie } from "@/lib/auth/sign-in-browser";
+import {
+  PROVIDER_EMAIL_CAP_ALERT_EVENT,
+  PROVIDER_EMAIL_LIMIT_EVENT,
+  resetProviderEmailCapAlertThrottle,
+} from "@/lib/auth/provider-email-limit";
+
+const SECRET = "test-secret-for-sign-in-browser-cookie-0123456789";
+const SIGNED_IN_USER = { id: "11111111-2222-4333-8444-555555555555", email: "jane.doe@example.com" };
+
+function loggedEvents(spy: { mock: { calls: unknown[][] } }): Array<Record<string, unknown>> {
+  return spy.mock.calls.flatMap((c) => {
+    try {
+      return [JSON.parse(String(c[0])) as Record<string, unknown>];
+    } catch {
+      return [];
+    }
+  });
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -34,6 +71,54 @@ beforeEach(() => {
   h.verifyOtp.mockResolvedValue({ data: { user: null }, error: { message: "Token has expired or is invalid" } });
   h.linkLimit.mockResolvedValue({ allowed: true });
   h.codeLimit.mockResolvedValue({ allowed: true });
+  h.jar.clear();
+  h.alert.mockResolvedValue(undefined);
+  vi.stubEnv("APPOINTMENT_SIGNING_SECRET", SECRET);
+  resetProviderEmailCapAlertThrottle();
+});
+
+describe("a normal practitioner sign-in", () => {
+  beforeEach(() => vi.stubEnv("HONE_LOGIN_CODE_ENTRY_ENABLED", "true"));
+
+  it("requests a link, then the code signs in and marks this browser for the address", async () => {
+    expect(await requestPractitionerMagicLinkAction("jane.doe@example.com")).toEqual({ ok: true });
+    expect(h.signInWithOtp).toHaveBeenCalledTimes(1);
+    h.verifyOtp.mockResolvedValue({ data: { user: SIGNED_IN_USER }, error: null });
+    await verifyLoginCodeAction("jane.doe@example.com", "123456");
+    expect(h.redirect).toHaveBeenCalledWith("/dashboard");
+    const [name, value, options] = h.setCookie.mock.calls[0] as [string, string, Record<string, unknown>];
+    expect(name).toBe(SIGN_IN_BROWSER_COOKIE);
+    expect(value).not.toMatch(/jane|example/i);
+    expect(options).toMatchObject({ httpOnly: true, sameSite: "lax", secure: true, path: "/" });
+  });
+
+  it("the next link request from that browser uses the browser's own bucket", async () => {
+    h.verifyOtp.mockResolvedValue({ data: { user: SIGNED_IN_USER }, error: null });
+    await verifyLoginCodeAction("jane.doe@example.com", "123456");
+    await requestPractitionerMagicLinkAction("jane.doe@example.com");
+    expect((h.linkLimit.mock.calls[0][0] as { browserId: string | null }).browserId).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    await requestPractitionerMagicLinkAction("someone.else@example.com");
+    expect((h.linkLimit.mock.calls[1][0] as { browserId: string | null }).browserId).toBeNull();
+  });
+
+  it("a failed code sets no browser cookie", async () => {
+    await verifyLoginCodeAction("jane.doe@example.com", "123456");
+    expect(h.setCookie).not.toHaveBeenCalled();
+  });
+
+  it("without the signing secret, sign-in still works and no cookie is set", async () => {
+    vi.stubEnv("APPOINTMENT_SIGNING_SECRET", "");
+    h.verifyOtp.mockResolvedValue({ data: { user: SIGNED_IN_USER }, error: null });
+    await verifyLoginCodeAction("jane.doe@example.com", "123456");
+    expect(h.redirect).toHaveBeenCalledWith("/dashboard");
+    expect(h.setCookie).not.toHaveBeenCalled();
+  });
+
+  it("a browser cookie earned on another address is not passed to the limiter", async () => {
+    h.jar.set(SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie("someone.else@example.com", { secure: true })!.value);
+    await requestPractitionerMagicLinkAction("jane.doe@example.com");
+    expect((h.linkLimit.mock.calls[0][0] as { browserId: string | null }).browserId).toBeNull();
+  });
 });
 
 describe("practitioner sign-in link: rate limited per visitor and per address", () => {
@@ -72,9 +157,60 @@ describe("practitioner sign-in link: the answer does not reveal whether an accou
     expect(known).toEqual({ ok: true });
   });
 
+  it("a refusal by the limiter is the same answer whichever bucket refused and whether or not the account exists", async () => {
+    h.linkLimit.mockResolvedValue({ allowed: false, retryAfterSeconds: 60 });
+    h.jar.set(SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie("jane.doe@example.com", { secure: true })!.value);
+    const viaBrowser = await requestPractitionerMagicLinkAction("jane.doe@example.com");
+    const viaNetwork = await requestPractitionerMagicLinkAction("nobody@example.com");
+    expect(viaBrowser).toEqual(viaNetwork);
+  });
+
   it("a configuration failure still says the link could not be sent", async () => {
     h.signInWithOtp.mockResolvedValue({ error: { message: "Error sending magic link email", status: 500 } });
     expect(await requestPractitionerMagicLinkAction("jane.doe@example.com")).toMatchObject({ ok: false });
+  });
+});
+
+describe("practitioner sign-in link: provider email limits are visible to operators", () => {
+  it("the per-address resend cooldown answers uniformly and logs a structured warning", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    h.signInWithOtp.mockResolvedValue({
+      error: { message: "For security purposes, you can only request this after 42 seconds.", status: 429, code: "over_email_send_rate_limit" },
+    });
+    expect(await requestPractitionerMagicLinkAction("jane.doe@example.com")).toEqual({ ok: true });
+    const events = loggedEvents(warn).filter((e) => e.event === PROVIDER_EMAIL_LIMIT_EVENT);
+    expect(events).toEqual([expect.objectContaining({ kind: "address_cooldown", status: 429, code: "over_email_send_rate_limit" })]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain("jane");
+    expect(h.after).not.toHaveBeenCalled();
+  });
+
+  it("the project email cap answers uniformly, logs an error and raises one ops alert after the response", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.signInWithOtp.mockResolvedValue({ error: { message: "Email rate limit exceeded", status: 429, code: "over_email_send_rate_limit" } });
+    expect(await requestPractitionerMagicLinkAction("jane.doe@example.com")).toEqual({ ok: true });
+    expect(loggedEvents(error).filter((e) => e.event === PROVIDER_EMAIL_LIMIT_EVENT)).toEqual([
+      expect.objectContaining({ kind: "project_email_cap" }),
+    ]);
+    expect(h.alert).not.toHaveBeenCalled();
+    expect(h.after).toHaveBeenCalledTimes(1);
+    await (h.after.mock.calls[0][0] as () => Promise<void>)();
+    expect(h.alert).toHaveBeenCalledWith(expect.objectContaining({ event: PROVIDER_EMAIL_CAP_ALERT_EVENT, severity: "warning", route: "/login" }));
+    expect(JSON.stringify(h.alert.mock.calls)).not.toContain("jane");
+  });
+
+  it("repeated cap refusals raise one alert per interval, not one per request", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    h.signInWithOtp.mockResolvedValue({ error: { message: "Email rate limit exceeded", status: 429, code: "over_email_send_rate_limit" } });
+    for (let i = 0; i < 5; i++) await requestPractitionerMagicLinkAction(`p${i}@example.com`);
+    expect(h.after).toHaveBeenCalledTimes(1);
+  });
+
+  it("an unknown address raises no provider-limit event", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.signInWithOtp.mockResolvedValue({ error: { message: "Signups not allowed for otp", status: 422 } });
+    await requestPractitionerMagicLinkAction("nobody@example.com");
+    expect([...loggedEvents(warn), ...loggedEvents(error)].some((e) => e.event === PROVIDER_EMAIL_LIMIT_EVENT)).toBe(false);
   });
 });
 

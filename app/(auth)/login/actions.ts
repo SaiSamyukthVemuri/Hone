@@ -10,6 +10,8 @@ import { isLoginCodeEntryEnabled, LOGIN_CODE_FAILED_MESSAGE } from "@/lib/auth/s
 import { RETURN_TO_COOKIE, returnToDestination } from "@/lib/auth/return-to";
 import { resolvePostSignInDestination, sameOriginDestination } from "@/lib/auth/post-sign-in";
 import { RATE_LIMIT_MESSAGE, limitPractitionerSignInCode, limitPractitionerSignInLink } from "@/lib/rate-limit/public";
+import { SIGN_IN_BROWSER_COOKIE, issueSignInBrowserCookie, signInBrowserId } from "@/lib/auth/sign-in-browser";
+import { isProviderEmailLimit, reportProviderEmailLimit } from "@/lib/auth/provider-email-limit";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -23,7 +25,8 @@ export async function requestPractitionerMagicLinkAction(
     return { ok: false, error: "Enter a valid email address." };
   }
 
-  const limit = await limitPractitionerSignInLink({ headers: await headers(), email: normalized });
+  const browserId = signInBrowserId((await cookies()).get(SIGN_IN_BROWSER_COOKIE)?.value, normalized);
+  const limit = await limitPractitionerSignInLink({ headers: await headers(), email: normalized, browserId });
   if (!limit.allowed) {
     return { ok: false, error: RATE_LIMIT_MESSAGE };
   }
@@ -41,8 +44,12 @@ export async function requestPractitionerMagicLinkAction(
   });
 
   if (error) {
+    if (/signups not allowed/i.test(error.message)) {
+      return { ok: true };
+    }
     // Security: a resend refusal only happens for an existing account, so it must read like an unknown address.
-    if (/signups not allowed/i.test(error.message) || isProviderRateLimit(error)) {
+    if (isProviderEmailLimit(error)) {
+      reportProviderEmailLimit(error, "/login");
       return { ok: true };
     }
     return {
@@ -51,10 +58,6 @@ export async function requestPractitionerMagicLinkAction(
     };
   }
   return { ok: true };
-}
-
-function isProviderRateLimit(error: { message: string; status?: number; code?: string }): boolean {
-  return error.status === 429 || /rate_limit/i.test(error.code ?? "") || /rate limit|only request this after/i.test(error.message);
 }
 
 export type LoginCodeResult = { ok: false; error: string };
@@ -74,7 +77,10 @@ export async function verifyLoginCodeAction(
     return { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
   }
 
-  const limit = await limitPractitionerSignInCode({ headers: await headers(), email: normalized });
+  const cookieStore = await cookies();
+  const requestHeaders = await headers();
+  const browserId = signInBrowserId(cookieStore.get(SIGN_IN_BROWSER_COOKIE)?.value, normalized);
+  const limit = await limitPractitionerSignInCode({ headers: requestHeaders, email: normalized, browserId });
   if (!limit.allowed) {
     return { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
   }
@@ -89,7 +95,10 @@ export async function verifyLoginCodeAction(
     return { ok: false, error: LOGIN_CODE_FAILED_MESSAGE };
   }
 
-  const cookieStore = await cookies();
+  const trusted = issueSignInBrowserCookie(data.user.email ?? normalized, {
+    secure: requestHeaders.get("x-forwarded-proto") !== "http",
+  });
+  if (trusted) cookieStore.set(trusted.name, trusted.value, trusted.options);
   const storedKey = cookieStore.get(RETURN_TO_COOKIE)?.value;
   const returnKey = storedKey !== undefined && returnToDestination(storedKey) !== null ? storedKey : null;
   const next = returnToDestination(returnKey) ?? "/dashboard";
