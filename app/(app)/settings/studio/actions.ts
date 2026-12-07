@@ -8,6 +8,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { ACTION_OK, actionFailed, type ActionResult } from "@/lib/actions/action-result";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { parseClientSelfServiceForm } from "@/lib/booking/client-self-service-form";
+import { RESERVED_STUDIO_NAME_MESSAGE, isReservedStudioName } from "@/lib/studios/reserved-identity";
 
 function nullableString(value: FormDataEntryValue | null): string | null {
   if (typeof value !== "string") return null;
@@ -45,6 +46,9 @@ export async function updateStudioAction(formData: FormData): Promise<ActionResu
   if (!name) {
     return actionFailed("Enter a studio name, then save again.");
   }
+  if (isReservedStudioName(name)) {
+    return actionFailed(RESERVED_STUDIO_NAME_MESSAGE);
+  }
 
   const supabase = await createClient();
   const { error } = await supabase
@@ -56,6 +60,9 @@ export async function updateStudioAction(formData: FormData): Promise<ActionResu
     .eq("id", studio.id);
 
   if (error) {
+    if (error.code === "23514" && error.message?.includes("studio_name_reserved")) {
+      return actionFailed(RESERVED_STUDIO_NAME_MESSAGE);
+    }
     return actionFailed(userFacingDbFailure("save the studio details", error, "update_studio_failed"));
   }
 

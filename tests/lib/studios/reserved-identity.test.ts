@@ -1,0 +1,119 @@
+import { readFileSync, readdirSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+
+import {
+  RESERVED_STUDIO_SLUGS,
+  RESERVED_STUDIO_SLUG_PREFIX,
+  STUDIO_SLUG_RE,
+  foldStudioName,
+  isReservedStudioName,
+  isReservedStudioSlug,
+} from "@/lib/studios/reserved-identity";
+import { parseNewStudioInput } from "@/lib/studios/new-studio";
+
+// AUD1878-04: a self-serve buyer must not be able to give their studio a booking link or a name that reads as
+// Hone's own. The app refuses through lib/studios/reserved-identity.ts; migration 0436 refuses the same values
+// for a direct Data API write. This file pins the two copies together and pins the rules themselves.
+
+const migration = readdirSync("supabase/migrations").find((f) => f.startsWith("0436_"));
+const SQL = migration ? readFileSync(`supabase/migrations/${migration}`, "utf8") : "";
+
+function between(begin: string, end: string): string {
+  const a = SQL.indexOf(begin);
+  const b = SQL.indexOf(end, a + 1);
+  if (a < 0 || b < 0) throw new Error(`markers ${begin} / ${end} not found in 0436`);
+  return SQL.slice(a + begin.length, b);
+}
+
+describe("the reserved slug list agrees with migration 0436", () => {
+  it("lists exactly the same reserved words, in the same order", () => {
+    const sqlWords = [...between("-- reserved-slugs:begin", "-- reserved-slugs:end").matchAll(/'([^']*)'/g)].map((m) => m[1]);
+    expect(sqlWords).toEqual([...RESERVED_STUDIO_SLUGS]);
+  });
+
+  it("refuses the same brand prefix", () => {
+    const body = between("-- reserved-slugs:end", "$$;");
+    expect(body).toContain(`like '${RESERVED_STUDIO_SLUG_PREFIX}%'`);
+  });
+
+  it("enforces the same slug shape", () => {
+    expect(SQL).toContain(`'${STUDIO_SLUG_RE.source}'`);
+  });
+
+  it("folds the same lookalike letters as the app", () => {
+    const m = /translate\(s, '([^']+)', '([^']+)'\)/.exec(SQL);
+    expect(m).not.toBeNull();
+    const [from, to] = [[...m![1]], [...m![2]]];
+    expect(from).toHaveLength(to.length);
+    for (let i = 0; i < from.length; i += 1) expect(foldStudioName(`x${from[i]}`)).toBe(`x${to[i]}`);
+  });
+});
+
+describe("the reserved slug list", () => {
+  it("is sorted, lowercase, unique and every word is a valid slug", () => {
+    expect([...RESERVED_STUDIO_SLUGS]).toEqual([...RESERVED_STUDIO_SLUGS].sort());
+    expect(new Set(RESERVED_STUDIO_SLUGS).size).toBe(RESERVED_STUDIO_SLUGS.length);
+    for (const w of RESERVED_STUDIO_SLUGS) expect(STUDIO_SLUG_RE.test(w), w).toBe(true);
+  });
+
+  it.each(["hone", "support", "help", "security", "official", "billing", "admin", "api", "www"])(
+    "reserves the brand word %s",
+    (w) => expect(isReservedStudioSlug(w)).toBe(true),
+  );
+
+  it.each(["hone-support", "hone-billing", "hone-x"])("reserves the Hone prefix: %s", (s) =>
+    expect(isReservedStudioSlug(s)).toBe(true),
+  );
+
+  it.each(["honest-physio", "willow-studio", "studio-hone", "supportive-care"])("leaves %s free", (s) =>
+    expect(isReservedStudioSlug(s)).toBe(false),
+  );
+
+  it("accepts the self-serve starter slug shape studio-<uuid>", () => {
+    expect(STUDIO_SLUG_RE.test("studio-0b6f7c1e-3a7d-4a51-9e43-6c2f8d1b9a00")).toBe(true);
+  });
+});
+
+describe("the reserved studio name rule", () => {
+  it.each([
+    "Hone",
+    "hone",
+    " Hone Support",
+    "HONE - Billing",
+    "Hone's Team",
+    "Hone.",
+    "\u2605 Hone Official",
+    "\uFF28\uFF4F\uFF4E\uFF45 Support", // fullwidth
+    "\u041D\u043En\u0435 Support", // Cyrillic H, o and e
+    "H\u200Bone Security", // zero-width space
+    "\u0397\u039F\u039D\u0395", // Greek capitals
+  ])("refuses %j", (name) => expect(isReservedStudioName(name)).toBe(true));
+
+  it.each(["Honest Physio", "Honey Laser", "Studio Hone", "Phone Spa", "Hone2Fit", "Willow"])("allows %j", (name) =>
+    expect(isReservedStudioName(name)).toBe(false),
+  );
+});
+
+describe("admin new-studio parsing uses the shared rules", () => {
+  const VALID = {
+    name: "Willow Studio",
+    slug: "willow",
+    ownerDisplayName: "Laura",
+    ownerEmail: "laura@example.test",
+    timezone: "America/Toronto",
+  };
+
+  it.each(["hone", "support", "billing", "hone-help", "www"])("refuses the reserved slug %s", (slug) => {
+    const r = parseNewStudioInput({ ...VALID, slug });
+    expect(!r.ok && r.error).toMatch(/reserved/i);
+  });
+
+  it("refuses a name that starts with Hone", () => {
+    const r = parseNewStudioInput({ ...VALID, name: "Hone Support" });
+    expect(!r.ok && r.error).toMatch(/can't start with Hone/i);
+  });
+
+  it("CONTROL: an ordinary studio is accepted", () => {
+    expect(parseNewStudioInput(VALID).ok).toBe(true);
+  });
+});

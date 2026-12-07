@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 304,
-    "last": "0432_studio_taxes.sql",
-    "sha256": "7b085c7f083147597359d73f95f59d4a9990f1cbe267133b808907523046eab3"
+    "count": 305,
+    "last": "0436_studio_identity_guard.sql",
+    "sha256": "dfbaed8a7af33e40706faf7e6bc163183e692ed632c0d9fb70c8ef61d7aa1b0c"
   },
   "public": {
     "tables": [
@@ -399,6 +399,8 @@
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
+      "hone_studio_name_is_reserved",
+      "hone_studio_slug_is_reserved",
       "import_legacy_waitlist_entry",
       "imported_treatment_memory_audit_row",
       "initialize_studio_payment_jurisdiction_from_history",
@@ -690,6 +692,7 @@
       "studio_tax_current",
       "studio_tax_settings_guard",
       "studios_admission_mode_guard",
+      "studios_identity_guard",
       "studios_manual_fee_setting_audit",
       "supersede_appointment_settlement",
       "support_delivery_concerns",
