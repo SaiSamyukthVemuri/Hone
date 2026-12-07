@@ -31,6 +31,8 @@ const h = vi.hoisted(() => ({
   waitlistRows: [] as Array<Record<string, unknown>>,
   waitlistError: false,
   helpStudio: null as string | null,
+  pausedStudios: new Set<string>(),
+  unverifiedStudios: new Set<string>(),
 }));
 vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/studio-allowlist")>();
@@ -86,6 +88,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         h.calls.push(`rpc:${fn}`);
         if (fn === "sms_stop_event_state") return Promise.resolve({ data: h.stopState, error: null });
         if (fn === "resolve_approved_studio_sms_sender") {
+          if (h.pausedStudios.has(args.p_studio_id as string) || h.unverifiedStudios.has(args.p_studio_id as string)) {
+            return Promise.resolve({ data: [], error: null });
+          }
           const number = h.senders[args.p_studio_id as string];
           if (number === "fail") return Promise.resolve({ data: null, error: { code: "XX" } });
           return Promise.resolve({ data: number ? [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: number }] : [], error: null });
@@ -159,6 +164,8 @@ beforeEach(() => {
   h.waitlistRows = [];
   h.waitlistError = false;
   h.helpStudio = null;
+  h.pausedStudios = new Set();
+  h.unverifiedStudios = new Set();
   process.env.TWILIO_FROM_NUMBER = TO;
   delete process.env.TWILIO_MESSAGING_SERVICE_SID;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -530,6 +537,30 @@ describe("START reply (Sam, 7 Dec 2026): it says exactly what the START turned b
   it("a waitlist entry without agreed texts, or another phone's entry, is not counted", async () => {
     h.waitlistRows = [entry({ texts_agreed: false }), entry({ phone: "+16475559999" })];
     expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("a paused studio: its waitlist texts are skipped, so the reply never says they are back on", async () => {
+    h.waitlistRows = [entry()];
+    h.pausedStudios = new Set(["s1"]);
+    const xml = await reply();
+    expect(xml).not.toContain("are back on");
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("an unverified campaign binding: no approved sender, so not back on", async () => {
+    h.waitlistRows = [entry()];
+    h.unverifiedStudios = new Set(["s1"]);
+    const xml = await reply();
+    expect(xml).not.toContain("are back on");
+    expect(xml).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("the studio's approved sender is another number: START to this number did not turn its waitlist back on", async () => {
+    h.waitlistRows = [entry()];
+    h.senders = { s1: "+16045550999" };
+    expect(await reply()).toContain(`<Message>${START_STILL_BLOCKED_REPLY}</Message>`);
+  });
+  it("an unreadable approved sender for the waitlist studio says nothing rather than guess", async () => {
+    h.waitlistRows = [entry()];
+    h.senders = { s1: "fail" };
+    expect(await reply()).not.toContain("<Message>");
   });
   it("an unreadable waitlist read says nothing rather than guess", async () => {
     h.waitlistError = true;

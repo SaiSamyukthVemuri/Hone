@@ -586,7 +586,7 @@ export default function PrivacyPolicyPage() {
         studio&rsquo;s waitlist emails may include a link to choose how that
         studio reaches you about its waitlist: by text, or by email only. To
         choose texts, you first text START to the studio&rsquo;s number, then
-        enter a 6-digit code we text to the number on your waitlist entry. We
+        enter a code we text to the number on your waitlist entry. We
         send a code only when you ask for one on that page, and never to a
         number that has opted out: only your own START to that studio&rsquo;s
         number turns its texts back on, and a code never does. If you choose

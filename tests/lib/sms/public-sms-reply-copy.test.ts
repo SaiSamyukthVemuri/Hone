@@ -186,7 +186,7 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     const t = flat("app/privacy/page.tsx");
     for (const s of [
       "Choosing texts or email for a waitlist. A studio's waitlist emails may include a link to choose how that studio reaches you about its waitlist: by text, or by email only.",
-      "To choose texts, you first text START to the studio's number, then enter a 6-digit code we text to the number on your waitlist entry.",
+      "To choose texts, you first text START to the studio's number, then enter a code we text to the number on your waitlist entry.",
       "We send a code only when you ask for one on that page, and never to a number that has opted out: only your own START to that studio's number turns its texts back on, and a code never does.",
       "If you choose email only, that studio sends its waitlist messages, including any offer of an appointment, by email and not by text.",
       "a keyed fingerprint of your number (never the number itself), the exact wording shown, the time, and the studio.",
@@ -197,6 +197,7 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     }
     expect(t).not.toContain("contact the studio to ask for texts");
     expect(t).not.toContain("Turning waitlist texts back on");
+    expect(t).not.toMatch(/\d+-digit code/);
   });
   it("4a, wording A and 4b are on /privacy, rewritten for studio numbers (PROPOSED for Privacy re-review)", () => {
     const t = flat("app/privacy/page.tsx");
