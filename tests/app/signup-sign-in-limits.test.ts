@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const S = vi.hoisted(() => ({
   otpError: null as null | { message: string; status?: number; code?: string },
   otpCalls: 0,
+  verifyError: null as null | { message: string },
   verifyCalls: 0,
   link: { allowed: true } as { allowed: boolean; retryAfterSeconds?: number },
   code: { allowed: true } as { allowed: boolean; retryAfterSeconds?: number },
@@ -56,7 +57,9 @@ vi.mock("@/lib/supabase/server", () => ({
       },
       verifyOtp: async () => {
         S.verifyCalls += 1;
-        return { data: { user: { id: "u1", email: "owner@example.test" } }, error: null };
+        return S.verifyError
+          ? { data: { user: null, session: null }, error: S.verifyError }
+          : { data: { user: { id: "u1", email: "owner@example.test" } }, error: null };
       },
     },
   }),
@@ -66,6 +69,7 @@ beforeEach(() => {
   S.otpError = null;
   S.otpCalls = 0;
   S.verifyCalls = 0;
+  S.verifyError = null;
   S.link = { allowed: true };
   S.code = { allowed: true };
   S.linkArgs = [];
@@ -162,6 +166,21 @@ describe("/signup trusted browser: the same signed cookie and own bucket as /log
     await confirmOwnerCode("signin", "owner@example.test", "123456");
     expect(S.set.map((c) => c.name)).toEqual([SIGN_IN_BROWSER_COOKIE]);
     expect(signInBrowserId(S.set[0].value, "owner@example.test")).not.toBeNull();
+  });
+
+  it.each([
+    ["a wrong or expired code", "Token has expired or is invalid"],
+    ["an unknown address", "Signups not allowed for otp"],
+  ])("%s that GoTrue refuses issues no cookie and reads as the ordinary invalid-code answer", async (_label, message) => {
+    vi.stubEnv("SIGNIN_BROWSER_COOKIE_SECRET", SECRET);
+    S.verifyError = { message };
+    const { confirmOwnerCode } = await actions();
+    expect(await confirmOwnerCode("signin", "owner@example.test", "654321")).toEqual({
+      ok: false,
+      error: "That code is invalid or expired. Try again or request a new code.",
+    });
+    expect(S.verifyCalls).toBe(1);
+    expect(S.set).toEqual([]);
   });
 
   it("while the address is flooded, a signed browser still gets a code and can check it", async () => {
