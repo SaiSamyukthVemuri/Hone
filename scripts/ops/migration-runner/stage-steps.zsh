@@ -21,22 +21,25 @@ case "$step" in
     M="$P/stage-$N/stage-$S-mac"
     scp -q "$H:$P/stage-$N/SEAL-SHA256SUMS" "$H:$P/out/$S/SHA256SUMS.txt" "$H:$P/out/$S/EXPECT.json" \
       "$H:$P/builder/gate-packs/$V/measured.json" "$H:$P/builder/gate-packs/$V/expected.json" \
-      "$H:$M/window-reads-$S/g12-$S-preflight-$S.sql" "$H:$M/runner/stages/$S.conf" "$H:$M/s1-apply-$S-online/s1-apply-$S-online.sh" "$T/" \
+      "$H:$M/window-reads-$S/g12-$S-preflight-$S.sql" "$H:$M/runner/stages/$S.conf" "$H:$M/s1-apply-$S-online/s1-apply-$S-online.sh" \
+      "$H:$M/window-reads-s1-$S/run-window-read-macos.sh" "$H:$M/window-reads-s1-$S/window-s1read-$S.sh" "$T/" \
       || { rm -rf "$T"; stop "$V: could not fetch the sealed files of stage $N from the package source"; }
     [ "$(sha "$T/SEAL-SHA256SUMS")" = "$SEAL" ] || { rm -rf "$T"; stop "$V: the seal file is not the seal named in the stages file (seal changed: do not continue, tell OPS)"; }
     for pair in "SHA256SUMS.txt:../out/$S/SHA256SUMS.txt" "EXPECT.json:../out/$S/EXPECT.json" "measured.json:../builder/gate-packs/$V/measured.json" "expected.json:../builder/gate-packs/$V/expected.json"; do
       want=$(lib seal-lookup "$T/SEAL-SHA256SUMS" "${pair#*:}") || { rm -rf "$T"; stop "$V: ${pair#*:} is not listed in the seal"; }
       [ "$(sha "$T/${pair%%:*}")" = "$want" ] || { rm -rf "$T"; stop "$V: ${pair#*:} does not match the seal"; }
     done
-    for pair in "g12-$S-preflight-$S.sql:window-reads-$S/g12-$S-preflight-$S.sql" "$S.conf:runner/stages/$S.conf" "s1-apply-$S-online.sh:s1-apply-$S-online/s1-apply-$S-online.sh"; do
+    for pair in "g12-$S-preflight-$S.sql:window-reads-$S/g12-$S-preflight-$S.sql" "$S.conf:runner/stages/$S.conf" "s1-apply-$S-online.sh:s1-apply-$S-online/s1-apply-$S-online.sh" \
+      "run-window-read-macos.sh:window-reads-s1-$S/run-window-read-macos.sh" "window-s1read-$S.sh:window-reads-s1-$S/window-s1read-$S.sh"; do
       want=$(awk -v f="${pair#*:}" '$2==f{print $1}' "$T/SHA256SUMS.txt")
       [ -n "$want" ] && [ "$(sha "$T/${pair%%:*}")" = "$want" ] || { rm -rf "$T"; stop "$V: ${pair#*:} does not match the sealed SHA256SUMS.txt"; }
     done
     mkdir -p -m 700 "$META" || stop "cannot create $META"
     for f in SEAL-SHA256SUMS SHA256SUMS.txt EXPECT.json measured.json expected.json; do mv -f "$T/$f" "$META/$f" || stop "cannot keep $f"; done
-    mv -f "$T/g12-$S-preflight-$S.sql" "$META/g12.sql" && mv -f "$T/$S.conf" "$META/stage.conf" && mv -f "$T/s1-apply-$S-online.sh" "$META/apply.sh" || stop "cannot keep the stage files"
+    mv -f "$T/g12-$S-preflight-$S.sql" "$META/g12.sql" && mv -f "$T/$S.conf" "$META/stage.conf" && mv -f "$T/s1-apply-$S-online.sh" "$META/apply.sh" \
+      && mv -f "$T/run-window-read-macos.sh" "$META/run-window-read.sh" && mv -f "$T/window-s1read-$S.sh" "$META/s1read.sh" || stop "cannot keep the stage files"
     rm -rf "$T"
-    print -r -- "$V: seal ${SEAL[1,12]}... matches the stages file; SHA256SUMS.txt, EXPECT.json, measured.json, expected.json match the seal; the preflight, the stage conf and the apply script match SHA256SUMS.txt"
+    print -r -- "$V: seal ${SEAL[1,12]}... matches the stages file; SHA256SUMS.txt, EXPECT.json, measured.json, expected.json match the seal; the preflight, the stage conf, the apply script and the read-back runner match SHA256SUMS.txt"
     ;;
   # markers: refuse while a stage is in flight or a login failed
   markers)

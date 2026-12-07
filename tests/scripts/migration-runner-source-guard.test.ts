@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 // local rehearsal cannot keep proving on every change: the credentials stay in the driver's memory, the runner
 // itself never talks to a database, and nothing private or Linux-only is committed in this public repository.
 const DIR = path.join(process.cwd(), "scripts/ops/migration-runner");
-const FILES = ["hone-migrate.zsh", "driver.exp", "stage-steps.zsh", "runner-lib.mjs"];
+const FILES = ["hone-migrate.zsh", "driver.exp", "stage-steps.zsh", "runner-lib.mjs", "perms-read.sh", "perms.sql"];
 const src = (f: string) => readFileSync(path.join(DIR, f), "utf8");
 const code = (f: string) =>
   src(f)
@@ -37,10 +37,15 @@ describe("the credentials never leave the driver's memory", () => {
   });
 
   it("reads them hidden, once, from the terminal, and clears them on every exit", () => {
-    expect(src("driver.exp")).toMatch(/proc ask_hidden \{label\} \{ send_user -- \$label; stty -echo; set v \[read_line \$label\]; stty echo;/);
+    expect(src("driver.exp")).toMatch(/proc ask_hidden \{label\} \{ stty -echo; send_user -- \$label; set v \[read_line \$label\]; stty echo;/);
     expect(code("driver.exp").match(/set (tok|pw|ref) \[ask_hidden /g)).toHaveLength(3);
+    expect(code("driver.exp")).not.toMatch(/\bgets stdin\b/);
+    expect(src("driver.exp")).toMatch(/proc read_line \{label\} \{\n  global interrupted\n  set v ""\n  set timeout 1\n  expect_user \{/);
+    expect(src("driver.exp")).toMatch(/timeout \{ if \{!\$interrupted\} \{ exp_continue \} \}/);
     expect(src("driver.exp")).toMatch(/proc clear_secrets \{\} \{ global tok pw ref; set tok ""; set pw ""; set ref "" \}/);
-    expect(src("driver.exp")).toMatch(/proc bye \{code\} \{ clear_secrets; trap SIG_IGN \{SIGINT SIGTERM SIGHUP\}; exit \$code \}/);
+    expect(src("driver.exp")).toMatch(/proc bye \{code\} \{ clear_secrets; catch \{stty echo\}; trap SIG_IGN \{SIGINT SIGTERM SIGHUP SIGQUIT\}; exit \$code \}/);
+    for (const sig of ["INT", "TERM", "HUP", "QUIT"]) expect(src("driver.exp")).toContain(`trap {on_signal ${sig}} SIG${sig}`);
+    expect(code("hone-migrate.zsh")).toMatch(/\nulimit -c 0 \|\| stop [^\n]*\nexec expect /);
     expect(code("driver.exp").match(/(?<![\w$-])exit (?!\$child_rc|\$rc)[^\n]*/g)).toEqual(["exit $code }"]);
   });
 
@@ -54,7 +59,7 @@ describe("the credentials never leave the driver's memory", () => {
   it("the shell and node layers never read, export or store a credential", () => {
     for (const f of ["hone-migrate.zsh", "stage-steps.zsh"]) {
       const c = code(f);
-      expect(c).not.toMatch(/\bread\b[^\n]*-[a-z]*s/);
+      expect(c).not.toMatch(/(?:^|[;&|(])\s*(?:IFS=\S*\s+)?read\s+-[a-z]*s/m);
       expect(c).not.toMatch(/\bexport\b/);
       expect(c).not.toMatch(/<<</);
       expect(c).not.toMatch(/SUPABASE_ACCESS_TOKEN|SUPABASE_DB_PASSWORD|PGPASSWORD/);
@@ -63,8 +68,45 @@ describe("the credentials never leave the driver's memory", () => {
   });
 });
 
+describe("the one runner script that receives a credential", () => {
+  const c = code("perms-read.sh");
+
+  it("reads both hidden from the terminal, exports them only to the one sealed read call, and unsets them on every exit", () => {
+    expect(c.match(/^\s*(?:IFS=\S*\s+)?read\s[^\n]*/gm)?.map((l) => l.trim())).toEqual([
+      'IFS= read -rs -p "Supabase access token (not shown): " SUPABASE_ACCESS_TOKEN </dev/tty || die "could not read the access token"',
+      'IFS= read -rs -p "Database password (not shown): " SUPABASE_DB_PASSWORD </dev/tty || die "could not read the database password"',
+    ]);
+    expect(c.match(/\bexport\b[^\n]*/g)).toEqual(['export SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD; cd "$LINK" && env HONE_WINDOW_PROJECT_REF="$REF" HONE_SUPABASE_BIN="$BIN" HONE_WINDOW_RESULT_DIR="$RES" \\']);
+    expect(c).toMatch(/^\( export SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD;/m);
+    expect(c).toMatch(/cleanup\(\) \{ unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD; stty echo/);
+    expect(c).toMatch(/trap cleanup EXIT/);
+    expect(c).toMatch(/trap '[^']*' INT TERM HUP QUIT/);
+  });
+
+  it("never prints, logs or stores them", () => {
+    for (const l of c.split("\n").filter((x) => /\$\{?SUPABASE_(ACCESS_TOKEN|DB_PASSWORD)/.test(x)))
+      expect(l).toMatch(/^\[ -n "\$SUPABASE_ACCESS_TOKEN" \] && \[ -n "\$SUPABASE_DB_PASSWORD" \] \|\| die "an empty credential"$/);
+    expect(c).not.toMatch(/set -x|printenv|\benv\s*$|>\s*"?\$[A-Z_]*TOKEN/);
+  });
+
+  it("runs only perms.sql, through a byte-checked copy of the sealed read runner, and writes the sealed tombstone on a failed login", () => {
+    expect(c).toMatch(/"\$READS\/run-window-read-macos\.sh" perms\.sql \)/);
+    expect(c).toMatch(/the sealed run-window-read-macos\.sh copy does not match SHA256SUMS\.txt/);
+    expect(c).toMatch(/TOMB="\$ROOT\/s1-read\/FAILED-LOGIN"/);
+    expect(c).toMatch(/> "\$TOMB"/);
+  });
+
+  it("perms.sql is one read-only statement over role names, sorted grant lists and the c08 object set", () => {
+    const sql = code("perms.sql").replace(/--[^\n]*/g, "");
+    expect(sql.trim()).toMatch(/^select [\s\S]*\) s\(x\);$/);
+    expect(sql).not.toMatch(/\b(insert|update|delete|alter|create|drop|grant|revoke|set|execute)\b/i);
+    for (const col of ["relacl", "relrowsecurity", "relforcerowsecurity", "polpermissive", "polroles", "polqual", "polwithcheck", "proacl", "prosecdef", "proconfig", "proowner"]) expect(sql).toContain(col);
+    expect(sql).not.toMatch(/::oid|\boid::text/);
+  });
+});
+
 describe("the runner itself never talks to a database", () => {
-  it.each(FILES)("%s has no database client, no settings write and no transaction pooler", (f) => {
+  it.each(FILES.filter((f) => f !== "perms.sql"))("%s has no database client, no settings write and no transaction pooler", (f) => {
     const c = code(f);
     expect(c).not.toMatch(/\bpsql\b|db (push|query|execute|reset)|supabase (db|link|login)/i);
     expect(c).not.toMatch(/alter role|\bset (local |session )?[a-z_]+ ?(=|to)\b/i);
@@ -73,7 +115,12 @@ describe("the runner itself never talks to a database", () => {
 
   it("drives only the sealed scripts, whose pins it checks first", () => {
     const d = code("driver.exp");
-    expect(d.match(/\bspawn\b[^\n]*/g)).toEqual(["spawn -noecho /bin/bash $cmd"]);
+    expect(d.match(/\bspawn\b[^\n]*/g)).toEqual(["spawn -noecho /bin/bash $cmd {*}$cargs"]);
+    expect(d.match(/\[drive "[^"]*" "[^"]*"/g)).toEqual([
+      '[drive "$v read-back" "$R/window-reads-s1-$s/window-s1read-$s.sh"',
+      '[drive "perms read" "$here/perms-read.sh"',
+      '[drive "$v apply" "$R/s1-apply-$s-online/s1-apply-$s-online.sh"',
+    ]);
     expect(d).toMatch(/must \[steps verify-pins \$s \[meta \$v\]\] "\$v: the installed files are not the sealed ones"\n\s*check_ref \$v/);
   });
 });
@@ -87,7 +134,7 @@ describe("nothing private and nothing Linux-only is committed", () => {
     expect(c).not.toMatch(/\b[a-z]{20}\b/);
   });
 
-  it.each(["hone-migrate.zsh", "stage-steps.zsh"])("%s uses no GNU-only flag the Mac lacks", (f) => {
+  it.each(["hone-migrate.zsh", "stage-steps.zsh", "perms-read.sh"])("%s uses no GNU-only flag the Mac lacks", (f) => {
     const c = code(f);
     expect(c).not.toMatch(/\bsed -i\b|readlink -f|grep -P|find [^\n]*-printf|date -d|stat -c|\bsha256sum\b|\btimeout \d|\bmapfile\b|declare -A/);
   });

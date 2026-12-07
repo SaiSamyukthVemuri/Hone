@@ -4,7 +4,8 @@
 #   apply    every stage of the stages file, in order: install and verify the sealed package, then the sealed apply script
 #            (its four pre-push reads, its dry run, ONE push, its read-back), then the sealed reconcile script.
 #   readback one stage: the sealed read-back after an UNKNOWN outcome, then the reconcile only on OVERALL PASS.
-#   read24h  every due 24-hour read: the sealed read-back of each stage applied at least 24 hours ago.
+#   read24h  the 24-hour read: the sealed read-back of the LAST applied stage of the stages file, once 24 hours have passed
+#            since its push. Its PASS counts for every earlier stage of the file (Sam's decision, 7 Dec 2026).
 # The project ref, access token and database password are read here ONCE, hidden, and held only in this process's
 # variables. They are typed into the sealed scripts' own hidden prompts (only after the pty's echo is off), masked out of
 # everything written, never exported, never passed as an argument, and cleared on exit. Nothing is ever retried.
@@ -21,6 +22,7 @@ file attributes $RUNDIR -permissions 0700
 set TR "$RUNDIR/transcript.txt"
 set tok ""; set pw ""; set ref ""
 set interrupted 0; set child_live 0
+set pending_v ""; set pending_lines {}
 
 proc mask {s} {
   global tok pw ref
@@ -31,7 +33,7 @@ proc rec {s} { global TR; set f [open $TR a 0600]; puts -nonewline $f [mask $s];
 proc out {s} { set m [mask $s]; rec $m; send_user -- [string map [list "\r\n" "\n"] $m] }
 proc say {s} { out "$s\n" }
 proc clear_secrets {} { global tok pw ref; set tok ""; set pw ""; set ref "" }
-proc bye {code} { clear_secrets; trap SIG_IGN {SIGINT SIGTERM SIGHUP}; exit $code }
+proc bye {code} { clear_secrets; catch {stty echo}; trap SIG_IGN {SIGINT SIGTERM SIGHUP SIGQUIT}; exit $code }
 
 # a step that needs no credential: stage-steps.zsh or runner-lib.mjs. Returns {rc text}; the text is shown and kept.
 proc run_tool {quiet args} {
@@ -46,11 +48,17 @@ proc lib {args} { global here; return [run_tool 1 node "$here/runner-lib.mjs" {*
 proc must {r what} { if {[lindex $r 0] != 0} { say "STOP: $what"; finish_run 2 } ; return [lindex $r 1] }
 
 proc read_line {label} {
+  global interrupted
   set v ""
-  if {[gets stdin v] < 0} { catch {stty echo}; say "STOP: the terminal closed at: $label"; bye 2 }
+  set timeout 1
+  expect_user {
+    -re "^(\[^\n\]*)\n" { set v $expect_out(1,string) }
+    timeout { if {!$interrupted} { exp_continue } }
+    eof { catch {stty echo}; say "STOP: the terminal closed at: $label"; bye 2 }
+  }
   return [string trimright $v "\r"]
 }
-proc ask_hidden {label} { send_user -- $label; stty -echo; set v [read_line $label]; stty echo; send_user "\n"; return $v }
+proc ask_hidden {label} { stty -echo; send_user -- $label; set v [read_line $label]; stty echo; send_user "\n"; return $v }
 proc ask_plain {label} { send_user -- $label; return [read_line $label] }
 
 proc on_signal {name} {
@@ -58,9 +66,17 @@ proc on_signal {name} {
   set interrupted 1
   rec "\n\[driver\] interrupted by $name\n"
   send_user "\nInterrupted ($name). Stopping safely; nothing is retried.\n"
-  if {$child_live} { stop_child } else { say "STOP: interrupted while no sealed script was running. Nothing was started after this point."; finish_run 130 }
+  if {$child_live} { stop_child; return }
+  global pending_v
+  if {$pending_v ne ""} {
+    say "STOP: interrupted after the $pending_v push was started. Its outcome is UNKNOWN until it is read back; the APPLY-STATE marker stays. Nothing else is started."
+  } else {
+    say "STOP: interrupted while no sealed script was running. No push of a further stage was started."
+  }
+  finish_run 130
 }
 trap {on_signal INT} SIGINT
+trap {on_signal QUIT} SIGQUIT
 trap {on_signal TERM} SIGTERM
 trap {on_signal HUP} SIGHUP
 
@@ -88,13 +104,13 @@ proc echo_off {} {
 
 # ---- one sealed child through a pty. prompts: list of {kind text}. approver: proc called with the prompt index for each
 # approve prompt; it returns the word to type. Returns the child's exit code; cbuf holds its (masked) output.
-proc drive {label cmd prompts approver idle hard verified_line} {
+proc drive {label cmd prompts approver idle hard verified_line {cargs {}}} {
   global spawn_id spawn_out expect_out child_live child_rc cbuf verified_seen interrupted tok pw env timeout
   set cbuf ""; set verified_seen 0; set child_rc ""
   foreach k [array names env] { if {[regexp {^(SUPABASE_|PG|HONE_|DATABASE_URL$|E2E_SUPABASE_URL$|LD_LIBRARY_PATH$)} $k]} { unset env($k) } }
   set env(LC_ALL) C
   set t0 [clock seconds]
-  spawn -noecho /bin/bash $cmd
+  spawn -noecho /bin/bash $cmd {*}$cargs
   set child_live 1
   set done 0
   set n [llength $prompts]
@@ -206,19 +222,28 @@ proc marker_word {} {
 
 # ---- results ----
 set RESULTS {}
+proc set_result {v summary} {
+  global RESULTS RUNDIR
+  set n {}; foreach r $RESULTS { if {[lindex $r 0] ne $v} { lappend n $r } }
+  lappend n [list $v $summary]; set RESULTS $n
+  set f [open "$RUNDIR/RESULTS.tsv" w 0600]; foreach r $RESULTS { puts $f "[lindex $r 0]\t[mask [lindex $r 1]]" }; close $f
+}
+proc all_passed {} {
+  global RESULTS STAGES
+  if {[llength $RESULTS] != [llength $STAGES]} { return 0 }
+  foreach r $RESULTS { if {![string match "APPLIED+VERIFIED, pins YES*" [lindex $r 1]]} { return 0 } }
+  return 1
+}
 proc finish_run {code} {
-  global RESULTS mode RUNDIR TS STAGES BSEAL
+  global mode RUNDIR TS STAGES BSEAL stagesf pending_v pending_lines
+  if {$pending_v ne ""} { set v $pending_v; set pending_v ""; final_result $v $pending_lines }
   if {$mode eq "apply" && [info exists STAGES] && [llength $STAGES] > 0} {
-    set s "BATCH SUMMARY ($TS UTC): [llength $STAGES] stage(s) in order, batch seal [expr {[info exists BSEAL] ? $BSEAL : "unread"}]\n"
-    set stopped ""
-    foreach st $STAGES {
-      set v [lindex $st 1]
-      set got ""
-      foreach r $RESULTS { if {[lindex $r 0] eq $v} { set got [lindex $r 1] } }
-      if {$got eq ""} { set got "NOT RUN[expr {$stopped ne "" ? " (the batch stopped at $stopped)" : " (the run stopped before it)"}]" } elseif {![string match "APPLIED+VERIFIED, pins YES*" $got] && $stopped eq ""} { set stopped $v }
-      append s "  $v: $got\n"
-    }
-    append s "OUTCOME: [expr {$stopped eq "" && [llength $RESULTS] == [llength $STAGES] ? "every stage APPLIED+VERIFIED with the sealed pins" : "STOPPED[expr {$stopped ne "" ? " at $stopped" : ""}]. Nothing after the stop ran. Do not retry; send this, every FINAL RESULT above and $RUNDIR to OPS."}]\n"
+    set r [lib summary $stagesf "$RUNDIR/RESULTS.tsv"]
+    set body [lindex $r 1]
+    if {[lindex $r 0] != 0} { set body "  the per-stage lines could not be built ($body); every FINAL RESULT above stands\nOUTCOME STOPPED." }
+    regsub -line {^OUTCOME (.*)$} $body {OUTCOME: \1} body
+    if {![string match "*OUTCOME: every stage*" $body]} { append body " Do not retry; send this, every FINAL RESULT above and $RUNDIR to OPS." }
+    set s "BATCH SUMMARY ($TS UTC): [llength $STAGES] stage(s) in order, batch seal [expr {[info exists BSEAL] ? $BSEAL : "unread"}]\n$body\n"
     set f [open "$RUNDIR/BATCH-SUMMARY.txt" w 0600]; puts -nonewline $f $s; close $f
     say "\n================ BATCH SUMMARY: SEND THIS TO OPS ================"
     out $s
@@ -242,14 +267,13 @@ proc push_gate {idx} {
   lassign $cur n v s seal mig
   if {$idx == 0} { rec "\[driver\] the first APPLY only starts the read-only checks and the dry run: typed by the runner\n"; return "APPLY" }
   set f [open "$RUNDIR/$v-until-push-prompt.txt" w 0600]; puts -nonewline $f $cbuf; close $f
-  set d [lib dryrun "$RUNDIR/$v-until-push-prompt.txt" $mig]
-  if {[lindex $d 0] != 0} { set gate_reason "stopped by the runner before the push: [lindex $d 1]"; say "\nSTOP before the push: [lindex $d 1]"; return "no" }
-  set on [glob -nocomplain -types d "$R/online.*"]
-  if {[llength $on] != 1} { set gate_reason "stopped by the runner before the push: [llength $on] online.* read folders"; say "\nSTOP before the push: expected exactly one online.* read folder, found [llength $on]"; return "no" }
-  set p [lib prepush $v [meta $v] "[lindex $on 0]/results" $s]
-  if {[lindex $p 0] != 0} { set gate_reason "stopped by the runner before the push: production does not match the previous stage's pins: [lindex $p 1]"; say "\nSTOP before the push: production does not match the pins $v expects (the previous stage's post-apply pins): [lindex $p 1]"; return "no" }
-  say "\n[lindex $d 1]. [string map {"PREPUSH OK " ""} [lindex $p 1]]."
-  if {!$first_stage} { say ">>> $v: covered by the batch phrase typed earlier (seal $seal). Pushing."; return "APPLY" }
+  set g [lib gate $v [meta $v] $R $s $mig "$RUNDIR/$v-until-push-prompt.txt"]
+  if {[lindex $g 0] != 0} {
+    set why [string map {"REFUSE " ""} [lindex $g 1]]
+    set gate_reason "stopped by the runner before the push: $why"; say "\nSTOP before the push: $why"; return "no"
+  }
+  say "\n[string map {"GATE OK " ""} [lindex $g 1]]."
+  if {!$first_stage} { say ">>> $v: covered by the batch phrase typed earlier (seal $seal). Pushing."; return [arm $v $s] }
   say "\n=========== CONFIRM ([llength $STAGES] stage(s), applied in this order, each only after its own checks) ==========="
   foreach st $STAGES { say "  stage [lindex $st 0]  [lindex $st 1]  [lindex $st 2]  seal [lindex $st 3]" }
   say "The next step CHANGES PRODUCTION: the push of $v[expr {[llength $STAGES] > 1 ? ", then each later stage in order once its own dry run lists exactly its file and production equals the previous stage's sealed pins" : ""}]."
@@ -257,7 +281,20 @@ proc push_gate {idx} {
   if {$interrupted} { return "no" }
   if {$w ne $PHRASE} { set gate_reason "the phrase did not match; nothing was pushed"; say "STOP: the phrase does not match. Nothing is applied."; rec "\[driver\] wrong phrase\n"; return "no" }
   rec "\[driver\] phrase matched\n"
+  return [arm $v $s]
+}
+# the stage about to be pushed, recorded BEFORE the APPLY is typed: the sealed marker does not name its stage
+proc arm {v s} {
+  global R
+  set f [open "$R/runner-v2/IN-FLIGHT-STAGE" w 0600]; puts $f "$v $s [clock format [clock seconds] -format %Y-%m-%dT%H:%M:%SZ -gmt 1]"; close $f
   return "APPLY"
+}
+proc disarm {} { global R; file delete -force "$R/runner-v2/IN-FLIGHT-STAGE" }
+proc may_reconcile {s} {
+  global R
+  set g [lib rbguard $R $s]
+  if {[lindex $g 0] != 0} { say "STOP: [string map {"REFUSE " ""} [lindex $g 1]]. Not reconciled; tell OPS."; return 0 }
+  return [string match "RBGUARD RECONCILE*" [lindex $g 1]]
 }
 
 proc run_readback {v s why} {
@@ -270,9 +307,24 @@ proc run_readback {v s why} {
   return [list $rc $cbuf]
 }
 
+# the runner's perms fingerprint (perms.sql: grants, row level security, policies), read once through the sealed read
+# runner of stage v; compared with the value pinned for that stage's history before or after
+proc perms_gate {v which why} {
+  global here cbuf interrupted
+  say "\n=== PERMS READ (read-only; $why): perms.sql through the sealed $v read runner"
+  set p [list [list secret-token "Supabase access token (not shown): "] [list secret-password "Database password (not shown): "]]
+  set rc [drive "perms read" "$here/perms-read.sh" $p push_gate 600 1800 "PERMS RESULT " [list [meta $v] "$here/perms.sql"]]
+  set f ""; regexp -line {PERMS RESULT (\S+)} $cbuf -> f
+  if {$interrupted || $rc ne "0" || $f eq ""} { return [list 0 "perms read did not complete (exit $rc)"] }
+  set c [lib perms-check $f "$here/perms-expected.json" [meta $v] $which]
+  set line [string map {"REFUSE " ""} [lindex $c 1]]
+  say $line
+  return [list [expr {[lindex $c 0] == 0 && [string match "PERMS YES*" $line]}] $line]
+}
+
 proc apply_stage {st} {
   global cur first_stage R RUNDIR TS from cbuf verified_seen interrupted RESULTS
-  global gate_reason
+  global gate_reason pending_v pending_lines
   set gate_reason ""
   lassign $st n v s seal
   set mig [exec node -e {process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).migration)} "[meta $v]/EXPECT.json"]
@@ -289,6 +341,16 @@ proc apply_stage {st} {
   set rc [drive "$v apply" "$R/s1-apply-$s-online/s1-apply-$s-online.sh" [prompts_of $v] push_gate $idle $hard $conf_verified]
   set buf $cbuf
   set word [marker_word]
+  if {$word ne ""} {
+    set pending_lines [list \
+      "APPLY: ONE-COMMAND RESULT: UNKNOWN -> reconcile (PROVISIONAL: recorded when the sealed apply script returned with marker word $word, exit $rc; the run stopped before this stage's own result was complete)" \
+      "READ-BACK: not judged by the runner" \
+      "RECONCILE: not run by the runner. Next, with OPS: hone-migrate.zsh readback --stages <file> --stage $v. Never rerun apply." \
+      "Full log (masked; holds no credential): $RUNDIR/transcript.txt"]
+    set f [open "$RUNDIR/$v-FINAL-RESULT.txt" w 0600]; puts -nonewline $f "$v FINAL RESULT ($TS UTC)\n[join $pending_lines "\n"]\n"; close $f
+    set_result $v "UNKNOWN -> reconcile (provisional: the push was started; the run stopped before this stage's result was complete)"
+    set pending_v $v
+  } else { disarm }
   set reason ""
   foreach {- x} [regexp -all -inline -line {STOP: ([^\n]*)} $buf] { set reason $x }
   if {$word eq ""} {
@@ -304,19 +366,25 @@ proc apply_stage {st} {
   set rb [readback_dir $buf]
   set rbv [expr {[regexp "WINDOW S1 READ-BACK \\($v\\): OVERALL PASS" $buf] ? "OVERALL PASS" : "NOT PASS"}]
   set recn "not run"
-  if {$outcome eq "APPLIED+VERIFIED"} {
+  if {$outcome eq "APPLIED+VERIFIED" && ![may_reconcile $s]} {
+    set recn "refused: the marker does not belong to $v; run the reconcile with OPS"; set outcome "APPLIED+VERIFIED (reconcile did NOT clear the marker)"
+  } elseif {$outcome eq "APPLIED+VERIFIED"} {
     set r [steps reconcile $s]
     if {[lindex $r 0] == 0 && [regexp {RECORD_FILE (\S+)} [lindex $r 1] -> recf]} {
       set recn "done by the runner (marker archived, record $recf)"
       steps ledger $v $s $recf
+      disarm
     } else { set recn "refused or failed: run the reconcile with OPS"; set outcome "APPLIED+VERIFIED (reconcile did NOT clear the marker)" }
   } elseif {$outcome eq "UNKNOWN -> reconcile" && !$interrupted} {
     lassign [run_readback $v $s "the push outcome is UNKNOWN"] rrc rbuf
     set rb [readback_dir $rbuf]
     if {[regexp "WINDOW S1 READ-BACK \\($v\\): OVERALL PASS" $rbuf]} {
       set rbv "OVERALL PASS"
-      set r [steps reconcile $s]
-      if {[lindex $r 0] == 0 && [regexp {RECORD_FILE (\S+)} [lindex $r 1] -> recf]} { set recn "done after the separate read-back passed (record $recf)"; steps ledger $v $s $recf }
+      set recn "refused: the marker does not belong to $v; run the reconcile with OPS"
+      if {[may_reconcile $s]} {
+        set r [steps reconcile $s]
+        if {[lindex $r 0] == 0 && [regexp {RECORD_FILE (\S+)} [lindex $r 1] -> recf]} { set recn "done after the separate read-back passed (record $recf)"; steps ledger $v $s $recf; disarm } else { set recn "refused or failed: run the reconcile with OPS" }
+      }
     } else { set rbv "NOT PASS"; set recn "not run: the read-back did not pass; the APPLY-STATE marker stays" }
   } elseif {$outcome eq "UNKNOWN -> reconcile"} {
     set recn "not run (interrupted). Next, with OPS: hone-migrate.zsh readback --stages <file> --stage $v. Never rerun apply."
@@ -330,6 +398,7 @@ proc apply_stage {st} {
   }
   if {$expl eq ""} { set pr [lib pins $v [meta $v] "/nonexistent" $s]; regexp -line {^EXPECTED (.*)$} [lindex $pr 1] -> expl }
   set verd [join [regexp -all -inline -line {^PASS (?:history|read-back|catalog):[^\n]*} $buf] ";"]
+  set pending_v ""
   final_result $v [list \
     "APPLY: ONE-COMMAND RESULT: $outcome[expr {$reason ne "" && $outcome ne "APPLIED+VERIFIED" ? " ($reason)" : ""}]" \
     "READ-BACK: $rbv" \
@@ -340,7 +409,7 @@ proc apply_stage {st} {
   set summary $outcome
   if {$outcome eq "APPLIED+VERIFIED"} { set summary "APPLIED+VERIFIED, pins [expr {$pinok ? "YES" : "NO"}]" }
   if {$outcome eq "NOT APPLIED"} { append summary " ($reason)" }
-  lappend RESULTS [list $v $summary]
+  set_result $v $summary
   set first_stage 0
   return [expr {$outcome eq "APPLIED+VERIFIED" && $pinok && !$interrupted}]
 }
@@ -353,6 +422,7 @@ if {$mode eq "apply"} {
   foreach st $STAGES { say "  stage [lindex $st 0]  [lindex $st 1]  [lindex $st 2]  seal [lindex $st 3]" }
   say "=== Checking every stage's seal and the chain between stages (no database connection, no credential yet)"
   must [steps markers] "a marker is present"
+  disarm
   foreach st $STAGES { lassign $st n v s seal; must [steps fetch-meta $from $n $v $s $seal [meta $v]] "$v: the sealed package files could not be verified" }
   set r [lib chain $stagesf "$R/runner-v2/stages"]
   if {[lindex $r 0] != 0} { say "STOP: [lindex $r 1]"; bye 2 }
@@ -362,11 +432,15 @@ if {$mode eq "apply"} {
   say "the sealed apply script (4 pre-push reads, the dry run), and at the FIRST stage's push you type your phrase ONCE. Ctrl-C stops safely."
   ask_credentials
   check_ref [lindex [lindex $STAGES 0] 1]
+  lassign [perms_gate [lindex [lindex $STAGES 0] 1] before "parity gate: production must equal the permissions the rehearsal measured before [lindex [lindex $STAGES 0] 1]"] pok pline
+  if {$interrupted} { say "STOP: interrupted during the perms read. Nothing was pushed."; finish_run 130 }
+  if {!$pok} { say "STOP: production permissions are not the ones the rehearsal pinned for this starting point ($pline). Nothing was pushed; tell OPS."; finish_run 2 }
+  say "Parity gate passed: production permissions equal the rehearsal's pinned value."
   foreach st $STAGES {
     if {$interrupted} break
     if {![apply_stage $st]} break
   }
-  finish_run [expr {[llength $RESULTS] == [llength $STAGES] && [string match "APPLIED+VERIFIED, pins YES*" [lindex [lindex $RESULTS end] 1]] && !$interrupted ? 0 : 1}]
+  finish_run [expr {[all_passed] && !$interrupted ? 0 : 1}]
 }
 
 if {$mode eq "readback"} {
@@ -376,73 +450,75 @@ if {$mode eq "readback"} {
   lassign $st n v s seal
   if {![file exists "[meta $v]/apply.sh"]} { say "STOP: $v was never prepared by this runner on this Mac"; bye 2 }
   set cur [list $n $v $s $seal ""]
+  set g [lib rbguard $R $s]
+  if {[lindex $g 0] != 0} { say "STOP: [string map {"REFUSE " ""} [lindex $g 1]]. Nothing was read or reconciled; tell OPS."; bye 2 }
+  say [string map {"RBGUARD RECONCILE " "" "RBGUARD READONLY " ""} [lindex $g 1]]
   ask_credentials
   check_ref $v
   lassign [run_readback $v $s "requested by hand"] rc buf
   set ok [regexp "WINDOW S1 READ-BACK \\($v\\): OVERALL PASS" $buf]
   set recn "not run"
-  if {$ok && [marker_word] ne ""} {
+  if {$ok && [marker_word] ne "" && [may_reconcile $s]} {
     set r [steps reconcile $s]
-    if {[lindex $r 0] == 0 && [regexp {RECORD_FILE (\S+)} [lindex $r 1] -> recf]} { set recn "done (record $recf)"; steps ledger $v $s $recf }
+    if {[lindex $r 0] == 0 && [regexp {RECORD_FILE (\S+)} [lindex $r 1] -> recf]} { set recn "done (record $recf)"; steps ledger $v $s $recf; disarm }
   }
   final_result $v [list "READ-BACK: [expr {$ok ? "OVERALL PASS" : "NOT PASS"}]" "RECONCILE: $recn" "Full log (masked): $RUNDIR/transcript.txt"]
   bye [expr {$ok ? 0 : 1}]
 }
 
 if {$mode eq "read24h"} {
+  # Sam's decision, 7 Dec 2026: the LAST applied stage's 24-hour PASS (its history holds every earlier stage once and its
+  # catalog fingerprint covers them) is the 24-hour read of the whole stages file. Only that stage is read.
   if {[lindex [steps markers] 0] != 0} { say "STOP: the 24-hour reads do not run while a marker is present. Nothing was read."; bye 2 }
   set order {}; foreach st $STAGES { lappend order [lindex $st 1] }
-  set applied {}; set due {}
+  set applied {}; set latest ""
   foreach st $STAGES {
     lassign $st n v s seal
     set lf "$R/runner-v2/applied/$v"
-    if {![file exists $lf]} { say "  $v: not applied by this runner: no 24-hour read"; continue }
+    if {![file exists $lf]} { say "  $v: not applied by this runner" ; continue }
     set f [open $lf]; lassign [split [string trim [read $f]] " "] - - recf; close $f
     set r [lib record $recf]
     if {[lindex $r 0] != 0 || ![regexp {^RECORD ALL \S+ (\S+) } [lindex $r 1] -> mt]} { say "STOP: $v: its reconcile record $recf is missing or is not an ALL record. Nothing was read."; bye 2 }
-    lappend applied $v
-    if {![file isdirectory "$R/window-reads-s1-$s"]} { say "  $v: applied $mt; its 24-hour read files were already cleaned up: done earlier"; continue }
-    set d [lib due $mt]
-    regexp {^DUE (yes|no) (\S+)} [lindex $d 1] -> yn at
-    if {$yn ne "yes"} { say "  $v: applied $mt (from its reconcile record); NOT DUE until $at: not read"; continue }
-    say "  $v: applied $mt (from its reconcile record); due since $at"
-    lappend due $st
+    say "  $v: applied $mt (from its reconcile record)"
+    lappend applied $v; set latest $st; set latest_mt $mt
   }
-  if {[llength $due] == 0} { say "STOP: no 24-hour read is due. Nothing was read."; bye 2 }
-  set latest ""; foreach v $order { if {[lsearch $applied $v] >= 0} { set latest $v } }
-  foreach st $due { must [steps verify-pins [lindex $st 2] [meta [lindex $st 1]] 24h] "[lindex $st 1]: the read-back files are not the sealed ones" }
+  if {$latest eq ""} { say "STOP: no stage of this stages file was applied by this runner. Nothing was read."; bye 2 }
+  lassign $latest n v s seal
+  if {[llength $STAGES] > 1} { say "Batch rule (Sam, 7 Dec 2026): the 24-hour read of the LAST applied stage, $v, decides for the whole batch. Its history holds every earlier stage once and its catalog fingerprint covers them, so the earlier stages are not read separately." }
+  if {![file isdirectory "$R/window-reads-s1-$s"]} { say "STOP: the $v 24-hour read files were already cleaned up: that read was done earlier. Nothing was read."; bye 2 }
+  set d [lib due $latest_mt]
+  regexp {^DUE (yes|no) (\S+)} [lindex $d 1] -> yn at
+  if {$yn ne "yes"} { say "STOP: $v is NOT DUE until $at (24 hours after its push). Nothing was read."; bye 2 }
+  must [steps verify-pins $s [meta $v] 24h] "$v: the read-back files are not the sealed ones"
   ask_credentials
-  foreach st $due { check_ref [lindex $st 1] }
-  set V {}
-  foreach st $due {
-    if {$interrupted} break
-    lassign $st n v s seal
-    set cur [list $n $v $s $seal ""]
-    lassign [run_readback $v $s "24-hour read"] rc buf
-    set wk [readback_dir $buf]
-    set j [lib judge24h $v [meta $v] $wk $s]
-    regexp -line {^JUDGE (PASS|FAIL) (\d+) (.*)$} [lindex $j 1] -> jp jn jwhy
-    regexp -line {^SEEN (.*)$} [lindex $j 1] -> seen
-    set overall [regexp "WINDOW S1 READ-BACK \\($v\\): OVERALL PASS" $buf]
-    if {$v eq $latest} {
-      set pass [expr {$jp eq "PASS" && $overall}]
-      set rule "latest applied stage: the derived checks AND the sealed OVERALL PASS (history and catalog must equal its pins)"
-    } else {
-      set pass [expr {$jp eq "PASS"}]
-      set rule "a later stage is applied: the derived checks decide; history and catalog differ BY DESIGN (informational)"
-    }
-    set verdict [expr {$pass ? "PASS read-back: all $jn checks print ok" : "NOT A PASS"}]
-    if {!$pass && $v ne $latest && [string match "c01_readback.json missing*" $jwhy] && [regexp {STOP: s1-history: [^\n]*Nothing else was read} $buf]} {
-      set verdict "NOT JUDGEABLE (not a pass): the sealed read-back reads history first and stops there once a later stage is applied, so its $jn derived checks were never read"
-    }
-    lappend V "$v: $verdict ($jwhy) \[$rule\]"
-    lappend V "$v:   seen: $seen; sealed block said: [expr {$overall ? "OVERALL PASS" : "no OVERALL PASS"}]"
-    lappend V "$v:   PRINTED ONLY (never run), after OPS records this read: ls -d -- [expr {$wk ne "" ? "$wk " : ""}]$R/window-reads-s1-$s ; rm -r -- [expr {$wk ne "" ? "$wk " : ""}]$R/window-reads-s1-$s"
+  check_ref $v
+  set cur [list $n $v $s $seal ""]
+  lassign [run_readback $v $s "24-hour read"] rc buf
+  set wk [readback_dir $buf]
+  set j [lib judge24h $v [meta $v] $wk $s]
+  set jp FAIL; set jn 0; set jwhy "the judge did not run"; set seen "not read"
+  regexp -line {^JUDGE (PASS|FAIL) (\d+) (.*)$} [lindex $j 1] -> jp jn jwhy
+  regexp -line {^SEEN (.*)$} [lindex $j 1] -> seen
+  set overall [regexp "WINDOW S1 READ-BACK \\($v\\): OVERALL PASS" $buf]
+  set permsarg "-"; set pline ""
+  if {[llength $STAGES] > 1} {
+    lassign [perms_gate $v after "batch 24-hour read: the permissions after $v must equal the rehearsal's pinned value"] pok pline
+    set permsarg [expr {$pok && !$interrupted ? 1 : 0}]
   }
-  set t "24-HOUR READS ($TS UTC)\n[join $V "\n"]\n"
+  set vr [lib verdict24h [join $order ,] [join $applied ,] $v [expr {$jp eq "PASS" && !$interrupted}] $jn [expr {$overall && !$interrupted}] $permsarg $jwhy]
+  set lines [lindex $vr 1]
+  set pass [expr {[lindex $vr 0] == 0 && [regexp -line {^VERDICT PASS$} $lines] && !$interrupted}]
+  regsub -line {^VERDICT .*$} $lines "" lines
+  set t "24-HOUR READS ($TS UTC)\n[string trim $lines]\n$v seen: $seen\n[expr {$pline ne "" ? "$v $pline\n" : ""}]"
+  if {$pass} {
+    set c "$R/window-reads-s1-[lindex $latest 2]"
+    foreach st $STAGES { if {[lsearch $applied [lindex $st 1]] >= 0 && [lindex $st 1] ne $v} { append c " $R/window-reads-s1-[lindex $st 2]" } }
+    append t "PRINTED ONLY (never run), after OPS records this read: ls -d -- [expr {$wk ne "" ? "$wk " : ""}]$c ; rm -r -- [expr {$wk ne "" ? "$wk " : ""}]$c\n"
+  }
+  append t "24-HOUR VERDICT: [expr {$pass ? "PASS" : "NOT A PASS"}]\n"
   set f [open "$RUNDIR/24H-VERDICTS.txt" w 0600]; puts -nonewline $f $t; close $f
   say "\n================ 24-HOUR VERDICTS: SEND THIS TO OPS ================"
   out $t
   say "===================================================================="
-  bye [expr {[string first "NOT A PASS" $t] < 0 && [string first "NOT JUDGEABLE" $t] < 0 && !$interrupted ? 0 : 1}]
+  bye [expr {$pass ? 0 : 1}]
 }

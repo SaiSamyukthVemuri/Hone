@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
@@ -159,6 +159,76 @@ export function parseConfPrompts(conf) {
   return p;
 }
 
+export function gateChecks({ v, mig, transcript, onlineDirs, before, g02, g12 }) {
+  const l = dryRunListing(transcript);
+  if (l.length !== 1 || l[0] !== mig) return { ok: false, reason: `the dry-run result lists ${l.length ? l.join(" ") : "nothing"}, expected exactly ${mig}` };
+  if (onlineDirs.length !== 1) return { ok: false, reason: `expected exactly one online.* read folder, found ${onlineDirs.length}` };
+  const bad = prepushCheck({ v, before, g02, g12 });
+  if (bad.length) return { ok: false, reason: `production does not match the previous stage's pins: ${bad.join("; ")}` };
+  return { ok: true, line: `DRYRUN OK lists exactly ${mig}. ${v}: production is ${before.rows} rows, max ${before.max}, md5 ${before.list_md5}, ${v} absent, catalog_baseline_ok true, every preflight column true` };
+}
+
+export function markerStage(marker, runTxt) {
+  if (typeof marker !== "string" || !/^(IN-FLIGHT|APPLIED-UNVERIFIED) \S+ /.test(marker)) return null;
+  const m = typeof runTxt === "string" ? /\(migrations-stage(\d{4}-b[0-9a-f]{1,8})\.tar\)/.exec(runTxt) : null;
+  return m ? m[1] : null;
+}
+
+export function readbackGuard({ marker, runTxt, inflight, s }) {
+  if (marker === null) return { reconcile: false, refuse: null, line: "no APPLY-STATE marker: read-back only, nothing to reconcile" };
+  const fromRun = markerStage(marker, runTxt);
+  const rec = typeof inflight === "string" ? /^(\d{4}) (\d{4}-b[0-9a-f]{1,8}) \S+$/.exec(inflight.trim()) : null;
+  const fromRunner = rec ? rec[2] : null;
+  if (!fromRun && !fromRunner) return { reconcile: false, refuse: "the APPLY-STATE marker's stage cannot be identified (no sealed run record names it and no runner in-flight record exists)" };
+  for (const [who, x] of [["the sealed run record of the marker", fromRun], ["the runner's in-flight record", fromRunner]])
+    if (x && x !== s) return { reconcile: false, refuse: `the APPLY-STATE marker belongs to ${x} (per ${who}), not ${s}` };
+  return { reconcile: true, refuse: null, line: `the APPLY-STATE marker belongs to ${s}` };
+}
+
+export const PASS_SUMMARY = "APPLIED+VERIFIED, pins YES";
+export function batchSummary(order, results) {
+  const got = new Map(results);
+  let stopped = null;
+  const lines = order.map((v) => {
+    const r = got.get(v);
+    if (r === undefined) return `  ${v}: NOT RUN${stopped ? ` (the batch stopped at ${stopped})` : " (the run stopped before it)"}`;
+    if (!r.startsWith(PASS_SUMMARY) && !stopped) stopped = v;
+    return `  ${v}: ${r}`;
+  });
+  const ok = !stopped && order.every((v) => got.has(v));
+  return { lines, ok, stopped, outcome: ok ? "every stage APPLIED+VERIFIED with the sealed pins" : `STOPPED${stopped ? ` at ${stopped}` : ""}. Nothing after the stop ran.` };
+}
+
+export const historyKey = (h) => `${h.rows}|${h.max}|${h.list_md5}`;
+
+export function permsPin(pins, history) {
+  const states = pins && Array.isArray(pins.states) ? pins.states : [];
+  const hit = states.filter((x) => x && x.history === history);
+  if (hit.length !== 1 || !hit[0].perms || !/^[0-9a-f]{32}$/.test(hit[0].perms.md5) || !Number.isInteger(hit[0].perms.entries)) return null;
+  return hit[0].perms;
+}
+
+export function permsCheck(result, pin, history) {
+  const r = Array.isArray(result) && result.length === 1 ? result[0] : null;
+  const seen = r ? `ALL|${r.entries}|${r.md5}` : "not read";
+  const ok = !!r && !!pin && r.md5 === pin.md5 && num(r.entries) === pin.entries;
+  return { ok, line: `perms seen ${seen}; pinned for ${history}: ${pin ? `ALL|${pin.entries}|${pin.md5}` : "none"}; equal: ${ok ? "YES" : "NO"}` };
+}
+
+export function verdict24h({ order, applied, latest, judge, overall, perms = null }) {
+  const pass = !!latest && judge.pass && overall && (perms === null || perms.ok);
+  const lines = [];
+  for (const v of order) {
+    if (!applied.includes(v)) lines.push(`${v}: not applied: no 24-hour read`);
+    else if (v === latest)
+      lines.push(pass
+        ? `${v}: PASS 24-hour read: all ${judge.n} derived checks print ok and the sealed read-back says OVERALL PASS (history and catalog equal its pins)${perms ? "; perms equal the pinned post-batch value" : ""}`
+        : `${v}: NOT A PASS (${judge.why}; sealed read-back ${overall ? "said OVERALL PASS" : "did not say OVERALL PASS"}${perms ? `; perms ${perms.ok ? "equal" : "do NOT equal"} the pinned post-batch value` : ""})`);
+    else lines.push(pass ? `${v}: covered by ${latest} 24h PASS` : `${v}: NOT A PASS (not covered: the ${latest} 24-hour read did not pass)`);
+  }
+  return { pass, lines };
+}
+
 const readJson = (f) => { try { const j = JSON.parse(readFileSync(f, "utf8")); return Array.isArray(j) ? j : j && Array.isArray(j.rows) ? j.rows : j; } catch { return null; } };
 const fail = (msg) => { console.log(`REFUSE ${msg}`); process.exit(1); };
 
@@ -233,6 +303,47 @@ const commands = {
     const r = collapseInstallerNotes(readFileSync(file, "utf8"));
     console.log(r.text);
     for (const c of r.confs) console.log(`LEFTOVER-CONF ${c}`);
+  },
+  gate([v, dir, root, s, mig, until]) {
+    const expect = readJson(`${dir}/EXPECT.json`);
+    const onlineDirs = readdirSync(root).filter((x) => x.startsWith("online.") && statSync(`${root}/${x}`).isDirectory());
+    const res = onlineDirs.length === 1 ? `${root}/${onlineDirs[0]}/results` : "/nonexistent";
+    const g = gateChecks({ v, mig, transcript: readFileSync(until, "utf8"), onlineDirs, before: expect.history_before, g02: readJson(`${res}/g02-history-${s}.json`), g12: readJson(`${res}/g12-${s}-preflight-${s}.json`) });
+    if (!g.ok) fail(g.reason);
+    console.log(`GATE OK ${g.line}`);
+  },
+  rbguard([root, s]) {
+    const read = (f) => { try { return readFileSync(f, "utf8"); } catch { return null; } };
+    const marker = read(`${root}/s1-apply/APPLY-STATE`);
+    const run = marker && /\brun=(\S+)/.exec(marker);
+    const g = readbackGuard({ marker: marker === null ? null : marker.trim(), runTxt: run ? read(`${run[1]}/run.txt`) : null, inflight: read(`${root}/runner-v2/IN-FLIGHT-STAGE`), s });
+    if (g.refuse) fail(g.refuse);
+    console.log(`RBGUARD ${g.reconcile ? "RECONCILE" : "READONLY"} ${g.line}`);
+  },
+  summary([stagesFile, resultsFile]) {
+    const order = parseStagesManifest(readFileSync(stagesFile, "utf8")).map((x) => x.v);
+    let text = "";
+    try { text = readFileSync(resultsFile, "utf8"); } catch { text = ""; }
+    const results = text.split("\n").filter((l) => /^\d{4}\t/.test(l)).map((l) => [l.slice(0, 4), l.slice(5)]);
+    const b = batchSummary(order, results);
+    for (const l of b.lines) console.log(l);
+    console.log(`OUTCOME ${b.outcome}`);
+  },
+  "perms-check"([result, pinsFile, dir, which]) {
+    const expect = readJson(`${dir}/EXPECT.json`);
+    const h = which === "before" ? expect && expect.history_before : expect && expect.history_after;
+    if (!h) fail(`EXPECT.json in ${dir} has no history ${which}`);
+    const key = historyKey(h);
+    const pin = permsPin(readJson(pinsFile), key);
+    if (!pin) fail(`no perms value is pinned for history ${key}`);
+    const c = permsCheck(readJson(result), pin, key);
+    console.log(`PERMS ${c.ok ? "YES" : "NO"} ${c.line}`);
+  },
+  verdict24h([orderCsv, appliedCsv, latest, jpass, n, overall, permsArg, ...why]) {
+    const perms = permsArg === "-" ? null : { ok: permsArg === "1" };
+    const v = verdict24h({ order: orderCsv.split(","), applied: appliedCsv ? appliedCsv.split(",") : [], latest, judge: { pass: jpass === "1", n: Number(n), why: why.join(" ") }, overall: overall === "1", perms });
+    for (const l of v.lines) console.log(l);
+    console.log(`VERDICT ${v.pass ? "PASS" : "NOT-A-PASS"}`);
   },
   prompts([file]) {
     for (const p of parseConfPrompts(readFileSync(file, "utf8"))) console.log(`${p.kind}|${p.text}`);
