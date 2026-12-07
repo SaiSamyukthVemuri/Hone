@@ -104,13 +104,18 @@ export function StopTaxButton({ id, label, kind }: { id: string; label: string; 
   );
 }
 
-export function ServiceTaxSelect({ serviceId, name, taxId, taxes }: {
+const NOT_TAXED = "exempt";
+
+export function ServiceTaxSelect({ serviceId, name, decided, taxId, taxes }: {
   serviceId: string;
   name: string;
+  decided: boolean;
   taxId: string | null;
   taxes: ReadonlyArray<{ id: string; label: string }>;
 }) {
   const router = useRouter();
+  const stored = taxId ?? (decided ? NOT_TAXED : "");
+  const [value, setValue] = useState(stored);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -118,22 +123,29 @@ export function ServiceTaxSelect({ serviceId, name, taxId, taxes }: {
     <span className="flex flex-col gap-1">
       <select
         aria-label={`Tax for ${name}`}
-        defaultValue={taxId ?? ""}
+        value={value}
         disabled={pending}
         className={fieldControlClass({ fullWidth: false })}
         onChange={(event) => {
+          const previous = value;
+          const next = event.target.value;
           const data = new FormData();
           data.set("service_id", serviceId);
-          data.set("studio_tax_id", event.target.value);
+          data.set("studio_tax_id", next);
+          setValue(next);
           setError(null);
           startTransition(async () => {
             const result = await setServiceTaxAction(data);
-            if (!result.ok) setError(result.error);
+            if (!result.ok) {
+              setValue(previous);
+              setError(result.error);
+            }
             router.refresh();
           });
         }}
       >
-        <option value="">Not taxed</option>
+        {!decided && <option value="" disabled>Choose…</option>}
+        <option value={NOT_TAXED}>Not taxed</option>
         {taxes.map((tax) => <option key={tax.id} value={tax.id}>{tax.label}</option>)}
       </select>
       {error && <span role="alert" className="text-sm text-danger-fg">{error}</span>}

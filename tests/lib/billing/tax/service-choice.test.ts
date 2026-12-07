@@ -14,8 +14,11 @@ describe("taxPreview (Sam, 7 Dec: tax is always added on top)", () => {
   it("reads exactly '$80.00 + $8.00 HST = $88.00', with the tax's own label", () => {
     expect(taxPreview(8000, hst)).toBe("$80.00 + $8.00 HST = $88.00");
   });
-  it("rounds the tax half up to the cent", () => {
-    expect(taxPreview(12345, qst)).toBe("$123.45 + $12.31 QST = $135.76");
+  it("rounds a half cent up: 50 cents at 13% is 6.5 cents, shown as 7", () => {
+    expect(taxPreview(50, { id: "t-13", label: "HST", rate_milli_pct: 13000 })).toBe("$0.50 + $0.07 HST = $0.57");
+  });
+  it("rounds a half cent up where half-to-even would round down: $2.50 at 5% is 12.5 cents, shown as 13", () => {
+    expect(taxPreview(250, { id: "t-5", label: "GST", rate_milli_pct: 5000 })).toBe("$2.50 + $0.13 GST = $2.63");
   });
 });
 
@@ -23,14 +26,14 @@ describe("serviceTaxRows", () => {
   it("a taxed service shows its tax and the added-on-top preview", () => {
     const choices: ServiceChoiceRow[] = [{ service_id: "svc-1", choice: "named_tax", studio_tax_id: "t-hst" }];
     expect(serviceTaxRows([facial], choices, [hst], NOW, TORONTO)).toEqual([
-      { serviceId: "svc-1", name: "Facial", taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null },
+      { serviceId: "svc-1", name: "Facial", decided: true, taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null },
     ]);
   });
-  it("a service with no choice, or exempt, is not taxed and shows no preview", () => {
+  it("a service with no stored choice is undecided, as set_studio_tax_collection's services_undecided rule counts it; an exempt one is decided and not taxed", () => {
     const choices: ServiceChoiceRow[] = [{ service_id: "svc-2", choice: "exempt", studio_tax_id: null }];
     expect(serviceTaxRows([facial, peel], choices, [hst], NOW, TORONTO)).toEqual([
-      { serviceId: "svc-1", name: "Facial", taxId: null, preview: null, starts: null },
-      { serviceId: "svc-2", name: "Peel", taxId: null, preview: null, starts: null },
+      { serviceId: "svc-1", name: "Facial", decided: false, taxId: null, preview: null, starts: null },
+      { serviceId: "svc-2", name: "Peel", decided: true, taxId: null, preview: null, starts: null },
     ]);
   });
   it("a service taxed with a tax that starts later says when it starts", () => {
@@ -39,7 +42,7 @@ describe("serviceTaxRows", () => {
   });
   it("a service pointed at a tax that has ended reads as not taxed", () => {
     const choices: ServiceChoiceRow[] = [{ service_id: "svc-1", choice: "named_tax", studio_tax_id: "t-old" }];
-    expect(serviceTaxRows([facial], choices, [ended], NOW, TORONTO)[0]).toMatchObject({ taxId: null, preview: null });
+    expect(serviceTaxRows([facial], choices, [ended], NOW, TORONTO)[0]).toMatchObject({ decided: true, taxId: null, preview: null });
   });
   it("a service with no price is listed without a preview", () => {
     const choices: ServiceChoiceRow[] = [{ service_id: "svc-1", choice: "named_tax", studio_tax_id: "t-hst" }];
