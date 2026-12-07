@@ -526,9 +526,10 @@ for (const mode of ["closed", "waitlist"] as const) {
         expect((await viaPortal(booked.clientId, FREE_CONSULT)).ok).toBe(true);
       });
 
-      it("E2. a past visit left CONFIRMED (never marked complete; Hone does not auto-complete) -> established -> ALLOWED", async () => {
+      it("E2. a past visit left CONFIRMED and never marked complete is NOT proof of attendance (it may be an unrecorded no-show) -> not established -> REFUSED", async () => {
         const id = seedClient([{ status: "confirmed", past: true, service: TREATMENT }]);
-        expect((await viaPortal(id, FREE_CONSULT)).ok).toBe(true);
+        expect(await portalMenu(id)).not.toContain(FREE_CONSULT);
+        await expectRefusedWithNothingWritten(() => viaPortal(id, FREE_CONSULT));
       });
 
       it("E3. a NO-SHOW only -> not established -> REFUSED", async () => {
