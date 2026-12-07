@@ -1717,7 +1717,7 @@ describe("pre-push verification", () => {
   });
 
   it("is documented in the contributor instructions", () => {
-    const claude = readFileSync("CLAUDE.md", "utf8");
+    const claude = readFileSync("CONTRIBUTING.md", "utf8");
     expect(claude).toMatch(/verify:prepush/);
     expect(claude).toMatch(/git diff HEAD --exit-code/);
     expect(claude).toMatch(/git add -A/);

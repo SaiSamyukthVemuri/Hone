@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain .mjs utility without type declarations
-import { evaluateOutOfOrder, getMigrationState, PERMANENTLY_SKIPPED } from "../../scripts/migration-state.mjs";
+import { evaluateOutOfOrder, getMigrationState, PERMANENTLY_SKIPPED, summaryLines } from "../../scripts/migration-state.mjs";
 
 // `hosted_without_repo_file`: migrations production HAS applied whose file is not in this tree yet (the carrier PR has not merged).
 // They are neither a gap nor "unhosted_below" (that field means "deliberately NOT hosted"), and they are not hosted_out_of_order
@@ -186,5 +186,16 @@ describe("hosted_without_repo_file through getMigrationState", () => {
   it("NEGATIVE CONTROL: without the declaration the same tree reports the gap", () => {
     const st = fixture("gap", files, base);
     expect(st.undeclared_gaps).toEqual(["0002"]);
+  });
+});
+
+describe("the human summary", () => {
+  const base = { ...getMigrationState(), hosted_without_repo_file: [] };
+  it("names every hosted migration that has no file, with its apply record", () => {
+    const lines: string[] = summaryLines({ ...base, hosted_without_repo_file: [{ version: "0301", apply_record: REC }, { version: "0302" }] });
+    expect(lines).toContain(`hosted, no file     0301 (${REC}), 0302`);
+  });
+  it("NEGATIVE CONTROL: says none when nothing is declared", () => {
+    expect(summaryLines(base)).toContain("hosted, no file     (none)");
   });
 });

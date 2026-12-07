@@ -5,7 +5,9 @@ import { agentContext, claudeImports } from "../../scripts/agent-context.mjs";
 // Every byte an agent session starts with is paid on every turn of every session. The root instructions hold only what
 // tests, lints and scripts cannot catch; a new rule becomes a check, not a paragraph. Raising this budget needs the
 // evidence that the extra text changes outcomes (docs/reviews/agent-instructions-ablation-2026-12/RESULTS.md).
-const AUTO_LOADED_BUDGET_BYTES = 9000;
+// Measured 17,094 after the 2026-12 prune. About 10 KB of it is the pstack workflow (docs/engineering/pstack.md, the
+// .cursor rule and AGENTS.md), kept by standing operator rule although it did not earn its bytes in that ablation.
+const AUTO_LOADED_BUDGET_BYTES = 17_500;
 
 describe("agent context budget", () => {
   it("every @ import in CLAUDE.md resolves", () => {

@@ -34,6 +34,9 @@ Required environment variables are documented in [docs/10_DEPLOYMENT_AND_ENV.md]
 All of them must pass, and the Vercel preview deploy on the PR must reach `READY`. `.github/workflows/ci.yml` is the
 authority for what CI runs; a red required check blocks merge even if the local run passed.
 
+Before every push, verify the committed tree, not the working tree: `git add -A`, commit, then
+`git diff HEAD --exit-code` must be empty and `npm run verify:prepush` must pass. It names what it checks.
+
 CI does NOT replace the manual smoke catalogue in [docs/12_SMOKE_TESTS.md](./docs/12_SMOKE_TESTS.md). Browser flows (Stripe Elements, portal sign-in, public booking), real Resend / Twilio sends, real Stripe test charges, and live webhook delivery cannot be exercised in CI; they live in manual smoke.
 
 ## Engineering standards
