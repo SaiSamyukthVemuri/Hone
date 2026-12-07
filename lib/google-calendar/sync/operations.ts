@@ -228,7 +228,7 @@ async function bindConfirmedRpc(
   });
   if (t.status === "ok") return { code: "ok" };
   // The link is already bound to the SAME id at an older version: reload + update.
-  if (t.code === "bound_older_version") return realUpdateFlow(ctx, deps);
+  if (t.code === "bound_older_version") return refenceAndDispatch(ctx, deps);
   return mapTransitionReject(t);
 }
 
@@ -343,8 +343,8 @@ async function realUpdate(ctx: SyncOperationContext, deps: OperationDeps, appoin
   return handleGoogleError(ctx, deps, err);
 }
 
-// Re-dispatch to the correct flow after a re-fence (create/update).
-async function realUpdateFlow(ctx: SyncOperationContext, deps: OperationDeps): Promise<JobResult> {
+// Re-fence, then dispatch to the correct flow (create/update).
+async function refenceAndDispatch(ctx: SyncOperationContext, deps: OperationDeps): Promise<JobResult> {
   const f = await refence(ctx, deps);
   if ("stop" in f) return f.stop;
   return dispatchMode(ctx, deps, f);
@@ -510,9 +510,7 @@ async function placeholderDelete(ctx: SyncOperationContext, deps: OperationDeps,
 async function handleUpsert(ctx: SyncOperationContext, deps: OperationDeps): Promise<JobResult> {
   if (ctx.job.honeEntityType === "timed_block") return { code: "retry_ineligible", errorCode: "operation_not_implemented" };
   try {
-    const f = await refence(ctx, deps);
-    if ("stop" in f) return f.stop;
-    return await dispatchMode(ctx, deps, f);
+    return await refenceAndDispatch(ctx, deps);
   } catch (e) {
     if (e instanceof OpsStoreError) return { code: "retry_transient", errorCode: "db_read_failed" };
     throw e;
