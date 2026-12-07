@@ -92,10 +92,6 @@ export function useRegisterVisitSaver(id: string, label: string, el: RefObject<H
   }, [register, id, label, el]);
 }
 
-export function useVisitSave() {
-  return useContext(Ctx);
-}
-
 const STATUS_TEXT: Record<SaveOutcome["status"], string> = {
   saved: "Saved",
   nothing: "Nothing entered",

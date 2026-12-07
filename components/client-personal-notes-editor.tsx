@@ -10,11 +10,6 @@ import {
 
 const MAX_NOTE_LENGTH = 20000;
 
-export type PersonalNotesAction = (
-  prev: PersonalNotesActionState,
-  formData: FormData,
-) => Promise<PersonalNotesActionState>;
-
 export type PersonalNotesActionState =
   | { status: "idle" }
   | { status: "saved"; at: number }
