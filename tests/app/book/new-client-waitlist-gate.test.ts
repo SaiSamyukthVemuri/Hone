@@ -111,6 +111,10 @@ const admin = {
 let admissionOverride:
   | import("@/lib/booking/new-client-admission").NewClientAdmission
   | null = null;
+vi.mock("@/lib/booking/no-preference-slots", () => ({
+  narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
+    days.filter((d) => d.slots.length > 0),
+}));
 vi.mock("@/lib/booking/new-client-admission", async (orig) => {
   const actual =
     await orig<typeof import("@/lib/booking/new-client-admission")>();

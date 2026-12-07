@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 306,
+    "count": 307,
     "last": "0432_studio_taxes.sql",
-    "sha256": "c5c277afdabc9f3e8a2e9963bfb4dc44541b1729f8c7a3e09e6c3ee835c51907"
+    "sha256": "cd836bdd5049f2e45324a7c725e83d3e1277c1c38b83f9419796439610962967"
   },
   "public": {
     "tables": [
@@ -492,6 +492,7 @@
       "public_booking_slot_candidates_for_practitioner",
       "public_booking_tz_offset_minutes",
       "public_cancel_appointment_with_token",
+      "public_no_preference_slot_candidates",
       "public_reschedule_slot_candidates",
       "read_waitlist_admission_round_consumed",
       "read_waitlist_followup_status",

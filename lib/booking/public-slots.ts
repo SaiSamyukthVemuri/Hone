@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Studio } from "@/lib/types/database";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
 import type { PublicRangeContext } from "@/lib/booking/public-slot-range";
+import { narrowToNoPreference } from "@/lib/booking/no-preference-slots";
 
 export type PublicSlotStudio = Pick<
   Studio,
@@ -24,26 +25,31 @@ export function publicSlotEngineStudio(studio: PublicSlotStudio) {
   };
 }
 
-export function getPublicSlots(
+export async function getPublicSlots(
   admin: SupabaseClient,
   studio: PublicSlotStudio,
   dateStr: string,
-  serviceDurationMinutes: number,
+  service: { id: string; default_duration_minutes: number },
   practitionerId: string | null,
 ): Promise<Slot[]> {
-  return getAvailableSlots(
+  const slots = await getAvailableSlots(
     admin,
     publicSlotEngineStudio(studio),
     dateStr,
-    serviceDurationMinutes,
+    service.default_duration_minutes,
     undefined,
     practitionerId,
   );
+  if (practitionerId != null) return slots;
+  const kept = await narrowToNoPreference(admin, studio.id, service.id, service.default_duration_minutes, [
+    { date: dateStr, slots },
+  ]);
+  return kept[0]?.slots ?? [];
 }
 
 export function publicRangeContext(
   studio: PublicSlotStudio & Pick<Studio, "public_booking_horizon_months">,
-  serviceDurationMinutes: number,
+  service: { id: string; default_duration_minutes: number },
   practitionerId: string | null,
 ): PublicRangeContext {
   const engine = publicSlotEngineStudio(studio);
@@ -52,9 +58,10 @@ export function publicRangeContext(
     timezone: engine.timezone,
     publicBookingHorizonMonths: studio.public_booking_horizon_months,
     bufferMinutes: engine.buffer_minutes,
-    serviceDurationMinutes,
+    serviceDurationMinutes: service.default_duration_minutes,
     practitionerCapacityEnabled: engine.practitioner_capacity_enabled,
     practitionerHoursEnabled: engine.practitioner_hours_enabled,
     practitionerId,
+    noPreferenceServiceId: practitionerId == null ? service.id : null,
   };
 }

@@ -41,9 +41,10 @@ export function PractitionerHoursSwitch({ enabled, savedHoursKept = false }: { e
           <span id="practitioner-hours-help" className="text-sm text-neutral-500">
             Each practitioner can set their own weekly hours, days off and one-off
             changes. The calendar, staff booking, rescheduling and online booking
-            with a chosen practitioner use them. Bookings, blocked time and breaks
-            still apply to the whole studio. Turning this off keeps saved hours but
-            stops using them.
+            use them. With No preference, a client is offered a time only when
+            someone who offers the service is working, and is booked with them.
+            Bookings, blocked time and breaks still apply to the whole studio.
+            Turning this off keeps saved hours but stops using them.
           </span>
         </span>
       </label>

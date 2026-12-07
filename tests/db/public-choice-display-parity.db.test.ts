@@ -81,7 +81,7 @@ const setSwitch = (on: boolean) =>
   adminQuery(`update public.studios set practitioner_hours_enabled = $2 where id = $1`, [B.studioId, on]);
 const hhmm = (iso: string) => new Date(iso).toISOString().slice(11, 16);
 async function shownAndAccepted(practitionerId: string | null, date: string, capacity: boolean, hoursSwitch = false) {
-  const shown = (await getPublicSlots(supabase, studio(capacity, hoursSwitch), date, DURATION, practitionerId)).map((s) => hhmm(s.start));
+  const shown = (await getPublicSlots(supabase, studio(capacity, hoursSwitch), date, { id: serviceId, default_duration_minutes: DURATION }, practitionerId)).map((s) => hhmm(s.start));
   const validator = practitionerId
     ? `public.validate_public_booking_slot_v2($1,$2,$3,t,t + make_interval(mins => $4))`
     : `public.validate_public_booking_slot($1,$2,$3,t,t + make_interval(mins => $4))`;
@@ -146,7 +146,7 @@ describe("HON-48 — the public booking page shows exactly what the command acce
     expect(any).toContain("09:00");
     const range = await loadSlotsForAuthorizedDates(
       supabase,
-      publicRangeContext({ ...studio(false, true), public_booking_horizon_months: 12 }, DURATION, p1()),
+      publicRangeContext({ ...studio(false, true), public_booking_horizon_months: 12 }, { id: serviceId, default_duration_minutes: DURATION }, p1()),
       [DATE, DAY_OFF],
       new Date(),
     );

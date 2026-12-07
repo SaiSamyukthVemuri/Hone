@@ -21,6 +21,8 @@ import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 import { fetchAllRows } from "@/lib/export/paginate";
 import { loadScopedAvailability } from "@/lib/booking/practitioner-availability";
+import { narrowToNoPreference } from "@/lib/booking/no-preference-slots";
+import { publicRangeContext } from "@/lib/booking/public-slots";
 
 export type PublicSlotRangeResult =
   | {
@@ -48,7 +50,6 @@ export async function fetchPublicSlotsForDates(params: {
   if (!studio) return { ok: false, error: "Studio not found." };
 
   const admin = createAdminClient();
-  const tz = studio.timezone;
 
   const [servicesRes, availabilityRes] = await Promise.all([
     admin
@@ -87,13 +88,11 @@ export async function fetchPublicSlotsForDates(params: {
 
   const grouped = await loadPublicSlotsByDate(
     admin,
-    {
-      studioId: studio.id,
-      timezone: tz,
-      publicBookingHorizonMonths: studio.public_booking_horizon_months,
-      bufferMinutes: studio.buffer_minutes,
-      serviceDurationMinutes: service.default_duration_minutes as number,
-    },
+    publicRangeContext(
+      studio,
+      { id: params.serviceId, default_duration_minutes: service.default_duration_minutes as number },
+      null,
+    ),
     params.dates,
   );
   if (!grouped.ok) return grouped;
@@ -116,6 +115,7 @@ export type PublicRangeContext = {
   practitionerHoursEnabled?: boolean;
   practitionerId?: string | null;
   excludeReservation?: ReservationExclusion;
+  noPreferenceServiceId: string | null;
 };
 
 export type PublicSlotsByDateResult =
@@ -150,14 +150,56 @@ export async function loadPublicSlotsByDate(
   }
 
   const sorted = [...scanned].sort();
+  if (ctx.noPreferenceServiceId != null) {
+    const kept = await loadNoPreferenceSlotsByDate(admin, ctx, ctx.noPreferenceServiceId, sorted, now, opts);
+    if (!kept.ok) return kept;
+    return { ...kept, scanned: sorted, skippedOutsideHorizon };
+  }
   const grouped = await loadSlotsForAuthorizedDates(admin, ctx, sorted, now, opts);
   if (!grouped.ok) return grouped;
   return { ...grouped, scanned: sorted, skippedOutsideHorizon };
 }
 
+const NO_PREFERENCE_SCAN_WINDOW = 31;
+
+async function loadNoPreferenceSlotsByDate(
+  admin: ReturnType<typeof createAdminClient>,
+  ctx: PublicRangeContext,
+  serviceId: string,
+  sorted: readonly string[],
+  now: Date,
+  opts: { stopAfterFirstMatch?: boolean },
+): Promise<{ ok: true; byDate: Array<{ date: string; slots: Slot[] }> } | { ok: false; error: string }> {
+  const narrow = (days: readonly { date: string; slots: Slot[] }[]) =>
+    narrowToNoPreference(admin, ctx.studioId, serviceId, ctx.serviceDurationMinutes, days);
+  try {
+    if (!opts.stopAfterFirstMatch) {
+      const grouped = await loadSlotsForAuthorizedDates(admin, ctx, sorted, now);
+      if (!grouped.ok) return grouped;
+      return { ok: true, byDate: await narrow(grouped.byDate) };
+    }
+    const firstOpen = await loadSlotsForAuthorizedDates(admin, ctx, sorted, now, { stopAfterFirstMatch: true });
+    if (!firstOpen.ok) return firstOpen;
+    const first = firstOpen.byDate[0];
+    if (!first) return { ok: true, byDate: [] };
+    const kept = await narrow([first]);
+    if (kept.length > 0) return { ok: true, byDate: kept };
+    for (let i = sorted.indexOf(first.date) + 1; i < sorted.length; i += NO_PREFERENCE_SCAN_WINDOW) {
+      const window = await loadSlotsForAuthorizedDates(admin, ctx, sorted.slice(i, i + NO_PREFERENCE_SCAN_WINDOW), now);
+      if (!window.ok) return window;
+      const found = (await narrow(window.byDate))[0];
+      if (found) return { ok: true, byDate: [found] };
+    }
+    return { ok: true, byDate: [] };
+  } catch (err) {
+    if (!(err instanceof Error) || !err.message.startsWith("availability_read_failed:")) throw err;
+    return { ok: false, error: "Availability could not be read." };
+  }
+}
+
 export async function loadSlotsForAuthorizedDates(
   supabase: SupabaseClient,
-  ctx: Omit<PublicRangeContext, "publicBookingHorizonMonths">,
+  ctx: Omit<PublicRangeContext, "publicBookingHorizonMonths" | "noPreferenceServiceId">,
   sorted: readonly string[],
   now: Date,
   opts: { stopAfterFirstMatch?: boolean; packing?: SlotPackingOptions } = {},
