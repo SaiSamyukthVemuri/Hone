@@ -443,7 +443,8 @@ test.describe("deliberate faults never reach the operational Sentry project", ()
     expect(item.exceptions?.[0]?.mechanism).toEqual({ type: "generic", handled: true });
   });
 
-  test("redirect() and notFound() raise nothing that would be sent", async ({ page }) => {
+  // Asserts the egress guard records NOTHING else in its window, and the guard sees every worker's server, so it runs alone in the @exclusive pass.
+  test("redirect() and notFound() raise nothing that would be sent", { tag: "@exclusive" }, async ({ page }) => {
     const seed = await seedE2eStudio();
     await loginAsOwner(page, seed);
 
