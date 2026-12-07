@@ -11,7 +11,7 @@ export function OtherStudioRecordNotice(props: { kind: RecordKind; recordId: str
   const noun = props.kind === "appointment" ? "appointment" : "client";
   return (
     <main className="mx-auto w-full max-w-[520px] px-6 py-16" data-testid="other-studio-record-notice">
-      <h1 className="font-[var(--font-fraunces)] mb-4 text-[28px] font-bold leading-[1.1]">
+      <h1 className="mb-4 text-[28px] font-bold leading-[1.1]">
         This {noun} is in {props.studioName}
       </h1>
       <p className="mb-8 text-[16px] leading-[1.6] text-[#6B6B6B]">
