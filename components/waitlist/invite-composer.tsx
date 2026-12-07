@@ -122,8 +122,14 @@ function FieldSection({
   return (
     <section
       data-testid={`composer-field-${id}`}
+      // ONE COLUMN AT EVERY WIDTH. The composer is used on a phone between
+      // clients; a two-column form would put the presets beside their label and
+      // halve the touch targets to do it.
       className="flex flex-col gap-2 border-b border-line px-4 py-4 last:border-b-0"
     >
+      {/* The id lives on a wrapper rather than on `SectionLabel`, which is a
+          shipped primitive with no `id` prop. Widening a live primitive to suit
+          an unwired prototype is exactly the wrong direction of dependency. */}
       <span id={composerLabelId(entryId, id)}>
         <SectionLabel size="caption">{title}</SectionLabel>
       </span>
@@ -141,6 +147,20 @@ function FieldSection({
   );
 }
 
+/**
+ * A preset, as a REAL RADIO that happens to look like a pill.
+ *
+ * It was a `type="button"` with `aria-pressed`, which looked operable and
+ * submitted nothing: no name, no value, no form. A radio carries the answer
+ * natively, so choosing one is a choice the browser will actually send, and the
+ * selected state comes from `:checked` rather than from a prop that only the
+ * server could change.
+ *
+ * The input is `sr-only` rather than hidden — it stays focusable and reachable,
+ * and the visible pill is its label, so the whole box is the target. The border
+ * still carries selection, never colour alone: several studios' staff are
+ * colour-blind and the presets are otherwise identical boxes.
+ */
 function PresetRadio({
   name,
   value,
@@ -181,6 +201,9 @@ function PresetRadio({
   );
 }
 
+/** A weekday, as a real checkbox. Same reasoning as `PresetRadio`: the group
+ *  submits `allowed_weekdays` natively, so an empty group is genuinely "any
+ *  day" rather than a prop nobody can change. */
 function WeekdayCheckbox({
   value,
   testId,
@@ -208,6 +231,8 @@ function WeekdayCheckbox({
       <span
         className={cx(
           buttonClasses({ variant: "secondary", size: "sm" }),
+          // A 44px floor with three-letter labels needs a width floor too, or
+          // the box is taller than it is wide and reads as a mis-render.
           "min-w-[3.25rem]",
           "peer-checked:border-accent peer-checked:text-accent",
           "peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent",
@@ -230,6 +255,11 @@ function WeekdayCheckbox({
  * authority, no mutation. The form's action still comes from outside.
  */
 export function InviteComposer(props: InviteComposerProps) {
+  // KEYED, NOT EFFECT-RESET. `useReducer`'s initial argument is read once, so a
+  // composer reused for a different entry — or for the same entry after the
+  // server refreshed its draft — would keep the previous state while showing
+  // the new heading. Remounting on identity resets it in the SAME commit, so
+  // there is no frame in which one person's row carries another's scope.
   return (
     <StatefulInviteComposer
       key={composerIdentity(props.entryId, props.draft)}
@@ -247,6 +277,8 @@ function StatefulInviteComposer(props: InviteComposerProps) {
   const { serviceId, windowDays, allowedWeekdays } = state.draft;
   const weekdaysKey = allowedWeekdays === null ? "any" : [...allowedWeekdays].sort().join(",");
 
+  // Refresh on a change, on an explicit recheck, and when the tab becomes
+  // visible again: availability moves while the page sits open.
   useEffect(() => {
     if (!estimateCapacity || serviceId === null || !Number.isInteger(windowDays)) {
       setCapacity({ status: "idle" });
@@ -276,6 +308,7 @@ function StatefulInviteComposer(props: InviteComposerProps) {
       cancelled = true;
       clearTimeout(timer);
     };
+    // weekdaysKey stands in for the array identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [estimateCapacity, serviceId, windowDays, weekdaysKey, recheck]);
 
@@ -332,6 +365,10 @@ export function beyondEstimateConfirmOpen(input: {
   return input.answer !== null && input.answer.notice.needsConfirmation === true && input.answer !== input.dismissed;
 }
 
+/**
+ * The confirmation when the estimate is zero. "Invite anyway" submits this same form with the one explicit field the server reads; Cancel closes the
+ * confirmation and sends nothing. The button is disabled while the send is in flight, so a double press cannot send twice.
+ */
 export function BeyondEstimateConfirm({ disabled, onCancel }: { disabled: boolean; onCancel: () => void }) {
   const { pending } = useFormStatus();
   return (
@@ -384,7 +421,12 @@ function SendInvitationButton({
 }
 
 export type InviteComposerProps = {
+  /** Namespaces every id this composer emits, so two mounted composers cannot
+   *  cross-reference each other's labels and errors. */
   entryId: string;
+  /** The person this invitation is for. Already chosen — the composer opens
+   *  from their row, and choosing again here is how a single invitation and a
+   *  bulk claim end up looking like one control. */
   entryName: string;
   draft: InviteDraft;
   /**
@@ -403,7 +445,18 @@ export type InviteComposerProps = {
   services: ReadonlyArray<{ id: string; name: string; modality: string | null }>;
   /** `null` until an adapter satisfying `WaitlistInvitationAdapter` is bound. */
   capabilities?: AdapterCapabilities | null;
+  /**
+   * The submission binding. `null` until the integration supplies its server
+   * action, and while it is null the send control is DISABLED rather than
+   * rendered as a button that quietly does nothing.
+   *
+   * This component never calls a database, never resolves who is acting, and
+   * never decides whether the command is allowed. It collects four answers and
+   * hands them over.
+   */
   action?: InviteComposerAction | null;
+  /** Dismissal, bound the same way. A Cancel with nothing behind it is disabled
+   *  for the same reason the send is. */
   cancelAction?: InviteComposerAction | null;
   /**
    * Why the surface is withholding the send, in the practitioner's words.
@@ -415,6 +468,10 @@ export type InviteComposerProps = {
    * describe.
    */
   unavailableReason?: string | null;
+  /**
+   * How many consultations fit the window being offered. Optional, so every
+   * existing caller and test renders exactly as before.
+   */
   estimateCapacity?: (input: {
     serviceId: string;
     windowDays: number;
@@ -422,14 +479,27 @@ export type InviteComposerProps = {
   }) => Promise<WindowCapacityResult>;
 };
 
+/** What the capacity note shows. `idle` renders nothing. */
 export type CapacityView =
   | { status: "idle" }
   | { status: "loading" }
-  | { status: "ok"; lines: string[]; open?: number }
+  | { status: "ok"; lines: string[]; /** Invitations the estimate still allows for this scope. 0 means "Invite anyway" asks first. */ open?: number }
   | { status: "unavailable" };
 
 export { BEYOND_ESTIMATE_CONFIRM_TEXT };
 
+/**
+ * The rendering half, PURE and exported so the whole surface can be proved
+ * against any state the reducer can reach.
+ *
+ * This repo has no jsdom and no testing-library — several suites say so in their
+ * own comments — so a click cannot be dispatched here. Splitting the view from
+ * the state is what makes the invariant provable anyway: drive the reducer
+ * through an interaction, render the state it produces, and check that what is
+ * VISIBLE, what VALIDATES and what would be SUBMITTED are the same three
+ * answers.
+ */
+/** What an invitation is scoped to: the same three things the server compares (the dates follow from the window at send time). */
 function scopeKey(draft: InviteDraft): string {
   return JSON.stringify([draft.serviceId, draft.windowDays, draft.allowedWeekdays === null ? null : [...draft.allowedWeekdays].sort((x, y) => x - y)]);
 }
@@ -458,22 +528,48 @@ export function InviteComposerView({
   // cannot be valid for — the two could otherwise disagree, and the payload
   // would carry an id the select never offered.
   const bookableServices = services.filter((s) => isConsultationService(s));
+  // The service list is part of validation, not just of rendering: a
+  // `serviceId` that is no longer in it must invalidate the draft rather than
+  // fall back to "any service" in the summary while the payload keeps the
+  // stale id.
   const draftContext = { serviceIds: bookableServices.map((s) => s.id) };
   const validation = validateDraft(draft, draftContext);
   const errors = validation.ok ? {} : validation.errors;
   const send = sendState(draft, capabilities, draftContext);
+  // MODES COME FROM THE STATE, NOT FROM THE VALUE. Re-deriving them each render
+  // would take the custom field away the moment a typed number happened to
+  // match a preset, mid-edit.
   const windowPreset = state.windowMode;
   const daysPreset = state.daysMode;
   const selectedService =
     bookableServices.find((s) => s.id === draft.serviceId) ?? null;
   const serviceName = selectedService?.name ?? null;
+  // A chosen-but-missing service must not read as "any service" in the summary.
+  // The draft is invalid in that case, so the summary is withheld entirely
+  // rather than describing a scope the send would not carry.
   const serviceMissing = draft.serviceId !== null && selectedService === null;
 
+  // NO BINDING MEANS NO OPERABLE SEND. The capability gate is unchanged and
+  // still decides on its own; this only adds the second reason a send can be
+  // impossible — nothing is listening yet.
+  // THE RESULT GOES UPWARD, NOT HERE.
+  //
+  // `revalidatePath` on a committed admission moves this row to `invited`, and
+  // this composer is only mounted for `waiting`/`claimed` — so it unmounts on
+  // exactly the outcomes that carry a delivery disposition. Owning the answer
+  // here meant the three committed cases showed nothing at all.
+  // `InviteOutcomeBoundary` sits above every section and survives that.
   const outcomeAction = useInviteOutcomeAction();
 
+  // THE ANSWER ALSO APPEARS HERE, beside Send. A refusal does not revalidate, so this composer stays mounted and the boundary's notice (above
+  // the whole queue) is off-screen from the press. It answers the window that was SENT, so the scope key (service, window, days) is captured when
+  // Send submits and the answer shows only while the draft on screen still has that key: editing while the send is in flight, or afterwards,
+  // must never put "they declined this window" beside a window nobody sent. Withheld while a send is in flight.
   const answered = useInviteOutcomeFor(entryId);
   const sending = useInviteOutcomePending();
   const [sentKey, setSentKey] = useState<string | null>(null);
+  // AT AN ESTIMATE OF ZERO, SEND ASKS FIRST. The estimate is advice, so it never blocks, but the owner must say "Invite anyway" explicitly. The
+  // confirmation belongs to the scope it was opened for: changing the service or the window closes it, so it can never confirm a scope nobody saw.
   const atZero = capacity.status === "ok" && capacity.open === 0;
   const [confirmFor, setConfirmFor] = useState<string | null>(null);
   // THE SERVER MAY ASK TOO. If the page thought there was room but the server's own estimate is zero, it sends nothing and answers "needs
@@ -481,7 +577,11 @@ export function InviteComposerView({
   const [dismissed, setDismissed] = useState<object | null>(null);
   const answerForScope = answered !== null && sentKey !== null && sentKey === scopeKey(draft) && !sending ? answered : null;
   const confirming = beyondEstimateConfirmOpen({ atZero, confirmFor, scope: scopeKey(draft), answer: answerForScope, dismissed });
+  // The confirmation carries the question itself, so the bare answer is not shown beside it.
   const inlineAnswer = answerForScope !== null && answerForScope.notice.needsConfirmation !== true ? answerForScope : null;
+  // The answer is inserted ABOVE Send and pushes it down, so a press near the bottom of a phone screen left the answer (and Send) below the fold.
+  // When an answer first appears, bring the pair into view with the least movement; focus stays where it was, and an unchanged answer re-rendering
+  // does not scroll again (the effect follows the answer, not the render). Reduced motion gets an instant jump.
   const answerPairRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (inlineAnswer === null) return;
@@ -491,6 +591,8 @@ export function InviteComposerView({
 
   const unbound = action === null && outcomeAction === null;
   const sendDisabled = send.disabled || unbound;
+  // The CALLER'S reason wins when it has one: it knows why it withheld the
+  // send, and the generic adapter copy would describe a different situation.
   const sendReason =
     unavailableReason ?? send.reason ?? (unbound ? adapterMissingReason("Send invitation") : undefined);
 
@@ -498,6 +600,7 @@ export function InviteComposerView({
     <form
       action={outcomeAction ?? action ?? undefined}
       onSubmit={(e) => {
+        // Cancel submits this form too, to its own binding; only Send sends a window.
         const by = (e.nativeEvent as SubmitEvent).submitter;
         const via = by?.getAttribute("data-testid");
         // At zero, only the explicit "Invite anyway" may send. Send itself, and an Enter key that submits through it, opens the confirmation instead.
@@ -511,6 +614,9 @@ export function InviteComposerView({
       className="flex flex-col"
       data-testid="invite-composer"
     >
+      {/* The entry is the one fact the form carries that is not one of the four
+          questions, and it is an IDENTIFIER, not authority: the server still
+          decides whether this practitioner may act on it. */}
       <input type="hidden" name={COMPOSER_FIELD_NAMES.entryId} value={entryId} />
 
       <header className="px-4 py-4">
@@ -520,17 +626,28 @@ export function InviteComposerView({
       </header>
 
       <FieldSection entryId={entryId} id="service" title="Service" error={errors.service}>
+        {/* The visible section heading IS this control's label, referenced
+            rather than repeated: an `sr-only` copy of the same word made a
+            screen reader announce "Service" twice. */}
         <select
           name={COMPOSER_FIELD_NAMES.serviceId}
+          // The placeholder is not a value, and assistive tech is told so
+          // rather than left to infer it from the wording.
           required
           data-testid="composer-service"
           aria-labelledby={composerLabelId(entryId, "service")}
+          // THE CONTROL CARRIES THE RELATIONSHIP, not just the section. A
+          // screen-reader user lands on the select, not on the paragraph
+          // underneath it, so without this they are told the field is invalid
+          // and never told why Send is blocked.
           aria-invalid={errors.service ? true : undefined}
           aria-describedby={errors.service ? composerErrorId(entryId, "service") : undefined}
           value={draft.serviceId ?? ""}
           onChange={(event) =>
             dispatch({
               type: "service",
+              // The empty option is the PROMPT, and it clears the choice rather
+              // than standing for a scope.
               serviceId: event.currentTarget.value === "" ? null : event.currentTarget.value,
             })
           }
@@ -628,6 +745,8 @@ export function InviteComposerView({
               onChange={(event) =>
                 dispatch({
                   type: "windowCustom",
+                  // An empty box is NOT zero days. NaN keeps the draft invalid
+                  // instead of quietly becoming a number nobody typed.
                   days: event.currentTarget.value === "" ? Number.NaN : Number(event.currentTarget.value),
                 })
               }
@@ -657,6 +776,9 @@ export function InviteComposerView({
             </li>
           ))}
         </ul>
+        {/* ONLY WHILE CUSTOM IS SELECTED. The preset radio still submits
+            `custom`, so a set with nothing ticked reaches the payload as `[]` —
+            an explicit empty set — rather than as the absence of an answer. */}
         {daysPreset === "custom" && (
           // MONDAY FIRST, WHICH IS NOT INDEX ORDER. The value is 0=Sunday, the
           // week a studio reads starts on Monday, and the display order travels
@@ -698,6 +820,10 @@ export function InviteComposerView({
       </FieldSection>
 
       <div className="flex flex-col gap-3 border-t border-line px-4 py-4">
+        {/* WITHHELD FOR ANY INVALID DRAFT, not just a vanished service. A
+            summary is a description of what will be sent, and an incomplete
+            draft sends nothing — describing one would be the "confirmed one
+            scope, sent another" defect in a new place. */}
         {capacity.status !== "idle" && (
           <div
             data-testid="composer-capacity"
@@ -729,6 +855,7 @@ export function InviteComposerView({
         )}
         {validation.ok && (
           <p data-testid="composer-summary" className="text-sm leading-snug text-fg-muted">
+            {/* States the SCOPE, never that anything has been sent. */}
             They will be able to book {scopeSummary(draft, serviceName)}.
           </p>
         )}
@@ -741,6 +868,9 @@ export function InviteComposerView({
             {sendReason}
           </span>
         )}
+        {/* SCROLL MARGINS: scrollIntoView({block:"nearest"}) honours them, so the pair lands clear of the sticky bars and the keyboard/home bar.
+            Top = the measured app header (--settings-top, set by the settings shell; 4.5rem before it measures) plus, under 700px, the shell's own
+            sticky title bar (about 53px, so 4rem); from 700px that bar is static, so only a little air. Bottom = 16px. */}
         <div
           ref={answerPairRef}
           data-testid="composer-answer-pair"
@@ -748,6 +878,7 @@ export function InviteComposerView({
         >
         {inlineAnswer && (
           <p
+            // Only a refusal interrupts; anything softer is a polite status.
             role={inlineAnswer.notice.tone === "error" ? "alert" : "status"}
             data-testid="composer-outcome"
             data-tone={inlineAnswer.notice.tone}
@@ -760,6 +891,10 @@ export function InviteComposerView({
             {inlineAnswer.notice.message}
           </p>
         )}
+        {/* PRIMARY IS FULL WIDTH AND FIRST IN THE DOM. On a phone the send
+            control is the one a thumb reaches for; putting Cancel first in
+            source order to get it visually left on a desktop would put it under
+            the thumb on every phone. */}
         {confirming ? (
           <BeyondEstimateConfirm
             disabled={sendDisabled}
@@ -776,6 +911,9 @@ export function InviteComposerView({
         )}
         </div>
         <button
+          // Submits to its OWN binding, so dismissing is a real action rather
+          // than a button that looks live and does nothing. Disabled while no
+          // binding exists, for the same reason the send is.
           type="submit"
           // LEAVING MUST NEVER BE BLOCKED BY A FIELD YOU ARE LEAVING BEHIND.
           // Without this, a half-typed custom number makes the browser refuse

@@ -55,6 +55,8 @@ type PrepareResult =
       ok: false;
       error: string;
       blockingReasons?: string[];
+      // F-PAY-002. A $0.00 checkout prepares nothing, but nothing is wrong, so
+      // the card renders it calmly rather than as a red validation failure.
       noChargeRequired?: boolean;
     };
 
@@ -73,6 +75,11 @@ type ExecuteResult =
       failureCode?: string | null;
     };
 
+// PR #175. SendPaymentReceiptActionResult shape; the card consumes
+// the discriminated union directly so the per-outcome copy on the
+// succeeded panel can branch on the reason. The string union is
+// loose on purpose: any future outcome added to the action layer
+// renders as a generic failure message rather than crashing.
 type SendReceiptResult =
   | { ok: true; outcome: "sent"; emailTo: string }
   | {
@@ -87,6 +94,11 @@ type PrepareAction = (formData: FormData) => Promise<PrepareResult>;
 type ExecuteAction = (formData: FormData) => Promise<ExecuteResult>;
 type SendReceiptAction = (formData: FormData) => Promise<SendReceiptResult>;
 
+// PR #178. RefundPaymentActionResult shape; the card consumes the
+// discriminated union directly so the per-outcome copy on the
+// refund sub-panel can branch on the reason. Loose string union on
+// the failure outcome lets a future action-level reason render as
+// a generic failure message rather than crashing the UI.
 type RefundResult =
   | {
       ok: true;
@@ -163,6 +175,11 @@ function formatCadFromCents(cents: number | null): string {
   return formatCents(cents);
 }
 
+// PR #174. Status labels reflect the persisted row's actual state
+// after PR #173 shipped execution. Before PR #174 the 'ready' label
+// said "Prepared (ready to charge in a future PR)" which was already
+// stale once PR #173 added the charge action; the label is now
+// honest about what 'ready' means in the post-execute world.
 const STATUS_LABEL: Record<string, string> = {
   ready: "Ready",
   pending_stripe: "Pending Stripe",
@@ -230,23 +247,50 @@ export function SessionPaymentPrepareCard({
   // session page). Gates the owner-only Technical payment details disclosure +
   // the Refund button (refunds are ALSO server-side owner-only, unchanged).
   isOwner?: boolean;
+  // PAY-SETTLE / 0187. The appointment this session belongs to, when the
+  // caller knows it. Its PRESENCE is what enables the settlement controls: a
+  // disposition is a fact about a VISIT, and without an appointment there is
+  // nothing to attest about. Absent -> the card renders exactly as before.
   appointmentId?: string | null;
+  // The live attested disposition, when one exists. Server-resolved.
   settledMethod?: SettlementMethod | null;
+  // The live record's id; lets the owner correct exactly that record.
   settledId?: string | null;
   settledAmountCents?: number | null;
   settledQuotedCents?: number | null;
+  // The appointment-resolved price, available with or without a session.
   settlementQuotedAmountCents?: number | null;
+  // The UI's copy of the database's own rule: only a COMPLETED appointment can
+  // carry a disposition. Defaults true so the session page, which only renders
+  // this card for a real session, is unchanged.
   canRecordSettlement?: boolean;
+  /** HON-123: the visit has a split-payments bill: the whole-payment refund control is withdrawn (refunds go through the split panel). */
   visitBilled?: boolean;
+  /** A billed visit's Collected / Refunded / Net (owner only), shown in place of the single card payment's "Paid". */
   billedMoney?: VisitMoneySummary | null;
   /** A billed visit's "Still to collect" (same figure as checkout), shown under Net. */
   billedStillToCollectCents?: number | null;
+  /** The visit's itemised payment entries (Stripe TEST-mode ones are labelled on the entry). */
   billedEntries?: ReadonlyArray<HistoryLine>;
   billedCurrency?: PaymentCurrency | null;
+  // Pass-through to AppointmentSettlementControls, and the ONLY refresh-shaped
+  // prop this card accepts.
+  //
+  // It is not a wrapper around any payment action and it changes nothing about
+  // prepare / execute / receipt / refund, which keep their own arrangement.
+  // QuickCheckoutModal supplies a silent context refetch here because its view
+  // lives in CLIENT state that a server re-render does not reach; the session
+  // detail page omits it entirely and relies on the ordinary server refresh.
   onSettlementRecorded?: () => void | Promise<void>;
   initialMethod?: CheckoutMethod;
   initialFeeDraft?: CheckoutFeeDraft;
+  /** Tells a parent (the quick checkout) the fee draft as it stands, so a split bill is made at the reviewed fee. Observation only. */
   onDraftObserved?: (draft: CheckoutFeeDraft | undefined) => void;
+  // PR #200: resolved booked-service / custom-pricing default for the
+  // prepare form's amount field. Display default only; the field
+  // stays editable and the prepare action re-validates the submitted
+  // amount. Null keeps the pre-#200 behavior.
+  // The server's pricing decision for this session (resolved or blocked).
   amountResult?: SessionPaymentAmountResult | null;
   prepareAction: PrepareAction;
   executeAction: ExecuteAction;
@@ -260,7 +304,12 @@ export function SessionPaymentPrepareCard({
   // truthful at that moment but stays stale once the persisted
   // row advances past 'ready'.
   const router = useRouter();
+  // In-session feedback only. After refresh the persisted row drives
+  // the rendering; these are confined to the same page-load.
   const [prepareError, setPrepareError] = useState<string | null>(null);
+  // Separate from prepareError on purpose: "no charge is required at $0.00" is
+  // a factual outcome, not a mistake to correct, and rendering it in the red
+  // alert would tell Chloe she did something wrong when she did not.
   const [prepareNoCharge, setPrepareNoCharge] = useState<string | null>(null);
   const [prepareBlockingReasons, setPrepareBlockingReasons] = useState<string[]>(
     [],
@@ -356,6 +405,13 @@ export function SessionPaymentPrepareCard({
     hasSettlement: settledMethod !== null,
     showPrepareForm,
   });
+  // Current pricing governs whether a READY attempt may still act. It never
+  // erases money that has already moved: pending_stripe and succeeded keep
+  // their panel, receipt and refund controls regardless of today's price.
+  // F-PAY-001: there is no "suggested" amount any more. Either the server
+  // resolved ONE authoritative amount, or preparation is blocked with a reason.
+  // The historical session price is NOT a pricing authority and is no longer
+  // consulted here.
 
   const freeVisit = presentation.freeNoticeServiceName !== null;
   const canOfferSettlement = Boolean(appointmentId && canRecordSettlement && !cardMoneyHeld && !prepareJustSucceeded && (!freeVisit || settledMethod));
@@ -363,9 +419,11 @@ export function SessionPaymentPrepareCard({
   const [feeDraft, setFeeDraft] = useCheckoutFeeDraft(
     canOfferSettlement && isOwner && !settledMethod ? draftReference : null, initialFeeDraft,
   );
+  // The recorded outstanding balance can be different from today's service
+  // price. Keep the latter as Stripe's expected reference for its stale check.
   const outstanding = settledMethod === "still_owes" && settledAmountCents !== null && settledAmountCents > 0
     ? settledAmountCents : null;
-  useEffect(() => { onDraftObserved?.(feeDraft); });
+  useEffect(() => { onDraftObserved?.(feeDraft); }); // after every render: observation only, the parent keeps it in a ref
   const confirmWaiver = Boolean(feeDraft && checkoutDraftAmount(feeDraft.finalFee) === 0);
   const needsSavedCard = !eligibility.eligible && eligibility.blockingReasons.includes(NO_CARD_ON_FILE_REASON);
   const stripeForm = presentation.prepareFormAmount !== null && eligibleDetails ? (
@@ -400,7 +458,7 @@ export function SessionPaymentPrepareCard({
             setPrepareNoCharge("Fee waiver recorded.");
             router.refresh();
             if (onSettlementRecorded) {
-              try { await onSettlementRecorded(); } catch { }
+              try { await onSettlementRecorded(); } catch { /* The waiver was already saved. */ }
             }
             return;
           }
@@ -487,6 +545,14 @@ export function SessionPaymentPrepareCard({
         />
       )}
 
+      {/* PR #172 + PR #181 patch. Just-prepared in-session
+          confirmation, scoped tightly to the brief render window
+          between the action succeeding and router.refresh()
+          re-fetching the persisted ready row. The banner is gated
+          on !activeAttempt so it disappears the moment the
+          persisted row catches up. Without the gate the banner
+          stays visible through later succeeded / refunded states
+          and conflicts with the per-status panels. */}
       {prepareJustSucceeded && !activeAttempt && (
         <div className="rounded-md border border-green-300 bg-green-50 p-3 text-xs text-green-900 dark:border-green-800 dark:bg-green-950/30 dark:text-green-200">
           <p className="font-medium">Session payment prepared.</p>
@@ -519,6 +585,11 @@ export function SessionPaymentPrepareCard({
         />
       )}
 
+      {/* HON-45. "No card on file" is a fact about the client, not a fault:
+          completing and charting a visit takes no payment, and the visit stays
+          outstanding. When it is the ONLY reason, say what is true, calmly.
+          Any other reason, alone or alongside it, keeps the amber list,
+          because those really are something to fix. */}
       {!eligibility.eligible && !activeAttempt && !prepareJustSucceeded &&
         (isNoCardOnly(eligibility.blockingReasons) ? (
           <NoCardOnFilePanel
@@ -544,6 +615,10 @@ export function SessionPaymentPrepareCard({
         </p>
       )}
 
+      {/* FREE-01: an explicit $0 service renders a calm, factual state, never
+          Prepare, never Run charge, and never the amber "pricing blocked"
+          warning, because nothing is wrong. Defense in depth: even if a route
+          reaches this card directly, there is no money-moving control here. */}
       {presentation.freeNoticeServiceName !== null && (
         <p
           data-testid="payment-not-required"
@@ -567,6 +642,7 @@ export function SessionPaymentPrepareCard({
       {eligibility.existingAttempts.length > 1 && (
         <AttemptHistory attempts={eligibility.existingAttempts} />
       )}
+
 
     </section>
     </VisitBilledContext.Provider>
@@ -767,6 +843,12 @@ function ReadyPanel({
   clientId: string;
   isOwner: boolean;
   executeAction: ExecuteAction;
+  // Reviews 3780371682 / 3780573779. The prepared attempt is TRANSACTION
+  // HISTORY and is always rendered. Only the money-moving section below is
+  // withdrawn when current authoritative pricing is not `resolved`, otherwise
+  // a single prepared payment appeared to vanish while still blocking
+  // preparation. This is the SAME value the presentation decision exposes and
+  // the tests assert, under the same name the whole way down.
   runChargeVisible: boolean;
 }) {
   const [confirmExecute, setConfirmExecute] = useState(false);
@@ -968,6 +1050,8 @@ function SucceededPanel({
   return (
     <div
       className={
+        // Keyed on the SUMMARY KIND (Insurance N1): only a paid charge is styled as paid. Refunded, pending and
+        // unresolved states are never dressed in the emerald "paid" container.
         summary.kind === "paid" || summary.kind === "paid_receipt_failed"
           ? "rounded-md border border-emerald-200 bg-emerald-50/60 p-3 dark:border-emerald-900/50 dark:bg-emerald-950/20"
           : summary.kind === "refund_review" || summary.kind === "refund_action"
@@ -975,6 +1059,9 @@ function SucceededPanel({
             : "rounded-md border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950"
       }
     >
+      {/* Compact practitioner face: "Paid · $X" (or "Refunded · $X"), with the
+          charge date. Processor identifiers move into the owner-only disclosure
+          below, never shown in the default charting view. */}
       <PaymentSummaryCard
         summary={summary}
         subLine={
@@ -994,6 +1081,7 @@ function SucceededPanel({
           ) : undefined
         }
       >
+        {/* PR #175 receipt sub-panel: receipt status + retry, email masked. */}
         <ReceiptSubPanel
           attempt={attempt}
           sessionId={sessionId}
@@ -1043,6 +1131,9 @@ function ReceiptSubPanel({
   const [error, setError] = useState<string | null>(null);
   const [localSent, setLocalSent] = useState<{ emailTo: string } | null>(null);
 
+  // Persisted-state takes precedence; local in-session state is
+  // for immediate feedback before the next render cycle catches
+  // up via the page revalidatePath.
   const persistedSent = attempt.receiptStatus === "sent";
   const persistedFailed = attempt.receiptStatus === "failed";
   const persistedSending = attempt.receiptStatus === "sending";
@@ -1053,6 +1144,9 @@ function ReceiptSubPanel({
         Receipt
       </p>
 
+      {/* HON-140: open the receipt in Hone. Viewing sends nothing and changes
+          nothing, so it is offered in every receipt state, including before a
+          send and when the client has no email. Send receipt stays separate. */}
       {clientId && (
         <PendingLink
           href={receiptViewHref(clientId, attempt.id, sessionId)}
@@ -1139,6 +1233,9 @@ function ReceiptSubPanel({
                   setError(r.error);
                 });
               }}
+              // min-h-[44px]: this is the control Chloe presses on a phone with a
+        // client in the chair, so it meets the touch-target floor the rest of
+        // the charting surfaces already use.
         className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
             >
               {pending ? "Sending receipt..." : "Send receipt"}
@@ -1211,6 +1308,12 @@ function RefundSubPanel({
     refundAmountCents: number;
   } | null>(null);
 
+  // Persisted state takes precedence; local in-session state is
+  // for the same-render-cycle flip before the page revalidatePath
+  // catches up.
+  // R1: ONE reading of our refund column AND the provider's (0240), so a refund the provider reports
+  // failed/canceled is never shown as "succeeded", an unknown is never shown as "failed", and a New refund is
+  // offered only when none can be in flight or done.
   const display = refundDisplayState({
     chargeStatus: attempt.status,
     amountCents: attempt.amountCents,
@@ -1285,6 +1388,8 @@ function RefundSubPanel({
 
       {(persistedNeedsReview || persistedUnclear) && !localRefunded && (
         <div className="rounded-md border border-amber-300 bg-amber-50 p-2 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+          {/* ONE heading for every unresolved state (Sam, 12 Nov): the same words as the card header
+              (REFUND_REVIEW_HEADING). The explanation under it differs by cause. */}
           <p className="font-medium">{REFUND_REVIEW_HEADING}.</p>
           {persistedNeedsReview ? (
             <p className="mt-1">
@@ -1325,6 +1430,9 @@ function RefundSubPanel({
                 type="button"
                 disabled={pending || attempt.currency === null}
                 onClick={() => setConfirming(true)}
+                // min-h-[44px]: this is the control Chloe presses on a phone with a
+        // client in the chair, so it meets the touch-target floor the rest of
+        // the charting surfaces already use.
         className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
               >
                 Refund charge
@@ -1405,6 +1513,7 @@ function FailedPanel({
         summary={derivePaymentSummary(attempt)}
         subLine={
           <>
+            {/* practitioner-friendly reason; raw code/message stay owner-only */}
             {humanChargeFailure(attempt.failureCode)}
             {attempt.failedAt && (
               <>
@@ -1481,6 +1590,9 @@ function BlockedAttemptPanel({
   );
 }
 
+// Safety net for any status value the schema later adds but this
+// component does not know about yet. Renders the bare metadata so
+// the page does not silently drop the row.
 function UnknownStatusPanel({
   attempt,
 }: {
@@ -1525,6 +1637,9 @@ function PrepareForm({
   outstandingCents: number | null;
   sessionId: string;
   eligibility: Extract<SessionPaymentEligibility, { eligible: true }>;
+  // The SERVER's resolved REFERENCE price: what this booked service (or this
+  // client's specific pricing) currently costs. It is the reminder and the
+  // default, never the cage — see the block comment above the field below.
   amount: ResolvedSessionPaymentAmount;
   // Server-derived (practitioner.role). Used ONLY to tell a non-owner the
   // truth before she submits; the owner gate itself is enforced server-side in
@@ -1533,6 +1648,7 @@ function PrepareForm({
   isOwner: boolean;
   pending: boolean;
   error: string | null;
+  // The calm $0.00 outcome. Distinct from `error`; see the card's state.
   noChargeRequired: string | null;
   blockingReasons: string[];
   onSubmit: (formData: FormData) => void;
@@ -1553,12 +1669,17 @@ function PrepareForm({
     else setLocalAmount(value);
   }
 
+  // THE SAME parser the server uses, imported rather than re-written, so the
+  // field cannot decide "this is a $100 adjustment" while the action decides
+  // "this is malformed". A value that does not parse simply reveals nothing
+  // extra; the server returns the precise reason on submit.
   const parsed = parseCadAmountToCents(
     finalAmount,
     SESSION_PAYMENT_AMOUNT_CEILING_CENTS,
   );
   const finalCents = parsed.ok ? parsed.cents : null;
   const isZero = finalCents === 0;
+  // The DELTA line needs a real number on both sides, so it requires a parse.
   const isAdjusted =
     finalCents !== null && finalCents !== amount.amountCents && !isZero;
 
@@ -1597,6 +1718,9 @@ function PrepareForm({
           {error}
         </p>
       )}
+      {/* Gated on isZero as well as on the result: the panel states a fact about
+          a $0.00 total, so it must not keep asserting that fact while she types
+          a real one. */}
       {noChargeRequired && isZero && (
         <p
           data-testid="no-charge-required"
@@ -1643,6 +1767,9 @@ function PrepareForm({
           name="expected_amount_cents"
           value={String(amount.amountCents)}
         />
+        {/* The currency this form displays (the server-resolved jurisdiction).
+            Submitted only so the server can REFUSE if it has since changed; the
+            server prepares in its own jurisdiction currency, never this value. */}
         <input
           type="hidden"
           name="expected_currency"
@@ -1665,6 +1792,8 @@ function PrepareForm({
         </div>
       </div>
 
+      {/* THE TOTAL. Front and centre, never behind a disclosure, and big
+          enough to hit with a client standing there. */}
       <label className="flex flex-col gap-1">
         <span className="text-[11px] uppercase tracking-wider text-neutral-500">
           Final charge ({currencyLabel(eligibility.jurisdiction.currency)})
@@ -1673,11 +1802,17 @@ function PrepareForm({
           type="text"
           name="final_amount_dollars"
           data-testid="final-charge-input"
+          // Named for a person reading it aloud, not for its position on the
+          // page, so a test and a screen reader find it the same way.
           aria-label={`Final charge in ${currencyName(eligibility.jurisdiction.currency)}`}
           value={finalAmount}
           onChange={(e) => setFinalAmount(e.target.value)}
+          // `decimal`, not `numeric`: the iPad keyboard has to offer a decimal
+          // point for $10.50 to be typeable at all.
           inputMode="decimal"
           autoComplete="off"
+          // Room for the ceiling plus a currency symbol and separators; the
+          // server parses strictly regardless of what fits here.
           maxLength={16}
           className="min-h-[44px] rounded-md border border-neutral-300 bg-white px-3 py-2 text-lg font-medium tabular-nums outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
         />
@@ -1707,6 +1842,8 @@ function PrepareForm({
         </p>
       )}
 
+      {/* The reason is required exactly when the total differs, and only then.
+          The ordinary "charge what was booked" checkout stays a two-tap. */}
       {differsFromReference &&
         (isOwner ? (
           <label className="flex flex-col gap-1">
@@ -1734,8 +1871,13 @@ function PrepareForm({
             </span>
           </label>
         ) : (
+          // Honest UI, not a gate. The gate is the server's, against the
+          // authenticated practitioner; this only saves a non-owner from
+          // filling in a reason for a submission that will be refused.
           <p
             data-testid="owner-only-amount-hint"
+            // Announced: this appears mid-typing and tells her the submission
+            // will be refused, which is not something to discover by tabbing.
             role="status"
             aria-live="polite"
             className="rounded-md border border-amber-300 bg-amber-50 p-2 text-[11px] text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
@@ -1748,6 +1890,9 @@ function PrepareForm({
         <span className="text-[11px] uppercase tracking-wider text-neutral-500">
           Internal note (optional)
         </span>
+        {/* Optional (Chloe workflow fix): the note is no longer `required`, so a
+            client-present quick checkout is few-tap. Blank input is stored as
+            NULL server-side; a real note is preserved and still length-capped. */}
         <textarea
           name="internal_note"
           rows={3}
@@ -1774,6 +1919,9 @@ function PrepareForm({
       <button
         type="submit"
         disabled={pending}
+        // min-h-[44px]: this is the control Chloe presses on a phone with a
+        // client in the chair, so it meets the touch-target floor the rest of
+        // the charting surfaces already use.
         className="inline-flex min-h-[44px] items-center justify-center self-start rounded-md bg-neutral-900 px-4 py-2 text-xs font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900"
       >
         {pending ? (confirmWaiver ? "Recording..." : "Preparing...") : confirmWaiver ? "Confirm fee waiver" : "Checkout with Stripe"}

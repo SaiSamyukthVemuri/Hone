@@ -13,6 +13,11 @@ import {
 } from "@/lib/waitlist/recipient-chooser";
 import { buttonClasses } from "@/components/ui/button";
 
+// The over-invite recipient chooser: search, a bounded page, and a selection that survives both. Presentational: it reads nothing, calls no command
+// and is placed on no page yet. Every selected id is posted as a hidden `entryId` input, so the form carries the whole selection (all pages, any
+// number) while only one page of checkboxes is ever rendered. Nobody is selected by default, and nothing here caps the selection.
+// The buttons are type="button" and Enter in the search box does not submit, so browsing never sends invitations.
+
 export function RecipientChooser({
   candidates,
   pageSize = DEFAULT_PAGE_SIZE,
@@ -22,6 +27,7 @@ export function RecipientChooser({
   candidates: readonly Candidate[];
   pageSize?: number;
   initialSelected?: readonly string[];
+  /** Reports the size of the whole selection (all pages), so a line elsewhere can follow what is actually chosen. */
   onSelectionChange?: (count: number) => void;
 }) {
   const [state, dispatch] = useReducer(chooserReducer, initialSelected, initialChooserState);
@@ -34,7 +40,7 @@ export function RecipientChooser({
   const pageIds = view.items.map((c) => c.entryId);
   const matching = filtered.length;
   const selectedMatching = selectedAmong(filtered, state.selected);
-  const btn = buttonClasses({ variant: "secondary" });
+  const btn = buttonClasses({ variant: "secondary" }); // Previous / Next are disabled at the ends; the shared button already keeps its resting fill when disabled
   return (
     <fieldset className="flex flex-col gap-2 text-sm" data-testid="recipient-chooser">
       <legend className="font-medium">Choose who to invite</legend>

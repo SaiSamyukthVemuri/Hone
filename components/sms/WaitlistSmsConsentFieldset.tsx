@@ -7,6 +7,9 @@ import {
 } from "@/lib/waitlist/prospect-sms-consent";
 import { APPOINTMENT_SMS_PRIVACY_PATH, SMS_TERMS_PATH, WAITLIST_SMS_NOTICE_LINES } from "@/lib/sms/appointment-sms-copy";
 
+// The waitlist text-message question exactly as the join form shows it, shared with /sms-consent so the evidence is the real control.
+// The QUESTION is the stored v2 wording (unchanged); the notice lines beside it are disclosure only. Two answers, neither preselected,
+// and No still joins. In `preview` the radios are disabled and carry no field name, so nothing can be submitted from the evidence page.
 const INK = "#0A0A0A";
 const MUTED = "#6B6B6B";
 const FOCUS_RING =
@@ -32,7 +35,7 @@ export function WaitlistSmsConsentFieldset({
         name={preview ? undefined : SMS_CONSENT_ANSWER_FIELD}
         value={value}
         {...(preview
-          ? { defaultChecked: false }
+          ? { defaultChecked: false } // server-rendered on /sms-consent: no event handler may cross to the element
           : { checked: answer === value, onChange: () => onChange?.(value) })}
         disabled={preview}
         className={`h-4 w-4 ${FOCUS_RING}`}

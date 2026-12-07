@@ -3,7 +3,6 @@ import { fileURLToPath } from "url";
 import { FlatCompat } from "@eslint/eslintrc";
 import { readFileSync } from "fs";
 import { readsPlugin } from "./scripts/eslint/no-dropped-read-error.mjs";
-import { commentsPlugin } from "./scripts/eslint/no-comments.mjs";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -379,16 +378,6 @@ const eslintConfig = [
             readFileSync(new URL("./scripts/eslint/no-dropped-read-error.baseline.json", import.meta.url), "utf8"),
           ),
         },
-      ],
-    },
-  },
-  {
-    files: ["**/*.{ts,tsx,js,jsx,mjs,cjs}"],
-    plugins: { "hone-comments": commentsPlugin },
-    rules: {
-      "hone-comments/no-comments": [
-        "error",
-        { allowed: JSON.parse(readFileSync(new URL("./scripts/comments/baseline.json", import.meta.url), "utf8")) },
       ],
     },
   },

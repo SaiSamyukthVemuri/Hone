@@ -28,11 +28,16 @@ type Props = {
   clientHasEmail: boolean;
   clientIsArchived: boolean;
   messages: PortalMessageForPractitioner[];
+  // PR #129. Client replies to messages above. Pre-grouped by
+  // parent message_id in this component so each row renders its own
+  // reply thread without re-filtering on every render. Sorted
+  // ascending by created_at upstream so the thread reads top-down.
   replies: PortalMessageReplyForPractitioner[];
   createAction: ActionFn<CreateResult>;
   archiveAction: ActionFn<ArchiveResult>;
   markReplySeenAction: MarkSeenAction;
   practitionerNames: Record<string, string>;
+  /** HON-47. FALSE hides the composer and shows a note. Absent means ON. The server refuses either way. */
   portalEnabled?: boolean;
 };
 
@@ -60,6 +65,11 @@ export function PortalMessagesCard({
   practitionerNames,
   portalEnabled = true,
 }: Props) {
+  // Group replies by parent message id once per render so the message
+  // rows don't each re-filter the full array. Memoised on the replies
+  // reference identity; this is a small array (likely < 50 rows per
+  // client) so the work is trivial, but it also keeps a stable shape
+  // for the unread-count badge below.
   const repliesByMessageId = useMemo(() => {
     const m = new Map<string, PortalMessageReplyForPractitioner[]>();
     for (const r of replies) {
@@ -172,6 +182,8 @@ export function PortalMessagesCard({
         <div>
           <h2
             ref={headingRef}
+            // Programmatic focus target only: -1 keeps it out of the Tab order,
+            // and `outline-hidden` (not `outline-none`) per DESIGN.md LAW 3/6.
             tabIndex={-1}
             className="text-sm font-medium uppercase tracking-wider text-neutral-500 outline-hidden"
           >
@@ -302,12 +314,17 @@ export function PortalMessagesCard({
         </div>
       )}
 
+      {/* `!archiveTarget` so a failure is not rendered twice — the dialog owns
+          the message while open, this card owns it afterwards. */}
       {archiveError && !archiveTarget && (
         <p className="text-xs text-red-700 dark:text-red-400" role="alert">
           {archiveError}
         </p>
       )}
 
+      {/* One dialog for the card, driven by WHICH message is targeted, rather
+          than one per row: only ever one confirmation is open, and a row that
+          disappears on success cannot take its own open dialog with it. */}
       <ConfirmDialog
         open={archiveTarget !== null}
         title="Archive this message?"

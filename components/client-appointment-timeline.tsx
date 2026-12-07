@@ -95,6 +95,7 @@ export function ClientAppointmentTimeline({
     groupByKey.get(key)?.rows.push(row);
   }
 
+  // PR #194: cancelled + no-show render as ONE collapsed group.
   const cancelledGroup = groupByKey.get("cancelled");
   const noShowGroup = groupByKey.get("noShow");
   if (cancelledGroup && noShowGroup && noShowGroup.rows.length > 0) {
@@ -223,6 +224,9 @@ function TimelineRow({
           </p>
         )}
         {row.postcare_email_sent_at && (
+          // Postcare send visibility (read-only). "Sent" is the recorded send
+          // timestamp, not a delivery confirmation. Only shown when a send
+          // was recorded, so this reads as a per-client postcare history.
           <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">
             Postcare sent{" "}
             <FormattedDateTime
@@ -314,6 +318,10 @@ function TimelineActions({
   bucket: Bucket;
   clientId: string;
 }) {
+  // Cancelled and no_show rows never expose "Chart session" because
+  // there is no treatment to record. They DO expose "View session" if
+  // a linked session exists (rare today but possible if a session was
+  // logged and the appointment was later cancelled).
   if (bucket === "cancelled" || bucket === "noShow") {
     return (
       <div className="flex flex-wrap gap-2">
@@ -334,6 +342,8 @@ function TimelineActions({
       </div>
     );
   }
+  // Charted: View session is primary; opening the appointment is
+  // secondary (calendar detail still surfaces the chart-state card).
   if (bucket === "charted" && row.linked_session) {
     return (
       <div className="flex flex-wrap gap-2">

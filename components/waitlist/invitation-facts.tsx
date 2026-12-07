@@ -1,5 +1,7 @@
 import { describeInvitation, type InvitationFacts as Facts } from "@/lib/waitlist/invitation-history";
 
+// The recorded invitation facts for one entry, newest first. Presentation only: no reads, no actions, nothing inferred. The deadline
+// and the "expiry recorded at" time are separate lines; a release is "reason not recorded".
 export function InvitationFacts({ entryId, history, timeZone, nowMs }: { entryId: string; history: Facts[] | null; timeZone: string; nowMs: number }) {
   if (history === null) {
     return (

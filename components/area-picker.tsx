@@ -71,6 +71,8 @@ export function AreaPicker({
   }
 
   function pickOther() {
+    // Explicit mode: revealing the input is NOT a commit, so it must not call
+    // onChange, doing so would append the (possibly partial) draft.
     if (explicit) {
       setOtherSelected((open) => !open);
       return;
@@ -87,10 +89,14 @@ export function AreaPicker({
 
   function setCustom(next: string) {
     setCustomValue(next);
+    // Explicit mode: typing is DRAFT ONLY. Never notify the parent here.
     if (explicit) return;
     onChange(next);
   }
 
+  // Explicit commit (button click or Enter). Guarded so a blank /
+  // whitespace-only draft can never commit, and so a repeated Enter after a
+  // successful commit is a no-op (the draft is empty by then).
   function commitCustom() {
     if (!explicit || !onCommitCustom) return;
     if (!canCommitCustomArea(customValue)) return;
@@ -157,6 +163,9 @@ export function AreaPicker({
       </div>
       {showOtherInput &&
         (explicit ? (
+          // Explicit-commit custom area: draft text + a deliberate commit.
+          // Mirrors the treatment-plan MultiAreaPicker, which has always
+          // worked this way.
           <div className="flex flex-wrap items-center gap-1.5">
             <input
               id={`${idPrefix}-area-custom`}
@@ -166,6 +175,8 @@ export function AreaPicker({
               onChange={(e) => setCustom(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
+                  // The picker is rendered inside a form; Enter must commit
+                  // the area, never submit the settings block.
                   e.preventDefault();
                   commitCustom();
                 }

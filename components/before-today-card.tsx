@@ -35,12 +35,24 @@ export function BeforeTodayCard({
   importedMemory,
 }: {
   briefing: BeforeToday;
+  // PR #259: imported (paper/Jane/spreadsheet) history for this client,
+  // loaded read-only by the page via the RLS-backed studio+client-scoped
+  // helper (voided rows already excluded, capped + newest-first). Optional
+  // so existing call sites that pass only `briefing` are unaffected.
   importedMemory?: ImportedMemoryList;
 }) {
   const last = briefing.lastTreated;
   const setup = briefing.setup;
   const response = briefing.response;
 
+  // UI-06 item 2. The no-history branch below was a bespoke dashed box
+  // duplicating what the EmptyState primitive already does, and the semantics
+  // matched exactly: a title naming the absence, a description saying what
+  // fills it. Copy is carried over VERBATIM — a visual slice does not reword
+  // clinical guidance.
+  //
+  // The note lives here rather than beside the JSX: a comment as a sibling
+  // inside a ternary branch is a TS1005, which this lane already paid for once.
   return (
     <section className="flex flex-col gap-4 rounded-lg border border-line p-5">
       <header>
@@ -65,6 +77,10 @@ export function BeforeTodayCard({
           <ClinicalUnavailableNotice testId="before-today-unavailable" />
           {briefing.reminders.length > 0 && (
             <div>
+              {/* Deliberately a DIFFERENT label from the procedure-record one
+                  used below: the only reminders that survive an unavailable
+                  clinical read are the client-record ones, and reusing that
+                  label would imply the procedure record had been checked. */}
               <SectionLabel size="caption" as="h3">Client record reminders</SectionLabel>
               <ul className="mt-1 list-disc pl-5 text-sm text-neutral-700 dark:text-neutral-300">
                 {briefing.reminders.map((r) => (
@@ -83,7 +99,13 @@ export function BeforeTodayCard({
         />
       ) : (
         <div className="flex flex-col gap-4">
+          {/* 1. Remember today: first and dominant. */}
           <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/40">
+            {/* UI-06 item 4. This was a FOURTH spelling of the section label —
+                text-xs font-semibold, tinted blue — beside the primitive's
+                text-xs font-medium. `tone="inherit"` lets the callout keep
+                its blue while the primitive owns the shape, which is the same
+                division UI-R02 used for the amber operational alerts. */}
             <SectionLabel
               as="h3"
               tone="inherit"
@@ -114,6 +136,7 @@ export function BeforeTodayCard({
             </div>
           </div>
 
+          {/* 2. Last treatment snapshot: date, areas, modality, setup. */}
           {last && (
             <div>
               <SectionLabel size="caption" as="h3">Last treatment</SectionLabel>
@@ -156,6 +179,7 @@ export function BeforeTodayCard({
             </div>
           )}
 
+          {/* 3. Client response, last recorded. */}
           <div>
             <SectionLabel size="caption" as="h3">Client response (last recorded)</SectionLabel>
             {response.hasAny ? (
@@ -199,6 +223,12 @@ export function BeforeTodayCard({
         </div>
       )}
 
+      {/* PR #259: imported treatment memory. A read-only, visually distinct
+          section (amber, NOT the blue Hone-charted styling) that shows
+          regardless of whether live charted history exists, so paper/Jane/
+          spreadsheet history is useful before the next appointment. Every row
+          carries the provenance note so it is never read as live Hone
+          charting. No edit/void/merge/convert actions. */}
       {importedMemory?.hasItems && (
         <div className="rounded-md border border-amber-200 bg-amber-50/60 px-4 py-3 dark:border-amber-900 dark:bg-amber-950/30">
           <SectionLabel size="caption" as="h3">Imported treatment memory</SectionLabel>
@@ -206,6 +236,19 @@ export function BeforeTodayCard({
             History imported from paper, Jane, or a spreadsheet.{" "}
             {IMPORTED_PROVENANCE_NOTE}
           </p>
+          {/* UI-06 item 3. Each row was its own white card — a box at JSX depth
+              4, inside a coloured callout, inside a card, inside a card. The
+              nesting carried no information: the rows are a list of imported
+              entries, and the callout already says so.
+
+              Flattened to a DIVIDED list: one hairline between rows does the
+              separating that four nested surfaces were doing, and the row's own
+              typography (source label in stronger neutral, metadata muted)
+              carries the grouping. Not one box swapped for another — the boxes
+              are gone and spacing plus a divider replace them.
+
+              `divide-line` is the semantic token, so the divider needs no
+              hand-maintained dark: pair. */}
           <ul className="mt-2 flex flex-col divide-y divide-line">
             {importedMemory.items.map((m) => (
               <li key={m.id} className="py-2.5 first:pt-1">

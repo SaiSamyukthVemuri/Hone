@@ -5,6 +5,10 @@ export const OVER_INVITE_LINK_PATH = WAITLIST_OVER_INVITE_PATH;
 export const OVER_INVITE_LINK_LABEL = "Invite beyond the estimate";
 export const OVER_INVITE_LINK_HELP = "Choose waiting clients to invite even when the week looks full. You confirm once; sending continues in the background.";
 
+/**
+ * The owner's way into the invite-beyond-the-estimate page. Rendered only for an owner: the caller passes the owner check the page already makes,
+ * and a non-owner gets nothing at all (not a hidden element). The page behind the link makes its own owner check too.
+ */
 export function OverInviteLink({ isOwner }: { isOwner: boolean }) {
   if (isOwner !== true) return null;
   return (

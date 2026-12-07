@@ -29,6 +29,8 @@ function optionsFor(format: Format): Intl.DateTimeFormatOptions {
   }
 }
 
+// Renders a timestamp in the browser's local timezone. The server can't know
+// where the user is, so SSR renders empty; the client fills in on mount.
 export function FormattedDateTime({ iso, format = "datetime", className }: Props) {
   const [text, setText] = useState("");
 
@@ -47,6 +49,7 @@ export function FormattedDateTime({ iso, format = "datetime", className }: Props
   );
 }
 
+// Convenience variant for "today" header chrome where there is no incoming ISO.
 export function FormattedToday({
   format = "weekday-date",
   className,

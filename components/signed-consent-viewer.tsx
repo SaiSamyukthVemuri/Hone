@@ -24,6 +24,8 @@ export function SignedConsentViewer({ record, formType, currentVersion }: Props)
   const review = reviewSignedRecord(record, formType);
   const outdated = record.template_version < currentVersion;
 
+  // Human photo-consent line: prefer the label snapshotted at sign time; fall
+  // back to a plain phrasing of the stored response.
   const photoLine =
     record.response_label_snapshot ??
     (record.response === "denied"

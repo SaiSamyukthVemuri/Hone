@@ -1,11 +1,27 @@
 "use client";
 
+/**
+ * SAVE VISIT: one control that SAVES EACH SECTION BY CALLING THAT SECTION'S OWN SAVE, one after another, and shows each section's own result.
+ *
+ * It is an orchestrator, never a second save path. A section registers `saver`, which is the same function its own Save button runs (same
+ * validation, same retry key, same pending/hold states). Save visit adds no write of its own.
+ *
+ *  - NOT ATOMIC. Sections are saved in turn; one can succeed while another fails. Each result is shown separately, and a failure never hides
+ *    or stops the others.
+ *  - HOLDS WIN. A section that is mid-save, or holds an unresolved outcome (a lost answer, a recovery lock), reports "held" and is not called.
+ *  - ONE RUN AT A TIME. A second click while a run is in progress does nothing (an in-flight flag here, not only a disabled button).
+ *  - FIXED ORDER: top to bottom on the page. Savers are looked up by id when their turn comes, because a saved form closes itself.
+ *  - It never finishes the appointment, sends postcare, charges anything or changes the view.
+ */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 export type SaveOutcome =
   | { status: "saved" }
+  /** Nothing unsaved, so no call was made. */
   | { status: "nothing" }
+  /** Not attempted: the section is mid-save or holds an unresolved outcome. */
   | { status: "held"; message: string }
+  /** The answer was LOST (a thrown error, a dropped reply): a save may or may not have happened. Never retried by Save visit. */
   | { status: "unknown" }
   | { status: "failed"; message: string };
 
@@ -18,6 +34,7 @@ type Api = {
   saveVisit: () => Promise<void>;
   running: boolean;
   results: SectionResult[] | null;
+  /** True when at least one section can be saved from here. */
   hasSections: boolean;
 };
 const Ctx = createContext<Api | null>(null);
@@ -37,6 +54,7 @@ export function ChartingVisitSaveProvider({ children }: { children: ReactNode })
     entries.current.set(id, e);
     setCount(entries.current.size);
     return () => {
+      // Only remove OUR entry: a remount under the same id may already have replaced it.
       if (entries.current.get(id) === e) entries.current.delete(id);
       setCount(entries.current.size);
     };
@@ -46,6 +64,7 @@ export function ChartingVisitSaveProvider({ children }: { children: ReactNode })
     runningRef.current = true;
     setRunning(true);
     setResults([]);
+    // Snapshot the ORDER at click time; each saver is looked up again at its turn.
     const order = [...entries.current.entries()]
       .sort(([, a], [, b]) => {
         const x = a.el.current;
@@ -80,6 +99,7 @@ export function ChartingVisitSaveProvider({ children }: { children: ReactNode })
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
 }
 
+/** A section registers its OWN save. No-op without a provider (Current view, any bare form). */
 export function useRegisterVisitSaver(id: string, label: string, el: RefObject<HTMLElement | null>, saver: SectionSaver) {
   const api = useContext(Ctx);
   const register = api?.register;
@@ -126,6 +146,8 @@ export function VisitSaveControl() {
           {api.results.map((r) => (
             <li key={r.id} data-testid={`visit-save-result-${r.id}`} data-status={r.outcome.status}>
               <span className="font-medium">{r.label}:</span> {STATUS_TEXT[r.outcome.status]}
+              {/* FIXED PHRASES ONLY. A section's own message can name what was typed (an area, a value) or come from a thrown error, so the
+                  detail stays on that section, where the form already shows it. */}
               {r.outcome.status === "held" || r.outcome.status === "failed" ? " — see the message on that section." : ""}
             </li>
           ))}

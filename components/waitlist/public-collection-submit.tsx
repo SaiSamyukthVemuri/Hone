@@ -86,11 +86,18 @@ export function PublicCollectionSubmit({
    * Required, for the same reason it is required on `ProfileFields`.
    */
   collectsSmsConsent: boolean;
+  /** Named in the notice, so the sentence says whose waitlist this is. */
   studioName: string;
   label: string;
   pendingLabel: string;
   submitting: boolean;
   testId: string;
+  /**
+   * Surface-specific reassurances shown between the control and the notice —
+   * "joining does not reserve an appointment", "answering does not move you".
+   * Deliberately NOT where the disclosure goes: those vary per surface, the
+   * disclosure does not, which is the whole point of this component.
+   */
   supportingLines?: ReadonlyArray<string>;
   error?: string | null;
 }) {
@@ -116,6 +123,9 @@ export function PublicCollectionSubmit({
         </p>
       ))}
 
+      {/* THE DISCLOSURE. Rendered unconditionally and inseparably from the
+          control above it — there is no prop that omits it, and no arrangement
+          of this component that emits a CTA without it. */}
       <p
         className="text-[13px] leading-[1.6]"
         style={{ color: MUTED }}

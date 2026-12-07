@@ -57,6 +57,8 @@ export function StatusPill({ children, tone = "neutral", className }: Props) {
   return (
     <span
       className={cx(
+        // h-fit + flex-none keep the pill from stretching when it sits on a
+        // flex line beside a wrapping title, which is where most of them live.
         "inline-flex h-fit flex-none items-center rounded-full px-2 py-0.5",
         "text-[10px] font-medium uppercase tracking-wider",
         TONE[tone],

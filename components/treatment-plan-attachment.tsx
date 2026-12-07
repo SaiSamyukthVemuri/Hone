@@ -16,6 +16,11 @@ type Props = {
   >;
 };
 
+// Renders the attach/detach widget on the session detail page. Four states:
+//   1) Not attached + no active plans for client: render nothing
+//   2) Not attached + one active plan: single "+ Attach to <name>" button
+//   3) Not attached + multiple active plans: dropdown + Attach button
+//   4) Attached (any plan status): "Treatment plan: <name>" + Detach link
 export function TreatmentPlanAttachment({
   sessionId,
   clientId,
@@ -52,6 +57,10 @@ export function TreatmentPlanAttachment({
     });
   }
 
+  // State 4: attached. PR #199 (Chloe iPad retest): the detach
+  // affordance now renders INSIDE the TreatmentPlanBanner via its
+  // detachSlot, so the plan card owns the action instead of a link
+  // floating below it.
   if (attachedPlan) {
     return (
       <div className="flex flex-col items-start gap-1 text-sm">
@@ -69,8 +78,10 @@ export function TreatmentPlanAttachment({
     );
   }
 
+  // State 1: nothing to attach to
   if (activePlans.length === 0) return null;
 
+  // State 2: one active plan
   if (activePlans.length === 1) {
     const only = activePlans[0];
     return (
@@ -88,6 +99,7 @@ export function TreatmentPlanAttachment({
     );
   }
 
+  // State 3: multiple active plans
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-2 text-sm">

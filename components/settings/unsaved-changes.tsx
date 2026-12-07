@@ -35,6 +35,7 @@ type Guard = {
 const NOOP: Guard = { setDirty: () => undefined };
 const GuardContext = createContext<Guard>(NOOP);
 
+/** True when a click on this anchor would leave the current page in-app. */
 export function isLeavingNavigation(
   anchor: Pick<HTMLAnchorElement, "href" | "target" | "download">,
   current: Pick<Location, "origin" | "pathname" | "search">,
@@ -48,6 +49,7 @@ export function isLeavingNavigation(
     return false;
   }
   if (url.origin !== current.origin) return false;
+  // Same page (a hash jump to another section) is not leaving.
   return url.pathname !== current.pathname || url.search !== current.search;
 }
 
@@ -57,7 +59,9 @@ export function UnsavedChangesProvider({
   onStay,
 }: {
   children: ReactNode;
+  /** Called as a navigation is held and the dialog opens. */
   onHold?: (anchor: HTMLAnchorElement) => void;
+  /** Called when the person chooses "Stay" (the held navigation is dropped). */
   onStay?: (anchor: HTMLAnchorElement | null) => void;
 }) {
   const heldAnchor = useRef<HTMLAnchorElement | null>(null);
@@ -76,6 +80,7 @@ export function UnsavedChangesProvider({
     function onBeforeUnload(e: BeforeUnloadEvent) {
       if (dirtyKeys.current.size === 0) return;
       e.preventDefault();
+      // Required by some browsers to show the native prompt.
       e.returnValue = "";
     }
     function onClick(e: MouseEvent) {
@@ -86,6 +91,7 @@ export function UnsavedChangesProvider({
       const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!anchor) return;
       if (!isLeavingNavigation(anchor, window.location)) return;
+      // Hold the navigation and ask. "Leave" navigates to the same target.
       e.preventDefault();
       e.stopPropagation();
       heldAnchor.current = anchor;
@@ -93,6 +99,7 @@ export function UnsavedChangesProvider({
       setLeaving(anchor.href);
     }
     window.addEventListener("beforeunload", onBeforeUnload);
+    // Capture phase: runs before the framework's link handler.
     document.addEventListener("click", onClick, true);
     return () => {
       window.removeEventListener("beforeunload", onBeforeUnload);
@@ -105,6 +112,9 @@ export function UnsavedChangesProvider({
     const href = leaving;
     setLeaving(null);
     if (!href) return;
+    // router.push raises no click, so the click guard cannot re-trap it. The
+    // dirty set is left alone: a form that unmounts clears its own key, and one
+    // that stays mounted (same-page link) is still guarded.
     const url = new URL(href, window.location.origin);
     router.push(`${url.pathname}${url.search}${url.hash}`);
   }
@@ -128,6 +138,10 @@ export function UnsavedChangesProvider({
   );
 }
 
+/**
+ * Register a form with the guard. `dirty` is true while the form's fields differ
+ * from the last saved values. Safe outside the provider (does nothing).
+ */
 export function useUnsavedChangesGuard(key: string, dirty: boolean): void {
   const { setDirty } = useContext(GuardContext);
   useEffect(() => {

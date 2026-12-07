@@ -29,6 +29,8 @@ export function TreatmentTimeCard({
 }: Props) {
   const lastSession = relativeLastSession(totals.lastSessionAt);
 
+  // Skip the per-area block when there's only one bucket and it's the
+  // generic "Other" because rendering it would just repeat the total.
   const showAreaBreakdown =
     breakdown.length > 1 ||
     (breakdown.length === 1 && breakdown[0].area !== "Other");
@@ -73,6 +75,12 @@ export function TreatmentTimeCard({
         </div>
       )}
 
+      {/* PR #194 (Chloe retest): the goal-setting UI is hidden. "Set
+          treatment goal" here read as a competing treatment-plan
+          surface; this card is a TRACKER. Goal data is preserved in
+          the DB and the GoalSection code stays for a future move
+          into Treatment Plans; only when a goal already exists do we
+          keep showing its progress so prior setups lose nothing. */}
       {goal && (
         <GoalSection
           clientId={clientId}

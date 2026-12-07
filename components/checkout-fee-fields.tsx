@@ -17,9 +17,15 @@ export function createCheckoutFeeDraft(referenceCents: number): CheckoutFeeDraft
   return { referenceCents, finalFee: centsToAmountInputValue(referenceCents), received: null, reason: "" };
 }
 
+/**
+ * The fee the owner REVIEWED, carried into the split bill. A bill made without it would charge the booked price, not the adjusted one. The server re-validates with the
+ * same rules as the normal completion (a changed total needs a reason, the range, the current quote); this only refuses what could never be valid and a draft that was
+ * made against a different booked fee, so nothing is recorded blind.
+ */
 export function splitBillFeeFields(draft: CheckoutFeeDraft | undefined, quoteCents: number):
   | { ok: true; fields: { reference_fee_cents: string; final_amount_dollars?: string; adjustment_reason?: string } }
   | { ok: false; message: string } {
+  // The fee the owner SAW always travels, even when unchanged: it is a claim about the current price, and the server refuses the split if the price moved since (fee_changed).
   const seen = { reference_fee_cents: String(quoteCents) };
   if (!draft) return { ok: true, fields: seen };
   if (draft.referenceCents !== quoteCents) return { ok: false, message: "The booked fee changed. Review the current fee before splitting." };
@@ -40,6 +46,8 @@ export function isReceivedMethod(method: CheckoutMethod | null | undefined) {
   return method === "paid_cash" || method === "paid_e_transfer" || method === "paid_other_external";
 }
 
+/** A changed server quote invalidates the old draft; an opened payment must use
+ * the amount the owner can see. No draft is stored outside this checkout. */
 export function useCheckoutFeeDraft(referenceCents: number | null, initial?: CheckoutFeeDraft) {
   const [edited, setDraft] = useState(initial);
   const draft = referenceCents === null || referenceCents <= 0 ? undefined
@@ -48,6 +56,9 @@ export function useCheckoutFeeDraft(referenceCents: number | null, initial?: Che
   return [draft, setDraft] as const;
 }
 
+/** Always sends the fee the owner SAW (reference) and the final fee, even when they are equal: the server compares the
+ * reference with the current price, so a price that changed while checkout was open is refused, never recorded blind.
+ * The reason travels only with a real adjustment. */
 export function writeFeeAdjustment(fd: FormData, draft: CheckoutFeeDraft, finalCents: number) {
   fd.set("reference_fee_cents", String(draft.referenceCents));
   fd.set("final_fee_cents", String(finalCents));

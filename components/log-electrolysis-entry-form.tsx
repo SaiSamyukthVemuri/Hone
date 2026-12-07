@@ -122,6 +122,7 @@ type Props = {
   sessionId: string;
   clientId: string;
   probeLots: ProbeLot[];
+  /** Active client tag labels shown read-only above the comments box. */
   clientTagLabels?: ReadonlyArray<string>;
   lastEntry: ElectrolysisEntry | null;
   /** Sticky defaults for probe_type + machine_frequency (latest in-session entry). */
@@ -176,6 +177,8 @@ export function LogElectrolysisEntryForm({
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    // CLINICAL: once an answer was lost or unverified the entry MAY have saved, so a second press (Enter in a field included, which bypasses the
+    // disabled button) must not add it again. The guard lives here, not only on the button.
     if (needsReload || pending) return;
     setError(null);
     if (state.areas.length === 0) {
@@ -207,9 +210,10 @@ export function LogElectrolysisEntryForm({
           // CLINICAL: code "unverified" means the row was INSERTED but could not be read back (addElectrolysisEntryAction's PERSISTED-but-UNVERIFIED
           // state), so it MAY have saved. Say that and block a resubmit until the session is reloaded: adding it again would duplicate a clinical entry.
           if ((result as { code?: string }).code === "unverified") setNeedsReload(true);
-          setError(result.error);
+          setError(result.error); // everything typed stays
           return;
         }
+        // After save, reset everything except the sticky pair.
         setState((s) => blankStateWithStickyFrom(s));
         setSavedLabel(pickSavedLabel());
         window.setTimeout(() => setSavedLabel(null), 1500);

@@ -9,6 +9,7 @@ import {
   SMS_CONSENT_EVIDENCE_MAX,
 } from "@/lib/waitlist/prospect-sms-consent";
 
+/** The `(previousState, formData) => nextState` shape `useActionState` binds. */
 export type SmsConsentFormAction = (
   prev: WaitlistConsentActionResult | null,
   formData: FormData,
@@ -38,7 +39,9 @@ export type SmsConsentView =
   | {
       kind: "consented";
       source: "public_form" | "prospect_link" | "practitioner";
+      /** When Hone came to hold the consent, in the studio's terms. */
       recordedOnLabel: string;
+      /** Practitioner records only: the day they agreed, or null when unknown. */
       agreedOnLabel: string | null;
     }
   | { kind: "none"; recordable: true }
@@ -73,6 +76,7 @@ export function EntrySmsConsent({
   initialState = null,
 }: {
   entryId: string;
+  /** Names the person in the controls' own labels, so a long queue stays distinguishable. */
   entryName: string;
   view: SmsConsentView;
   action: SmsConsentFormAction;

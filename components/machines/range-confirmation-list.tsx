@@ -15,6 +15,7 @@ export function RangeConfirmationList({
   warnings: readonly RangeWarning[];
   confirmed: ReadonlySet<string>;
   disabled: boolean;
+  /** The field's own name, so the line says which value it is about. */
   labelFor: (w: RangeWarning) => string;
   onToggle: (key: string, next: boolean) => void;
 }) {

@@ -104,7 +104,17 @@ export function CompleteProfilePanel({
   initialDraft,
   collectsSmsConsent,
 }: {
+  /**
+   * Named in the point-of-collection disclosure, so the sentence says WHOSE
+   * waitlist these details go to — the same shape the join surface and the
+   * shipped public form both use.
+   *
+   * REQUIRED, not optional with a fallback. A default would let a caller render
+   * a disclosure that does not name the studio, which is a weaker disclosure
+   * that still looks like one.
+   */
   studioName: string;
+  /** What the entry already holds. Read for pre-fill only; never trusted as complete. */
   stored: StoredWaitlistProfile;
   /**
    * Whether this surface may ASK for operational-SMS consent.
@@ -115,15 +125,24 @@ export function CompleteProfilePanel({
    * `ProfileAdapterCapabilities.recordsSmsConsent`; the client never infers it.
    */
   collectsSmsConsent: boolean;
+  /**
+   * Bound in WAIT-04B. Receives the PATCH plus consent as a separate argument,
+   * because consent is not a profile field — it is an act with its own record
+   * (`buildProspectSmsConsentRecord`), and merging the two would let a profile
+   * write imply an agreement.
+   */
   onSubmit: (
     patch: ProfileCompletionPatch,
     smsOperationalConsent: boolean,
   ) => Promise<CompletionSubmitResult>;
+  /** Test seam. Production seeds from `stored`. */
   initialDraft?: JoinProfileDraft;
 }) {
   const [draft, setDraft] = useState<JoinProfileDraft>(
     initialDraft ?? completionDraftFromStored(stored),
   );
+  // Read from the ENTRY, never from the draft: the draft is browser state and a
+  // caller could hand one carrying a mobile for an entry that has none.
   const mobileOnFile = storedMobilePresent(stored);
   const [errors, setErrors] = useState<ProfileFieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -144,6 +163,8 @@ export function CompleteProfilePanel({
 
     startSubmitting(async () => {
       const result = await onSubmit(
+        // `stored` decides which arm of the patch union this is, so a submission
+        // cannot claim to be supplying a first number for an entry that has one.
         completionPatchFromProfile(validated.value, stored),
         validated.value.smsOperationalConsent,
       );
@@ -206,11 +227,18 @@ export function CompleteProfilePanel({
         onChange={setDraft}
         disabled={submitting}
         emailLocked
+        // Conditional, unlike the email: locked when the entry holds a number,
+        // open when it does not, because a legacy entry has none and supplying
+        // one is the point of this visit.
         mobileLocked={mobileOnFile}
         collectsSmsConsent={collectsSmsConsent}
         showMobileCandidateNote={!mobileOnFile}
       />
 
+      {/* THE SAME CONTRACT AS THE JOIN SURFACE, from the same owner. This panel
+          collects the same categories from a member of the public over a bearer
+          link; that the person is already on the list has no bearing on whether
+          the collection needs disclosing. */}
       <PublicCollectionSubmit
         collectsSmsConsent={collectsSmsConsent}
         studioName={studioName}

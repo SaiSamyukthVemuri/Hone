@@ -49,6 +49,7 @@ import type { MachineMode, MachineProfile } from "@/lib/machines/profile-contrac
 // Server-safe: no state, no directive, no transport.
 
 export type MachineRecordedSetupsProps = {
+  /** Everything recorded against the block being charted. */
   readings: RecordedReading[];
   /**
    * The read FAILED, which is not the same as nothing being recorded.
@@ -110,6 +111,7 @@ function renderableInstant(iso: string): string | null {
   return Number.isNaN(Date.parse(iso)) ? null : iso;
 }
 
+/** The capture's own clock time, in the viewer's zone, or nothing. */
 function ClockTime({ iso }: { iso: string }) {
   return <FormattedDateTime iso={iso} format="time" />;
 }
@@ -160,6 +162,8 @@ function labelsFor(
       labels.set(`${stageKey ?? ""}::${field.key}`, field.nativeLabel);
     }
   }
+  // THE MACHINE'S OWN NAME for each stage, so the grouping below can be
+  // labelled the way she sees it on the unit.
   const stageLabels = new Map<string, string>();
   if (mode) {
     for (const stage of mode.stages) stageLabels.set(stage.key, stage.nativeLabel);
@@ -174,10 +178,19 @@ function ChangeLine({
   change: SettingChange;
   catalogue: readonly MachineProfile[];
 }) {
+  // THE WORD "CHANGED" IS LIMITED BY WHAT changesWithin WILL PAIR, and that
+  // is the point of deriving the copy from it rather than writing it here. It
+  // never pairs the same field across groups (two probes at different
+  // settings are not one setting that changed), across modes or profile
+  // versions (the same field key can mean something else there), or a field
+  // re-read at the SAME value (another capture, not an adjustment). So this
+  // line cannot make any of those claims, whatever it says.
   const profile = recordedProfile(catalogue, change.to.profileId, change.to.profileVersion);
   const mode = profile ? findMode(profile, change.to.modeKey) : undefined;
   let label = change.to.fieldKey;
   if (mode) {
+    // MATCHED ON STAGE TOO, for the same reason: a change line naming the
+    // wrong stage's label is a change line about the wrong component.
     for (const { field, stageKey } of modeFields(mode)) {
       if (
         field.key === change.to.fieldKey &&
@@ -215,6 +228,12 @@ function ChangeLine({
   return (
     <li
       className="text-sm text-neutral-700 dark:text-neutral-300"
+      /*
+        THE STAGE IS IN THE TESTID, because the collision was there too: two
+        stages reusing one field key produced the SAME id, so a test could not
+        address them apart and `getByTestId` matched two nodes. An unstaged
+        mode keeps the id it had.
+      */
       data-testid={
         change.stageKey === null
           ? `recorded-change-${change.groupKey}-${change.fieldKey}`
@@ -229,6 +248,13 @@ function ChangeLine({
       {stage && <span className="mx-1 text-neutral-400">·</span>}
       <span className="text-neutral-500">{label}</span>{" "}
       <span className={change.from.value.kind === "text" ? "font-medium whitespace-break-spaces [overflow-wrap:anywhere]" : "font-medium"}>{formatValue(change.from)}</span>
+      {/*
+        THE UNIT COMES FROM EACH READING, not from one of them and not from
+        the catalogue. Both sides are printed with their own recorded unit,
+        because a profile version change can move the unit - and when it has,
+        changesWithin refuses to pair them at all, so a mismatch here is
+        visible rather than silently harmonised.
+      */}
       {recordedUnitLabel(change.from.nativeUnit) ? (
         <span className="ml-0.5 text-neutral-500">
           {recordedUnitLabel(change.from.nativeUnit)}
@@ -280,6 +306,9 @@ export function MachineRecordedSetups({
     );
   }
 
+  // NOTHING RECORDED IS NOT AN EMPTY SECTION. A heading over no content reads
+  // as a surface that failed to load, which is the opposite of the
+  // reassurance this exists to give.
   if (readings.length === 0) return null;
 
   const entries = chronology(readings);
@@ -344,6 +373,17 @@ export function MachineRecordedSetups({
                 )}
                 {unitName && <span className="ml-2">{unitName}</span>}
               </p>
+              {/*
+                GROUPED BY STAGE, as the machine groups them. Codex named
+                this on the guidance surface (#860 4301851853); the defect
+                was here too. A staged profile repeats native labels across
+                its components, so one flat list cannot say which value
+                belongs to which — and this is the surface she checks before
+                deciding whether a setting already got recorded.
+
+                An UNSTAGED profile has exactly one bucket with a null key
+                and renders with no heading, identical to before.
+              */}
               {[...byStage(readingsInContractOrder(entry.readings, mode)).entries()].map(([stageKey, stageRows]) => (
               <div key={stageKey ?? ""} className="flex flex-col gap-0.5">
               {stageKey !== null && (
@@ -379,6 +419,14 @@ export function MachineRecordedSetups({
                         {recordedUnitLabel(r.nativeUnit)}
                       </span>
                     ) : null}
+                    {/*
+                      AND HOW IT WAS OBTAINED (Codex, #860 4301669064). The
+                      source was stored, emitted and preserved, then rendered
+                      nowhere — so an ESTIMATED value looked exactly like one
+                      transcribed off the machine's display. Those are
+                      different clinical facts about the same number, and the
+                      one that matters more is the one the chart was hiding.
+                    */}
                     {observationSourceLabel(r.observationSource) ? (
                       <span
                         className="ml-1 text-xs text-neutral-500"

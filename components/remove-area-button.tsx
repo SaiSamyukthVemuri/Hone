@@ -3,6 +3,13 @@
 import { useState, useTransition } from "react";
 import type { RemoveSessionAreaResult } from "@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions";
 
+// Willow P1-B: remove a whole incorrectly-recorded treatment AREA from a DRAFT
+// chart. Before removal it summarizes what is attached (recorded passes; any
+// attached photos are voided with the area too), requires a reason (>=10 chars,
+// enforced by the RPC), and calls the atomic aggregate soft-delete action: the
+// area + its passes + its images are voided in one trusted transaction. Only
+// rendered inside the draft (non-finalized) charting view; the record is
+// preserved (soft-delete), never hard-deleted.
 export function RemoveAreaButton({
   action,
   blockId,
@@ -36,6 +43,7 @@ export function RemoveAreaButton({
         setError(r.error);
         return;
       }
+      // Success: the action revalidates the page; the area disappears on refresh.
       setConfirming(false);
       setReason("");
     });

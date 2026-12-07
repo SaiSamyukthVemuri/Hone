@@ -37,7 +37,7 @@ export function AddPricingForm({ clientId, action }: Props) {
       try {
         const result = await action(fd);
         if (isActionFailure(result)) {
-          setError(result.error);
+          setError(result.error); // typed values stay in the fields
           return;
         }
         setService("");

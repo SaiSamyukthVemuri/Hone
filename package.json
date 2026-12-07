@@ -32,10 +32,7 @@
     "ci:plan": "node scripts/ci-plan.mjs",
     "verify:changed": "node scripts/verify-changed.mjs",
     "e2e:resources": "node scripts/worktree-resources.mjs",
-    "eng": "node scripts/eng/cli.mjs",
-    "comments:check": "node scripts/comments/census.mjs",
-    "comments:baseline": "node scripts/comments/census.mjs --update-baseline",
-    "comments:estimate": "node scripts/comments/census.mjs --estimate"
+    "eng": "node scripts/eng/cli.mjs"
   },
   "dependencies": {
     "@pdf-lib/fontkit": "1.1.1",

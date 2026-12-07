@@ -27,6 +27,7 @@ export function ChartingViewShell({
   children,
 }: {
   initialView: ChartingView;
+  /** Server-rendered "This visit" card, shown only in New view. Display only. */
   summary: ReactNode;
   children: ReactNode;
 }) {
@@ -41,6 +42,7 @@ export function ChartingViewShell({
         data-charting-view={state.view}
         className={isNew ? "lg:grid lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start lg:gap-8" : undefined}
       >
+        {/* Always the first child, in every view: its position never changes, so it is never remounted. */}
         <div data-testid="charting-view-content" className="min-w-0">
           {children}
         </div>
@@ -60,6 +62,7 @@ export function ChartingViewShell({
   );
 }
 
+/** Rendered beside the session title. Only rendered when the switch is available (the page decides). */
 export function ChartingViewToggle() {
   const ctx = useContext(ChartingViewContext);
   if (ctx === null) return null;
@@ -122,6 +125,7 @@ export function ChartingVisitSummary({
   areas: string[];
   count: number;
   nextVisitNoteRecorded: boolean;
+  /** List step 5 (Session payment) only where the page renders the payment card (an eligible owner). */
   paymentStep?: boolean;
 }) {
   const laser = kind === "laser";

@@ -69,6 +69,10 @@ export function PaymentMethodCard({
   // signed at all (handled by cardAuthorizationSigned=false) or has
   // signed at the current version.
   cardAuthorizationOutOfDate: boolean;
+  // PR C: exact-blocker awareness from the payment-status presenter's
+  // publishable-key gate (env-derived server-side). When true, the Add
+  // card option cannot appear in the portal regardless of signatures, and
+  // the copy must say so instead of over-promising.
   cardSetupBlockedByEnvironment?: boolean;
 }) {
   return (

@@ -4,6 +4,9 @@ import { useState, useTransition } from "react";
 
 import { setWaitlistTextsAction } from "@/app/(app)/settings/waitlist/texts-actions";
 
+// The studio's own switch for waitlist texts. Default OFF. It is a permission,
+// not a send: a text still needs the person's recorded consent and an approved
+// studio sender, so this card says what turning it on does and does not do.
 export function WaitlistTextsSetting({ initial }: { initial: boolean }) {
   const [on, setOn] = useState(initial);
   const [pending, startTransition] = useTransition();

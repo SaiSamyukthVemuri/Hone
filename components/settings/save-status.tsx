@@ -2,6 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+// One save-feedback rule for every Settings form (settings redesign, WS-B):
+//   idle   -> nothing shown
+//   saving -> "Saving..." while the request is in flight
+//   saved  -> "Saved" for a few seconds, announced politely
+//   error  -> the real message, persistent until the next edit or save, announced
+// Forms keep their own saving logic and fields; this only presents the result.
+
 export const SAVED_VISIBLE_MS = 3000;
 
 export type SaveFeedbackState =
@@ -43,6 +50,7 @@ export function useSaveFeedback() {
   return { state, saving, saved, failed, reset };
 }
 
+/** HON-124 item 20: `savedLabel` names WHAT was saved (shown only after the server returned ok). Default stays the bare "Saved". */
 export function SaveStatus({ state, savedLabel = "Saved" }: { state: SaveFeedbackState; savedLabel?: string }) {
   if (state.kind === "error") {
     return (

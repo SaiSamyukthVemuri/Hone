@@ -55,6 +55,17 @@ export function spinnerClasses(size: SpinnerSize = "sm", className?: string): st
 export type SpinnerProps = {
   size?: SpinnerSize;
   className?: string;
+  /**
+   * The words a screen reader should hear.
+   *
+   * DEFAULT IS SILENCE, and that default is the important one. A spinner is
+   * almost always rendered NEXT TO something that already announces the state —
+   * Button's `aria-busy`, PendingLink's mounted `role="status"` region. A
+   * spinner that also announces produces a double announcement, so the mark is
+   * `aria-hidden` unless a caller explicitly says it is the only voice in the
+   * control. Requirement 2: aria-hidden when paired with visible/live pending
+   * text.
+   */
   label?: string;
 };
 

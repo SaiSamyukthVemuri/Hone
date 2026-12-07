@@ -65,10 +65,14 @@ type Props = {
   sections: ClinicalNoteSectionData[];
   addAction: ClinicalNoteAction;
   reviseAction: ClinicalNoteAction;
+  // Deep link to the full profile tab (compact surfaces show a "View all" link).
   profileHref?: string;
+  // Deep link to the print/export view.
   printHref?: string;
+  // HON-130: the caller's own autosaved drafts for this client and the actions that save them. Omit both to disable autosave.
   drafts?: StoredNoteDraft[];
   draftActions?: DraftActions;
+  /** The page could not read the caller's saved drafts: a notice is shown and the page passes no draftActions, so no autosave begins. Saving still works. */
   draftsUnavailable?: boolean;
 };
 
@@ -82,6 +86,7 @@ function sortNotes(notes: ClinicalNoteWithAuthor[]): ClinicalNoteWithAuthor[] {
   );
 }
 
+// Latest = newest (occurred_at, created_at) row not superseded by any other row.
 function deriveLatest(
   notes: ClinicalNoteWithAuthor[],
 ): ClinicalNoteWithAuthor | null {
@@ -100,6 +105,12 @@ function withDerivedSupersede(
   return notes.map((n) => ({ ...n, is_superseded: superseded.has(n.id) }));
 }
 
+// `occurred_at` is a CALENDAR DATE (the form posts `YYYY-MM-DD` into a
+// timestamptz, so it lands at midnight UTC). Converting it into the viewer's
+// zone showed the PREVIOUS day in every negative UTC offset: every Canadian
+// and US studio, so a note dated July 21 read as July 20 right beside the
+// July 21 in its own date input. The shared civil-date formatter pins the day
+// and lets only the month NAME follow locale.
 const formatDate = formatClinicalDate;
 
 function parseAreas(text: string): string[] {
@@ -196,9 +207,12 @@ function KindCard({
     withDerivedSupersede(section.notes),
   );
   const [orphanGone, setOrphanGone] = useState<string[]>([]);
+  // ONE busy flag for the whole card (Save, Discard, the older-note Discard): while it is set every draft control and input is disabled, so no
+  // two operations can overlap and none can act on a state another one is about to change.
   const [busy, setBusy] = useState(false);
   const [confirmOrphan, setConfirmOrphan] = useState<StoredNoteDraft | null>(null);
   const [total, setTotal] = useState(section.total);
+  // A saved draft re-opens its editor on load (refresh / coming back), so the latest text is there without pressing Save.
   const initialOpen = (): OpenForm => {
     const mine = (drafts ?? []).filter((d) => d.key.kind === section.kind);
     const fresh = mine.find((d) => d.key.target === "new");
@@ -226,14 +240,17 @@ function KindCard({
           d.key.target !== openTarget &&
           !orphanGone.includes(d.key.target) &&
           (!notes.some((n) => n.id === d.key.target) || d.key.target !== latest?.id) &&
+          // The registry is the ONLY owner once this tab has an entry: a draft this tab discarded or saved is gone, whatever the page-load list says.
           latestDraft(d.key, d, draftActions.scope) !== null,
       )
     : [];
+  // A saved revision draft of the LATEST note has no panel (Revise current opens it), but while another form is open nothing says it exists: one fixed pointer line.
   const latestHasDraft =
     draftActions !== undefined &&
     openForm !== null &&
     latest !== null &&
     openTarget !== latest.id &&
+    // The registry's CURRENT state decides (a draft discarded or settled in the Revise editor is gone), the page-load list only supplies the stored copy.
     (drafts ?? []).some(
       (d) => d.key.kind === section.kind && d.key.target === latest.id && latestDraft(d.key, d, draftActions.scope) !== null,
     ) &&
@@ -244,6 +261,9 @@ function KindCard({
     setNotice(null);
     setBusy(true);
     try {
+      // Through the key's registry entry: busy on the ENTRY for the whole Discard (an editor remounted meanwhile stays read-only) and the entry's
+      // CURRENT generation named at this moment, never the page-load copy `d.generation` (another tab may have ended it and this tab gone on as a new one).
+      // On success the entry has already ended: the retained edits cannot live on in this tab.
       const ok = await discardKey(d.key, d, draftActions);
       if (ok) setOrphanGone((g) => [...g, d.key.target]);
       else setNotice(DRAFT_COPY.discardFailed);
@@ -253,10 +273,13 @@ function KindCard({
       setBusy(false);
     }
   }
+  // History = every note except the current head, newest first.
   const history = sortNotes(notes).filter((n) => !latest || n.id !== latest.id);
 
   function handleSaved(note: ClientClinicalNote, authorName: string | null, savedTarget?: string) {
     setNotes((prev) => {
+      // Merge the verified note in, labelled with the author the server
+      // verified (the signed-in practitioner). Recompute supersede flags.
       const merged: ClinicalNoteWithAuthor[] = [
         ...prev.filter((n) => n.id !== note.id),
         { ...note, author_name: authorName, is_superseded: false },
@@ -264,8 +287,11 @@ function KindCard({
       return withDerivedSupersede(merged);
     });
     setTotal((t) => t + 1);
+    // A Save published by the registry closes only the editor of ITS draft; a different form the person opened since stays as it is.
     setOpenForm((cur) => (savedTarget === undefined || cur === null || targetFor(section.kind, cur.mode === "revise" ? cur.note.id : null) === savedTarget ? null : cur));
   }
+  // A Save that finished is published through the registry (see publishSaved): this card applies it whichever mount started the Save, so a card
+  // remounted by a tab switch while the Save was out learns the result instead of keeping an editor with the submitted text.
   const handleSavedRef = useRef(handleSaved);
   handleSavedRef.current = handleSaved;
   const scope = draftActions?.scope;
@@ -472,6 +498,7 @@ function NoteForm({
   busy,
   onBusy,
 }: {
+  /** The card's one busy flag: an operation (Save, Discard) is out, so every input and control is disabled. */
   busy: boolean;
   onBusy: (busy: boolean) => void;
   restored: StoredNoteDraft | null;
@@ -490,11 +517,14 @@ function NoteForm({
 }) {
   const router = useRouter();
   const draftKey: NoteDraftKey = { clientId, kind, target: targetFor(kind, mode === "revise" && revising ? revising.id : null) };
+  // Start from the NEWEST text this tab knows (a draft held after a failed flush, or saved since the page loaded), else the page's stored draft.
   const [start] = useState(() => (draftActions ? latestDraft(draftKey, restored, draftActions.scope) : null));
   const [areasText, setAreasText] = useState(
     start?.fields.areas ? start.fields.areas.join(", ") : revising ? revising.areas.join(", ") : "",
   );
   const [body, setBody] = useState(start?.fields.body ?? (mode === "revise" && revising ? revising.body : ""));
+  // The textarea stays UNCONTROLLED (defaultValue, as before): a controlled textarea mirrors its text into the DOM, which made the typed text
+  // match page-level text queries before the save returned. A reset (discard, use theirs) remounts it with a new key.
   const [bodyInit, setBodyInit] = useState(body);
   const [bodyKey, setBodyKey] = useState(0);
   function resetBody(next: string) {
@@ -503,6 +533,7 @@ function NoteForm({
     setBodyKey((k) => k + 1);
   }
   const [occurredAt, setOccurredAt] = useState(start?.fields.occurred_at ?? todayISODate());
+  // A confirmed Discard of this key resets the fields, whichever mount started it (see subscribeDiscarded).
   const draft = useNoteDraft(draftKey, restored, draftActions ?? NO_DRAFT_ACTIONS, Boolean(draftActions), resetAfterDiscard);
   function resetAfterDiscard() {
     setRestoredAt(null);
@@ -517,18 +548,26 @@ function NoteForm({
   const locked = busy || draft.opBusy;
   const revised = (mode === "revise" && Boolean(revising?.is_superseded)) || draft.state.targetRevised === true;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
+  // A restored draft that predates a note of this kind (a Save that named no draft leaves it in place): say so, never hide or discard it.
   const savedElsewhere = restoredAt && start ? draftSavedElsewhere({ fields: start.fields, savedAt: restoredAt }, sectionNotes, areaEnabled) : null;
   function applyTheirs(t: NoteDraftFields) {
+    // Keep what the person typed visible until they dismiss it; adopt the other window's text.
+    // EVERY field the person had (body, areas and date), not only the body: the panel promises their version stays available until dismissed.
     setYourVersion({ body, areas: areasText, occurredAt });
     if (t.body !== undefined) resetBody(t.body);
+    // PRESENCE, not truthiness: the other window may have deliberately cleared a field ("" or no areas), and that clearing is adopted too.
     if (t.areas !== undefined) setAreasText(t.areas.join(", "));
     if (t.occurred_at !== undefined) setOccurredAt(t.occurred_at);
   }
+  // The editor's accessible name is its visible label ("New note" / "Revised note").
   const bodyId = useId();
   const [yourVersion, setYourVersion] = useState<{ body: string; areas: string; occurredAt: string } | null>(null);
+  // The editor's CURRENT text, kept fresh every render, for the moment a failed Discard resumes (its closure is older than the typing).
   const currentFields = useRef<NoteDraftFields>({ body, areas: parseAreas(areasText), occurred_at: occurredAt });
   currentFields.current = { body, areas: parseAreas(areasText), occurred_at: occurredAt };
   function touch(next: { body?: string; areasText?: string; occurredAt?: string }) {
+    // Locked while any operation is out (see the inputs): an edit that still arrives would reach the saver but not the submitted FormData, and the
+    // settle that follows would delete it unseen. A revised note's draft is read-only: it is never autosaved.
     if (!draftActions || locked || revised) return;
     const fields: NoteDraftFields = {
       body: next.body ?? body,
@@ -543,7 +582,9 @@ function NoteForm({
       try {
         const result = await action(formData);
         if (result.ok) {
-          draft.settle();
+          draft.settle(); // the save already cleared the draft in its own transaction
+          // With autosave on the result goes through the registry (every mounted card for this client and kind applies it once); with it off there
+          // is no entry and the Save is applied directly.
           if (!draftActions || draft.reportSaved(result.note, result.author_name) === 0) onSaved(result.note, result.author_name);
           return { status: "idle" };
         }
@@ -570,6 +611,7 @@ function NoteForm({
       {mode === "revise" && revising && (
         <input type="hidden" name="supersedes_note_id" value={revising.id} />
       )}
+      {/* The draft lifecycle this Save ends: the SAME transaction turns exactly this draft into a text-free tombstone. Empty when autosave is off. */}
       <input type="hidden" name="draft_generation" value={draft.generation() ?? ""} />
       {areaEnabled && (
         <input
@@ -662,15 +704,19 @@ function NoteForm({
             if (t) applyTheirs(t);
           }}
           discardFailed={draft.discardFailed}
-          busy={locked}
+          busy={locked} // an operation is out: every action here is disabled
           onDiscard={async () => {
             onBusy(true);
             const ok = await draft.discard().finally(() => onBusy(false));
             if (!ok) {
+              // Failed: the editor stays exactly as it was and the status says so. Text that reached the body in the one frame before the lock
+              // rendered never reached the saver (edits are ignored while a Discard is out): hand the CURRENT text over now, so it is sent and the
+              // unload guard knows about it.
               const cur = currentFields.current;
               if (!revised && JSON.stringify(cur) !== JSON.stringify(draft.latest())) draft.change(cur);
               return;
             }
+            // The reset itself ran when the registry published the confirmed Discard (resetAfterDiscard), for this editor and any replacement.
           }}
         />
       )}
@@ -704,7 +750,7 @@ function NoteForm({
         <button
           type="button"
           onClick={onCancel}
-          disabled={locked}
+          disabled={locked} // closing the editor mid-operation would let its completion act on a reopened editor
           className="min-h-[44px] rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:text-neutral-300"
         >
           Cancel

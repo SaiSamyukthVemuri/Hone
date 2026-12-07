@@ -79,6 +79,10 @@ export function WaitlistJoinedPanel({ studioName }: { studioName: string }) {
       >
         {JOINED_HEADING}
       </h2>
+      {/* The promise is rendered VERBATIM from the copy module. An earlier
+          revision lower-cased its first word to splice it after the studio
+          name, which made the one sentence this feature is judged on a product
+          of two string operations. The studio name gets its own line instead. */}
       <p className="text-[15px] leading-[1.6]" style={{ color: INK }}>
         {WAITLIST_CONTACT_PROMISE}
       </p>
@@ -99,7 +103,9 @@ export function WaitlistJoinForm({
   collectsSmsConsent,
 }: {
   studioName: string;
+  /** Bound in WAIT-04B. Receives a VALIDATED profile — never a raw draft. */
   onSubmit: (profile: WaitlistJoinProfile) => Promise<JoinSubmitResult>;
+  /** Test seam. Production opens blank. */
   initialDraft?: JoinProfileDraft;
   /**
    * Whether this surface may ASK for operational-SMS consent.
@@ -121,9 +127,14 @@ export function WaitlistJoinForm({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    // Belt and braces against a double submit, matching the shipped form: the
+    // CTA is disabled while pending AND the handler refuses a second transition.
     if (submitting) return;
     setFormError(null);
 
+    // CLIENT VALIDATION IS A COURTESY, NOT THE AUTHORITY. It exists so someone
+    // is told about a blank field without a round trip. The server revalidates
+    // the same submission independently; nothing downstream may trust this.
     const validated = validateJoinProfileDraft(draft);
     if (!validated.ok) {
       setErrors(validated.errors);
@@ -168,10 +179,19 @@ export function WaitlistJoinForm({
         errors={errors}
         onChange={setDraft}
         disabled={submitting}
+        // A JOIN-SUPPLIED NUMBER IS A CANDIDATE TOO. This form proves no
+        // possession of what is typed into it, so treating its mobile as
+        // verified would not remove the wrong-recipient defect — it would move
+        // it here, where anyone could enrol a victim against a phone they
+        // control. The copy says so rather than implying a text will follow.
         collectsSmsConsent={collectsSmsConsent}
         showMobileCandidateNote
       />
 
+      {/* CTA AND DISCLOSURE ARRIVE TOGETHER. This surface no longer owns either
+          one separately — the previous revision hand-rolled the button and then
+          hand-rolled a notice beside it, which is exactly how the sibling surface
+          came to have one without the other. */}
       <PublicCollectionSubmit
         collectsSmsConsent={collectsSmsConsent}
         studioName={studioName}

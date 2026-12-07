@@ -47,16 +47,22 @@ const GENERIC_FAILURE = "Something went wrong. Please refresh and try again.";
 
 export type MarkAppointmentCompleteControlProps = {
   appointmentId: string;
+  // B6: EXPLICIT completion is gated on the appointment having STARTED, not
+  // ended. No-show keeps its own ends_at rule and its own control.
   startsAt: string;
   // Rendered beside the button when the appointment has not started yet.
   notStartedHint?: string;
+  // Full-width, one-column layout for the charting surface at 390px.
   block?: boolean;
+  /** Replaces the button's look. The Dashboard action row sizes Checkout / Mark completed like every other action. */
   buttonClassName?: string;
+  /** Dashboard checkout continues to payment only after confirmed completion. */
   checkout?: {
     visitLabel?: string;
     confirmLabel?: string;
     onCompleted: () => void;
     onOpen: () => void;
+    /** The confirmation was cancelled; nothing was completed. */
     onCancel?: () => void;
     choices?: (busy: boolean) => ReactNode;
   };
@@ -96,6 +102,7 @@ export function MarkAppointmentCompleteControl({
   // refusal, exactly starts_at is eligible.
   const canComplete = Number.isFinite(startsAtMs) && startsAtMs <= nowTick;
 
+  // Opens the dialog. NO request is sent here.
   function openConfirm() {
     setError(null);
     setHint(null);
@@ -103,6 +110,7 @@ export function MarkAppointmentCompleteControl({
     setConfirming(true);
   }
 
+  // Cancel: close and send NO request.
   function handleCancel() {
     if (pending) return;
     setConfirming(false);

@@ -55,20 +55,38 @@ import { usePendingGetForm } from "@/components/pending-get-form";
 import { Button, type ButtonProps } from "@/components/ui/button";
 
 export type PendingButtonProps = Omit<ButtonProps, "pending" | "type"> & {
+  /**
+   * Announced while the action is in flight.
+   *
+   * Passed straight through to Button's existing `busyLabel`, so a caller that
+   * wants the historical visible label swap keeps it. Omit it — the
+   * recommended default — and the control shows the geometry-stable spinner
+   * instead, which cannot resize the button.
+   */
   busyLabel?: string;
+  /**
+   * For a form that keeps its SERVER action attached directly (so it still posts before hydration or without JS) and runs its own submit handler
+   * with preventDefault: that handler's in-flight state is invisible to useFormStatus, so the caller reports it here. Omit it everywhere else.
+   */
   pending?: boolean;
 };
 
 export function PendingButton({ busyLabel, disabled, pending: handlerPending, ...rest }: PendingButtonProps) {
+  // A form ACTION reports through useFormStatus; a GET form that navigates (PendingGetForm) has no action, so it shares its own pending flag instead.
   const { pending: actionPending } = useFormStatus();
   const getFormPending = usePendingGetForm();
   const pending = Boolean(handlerPending) || actionPending || getFormPending;
   return (
     <Button
       {...rest}
+      // A submit control, by definition. Button defaults to type="button" so a
+      // bare button cannot submit a form by accident; here the whole point is
+      // that it submits one.
       type="submit"
       pending={pending}
       busyLabel={busyLabel}
+      // Button already computes `disabled || pending`; this keeps a caller's
+      // own disabled reason (invalid form, missing permission) working too.
       disabled={disabled}
     />
   );

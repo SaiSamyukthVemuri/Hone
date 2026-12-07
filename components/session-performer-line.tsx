@@ -9,7 +9,10 @@ type Props = {
   clientId: string;
   practitioners: PerformerOption[];
   initialPerformerId: string | null;
+  // Server-resolved from the attribution roster, so a deactivated performer
+  // (absent from the active picker list) is still named (HON-44 (a)).
   performerName?: string | null;
+  // The session's original author, when someone else performed it.
   recordedByName?: string | null;
   updatePerformerAction: (formData: FormData) => Promise<ActionResult>;
 };
@@ -59,7 +62,7 @@ export function SessionPerformerLine({
         const result = await updatePerformerAction(fd);
         if (isActionFailure(result)) {
           setState("error");
-          setError(result.error);
+          setError(result.error); // the editor stays open on the typed choice
           return;
         }
         setState("saved");

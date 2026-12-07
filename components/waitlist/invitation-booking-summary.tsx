@@ -5,6 +5,8 @@ import {
   type InvitationBookingSummary as Summary,
 } from "@/lib/waitlist/invitation-booking-summary";
 
+// The owner's summary of what became of the invitations sent in the last 30 days. Counts only: no name, contact detail or token is on this page.
+// A server component with no state, no link to a person and no action. Every figure is a count of INVITATIONS sent in the one period stated at the top.
 export function InvitationBookingSummary({ summary, timeZone }: { summary: Summary; timeZone: string }) {
   const sent = summary.invitationsSent;
   return (

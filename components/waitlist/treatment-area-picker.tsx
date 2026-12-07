@@ -46,6 +46,7 @@ export function TreatmentAreaPicker({
 }: {
   selected: ReadonlyArray<TreatmentAreaId>;
   onToggle: (id: TreatmentAreaId, next: boolean) => void;
+  /** Rendered and announced when the group as a whole is invalid. */
   error?: string | null;
   disabled?: boolean;
 }) {
@@ -57,6 +58,9 @@ export function TreatmentAreaPicker({
     <fieldset
       className="flex w-full max-w-full flex-col gap-3 border-0 p-0"
       data-testid="waitlist-area-picker"
+      // Points at the help text always, and additionally at the error when
+      // there is one, so entering the group announces the constraint and the
+      // current problem together rather than one replacing the other.
       aria-describedby={error ? `${helpId} ${errorId}` : helpId}
       aria-invalid={error ? true : undefined}
       disabled={disabled}
@@ -70,6 +74,9 @@ export function TreatmentAreaPicker({
 
       {TREATMENT_AREA_REGIONS.map((group) => (
         <div key={group.region} className="flex flex-col gap-1">
+          {/* A heading, not a nested fieldset: the region is a visual grouping
+              of one flat multi-select, and nesting fieldsets would announce a
+              second group the person has not actually entered. */}
           <p
             className="text-[12px] uppercase tracking-[0.08em]"
             style={{ color: MUTED }}

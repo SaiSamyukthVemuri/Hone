@@ -1,6 +1,7 @@
 import { CheckoutButton } from "@/components/checkout-button";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 
+/** The coarse states a billed visit can be in that show a badge but no Checkout: paid, a Stripe refund awaiting the owner's confirmation, or unavailable while a card payment or refund is still with Stripe. */
 export const REFUND_REVIEW_BADGE = "Stripe refund awaiting owner confirmation";
 export function billedEntryState(state: AppointmentPaymentState): boolean {
   return state === "paid" || state === "unavailable" || state === "refund_review";

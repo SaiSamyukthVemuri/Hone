@@ -23,8 +23,20 @@ export type SectionLabelTone = "muted" | "inherit";
 
 type Props = {
   children: ReactNode;
+  /**
+   * "section" (default, 12px) heads a block — the 86-instance canonical
+   * spelling. "caption" (11px) names a field inside a card; 11px was the
+   * single largest off-scale size in the app (206 uses) and is a real tier,
+   * not drift.
+   */
   size?: "section" | "caption";
+  /**
+   * "muted" (default) is the neutral-500 the app already uses for this label.
+   * "inherit" keeps the parent's colour, for the cases where the label sits
+   * inside an already-tinted callout and must not fight it.
+   */
   tone?: SectionLabelTone;
+  /** Renders semantic heading markup where the label really is a heading. */
   as?: "span" | "p" | "h2" | "h3" | "h4" | "dt";
   className?: string;
 };

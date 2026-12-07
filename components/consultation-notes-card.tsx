@@ -65,6 +65,8 @@ function NoteBlock({
       <p className="text-xs text-neutral-500">
         <FormattedDateTime iso={note.occurred_at} />
         {` · ${authorLabel(note.author_name)}`}
+        {/* Says plainly that this is the CURRENT entry of several, so the card
+            never reads as the whole record. Full history stays on the tab. */}
         {total > 1 ? ` · latest of ${total}` : ""}
       </p>
     </div>
@@ -77,6 +79,7 @@ export function ConsultationNotesCard({
   summary,
 }: {
   clientId: string | null;
+  // The appointment's authoritative SERVICE modality, resolved by the caller.
   isConsultation: boolean;
   summary: ConsultationNotesSummary | null;
 }) {
@@ -86,6 +89,7 @@ export function ConsultationNotesCard({
   const skinHair = summary?.skin_hair_analysis.latest ?? null;
   const hasAnyNote = !!consultation || !!skinHair;
 
+  // Nothing to say and nothing to prompt: render nothing at all.
   if (!isConsultation && !hasAnyNote) return null;
 
   const href = `/clients/${clientId}?tab=notes`;
@@ -124,6 +128,10 @@ export function ConsultationNotesCard({
         </p>
       )}
 
+      {/* Consultation appointments get the PRIMARY action. This is the visit
+          where the note gets written, and having to know a tab exists was the
+          whole problem. Other appointments get a quiet link so the same
+          material is one tap away without competing with Chart session. */}
       <Link
         href={href}
         data-testid={
@@ -134,7 +142,9 @@ export function ConsultationNotesCard({
         className={
           isConsultation
             ? "min-h-[44px] self-start rounded-md border border-neutral-900 bg-neutral-900 px-3 py-2.5 text-xs font-medium text-white hover:bg-neutral-800 dark:border-white dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
-            :
+            : // Quieter than the primary CTA, but still a real tap target at
+              // phone width: inline-flex + min-h-[44px] gives it the same 44px
+              // hit area without turning it into a second button.
               "inline-flex min-h-[44px] items-center self-start text-xs font-medium text-neutral-700 underline underline-offset-2 hover:text-neutral-900 dark:text-neutral-300"
         }
       >

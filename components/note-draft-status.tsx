@@ -12,6 +12,7 @@ function hhmm(iso: string | null): string {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
+/** Shown instead of autosave when the page could not read the caller's saved drafts: fixed wording, never any draft text. */
 export function NoteDraftsUnavailableNotice() {
   return (
     <p role="status" data-testid="note-drafts-unavailable" className="rounded-md border border-neutral-300 px-3 py-2 text-xs text-neutral-700 dark:border-neutral-700 dark:text-neutral-300">
@@ -20,6 +21,8 @@ export function NoteDraftsUnavailableNotice() {
   );
 }
 
+// The honest draft states. "Draft saved" appears only after the server acknowledged that text; a failed save keeps the text and
+// says so in fixed wording (no draft text in any message). "Saved" is never used here: the clinical record is the Save button's job.
 export function NoteDraftStatus({
   state,
   restoredAt,
@@ -33,8 +36,10 @@ export function NoteDraftStatus({
   revised = false,
   busy = false,
 }: {
+  /** An operation of this card is out (Save, Discard): every action here is disabled, so none can start a second one or race the first. */
   busy?: boolean;
   onKeepAsNew?: () => void;
+  /** The note being revised has ALREADY been revised since this draft was written: the draft can no longer be saved, only discarded. */
   revised?: boolean;
   /** The last Discard did not go through: the draft is still stored and the editor is unchanged. */
   discardFailed?: boolean;

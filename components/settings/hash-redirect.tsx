@@ -20,6 +20,7 @@ export function movedSectionTarget(hash: string, moved: MovedSections): string |
 export function HashRedirect({ moved = SETTINGS_HASH_REDIRECTS }: { moved?: MovedSections }) {
   const router = useRouter();
   const pathname = usePathname();
+  // Layout effect: runs before the first paint, so the old page is not shown for a moment.
   useLayoutEffect(() => {
     const apply = () => {
       const target = movedSectionTarget(window.location.hash, moved);
