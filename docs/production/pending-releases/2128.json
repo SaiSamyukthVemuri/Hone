@@ -1,0 +1,8 @@
+{
+  "pr": 2128,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0438_charge_attempt_status_transitions.sql"
+  ],
+  "release_receipt": "01-ops/2128-release-receipt.json"
+}
