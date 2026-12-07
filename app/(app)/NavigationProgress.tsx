@@ -2,6 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { NAVIGATION_HELD_EVENT } from "@/lib/navigation/held-event";
 
 // Constraint: presentation only; it never starts or cancels a navigation, and the safety timeout always clears it.
 
@@ -35,9 +36,13 @@ export function NavigationProgress() {
     const onClick = (event: MouseEvent) => {
       if (isInAppNavigation(event)) setPhase("loading");
     };
-    // Constraint: bubble on window, so a click a guard stops (unsaved changes) never starts the bar.
-    window.addEventListener("click", onClick);
-    return () => window.removeEventListener("click", onClick);
+    const onHeld = () => setPhase("idle");
+    document.addEventListener("click", onClick, true);
+    window.addEventListener(NAVIGATION_HELD_EVENT, onHeld);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener(NAVIGATION_HELD_EVENT, onHeld);
+    };
   }, []);
 
   useEffect(() => {

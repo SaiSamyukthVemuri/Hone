@@ -15,6 +15,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 import { NavigationProgress } from "@/app/(app)/NavigationProgress";
+import { NAVIGATION_HELD_EVENT } from "@/lib/navigation/held-event";
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
@@ -99,6 +100,7 @@ describe("the navigation progress bar", () => {
     const guard = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      window.dispatchEvent(new Event(NAVIGATION_HELD_EVENT));
     };
     document.addEventListener("click", guard, true);
     click(link("/clients"));
