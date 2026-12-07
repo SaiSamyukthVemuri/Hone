@@ -129,6 +129,7 @@ export const BROWSER_GROUPS = {
       "calendar-week-starts-sunday.spec.ts",
       "calendar-find-time-window.spec.ts",
       "desk-calendar.spec.ts",
+      "desk-checkout.spec.ts",
       "desk-finder-and-isolation.spec.ts",
       "receptionist-repeat-signin.spec.ts",
       "review-assignments-navigation.spec.ts",

@@ -42,6 +42,8 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.owner_delivery_incidents/1": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
   "public.receptionist_appointment_contact/2": { cls: "desk", reason: "Active receptionists can read the contact fields of the selected appointment in their studio." },
   "public.receptionist_find_openings_v2/7": { cls: "desk", reason: "Active receptionists search bounded studio openings within selected practitioner and time preferences." },
+  "public.receptionist_visit_checkout/2": { cls: "desk", reason: "0434: active receptionists read one appointment's checkout state (status, quote, currency, paid or not) in their studio; no processor or card detail." },
+  "public.receptionist_record_appointment_settlement/6": { cls: "desk", reason: "0434: an active receptionist records cash, e-transfer or other for a completed visit in their studio at exactly the server quote; every owner-only money action stays refused." },
   "public.receptionist_book_opening/6": { cls: "desk", reason: "An active desk member confirms a current offer in their studio through the governed create command." },
   "public.receptionist_find_openings/6": { cls: "desk", reason: "An active desk member can read bounded, future service openings for their studio." },
   "public.receptionist_booking_options/1": { cls: "desk", reason: "Desk function: gated by receptionist_actor_id for the studio; answers only this studio's active receptionist." },

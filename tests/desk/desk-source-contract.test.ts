@@ -25,7 +25,7 @@ describe("the desk surface", () => {
   });
   it("keeps contacts out of the calendar payload and loads them only in the visit dialog", () => {
     expect(files.filter(f => /^\s*["']use client["']/m.test(src(f))).sort()).toEqual([
-      "app/(desk)/desk/DeskBooking.tsx", "app/(desk)/desk/DeskCalendar.tsx", "app/(desk)/desk/DeskVisitDetails.tsx",
+      "app/(desk)/desk/DeskBooking.tsx", "app/(desk)/desk/DeskCalendar.tsx", "app/(desk)/desk/DeskCheckout.tsx", "app/(desk)/desk/DeskVisitDetails.tsx",
     ]);
     const pagesWithContactRead = files.filter(f => f.endsWith(".tsx") && src(f).includes("getDeskAppointmentContactAction"));
     expect(pagesWithContactRead).toEqual(["app/(desk)/desk/DeskVisitDetails.tsx"]);
@@ -33,7 +33,7 @@ describe("the desk surface", () => {
   });
   it("limits server actions to the chooser and the receptionist booking workflow", () => {
     const ACTION = "lib/desk/choose-actions.ts";
-    expect(files.filter((f) => /^\s*["']use server["']/m.test(stripComments(src(f)))).sort()).toEqual(["app/(desk)/desk/booking-actions.ts", "app/(desk)/desk/contact-actions.ts", ACTION]);
+    expect(files.filter((f) => /^\s*["']use server["']/m.test(stripComments(src(f)))).sort()).toEqual(["app/(desk)/desk/booking-actions.ts", "app/(desk)/desk/checkout-actions.ts", "app/(desk)/desk/contact-actions.ts", ACTION]);
     const a = stripComments(src(ACTION));
     expect((a.match(/export async function/g) ?? []).length).toBe(1);
     expect(a).toMatch(/setSelectedStudioId\(/);
@@ -52,6 +52,8 @@ describe("the desk surface", () => {
     expect(rpcs.sort()).toEqual([
       "receptionist_appointment_contact", "receptionist_book_opening", "receptionist_booking_options", "receptionist_calendar_v3",
       "receptionist_booking_clients_v3", "receptionist_find_openings_v2", "receptionist_studio_timezone",
+      // 0434 desk checkout: read one visit's checkout state, record an in-person payment at the server quote.
+      "receptionist_visit_checkout", "receptionist_record_appointment_settlement",
     ].sort());
     for (const f of files) {
       expect(stripComments(src(f)), f).not.toMatch(/createAdminClient|@\/lib\/supabase\/admin/);
@@ -93,15 +95,18 @@ describe("the desk surface", () => {
       "app/(desk)/desk/ClockFallbackNotice.tsx",
       "app/(desk)/desk/DeskBooking.tsx",
       "app/(desk)/desk/DeskCalendar.tsx",
+      "app/(desk)/desk/DeskCheckout.tsx",
       "app/(desk)/desk/DeskTimeGrid.tsx",
       "app/(desk)/desk/DeskVisitDetails.tsx",
       "app/(desk)/desk/booking-actions.ts",
+      "app/(desk)/desk/checkout-actions.ts",
       "app/(desk)/desk/contact-actions.ts",
       "app/(desk)/desk/desk-period.ts",
       "app/(desk)/desk/page.tsx",
       "app/(desk)/layout.tsx",
       "app/(desk-choose)/desk/choose/page.tsx",
       "lib/desk/booking.ts",
+      "lib/desk/checkout.ts",
       "lib/desk/choose-actions.ts",
       "lib/desk/entry.ts",
       "lib/desk/flag.ts",

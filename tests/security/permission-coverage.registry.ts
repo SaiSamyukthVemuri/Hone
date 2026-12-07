@@ -518,6 +518,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(desk)/desk/contact-actions.ts": {
     getDeskAppointmentContactAction: "receptionist(selected_studio)",
   },
+  "app/(desk)/desk/checkout-actions.ts": {
+    getDeskCheckoutAction: "receptionist(selected_studio)",
+    recordDeskPaymentAction: "receptionist(selected_studio)",
+  },
   "lib/desk/choose-actions.ts": {
     chooseDeskStudioAction: "not_staff(desk)",
   },
@@ -738,6 +742,8 @@ export const RPC_NAMES: readonly string[] = [
   "receptionist_booking_clients_v3",
   "receptionist_find_openings_v2",
   "receptionist_studio_timezone",
+  "receptionist_record_appointment_settlement",
+  "receptionist_visit_checkout",
   "record_visit_external_payment",
   "record_welcome_email_result",
   "redeem_and_book_waitlist_invitation",
@@ -943,6 +949,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   receptionist_calendar_v3: "-u-D",
   receptionist_booking_clients_v3: "-u-D",
   receptionist_find_openings_v2: "-u-D",
+  receptionist_record_appointment_settlement: "-u-D",
+  receptionist_visit_checkout: "-u-D",
   receptionist_studio_timezone: "-u-D",
   record_email_attempt: "--sD",
   record_email_result: "--sD",
