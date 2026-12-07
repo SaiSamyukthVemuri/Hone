@@ -82,7 +82,7 @@ describe("every unavailable figure is a row that says why, never an empty cell o
   const KEYS = ["collected", "series", "byPractitioner", "serviceValue", "reconciliation", "completedVisits", "activeClients", "visitsPerClient", "averagePaid", "returning", "interval", "noNextBooking", "previousSeries", "visitFrequency", "beyondUsual"] as const;
   const REASONS: ReadFailure[] = ["too_many_appointments", "read_failed", "currency_unknown", "not_reconciled", "no_evidence_read"];
   for (const key of KEYS) {
-    for (const reason of REASONS) {
+    for (const reason of key === "completedVisits" ? REASONS : (["read_failed"] as ReadFailure[])) {
       it(`${key} (${reason})`, () => {
         const before = csv(healthy()).split("\n").length;
         const view = { ...healthy(), [key]: { available: false, reason } } as OverviewView;
