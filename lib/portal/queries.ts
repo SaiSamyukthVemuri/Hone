@@ -456,6 +456,7 @@ export type PortalBookableService = {
 
 export async function getPortalBookableServices(
   studioId: string,
+  clientId: string,
 ): Promise<PortalBookableService[] | null> {
   const admin = createAdminClient();
   const [{ data, error }, studioRead] = await Promise.all([
@@ -514,12 +515,26 @@ export async function getPortalBookableServices(
     }
     admissionOpen = newClientMayBook(admission);
   }
+  const inScope = (s: (typeof rows)[number]) =>
+    isFreeConsultWaitlistOnlyReschedule({ studioSlug, service: policyService(s) }) ||
+    (isFreeConsultation(s) && !admissionOpen);
+  let established = false;
+  if (rows.some(inScope)) {
+    const read = await readClientEstablished(admin, studioId, clientId);
+    if (!read.ok) {
+      console.error(
+        JSON.stringify({
+          event: "portal_bookable_services_failed",
+          code: read.code,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+      return null;
+    }
+    established = read.established;
+  }
   return rows
-    .filter(
-      (s) =>
-        !isFreeConsultWaitlistOnlyReschedule({ studioSlug, service: policyService(s) }) &&
-        !(isFreeConsultation(s) && !admissionOpen),
-    )
+    .filter((s) => established || !inScope(s))
     .map((s) => ({
     id: s.id as string,
     name: ((s.name as string | null) ?? "").trim() || "Appointment",
@@ -529,6 +544,60 @@ export async function getPortalBookableServices(
   }));
 }
 
+const ESTABLISHED_SESSION_PAGE = 100;
+async function readClientEstablished(
+  admin: ReturnType<typeof createAdminClient>,
+  studioId: string,
+  clientId: string,
+): Promise<{ ok: true; established: boolean } | { ok: false; code: string }> {
+  const completed = await admin
+    .from("appointments")
+    .select("id")
+    .eq("studio_id", studioId)
+    .eq("client_id", clientId)
+    .eq("status", "completed")
+    .limit(1);
+  if (completed.error || !completed.data) return { ok: false, code: dbErrorCode(completed.error) };
+  if (completed.data.length > 0) return { ok: true, established: true };
+  for (let from = 0; ; from += ESTABLISHED_SESSION_PAGE) {
+    const sessions = await admin
+      .from("sessions")
+      .select("id, appointment_id")
+      .eq("studio_id", studioId)
+      .eq("client_id", clientId)
+      .is("deleted_at", null)
+      .neq("record_status", "void")
+      .order("started_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, from + ESTABLISHED_SESSION_PAGE - 1);
+    if (sessions.error || !sessions.data) return { ok: false, code: dbErrorCode(sessions.error) };
+    const page = sessions.data as Array<{ id: string; appointment_id: string | null }>;
+    const linked = [...new Set(page.map((s) => s.appointment_id).filter((id): id is string => !!id))];
+    let noShow = new Set<string>();
+    if (linked.length > 0) {
+      const conflicts = await admin
+        .from("appointments")
+        .select("id")
+        .eq("studio_id", studioId)
+        .eq("status", "no_show")
+        .in("id", linked);
+      if (conflicts.error || !conflicts.data) return { ok: false, code: dbErrorCode(conflicts.error) };
+      noShow = new Set(conflicts.data.map((a) => a.id as string));
+    }
+    const ids = page.filter((s) => !s.appointment_id || !noShow.has(s.appointment_id)).map((s) => s.id);
+    if (ids.length > 0) {
+      const charted = await Promise.all(
+        (["session_blocks", "electrolysis_entries", "laser_entries"] as const).map((table) =>
+          admin.from(table).select("id").in("session_id", ids).is("deleted_at", null).limit(1),
+        ),
+      );
+      const failed = charted.find((r) => r.error || !r.data);
+      if (failed) return { ok: false, code: dbErrorCode(failed.error) };
+      if (charted.some((r) => (r.data ?? []).length > 0)) return { ok: true, established: true };
+    }
+    if (page.length < ESTABLISHED_SESSION_PAGE) return { ok: true, established: false };
+  }
+}
 export function pickPortalBookableService(
   services: readonly PortalBookableService[],
   serviceId: string,

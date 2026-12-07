@@ -67,6 +67,8 @@ const scenario = {
   admissionMode: null as string | null,
   admissionSetAt: null as string | null,
   admissionReadError: null as { code: string } | null,
+  visits: [] as Array<{ id: string; status: string; starts_at: string }>,
+  historyReadError: null as { code: string } | null,
   notifyPractitioner: true,
   serviceReadError: null as { code: string } | null,
   rangeReadFails: false,
@@ -189,6 +191,20 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     );
     return { data: rows, error: null, rows };
   }
+  if (table === "appointments") {
+    if (scenario.historyReadError) return { data: null, error: scenario.historyReadError };
+    const rows = scenario.visits.filter(
+      (v) =>
+        f.studio_id === SESSION_STUDIO &&
+        f.client_id === SESSION_CLIENT &&
+        f.status !== undefined &&
+        v.status === f.status,
+    );
+    return { data: rows, error: null };
+  }
+  if (table === "sessions") {
+    return { data: [], error: null };
+  }
   if (table === "studio_availability_default") {
     if (scenario.availabilityReadError) {
       return { data: null, error: scenario.availabilityReadError };
@@ -232,8 +248,21 @@ function makeChain(table: string) {
     },
     order: self,
     limit: self,
+    range: self,
     is: (col: string, val: unknown) => {
       filters[col] = val;
+      return chain;
+    },
+    in: (col: string, vals: unknown[]) => {
+      filters[`${col} in`] = vals;
+      return chain;
+    },
+    lt: (col: string, val: unknown) => {
+      filters[`${col} <`] = val;
+      return chain;
+    },
+    neq: (col: string, val: unknown) => {
+      filters[`${col} !=`] = val;
       return chain;
     },
     eq: (col: string, val: unknown) => {
@@ -479,6 +508,8 @@ beforeEach(() => {
     admissionMode: null,
     admissionSetAt: null,
     admissionReadError: null,
+    visits: [],
+    historyReadError: null,
     notifyPractitioner: true,
     serviceReadError: null,
     rangeReadFails: false,
@@ -758,7 +789,7 @@ describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable
   it("leaves it off the portal menu", async () => {
     process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
     const { getPortalBookableServices } = await import("@/lib/portal/queries");
-    const ids = ((await getPortalBookableServices(SESSION_STUDIO)) ?? []).map((s) => s.id);
+    const ids = ((await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)) ?? []).map((s) => s.id);
     expect(ids).not.toContain(FREE_CONSULT_ID);
     expect(ids).not.toContain(NAMED_FREE_CONSULT_ID);
     expect(ids).toEqual(expect.arrayContaining([SERVICE_ID, PAID_CONSULT_ID]));
@@ -785,7 +816,7 @@ describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable
     expect(out.code).toBe("service_unavailable");
     expect(commits()).toHaveLength(0);
     const { getPortalBookableServices } = await import("@/lib/portal/queries");
-    const ids = ((await getPortalBookableServices(SESSION_STUDIO)) ?? []).map((s) => s.id);
+    const ids = ((await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)) ?? []).map((s) => s.id);
     expect(ids).not.toContain(FREE_CONSULT_ID);
     expect(ids).not.toContain(NAMED_FREE_CONSULT_ID);
   });
@@ -821,7 +852,7 @@ describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable
   it("an unreadable admission mode is 'unavailable', never a menu", async () => {
     scenario.admissionReadError = { code: "57014" };
     const { getPortalBookableServices } = await import("@/lib/portal/queries");
-    expect(await getPortalBookableServices(SESSION_STUDIO)).toBeNull();
+    expect(await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)).toBeNull();
     const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
     expect(out.ok).toBe(false);
     expect(commits()).toHaveLength(0);
@@ -829,14 +860,45 @@ describe("EMERG-01: a waitlisted studio's free consultation is not self-bookable
   it("an unreadable studio row is 'unavailable', never a menu", async () => {
     scenario.studioReadError = { code: "57014" };
     const { getPortalBookableServices } = await import("@/lib/portal/queries");
-    expect(await getPortalBookableServices(SESSION_STUDIO)).toBeNull();
+    expect(await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)).toBeNull();
+  });
+  it("an ESTABLISHED client (a past completed visit) keeps the free consultation", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    scenario.visits = [{ id: "visit-1", status: "completed", starts_at: "2026-06-01T15:00:00Z" }];
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(true);
+    expect(commits()).toHaveLength(1);
+  });
+  it("only cancelled / no-show visits do not establish the client", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    scenario.visits = [
+      { id: "v1", status: "cancelled", starts_at: "2026-06-01T15:00:00Z" },
+      { id: "v2", status: "no_show", starts_at: "2026-06-02T15:00:00Z" },
+    ];
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    expect(commits()).toHaveLength(0);
+  });
+  it("a past CONFIRMED visit never marked complete does not establish the client", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    scenario.visits = [{ id: "v1", status: "confirmed", starts_at: "2026-06-01T15:00:00Z" }];
+    const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
+    expect(out.ok).toBe(false);
+    expect(commits()).toHaveLength(0);
+  });
+  it("an unreadable history is 'unavailable', never a menu", async () => {
+    process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = SLUG;
+    scenario.historyReadError = { code: "57014" };
+    const { getPortalBookableServices } = await import("@/lib/portal/queries");
+    expect(await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)).toBeNull();
+    expect(commits()).toHaveLength(0);
   });
   it("CONTROL: the free consultation still books at a studio that is not waitlisted", async () => {
     const out = await bookAnotherAppointmentAction(form({ serviceId: FREE_CONSULT_ID }));
     expect(out.ok).toBe(true);
     expect(commits()).toHaveLength(1);
     const { getPortalBookableServices } = await import("@/lib/portal/queries");
-    const ids = ((await getPortalBookableServices(SESSION_STUDIO)) ?? []).map((s) => s.id);
+    const ids = ((await getPortalBookableServices(SESSION_STUDIO, SESSION_CLIENT)) ?? []).map((s) => s.id);
     expect(ids).toContain(FREE_CONSULT_ID);
   });
 });
