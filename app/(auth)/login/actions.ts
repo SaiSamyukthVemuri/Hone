@@ -2,6 +2,7 @@
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { findPendingInvitationId } from "@/lib/auth/pending-invitation-lookup";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -47,18 +48,12 @@ export async function requestPractitionerMagicLinkAction(
 
   // Invite lookup runs through the admin client: the requester is
   // anonymous and pending_invitations is RLS-gated to studio members.
-  // ilike with no wildcards = case-insensitive equality, matching the
-  // lower(email) semantics of the handle_new_user() trigger. A lookup
-  // error fails CLOSED for signup (no user creation) while still
-  // letting existing practitioners get their link.
-  const admin = createAdminClient();
-  const { data: invite, error: inviteError } = await admin
-    .from("pending_invitations")
-    .select("id")
-    .ilike("email", normalized)
-    .eq("status", "pending")
-    .maybeSingle();
-  const allowSignup = !inviteError && Boolean(invite);
+  // It is an exact match on the normalised address (never a pattern; see
+  // lib/auth/pending-invitation-lookup.ts). A lookup error fails CLOSED
+  // for signup (no user creation) while still letting existing
+  // practitioners get their link.
+  const invite = await findPendingInvitationId(createAdminClient(), normalized);
+  const allowSignup = !invite.failed && invite.id !== null;
 
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithOtp({
