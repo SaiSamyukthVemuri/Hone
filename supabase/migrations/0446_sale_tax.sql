@@ -101,7 +101,8 @@ grant select on public.sale_tax_lines to authenticated, service_role;
 --   'off'        the rollout or the studio's collection is off: the sale records no tax at all;
 --   'assessed'   the sale records tax_settings_id, tax_date, subtotal and tax (0 when no named tax applies), and a line
 --                when studio_tax_id is set;
---   'not_found', 'timezone_missing', 'pricing_mode_unsupported': the caller refuses the sale.
+--   'not_found', 'timezone_missing', 'pricing_mode_unsupported': the caller refuses the sale; the commands answer
+--   'tax_timezone_missing' for a studio with no time zone (staff can fix it in Settings) and 'tax_unavailable' otherwise.
 create function public.studio_sale_tax(p_studio_id uuid, p_appointment_id uuid, p_subtotal_cents integer)
 returns table (result text, tax_settings_id uuid, tax_date date, service_id uuid, subtotal_cents integer, tax_cents integer,
                studio_tax_id uuid, label text, rate_milli_pct integer, pricing_mode text)
@@ -228,6 +229,9 @@ begin
   -- v_total is the pre-tax subtotal: the quote, or the owner's adjusted price. Split card and cash portions pay the
   -- bill's taxed total, so they carry no tax of their own.
   select * into v_tax from public.studio_sale_tax(p_studio_id, p_appointment_id, v_total);
+  if v_tax.result = 'timezone_missing' then
+    return query select 'tax_timezone_missing'::text, null::uuid, null::integer, null::text; return;
+  end if;
   if v_tax.result not in ('off', 'assessed') then
     return query select 'tax_unavailable'::text, null::uuid, null::integer, null::text; return;
   end if;
@@ -303,6 +307,9 @@ begin
     return query select 'invalid_input'::text, null::uuid, null::timestamptz; return;
   end if;
   select * into v_tax from public.studio_sale_tax(p_studio_id, p_appointment_id, p_amount_cents);
+  if v_tax.result = 'timezone_missing' then
+    return query select 'tax_timezone_missing'::text, null::uuid, null::timestamptz; return;
+  end if;
   if v_tax.result not in ('off', 'assessed') then
     return query select 'tax_unavailable'::text, null::uuid, null::timestamptz; return;
   end if;
@@ -401,6 +408,10 @@ begin
   end if;
   if p_method <> 'waived' then
     select * into v_tax from public.studio_sale_tax(p_studio_id, p_appointment_id, p_amount_cents);
+    if v_tax.result = 'timezone_missing' then
+      return query select 'tax_timezone_missing'::text, null::uuid, null::timestamptz;
+      return;
+    end if;
     if v_tax.result not in ('off', 'assessed') then
       return query select 'tax_unavailable'::text, null::uuid, null::timestamptz;
       return;
@@ -490,6 +501,9 @@ begin
   -- A correction is a new sale record: it takes its own tax, from the same visit date.
   if p_method <> 'waived' then
     select * into v_tax from public.studio_sale_tax(p_studio_id, v_old.appointment_id, p_amount_cents);
+    if v_tax.result = 'timezone_missing' then
+      return query select 'tax_timezone_missing'::text, null::uuid, v_old.id, null::timestamptz; return;
+    end if;
     if v_tax.result not in ('off', 'assessed') then
       return query select 'tax_unavailable'::text, null::uuid, v_old.id, null::timestamptz; return;
     end if;

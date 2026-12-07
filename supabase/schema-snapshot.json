@@ -3,7 +3,7 @@
   "migrations": {
     "count": 309,
     "last": "0446_sale_tax.sql",
-    "sha256": "860dc6b3b4242af24f230ad22b5d4b734055df3faa4a11a1329948e48c7f5569"
+    "sha256": "27ea35ca72082dfd52b8b8b52fc1a4d7c590453ddae4da28a55652126d153dd8"
   },
   "public": {
     "tables": [

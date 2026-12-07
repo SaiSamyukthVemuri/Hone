@@ -1,4 +1,5 @@
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
+import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 
 export type VisitCurrency = "cad" | "usd";
 export type ExternalMethod = "paid_cash" | "paid_e_transfer" | "paid_other_external";
@@ -165,6 +166,8 @@ export function commandNote(code: string, ctx: { collectableCents?: number; curr
     case "payment_mode_mismatch": return { tone: "blocked", message: "This payment was made in Stripe test mode, so it cannot be refunded from the live account. Nothing was changed." };
     case "fee_changed": return { tone: "blocked", message: "The price changed while checkout was open. Review the current fee, then split again." };
     case "invalid_input": return { tone: "blocked", message: "Check the amount and the details, then try again." };
+    case "tax_timezone_missing": return { tone: "blocked", message: TAX_TIMEZONE_MISSING_MESSAGE };
+    case "tax_unavailable": return { tone: "blocked", message: TAX_UNAVAILABLE_MESSAGE };
     default: return { tone: "blocked", message: "That did not go through and nothing was changed. Reload the page and check before trying again." };
   }
 }
@@ -238,6 +241,7 @@ export const KEEP_CODES = [
   "unavailable", "not_owner", "not_found", "split_payments_off", "invalid_input", "no_bill", "method_unavailable", "reserved_for_pending_transfer", "PY001",
   "exceeds_balance", "PY002", "exceeds_refundable", "exceeds_bill", "confirmed_is_final", "payment_not_refundable", "not_completed", "already_settled",
   "card_attempt_prepared", "not_cancellable", "card_payment_exists", "price_missing", "fee_changed", "payment_mode_mismatch", "review_open", "not_settled", "refund_pending", "over_capacity",
+  "tax_timezone_missing", "tax_unavailable",
 ] as const;
 export type KnownCommandCode = (typeof SUCCESS_CODES)[number] | (typeof RELEASE_ANY_CODES)[number] | (typeof KEEP_CODES)[number];
 const KNOWN = new Set<string>([...SUCCESS_CODES, ...RELEASE_ANY_CODES, ...KEEP_CODES]);

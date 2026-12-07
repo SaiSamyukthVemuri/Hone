@@ -169,8 +169,27 @@ describe("0446 no tax unless collection is on, the rollout is on and the service
     const s = await visit();
     await collecting(s, { from: "2020-01-01" });
     await adminQuery(`update public.studios set timezone = null where id = $1`, [s.studioId]);
-    expect((await ensure(s)).result).toBe("tax_unavailable");
+    expect((await ensure(s)).result).toBe("tax_timezone_missing");
     expect((await adminQuery(`select 1 from public.visit_bills where studio_id = $1`, [s.studioId])).rowCount).toBe(0);
+  });
+  it("collection on with no studio timezone refuses every settlement path with the same distinct reason", async () => {
+    const s = await visit({ split: false });
+    await collecting(s, { from: "2020-01-01" });
+    const owner = (sql: string, p: unknown[]) => asOwner(s, (q) => q(sql, p)).then((r) => r.rows[0]);
+    const first = await owner(`select * from public.record_appointment_settlement($1,$2,'paid_cash',8000,null,false)`, [s.studioId, s.appointmentId]);
+    expect(first.result).toBe("recorded");
+    await adminQuery(`update public.studios set timezone = null where id = $1`, [s.studioId]);
+    expect((await owner(`select * from public.supersede_appointment_settlement($1,$2,'paid_e_transfer',8000,'Synthetic correction',null,false)`,
+      [s.studioId, first.settlement_id])).result).toBe("tax_timezone_missing");
+    const other = await visit({ split: false });
+    await collecting(other, { from: "2020-01-01" });
+    await adminQuery(`update public.studios set timezone = null where id = $1`, [other.studioId]);
+    const asOther = (sql: string) => asOwner(other, (q) => q(sql, [other.studioId, other.appointmentId])).then((r) => r.rows[0].result);
+    expect(await asOther(`select * from public.record_appointment_settlement($1,$2,'paid_cash',8000,null,false)`)).toBe("tax_timezone_missing");
+    expect(await asOther(`select * from public.record_adjusted_appointment_settlement($1,$2,'paid_cash',7000,null,false,8000,7000,'Synthetic loyalty price')`))
+      .toBe("tax_timezone_missing");
+    expect((await adminQuery(`select count(*)::int as n from public.appointment_settlements where studio_id = any($1::uuid[])`,
+      [[s.studioId, other.studioId]])).rows[0].n).toBe(1);
   });
   it("an exempt service is assessed with no tax and no line", async () => {
     const s = await visit();
