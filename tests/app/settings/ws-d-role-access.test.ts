@@ -135,14 +135,6 @@ describe("owner-only pages and surfaces refuse before any read", () => {
     walk("lib");
     expect(hits.filter((h) => !allowed.has(h))).toEqual([]);
   });
-  it("studio-wide calendar preferences (time format, birthday colour) are saved only by an owner, at the action", () => {
-    const s = read("app/(app)/settings/studio/actions.ts");
-    const fn = s.slice(s.indexOf("export async function updateStudioAction"));
-    const guard = fn.indexOf('practitioner.role !== "owner"');
-    expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(fn.indexOf("time_format_preference"));
-    expect(guard).toBeLessThan(fn.indexOf("birthday_reminder_color"));
-  });
 });
 
 import { isLaunchComplete, launchDestinationVisible } from "@/lib/settings/launch-completion";

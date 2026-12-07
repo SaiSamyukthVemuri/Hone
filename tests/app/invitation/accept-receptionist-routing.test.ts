@@ -96,6 +96,6 @@ describe("the auth callback routes a reconciled receptionist the same way", () =
     expect(ROUTE).toContain("isDeskEnabled()");
     expect(desk).toBeGreaterThan(-1);
     expect(ROUTE).toMatch(/dest = status\.choose_studio === true \? "\/desk\/choose" : "\/desk";/);
-    expect(desk).toBeLessThan(ROUTE.indexOf("Newly a multi-studio user"));
+    expect(desk).toBeLessThan(ROUTE.indexOf("status?.choose_studio === true"));
   });
 });

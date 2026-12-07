@@ -1,7 +1,3 @@
-// Curated palette for practitioner appointment pills on the calendar.
-// Tokens persist in practitioners.color (text). Adding a new color later is
-// a pure code change: append to the array, no migration needed.
-
 export const PRACTITIONER_COLORS = [
   { token: "neutral", label: "Neutral", bg: "bg-neutral-900", text: "text-white" },
   { token: "rose", label: "Rose", bg: "bg-rose-700", text: "text-white" },
@@ -22,9 +18,6 @@ export function isPractitionerColor(value: unknown): value is PractitionerColor 
   return typeof value === "string" && PRACTITIONER_COLOR_TOKENS.includes(value);
 }
 
-// Resolve a stored token (possibly stale or unknown) to a palette entry.
-// Falls back to the first entry ("neutral") so the UI never breaks on a
-// future palette removal or a corrupted value.
 export function resolvePractitionerColor(
   token: string | null | undefined,
 ): (typeof PRACTITIONER_COLORS)[number] {

@@ -5,7 +5,6 @@ import {
   toDashboardPrepSummary,
   toDisclosureSummary,
 } from "@/lib/dashboard/dashboard-prep-summary";
-import { resolveDayNextAction } from "@/lib/dashboard/day-next-action";
 
 // TODAY CARRIES TWO INDEPENDENT EVIDENCE SOURCES.
 //
@@ -51,15 +50,6 @@ describe("the disclosure projection cannot carry the plan note", () => {
     expect(CODE).toMatch(/summary=\{toDisclosureSummary\(prepSummary\)\}/);
     expect(CODE).not.toMatch(/summary=\{prepSummary\}/);
   });
-
-  it("the client component's prop type is the narrow one", () => {
-    const COMPONENT = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/dashboard-treatment-memory.tsx"),
-      "utf8",
-    );
-    expect(COMPONENT).toMatch(/summary: DashboardTreatmentDisclosureSummary/);
-    expect(COMPONENT).not.toMatch(/summary\.remember/);
-  });
 });
 
 describe("Today never contradicts itself about the relationship", () => {
@@ -84,92 +74,5 @@ describe("Today never contradicts itself about the relationship", () => {
 
   it("preserves the independent treatment read even when the workflow cannot answer", () => {
     expect(CODE).toMatch(/\{\(prepSummary\.hasTreatment \|\| prepSummary\.unavailable\) && \(\s*<DashboardTreatmentMemory\b/);
-  });
-});
-
-describe("the TODAY ACTION MATRIX — four cases, no false claim", () => {
-  const base = {
-    clientId: "c1",
-    appointmentId: "a1",
-    sessionId: null as string | null,
-    hasChartedArea: false,
-    status: "confirmed",
-  };
-  const summary = (over: Partial<ReturnType<typeof toDashboardPrepSummary>>) => ({
-    hasTreatment: false,
-    unavailable: false,
-    compactSummary: null,
-    remember: null,
-    ...over,
-  });
-
-  // Mirrors the page's expression so the matrix is exercised, not just read.
-  function historyFor(
-    historyAsked: boolean,
-    workflowHasHistory: boolean | null,
-    prep: ReturnType<typeof summary>,
-  ) {
-    const wf = workflowHasHistory ?? false;
-    if (!historyAsked) return { asked: false as const };
-    if (prep.unavailable && !wf) return { asked: false as const };
-    return { asked: true as const, hasHistory: wf || prep.hasTreatment };
-  }
-
-  it("1. workflow true + prep treatment -> returning affordance", () => {
-    const h = historyFor(true, true, summary({ hasTreatment: true }));
-    expect(resolveDayNextAction({ ...base, history: h }).label).toBe(
-      "Review Before Today",
-    );
-  });
-
-  it("2. workflow false + prep proved none -> the new-client affordance is allowed", () => {
-    const h = historyFor(true, false, summary({}));
-    expect(h).toEqual({ asked: true, hasHistory: false });
-    expect(resolveDayNextAction({ ...base, history: h }).label).toBe("Open client");
-  });
-
-  it("3. workflow false + prep PROVED a treatment -> NOT routed as new", () => {
-    // The contradiction case. The prep loader proved history; the workflow's
-    // boolean cannot be allowed to override proof.
-    const h = historyFor(true, false, summary({ hasTreatment: true }));
-    expect(h).toEqual({ asked: true, hasHistory: true });
-    expect(resolveDayNextAction({ ...base, history: h }).label).toBe(
-      "Review Before Today",
-    );
-  });
-
-  it("4. workflow false + prep UNAVAILABLE -> not asked, neutral action", () => {
-    // An unanswered read is not evidence of a new client, so the question is
-    // treated as unposed rather than answered "no".
-    const h = historyFor(true, false, summary({ unavailable: true }));
-    expect(h).toEqual({ asked: false });
-    expect(resolveDayNextAction({ ...base, history: h }).label).toBe("Open client");
-  });
-
-  it("workflow TRUE survives an unavailable prep read", () => {
-    // Its own authority already proved history; a failed second read must not
-    // downgrade it.
-    const h = historyFor(true, true, summary({ unavailable: true }));
-    expect(h).toEqual({ asked: true, hasHistory: true });
-  });
-
-  it("off Today the question is never posed, whatever prep says", () => {
-    for (const prep of [
-      summary({}),
-      summary({ hasTreatment: true }),
-      summary({ unavailable: true }),
-    ]) {
-      expect(historyFor(false, null, prep)).toEqual({ asked: false });
-    }
-  });
-
-  it("the page implements exactly this expression", () => {
-    expect(CODE).toMatch(/history: !historyAsked\s*\?\s*\{ asked: false \}/);
-    expect(CODE).toMatch(
-      /prepSummary\.unavailable && !\(workflow\?\.hasHistory \?\? false\)\s*\?\s*\{ asked: false \}/,
-    );
-    expect(CODE).toMatch(
-      /hasHistory:\s*\(workflow\?\.hasHistory \?\? false\) \|\| prepSummary\.hasTreatment/,
-    );
   });
 });

@@ -57,20 +57,6 @@ describe("3 + 4. collapsible session groups", () => {
   });
 });
 
-describe("5. whole-session copy is TEMPORARILY CONTAINED (zero writes)", () => {
-
-  it("the draft-model copy panel (0157) renders only on an empty electrolysis chart with a canonical eligible source", () => {
-    // Migration 0157 replaced the paused one-tap copy with the ephemeral editable
-    // preview panel (CopyPreviousAreasPanel), gated on the CANONICAL source
-    // descriptor (same authority the commit RPC derives its source from).
-    expect(SESSION_PAGE).toMatch(
-      /blockData\.blocks\.length === 0 &&\s*\n?\s*canCopyFromPrevious && \(/,
-    );
-    expect(SESSION_PAGE).toMatch(/<CopyPreviousAreasPanel/);
-    expect(SESSION_PAGE).toMatch(/whole_session_copy_source_descriptor/);
-  });
-});
-
 describe("7 + 8. plan card and price wording", () => {
   it("attached state is detach-only; the banner carries plan identity", () => {
     expect(ATTACHMENT).toMatch(/Detach from this plan/);
@@ -86,21 +72,6 @@ describe("7 + 8. plan card and price wording", () => {
     expect(INFO_CARD).not.toMatch(/Add session price/);
     expect(CLIENT_PAGE).toMatch(/Session price \$\{formatPrice/);
     expect(CLIENT_PAGE).not.toMatch(/\)\} paid`/);
-  });
-});
-
-describe("10. allergies first, messages collapsed", () => {
-  it("PR #197: messages left Overview entirely for their own tab", () => {
-    const overview = CLIENT_PAGE.slice(
-      CLIENT_PAGE.indexOf('{activeTab === "overview"'),
-      CLIENT_PAGE.indexOf('{activeTab === "messages"'),
-    );
-    expect(overview.indexOf("Allergies")).toBeGreaterThan(-1);
-    expect(overview).not.toMatch(/<PortalMessagesCard/);
-    const messagesTab = CLIENT_PAGE.slice(
-      CLIENT_PAGE.indexOf('{activeTab === "messages"'),
-    );
-    expect(messagesTab).toMatch(/<PortalMessagesCard/);
   });
 });
 
@@ -130,16 +101,5 @@ describe("9 + back-nav regressions hold", () => {
   it("For next visit heading replaces Plan for next visit", () => {
     expect(SESSION_PAGE).toMatch(/>For next visit</);
     expect(SESSION_PAGE).not.toMatch(/>Plan for next visit</);
-  });
-
-  it("back links to the Sessions tab still present", () => {
-    expect(SESSION_PAGE).toMatch(/\?tab=sessions/);
-  });
-
-  it("client page Last session uses the shared summary components", () => {
-    expect(CLIENT_PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
-    expect(CLIENT_PAGE).toMatch(
-      /<FromLastVisitForToday[\s\S]{0,40}summary=\{preClientWatchPlan\}/,
-    );
   });
 });

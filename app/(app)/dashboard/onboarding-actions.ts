@@ -22,25 +22,14 @@ import {
   type OnboardingStepKey,
 } from "@/lib/onboarding/steps";
 
-// Thin owner-gated server actions driving the onboarding wizard. Every action
-// is fail-closed: it no-ops unless the caller is the studio OWNER AND the
-// studio has onboarding_v2_enabled = true, so a stray call on a flag-off studio
-// (or by a non-owner) changes nothing. Analytics are post-response, bounded,
-// user-actor with only the allowlisted studio_id.
-
 export type OnboardingActionResult = { ok: boolean; error?: string };
 
-// The full studio row is carried so completion actions can rebuild the live
-// onboarding model server-side (getOnboardingSignals needs the studio, not just
-// its id) rather than trusting the client's claim that setup is finished.
 type OwnerStudio = Awaited<
   ReturnType<typeof getCurrentPractitionerWithStudio>
 >["studio"];
 type OwnerCtx = {
   studioId: string;
   practitionerId: string;
-  // The authenticated user id, resolved server-side from the session: passed to
-  // the service-role completion/celebration commands (never from the browser).
   userId: string;
   studio: OwnerStudio;
 };
@@ -53,8 +42,8 @@ const NOT_ALLOWED: OnboardingActionResult = {
 async function requireOnboardingOwner(): Promise<OwnerCtx | null> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return null;
-  if (studio.onboarding_v2_enabled !== true) return null; // fail closed
-  if (!practitioner.user_id) return null; // an active owner maps to an auth user
+  if (studio.onboarding_v2_enabled !== true) return null;
+  if (!practitioner.user_id) return null;
   return {
     studioId: studio.id,
     practitionerId: practitioner.id,
@@ -63,11 +52,6 @@ async function requireOnboardingOwner(): Promise<OwnerCtx | null> {
   };
 }
 
-// Rebuild the authoritative onboarding model from REAL signals + the persisted
-// row: the same assembly the dashboard renders. Completion decisions are made
-// from this, never from the client, so a forged "I'm done" call cannot mark an
-// unbookable studio complete or fire the celebration early. (First-transition
-// detection is NOT read here. It is the atomic result of the completion RPC.)
 async function loadLiveModel(ctx: OwnerCtx): Promise<OnboardingModel> {
   const [signals, row] = await Promise.all([
     getOnboardingSignals(ctx.studio),
@@ -80,7 +64,6 @@ function isStepKey(value: string): value is OnboardingStepKey {
   return (ONBOARDING_STEP_ORDER as string[]).includes(value);
 }
 
-// Persist the resume pointer as the owner navigates the wizard (Back/Next).
 export async function setOnboardingStepAction(
   step: string,
 ): Promise<OnboardingActionResult> {
@@ -88,24 +71,9 @@ export async function setOnboardingStepAction(
   if (!ctx) return NOT_ALLOWED;
   if (!isStepKey(step)) return { ok: false, error: "bad_step" };
   const res = await setCurrentStep(ctx.studioId, step);
-  // PERF-01C. NO revalidatePath HERE, and the reason is load-bearing.
-  //
-  // The wizard calls this inside its OWN `useTransition`, whose `pending` gates
-  // every Continue/Back button (`disabled={pending}`). `revalidatePath` makes
-  // that transition re-render /dashboard, which now suspends on the streamed
-  // secondary stack — so `pending` stayed true and the wizard became unusable.
-  // e2e/onboarding.spec.ts caught it: Continue never enabled.
-  //
-  // Removing it is safe because the VISIBLE step is `activeStep`, local state
-  // the wizard sets SYNCHRONOUSLY before starting this transition. This call
-  // persists the resume pointer and nothing else; the dashboard shell renders
-  // no part of the wizard's step. The durable write is untouched, so the next
-  // render — a reload, or any fresh navigation — reads the persisted pointer.
   return res;
 }
 
-// Acknowledge the welcome step -> move to the first setup step. Also the
-// wizard_started funnel event.
 export async function acknowledgeWelcomeAction(): Promise<OnboardingActionResult> {
   const ctx = await requireOnboardingOwner();
   if (!ctx) return NOT_ALLOWED;
@@ -115,51 +83,30 @@ export async function acknowledgeWelcomeAction(): Promise<OnboardingActionResult
     event: "onboarding_wizard_started",
     properties: { studio_id: ctx.studioId },
   });
-  // PERF-01C: same wizard-transition reason as setOnboardingStepAction above.
-  // The caller runs `setActiveStep("service")` synchronously, so the visible
-  // step has already advanced; this only persists it.
   return res;
 }
 
-// Skip the optional payments step.
 export async function skipPaymentsAction(): Promise<OnboardingActionResult> {
   const ctx = await requireOnboardingOwner();
   if (!ctx) return NOT_ALLOWED;
   const res = await markStepSkipped(ctx.studioId, "payments", "done");
-  // PERF-01C: same reason. The caller runs `setActiveStep("done")` synchronously.
   return res;
 }
 
-// Acknowledge the success step -> onboarding complete + wizard_completed dispatch.
-// Server-authoritative and TRUSTED-SERVER-ONLY: (1) resolve the authenticated
-// user + active owner membership; (2) rebuild the live model; (3) reject unless
-// the required data steps are ACTUALLY green (a client that calls this early, or
-// a replayed/forged request: cannot stamp completion on an unbookable studio);
-// (4) call the service-role admin_complete_onboarding command through the admin
-// client (which re-verifies ownership + flag and does the atomic completed_at
-// CAS). The analytics DISPATCH is scheduled once, only when THIS call performed
-// the first transition (the loser of two concurrent calls gets transitioned=false
-// and schedules nothing). Analytics are best-effort (fire-and-forget, no outbox),
-// so this guarantees one dispatch is scheduled, not one durable delivery.
 export async function completeOnboardingAction(): Promise<OnboardingActionResult> {
   const ctx = await requireOnboardingOwner();
   if (!ctx) return NOT_ALLOWED;
 
   const model = await loadLiveModel(ctx);
   if (!model.requiredComplete) {
-    // Setup isn't actually finished: refuse to record completion.
     return { ok: false, error: "not_ready" };
   }
 
   const res = await completeOnboarding(ctx.userId, ctx.studioId);
   if (!res.ok) {
-    // Fixed owner-facing code, never the raw DB error (bounded marker logged
-    // inside completeOnboarding).
     return { ok: false, error: "complete_failed" };
   }
 
-  // Schedule the analytics dispatch only when THIS call performed the atomic
-  // first transition.
   if (res.transitioned) {
     captureServerEvent({
       actor: { kind: "user", id: ctx.practitionerId },
@@ -172,7 +119,6 @@ export async function completeOnboardingAction(): Promise<OnboardingActionResult
   return { ok: true };
 }
 
-// Owner closed the wizard overlay (progress preserved; re-openable from the card).
 export async function dismissOnboardingAction(): Promise<OnboardingActionResult> {
   const ctx = await requireOnboardingOwner();
   if (!ctx) return NOT_ALLOWED;
@@ -181,7 +127,6 @@ export async function dismissOnboardingAction(): Promise<OnboardingActionResult>
   return res;
 }
 
-// Re-open the wizard from the pinned card.
 export async function reopenOnboardingAction(): Promise<OnboardingActionResult> {
   const ctx = await requireOnboardingOwner();
   if (!ctx) return NOT_ALLOWED;
@@ -190,12 +135,6 @@ export async function reopenOnboardingAction(): Promise<OnboardingActionResult> 
   return res;
 }
 
-// The one-time celebration has been shown, never fire it again. Guarded by the
-// live model: the celebration is only ever suppressible once required setup is
-// genuinely green (a stray call on an incomplete studio must NOT consume the
-// one-time stamp, or the owner would never see their celebration). The stamp
-// itself is a TRUSTED-SERVER-ONLY, stamp-once command (celebrated_at is a
-// protected field), so a legitimate repeat is a harmless no-op.
 export async function markCelebrationShownAction(): Promise<OnboardingActionResult> {
   const ctx = await requireOnboardingOwner();
   if (!ctx) return NOT_ALLOWED;
@@ -207,10 +146,5 @@ export async function markCelebrationShownAction(): Promise<OnboardingActionResu
 
   const res = await markCelebrated(ctx.userId, ctx.studioId);
   if (!res.ok) return { ok: false, error: "celebrate_failed" };
-  // PERF-01C: this fires from a useEffect inside the WIZARD's transition, so its
-  // `pending` disables "Go to dashboard" on the done step for exactly the same
-  // reason. The confetti is already on screen — this stamp suppresses FUTURE
-  // celebrations, which the next render reads from the durable `celebrated_at`.
-  // Nothing visible now depends on re-rendering the dashboard.
   return { ok: true };
 }

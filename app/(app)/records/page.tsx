@@ -63,22 +63,6 @@ import {
 } from "@/lib/record-keeping/disinfectant-focus";
 import { RefreshRetryButton } from "./refresh-retry-button";
 
-// PR #205 (migration 0085): Record Keeping. Hone's health-inspection
-// operational logbook, built from Chloe's BodySafe / health-inspection
-// sample forms. A TOP-LEVEL app area (deliberately not under
-// Settings), studio-scoped behind the standard (app) auth layout +
-// is_studio_member RLS on every record table. Four sections:
-//   1. Sterile Items       ("Commercially Purchased Prepackaged and
-//                            Sterile Items Records")
-//   2. Disinfectants       ("Disinfectant Records")
-//   3. Exposure Incidents  ("Accidental Blood/Body Fluid Exposure
-//                            Records"; SENSITIVE, never public)
-//   4. Procedure records   (prints as "Client Record for Invasive
-//      Procedures"; GENERATED from existing client/session/treatment
-//      area data, including probe lot numbers; missing values render
-//      as "Not recorded", never invented)
-// This is record keeping support, not a legal compliance guarantee.
-
 const SECTIONS = [
   {
     key: "sterile", label: "Sterile Items", add: "Log purchase",
@@ -121,8 +105,6 @@ function dateOnly(d: string | null): string | null {
   return d.slice(0, 10);
 }
 
-// PR #206 (migration 0086): append-only audit history. Events are
-// written exclusively by DB triggers; this is read-only display.
 const AUDIT_ACTION_LABELS: Record<RecordKeepingAuditEvent["action"], string> = {
   created: "Created",
   updated: "Updated",
@@ -131,12 +113,6 @@ const AUDIT_ACTION_LABELS: Record<RecordKeepingAuditEvent["action"], string> = {
   probe_lot_updated: "Probe lot number updated",
 };
 
-// The audit trail is append-only and written exclusively by database triggers,
-// so "No history recorded yet." is a CLINICAL CLAIM: it states that nothing was
-// ever done to this record. It may therefore only be printed when the read that
-// would have found events actually ran. `unavailable` is checked FIRST and wins
-// over the empty branch for exactly that reason — see AuditHistoryByRecord in
-// lib/record-keeping/queries.ts.
 function AuditHistoryList({
   events,
   unavailable = false,
@@ -192,7 +168,6 @@ function RowTools({
   historyUnavailable = false,
 }: {
   editForm: React.ReactNode;
-  // HON-12: render the Edit form already open (the overdue notice's target row).
   editOpen?: boolean;
   events: RecordKeepingAuditEvent[] | undefined;
   historyUnavailable?: boolean;
@@ -219,7 +194,6 @@ function RowTools({
   );
 }
 
-// RECORDS-SECTION-RECOVERY: fixed copy only, never the error's message.
 function SectionUnavailable() {
   return (
     <section
@@ -255,19 +229,12 @@ export default async function RecordKeepingPage({
   const section: SectionKey = isSection(sp.section) ? sp.section : "sterile";
   const book = SECTIONS.find((item) => item.key === section)!;
   const adding = sp.view === "add" && book.add !== null;
-  // PR #213: probe lot traceability search (exact normalized match).
   const lotSearch = normalizeLotSearch(sp.lot);
   const tracingLot = section === "sterile" && Boolean(lotSearch) && !adding;
-  // Measurement only (perf/route-timing-baseline).
   const { practitioner, studio } = await timed("records.identity", () =>
     requirePractitionerWithStudio(),
   );
-  // PR #222: exposure incident HISTORY is owner-only (RLS-enforced by
-  // migration 0088); any member may still file a new incident.
   const isOwner = practitioner.role === "owner";
-  // PR #223: per-client procedure record filter (inspection/transfer
-  // pull). Params are sanitized; date bounds are interpreted in the
-  // STUDIO timezone so a day means the studio's day, not UTC's.
   const procedureFilter = normalizeProcedureRecordFilter({
     clientId: sp.clientId,
     from: sp.from,
@@ -279,11 +246,6 @@ export default async function RecordKeepingPage({
     procedureFilter.to ? `&to=${procedureFilter.to}` : "",
   ].join("");
 
-  // RECORDS-SECTION-RECOVERY: the active section is rendered HERE, inside a
-  // catch, so a failed read costs that section only. The title and the tab
-  // nav still render, and the panel below says the read failed. It is never
-  // an empty table. Calling the section directly (not as <Section />) is what
-  // lets its throw be caught on this page.
   const body = await recoverRecordsRead("records", section, async () => {
     switch (section) {
       case "sterile":
@@ -433,9 +395,6 @@ async function SterileItemsSection({
   lotSearch: string | null;
   timezone: string;
 }) {
-  // Records renders exactly ONE section per request (see the `section ===`
-  // switch above), so every section opens the same `records.domain` window and
-  // one request records one of them.
   const domain = startPerfSpan("records.domain");
   const records = await getSterileItemRecords(studioId);
   if (adding) {
@@ -454,9 +413,6 @@ async function SterileItemsSection({
                   amount_purchased: records[0].amount_purchased,
                   expiry_date: records[0].expiry_date,
                   notes: records[0].notes,
-                  // Migration 0155: probe classification IS reusable across
-                  // purchases, so copy-last carries it (unlike the lot number,
-                  // which is intentionally omitted, never copied).
                   probe_key: records[0].probe_key,
                 }
               : null
@@ -466,14 +422,8 @@ async function SterileItemsSection({
     );
   }
   const visible = records.filter((r) => stockMatches(isSupplyDiscarded(r.date_discarded), stock));
-  // PR #316: expiry states for row styling + the summary banner (studio-local
-  // "today"). Display-only over the existing expiry_date column.
   const today = todayInTz(timezone);
   const expirySummary = summarizeSupplyExpiry(records, today);
-  // PR #213: traceability for the searched/selected lot.
-  // RECORDS-SECTION-RECOVERY: the lot search is optional, so its failure is
-  // its own panel. The sterile records above were read separately and still
-  // render; if THAT read fails, the whole section shows the page's panel.
   const trace = lotSearch
     ? await recoverRecordsRead("records", "sterile_lot_search", () =>
         getLotTraceability(studioId, lotSearch),
@@ -499,10 +449,6 @@ async function SterileItemsSection({
   domain.end();
   return (
     <div className="flex flex-col gap-5">
-      {/* PR #213: probe lot traceability. Search a lot number (exact
-          normalized match; trim + case-insensitive; never fuzzy) or
-          tap Trace usage on a record below. Traceability only; never
-          implies causation or any conclusion about a lot. */}
       <section className="space-y-3 rounded-xl border border-line bg-surface-sunken p-4 sm:p-5">
         <h3 className="text-base font-semibold">Trace a lot</h3>
         <form method="get" action="/records" className="flex flex-wrap items-end gap-2">
@@ -631,7 +577,6 @@ async function DisinfectantsSection({
   studioId: string;
   adding?: boolean;
   stock?: string;
-  // HON-12: the record the overdue notice points at (opened for editing).
   focusRecordId?: string;
   currentPractitionerId: string;
   timezone: string;
@@ -651,9 +596,6 @@ async function DisinfectantsSection({
     );
   }
   const newest = await getDisinfectantRecords(studioId);
-  // The notice's record can be older than the newest 200 rows: fetch that ONE
-  // record (studio-scoped, RLS client) and place it first. Compare-only; an
-  // unknown or other-studio id changes nothing.
   const records =
     focusRecordId && !newest.some((r) => r.id === focusRecordId)
       ? placeFocusedRecord(
@@ -667,8 +609,6 @@ async function DisinfectantsSection({
     "disinfectant",
     records.map((r) => r.id),
   );
-  // PR #280: same-studio staff for the operator dropdown; studio-local "today"
-  // for the read-time discard due/overdue alerts.
   const today = todayInTz(timezone);
   const focusId = resolveFocusedDisinfectantId(
     focusRecordId,
@@ -749,7 +689,6 @@ async function ExposureIncidentsSection({
   adding: boolean;
 }) {
   const domain = startPerfSpan("records.domain");
-  // Reporting is available to studio members. Only the owner may read reports.
   const records = isOwner && !adding ? await getExposureIncidentRecords(studioId) : [];
   if (!adding && records.length === 0) {
     domain.end();
@@ -767,7 +706,6 @@ async function ExposureIncidentsSection({
     );
   }
 
-  // The creation and owner edit forms both use same-studio contact pickers.
   const [clientRows, practitionerRows] = await Promise.all([
     getClientsForStudio(studioId),
     getPractitionersForStudio(studioId),
@@ -1049,10 +987,6 @@ async function ClientProcedureRecordsSection({
                         <dt>Address</dt><dd>{r.address ?? <NotRecorded />}</dd>
                       </dl>
                     </section>
-                    {/* The disclosure is shown when there is history to show OR when
-                        we could not find out. Hiding it on an unreadable history
-                        would be the same clinical lie as printing "no history", told
-                        by omission instead of in words. */}
                     {((audit.byRecord.get(r.sessionId)?.length ?? 0) > 0 ||
                       audit.unavailableRecordIds.has(r.sessionId)) && (
                       <details className="col-span-full">
@@ -1093,10 +1027,6 @@ async function ClientProcedureRecordsSection({
   );
 }
 
-// PR #213: lot traceability result panel. Lot details from any
-// matching Sterile Item record + every treatment area recorded with
-// the same lot, with compact aftercare status and links into the
-// client/session. Traceability wording only; never causation.
 function LotTraceabilityPanel({
   trace,
 }: {

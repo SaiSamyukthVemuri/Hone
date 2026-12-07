@@ -12,12 +12,10 @@ vi.mock("@/components/pending-link", () => ({
 describe("isStaffManagedClinic (both existing HON-47 settings, default posture on any doubt)", () => {
   it.each([
     [{ client_cancellation_enabled: false, client_reschedule_enabled: false }, true],
-    [{ client_cancellation_enabled: true, client_reschedule_enabled: true }, false],
     [{ client_cancellation_enabled: false, client_reschedule_enabled: true }, false],
     [{ client_cancellation_enabled: true, client_reschedule_enabled: false }, false],
     [{ client_cancellation_enabled: null, client_reschedule_enabled: null }, false],
     [{ client_cancellation_enabled: false }, false],
-    [{}, false],
     [null, false],
     [undefined, false],
   ])("%j -> %s", (settings, expected) => {

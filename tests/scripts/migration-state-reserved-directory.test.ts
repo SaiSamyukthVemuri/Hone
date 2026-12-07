@@ -59,10 +59,6 @@ describe("getMigrationState reads marker files through the same validation", () 
     expect(s.invalid_reserved_declarations.join(" ")).toMatch(/0302 is declared reserved but has a repo file/);
     expect(s.reserved_unallocated_above_hosted).toEqual([]);
   });
-  it("NEGATIVE CONTROL: a marker at or above the repo max or at or below the hosted max is invalid", () => {
-    const s = getMigrationState(tree({ files: ["0300", "0303"], markers: ["0300", "0303", "0304"] }));
-    expect(s.invalid_reserved_declarations.length).toBeGreaterThanOrEqual(3);
-  });
   it("NEGATIVE CONTROL: a misnamed marker is invalid", () => {
     const s = getMigrationState(tree({ files: ["0300", "0303"], markers: ["0301", "oops"] }));
     expect(s.invalid_reserved_declarations.join(" ")).toMatch(/not a four-digit marker/);

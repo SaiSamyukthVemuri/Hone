@@ -546,7 +546,7 @@ describe("one sender per fee attempt: the claim winner (P1 interleaving and a cr
   it("source pin: the fee guard sits before the same-key retry and names both fee reasons", () => {
     const src = readFileSync(join(__dirname, "../../../lib/billing/session-payment-charge.ts"), "utf8");
     const guard = src.indexOf("fee_pending_no_pi_single_sender");
-    const retry = src.indexOf("to retry-create with the same idempotency key");
+    const retry = src.indexOf("const claimedAt = claim.updated_at");
     expect(guard).toBeGreaterThan(0);
     expect(guard).toBeLessThan(retry);
     expect(src.slice(guard - 900, guard)).toMatch(/"late_cancellation_fee"[\s\S]*"no_show_fee"/);

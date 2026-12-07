@@ -1,33 +1,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// HON-82. Each staff member of ONE studio and the account's last successful sign-in. Read-only, service role, behind the /admin gate.
-//
-// Privacy (reviewed rule, see tests/app/admin/admin-studio-detail.test.ts): the operator sees display name, role and the sign-in time.
-// NO email, no user id, no client data. The two membership tables are read with an explicit column list that holds none of those.
-//
-// What the timestamp is: auth.users.last_sign_in_at through the admin API. It is account-wide (the same time for every studio the
-// person belongs to) and moves only on a real sign-in, so a long-lived session looks stale. It is never presence.
-
 export type StaffRole = "owner" | "practitioner" | "receptionist";
 
 export type StaffSignInState =
   | { state: "signed_in"; at: string }
-  | { state: "never_signed_in" } // an account exists, and it has never signed in
-  | { state: "account_removed" } // the membership row exists but its auth account was deleted (user_id set null)
-  | { state: "unknown" }; // the read failed or timed out: never shown as "never" or as a time
+  | { state: "never_signed_in" }
+  | { state: "account_removed" }
+  | { state: "unknown" };
 
 export type StaffSignIn = {
   key: string;
   displayName: string;
   role: StaffRole;
-  /** false = revoked or deactivated: still listed, labelled, never hidden. */
   active: boolean;
   signIn: StaffSignInState;
 };
 
-/** At most this many staff per studio are looked up; more is reported, never silently dropped. */
 export const STAFF_SIGN_IN_CAP = 50;
-/** One account lookup may take at most this long; a slow one is "unknown", and the page does not wait for it. */
 export const STAFF_LOOKUP_TIMEOUT_MS = 3_000;
 const LOOKUP_CONCURRENCY = 8;
 
@@ -35,14 +24,8 @@ type Member = { key: string; displayName: string; role: StaffRole; active: boole
 
 export type StaffSignInReport = {
   staff: StaffSignIn[];
-  /** true when the studio has more staff than STAFF_SIGN_IN_CAP: the rest are not listed. */
   truncated: boolean;
-  /** true when the membership read itself failed: no list is shown, and the page says so. */
   unavailable: boolean;
-  /**
-   * Invitations still waiting to be accepted, counted by role ONLY. A membership row exists only after acceptance, so a new studio has none
-   * until then. NO email, name or other invitation column is read. null = that read failed (shown as unknown, never as zero).
-   */
   pendingInvites: PendingInviteCounts | null;
 };
 
@@ -51,11 +34,9 @@ export type PendingInviteCounts = {
   practitioner: number;
   receptionist: number;
   total: number;
-  /** true when more than STAFF_SIGN_IN_CAP invitations are pending: the read is a sample, so the numbers are a floor, never exact. */
   truncated: boolean;
 };
 
-/** Count pending invitations by role. Reads the role column of unaccepted, unrevoked rows and nothing else. */
 async function loadPendingInviteCounts(admin: SupabaseClient, studioId: string): Promise<PendingInviteCounts | null> {
   try {
     const { data, error } = await admin
@@ -110,7 +91,6 @@ async function lookupLastSignIn(
   }
 }
 
-/** Reuse one account lookup across every membership in this request. */
 export async function loadAccountSignIns(admin: SupabaseClient, userIds: Iterable<string>) {
   const ids = [...new Set(userIds)];
   let next = 0;
@@ -121,8 +101,6 @@ export async function loadAccountSignIns(admin: SupabaseClient, userIds: Iterabl
       const id = ids[next++];
       const result = await lookupLastSignIn(admin, id);
       found.set(id, signInState(id, result));
-      // The auth SDK cannot cancel this request. Retire its slot on timeout to
-      // keep the number of outstanding requests bounded during an outage.
       if (!result.ok && result.timedOut) return;
     }
   }

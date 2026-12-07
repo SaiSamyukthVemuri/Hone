@@ -3,18 +3,6 @@
 import { useState, useTransition } from "react";
 import { requestPortalMagicLinkAction } from "./actions";
 
-// Client portal login form. Single email field; submit posts to the
-// server action which always returns a generic success message on a
-// well-formed request. The page renders the action result inline so
-// the visitor sees the same string regardless of whether a match
-// existed, satisfying the no-enumeration guarantee.
-//
-// Studio scoping (PR #126). When the page renders the
-// /portal/login?studio=<slug> surface, it passes the slug here as
-// `studioSlug` and we include it in the form post so the action
-// can run the scoped client-lookup. The slug is server-resolved
-// AGAIN on submit (defence in depth) so a forged or tampered
-// hidden input cannot point at an unrelated studio.
 export function PortalLoginForm({
   studioSlug = null,
 }: {
@@ -38,8 +26,6 @@ export function PortalLoginForm({
       const r = await requestPortalMagicLinkAction(fd);
       if (r.ok) {
         setMessage(r.message);
-        // Clear the input so the visitor cannot resubmit the same
-        // address quickly enough to learn anything from latency.
         setEmail("");
       } else {
         setError(r.error);

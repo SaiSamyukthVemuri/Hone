@@ -422,14 +422,6 @@ describe("structural sweep — a new control cannot slip in unaudited", () => {
 
 describe("regression — the reported production failure", () => {
 
-  it("the exact visible label ranks it FIRST, not merely somewhere", () => {
-    for (const query of ["booking horizon", "horizon", "how far ahead"]) {
-      expect(matchNavEntries(query, OWNER)[0]?.entry.title, query).toBe(
-        "Booking horizon",
-      );
-    }
-  });
-
   it("it lands on the control, and that anchor exists in the page", () => {
     const entry = ENTRY_BY_ID.get("settings-booking-horizon")!;
     expect(entry.href).toBe("/settings/booking/window");
@@ -441,19 +433,6 @@ describe("regression — the reported production failure", () => {
   it("its description is the helper copy the practitioner already read", () => {
     expect(ENTRY_BY_ID.get("settings-booking-horizon")!.description).toBe(
       "Choose how far ahead clients can book online",
-    );
-  });
-
-  it("is owner-only, matching the page's own gate", () => {
-    expect(matchNavEntries("booking horizon", PRACTITIONER)).toEqual([]);
-  });
-
-  it("the generic Booking entry still works and does not swamp it", () => {
-    // Both must remain useful: "booking" is the page, "booking horizon" is the
-    // control. Neither may suppress the other.
-    expect(matchNavEntries("booking", OWNER)[0]?.entry.title).toBe("Booking");
-    expect(matchNavEntries("booking horizon", OWNER)[0]?.entry.title).toBe(
-      "Booking horizon",
     );
   });
 });

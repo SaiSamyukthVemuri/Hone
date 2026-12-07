@@ -1,31 +1,3 @@
-/**
- * Dectro Apilus xCell Pur, MultiPlex only (HON-71, linked to HON-8). ENABLED on device-observed evidence.
- *
- * Why a new profile and not a new version of `dectro-apilus:xcell`: that entry is the id of the existing charting workflow (the legacy
- * selector, the saved treatment areas) and is pinned unchanged by tests/lib/machines/xcell-unchanged-guard.test.ts. Nothing here edits it,
- * and nothing here registers this unit as a Senior or Junior 3G or borrows either contract.
- *
- * WHAT THE EVIDENCE IS, AND ITS LIMIT. The field set is DEVICE-OBSERVED: one photo of the practitioner's own unit's MultiPlex screen
- * (taken 2026-11-16, readings confirmed by the practitioner 2026-11-18). That is `device-confirmed`, not manufacturer-documented. The
- * RF frequency (fixed 27.12 MHz) comes from Dectro's published Cross Reference Chart (edition en26) plus the product page: the chart
- * ticks 27.12 MHz and not 13.56 MHz for this model and defines PicoFlash as 27.12 MHz. It is a chart, NOT the manual, and it does not
- * print a separate frequency for the slow-thermolysis component. No xCell Pur manual has been read and the software version is unknown:
- * the contract is "device-observed, version unknown", and a later firmware that changes a field is a NEW contract version, never an edit.
- *
- * Rules, each the least assumption the photo allows (nothing rounded, nothing calculated, no invented bound):
- *   * `decimals` is the MOST places the screen was seen to show (2 / 0 / 3 / 0 / 2). A value with fewer places is accepted; more is
- *     refused, never rounded. The precision rests on one sample.
- *   * No range or bound is enforced: none is evidenced.
- *   * `snap_interval` is optional ALWAYS: whether it shows at a pulse count of 1 is not established, so there is no count/interval rule.
- *   * `snap_count` is required: it is on the screen as '2 X'. A single pulse is entered as 1.
- *   * EL is a displayed number: nothing calculates it, checks it against the other readings, or defaults it. Optional.
- *   * UL is optional TEXT exactly as displayed: no populated UL has ever been seen, so no format or precision is assumed. A blank UL
- *     stores no reading at all (never 0). Neither EL nor UL is the ST 350's UL or the 5HD's UE.
- *   * The screen marks each panel and field with an icon and a unit, not a text label. The labels below are the practitioner's words for
- *     them; only "MultiPlex", "EL" and "UL" are text on the screen.
- *
- * Publication to the hosted catalogue is a separate, reviewed, per-change authorised step under an owner token.
- */
 import { sliceViolations } from "./slice-gate";
 import type { EvidenceRef, MachineField, MachineMode, MachineProfile, ModeStage, OpenQuestion } from "./profile-contract";
 
@@ -81,7 +53,6 @@ function field(
     optional: false,
     expectedSource: "practitioner-entered",
     editable: true,
-    // Observed on the practitioner's own unit's screen (the manual is unread), so device-confirmed, never manufacturer-documented.
     verification: "device-confirmed",
     evidence: [PHOTO.id],
     ...extra,
@@ -99,7 +70,6 @@ const slow: ModeStage = {
 };
 
 const flash: ModeStage = {
-  // The key `snap` is the vocabulary the existing xCell entry already uses for this component; it is never renamed once published.
   key: "snap",
   nativeLabel: "Flash thermolysis",
   note: "The pulse component. Shown as the green panel with a lightning symbol; the text label is the practitioner's wording, not on-screen text. The manufacturer's page calls this pulse PicoFlash, but the screen as photographed does not, so no PicoFlash wording and no frequency is asserted here.",
@@ -120,7 +90,6 @@ const multiplex: MachineMode = {
   key: "multiplex",
   nativeLabel: "MultiPlex",
   family: "thermolysis",
-  // Mode-level readings come first, then the stages in declared order: slow, then flash.
   fields: [
     field("displayed_el", "EL", "energy-display", "device-display", 0, {
       optional: true,
@@ -139,17 +108,11 @@ const multiplex: MachineMode = {
     }),
   ],
   stages: [slow, flash],
-  // Identity documented by the manufacturer's page; the fields beneath are device-observed. Activation is the slice gate's decision.
   availability: "blocked",
   verification: "manufacturer-documented",
   evidence: [PAGE.id, PHOTO.id, CHART.id],
 };
 
-/**
- * RECORDED LIMITS, not open questions: the catalogue's integrity rule says an open question must block something real, and none of these
- * blocks anything because the least-assumption rule in the header already covers it without inventing a value. Each names the OPTIONAL
- * evidence that would remove the limit. They are kept as data so a test and the evidence note can read them.
- */
 type RecordedLimit = Pick<OpenQuestion, "id" | "question" | "resolvedBy">;
 
 const softwareVersion: RecordedLimit = {
@@ -200,15 +163,8 @@ function xcellPur(): MachineProfile {
   };
 }
 
-/**
- * ENABLEMENT (HON-71). A closed allow-list, like FIRST_SLICE_ACTIVE_MODES for the 3G models: the mode is offered only if it is named
- * here AND the slice gate passes it. For THIS profile the gate is asked to accept `device-confirmed` fields (the practitioner's own
- * unit's screen, option B); every 3G profile keeps the strict manufacturer-documented rule, which is not loosened. The gate still
- * refuses a hold, an unverified aspect, an open question that blocks, an enforced range, unresolvable evidence, or an unevidenced frequency.
- */
 export const XCELL_PUR_ACTIVE_MODES: readonly string[] = ["multiplex"];
 
-/** Activates only the named modes the slice gate passes. It can add; it can never override a hold. */
 export function applyXcellPurSlice(p: MachineProfile, allowed: readonly string[]): void {
   const allow = new Set(allowed);
   const refused = new Set(sliceViolations(p, { acceptDeviceConfirmed: true }).map((v) => v.modeKey));
@@ -218,8 +174,6 @@ export function applyXcellPurSlice(p: MachineProfile, allowed: readonly string[]
 function enabled(): MachineProfile {
   const p = xcellPur();
   applyXcellPurSlice(p, XCELL_PUR_ACTIVE_MODES);
-  // The profile is offered only when at least one mode passed the gate. An active profile whose frequency or fields are unevidenced
-  // would break the catalogue's integrity invariants, so the profile stays blocked until then.
   if (p.modes.some((m) => m.availability === "active")) {
     p.availability = "active";
     p.availabilityReason = "MultiPlex enabled on device-observed evidence (the practitioner's own unit, software version unknown); the frequency is from Dectro's published chart. The slice gate passes the mode.";

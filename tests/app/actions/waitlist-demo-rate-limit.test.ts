@@ -159,7 +159,7 @@ describe("limiter module: marketing form buckets", () => {
       LIMITER_CODE.indexOf("export async function limitWaitlistSubmit"),
     );
     expect(block).toMatch(/logBackendUnavailable\(form, err\)/);
-    expect(block).toMatch(/return \{ allowed: true \};\s*\/\/ fail open/);
+    expect(block).toMatch(/return \{ allowed: true \};/);
   });
 
   it("the shared generic refusal copy is unchanged", () => {

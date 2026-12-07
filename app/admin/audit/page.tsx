@@ -7,16 +7,6 @@ import {
 } from "@/lib/audit/admin-actions";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 
-// PR: admin action audit log (migration 0113). Read-only operator view of the
-// most recent admin/operator actions (admin_action_events). Admin-only:
-// app/admin/layout.tsx redirects non-admins before this renders, and this page
-// re-checks isAdmin (defense-in-depth) before reading anything. Reads use the
-// service-role client via getRecentAdminActionEvents (the table denies all
-// authenticated access by design). Everything shown is safe by construction:
-// the metadata was allowlisted + redacted at write time (no tokens, secrets,
-// card data, URLs, or clinical/intake content), and actor_email is the operator's
-// own internal address.
-
 export const dynamic = "force-dynamic";
 
 function outcomeClass(outcome: string): string {
@@ -26,8 +16,6 @@ function outcomeClass(outcome: string): string {
   return "text-neutral-500";
 }
 
-// The metadata is already sanitized (primitives only, sensitive keys dropped),
-// so a compact key:value summary is safe, no raw JSON blob.
 function metaSummary(metadata: AdminActionEventRow["metadata"]): string {
   const parts = Object.entries(metadata ?? {})
     .filter(([, v]) => v != null && typeof v !== "object")

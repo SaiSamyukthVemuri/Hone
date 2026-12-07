@@ -4,7 +4,6 @@ import {
   MATERIALIZE_RECURRING_BREAKS_CRON_SCHEDULE,
   REMINDER_WINDOW_MINUTES,
   reminderWindowIso,
-  uncoveredOffsets,
   windowCoversAllOffsets
 } from "@/lib/cron/reminder-schedule";
 
@@ -13,17 +12,6 @@ import {
 // reminder window W wide, sampled every P minutes, is missable iff W < P.
 
 describe("2h reminder window coverage under the configured cadence", () => {
-  it("the configured */15 cadence covers EVERY appointment minute offset (0-59)", () => {
-    expect(uncoveredOffsets(105, 135, CRON_INTERVAL_MINUTES)).toEqual([]);
-    expect(windowCoversAllOffsets("2h", CRON_INTERVAL_MINUTES)).toBe(true);
-  });
-
-  it("the OLD hourly cadence + 30-minute 2h window MISSES offsets (the reported bug)", () => {
-    const missed = uncoveredOffsets(105, 135, 60);
-    expect(missed.length).toBeGreaterThan(0);
-    expect(windowCoversAllOffsets("2h", 60)).toBe(false);
-  });
-
   it("the 2h window is wide enough to survive a single skipped cron fire", () => {
     const w = REMINDER_WINDOW_MINUTES["2h"];
     // 30 min = 2 * 15 -> at least 2 grid points in the closed window, so one

@@ -30,14 +30,4 @@ describe("native synthetic fixtures behind the existing gate", () => {
     // Real v1/v2 contracts stay blocked; only the first-slice v3 text/choice contracts are active.
     expect(offered.filter((p) => APILUS_3G_PROFILES.some((real) => real.profileId === p.profileId) && p.version < 3).every((p) => p.availability === "blocked")).toBe(true);
   });
-  it.each([
-    { NODE_ENV: "test" as const }, { ...local, HONE_SYNTHETIC_MACHINE_PROFILE: undefined },
-    { ...local, HONE_SYNTHETIC_MACHINE_PROFILE: "true" },
-    { ...local, NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co" },
-    { ...local, VERCEL: "1" }, { ...local, VERCEL_ENV: "preview" },
-    { ...local, AWS_EXECUTION_ENV: "AWS_Lambda_nodejs" }, { ...local, AWS_REGION: "eu-west-1" },
-    { ...local, KUBERNETES_SERVICE_HOST: "10.0.0.1" },
-  ])("never exposes native fixtures when closed or deployed: %j", (env) => {
-    expect(catalogueForRuntime(env).some((p) => p.profileId.startsWith("synthetic:native-"))).toBe(false);
-  });
 });

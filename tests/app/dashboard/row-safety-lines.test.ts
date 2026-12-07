@@ -71,7 +71,7 @@ describe("compact row layout pins (OPS 1308: full-width visit information)", () 
   });
   it("the intake pill sits on the name line, ahead of the service line", () => {
     expect(row.indexOf("<IntakePill")).toBeGreaterThan(row.indexOf("{nextAction.chip && ("));
-    expect(row.indexOf("<IntakePill")).toBeLessThan(row.indexOf("COMPACT ROW: service"));
+    expect(row.indexOf("<IntakePill")).toBeLessThan(row.indexOf("{serviceName && <span>{serviceName}</span>}"));
   });
   it("the disclosure content is indented to the text column (80px time cell + 12px gap + 16px padding)", () => {
     expect(row).toMatch(/data-testid="today-row-details" className="[^"]*pl-\[5\.75rem\]/);

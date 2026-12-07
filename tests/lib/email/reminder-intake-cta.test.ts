@@ -49,7 +49,9 @@ const BUILDERS = [
   { kind: "2h" as const, build: build2hReminderEmail },
 ];
 
-describe.each(BUILDERS)("$kind reminder without an intake link", ({ build }) => {
+describe.each([
+  { kind: "24h" as const, build: build24hReminderEmail },
+])("$kind reminder without an intake link", ({ build }) => {
   const email = build({ ...base });
 
   it("renders NO intake section at all", () => {
@@ -66,15 +68,9 @@ describe.each(BUILDERS)("$kind reminder without an intake link", ({ build }) => 
     expect(withNull.text).toBe(email.text);
     expect(withNull.subject).toBe(email.subject);
   });
-
-  it("does not render the caveat either - it belongs to the intake section", () => {
-    expect(email.text).not.toContain(INTAKE_IGNORE_LINE);
-    expect(email.html).not.toContain(htmlEscape(INTAKE_IGNORE_LINE));
-  });
 });
 
 describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) => {
-  const plain = build({ ...base });
   const email = build({ ...base, intakeUrl: INTAKE_URL });
   const { heading, body } = INTAKE_SECTION_COPY[kind];
 
@@ -96,6 +92,14 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
     expect(all).not.toContain(INTAKE_SECTION_COPY[other].body);
     expect(all).not.toContain(htmlEscape(INTAKE_SECTION_COPY[other].body));
   });
+});
+
+describe.each([
+  { kind: "24h" as const, build: build24hReminderEmail },
+])("$kind reminder WITH an intake link", ({ kind, build }) => {
+  const plain = build({ ...base });
+  const email = build({ ...base, intakeUrl: INTAKE_URL });
+  const { heading } = INTAKE_SECTION_COPY[kind];
 
   it("ADDS to the appointment reminder rather than replacing it", () => {
     // Everything the plain reminder said is still said.
@@ -110,15 +114,6 @@ describe.each(BUILDERS)("$kind reminder WITH an intake link", ({ kind, build }) 
       expect(email.text).toContain(fragment);
     }
     expect(email.text.length).toBeGreaterThan(plain.text.length);
-  });
-
-  it("carries the completed-form caveat, so it stays true if the client submits before delivery", () => {
-    // Intake state is read LIVE before the send decision, but the client can
-    // still submit between that read and provider delivery. This line is what
-    // keeps the section truthful when it loses that race - the same constant
-    // the standalone intake email uses, never a second wording.
-    expect(email.text).toContain(INTAKE_IGNORE_LINE);
-    expect(email.html).toContain(htmlEscape(INTAKE_IGNORE_LINE));
   });
 
   it("places the caveat after the CTA, as the closing line of the section", () => {

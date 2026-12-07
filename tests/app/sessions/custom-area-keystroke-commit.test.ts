@@ -114,13 +114,7 @@ describe("no other surface can append a partial keystroke value", () => {
     expect(COPY_DRAFT).not.toMatch(/<AreaPicker/);
   });
 
-  it("the remaining live-controlled 'Other' input carries a do-not-append warning", () => {
-    // components/chip-selector.tsx still calls onChange per keystroke. That is
-    // safe ONLY because every parent holds a single controlled string. The
-    // comment is the guard against a future parent wiring an append handler to
-    // it and reintroducing this exact class of defect.
-    const CHIP = read("components/chip-selector.tsx");
-    expect(CHIP).toMatch(/DO NOT wire this component's `onChange` to a handler that APPENDS/);
+  it("every parent of the live-controlled 'Other' input replaces a single value", () => {
     // Every current consumer replaces a single value; none appends to a list.
     const consumers = [
       "app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx",

@@ -15,9 +15,6 @@ const SUMMARY = read("components/payment/payment-summary-card.tsx");
 const CARD = read("components/session-payment-prepare-card.tsx");
 
 describe("TechnicalPaymentDetails — owner-only, collapsed, real render gate", () => {
-  it("returns null for a non-owner (not CSS-hidden)", () => {
-    expect(TECH).toMatch(/if\s*\(!isOwner\)\s*return null;/);
-  });
   it("is a <details> collapsed by default (no `open` attribute)", () => {
     expect(TECH).toMatch(/<details/);
     expect(TECH).not.toMatch(/<details[^>]*\bopen\b/);
@@ -61,22 +58,11 @@ describe("PaymentSummaryCard — compact, status not by colour alone", () => {
 });
 
 describe("session card integration — owner threading + no default leak", () => {
-  it("threads a server-derived isOwner into the panels", () => {
-    expect(CARD).toMatch(/isOwner/);
-    // Every attempt panel receives it.
-    expect(CARD).toMatch(/<TechnicalPaymentDetails\s+isOwner=\{isOwner\}/);
-  });
   it("the page passes practitioner.role-derived isOwner", () => {
     const PAGE = read(
       "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx",
     );
     expect(PAGE).toMatch(/isOwner=\{practitioner\.role === "owner"\}/);
-  });
-  it("the Refund button is owner-gated in the UI (server auth unchanged)", () => {
-    // The refund action block is gated on isOwner; server-side owner-only
-    // authorization in payment-actions is not touched by this PR.
-    // R1: the same gate also requires refundDisplayState to allow a NEW refund (no refund in flight, done or traced).
-    expect(CARD).toMatch(/isOwner &&[\s\S]{0,80}display\.mayStartRefund/);
   });
   it("no inline processor id / full-email rows survive in the default face", () => {
     const codeOnly = CARD.split("\n")

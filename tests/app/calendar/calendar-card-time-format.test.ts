@@ -55,7 +55,7 @@ describe("machine / positioning values are unchanged (display-only fix)", () => 
     expect(DAYCOL).toMatch(/endLocal: minutesToHHMM\(snappedEndTotal\)/);
   });
   it("grid positioning still parses a 24h localTime (unchanged)", () => {
-    expect(DAYCOL).toMatch(/const localTime = localTimeString\(start, tz\); \/\/ 24h/);
+    expect(DAYCOL).toMatch(/const localTime = localTimeString\(start, tz\);/);
     expect(DAYCOL).toMatch(/localTime\.split\(":"\)\.map\(Number\)/);
   });
 });

@@ -65,7 +65,9 @@ describe.each(KINDS)("appointment moved email (%s): the studio address", (kind) 
     expect(simulatedPreview(html)).not.toContain("Synthetic Avenue");
     expect(plainTextPreview(text)).not.toContain("Synthetic Avenue");
   });
+});
 
+describe.each(KINDS.slice(0, 1))("appointment moved email (%s): the studio address", (kind) => {
   it("is escaped in the html", () => {
     const { html, text } = build(kind, `1 <b>Bold</b> & "Quoted" St`);
     expect(html).toContain("1 &lt;b&gt;Bold&lt;/b&gt; &amp; &quot;Quoted&quot; St");

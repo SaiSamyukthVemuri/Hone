@@ -1,8 +1,6 @@
 import "server-only";
 import type { MinimalEmailTransport } from "./e2e-fake-resend";
 
-// Pure preparation for 0247. These helpers grant no dispatch permission and
-// have no database/SDK calls. The existing send path is deliberately unchanged.
 export type EmailOperationObservation =
   | { kind: "accepted"; messageId: string }
   | { kind: "definite_refusal" }
@@ -18,9 +16,6 @@ function record(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-/** Classify only a matching SDK observation, never a caller's assertion of
- * acceptance. The future trusted adapter owns that binding; SQL/ACL review is
- * still required. Raw provider bodies/messages never become returned metadata. */
 export function classifyEmailOperationObservation(input: ObservationInput): EmailOperationObservation {
   if (input.kind !== "reply") return { kind: "unknown", reason: input.kind };
   const reply = record(input.reply);
@@ -65,9 +60,6 @@ function wireRepresentation(payload: WirePayload, context: RequestContext): stri
   if (!isClosedEmailOperationPayload(payload)) return null;
   const scope = record(context);
   if (!scope || Object.keys(scope).some((key) => !["providerAccount", "providerKey", "purpose"].includes(key)) || typeof scope.providerAccount !== "string" || typeof scope.providerKey !== "string" || !["reminder_24h", "reminder_2h"].includes(String(scope.purpose))) return null;
-  // Exact current transport fields; array order and attachment bytes matter.
-  // Optional omission is distinct from an explicitly empty value. No hash is
-  // mistaken for reconstructible content, and no content is persisted/logged.
   return JSON.stringify([
     context.providerAccount, context.providerKey, context.purpose,
     payload.from, payload.to, payload.subject, payload.html, payload.text,
@@ -76,9 +68,6 @@ function wireRepresentation(payload: WirePayload, context: RequestContext): stri
   ]);
 }
 
-/** Request-lifetime comparator only. Holds no DB replay representation and
- * exposes no payload/digest. A lost process loses this binding: keep UNKNOWN;
- * do not re-render, remint a token, rotate a key or automatically replay. */
 export function bindEmailOperationRequest(payload: WirePayload, context: RequestContext): {
   matches: (candidate: WirePayload, candidateContext: RequestContext) => boolean;
 } {
@@ -86,9 +75,6 @@ export function bindEmailOperationRequest(payload: WirePayload, context: Request
   return Object.freeze({ matches: (candidate: WirePayload, candidateContext: RequestContext) => frozen !== null && frozen === wireRepresentation(candidate, candidateContext) });
 }
 
-/** Original operation effect only, separate from lease/current-generation
- * projection. A late failure cannot erase positive evidence. This is not a
- * receipt setter, persistence adapter, retry decision or provider proof. */
 export function retainEmailOperationObservation(
   previous: EmailOperationObservation,
   observation: EmailOperationObservation,
@@ -98,7 +84,6 @@ export function retainEmailOperationObservation(
   if (previous.kind === "unknown") return previous;
   return observation;
 }
-
 
 export type EmailOperationAuthority = Readonly<Record<"appointment" | "client" | "studio" | "intake" | "service" | "practitioner", string>>;
 export type EmailIntakeRender = Readonly<{
@@ -122,9 +107,6 @@ const nullableStrings = (v: Record<string, unknown>, keys: string[]) => keys.eve
 const timestamp = (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v));
 const intakeRender = (v: unknown) => { const row = record(v); return row !== null && exact(row, ["id", "status"]) && typeof row.id === "string" && row.id.length > 0 && row.status === "in_progress"; };
 
-/** Closed DB-to-trusted-server DTO; never an API/browser/log representation.
- * Returns a detached deep-frozen copy. No normalized fields may drift from
- * the exact JSONB object compared by authorize and original observation. */
 export function parseEmailOperationRender(value: unknown): EmailOperationRender | null {
   const v = record(value); if (!v) return null;
   if ("kind" in v) {

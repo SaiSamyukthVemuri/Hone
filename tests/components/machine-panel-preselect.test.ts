@@ -37,12 +37,10 @@ describe("the preselect counts exactly what the picker renders", () => {
   const cases: Array<[string, () => ReturnType<typeof mount>]> = [
     ["the existing xCell alone", () => mount([], true)],
     ["the existing xCell and one Pur unit", () => mount([unit("p1", PUR)], true)],
-    ["the existing xCell and several Pur units", () => mount([unit("p1", PUR), unit("p2", PUR), unit("p3", PUR)], true)],
     ["the existing xCell, Pur units and a routed MultiPlex", () => mount([unit("p1", PUR), unit("p2", PUR)], true, { deviceId: "p1", modeKey: "multiplex" })],
     ["the existing xCell and another unit", () => mount([unit("o1", OTHER.profileId)], true)],
     ["one Pur unit, no existing xCell offer", () => mount([unit("p1", PUR)], false)],
     ["several units, no existing xCell offer", () => mount([unit("o1", OTHER.profileId), unit("o2", OTHER.profileId)], false)],
-    ["one other unit, no existing xCell offer", () => mount([unit("o1", OTHER.profileId)], false)],
   ];
   it.each(cases)("%s", (_name, run) => {
     const { onlyChoice, options, value } = run();

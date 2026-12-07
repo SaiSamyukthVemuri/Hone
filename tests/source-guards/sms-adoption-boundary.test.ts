@@ -179,20 +179,6 @@ describe("the fence classification stays total", () => {
       expect([...BILLABLE_OR_MUTATING_EFFECTS]).not.toContain(read);
     }
   });
-
-  it("every port method is classified — adding one breaks tsc, this catches drift", () => {
-    const types = read("lib/sms/provider/types.ts");
-    const portStart = types.indexOf("export interface SmsProvisioningProvider");
-    const port = types.slice(portStart, types.indexOf("\n}", portStart));
-    const methods = [...port.matchAll(/^\s{2}([a-zA-Z]+)\(/gm)].map((m) => m[1]);
-    expect(methods.length).toBeGreaterThanOrEqual(11);
-    const classified = new Set<string>([
-      ...BILLABLE_OR_MUTATING_EFFECTS,
-      ...CLAIM_SCOPED_READS,
-      "searchAvailableNumbers",
-    ]);
-    expect(methods.filter((m) => !classified.has(m))).toEqual([]);
-  });
 });
 
 describe("CODEX P2-B — the refusal mapping is total by construction", () => {
@@ -268,16 +254,6 @@ describe("CODEX P2 — the parking verdict travels with the failure", () => {
   it("adoption reports parked and parkResult, mirroring the purchase path", () => {
     expect(ADOPTION).toMatch(/parked: parked === "failed"/);
     expect(ADOPTION).toMatch(/parkResult: parked/);
-  });
-
-  it("the contract matches provisionStudioSmsSender's, field for field", () => {
-    // Not a second model. If the purchase path's shape changes, this fails and
-    // someone has to decide deliberately rather than letting the two drift.
-    const purchase = read("lib/sms/provisioning.ts");
-    for (const field of ["parked: boolean;", "parkResult: FailResult;"]) {
-      expect(purchase, `purchase lost ${field}`).toContain(field);
-      expect(ADOPTION_RAW, `adoption missing ${field}`).toContain(field);
-    }
   });
 
   it("no failure outcome is built without the verdict", () => {

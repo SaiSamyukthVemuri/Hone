@@ -4,11 +4,6 @@ import { storeRotatedRefreshToken } from "../connection";
 import { ConnectionWriteError } from "../store-write-error";
 import { RefreshSecretReadError, type ConnectionAuthRow, type ConnectionStore } from "./token-manager";
 
-// Google Calendar: Phase B2.1: the production ConnectionStore, backed by the
-// service-role admin client. Every read/write is re-derived by (connectionId,
-// studioId) so a worker can never touch another studio's connection or secret.
-// The ciphertext table is never exposed to a browser role (Phase A posture).
-
 const AUTH_COLUMNS =
   "id, studio_id, practitioner_id, connection_status, granted_scopes, write_calendar_id, is_studio_calendar_owner, token_expires_at, destination_mode";
 
@@ -40,11 +35,6 @@ export function createAdminConnectionStore(): ConnectionStore {
       return toAuthRow(data);
     },
     async loadRefreshCiphertext(connectionId, studioId) {
-      // Distinguish a genuinely-absent secret (data null, no error -> return null)
-      // from a FAILED/uncertain read (query error or thrown transport error ->
-      // throw RefreshSecretReadError). Silently coercing an error to null would let
-      // the token manager mistake a transient DB blip for a missing token and force
-      // reconnect_required. NO raw error/SQL/id/ciphertext is ever surfaced.
       let data: { encrypted_refresh_token?: unknown } | null;
       let error: unknown;
       try {
@@ -61,8 +51,6 @@ export function createAdminConnectionStore(): ConnectionStore {
       return (data?.encrypted_refresh_token as string | null) ?? null;
     },
     async storeRotatedToken(args) {
-      // Reuses the Phase-A helper (keyed by connectionId + studioId). Until B2.1
-      // this was defined but never called: wiring it here fixes the live defect.
       await storeRotatedRefreshToken(args);
     },
     async touchTokenExpiry(connectionId, studioId, expiresAtIso) {
