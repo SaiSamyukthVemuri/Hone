@@ -1,6 +1,7 @@
 import "server-only";
 import { outboundSmsFence } from "@/lib/sms/twilio";
 import { liveMobileVerificationArmed } from "./arming";
+import { isSupportedSmsDestination } from "@/lib/sms/phone";
 import type {
   MobileVerificationProvider,
   VerificationCheckOutcome,
@@ -86,6 +87,7 @@ export class TwilioVerifyProvider implements MobileVerificationProvider {
     if (!outboundSmsFence().allowed) return "unavailable";
     const config = readConfig();
     if (!config) return "unavailable";
+    if (!isSupportedSmsDestination(destination.e164)) return "refused";
 
     const form = new URLSearchParams();
     form.set("To", destination.e164);
