@@ -56,7 +56,7 @@ export function NavigationProgress() {
       className="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 print:hidden"
     >
       <div
-        className="h-full bg-[var(--color-accent)] dark:bg-neutral-100 motion-reduce:transition-none"
+        className="h-full bg-[var(--color-accent)] dark:bg-neutral-100 motion-reduce:transition-none!"
         style={{
           width: phase === "idle" ? "0%" : phase === "loading" ? "85%" : "100%",
           opacity: phase === "idle" ? 0 : 1,
