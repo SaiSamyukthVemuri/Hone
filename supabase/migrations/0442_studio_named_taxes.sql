@@ -24,12 +24,20 @@ $$;
 
 alter table public.studio_tax_settings drop constraint studio_tax_settings_collection_state_check;
 alter table public.studio_tax_settings drop constraint studio_tax_settings_rate_pair_check;
+-- Registration by payment country (Sam, 7 Dec G2): a Canadian studio gives its GST/HST business number; a US studio may
+-- give an optional free-text state sales-tax permit of 1-50 characters. The column keeps only the shared shape; the
+-- settings guard applies the Canadian format, because it depends on the studio's payment country.
+alter table public.studio_tax_settings drop constraint studio_tax_settings_registration_number_check;
+alter table public.studio_tax_settings add constraint studio_tax_settings_registration_number_check check (
+  registration_number is null
+  or (registration_number = btrim(registration_number) and char_length(registration_number) between 1 and 50)
+);
 alter table public.studio_tax_settings drop column tax_name, drop column rate_milli_pct, drop column pricing_mode;
 alter table public.studio_tax_settings
   add constraint studio_tax_settings_collection_state_check check (
     (collection = 'off' and collection_confirmed_by_practitioner_id is null and collection_confirmed_at is null)
     or (collection = 'on' and collection_confirmed_by_practitioner_id is not null and collection_confirmed_at is not null
-        and registration_number is not null and effective_from is not null and tax_point is not null)
+        and effective_from is not null and tax_point is not null)
   );
 
 create table public.studio_taxes (
@@ -41,12 +49,17 @@ create table public.studio_taxes (
   effective_to                date,
   created_by_practitioner_id  uuid not null,
   created_at                  timestamptz not null default now(),
+  -- The owner confirmed this rate before it was stored (Sam, 7 Dec (b)); Hone never applies an unconfirmed rate.
+  rate_confirmed_by_practitioner_id uuid not null,
+  rate_confirmed_at           timestamptz not null,
   ended_by_practitioner_id    uuid,
   ended_at                    timestamptz,
   constraint studio_taxes_id_studio_key unique (id, studio_id),
   constraint studio_taxes_creator_fk foreign key (created_by_practitioner_id, studio_id)
     references public.practitioners (id, studio_id),
   constraint studio_taxes_ender_fk foreign key (ended_by_practitioner_id, studio_id)
+    references public.practitioners (id, studio_id),
+  constraint studio_taxes_rate_confirmer_fk foreign key (rate_confirmed_by_practitioner_id, studio_id)
     references public.practitioners (id, studio_id),
   constraint studio_taxes_period_check check (effective_to is null or effective_to >= effective_from),
   constraint studio_taxes_end_state_check check (
@@ -72,12 +85,18 @@ language plpgsql volatile set search_path = pg_catalog, pg_temp
 as $$
 declare
   v_latest integer;
+  v_country text;
 begin
   if tg_op = 'DELETE' and not exists (select 1 from public.studios s where s.id = old.studio_id) then
     return old;
   end if;
   if tg_op <> 'INSERT' then
     raise exception 'studio_tax_settings: settings history is append-only; record a new version' using errcode = '23514';
+  end if;
+  select j.payment_country into v_country from public.studio_payment_jurisdictions j where j.studio_id = new.studio_id;
+  if v_country = 'CA' and (coalesce(new.registration_number !~ '^[0-9]{9}RT[0-9]{4}$', false)
+                           or (new.collection = 'on' and new.registration_number is null)) then
+    raise exception 'studio_tax_settings: a Canadian studio''s registration number is its GST/HST business number' using errcode = '23514';
   end if;
   select max(s.version) into v_latest from public.studio_tax_settings s where s.studio_id = new.studio_id;
   if new.version is distinct from coalesce(v_latest, 0) + 1 then
@@ -94,6 +113,7 @@ as $$
 begin
   if tg_op = 'INSERT' then
     new.created_at := now();
+    new.rate_confirmed_at := now();
     if new.effective_to is not null then
       raise exception 'studio_taxes: a tax is created open and ended later' using errcode = '23514';
     end if;
@@ -111,8 +131,10 @@ begin
     return old;
   end if;
   if old.effective_to is not null or new.effective_to is null
-     or (new.id, new.studio_id, new.label, new.rate_milli_pct, new.effective_from, new.created_by_practitioner_id, new.created_at)
-        is distinct from (old.id, old.studio_id, old.label, old.rate_milli_pct, old.effective_from, old.created_by_practitioner_id, old.created_at) then
+     or (new.id, new.studio_id, new.label, new.rate_milli_pct, new.effective_from, new.created_by_practitioner_id, new.created_at,
+         new.rate_confirmed_by_practitioner_id, new.rate_confirmed_at)
+        is distinct from (old.id, old.studio_id, old.label, old.rate_milli_pct, old.effective_from, old.created_by_practitioner_id, old.created_at,
+         old.rate_confirmed_by_practitioner_id, old.rate_confirmed_at) then
     raise exception 'studio_taxes: a tax is never edited; only its end date is set, once' using errcode = '23514';
   end if;
   new.ended_at := now();
@@ -133,13 +155,29 @@ as $$
 declare
   actor uuid;
   v_cur public.studio_tax_settings%rowtype;
-  v_reg text := upper(regexp_replace(coalesce(p_registration_number, ''), '\s', '', 'g'));
+  v_country text;
+  v_reg text;
 begin
   actor := public.session_actor_practitioner(p_studio_id);
   if not public.is_studio_owner(p_studio_id) then
     return query select 'not_owner'::text, null::integer; return;
   end if;
-  if v_reg !~ '^[0-9]{9}RT[0-9]{4}$' or p_effective_from is null then
+  select j.payment_country into v_country from public.studio_payment_jurisdictions j where j.studio_id = p_studio_id;
+  if v_country is null then
+    return query select 'jurisdiction_missing'::text, null::integer; return;
+  end if;
+  if v_country = 'CA' then
+    v_reg := upper(regexp_replace(coalesce(p_registration_number, ''), '\s', '', 'g'));
+    if v_reg !~ '^[0-9]{9}RT[0-9]{4}$' then
+      return query select 'invalid_input'::text, null::integer; return;
+    end if;
+  else
+    v_reg := nullif(btrim(coalesce(p_registration_number, '')), '');
+    if char_length(v_reg) > 50 then
+      return query select 'invalid_input'::text, null::integer; return;
+    end if;
+  end if;
+  if p_effective_from is null then
     return query select 'invalid_input'::text, null::integer; return;
   end if;
   perform pg_advisory_xact_lock(hashtextextended('studio_tax_settings:' || p_studio_id::text, 0));
@@ -227,7 +265,9 @@ begin
     if v_cur.tax_point is null then
       return query select 'rules_missing'::text, v_cur.version; return;
     end if;
-    if v_cur.registration_number is null or v_cur.effective_from is null then
+    if v_cur.effective_from is null
+       or (v_cur.registration_number is null
+           and coalesce((select j.payment_country from public.studio_payment_jurisdictions j where j.studio_id = p_studio_id), 'CA') = 'CA') then
       return query select 'settings_missing'::text, v_cur.version; return;
     end if;
     if exists (select 1 from public.services s where s.studio_id = p_studio_id and s.active
@@ -253,7 +293,9 @@ begin
 end;
 $$;
 
-create function public.create_studio_tax(p_studio_id uuid, p_label text, p_rate_milli_pct integer, p_effective_from date)
+create function public.create_studio_tax(
+  p_studio_id uuid, p_label text, p_rate_milli_pct integer, p_effective_from date, p_rate_confirmed boolean
+)
 returns table (result text, studio_tax_id uuid)
 language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
@@ -266,12 +308,16 @@ begin
   if not public.is_studio_owner(p_studio_id) then
     return query select 'not_owner'::text, null::uuid; return;
   end if;
+  if p_rate_confirmed is not true then
+    return query select 'not_confirmed'::text, null::uuid; return;
+  end if;
   if char_length(v_label) not between 1 and 50 or p_rate_milli_pct is null or p_rate_milli_pct not between 1 and 30000
      or p_effective_from is null then
     return query select 'invalid_input'::text, null::uuid; return;
   end if;
-  insert into public.studio_taxes (studio_id, label, rate_milli_pct, effective_from, created_by_practitioner_id)
-  values (p_studio_id, v_label, p_rate_milli_pct, p_effective_from, actor)
+  insert into public.studio_taxes (studio_id, label, rate_milli_pct, effective_from, created_by_practitioner_id,
+      rate_confirmed_by_practitioner_id, rate_confirmed_at)
+  values (p_studio_id, v_label, p_rate_milli_pct, p_effective_from, actor, actor, now())
   returning id into v_id;
   return query select 'created'::text, v_id;
 end;
@@ -392,7 +438,7 @@ revoke all privileges on function public.set_studio_tax_settings(uuid, integer, 
 revoke all privileges on function public.record_studio_tax_rules(uuid, integer, text, boolean, boolean, text, date, text, uuid, text)
   from public, anon, authenticated, service_role;
 revoke all privileges on function public.set_studio_tax_collection(uuid, integer, boolean) from public, anon, authenticated, service_role;
-revoke all privileges on function public.create_studio_tax(uuid, text, integer, date) from public, anon, authenticated, service_role;
+revoke all privileges on function public.create_studio_tax(uuid, text, integer, date, boolean) from public, anon, authenticated, service_role;
 revoke all privileges on function public.end_studio_tax(uuid, uuid, date) from public, anon, authenticated, service_role;
 revoke all privileges on function public.withdraw_studio_tax(uuid, uuid) from public, anon, authenticated, service_role;
 revoke all privileges on function public.set_studio_tax_service_choice(uuid, uuid, text, uuid, text) from public, anon, authenticated, service_role;
@@ -400,7 +446,7 @@ revoke all privileges on function public.set_studio_tax_service_choice(uuid, uui
 grant execute on function public.set_studio_tax_settings(uuid, integer, text, date) to authenticated;
 grant execute on function public.record_studio_tax_rules(uuid, integer, text, boolean, boolean, text, date, text, uuid, text) to service_role;
 grant execute on function public.set_studio_tax_collection(uuid, integer, boolean) to authenticated;
-grant execute on function public.create_studio_tax(uuid, text, integer, date) to authenticated;
+grant execute on function public.create_studio_tax(uuid, text, integer, date, boolean) to authenticated;
 grant execute on function public.end_studio_tax(uuid, uuid, date) to authenticated;
 grant execute on function public.withdraw_studio_tax(uuid, uuid) to authenticated;
 grant execute on function public.set_studio_tax_service_choice(uuid, uuid, text, uuid, text) to authenticated;
@@ -428,7 +474,7 @@ begin
       'public.set_studio_tax_settings(uuid,integer,text,date)',
       'public.record_studio_tax_rules(uuid,integer,text,boolean,boolean,text,date,text,uuid,text)',
       'public.set_studio_tax_collection(uuid,integer,boolean)',
-      'public.create_studio_tax(uuid,text,integer,date)',
+      'public.create_studio_tax(uuid,text,integer,date,boolean)',
       'public.end_studio_tax(uuid,uuid,date)',
       'public.withdraw_studio_tax(uuid,uuid)',
       'public.set_studio_tax_service_choice(uuid,uuid,text,uuid,text)',
@@ -440,7 +486,7 @@ begin
   if has_function_privilege('authenticated', 'public.record_studio_tax_rules(uuid,integer,text,boolean,boolean,text,date,text,uuid,text)', 'execute')
      or has_function_privilege('service_role', 'public.set_studio_tax_settings(uuid,integer,text,date)', 'execute')
      or has_function_privilege('service_role', 'public.set_studio_tax_collection(uuid,integer,boolean)', 'execute')
-     or has_function_privilege('service_role', 'public.create_studio_tax(uuid,text,integer,date)', 'execute')
+     or has_function_privilege('service_role', 'public.create_studio_tax(uuid,text,integer,date,boolean)', 'execute')
      or has_function_privilege('service_role', 'public.end_studio_tax(uuid,uuid,date)', 'execute')
      or has_function_privilege('service_role', 'public.withdraw_studio_tax(uuid,uuid)', 'execute')
      or has_function_privilege('service_role', 'public.set_studio_tax_service_choice(uuid,uuid,text,uuid,text)', 'execute')
