@@ -10,7 +10,10 @@
 --   * the caller sends the version it saw (`p_expected_updated_at`) and the EXACT set of live pass ids it saw (`p_seen_pass_ids`);
 --   * the block row is locked FOR UPDATE (live or retired), then, under that lock:
 --       - ANY machine-settings capture on the block -> 'has_captures', NOTHING written (see CAPTURES);
---       - a moved version, a block that has gained a machine identity, or ANY live pass outside the seen set -> 'changed', NOTHING written;
+--       - a moved version, a block that has gained a machine identity, or a live pass set that is not EXACTLY the seen set -> 'changed',
+--         NOTHING written. Both directions: a live pass outside the seen set (another tab ADDED it), and a seen pass that is no longer a live pass
+--         of this area (another tab REMOVED it: softDeleteEntry writes only the entry, so the block's version does not move, and the form
+--         still carries the removed pass's hairs, notes and observations into the replacement);
 --       - otherwise exactly the seen live passes are voided and the block is soft-retired, both with `p_reason`, in this transaction -> 'retired';
 --   * a block this switch already retired (delete_reason = p_reason) -> 'already_retired', nothing written (a retry after a lost answer);
 --     a block retired by anything else -> 'changed' (another tab removed it; the practitioner reloads).
@@ -33,7 +36,9 @@
 -- the 0223 capture commands take FOR SHARE on the block and then re-read it requiring deleted_at is null in a later statement. So a concurrent
 -- writer either commits BEFORE this command takes the lock (its capture exists: refused; its pass is outside the seen set, or the version moved:
 -- refused) or waits
--- for it and then finds the block retired (its own command refuses). READ COMMITTED: each statement below takes a fresh snapshot after the lock is
+-- for it and then finds the block retired (its own command refuses). Removing a pass takes no block lock, so the live passes are locked too
+-- (FOR UPDATE, after the block): a remove that committed first leaves a seen pass no longer live (refused), and a later one waits and then
+-- updates nothing (the pass is already voided). READ COMMITTED: each statement below takes a fresh snapshot after the lock is
 -- held, so a writer that committed while this command waited is seen.
 --
 -- TENANT AND ROLE: exactly soft_delete_session_block's. assert_session_writable (0166) resolves the studio from the session and requires the
@@ -132,7 +137,18 @@ begin
     return 'changed';
   end if;
 
-  -- A live pass the caller did NOT see (another tab's) is never voided: refuse, nothing written.
+  -- THE PASS LOCK. A pass is removed (softDeleteEntry) by a plain update of the entry alone, without the block lock, so the live passes are
+  -- locked here before the set is compared: a remove that committed first is seen below, and one that comes later waits for this transaction
+  -- and then finds the pass already voided.
+  perform 1
+     from public.electrolysis_entries e
+    where e.block_id = p_block_id
+      and e.session_id = p_session_id
+      and e.deleted_at is null
+      for update;
+
+  -- The live passes must be EXACTLY the seen set. A live pass the caller did NOT see (another tab added it) is never voided: refuse, nothing
+  -- written.
   if exists (
     select 1
       from public.electrolysis_entries e
@@ -140,6 +156,24 @@ begin
        and e.session_id = p_session_id
        and e.deleted_at is null
        and not (e.id = any (coalesce(p_seen_pass_ids, '{}'::uuid[])))
+  ) then
+    return 'changed';
+  end if;
+
+  -- A seen pass that is no longer a live pass of this area (another tab removed it after the editor opened; removing a pass does not move the
+  -- block's version) means the form carries data the chart no longer holds: refuse, nothing written.
+  if exists (
+    select 1
+      from unnest(coalesce(p_seen_pass_ids, '{}'::uuid[])) as s(id)
+     where s.id is null
+        or not exists (
+             select 1
+               from public.electrolysis_entries e
+              where e.id = s.id
+                and e.block_id = p_block_id
+                and e.session_id = p_session_id
+                and e.deleted_at is null
+           )
   ) then
     return 'changed';
   end if;
@@ -166,7 +200,7 @@ end;
 $$;
 
 comment on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], text) is
-  'HON-8 (0411): atomic check-and-retire of a legacy area for the MultiPlex switch. Under the block row lock: refuses (''has_captures'', nothing written) when the block holds any machine-settings capture, and (''changed'', nothing written) when the version moved, the block gained a machine identity, or a live pass is outside the seen set; otherwise voids exactly the seen passes and soft-retires the block in one transaction (''retired''). ''already_retired'' when this switch''s retire already committed.';
+  'HON-8 (0411): atomic check-and-retire of a legacy area for the MultiPlex switch. Under the block row lock: refuses (''has_captures'', nothing written) when the block holds any machine-settings capture, and (''changed'', nothing written) when the version moved, the block gained a machine identity, or the live passes are not exactly the seen set (a pass added or removed elsewhere); otherwise voids exactly the seen passes and soft-retires the block in one transaction (''retired''). ''already_retired'' when this switch''s retire already committed.';
 
 revoke execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], text) from public;
 revoke execute on function public.retire_multiplex_legacy_area(uuid, uuid, uuid, timestamptz, uuid[], text) from anon;

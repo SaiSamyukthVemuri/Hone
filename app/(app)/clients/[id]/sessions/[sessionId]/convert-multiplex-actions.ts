@@ -195,6 +195,11 @@ export async function convertAreaToMultiplexAction(input: {
     const { data: caps, error: capsErr } = await supabase.from("treatment_setup_captures").select("id").eq("session_block_id", old.id).limit(1);
     if (capsErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
     if ((caps ?? []).length > 0) return { ok: false, error: HAS_CAPTURES_UNCHANGED };
+    const { data: liveRows, error: liveErr } = await supabase.from("electrolysis_entries").select("id").eq("block_id", old.id).eq("session_id", input.sessionId).is("deleted_at", null);
+    if (liveErr) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
+    const live = new Set((liveRows ?? []).map((r) => String(r.id)));
+    const seen = new Set(input.legacyPassIds);
+    if (live.size !== seen.size || [...seen].some((id) => !live.has(id))) return { ok: false, error: STALE_REFUSED };
   }
   const { payload: base } = buildLegacyCarry(
     { ...old, structured_areas: (areaRows ?? []).map((a) => ({ area: a.area as string, laterality: a.laterality as never })) },

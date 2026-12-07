@@ -653,3 +653,71 @@ describe("the retirement race: a write landing after the press's last read stays
     expect(after.voidedPasses).toBe(0);
   }, 60_000);
 });
+describe("a pass another tab REMOVED after this editor opened is never carried into the replacement (real remove-pass path)", () => {
+  const STALE = "This settings block was changed elsewhere. Reload the session and re-apply your edit.";
+  const RELOAD = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
+  const GONE = { hairs: 71, comments: "removed-pass marker 0411", chips: ["Fine hair"] };
+  const open = async () => {
+    await signIn();
+    const m = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/convert-multiplex-actions");
+    const oldId = await legacyArea();
+    const [firstId] = passIds.get(oldId)!;
+    await adminTx(async (q) => {
+      await q(`set local session_replication_role = replica`);
+      await q(`update public.electrolysis_entries set hairs_treated=$2, comments=$3, observation_chips=$4::jsonb, created_at=now() - interval '1 minute' where id=$1`, [firstId, GONE.hairs, GONE.comments, JSON.stringify(GONE.chips)]);
+    });
+    const secondId = randomUUID();
+    await adminQuery(`insert into public.electrolysis_entries (id, session_id, block_id, area, areas, mode, thermolysis_intensity_percent, thermolysis_duration_seconds, hairs_treated) values ($1,$2,$3,'Chin',array['Chin']::text[],'thermo',40,3,9)`, [secondId, sessionId, oldId]);
+    const { rows: [{ updated_at }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') as updated_at from public.session_blocks where id=$1`, [oldId]);
+    const seen = [firstId!, secondId];
+    const shared = { ...base().shared, readings: { hairsTreated: GONE.hairs, comments: GONE.comments, observationChips: GONE.chips } };
+    const press = () =>
+      m.convertAreaToMultiplexAction({
+        clientId: studio.clientId, sessionId, blockId: oldId, multiplexDeviceId: SENTINEL, expectedUpdatedAt: updated_at as string, legacyPassIds: seen,
+        shared: shared as never,
+        initialSetup: { machineId: SENTINEL, modeKey: "multiplex", idempotencyKey: `canon-${randomUUID()}`.slice(0, 40), groups: [{ groupKey: null, newGroupRef: "g1", channels: [], readings: base().readings.map((r) => ({ ...r, observationSource: "practitioner-entered" })) }] } as never,
+      });
+    const removeFirst = async () => {
+      const form = new FormData();
+      form.set("id", firstId!); form.set("session_id", sessionId); form.set("client_id", studio.clientId); form.set("reason", "removed in another tab");
+      const { deleteElectrolysisEntryAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/actions");
+      await deleteElectrolysisEntryAction(form);
+    };
+    const blocksInSession = async () => (await adminQuery(`select id from public.session_blocks where session_id=$1 order by id`, [sessionId])).rows.map((r) => r.id as string);
+    return { oldId, firstId: firstId!, secondId, version: updated_at as string, press, removeFirst, blocksInSession };
+  };
+  const state = async (oldId: string, firstId: string, secondId: string) => {
+    const { rows: [b] } = await adminQuery(`select deleted_at, (to_json(updated_at)#>>'{}') v from public.session_blocks where id=$1`, [oldId]);
+    const { rows: en } = await adminQuery(`select id, deleted_at, delete_reason from public.electrolysis_entries where id = any($1::uuid[])`, [[firstId, secondId]]);
+    const of = (id: string) => en.find((r) => r.id === id)!;
+    return { blockLive: b.deleted_at === null, version: b.v as string, first: { live: of(firstId).deleted_at === null, reason: of(firstId).delete_reason }, secondLive: of(secondId).deleted_at === null };
+  };
+  const carriedAnywhere = async () =>
+    (await adminQuery(`select e.id from public.electrolysis_entries e where e.session_id=$1 and e.deleted_at is null and (e.hairs_treated=$2 or e.comments=$3)`, [sessionId, GONE.hairs, GONE.comments])).rows;
+  it("first press after another tab removed the first pass: refused before anything is made; no replacement, the removed pass's data appears nowhere live, the earlier area and its other pass stay live", async () => {
+    const { oldId, firstId, secondId, version, press, removeFirst, blocksInSession } = await open();
+    await removeFirst();
+    const removed = await state(oldId, firstId, secondId);
+    expect(removed, "the other tab's remove landed and did NOT move the area's version").toEqual({ blockLive: true, version, first: { live: false, reason: "removed in another tab" }, secondLive: true });
+    const blocksBefore = await blocksInSession();
+    const res = await press();
+    expect(res).toEqual({ ok: false, error: STALE });
+    const { rows: claims } = await adminQuery(`select 1 from public.treatment_area_create_claims where session_id=$1 and idempotency_key like $2`, [sessionId, `mpx-convert-${oldId}%`]);
+    expect(claims, "no MultiPlex area was claimed").toHaveLength(0);
+    expect(await blocksInSession(), "no area was made in the session").toEqual(blocksBefore);
+    expect(await carriedAnywhere(), "the removed pass's hairs and notes are live nowhere").toEqual([]);
+    expect(await state(oldId, firstId, secondId), "the earlier area is untouched: still live, the removed pass still removed by the other tab, the other pass live").toEqual(removed);
+  }, 60_000);
+  it("a remove landing inside the press (after its last read, before the retire): the retire refuses (reload); the earlier area and its other pass stay live and nothing is re-voided", async () => {
+    const { oldId, firstId, secondId, press, removeFirst } = await open();
+    let landed = false;
+    wire.beforeRetire = async () => { await removeFirst(); landed = true; };
+    const res = await press();
+    expect(landed, "the other tab's remove landed inside the press, after its last read").toBe(true);
+    expect(res).toEqual({ ok: false, error: RELOAD });
+    const after = await state(oldId, firstId, secondId);
+    expect(after.blockLive, "the earlier area is not hidden").toBe(true);
+    expect(after.first, "the removed pass keeps the other tab's removal, not the switch's").toEqual({ live: false, reason: "removed in another tab" });
+    expect(after.secondLive, "the pass the press saw that is still live was not voided").toBe(true);
+  }, 60_000);
+});

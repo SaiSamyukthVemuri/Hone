@@ -40,6 +40,7 @@ async function retireCommand(a: { p_session_id: string; p_client_id: string; p_b
   const seen = new Set(a.p_seen_pass_ids ?? []);
   const live = h.entries.filter((e) => e.deleted_at === null);
   if (live.some((e) => !seen.has(String(e.id)))) return { data: "changed", error: null };
+  if ([...seen].some((id) => !live.some((e) => String(e.id) === id))) return { data: "changed", error: null };
   const before = { entries: h.entries.map((e) => ({ ...e })), block: { ...b } };
   try {
     for (const e of live) {

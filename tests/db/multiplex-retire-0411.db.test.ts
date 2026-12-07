@@ -97,6 +97,13 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
     ["no version", async (a: Awaited<ReturnType<typeof legacyArea>>) => ({ version: null, seen: a.passIds })],
     ["a live pass outside the seen set", async (a: Awaited<ReturnType<typeof legacyArea>>) => ({ version: a.version, seen: a.passIds.slice(1) })],
     ["no seen set at all while passes are live", async (a: Awaited<ReturnType<typeof legacyArea>>) => ({ version: a.version, seen: [] as string[] })],
+    ["a seen pass another tab removed since open (the block's version does not move)", async (a: Awaited<ReturnType<typeof legacyArea>>) => {
+      await adminQuery(`update public.electrolysis_entries set deleted_at=now(), delete_reason='removed in another tab' where id=$1`, [a.passIds[0]]);
+      const { rows: [{ v }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') v from public.session_blocks where id=$1`, [a.id]);
+      expect(v, "removing a pass leaves the block's version where the editor saw it").toBe(a.version);
+      return { version: a.version, seen: a.passIds };
+    }],
+    ["a seen id that is not a pass of this area", async (a: Awaited<ReturnType<typeof legacyArea>>) => ({ version: a.version, seen: [...a.passIds, randomUUID()] })],
     ["a block that gained a machine identity", async (a: Awaited<ReturnType<typeof legacyArea>>) => {
       await adminQuery(`update public.session_blocks set machine_profile_id='dectro-apilus:xcell' where id=$1`, [a.id]);
       const { rows: [{ v }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') v from public.session_blocks where id=$1`, [a.id]);
