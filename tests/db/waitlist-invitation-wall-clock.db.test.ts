@@ -221,17 +221,17 @@ describe("E — the expiry command decides on the post-lock clock too", () => {
     // stale clock made it too CONSERVATIVE: it answered `not_expired` for an
     // invitation whose window had in fact closed while the call waited.
     const f = await issueExpiringIn("wc-e", 6);
+    const a = await conn();
+    const b = await conn();
 
     const deadline = await restampExpiry(f.invId, CROSS_DEADLINE_SECONDS);
 
     // TX-A holds the ENTRY row — the mutex expire() takes first.
-    const a = await conn();
     await a.query("begin");
     await a.query(`select 1 from public.new_client_waitlist_entries where id = $1 for update`, [
       f.entryId,
     ]);
 
-    const b = await conn();
     await b.query("begin");
     const t0 = await txStartsBeforeExpiry(
       b,
@@ -245,6 +245,7 @@ describe("E — the expiry command decides on the post-lock clock too", () => {
     );
     const ev = await waitUntilBlocked(t0.pid);
     expect(ev, "the expiring backend never actually blocked on the entry mutex").not.toBeNull();
+    await expectBlockedBeforeDeadline(deadline);
 
     await waitPastDeadline(deadline);
     await a.query("rollback");
@@ -280,17 +281,17 @@ describe("E — the expiry command decides on the post-lock clock too", () => {
 describe("F — redeem || expire across the deadline stays coherent", () => {
   it("yields exactly one terminal state, never both", async () => {
     const f = await issueExpiringIn("wc-f", 5);
+    const a = await conn();
+    const b = await conn();
 
     const deadline = await restampExpiry(f.invId, CROSS_DEADLINE_SECONDS);
 
     // A redemption begins while live and blocks behind the invitation holder.
-    const a = await conn();
     await a.query("begin");
     await a.query(`select 1 from public.new_client_waitlist_invitations where id = $1 for update`, [
       f.invId,
     ]);
 
-    const b = await conn();
     await b.query("begin");
     const t0 = await txStartsBeforeExpiry(
       b,
@@ -302,6 +303,7 @@ describe("F — redeem || expire across the deadline stays coherent", () => {
       [f.token],
     );
     expect(await waitUntilBlocked(t0.pid)).not.toBeNull();
+    await expectBlockedBeforeDeadline(deadline);
 
     await waitPastDeadline(deadline);
     await a.query("rollback");
@@ -531,15 +533,20 @@ const HOLD_MS = 2500;
 /**
  * How far ahead the cross-deadline cases put their deadline.
  *
- * It has to outlast ALL the setup that happens after it is stamped — opening
- * connections, beginning the transaction, and PROVING the backend is blocked —
- * because the precondition is that the transaction begins while the invitation
- * is still live. At 6s this passed alone and on the full lane but failed once in
- * a four-file run on a cold database, which is a flaky test rather than a real
- * failure. The window is widened rather than the precondition relaxed: a test
- * that sometimes proves nothing is worse than a slow one.
+ * Each case opens its connections BEFORE stamping, so the window only has to
+ * outlast a few statements: beginning, taking the holder's lock, issuing the
+ * call and proving it blocked. Connection setup on a cold database was what
+ * broke the earlier 6s window, so it no longer counts against the deadline.
+ * expectBlockedBeforeDeadline still proves the block happened in time, so a slow
+ * runner fails loudly instead of passing without testing anything.
  */
-const CROSS_DEADLINE_SECONDS = 14;
+const CROSS_DEADLINE_SECONDS = 3;
+
+/** The backend was proven blocked while the invitation was still live. */
+async function expectBlockedBeforeDeadline(deadline: Date): Promise<void> {
+  const r = await adminQuery(`select clock_timestamp() < $1::timestamptz as live`, [deadline.toISOString()]);
+  expect(r.rows[0].live, "the call blocked only after the deadline, so this run proves nothing").toBe(true);
+}
 
 describe("A — NEGATIVE CONTROL: the entry-lock-only shape produces stale provenance", () => {
   it("an early clock plus a blocked invitation update stamps before the serializing lock", async () => {
@@ -660,11 +667,12 @@ describe("B — REPAIRED: the decision instant follows the invitation lock", () 
 describe("C — REPAIRED: a redemption that commits during the wait is seen", () => {
   it("answers already_redeemed and expires nothing", async () => {
     const f = await issueExpiringIn("p2-c", 4);
+    const a = await conn();
+    const b = await conn();
 
     const deadline = await restampExpiry(f.invId, CROSS_DEADLINE_SECONDS);
 
     // TX-A redeems while the invitation is live, and holds it uncommitted.
-    const a = await conn();
     await a.query("begin");
     const red = await a.query(
       `select result from public.redeem_new_client_waitlist_invitation($1)`,
@@ -672,7 +680,6 @@ describe("C — REPAIRED: a redemption that commits during the wait is seen", ()
     );
     expect(red.rows[0].result).toBe("redeemed");
 
-    const b = await conn();
     await b.query("begin");
     const pid = (await b.query(`select pg_backend_pid() as pid`)).rows[0].pid as number;
     const pending = b.query(
@@ -683,6 +690,7 @@ describe("C — REPAIRED: a redemption that commits during the wait is seen", ()
     // update matched no row (the TTL had not elapsed at its early clock), so it
     // sailed past and answered `not_expired` for a redeemed invitation.
     expect(await waitUntilBlocked(pid), "expire did not wait for the redemption").not.toBeNull();
+    await expectBlockedBeforeDeadline(deadline);
 
     await waitPastDeadline(deadline); // TTL elapses while it waits
     await a.query("commit");
