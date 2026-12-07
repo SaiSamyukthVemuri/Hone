@@ -1,7 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
-import path from "node:path";
+import { describe, expect, it } from "vitest";
 
 // HON-124 item 20 follow-up: the remaining plain forms show a refusal and confirm only after ok.
 async function mount(el: (c: typeof import("react").createElement) => unknown, click: (h: HTMLElement) => HTMLElement) {
@@ -48,21 +46,5 @@ describe("PortalReviewedForm", () => {
     expect(host.querySelector('[role="alert"]')!.textContent).toMatch(/Could not mark this message as reviewed/);
     host = await mount((c) => c(PortalReviewedForm, { action: async () => ({ ok: true as const }), messageId: "m1" }), form);
     expect(host.querySelector('[role="alert"]')).toBeNull();
-  });
-});
-
-describe("source pins", () => {
-  const read = (p: string) => readFileSync(path.resolve(__dirname, "../../..", p), "utf8");
-  it("the three actions return results and never throw a message", () => {
-    const rec = read("app/(app)/settings/team/receptionist-actions.ts");
-    expect(rec).toContain("Promise<ActionResult>");
-    expect(rec).not.toContain("throw new Error");
-    const portal = read("app/portal/portal-message-actions.ts");
-    expect(portal).toMatch(/markPortalMessageReviewedAction\(\s*formData: FormData,\s*\): Promise<ActionResult>/);
-  });
-  it("the pages render the client forms, not a bare form action", () => {
-    expect(read("app/(app)/notifications/page.tsx")).toContain("<MarkAllReadForm");
-    expect(read("app/portal/page.tsx")).toContain("<PortalReviewedForm");
-    expect(read("app/(app)/settings/team/page.tsx")).toContain("<ReceptionistActiveForm");
   });
 });

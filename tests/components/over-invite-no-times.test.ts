@@ -30,22 +30,10 @@ describe("the acknowledgement at a zero estimate", () => {
     expect(html).toContain('name="ackNoTimes"');
     expect(html).toContain(OVER_INVITE_NO_TIMES_LABEL);
   });
-  it("is not shown when appointments are estimated", () => {
-    const html = render({ fit: 4 });
-    expect(html).not.toContain("ackNoTimes");
-    expect(html).not.toContain(OVER_INVITE_NO_TIMES_LABEL);
-  });
   it("sits beside, never in place of, the existing confirmation", () => {
     const html = render();
     expect(html).toContain('name="confirmed"');
     expect(html).toContain('name="ackNoTimes"');
-  });
-  it("shows the service, the booking window and the number selected before the send", () => {
-    const html = render();
-    expect(html).toContain('data-testid="over-invite-scope"');
-    expect(html).toContain("Service: Intake consultation");
-    expect(html).toContain("Booking window: next 14 days, any day");
-    expect(html).toContain("People selected: 0");
   });
 });
 

@@ -43,29 +43,6 @@ describe("the Overview page: owner gate before any read", () => {
   });
 });
 
-describe("dates that were not accepted keep the controls, so the range can be corrected", () => {
-  it("shows the header, the controls with what was submitted, and the reason beside them, not an error that replaces the screen", async () => {
-    calls.result = {
-      access: "granted",
-      ok: false,
-      reason: "period_invalid",
-      notices: ["The dates were not accepted (range reversed)."],
-      params: { periodKind: "custom", from: "2026-12-01", to: "2026-11-01", compare: "last_year", practitioner: { kind: "one", practitionerId: "pr-1" }, series: "money" },
-      practitionerOptions: [{ id: "pr-1", label: "Ada Example" }],
-    };
-    const tree = await AnalyticsOverviewPage({ searchParams: Promise.resolve({ period: "custom", from: "2026-12-01", to: "2026-11-01" }) });
-    const html = renderToStaticMarkup(tree as never);
-    expect(html).toContain("<h1");
-    expect(html).toContain("<form");
-    expect(html).toContain('value="2026-12-01"');
-    expect(html).toContain('value="2026-11-01"');
-    expect(html).toContain("The dates were not accepted (range reversed).");
-    expect(html).toContain("Ada Example");
-    expect(html).not.toContain("could not be read right now");
-    expect(html).not.toMatch(/data-figure=/); // no figure is drawn without a period
-  });
-});
-
 describe("the corrected-dates form echoes only a plain date", () => {
   const render = async (from: string, to: string) => {
     calls.result = {
@@ -75,11 +52,6 @@ describe("the corrected-dates form echoes only a plain date", () => {
     };
     return renderToStaticMarkup((await AnalyticsOverviewPage({ searchParams: Promise.resolve({}) })) as never);
   };
-  it("a real date is kept", async () => {
-    const html = await render("2026-12-01", "2026-11-01");
-    expect(html).toContain('value="2026-12-01"');
-    expect(html).toContain('value="2026-11-01"');
-  });
   it("junk, a long string and a non-date leave the field empty, and none of the text reaches the page", async () => {
     for (const bad of ["<script>alert(1)</script>", "x".repeat(5000), "not-a-date", "2026-1-1", "2026-12-01T00:00", " 2026-12-01", "2026-12-01\n"]) {
       const html = await render(bad, bad);

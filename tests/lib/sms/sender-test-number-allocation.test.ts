@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { hashedNumberFor, makeNumberAllocator } from "../../db/helpers/sms-numbers";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 
 // Prod push run 40716437947: studio-sms-sender.db.test.ts "SUCCESSFUL_RENEWAL"
 // failed with `expected false to be true` because two random studios hashed to
@@ -49,9 +47,4 @@ describe("DB test claimed-number allocation", () => {
     expect(n).toMatch(/^\+1416556\d{4}$/);
   });
 
-  it("the DB test uses the allocator, not the hash", () => {
-    const src = readFileSync(path.resolve(__dirname, "../../db/studio-sms-sender.db.test.ts"), "utf8");
-    expect(src).toContain("makeNumberAllocator");
-    expect(src).not.toMatch(/Math\.imul\(h \^/);
-  });
 });

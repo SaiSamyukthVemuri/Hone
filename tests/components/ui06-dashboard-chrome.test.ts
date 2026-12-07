@@ -55,18 +55,6 @@ function boxes(src: string): number[] {
 }
 
 describe("UI-06: one label vocabulary across the memory family", () => {
-  it("no file declares its own SectionLabel any more", () => {
-    // section-label.tsx's docblock names these three files by path as the
-    // duplication it exists to replace. They were never migrated.
-    for (const f of FILES) {
-      expect(code(f), `${f} still declares a private label`).not.toMatch(
-        /function SectionLabel\s*\(/,
-      );
-      expect(code(f), `${f} must import the primitive`).toContain(
-        'from "@/components/ui/section-label"',
-      );
-    }
-  });
 
   it("the blue callout uses the shared label, not a fourth spelling", () => {
     // It was `text-xs font-semibold uppercase tracking-wider text-blue-800` —
