@@ -207,6 +207,13 @@ export async function getAppointmentPaymentStates(
 
   const supabase = await createClient();
 
+  const settlementLoadPromise = getAppointmentSettlements(studioId, ids, viewerIsOwner);
+  const freeLoadPromise = getFreeAppointmentIds(studioId, ids, studioTimezone);
+  const billedLoadPromise = readBilledVisits(supabase, studioId, ids);
+  for (const pending of [settlementLoadPromise, freeLoadPromise, billedLoadPromise]) {
+    pending.catch(() => undefined);
+  }
+
   const { data: sessionRows, error: sessionError } = await supabase
     .from("sessions")
     .select("id, appointment_id")
@@ -268,11 +275,11 @@ export async function getAppointmentPaymentStates(
     return out;
   }
 
-  const settlementLoad = await getAppointmentSettlements(studioId, ids, viewerIsOwner);
+  const settlementLoad = await settlementLoadPromise;
 
-  const freeLoad = await getFreeAppointmentIds(studioId, ids, studioTimezone);
+  const freeLoad = await freeLoadPromise;
 
-  const billedLoad = await readBilledVisits(supabase, studioId, ids);
+  const billedLoad = await billedLoadPromise;
 
   for (const apptId of ids) {
     const bill = billedLoad.ok ? billedLoad.billed.get(apptId) : undefined;

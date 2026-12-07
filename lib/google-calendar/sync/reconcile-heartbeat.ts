@@ -1,11 +1,8 @@
 import "server-only";
-import { Redis } from "@upstash/redis";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import type { ReconcileCoordinator, ReconcileRunResult, RunOutcome } from "./reconcile";
-
-const HEARTBEAT_KEY = "gcal_reconcile:last_run";
-const HEARTBEAT_TTL_SECONDS = 60 * 60 * 24 * 7;
+import { createHeartbeatKey } from "./upstash";
 
 export const RECONCILE_STALE_AFTER_MINUTES = 60 * 25;
 
@@ -37,12 +34,6 @@ export type ReconcileHeartbeat = {
   byClass?: Record<string, number>;
   errorClass?: string;
 };
-
-function getRedis(): Redis | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  return url && token ? new Redis({ url, token }) : null;
-}
 
 export function reconcileHeartbeatFromRun(
   run: ReconcileRunResult,
@@ -76,27 +67,9 @@ export function reconcileHeartbeatFromRun(
   };
 }
 
-export async function recordReconcileRun(heartbeat: ReconcileHeartbeat): Promise<void> {
-  try {
-    const redis = getRedis();
-    if (!redis) return;
-    await redis.set(HEARTBEAT_KEY, heartbeat, { ex: HEARTBEAT_TTL_SECONDS });
-  } catch {
-  }
-}
-
-export async function readReconcileHeartbeat(): Promise<ReconcileHeartbeat | null> {
-  try {
-    const redis = getRedis();
-    if (!redis) return null;
-    const raw = await redis.get<ReconcileHeartbeat | string>(HEARTBEAT_KEY);
-    if (!raw) return null;
-    const hb = typeof raw === "string" ? (JSON.parse(raw) as ReconcileHeartbeat) : raw;
-    return hb && typeof hb.at === "string" ? hb : null;
-  } catch {
-    return null;
-  }
-}
+const heartbeat = createHeartbeatKey<ReconcileHeartbeat>("gcal_reconcile:last_run", 60 * 60 * 24 * 7);
+export const recordReconcileRun = heartbeat.record;
+export const readReconcileHeartbeat = heartbeat.read;
 
 export type ReconcileSchedulerStatus = {
   status: "healthy" | "degraded" | "error" | "stale" | "missing";
@@ -262,71 +235,50 @@ export async function sweepCalendarDeadRowAlerts(
       return { ...empty, outcome: "unavailable", coordinatorStatus: "unavailable" };
     }
     let after = cur.cursor;
-    let studios = 0;
-    let alerted = 0;
-    let deduped = 0;
-    let deferred = false;
-    let lastProcessed: string | null = cur.cursor;
-    let cursorPersistFailed = false;
+    const tally = { studios: 0, alerted: 0, deduped: 0 };
+    const budgetLeft = () => now() < deadlineMs && tally.studios < maxStudios;
 
-    try {
-      // eslint-disable-next-line no-constant-condition
-      while (true) {
-        if (now() >= deadlineMs || studios >= maxStudios) {
-          deferred = true;
-          break;
-        }
-        if (!(await coordinator.renew(token))) {
-          deferred = true;
-          break;
-        }
+    const drain = async (): Promise<"drained" | "deferred" | "cursor_persist_failed"> => {
+      for (;;) {
+        if (!budgetLeft() || !(await coordinator.renew(token))) return "deferred";
         const page = await store.pageStudiosWithDeadOutbox(after, pageSize);
-        if (page.length === 0) break;
-        let broke = false;
         for (const r of page) {
-          if (now() >= deadlineMs || studios >= maxStudios) {
-            deferred = true;
-            broke = true;
-            break;
-          }
+          if (!budgetLeft()) return "deferred";
           const res = await recordCalendarDeadRowAlert(r.studioId, r.deadCount, now());
-          if (res.alerted) alerted++;
-          if (res.deduped) deduped++;
-          studios++;
-          if (!(await coordinator.writeCursor(token, r.studioId))) {
-            cursorPersistFailed = true;
-            broke = true;
-            break;
-          }
+          if (res.alerted) tally.alerted++;
+          if (res.deduped) tally.deduped++;
+          tally.studios++;
+          if (!(await coordinator.writeCursor(token, r.studioId))) return "cursor_persist_failed";
           after = r.studioId;
-          lastProcessed = r.studioId;
         }
-        if (broke) break;
-        if (page.length < pageSize) break;
+        if (page.length < pageSize) return "drained";
       }
+    };
+
+    let stop: Awaited<ReturnType<typeof drain>>;
+    try {
+      stop = await drain();
     } catch (err) {
       return {
         outcome: "error",
         coordinatorStatus: "ok",
-        studios,
-        alerted,
-        deduped,
+        ...tally,
         deferred: true,
-        cursor: lastProcessed,
+        cursor: after,
         errorClass: err instanceof Error ? err.name : "unknown",
       };
     }
 
-    if (cursorPersistFailed) {
-      return { outcome: "error", coordinatorStatus: "ok", studios, alerted, deduped, deferred: true, cursor: lastProcessed, cursorPersistFailed: true };
+    if (stop === "cursor_persist_failed") {
+      return { outcome: "error", coordinatorStatus: "ok", ...tally, deferred: true, cursor: after, cursorPersistFailed: true };
     }
-    if (deferred) {
-      return { outcome: "deferred", coordinatorStatus: "ok", studios, alerted, deduped, deferred: true, cursor: lastProcessed };
+    if (stop === "deferred") {
+      return { outcome: "deferred", coordinatorStatus: "ok", ...tally, deferred: true, cursor: after };
     }
     const cleared = await coordinator.writeCursor(token, null);
     return cleared
-      ? { outcome: "completed", coordinatorStatus: "ok", studios, alerted, deduped, deferred: false, cursor: null }
-      : { outcome: "error", coordinatorStatus: "ok", studios, alerted, deduped, deferred: true, cursor: lastProcessed, cursorPersistFailed: true };
+      ? { outcome: "completed", coordinatorStatus: "ok", ...tally, deferred: false, cursor: null }
+      : { outcome: "error", coordinatorStatus: "ok", ...tally, deferred: true, cursor: after, cursorPersistFailed: true };
   } finally {
     await coordinator.release(token);
   }
