@@ -10,11 +10,6 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { ClientsScreen } from "../clients-screen";
 import { OverviewInvalidPeriod } from "../overview-screen";
 
-// ===========================================================================
-// Business → Analytics → Clients. Owner-only, READ-ONLY: no write, no Stripe, no mail, no service-role client, no migration.
-// ===========================================================================
-// THE GATE IS ON THE PAGE, before any read; the loader repeats it as its own first statement. FINANCIAL TRUTH IS NEVER CACHED.
-// The address carries the period, the team member, a sort, a filter and a page: nothing personal. There is no search.
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Analytics: Clients" };
@@ -34,7 +29,7 @@ export default async function AnalyticsClientsPage({ searchParams }: { searchPar
   const clientNotices = parsed.ok ? parsed.notices : [];
 
   const read = await timed("analytics.domain", () => loadOverview(practitioner, studio, currency, raw, { strict: false, clients }, new Date()));
-  if (read.access !== "granted") return null; // unreachable: the role was checked above, and the loader checks it again
+  if (read.access !== "granted") return null;
   if (!read.ok && read.reason === "period_invalid") return <OverviewInvalidPeriod params={read.params} notices={read.notices} practitionerOptions={read.practitionerOptions} />;
   if (!read.ok) {
     return (

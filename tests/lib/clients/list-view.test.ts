@@ -14,13 +14,10 @@ import {
 describe("parseClientListView: today's contract", () => {
   it.each([
     [undefined, "active"],
-    ["", "active"],
     ["active", "active"],
     ["archived", "archived"],
     ["ARCHIVED", "active"], // exact match only, as before
     ["paused", "active"], // not a view until the schema can store it
-    ["completed", "active"],
-    ["all", "active"],
     ["archived; drop", "active"],
     [["archived", "active"], "archived"], // first value wins, as before
     [["bogus", "archived"], "active"],

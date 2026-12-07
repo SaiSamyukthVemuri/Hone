@@ -12,25 +12,12 @@ import {
   type SearchResult,
 } from "@/lib/search/global-search";
 
-// Global Search (V1: PR #232 · V2-A: settings + navigation). One client
-// component, two variants:
-//   desktop: inline input in the header with a dropdown under it
-//   mobile:  a 44px search icon button; tapping it opens a panel
-//            anchored to the header's right side
-// Same dismissal model as the menus: closes on result click, on
-// Escape, and on pointerdown outside the root. Debounced (250ms);
-// queries under SEARCH_MIN_CHARS show page shortcuts instead of
-// hitting the database.
 export function GlobalSearch({ variant }: { variant: "desktop" | "mobile" }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [loading, setLoading] = useState(false);
-  // True when the last search could not be answered: shown as unavailable,
-  // never as "No results found." (DAT-002).
   const [failed, setFailed] = useState(false);
-  // True when the client scan stopped at its bound: the client results are the
-  // first matches, so the panel says so instead of presenting them as all.
   const [clientsTruncated, setClientsTruncated] = useState(false);
   const [referenceTruncated, setReferenceTruncated] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -56,8 +43,6 @@ export function GlobalSearch({ variant }: { variant: "desktop" | "mobile" }) {
     return () => window.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
 
-  // Debounced search. The action itself answers sub-minimum queries
-  // with page shortcuts, so the empty/short state is still useful.
   useEffect(() => {
     if (!open) return;
     let cancelled = false;
@@ -82,25 +67,12 @@ export function GlobalSearch({ variant }: { variant: "desktop" | "mobile" }) {
     setQuery("");
   };
 
-  // ---- NAV-ACK-01 · DESIGN.md contract 2d -----------------------------------
-  //
-  // Same defect and same repair as MobileMenu: `close()` unmounts `panel`, and
-  // with it the <Link> that `useLinkStatus` would have to live inside, so
-  // contract 2c cannot speak here. The acknowledgement is hosted on the
-  // variant's own persistent control instead. `close()` keeps clearing `query`
-  // exactly as before.
-  //
-  // Not lifted into a shared primitive on purpose — see MobileMenu.tsx.
   const router = useRouter();
   const [navPending, startNav] = useTransition();
   const [navLabel, setNavLabel] = useState<string | null>(null);
   const navLockRef = useRef(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const desktopInputRef = useRef<HTMLInputElement>(null);
-  // The desktop input OPENS the panel on focus, so restoring focus to it after
-  // a navigation would re-open the panel we just closed. One-shot, and only
-  // armed when focus actually has to move, so an already-focused input cannot
-  // leave it set for a later genuine focus.
   const suppressOpenRef = useRef(false);
 
   useEffect(() => {
@@ -135,36 +107,10 @@ export function GlobalSearch({ variant }: { variant: "desktop" | "mobile" }) {
       if (variant === "desktop") suppressOpenRef.current = true;
       restore.focus();
     }
-    // THE CURRENT-PAGE TAP. React holds a transition pending until it COMMITS,
-    // and a push to the URL we are already on never produces one — measured:
-    // the mark stayed up for a full 30s timeout. That is exactly how a
-    // permanent busy state happens, so the no-op is detected by comparing the
-    // resolved target with the current location, which is exact rather than a
-    // guess about router behaviour.
-    //
-    // The panel still closes (the PR #229 contract), focus has already moved,
-    // and nothing is armed: there is no navigation to acknowledge, and painting
-    // progress for a navigation that is not happening is the thing PERF-UX-01
-    // forbids.
     const target = new URL(href, window.location.href);
     const samePage =
       target.pathname === window.location.pathname &&
       target.search === window.location.search;
-    // A HASH-ONLY CHANGE IS STILL A NAVIGATION. The navigation registry ships
-    // 34 anchored destinations (`/settings/booking#buffer`,
-    // `/settings/profile#calendar-feed`, …), so "already on this page" and
-    // "nothing to do" are NOT the same question. Comparing only pathname +
-    // search treats an anchor jump from the page it targets as a no-op and
-    // returns here — after preventDefault() — which closes the panel, never
-    // scrolls to the control and never updates the URL. The press would then
-    // do nothing at all, which is a worse LAW 4 failure than the silent
-    // acknowledgement this ticket exists to repair.
-    //
-    // It is pushed, but deliberately NOT armed: an in-page anchor jump commits
-    // synchronously, so there is no pending interval to acknowledge, and
-    // painting progress for it is exactly what PERF-UX-01 forbids. Arming it
-    // would also risk the permanent busy state described above, since a
-    // hash-only push need not produce a transition commit.
     if (samePage && target.hash !== window.location.hash) {
       router.push(href);
       return;
@@ -178,7 +124,6 @@ export function GlobalSearch({ variant }: { variant: "desktop" | "mobile" }) {
     });
   }
 
-  // The mark and the live region, spelled once for both variants.
   const navMark = navPending ? (
     <span
       data-nav-pending="true"
@@ -189,8 +134,6 @@ export function GlobalSearch({ variant }: { variant: "desktop" | "mobile" }) {
       )}
     />
   ) : null;
-  // Mounted at all times, empty at rest; the mark is aria-hidden so this is the
-  // only voice.
   const navStatus = (
     <span role="status" className="sr-only">
       {navPending && navLabel ? `Opening ${navLabel}…` : ""}
@@ -203,23 +146,12 @@ export function GlobalSearch({ variant }: { variant: "desktop" | "mobile" }) {
       className={
         variant === "desktop"
           ? "absolute left-0 right-0 top-full z-40 mt-2 max-h-[70vh] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
-          : // PR #234: a viewport-FIXED sheet under the header. The old
-            // absolute right-0 panel was anchored to the search ICON,
-            // which sits left of the bell and Menu, so a
-            // calc(100vw-2rem) panel extended past the LEFT edge of
-            // the screen and clipped the input. Fixed positioning is
-            // relative to the viewport, so the sheet is always fully
-            // on-screen regardless of where the trigger sits.
+          :
             "fixed inset-x-3 top-16 z-40 max-h-[75vh] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
       }
     >
       {variant === "mobile" && (
         <div className="mb-2 flex items-center gap-2">
-          {/* PR #238 (Chloe pilot): text-base, not text-sm. iOS Safari
-              auto-zooms the page when a focused input's font size is
-              under 16px, and it stays zoomed after typing. A 16px
-              input is the accessibility-friendly fix; user zoom stays
-              enabled (no viewport meta tricks). */}
           <input
             ref={inputRef}
             type="search"
@@ -308,12 +240,6 @@ export function GlobalSearch({ variant }: { variant: "desktop" | "mobile" }) {
   );
 
   if (variant === "desktop") {
-    // The search yields width before anything else in the header cluster does. Three parts make that so:
-    // `min-w-[7rem]` here (a floor, so the flex item may shrink at all), `min-w-0` on the cluster in
-    // layout.tsx (a flex container's automatic minimum is the sum of its items' content, so without it the
-    // cluster itself never shrinks), and `shrink-0` on the account menu (so the name is never what gives).
-    // An owner with the Waitlist link and a long first name had the account button 30 px off-screen at
-    // 1024 and the page scrolled sideways. 192 px stays the ceiling.
     return (
       <div ref={rootRef} className="relative w-36 min-w-[7rem] lg:w-48">
         <input
@@ -351,7 +277,6 @@ export function GlobalSearch({ variant }: { variant: "desktop" | "mobile" }) {
         aria-expanded={open}
         onClick={() => {
           setOpen((v) => !v);
-          // Focus the input on open (next tick, after it mounts).
           setTimeout(() => inputRef.current?.focus(), 0);
         }}
         className="relative flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-900"

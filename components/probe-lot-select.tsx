@@ -10,25 +10,10 @@ import {
   type ProbeLotOption,
 } from "@/lib/record-keeping/probe-lot-inventory";
 
-// Searchable inventory-backed probe-lot selector for the charting form
-// (Chloe item #9, migration 0155). Backed by the studio's
-// record_keeping_sterile_items probe inventory for the SELECTED probe.
-//
-// Contract:
-//   * MANUAL ENTRY is always available and a typed value is never silently
-//     replaced: typing calls onManualChange and clears any inventory link.
-//   * Selecting a row calls onSelectInventory(option), the durable link is the
-//     inventory row `id`, never the lot number. Selected identity + React keys
-//     use the id, so two rows sharing a lot number stay distinct.
-//   * The dropdown lists ACTIVE (non-expired) lots by default; typing searches
-//     the FULL set so an expired historical lot is still findable, flagged
-//     "Expired" (never auto-filled, never sorted ahead of active).
-//   * Studio isolation + probe_key filtering are enforced upstream (options are
-//     already studio-scoped and probe-specific); this component only renders.
 type Props = {
-  value: string; // the displayed lot NUMBER (manual text or a linked lot's number)
-  selectedInventoryItemId: string | null; // the linked inventory id (null = manual)
-  options: ReadonlyArray<ProbeLotOption>; // options for the selected probe (active + expired)
+  value: string;
+  selectedInventoryItemId: string | null;
+  options: ReadonlyArray<ProbeLotOption>;
   onSelectInventory: (option: ProbeLotOption) => void;
   onManualChange: (value: string) => void;
   inventoryHref: string;
@@ -50,18 +35,10 @@ export function ProbeLotSelect({
   const inputRef = useRef<HTMLInputElement>(null);
   const open = listMode !== "closed";
   const listId = useId();
-  // Migration 0182: the shortlist is CURRENT STOCK, which now means neither
-  // expired NOR discarded. Shared predicate so this cannot drift from the
-  // server-side selectors.
   const active = useMemo(() => options.filter(isCurrentStock), [options]);
   const hasActiveInventory = active.length > 0;
   const isManual = selectedInventoryItemId == null && value.trim() !== "";
 
-  // Opening the field browses current stock without editing the lot in the chart.
-  // Typing searches the full set
-  // (so an expired or since-discarded historical lot remains FINDABLE, which is
-  // what keeps retrospective charting of a treatment performed before the
-  // discard possible) filtered by the query.
   const results = useMemo(() => {
     const q = listMode === "search" ? value.trim() : "";
     const base = q ? options : active;
@@ -95,8 +72,6 @@ export function ProbeLotSelect({
           data-testid="probe-lot-input"
           value={value}
           onChange={(e) => {
-            // Typing is ALWAYS a manual edit; never auto-replaced, and it breaks
-            // any inventory link.
             onManualChange(e.target.value);
             setListMode("search");
           }}
@@ -144,9 +119,6 @@ export function ProbeLotSelect({
                           Expired
                         </span>
                       )}
-                      {/* 0182: shown alongside Expired, not instead of it —
-                          both facts are true and both matter when deciding
-                          whether to record this lot for a past treatment. */}
                       {o.isDiscarded && (
                         <span className="rounded-full bg-neutral-200 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
                           Discarded

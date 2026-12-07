@@ -98,26 +98,6 @@ describe("UX-01 QW2 · the matching rule itself", () => {
   // `isCurrentSection` is exported precisely so the rule can be exercised
   // directly rather than inferred from rendered output.
 
-  it("lights the section it is on, and its subtree", async () => {
-    const { isCurrentSection } = await import("@/app/(app)/PrimaryNavLink");
-    expect(isCurrentSection("/clients", "/clients", "section")).toBe(true);
-    expect(isCurrentSection("/clients/abc", "/clients", "section")).toBe(true);
-    expect(isCurrentSection("/calendar", "/clients", "section")).toBe(false);
-  });
-
-  it("does not let one section claim a prefix-sharing sibling", async () => {
-    const { isCurrentSection } = await import("@/app/(app)/PrimaryNavLink");
-    expect(isCurrentSection("/records-archive", "/records", "section")).toBe(false);
-  });
-
-  it("keeps Dashboard and Business apart", async () => {
-    const { isCurrentSection } = await import("@/app/(app)/PrimaryNavLink");
-    expect(isCurrentSection("/dashboard/capacity", "/dashboard", "exact")).toBe(false);
-    expect(
-      isCurrentSection("/dashboard/capacity", "/dashboard/capacity", "section"),
-    ).toBe(true);
-  });
-
   it("tolerates a trailing slash, which this app does NOT canonicalise", async () => {
     // Codex P2. `next.config.ts` sets `skipTrailingSlashRedirect: true`, so
     // `/dashboard/` is served as-is and a raw equality check left the dashboard

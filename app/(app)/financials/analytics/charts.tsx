@@ -1,12 +1,5 @@
 import { areaPathD, drawnValues, isolatedPoints, lineLayout, linePathD, niceAxis, segmentShares, truncateLabel } from "@/lib/business-analytics/chart-geometry";
 
-// ===========================================================================
-// Server-rendered SVG and CSS charts, each with the SAME numbers as text. No script, no chart library, nothing client-side.
-// ===========================================================================
-// A chart and its numbers are built from one array, so they cannot disagree. Keys are opaque per-render indexes and never a name or an id. A label is
-// shortened for an axis only; the table or row always holds the full label. Colours are white, charcoal and neutral greys: no decorative hue. Which
-// line is which is never told by colour alone (the previous period is dashed and is named in the legend and the table).
-
 export type ChartPoint = { key: string; label: string; value: number };
 
 const INK = "#1f2328";
@@ -17,14 +10,9 @@ const AXIS_TEXT = "#5f6368";
 const W = 640;
 const H = 220;
 const PAD = { left: 64, right: 12, top: 8, bottom: 34 };
-/** Width of one 11px axis character, rounded up, and the gap before the plot. The left margin follows the longest tick label, so a long money label is never cut off. */
 const TICK_CHAR_W = 6.6;
 export const tickMargin = (labels: readonly string[]): number => Math.max(PAD.left, Math.ceil(Math.max(0, ...labels.map((l) => l.length)) * TICK_CHAR_W) + 14);
 
-/**
- * The selected period against the previous one. `previous` is aligned by position (the first point of each is the first day or month of its period); a
- * previous period with fewer points ends sooner and its missing places are shown as "—" in the table, never 0. `previous` null means that line is not drawn.
- */
 export function LineChart({
   idPrefix,
   title,
@@ -50,12 +38,9 @@ export function LineChart({
   formatValue: (v: number) => string;
   formatTick: (v: number) => string;
   maxLabelChars?: number;
-  /** The chart data is open (print); on screen it is a closed disclosure. */
   openData?: boolean;
 }) {
   const plotH = H - PAD.top - PAD.bottom;
-  // The axis is scaled from the values the two lines actually draw: the comparison period is cut to this period's length, so a larger comparison period's
-  // extra days (which the lines and the table never show) cannot flatten what is shown.
   const max = Math.max(0, ...drawnValues(points.map((p) => p.value), points.length).map((v) => v ?? 0), ...drawnValues(previous ?? [], points.length).map((v) => v ?? 0));
   const axis = niceAxis(max, 4);
   const left = tickMargin(axis.ticks.map((t) => formatTick(t)));
@@ -63,7 +48,7 @@ export function LineChart({
   const slots = points.length;
   const cur = lineLayout(points.map((p) => p.value), axis, slots, plotW, plotH);
   const prev = previous ? lineLayout(previous, axis, slots, plotW, plotH) : [];
-  const every = Math.max(1, Math.ceil(slots / 8)); // at most about eight axis labels
+  const every = Math.max(1, Math.ceil(slots / 8));
   const titleId = `${idPrefix}-title`;
   const descId = `${idPrefix}-desc`;
   return (
@@ -93,15 +78,12 @@ export function LineChart({
               </g>
             );
           })}
-          {/* A faint neutral fill under the current line only; the line and the table carry the numbers. */}
           <path d={areaPathD(cur, plotH)} data-area="current" fill={INK} fillOpacity={0.06} stroke="none" />
           {previous ? <path d={linePathD(prev)} fill="none" stroke={INK_SOFT} strokeWidth={2} strokeDasharray="5 3" strokeLinejoin="round" strokeLinecap="round" /> : null}
           <path d={linePathD(cur)} fill="none" stroke={INK} strokeWidth={2.5} strokeLinejoin="round" strokeLinecap="round" />
-          {/* A point with no neighbour has no segment to draw, so it gets a marker (the numbers stay in the table). */}
           {previous ? isolatedPoints(prev).map((p, i) => <circle key={`pp${i}`} data-isolated="previous" cx={p.x} cy={p.y} r={3.5} fill={INK_SOFT} />) : null}
           {isolatedPoints(cur).map((p, i) => <circle key={`cp${i}`} data-isolated="current" cx={p.x} cy={p.y} r={3.5} fill={INK} />)}
           {points.map((p, i) =>
-            // The last label is always drawn, but not when the one before it would sit on top of it (a label is about every `every` slots apart).
             (i % every === 0 && (i === slots - 1 || slots - 1 - i >= Math.ceil(every / 2) + 1 || every === 1)) || i === slots - 1 ? (
               <text key={p.key} x={slots === 1 ? plotW / 2 : (i * plotW) / (slots - 1)} y={plotH + 18} textAnchor={slots === 1 ? "middle" : i === 0 ? "start" : i === slots - 1 ? "end" : "middle"} fontSize={11} fill={AXIS_TEXT}>
                 {truncateLabel(p.label, maxLabelChars)}
@@ -140,7 +122,6 @@ export function LineChart({
   );
 }
 
-/** Two parts of a whole as a ring with a label in the middle; the parts are named and counted in the legend beside it. No part is drawn at 0. */
 export function Donut({ idPrefix, title, centre, parts }: { idPrefix: string; title: string; centre: string; parts: ReadonlyArray<{ key: string; label: string; value: number; tone: "ink" | "soft" }> }) {
   const R = 52;
   const C = 2 * Math.PI * R;
@@ -172,7 +153,6 @@ export function Donut({ idPrefix, title, centre, parts }: { idPrefix: string; ti
   );
 }
 
-/** Horizontal bars, one row per item: the label and the value are text on the row, and the bar is only the length. A value of 0 has an empty track, never a sliver. */
 export function HBars({ rows, formatValue }: { rows: ReadonlyArray<{ key: string; label: string; value: number }>; formatValue: (v: number) => string }) {
   const max = Math.max(0, ...rows.map((r) => r.value));
   return (

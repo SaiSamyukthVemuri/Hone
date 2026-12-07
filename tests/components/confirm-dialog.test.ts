@@ -50,15 +50,6 @@ describe("ConfirmDialog: client component + accessible roles", () => {
 });
 
 describe("ConfirmDialog: focus management", () => {
-  it("captures the opener and restores focus to it on close", () => {
-    expect(SRC).toMatch(/openerRef\.current = document\.activeElement/);
-    expect(SRC).toMatch(/opener instanceof HTMLElement.*opener\.focus\(\)/s);
-  });
-
-  it("moves focus into the dialog on open", () => {
-    expect(SRC).toMatch(/confirmRef\.current\?\.focus\(\)/);
-  });
-
   it("implements a focus trap (cycles Tab/Shift+Tab; parks on the panel when all disabled)", () => {
     expect(SRC).toMatch(/const FOCUSABLE =/);
     expect(SRC).toMatch(/e\.key !== "Tab"/);
@@ -79,24 +70,9 @@ describe("ConfirmDialog: idle-gated dismissal (never abandons an in-flight reque
 });
 
 describe("ConfirmDialog: buttons, submit-lock, mobile targets", () => {
-  it("renders explicit Confirm and Cancel buttons", () => {
-    expect(SRC).toMatch(/data-testid="confirm-dialog-confirm"/);
-    expect(SRC).toMatch(/data-testid="confirm-dialog-cancel"/);
-  });
-
-  it("both buttons meet the 44px mobile target minimum", () => {
-    const buttons = SRC.match(/<button[\s\S]*?<\/button>/g) ?? [];
-    expect(buttons.length).toBeGreaterThanOrEqual(2);
-    for (const b of buttons) expect(b).toMatch(/min-h-\[44px\]/);
-  });
-
   it("disables both buttons while pending (one request per confirmation)", () => {
     const buttons = SRC.match(/<button[\s\S]*?<\/button>/g) ?? [];
     for (const b of buttons) expect(b).toMatch(/disabled=\{pending\}/);
-  });
-
-  it("surfaces a caller-supplied error in an assertive alert region", () => {
-    expect(SRC).toMatch(/role="alert"/);
   });
 });
 

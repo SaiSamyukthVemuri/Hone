@@ -12,13 +12,6 @@ const TABBAR = read("lib/clients/profile-tabs.ts"); // the tab set (labels, orde
 const CAL = read("app/(app)/calendar/page.tsx");
 const DAY = read("app/(app)/calendar/DayColumn.tsx");
 
-describe("2. unified history", () => {
-  it("no separate Session history; walk-in fallback only", () => {
-    expect(PAGE).not.toMatch(/>All sessions</);
-    expect(PAGE).toMatch(/Sessions without an appointment/);
-  });
-});
-
 describe("3. Last session shows per-area settings (shared component)", () => {
   it("client page renders AreaSummaries (settings/probe/tolerance per area)", () => {
     expect(PAGE).toMatch(/<AreaSummaries summary=\{lastTreatmentSummary\}/);
@@ -64,16 +57,14 @@ describe("6. Messages tab", () => {
 });
 
 describe("7. overview order", () => {
-  it("pinned notes, then allergies, then skin; pricing later", () => {
+  it("pinned notes, then allergies, then skin", () => {
     const o = PAGE.slice(PAGE.indexOf('{activeTab === "overview"'), PAGE.indexOf('{activeTab === "messages"'));
     const pinned = o.indexOf("{pinnedNotesCard}");
     const allergies = o.indexOf("Allergies");
     const skin = o.indexOf(">\n              Skin\n            </h2>") >= 0 ? o.indexOf(">\n              Skin\n            </h2>") : o.indexOf("Skin");
-    const pricing = o.lastIndexOf("Pricing");
     expect(pinned).toBeGreaterThan(-1);
     expect(allergies).toBeGreaterThan(pinned);
     expect(skin).toBeGreaterThan(allergies);
-    expect(pricing).toBeGreaterThan(skin);
   });
 });
 

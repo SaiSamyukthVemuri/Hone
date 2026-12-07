@@ -23,7 +23,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "lib/portal/presentation-server.ts",
     purpose: "Render only published client portal copy, or the owner's classic-portal choice, for one studio.",
     why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only that studio's published copy and classic flag; service_role cannot select the draft column.",
-    scopeGuard: '.eq("studio_id", studioId)',
+    scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
     path: "lib/audit/governed-writes.ts",
@@ -55,7 +55,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "lib/waitlist/over-invite-deliver.ts",
     purpose: "Delivery of one invitation email for a batch item: the studio's sender details and the observed-delivery record.",
     why: "Internal server-only helper used by the worker and the owner's retry after the claim or replace has authorised the item. The service client reads only the studio's own sender row, by the studio id the item itself names. It does NOT read the waitlist entries: service_role has no table privilege there, so the recipient address comes from the admit command's own answer, or, on a retry, from the owner's own session reader (RLS) passed in by the caller. Nothing here returns an address, a name or a token to a caller. It sends only the existing invitation email, with no SMS path.",
-    scopeGuard: '.eq("id", studioId)',
+    scopeGuard: ".eq(\"id\", studioId)",
   },
   {
     path: "lib/waitlist/over-invite-run.ts",
@@ -230,7 +230,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/api/google-calendar/oauth/callback/route.ts",
     purpose: "Google Calendar Phase A OAuth callback (authenticated, browser-called with the session).",
     why: "After auth.getUser() + single-use state consumption, the practitioner is re-checked and the connection persisted scoped to the state-bound studio/practitioner/user; every admin query filters those ids.",
-    scopeGuard: '.eq("studio_id", consumed.studioId)',
+    scopeGuard: "userId: user.id",
   },
   {
     path: "lib/google-calendar/connection.ts",
@@ -248,7 +248,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "lib/google-calendar/sync/connection-store.ts",
     purpose: "Google Calendar Phase B2.1 worker ConnectionStore — service-role reads/writes of the connection + ciphertext for the background sync worker (dormant; not activated).",
     why: "Every read/write is re-derived by (connectionId, studioId) — the worker never trusts a job payload's ids alone — so a connection/secret can never cross studios; the ciphertext table stays browser-inaccessible.",
-    scopeGuard: '.eq("studio_id", studioId)',
+    scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
     path: "lib/google-calendar/sync/link-transition-store.ts",
@@ -328,7 +328,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "lib/billing/visit-payments.ts",
     purpose: "Split-payments read helper (HON-123).",
     why: "Service-role reads the rollout switch and the visit's card attempts, which the owner session cannot read through RLS; invoked only by owner actions and always scoped to the caller-supplied studio_id and appointment_id.",
-    scopeGuard: '.eq("studio_id"',
+    scopeGuard: "p_studio: studioId",
   },
   {
     path: "lib/billing/payment-partial-refund.ts",
@@ -429,14 +429,14 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/admin/ops-alerts/page.tsx",
     purpose: "Operator-only admin console surface.",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
-    scopeGuard: "isAdmin",
+    why: "No practitioner session; gated by the requirePlatformAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
+    scopeGuard: "requirePlatformAdmin",
   },
   {
     path: "app/admin/page.tsx",
     purpose: "Operator-only admin console surface.",
     why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
-    scopeGuard: "isAdmin",
+    scopeGuard: "requirePlatformAdmin",
   },
   {
     path: "app/admin/payments/manual-review/page.tsx",
@@ -448,7 +448,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/admin/studios/[id]/page.tsx",
     purpose: "Operator-only admin console surface.",
     why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
-    scopeGuard: "isAdmin",
+    scopeGuard: "requirePlatformAdmin",
   },
   {
     path: "app/admin/studios/new/actions.ts",
@@ -460,7 +460,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/admin/studios/new/page.tsx",
     purpose: "Operator-only admin console surface.",
     why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
-    scopeGuard: "isAdmin",
+    scopeGuard: "requirePlatformAdmin",
   },
   {
     path: "app/admin/studios/[id]/actions.ts",
@@ -532,7 +532,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/book/[slug]/actions.ts",
     purpose: "Public, unauthenticated token-scoped route/query.",
     why: "No session; the bearer signed/hashed token is verified (verifyCancellationToken) and resolves the exact appointment/intake/portal row. Scope comes from the verified token, so service-role is required.",
-    scopeGuard: "verifyCancellationToken",
+    scopeGuard: ".eq(\"studio_id\", studio.id)",
   },
   {
     path: "app/actions/demo.ts",
@@ -572,7 +572,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/book/[slug]/page.tsx",
     purpose: "Public booking / portal / token-scoped read.",
     why: "Session-less or portal-session path that cannot satisfy member RLS; the query is explicitly studio/client scoped (see scopeGuard). Service-role reads the tenant-scoped rows.",
-    scopeGuard: '.eq("studio_id"',
+    scopeGuard: ".eq(\"studio_id\", studio.id)",
   },
   {
     path: "app/(app)/settings/waitlist/actions.ts",
@@ -656,7 +656,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "BROWSER INPUT SUPPLIES NEITHER studioId NOR clientId: the FormData carries serviceId, startsAt and an optional note and nothing else, the session is resolved BEFORE any submitted value is read, and tests/source-guards/portal-rebook-identity.test.ts forbids every submitted-identity shape with negative controls proving each rule fires. " +
       "EVERY ADMIN QUERY IS EXPLICITLY SCOPED TO THOSE SESSION-DERIVED VALUES: the clients read filters id = session.clientId AND studio_id = session.studioId AND archived_at IS NULL; the studios read filters id = session.studioId; the service menu, the submitted-service validation and the duration all come from the single studio-scoped loader getPortalBookableServices(session.studioId, session.clientId), which filters studio_id AND active = true, so a cross-studio or inactive service is ABSENT rather than rejected; its free-consultation eligibility reads appointments (status completed) and live non-void sessions filtered by studio_id = session.studioId AND client_id = session.clientId, then the no_show appointments among THOSE sessions' linked appointment ids (studio-scoped) and session_blocks / electrolysis_entries / laser_entries filtered to THOSE session ids, selecting ids only (no clinical content). " +
       "The appointment itself is written ONLY by create_public_appointment (migration 0170), granted to service_role alone, which independently re-validates studio/client/service tenancy, the archived-client rule, the service active rule and the full public availability contract under the studio lock — so the service-role client here cannot widen what that command accepts, and it exposes no duration, status, practitioner or override parameter for this caller to set.",
-    scopeGuard: "getCurrentPortalSession",
+    scopeGuard: "requirePortalSessionForAction",
   },
   {
     path: "app/portal/verify/[token]/actions.ts",
@@ -784,7 +784,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "lib/billing/manual-fee-eligibility.ts",
     purpose: "Payment / consent ledger helper.",
     why: "Invoked by authenticated actions and the signature-verified webhook; uses service-role for the payment_charge_attempts / consent RPCs and write-throughs. Scoped by the caller-supplied studio_id/client_id/appointment_id.",
-    scopeGuard: '.eq("studio_id"',
+    scopeGuard: ".eq(\"studio_id\", args.studioId)",
   },
   {
     path: "lib/billing/payment-receipt.ts",
@@ -887,7 +887,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "lib/consent/queries.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
-    scopeGuard: "getCurrentPractitionerWithStudio",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
     path: "lib/cron/reminder-heartbeat.ts",
@@ -899,7 +899,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "lib/google-calendar/sync/reconcile-heartbeat.ts",
     purpose: "Google Calendar Phase B2.3-b reconcile-sweep heartbeat health alert (session-less; NOT wired to a cron in this phase).",
     why: "Reads ONLY the non-tenant ops_alerts table filtered by event for dedupe (no studio/client data) and records a PHI-free stale/missing alert via recordOpsAlert; fail-open, write-mostly, no cross-studio read.",
-    scopeGuard: '.is("resolved_at", null)',
+    scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
     path: "lib/intake/queries.ts",
@@ -932,37 +932,37 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "Dashboard Today roster: bounded batch read of which of TODAY'S clients hold an active card in the CURRENT Stripe mode.",
     why:
       "Read-only, and service-role for the same reason every other client_payment_methods reader is (eligibility, charge, receipt, card-authorization): that table has no exercised authenticated Data-API path. studioId is resolved server-side from getCurrentPractitionerWithStudio() by the caller and pinned with .eq(\"studio_id\", studioId); the row set is additionally bounded by .in(\"client_id\", ...) to the server-loaded roster. It SELECTS client_id only — no Stripe customer/payment-method/SetupIntent/account id ever leaves the server.",
-    scopeGuard: '.eq("studio_id", studioId)',
+    scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
     path: "lib/payment-methods/queries.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
-    scopeGuard: "getCurrentPractitionerWithStudio",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
     path: "lib/payment-methods/refresh-card-authorization-pointer.ts",
     purpose: "Payment / consent ledger helper.",
     why: "Invoked by authenticated actions and the signature-verified webhook; uses service-role for the payment_charge_attempts / consent RPCs and write-throughs. Scoped by the caller-supplied studio_id/client_id/appointment_id.",
-    scopeGuard: '.eq("studio_id"',
+    scopeGuard: ".eq(\"studio_id\", args.studioId)",
   },
   {
     path: "lib/portal-messages/queries.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
-    scopeGuard: "getCurrentPractitionerWithStudio",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
     path: "lib/portal-messages/replies-queries.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
-    scopeGuard: "getCurrentPractitionerWithStudio",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
     path: "lib/portal/queries.ts",
     purpose: "Public booking / portal / token-scoped read.",
     why: "Session-less or portal-session path that cannot satisfy member RLS; the query is explicitly studio/client scoped (see scopeGuard). Service-role reads the tenant-scoped rows.",
-    scopeGuard: '.eq("studio_id"',
+    scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
     path: "app/(app)/clients/[id]/portal-link-actions.ts",
@@ -980,13 +980,13 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "lib/stripe/account.ts",
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
-    scopeGuard: "getCurrentPractitionerWithStudio",
+    scopeGuard: ".eq(\"studio_id\", params.studioId)",
   },
   {
     path: "lib/treatment-time/queries.ts",
     purpose: "Public booking / portal / token-scoped read.",
     why: "Session-less or portal-session path that cannot satisfy member RLS; the query is explicitly studio/client scoped (see scopeGuard). Service-role reads the tenant-scoped rows.",
-    scopeGuard: '.eq("studio_id"',
+    scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
     path: "lib/conversion/dispatch.ts",

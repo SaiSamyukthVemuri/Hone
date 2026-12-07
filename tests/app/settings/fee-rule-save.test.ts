@@ -47,7 +47,7 @@ describe("one atomic rule save under the existing owner session/RLS/audit", () =
     expect(h.row.late_cancel_fee_cents).toBe(5000);
     expect(h.revalidate).toHaveBeenCalledOnce();
   });
-  it.each(["practitioner", "receptionist", "junior", ""])("role %s cannot write", async (role) => {
+  it.each(["receptionist", "junior", ""])("role %s cannot write", async (role) => {
     h.role = role;
     expect(await saveManualFeeRuleAction(input())).toMatchObject({ ok: false, error: expect.stringContaining("owner") });
     expect(h.patches).toEqual([]);

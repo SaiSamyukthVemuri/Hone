@@ -2,22 +2,6 @@ import { buildPostcareEmail } from "@/lib/email/templates/postcare";
 import { emailBookingReference } from "@/lib/email/booking-reference";
 import { PostcareSendButton } from "@/app/(app)/calendar/PostcareSendButton";
 
-// THE postcare preview + send/status surface, one implementation, two mounts.
-//
-// Extracted from the calendar appointment page so the charting page's "Finish
-// appointment" workflow renders the SAME thing rather than a lookalike. Every
-// semantic is unchanged: the server-rendered preview from buildPostcareEmail,
-// the first-send claim and stale-claim recovery inside
-// sendPostcareEmailAction, the consultation attestation, the missing-client-
-// email and missing-configuration states, the sending state, the failed state,
-// the provider-confirmed sent timestamp and the attempt count.
-//
-// "Sent" means the provider accepted the handoff. It never means delivered,
-// read or opened, and nothing here claims otherwise.
-//
-// This is a SERVER component: `sending` is computed server-side so the client
-// render carries no Date.now() and cannot hydrate-mismatch.
-
 export function PostcareSection(props: {
   appointmentId: string;
   studioName: string;
@@ -35,25 +19,10 @@ export function PostcareSection(props: {
   practitionerName: string | null;
   postcareEmailSentAt: string | null;
   postcareEmailSendAttempts: number;
-  // PR #311: postcare send-state correctness.
   postcareEmailClaimedAt: string | null;
   postcareEmailFailedAt: string | null;
   isOwner: boolean;
-  // Both surfaces pass this. The calendar page used to simply NOT MOUNT the
-  // section when the client had no email, which silently removed postcare from
-  // the page with no explanation. The state is now explicit and shared, so
-  // neither surface can quietly drop it.
   clientEmail?: string | null;
-  // B8 / 0177: the appointment's lifecycle status, server-derived by both
-  // callers. The DATABASE is the authority: claim_postcare_send refuses any
-  // status other than 'completed', so this exists to keep the SURFACE
-  // truthful, not to enforce anything. Offering an enabled Send that the
-  // command will refuse is a worse experience than not offering it.
-  //
-  // REQUIRED, not optional, and that is the whole point. An optional prop makes
-  // `undefined` mean "no opinion", and an omitted prop would then silently
-  // restore the pre-B8 behaviour at any future mount point. Both existing
-  // mounts already supply it.
   appointmentStatus: string | null;
 }) {
   const preview = buildPostcareEmail({
@@ -98,18 +67,6 @@ export function PostcareSection(props: {
           Postcare unavailable: no client email
         </p>
       ) : aftercareConfigured && props.appointmentStatus !== "completed" ? (
-        // B8 / 0177. Postcare is completed-only, and this branch FAILS CLOSED.
-        //
-        // An earlier version read `appointmentStatus != null && !== "completed"`,
-        // which let a NULL status fall through to an enabled Send: the exact
-        // opposite of what its own test claimed. A status the surface could not
-        // resolve is not evidence that the visit is finished, so anything that
-        // is not literally "completed" (null, a failed context read, a
-        // lifecycle value added later) lands here.
-        //
-        // Configuration problems are reported ABOVE this deliberately: a studio
-        // that has not set postcare up should be told so now, not told to come
-        // back after completing the visit and only then discover it.
         <p
           data-testid="postcare-not-completed"
           className="text-sm text-neutral-700 dark:text-neutral-300"
@@ -127,9 +84,6 @@ export function PostcareSection(props: {
             appointmentId={props.appointmentId}
             alreadySentAt={props.postcareEmailSentAt}
             failedAt={props.postcareEmailFailedAt}
-            // PR #311: "sending" = a fresh claim with no outcome yet (server-
-            // computed so the client render carries no Date.now → no hydration
-            // mismatch). A stale claim (>5 min, sender died) is not "sending".
             sending={
               !!(
                 props.postcareEmailClaimedAt &&

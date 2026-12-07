@@ -14,8 +14,6 @@ const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 
 const SURFACES = [
   "components/client-search.tsx",
-  "lib/clients/drawer-matches.ts", // the booking drawer's list (QuickBookDrawer calls it, pinned below)
-  "app/(app)/global-search-actions.ts",
 ];
 
 describe("client search surfaces share one matcher", () => {

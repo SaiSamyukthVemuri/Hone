@@ -10,27 +10,12 @@ import {
 } from "@/lib/images/treatment-images";
 import { treatmentPhotoAreaLabel, type SessionBlockAreaInput } from "../../images/photo-context";
 
-// FETT photos (HON-43): the photos attached to ONE visit, for that visit's
-// chart page. Read-only.
-//
-// The SAME trust boundary as the Photos tab (PR #273/#276), per photo:
-//   1. rows are read through the RLS client, scoped to this studio + client +
-//      session, unarchived;
-//   2. each path must bind to this studio + client (validateTreatmentImagePath);
-//   3. only then does the admin client sign it, with the same 60 s TTL.
-// A photo that fails any step is DROPPED, never shown unsigned; a read failure
-// yields [] and the section does not render. Area labels are composed exactly
-// as the Photos tab composes them, including 0128's structured multi-area set.
-
 export type SessionPhoto = {
   id: string;
-  /** The signed ORIGINAL: the clinical record and the guaranteed fallback. */
   url: string;
-  /** PERF-IMG-03 grid derivative, signed only after the original; null when none. */
   thumbUrl: string | null;
   areaLabel: string | null;
   note: string | null;
-  /** 0232: taken before or after treatment; null = not labelled. */
   captureStage: "before" | "after" | null;
 };
 
@@ -73,9 +58,6 @@ export async function signedSessionPhotos(input: {
             .from(TREATMENT_IMAGES_BUCKET)
             .createSignedUrl(r.storage_path, TREATMENT_IMAGE_SIGNED_URL_TTL_SECONDS);
           if (!data?.signedUrl) return null;
-          // The derivative is signed SECOND and only because the original was
-          // (Photos tab rule, PERF-IMG-03): its authorization never exceeds the
-          // original's. A missing derivative simply leaves thumbUrl null.
           let thumbUrl: string | null = null;
           const thumbPath = buildTreatmentImageThumbPath(r.storage_path);
           if (thumbPath) {

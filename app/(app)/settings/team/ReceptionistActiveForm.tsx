@@ -4,26 +4,18 @@ import { useRef, useState, useTransition } from "react";
 import { PendingButton } from "@/components/pending-button";
 import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
-// HON-124 item 20. Deactivate / Reactivate a front-desk member. The action's refusal is shown as a sentence; the confirmation names what
-// happened and appears only after the server returned ok (the row's own "inactive" tag re-renders from the revalidated page).
 export function ReceptionistActiveForm({ action, receptionistId, name, active, announceId }: {
   action: (formData: FormData) => Promise<ActionResult>;
   receptionistId: string;
   name: string;
   active: boolean;
-  /**
-   * A page-level live region OUTSIDE this row. A successful Reactivate revalidates the page, the member becomes active, and the row swaps this form for the
-   * Deactivate one, so a message held in this component's own state unmounts before it can be heard. With this set, the confirmation goes to that region
-   * (which survives the swap); without it the form keeps its own message.
-   */
   announceId?: string;
 }) {
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
-  const [pending, startTransition] = useTransition(); // component-owned, so a redirect thrown from the action would reach Next's boundary
+  const [pending, startTransition] = useTransition();
   const submitting = useRef(false);
   return (
     <form
-      // The server action stays attached directly (the post still reaches it before hydration or without JS); with JS the handler prevents that post and reads the result.
       action={action as unknown as (formData: FormData) => Promise<void>}
       onSubmit={(event) => {
         event.preventDefault();

@@ -1,14 +1,5 @@
 import type { TrackingProvider } from "@/lib/conversion/types";
 
-// Provider onboarding registry (pure, client-safe copy, no server-only, no I/O,
-// no secrets). Drives the Settings → Marketing & analytics provider selector.
-// Meta is the only "available" (editable) provider; the rest are "coming_soon"
-// with onboarding overviews but NO editable token fields and NO save action.
-//
-// Help links are OFFICIAL provider documentation only. No third-party videos:
-// videoUrl stays null until an official walkthrough is confirmed, and the UI
-// shows a "coming soon" fallback.
-
 export type ProviderStatus = "available" | "coming_soon";
 
 export type ProviderHelpLink = { label: string; href: string };
@@ -18,14 +9,12 @@ export type ProviderRegistryEntry = {
   provider: TrackingProvider;
   displayName: string;
   status: ProviderStatus;
-  // Whether editable setup fields (token form) are shown. Only Meta today.
   editable: boolean;
   description: string;
   purpose: string;
   requiredFields: string[];
   setupSections: ProviderSetupSection[];
   helpLinks: ProviderHelpLink[];
-  // Official walkthrough only; null → UI shows "Video walkthrough: coming soon".
   videoUrl: string | null;
   privacyNote: string;
 };
@@ -234,7 +223,6 @@ const CUSTOM: ProviderRegistryEntry = {
   privacyNote: DATA_SAFETY_NOTE,
 };
 
-// Selector order: available first, then coming soon.
 export const PROVIDER_REGISTRY: ReadonlyArray<ProviderRegistryEntry> = [
   META,
   GOOGLE_ADS,

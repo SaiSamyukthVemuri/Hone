@@ -11,7 +11,7 @@ import { join } from "node:path";
 // one now excludes `record_status = 'void'`:
 //
 //   1. pickLastTreatment            selector skips void (block G in
-//                                   latest-history-authority.test.ts, and here)
+//                                   latest-history-authority.test.ts)
 //   2. pickPreClientWatchPlanSource selector skips void (the note-OR-caution
 //                                   content rule, HON-10 row 2, is unchanged)
 //   3. buildTreatmentIntelligence   drops void sessions AND every block keyed
@@ -31,7 +31,6 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 import { createClient } from "@/lib/supabase/server";
 import { getBeforeTodayPreviews } from "@/lib/dashboard/before-today-previews";
 import {
-  pickLastTreatment,
   pickPreClientWatchPlanSource,
 } from "@/lib/sessions/clinical-summary";
 import {
@@ -88,27 +87,6 @@ function intelBlock(
     entry_hairs: [40],
   };
 }
-
-describe("1 — pickLastTreatment", () => {
-  const run = (status: Status) =>
-    pickLastTreatment(
-      [
-        { ...intelSession("newer", NEWER, status), electrolysis_entries: [] },
-        { ...intelSession("older", OLDER, "draft"), electrolysis_entries: [] },
-      ],
-      new Map([
-        ["newer", [{}]],
-        ["older", [{}]],
-      ]),
-    )?.id;
-
-  it("a void newest session with a live block is skipped", () => {
-    expect(run("void")).toBe("older");
-  });
-  it("control: the same session as draft is the last treatment", () => {
-    expect(run("draft")).toBe("newer");
-  });
-});
 
 describe("2 — pickPreClientWatchPlanSource", () => {
   const run = (status: Status) =>

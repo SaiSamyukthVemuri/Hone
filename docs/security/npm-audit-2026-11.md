@@ -191,3 +191,19 @@ Total: 1 + 4 + 1 + 13 + 1 + 1 = 21. Under `--omit=dev`, 8 remain: R1, R2 (4), R3
 - The comment at `lib/supabase/middleware.ts` near line 61 still says
   `tunnelRoute: "/monitoring" in next.config.ts`. That wording is stale. The
   tunnel is Hone's own `app/monitoring/route.ts`.
+
+## Update, 7 December 2026
+
+`npm audit --package-lock-only` against main reported 13 entries (1 critical, 3 high, 9 moderate). Several advisories were new since the table above. This lockfile-only refresh clears 9 of them, leaving 4. `package.json` is unchanged.
+
+| Package | Before → after | Class | Note |
+|---|---|---|---|
+| `cross-spawn` | 7.0.6 → 7.1.2 | dev-only (ESLint) | All three advisories need Windows `cmd.exe` quoting. CI, Vercel and the dev host are Linux. |
+| `ws` | 8.22.1 → 8.23.1 | dev-only (vitest → jsdom) | Needs a malicious WebSocket peer; unit tests open none. |
+| `dompurify` | 3.4.17 → 3.5.1 | lockfile copy only | Both advisories bypass `SAFE_FOR_TEMPLATES`. posthog-js never sets it, and Hone's client bundle holds no DOMPurify. The product-tours chunk that does is served from PostHog's CDN through `/ingest/static`, not from this lockfile. |
+| `terser` | 5.51.2 → 5.51.4 | build-only | Source-map `sourcesContent` leak. |
+| `@typescript-eslint/*` | 8.59.3 → 8.74.0 | dev-only | Moves its nested `minimatch` to a fixed release. `next lint` output is unchanged (same 54 lines before and after). |
+
+Still listed after this change, all build-only: `glob` and its `minimatch` copy (the Sentry chain; R1–R3 above), and `next` with its nested `postcss` (R18, R19).
+- `glob` 13.0.7 fixes one advisory, but npm then re-lists the four Sentry packages.
+- The nested `postcss` needs Next 16 or an `overrides` entry, which needs its own `next build` proof.

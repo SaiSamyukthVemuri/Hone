@@ -2,7 +2,6 @@ import { BALANCE_DUE_LABEL, moneyRows, refundStatusLabel, type VisitMoneySummary
 import { STATUS_LABEL, TEST_EXCLUDED_NOTE, type HistoryLine } from "@/lib/billing/visit-payments-core";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 
-/** Collected / Refunded / Net for one visit (or one statement), from the ONE helper in lib/billing/visit-money.ts. Same labels and order on every screen. */
 export function VisitMoneyBlock({ summary, currency, testId = "visit-money", statement = false, stillToCollectCents = null, entries }: { summary: VisitMoneySummary; currency: PaymentCurrency | null; testId?: string; statement?: boolean; stillToCollectCents?: number | null; entries?: ReadonlyArray<HistoryLine> }) {
   const { rows, notFinalNote } = moneyRows(summary, { statement });
   return (

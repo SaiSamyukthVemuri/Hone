@@ -5,21 +5,6 @@ import type { SettingGroupDraft } from "@/lib/machines/setting-groups";
 import { validateReading } from "@/lib/machines/validate-reading";
 import type { NoteCode } from "@/lib/machines/validate-reading";
 
-// HON-8 - a value outside a documented range WARNS, and the practitioner
-// confirms it explicitly before the save. It is never clamped and never
-// refused: the value is recorded exactly as typed (Sam's range decision, via
-// OPS).
-//
-// WHAT THIS IS NOT. It is the client-side gate only. The confirmation is not
-// recorded anywhere: the durable record needs migration 0267 applied and a
-// wired call to record_setup_range_confirmations, and neither exists yet.
-//
-// The ranges come from `validateReading`, not from a second reading of the
-// profile, so the warning and the server's note can never disagree about what
-// counts as out of range. A reading that validateReading REFUSES (a negative
-// current, a field the model lacks) produces no warning here: refusals belong
-// to the existing path and are not something a tick can override.
-
 export const RANGE_NOTE_CODES = [
   "outside_published_specification",
   "recommended_protocol_only",
@@ -31,16 +16,11 @@ export type RangeWarning = {
   groupId: string;
   stageKey: string | null;
   fieldKey: string;
-  /** The number as typed. Never a bound. */
   value: number;
   code: RangeNoteCode;
   message: string;
 };
 
-/**
- * Binds the confirmation to the VALUE, so confirming 250 does not cover a later
- * edit to 300.
- */
 export function warningKey(w: RangeWarning): string {
   return [w.groupId, w.stageKey ?? "", w.fieldKey, String(w.value), w.code].join("::");
 }
@@ -96,7 +76,6 @@ export function unconfirmedWarnings(
   return warnings.filter((w) => !confirmed.has(warningKey(w)));
 }
 
-/** A confirmation only counts for the warnings still in the draft. */
 export function pruneConfirmations(
   confirmed: ReadonlySet<string>,
   warnings: readonly RangeWarning[],
@@ -106,11 +85,6 @@ export function pruneConfirmations(
   return kept.length === confirmed.size ? confirmed : new Set(kept);
 }
 
-/**
- * The sentence a host form shows while its draft cannot be saved for want of a
- * confirmation, or null. Shared by the entry form and the create-mode collector
- * so a treatment area cannot be saved past a warning the entry form would hold.
- */
 export function rangeConfirmationBlocking(
   warnings: readonly RangeWarning[],
   confirmed: ReadonlySet<string>,

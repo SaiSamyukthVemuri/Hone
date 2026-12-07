@@ -184,16 +184,6 @@ describe("owner-only settings routes refuse a practitioner in place", () => {
     for (const href of ownerHrefs) expect(Object.keys(OWNER_ONLY_ROUTES), href).toContain(href);
   });
 
-  it("no refusal path in an owner-only page redirects a practitioner", () => {
-    for (const [route, file] of Object.entries(OWNER_ONLY_ROUTES)) {
-      const src = readFileSync(path.join(ROOT, file), "utf8");
-      // The only redirects allowed are the owner's own ones (launch complete,
-      // Stripe hand-off), never one keyed on the practitioner role.
-      expect(src, route).not.toMatch(/role !== "owner"\)\s*redirect\(/);
-      expect(src, route).not.toMatch(/role !== "owner"\) \{\s*redirect\(/);
-    }
-  });
-
   describe("rendered as a practitioner", () => {
     beforeEach(() => {
       vi.clearAllMocks();

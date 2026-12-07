@@ -66,7 +66,7 @@ vi.mock("@/lib/sms/send-appointment", () => ({ sendBookingConfirmationSmsToClien
 
 import { bookAppointmentForClientAction } from "@/app/(app)/calendar/actions";
 import { fetchSlotsForClientBookingAction } from "@/app/(app)/clients/[id]/booking-actions";
-import { CLIENT_FALLBACK, LEAKY_PRACTITIONERS, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
+import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 
 function bookFor(target = "B") {
   const form = new FormData();
@@ -227,7 +227,7 @@ describe("staff booking remains available while studio-managed mode is on",()=>{
 // email address to the client; the client sees "your practitioner" instead. The
 // practitioner's OWN notification still reaches their address.
 describe("HON-48 internal booking: the client confirmation never names the practitioner by email", () => {
-  it.each(LEAKY_PRACTITIONERS)("display name %s", async (_label, displayName) => {
+  it.each(LEAKY_CALL_SITE)("display name %s", async (_label, displayName) => {
     booking.assigned = { ...booking.assigned, display_name: displayName as string, email: PRACTITIONER_EMAIL };
     expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment" });
     const payload = (booking.clientEmail.mock.calls as unknown as Array<[Record<string, unknown>]>)[0][0];

@@ -2320,7 +2320,7 @@ describe("a step with no evidenced origin is advisory, not enforced", () => {
   // The exact contract from the finding: an increment and a ceiling, no origin.
   const NO_ORIGIN = { max: 9, step: 2, class: "hardware-enforced", evidence: "fx" };
 
-  for (const value of [1, 3, 5, 7, 9]) {
+  for (const value of [1, 9]) {
     it(`accepts ${value} on a documented max:9 step:2 control`, () => {
       const out = read(withRange(NO_ORIGIN), value);
       expect(

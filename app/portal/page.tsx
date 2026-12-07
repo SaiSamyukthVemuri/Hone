@@ -46,25 +46,6 @@ import {
 import { PortalPaymentMethodForm } from "./PortalPaymentMethodForm";
 import { PortalCardOnFileCard } from "./PortalCardOnFileCard";
 
-// Authenticated client portal home.
-//
-// Resolves the portal session server-side. No session → redirect to
-// /portal/login. With session → render only client-safe surfaces:
-//   * greeting with first name
-//   * upcoming appointments (date / time / service / Manage button)
-//   * intake status (link if outstanding, "complete" badge otherwise)
-//   * studio cancellation + no-show policies
-//
-// What this page deliberately does NOT render (defence-in-depth so a
-// future contributor cannot widen the surface by accident):
-//   * practitioner notes, treatment plan internals, charting,
-//     session blocks, audit logs, SMS logs, payment / card details,
-//     any other client's data, archived client data.
-//
-// Every piece of data here comes from lib/portal/queries.ts, which is
-// scoped to the resolved (studioId, clientId) and never touches the
-// columns or tables those surfaces would require.
-
 export const metadata: Metadata = { title: "Client portal", robots: { index: false, follow: false } };
 
 export default async function PortalHomePage({ searchParams }: { searchParams?: Promise<{ view?: string | string[] }> }) {
@@ -77,7 +58,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   const { session } = access;
   const identity = await getPortalIdentity(session.studioId, session.clientId).catch(() => undefined);
   if (identity === undefined) return <PortalIdentityUnavailable />;
-  // The client can also be archived between the session read and identity read.
   if (identity === null) redirect("/portal/login");
 
   const [
@@ -94,31 +74,14 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     getPortalUpcomingAppointments(session.studioId, session.clientId),
     getPortalIntakeStatus(session.studioId, session.clientId),
     getPortalUpcomingPreCare(session.studioId, session.clientId),
-    // Migration 0053: secure portal messages from the studio.
-    // Scoped to this session's (studioId, clientId) at the query
-    // layer; the action that marks them reviewed is similarly
-    // scoped so a forged message id from another row cannot be
-    // acknowledged from this session.
     getPortalMessagesForClient(session.studioId, session.clientId),
-    // PR #129 (migration 0054): client replies to the visible
-    // messages above. Same scope guarantee at the query layer; the
-    // reply action additionally re-checks the parent message
-    // (studio_id, client_id, message_id) + the current client's
-    // archived_at IS NULL before inserting.
     getPortalRepliesForClient(session.studioId, session.clientId),
-    // PR #134 (migration 0057): consent / e-sign foundation. Active
-    // templates for this studio + the latest signature per template
-    // for this client. Studios with no active templates render no
-    // section; templates the client has already signed render as a
-    // "Signed" badge under "Recently signed" instead of the
-    // unsigned "Forms to review" block.
     checkActiveConsentTemplatesForPortal(session.studioId).catch(() => ({ status: "unavailable" as const })),
     getLatestSignaturesByTemplateForPortal(
       session.studioId,
       session.clientId,
     ).catch(() => null),
   ]);
-  // A failed read is shown as such, never as "no forms"; a successful empty read still renders no section.
   const consentFormsUnavailable = consentTemplatesCheck.status === "unavailable" || signatureRead == null;
   const consentSignaturesByTemplate = signatureRead ?? new Map<string, PortalSignatureSummary>();
   const consentTemplates = consentTemplatesCheck.status === "ok" && signatureRead != null
@@ -126,15 +89,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   const unsignedConsentTemplates = consentTemplates.filter((t) => {
     const sig = consentSignaturesByTemplate.get(t.id);
     if (!sig) return true;
-    // PR #170. Out-of-date card_authorization re-surfaces in the
-    // Review and sign block so the existing PortalConsentForms UI
-    // and createConsentSignatureAction handle the re-sign without
-    // a new form path. We special-case card_authorization here
-    // because that is the only form that ALSO gates a downstream
-    // money-related action (Add Card / future live charges); a
-    // treatment_consent or photo_consent edit by the studio does
-    // not force a re-sign in v1 to avoid annoying every client
-    // every time the studio tweaks wording.
     if (
       t.form_type === "card_authorization" &&
       sig.template_version !== t.version
@@ -147,17 +101,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     consentSignaturesByTemplate.has(t.id),
   );
 
-  // PR #135. Card-on-file Phase 1 portal section gating.
-  //   * activeCard:          current saved card (null = none)
-  //   * cardAuthTemplate:    studio's active card_authorization
-  //                          template (null = owner has not set
-  //                          one up yet)
-  //   * cardAuthSigned:      whether this client already signed it
-  //                          at any version
-  //   * publishableKey:      resolved via the gate; ok=false
-  //                          surfaces the calm unavailable copy
-  // We reuse consentTemplates (already loaded above) so this block
-  // adds at most one DB hit for the active-card lookup.
   const activeCard = await readActiveCardForStudioClient(
     session.studioId,
     session.clientId,
@@ -165,29 +108,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   const cardAuthTemplate =
     consentTemplates.find((t) => t.form_type === "card_authorization") ??
     null;
-  // PR #170. The card_authorization signature must match the CURRENT
-  // live template version. A signature against a historical body
-  // (e.g. the production "test" placeholder shipped before PR #170)
-  // does NOT unlock the Add Card surface once an owner has updated
-  // the template via Settings -> Consent forms (which bumps the
-  // version via updateConsentTemplateAction's
-  // existing.version + 1 rule). Three states surface in the portal:
-  //
-  //   cardAuthSignedCurrent  -- happy path; Add Card eligible.
-  //   cardAuthOutOfDate      -- signature exists at an older version;
-  //                             portal renders the dedicated re-sign
-  //                             block (showCardAuthorizationOutOfDate)
-  //                             AND surfaces the live template in the
-  //                             unsigned-templates list so the
-  //                             existing Review and sign flow handles
-  //                             the re-sign without a new form path.
-  //   <neither>              -- never signed; PR #158 placeholder
-  //                             (showCardAuthorizationNeeded) handles
-  //                             the unsigned case as before.
-  //
-  // The Map value carries template_version because
-  // getLatestSignaturesByTemplateForPortal selects it (see
-  // lib/consent/queries.ts:PortalSignatureSummary).
   const cardAuthSignatureSummary =
     cardAuthTemplate != null
       ? consentSignaturesByTemplate.get(cardAuthTemplate.id) ?? null
@@ -201,15 +121,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     cardAuthSignatureSummary != null &&
     cardAuthSignatureSummary.template_version !== cardAuthTemplate.version;
   const publishableKeyResolution = await resolveStudioPublishableKey(session.studioId);
-  // PR #323: the deployment mode, so client-facing card-authorization copy is
-  // accurate. In test env this is false (existing "no live card" copy shows);
-  // in live env (after #324) the live wording shows. NOTE (docs/16): the live
-  // card-authorization wording requires legal/accounting sign-off before #324.
   const stripeLivemode = inferStripeLivemode();
-  // Group replies by parent message_id once so each <article> render
-  // does not re-filter the full array. We deliberately do NOT pass
-  // replies straight into the message render: an empty group is
-  // valid and equivalent to "no replies yet under this message".
   const repliesByMessageId = new Map<string, typeof replies>();
   for (const r of replies) {
     const list = repliesByMessageId.get(r.message_id) ?? [];
@@ -219,10 +131,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
 
   const { client, studio } = identity;
 
-  // Postcare resolves from studio-level fields, the same source the
-  // postcare email already reads. We deliberately do NOT pull
-  // service.postcare or any practitioner-side notes; postcare is
-  // studio-scoped by Chloe's design and this surface honours that.
   const postcareSections: ReadonlyArray<{
     heading: string;
     text: string;
@@ -245,21 +153,12 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   const hasPostcare = postcareSections.length > 0;
   const showCareSection = hasPreCare || hasPostcare;
 
-  // Contact button: rendered only when the studio has configured a
-  // contact email. We never hardcode a personal address and the
-  // mailto: is never built from a missing value.
   const contactEmail = studio.postcareContactEmail?.trim() || null;
   const contactSubject = `Question about my ${studio.name} appointment`;
   const contactHref = contactEmail
     ? `mailto:${contactEmail}?subject=${encodeURIComponent(contactSubject)}`
     : null;
 
-  // PR #136. Two-zone information architecture. The portal is now
-  // organised around "Needs you" (pending actions rendered inline)
-  // and "Your info" (compact reference cards). The booleans below
-  // partition the existing data shape (no new queries) so each
-  // surface either is rendered inline in Needs you or appears in a
-  // compact summary form in Your info. Nothing is double-rendered.
   const unreviewedMessages = messages.filter(
     (m) => m.client_reviewed_at == null,
   );
@@ -269,53 +168,17 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   const hasIntakeAction = intake.kind === "outstanding";
   const hasUnsignedForms = unsignedConsentTemplates.length > 0;
   const hasUnreviewedMessages = unreviewedMessages.length > 0;
-  // Add card surfaces in Needs you only when:
-  //   * studio has an active card_authorization template, AND
-  //   * this client has signed it, AND
-  //   * no active card is currently on file, AND
-  //   * the publishable key gate resolved to ok.
-  // The "authorization not signed" state is handled by the unsigned
-  // forms block above (the card_authorization template itself is in
-  // unsignedConsentTemplates), AND PR #158 adds a calm placeholder
-  // immediately below explaining that signing the form unlocks the
-  // Add card surface. We do not surface a duplicate payment form
-  // until the signature is in place.
   const showAddCardInNeedsYou =
     cardAuthTemplate != null &&
     cardAuthSignedCurrent &&
     activeCard === null &&
     publishableKeyResolution.ok;
-  // PR #158. Calm "Card authorization needed before adding a card"
-  // placeholder. Sits inside Needs you between the unsigned-forms
-  // block and the actual Add card surface. Visible only when:
-  //   * studio has an active card_authorization template, AND
-  //   * this client has NOT yet signed it, AND
-  //   * no active card is currently on file
-  // Chloe's smoke test feedback: "I don't know how to add a card.
-  // It should give you instructions." The unsigned form is already
-  // listed in the Review and sign block, but a calm card-section
-  // placeholder makes the implication ("sign that form to unlock
-  // Add card") visually obvious and tells the client no charge
-  // will be made.
   const showCardAuthorizationNeeded =
     cardAuthTemplate != null &&
     cardAuthSignatureSummary == null &&
     activeCard === null;
-  // PR #170. Dedicated "card authorization was updated; please
-  // re-sign" block. Distinct from showCardAuthorizationNeeded
-  // (never signed) so the copy can be specific: the client did
-  // sign an earlier version, the wording was updated, and they
-  // need to re-sign the current version before any new card can
-  // be saved or any fee can be prepared. Visible only when no
-  // active card is on file; if an active card already exists,
-  // the practitioner-side PaymentMethodCard surfaces the
-  // out-of-date state to the owner instead (the card remains
-  // usable for legacy purposes but new live charges are gated).
   const showCardAuthorizationOutOfDate =
     cardAuthOutOfDate && activeCard === null;
-  // Compact informational message rendered only when payment-method
-  // is relevant but cannot be added because no active template
-  // exists. Avoids shouting at every client.
   const showNoPaymentTemplateNote =
     !consentFormsUnavailable && cardAuthTemplate == null && activeCard === null;
   const hasNeedsYou =
@@ -328,29 +191,11 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     || showCardAuthorizationNeeded
     || showCardAuthorizationOutOfDate;
 
-  // EMERG-PORTAL-REBOOK-01. Both reads are scoped by `session.studioId` — the
-  // value the session resolved — and neither takes a slug, a client id or
-  // anything else this page could have been handed by a browser.
-  //
-  // THEY ARE ADMIN-SCOPED BECAUSE THE PORTAL IS A SEPARATE REALM. Migration
-  // 0173 restricts `services` SELECT to authenticated studio MEMBERS, and a
-  // portal client is not one, so the RLS-bound `getActiveServices` returns an
-  // EMPTY LIST here rather than an error — which is how a returning client ends
-  // up shown a booking surface with nothing in it. See
-  // lib/portal/queries.ts:getPortalBookableServices.
   const [rebookServices, bookingWindow, rebookBookable] = await Promise.all([
     getPortalBookableServices(session.studioId, session.clientId),
     getPortalBookingWindow(session.studioId),
-    // The SAME public-readiness predicate the actions and the appointment
-    // command enforce. Without it this page can render a booking card for a
-    // studio whose every offered time the command would refuse — the card would
-    // load, show times, and fail on submit. Asking here means the absence is
-    // stated up front instead.
     getPortalBookingReadiness(session.studioId),
   ]);
-  // NULL IS A FAILED READ, NOT AN EMPTY MENU. The two states render different
-  // copy below, because "this studio offers nothing" and "we could not ask" are
-  // different facts and only the first may be shown as an absence.
   const rebookReadFailed =
     rebookServices == null || bookingWindow == null || rebookBookable == null;
   const rebookTimezone = bookingWindow?.timezone ?? studio.timezone;
@@ -373,25 +218,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           Hello, {client.firstName}.
         </h1>
       </div>
-      {/* PR #159 introduced this top-right cluster so the
-          client can see Email + Sign out without scrolling.
-          PR #166 flips the cluster from flex-col to flex-row
-          because Chloe's smoke test surfaced that Sign out
-          stacked BELOW Email Willow read like a secondary
-          affordance of Email rather than a peer action. The
-          row layout keeps both controls visibly anchored to
-          the top-right corner with Sign out as the rightmost
-          element. items-center keeps the underline-only Sign
-          out vertically aligned with the bordered Email
-          button; gap-4 matches the visual breathing room PR
-          #159 used between the two controls. On narrow
-          viewports the outer header still carries flex-wrap,
-          so the right cluster moves below the heading
-          without breaking. The Email button only renders
-          when the studio has a postcare contact email on
-          file (the same gate the bottom Need help block
-          used before PR #159); the bottom block is gone to
-          avoid duplicating the affordance. */}
       <div className="flex flex-row items-center gap-4">
         {contactHref && (
           <a
@@ -508,17 +334,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
               <p className="text-[15px] font-medium text-[#0A0A0A]">
                 Review and sign forms
               </p>
-              {/* PortalConsentForms is a client component that
-                  handles the read-then-sign drawer inline. After
-                  a successful sign the server-side
-                  revalidatePath('/portal') reruns the parent so
-                  the just-signed template moves out of this
-                  block automatically. No duplicate card is
-                  rendered lower on the page.
-                  PR #158: section now carries id="forms-to-sign"
-                  so the "Card authorization needed" placeholder
-                  below can deep-link the client straight to the
-                  signing surface via a fragment URL. */}
               <PortalConsentForms
                 templates={unsignedConsentTemplates.map(
                   withRenderedTemplateHash,
@@ -608,16 +423,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
             </section>
           )}
 
-          {/* PR #158. Card authorization needed placeholder. Calm
-              card-section block that explains the gating implication
-              the unsigned form above carries: card-on-file is locked
-              until the client signs Card authorization. Avoids the
-              prior failure mode where Chloe (and by extension real
-              clients) opened the portal, saw the unsigned form
-              separately, and never connected the dots that signing
-              it unlocks the Add card surface. Carries an explicit
-              "review card authorization" link that deep-links to
-              the Review and sign forms block above. */}
           {showCardAuthorizationNeeded && (
             <section id="portal-payment" className="flex flex-col gap-3">
               <p className="text-[15px] font-medium text-[#0A0A0A]">
@@ -653,20 +458,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
             </section>
           )}
 
-          {/* PR #170. Dedicated "re-sign updated card
-              authorization" state. Reached when the client signed
-              a historical version of the card_authorization
-              template and the studio has since updated the
-              wording (which bumps the version via the existing
-              Settings -> Consent forms edit path). The block
-              intentionally names the consequence in plain terms
-              ("until you sign the new version") and deep-links
-              to the same #forms-to-sign anchor as the
-              authorization-needed block; the card_authorization
-              template is added back into unsignedConsentTemplates
-              above so the existing Review and sign UI accepts
-              the re-sign and lands a new signature row at the
-              current version. */}
           {showCardAuthorizationOutOfDate && (
             <section id="portal-payment" className="flex flex-col gap-3">
               <p className="text-[15px] font-medium text-[#0A0A0A]">
@@ -707,11 +498,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
               <p className="text-[15px] font-medium text-[#0A0A0A]">
                 Add payment method
               </p>
-              {/* PR #158. Supporting line clarifies the state for the
-                  client who just signed Card authorization and is
-                  now seeing the card form appear. The "No charge"
-                  reassurance mirrors the placeholder above so the
-                  two surfaces tell the same story end to end. */}
               <p
                 className="text-[14px] leading-relaxed"
                 style={{ color: "#3F3F3F" }}
@@ -1030,23 +816,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
               >
                 Completed forms
               </h3>
-              {/* PR #159. Chloe's smoke-test feedback: signed forms
-                  looked like they were clickable, but the row had
-                  no destination because there is no signed-form
-                  viewer yet. Two changes:
-                    * Heading renamed Signed forms -> Completed
-                      forms so the row reads like a record, not a
-                      link.
-                    * Row styling drops the heavy border + lifts
-                      the background tone so the list no longer
-                      mimics the actionable Needs-you cards.
-                  Caption verb changes Signed -> Completed for the
-                  same reason. Photo-consent denied/granted rows
-                  keep their explicit response prefix because the
-                  response itself is the record. A viewable copy
-                  of the signed form is a future PR; the placeholder
-                  footnote at the bottom of the section sets the
-                  expectation honestly without overclaiming. */}
               <ul className="flex flex-col">
                 {signedConsentTemplates.map((t) => {
                   const sig = consentSignaturesByTemplate.get(t.id)!;
@@ -1130,14 +899,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           >
             Payment method
           </h3>
-          {/* PR #158. Calm State A copy: the studio has not
-              enabled the card-on-file feature at all (no
-              active card_authorization template exists yet).
-              Distinct from the "authorization needed" placeholder
-              in Needs you, which fires when the template exists
-              but the client has not signed it. Wording avoids
-              Stripe jargon since the client cannot act on this
-              state. */}
           <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
             Card setup is not available yet: the studio has not activated its card authorization form. Please contact the studio if you have a question about payment.
           </p>

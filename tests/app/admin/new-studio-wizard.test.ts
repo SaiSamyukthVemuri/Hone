@@ -28,10 +28,10 @@ const MIDDLEWARE = read("lib/supabase/middleware.ts");
 describe("operator-only access (reuses the existing isAdmin gate)", () => {
 
   it("the create action re-checks isAdmin server-side BEFORE any write", () => {
-    expect(ACTION_CODE).toMatch(/if \(!user \|\| !isAdmin\(user\.email\)\)/);
+    expect(ACTION_CODE).toMatch(/if \(!user \|\| !isAdmin\(user\)\)/);
     expect(ACTION_CODE).toMatch(/throw new Error\("Not authorized\."\)/);
     // The isAdmin check must come before the service-role client is created.
-    const gateIdx = ACTION_CODE.indexOf("isAdmin(user.email)");
+    const gateIdx = ACTION_CODE.indexOf("isAdmin(user)");
     const adminIdx = ACTION_CODE.indexOf("createAdminClient()");
     expect(gateIdx).toBeGreaterThan(-1);
     expect(adminIdx).toBeGreaterThan(gateIdx);
@@ -109,7 +109,7 @@ describe("PR #253 invite-only gate stays closed for non-operators", () => {
   it("middleware exempts /admin ONLY for isAdmin operators, still gating others to /no-access", () => {
     expect(MIDDLEWARE).toMatch(/from "@\/lib\/admin"/);
     expect(MIDDLEWARE).toMatch(/isAdminRoute/);
-    expect(MIDDLEWARE).toMatch(/isAdminRoute && isAdmin\(user\.email\)/);
+    expect(MIDDLEWARE).toMatch(/isAdminRoute && isAdmin\(user\)/);
     // The no-studio -> /no-access redirect is still present for everyone else.
     expect(MIDDLEWARE).toMatch(/url\.pathname = "\/no-access"/);
     expect(MIDDLEWARE).toMatch(/\.from\("practitioners"\)/);

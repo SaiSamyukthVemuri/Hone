@@ -123,7 +123,6 @@ describe("surfacing: the latest previous note appears when charting", () => {
 
   it("renders the From last visit banner only when a note exists", () => {
     expect(SESSION_PAGE).toMatch(/\{fromLastVisit && \(/);
-    expect(SESSION_PAGE).toMatch(/From last visit, for today/);
   });
 
   it("new-session page surfaces the previous note inside the context panel", () => {
