@@ -15,7 +15,7 @@ export const BASELINE_PATH = fileURLToPath(new URL("./lane-time-baseline.json", 
 // Constraint: a lane total also fails only above the upper quartile, for the same speed-up reason.
 // Constraint: a lane at or under its baseline in raw seconds is never over budget (PR #2107 review).
 // Constraint: an unmeasured runner leaves a lane above the band unjudged, as it reads as a slow runner.
-// Constraint: one Playwright test moved up to 38 s in green Dec 2026 runs; a small lane needs 40 s.
+// Constraint: counting a retried test's passing attempt only, green runs moved one test up to 38 s.
 export const POLICY = Object.freeze({
   threshold: 0.2,
   floorSeconds: 1,

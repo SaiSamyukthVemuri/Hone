@@ -361,8 +361,9 @@ median judges the lane total. The upper quartile judges each Vitest file, and a
 failing lane total must exceed it too; it is floored at the band but never capped,
 since a cap only makes a red easier. Two hard gates hold whatever those readings say:
 a lane at or under its baseline in raw seconds is never over budget, and a lane with
-a small baseline needs more excess than any one Playwright test moved in green runs,
-so google and mobile fail only when slowed by most of their own length. Known limits:
+a small baseline needs more excess than any one Playwright test moved in green runs
+when a retried test counts only its passing attempt, so google and mobile fail only
+when slowed by most of their own length. Known limits:
 a PR that speeds up most of a lane's files while the lane stays slower in raw seconds
 can still make unchanged files read slow; on a runner faster than the baseline's, a
 slowdown smaller than the runner's saving passes; a slowdown spread over more than a
