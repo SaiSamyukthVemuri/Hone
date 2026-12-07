@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 304,
-    "last": "0432_studio_taxes.sql",
-    "sha256": "7b085c7f083147597359d73f95f59d4a9990f1cbe267133b808907523046eab3"
+    "count": 305,
+    "last": "0443_payment_refund_failure_reviews.sql",
+    "sha256": "5a0a0ffa67477101613f98468b1c7fce34faa888950c031ec42e1634c0b13cf8"
   },
   "public": {
     "tables": [
@@ -78,6 +78,7 @@
       "payment_charge_attempts",
       "payment_consents",
       "payment_recovery_tokens",
+      "payment_refund_failure_reviews",
       "payment_refund_reviews",
       "payment_refunds",
       "pending_booking_payment_sessions",
@@ -375,6 +376,7 @@
       "get_disputes_for_studio",
       "get_live_studio_sms_sender_registration_state",
       "get_payment_audit_for_appointment",
+      "get_payment_refund_failure_reviews",
       "get_refunds_for_appointment",
       "get_releasable_studio_sms_claim",
       "get_studio_payment_settings_display",
@@ -428,6 +430,7 @@
       "lookup_payment_recovery_token",
       "mark_appointment_complete",
       "mark_appointment_no_show",
+      "mark_payment_refund_reviewed",
       "mark_session_cleaned",
       "mark_session_finalization_failed",
       "mark_session_payment_method_saved",
@@ -464,6 +467,7 @@
       "payment_charge_attempts_money_immutable",
       "payment_charge_attempts_touch_updated_at",
       "payment_charge_attempts_visit_bill_guard",
+      "payment_refund_failure_reviews_guard",
       "payment_refund_money",
       "payment_refund_reviews_cover",
       "payment_refund_reviews_guard",
