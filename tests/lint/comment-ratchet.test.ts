@@ -76,6 +76,19 @@ describe("comment census", () => {
     expect(fileComments("x.sql", "do $$ begin perform 1; -- yes\nend $$;\n")).toHaveLength(1);
   });
 
+  it("consumes backslash escapes inside PostgreSQL E'' strings", () => {
+    expect(fileComments("x.sql", "select E'it\\'s -- literal text\\nlast'; -- real\n").map((c) => c.text.trim())).toEqual(["real"]);
+    expect(fileComments("x.sql", "select 'a\\'; -- real\n").map((c) => c.text.trim())).toEqual(["real"]);
+  });
+
+  it("never rewrites SQL: the ratchet counts it, people retire it", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "comment-sql-"));
+    const code = "select 1; -- why\n";
+    writeFileSync(path.join(dir, "a.sql"), code);
+    expect(() => applyDeletions(dir, [{ file: "a.sql", frozen: false, parts: fileComments("a.sql", code) }])).toThrow(/refusing to rewrite SQL/);
+    expect(readFileSync(path.join(dir, "a.sql"), "utf8")).toBe(code);
+  });
+
   it("reads SQL line, nested block and quoted text correctly", () => {
     const code = "select '-- not' as a; -- yes\n/* yes /* nested */ still */ select 1;";
     expect(fileComments("x.sql", code)).toHaveLength(2);

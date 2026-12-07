@@ -130,9 +130,11 @@ function sqlComments(code) {
       const close = code.indexOf(tag, i + tag.length);
       i = close === -1 ? code.length : close + tag.length;
     } else if (ch === "'" || ch === '"') {
+      const escapes = ch === "'" && /[Ee]/.test(code[i - 1] ?? "") && !/[A-Za-z0-9_$]/.test(code[i - 2] ?? "");
       i++;
       while (i < code.length) {
-        if (code[i] === ch && code[i + 1] === ch) i += 2;
+        if (escapes && code[i] === "\\") i += 2;
+        else if (code[i] === ch && code[i + 1] === ch) i += 2;
         else if (code[i] === ch) break;
         else i++;
       }

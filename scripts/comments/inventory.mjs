@@ -64,6 +64,7 @@ export function applyDeletions(root, blocks) {
   const byFile = new Map();
   for (const b of blocks) {
     if (b.frozen) throw new Error(`refusing to edit frozen file ${b.file}`);
+    if (b.file.endsWith(".sql")) throw new Error(`refusing to rewrite SQL (${b.file}): SQL comments are counted by the ratchet but retired by hand`);
     if (!byFile.has(b.file)) byFile.set(b.file, []);
     byFile.get(b.file).push(...b.parts);
   }
