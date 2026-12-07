@@ -694,6 +694,36 @@ describe("P1-1. services come from the portal-authorized admin read", () => {
     expect(sessions).toMatch(/\.in\("session_id",\s*ids\)\.is\("deleted_at",\s*null\)/);
     // Imported treatment memories never establish a client (0089).
     expect(helper).not.toMatch(/imported_treatment_memories/);
+    // NO-SHOW CONFLICT (Sam, 7 Dec): sessions linked to a no_show appointment are dropped.
+    expect(sessions).toMatch(/\.select\("id, appointment_id"\)/);
+    expect(sessions).toMatch(/\.eq\("status",\s*"no_show"\)\s*\.in\("id",\s*linked\)/);
+    // EXACT, NO CAP: the sessions walk pages with range until the history ends;
+    // a full window is never answered "unavailable".
+    expect(sessions).toMatch(/\.range\(from,/);
+    expect(helper).not.toMatch(/window_full/);
+    // NEGATIVE CONTROL: the removed capped read is caught by the line above.
+    expect(`return { ok: false, code: "session_window_full" }`).toMatch(/window_full/);
+  });
+
+  it("the rule only gates a NEW free consultation: it writes nothing, and the existing-booking doors never consult it", () => {
+    const helper = codeOnly(
+      queries.slice(
+        queries.indexOf("async function readClientEstablished"),
+        queries.indexOf("export function pickPortalBookableService"),
+      ),
+    );
+    const writes = /\.(insert|update|upsert|delete|rpc)\(/;
+    expect(helper).not.toMatch(writes);
+    expect(`admin.from("appointments").update({ status: "cancelled" })`).toMatch(writes);
+    const upcoming = codeOnly(
+      queries.slice(
+        queries.indexOf("export async function getPortalUpcomingAppointments"),
+        queries.indexOf("export async function getPortalUpcomingPreCare"),
+      ),
+    );
+    for (const src of [upcoming, codeOnly(read("app/cancel/[token]/actions.ts")), codeOnly(read("app/manage/[token]/actions.ts"))]) {
+      expect(src).not.toMatch(/getPortalBookableServices|readClientEstablished/);
+    }
     // And the portal page and actions pass the SESSION's client, never a form value.
     expect(codeOnly(portalPage)).toMatch(/getPortalBookableServices\(session\.studioId,\s*session\.clientId\)/);
   });

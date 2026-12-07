@@ -308,6 +308,7 @@ function makeChain(table: string) {
     },
     order: self,
     limit: self,
+    range: self,
     is: (col: string, val: unknown) => {
       filters[col] = val;
       return chain;

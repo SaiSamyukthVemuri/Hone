@@ -105,7 +105,7 @@ import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 //     narrower rule that does reach this surface is EMERG-01's: a waitlisted
 //     studio's FREE CONSULTATION is cancel-only (env list, or an admission
 //     mode other than open) unless the session's client is ESTABLISHED (a
-//     completed appointment, or a charted non-void treatment session, here),
+//     completed appointment, or a valid charted treatment session, here),
 //     so the shared service loader
 //     (lib/portal/queries.ts:getPortalBookableServices) leaves it out. Every
 //     other service stays bookable here.

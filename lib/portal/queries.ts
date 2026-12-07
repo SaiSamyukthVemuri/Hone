@@ -633,7 +633,7 @@ export type PortalBookableService = {
  * came in through the waitlist and cancelled) re-booking the front door
  * without a fresh invitation. An ESTABLISHED client keeps the free
  * consultation in the portal; see `readClientEstablished` below for the rule
- * (a `completed` appointment, or a charted non-void treatment session, at this
+ * (a `completed` appointment, or a valid charted treatment session not on a no-show visit, at this
  * studio). A past `confirmed` booking alone never counts. The history is read
  * only when a service is actually in scope, and an unreadable history returns
  * null, never a menu.
@@ -734,31 +734,44 @@ export async function getPortalBookableServices(
   }));
 }
 
-/** How many of the client's newest live sessions are checked for charting. */
-const ESTABLISHED_SESSION_WINDOW = 100;
+/** Page size for the sessions walk (bounds each request's id list, not the answer). */
+const ESTABLISHED_SESSION_PAGE = 100;
 
 /**
- * Is the portal session's client ESTABLISHED at this studio? (Sam, 7 Dec.)
+ * Is the portal session's client ESTABLISHED at this studio? (Sam approved this
+ * rule on 7 Dec.)
  *
  * Established means EITHER
  *   (a) an appointment here with status `completed`. Only
  *       mark_appointment_complete sets it, and it writes an audit row; OR
- *   (b) a CHARTED treatment session here that is not voided: a `sessions` row
- *       with deleted_at IS NULL and record_status <> 'void' that holds at least
+ *   (b) a VALID CHARTED treatment session here: a `sessions` row with
+ *       deleted_at IS NULL and record_status <> 'void', NOT linked (0068
+ *       appointment_id) to an appointment marked `no_show`, that holds at least
  *       one live session block, electrolysis entry or laser entry. That is the
  *       charted-content rule of lib/sessions/charted-session.ts; an empty
  *       session row (start_session creates one the moment a modality is tapped)
  *       is not a treatment.
+ *
+ * NO-SHOW CONFLICT: a chart on a visit marked no_show contradicts that record,
+ * so it does not establish attendance until the record is corrected. A
+ * separate completed visit or a separate valid chart still qualifies.
  *
  * NEVER COUNTS: a past `confirmed` booking (not proof of attendance: it may be
  * an unrecorded no-show), `no_show`, `cancelled`, a future booking, and
  * imported treatment memories (0089: imported history "must NOT be treated as
  * charted-live-in-Hone clinical records").
  *
- * Every read is scoped to the session's studioId and clientId, selects ids
- * only (no clinical content), and the session reads run only when (a) did not
- * already answer. Any failed read, or a window of live sessions too full to
- * decide, is `{ ok: false }`: the caller shows "unavailable", never a menu.
+ * EXACT, NO CAP: the live sessions are walked page by page, newest first, until
+ * a valid chart is found or the history ends, so the answer does not depend on
+ * how many empty sessions the client has.
+ *
+ * Every read is scoped to the session's studioId (and clientId where the table
+ * has one; the linked-appointment and charting reads take only ids that came
+ * from that scoped sessions read), selects ids only (no clinical content), and
+ * the session reads run only when (a) did not already answer. This only gates
+ * OFFERING and BOOKING a new free consultation; it reads, and writes, nothing
+ * about the client's existing bookings. Any failed read is `{ ok: false }`: the
+ * caller shows "unavailable", never a menu.
  */
 async function readClientEstablished(
   admin: ReturnType<typeof createAdminClient>,
@@ -775,31 +788,47 @@ async function readClientEstablished(
   if (completed.error || !completed.data) return { ok: false, code: dbErrorCode(completed.error) };
   if (completed.data.length > 0) return { ok: true, established: true };
 
-  const sessions = await admin
-    .from("sessions")
-    .select("id")
-    .eq("studio_id", studioId)
-    .eq("client_id", clientId)
-    .is("deleted_at", null)
-    .neq("record_status", "void")
-    .order("started_at", { ascending: false })
-    .order("id", { ascending: true })
-    .limit(ESTABLISHED_SESSION_WINDOW);
-  if (sessions.error || !sessions.data) return { ok: false, code: dbErrorCode(sessions.error) };
-  const ids = sessions.data.map((s) => s.id as string);
-  if (ids.length === 0) return { ok: true, established: false };
+  for (let from = 0; ; from += ESTABLISHED_SESSION_PAGE) {
+    const sessions = await admin
+      .from("sessions")
+      .select("id, appointment_id")
+      .eq("studio_id", studioId)
+      .eq("client_id", clientId)
+      .is("deleted_at", null)
+      .neq("record_status", "void")
+      .order("started_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, from + ESTABLISHED_SESSION_PAGE - 1);
+    if (sessions.error || !sessions.data) return { ok: false, code: dbErrorCode(sessions.error) };
+    const page = sessions.data as Array<{ id: string; appointment_id: string | null }>;
 
-  const charted = await Promise.all(
-    (["session_blocks", "electrolysis_entries", "laser_entries"] as const).map((table) =>
-      admin.from(table).select("id").in("session_id", ids).is("deleted_at", null).limit(1),
-    ),
-  );
-  const failed = charted.find((r) => r.error || !r.data);
-  if (failed) return { ok: false, code: dbErrorCode(failed.error) };
-  if (charted.some((r) => (r.data ?? []).length > 0)) return { ok: true, established: true };
-  // A full window with no charting cannot prove there is none further back.
-  if (ids.length >= ESTABLISHED_SESSION_WINDOW) return { ok: false, code: "session_window_full" };
-  return { ok: true, established: false };
+    // Drop sessions whose linked appointment is marked no_show.
+    const linked = [...new Set(page.map((s) => s.appointment_id).filter((id): id is string => !!id))];
+    let noShow = new Set<string>();
+    if (linked.length > 0) {
+      const conflicts = await admin
+        .from("appointments")
+        .select("id")
+        .eq("studio_id", studioId)
+        .eq("status", "no_show")
+        .in("id", linked);
+      if (conflicts.error || !conflicts.data) return { ok: false, code: dbErrorCode(conflicts.error) };
+      noShow = new Set(conflicts.data.map((a) => a.id as string));
+    }
+    const ids = page.filter((s) => !s.appointment_id || !noShow.has(s.appointment_id)).map((s) => s.id);
+
+    if (ids.length > 0) {
+      const charted = await Promise.all(
+        (["session_blocks", "electrolysis_entries", "laser_entries"] as const).map((table) =>
+          admin.from(table).select("id").in("session_id", ids).is("deleted_at", null).limit(1),
+        ),
+      );
+      const failed = charted.find((r) => r.error || !r.data);
+      if (failed) return { ok: false, code: dbErrorCode(failed.error) };
+      if (charted.some((r) => (r.data ?? []).length > 0)) return { ok: true, established: true };
+    }
+    if (page.length < ESTABLISHED_SESSION_PAGE) return { ok: true, established: false };
+  }
 }
 
 /**
