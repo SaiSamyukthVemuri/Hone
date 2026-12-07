@@ -126,6 +126,16 @@ describe("middleware session check", () => {
     expect(requested).not.toContain("/rest/v1/practitioners");
   });
 
+  it("a polled API route skips the membership read, but still needs a valid session", async () => {
+    const res = await go("/api/calendar/change-fingerprint", sessionCookie(tokenFor("user-1")));
+    expect(res.location).toBeNull();
+    expect(requested).not.toContain("/rest/v1/practitioners");
+    expect(requested).not.toContain("/auth/v1/user");
+
+    const anon = await go("/api/calendar/change-fingerprint", "");
+    expect(new URL(anon.location!).pathname).toBe("/login");
+  });
+
   it("sends a request with no session to /login", async () => {
     const res = await go("/clients", "");
 

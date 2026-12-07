@@ -4,6 +4,12 @@ import { isAdmin } from "@/lib/admin";
 import { isDeskEnabled, isDeskPath } from "@/lib/desk/flag";
 import { RETURN_TO_COOKIE, RETURN_TO_COOKIE_MAX_AGE_SECONDS, returnToKeyFor } from "@/lib/auth/return-to";
 
+// Security: polled routes that read membership themselves; tests/security/api-route-membership-guard.test.ts.
+export const MEMBERSHIP_CHECKED_BY_ROUTE: ReadonlySet<string> = new Set([
+  "/api/calendar/change-fingerprint",
+  "/api/notifications/summary",
+]);
+
 export async function updateSession(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
 
@@ -104,6 +110,7 @@ export async function updateSession(request: NextRequest) {
     user &&
     !isPublicRoute &&
     !isDeskRoute &&
+    !MEMBERSHIP_CHECKED_BY_ROUTE.has(pathname) &&
     pathname !== "/no-access" &&
     pathname !== "/accept-invitation"
   ) {
