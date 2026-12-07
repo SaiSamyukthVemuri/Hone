@@ -48,7 +48,7 @@ delete from public.platform_rollouts where key = 'machine_switches';
 alter table public.platform_rollouts drop constraint platform_rollouts_machine_switches_mode_check;
 alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
 alter table public.platform_rollouts
-  add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments'));
+  add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments', 'studio_taxes'));
 
 create or replace function public.apply_block_machine_identity(
   p_block_id           uuid,

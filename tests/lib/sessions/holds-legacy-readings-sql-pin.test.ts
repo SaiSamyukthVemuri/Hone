@@ -6,7 +6,7 @@ import {
   LEGACY_ENTRY_READING_COLUMNS,
   blockHoldsLegacyReadings,
 } from "@/lib/sessions/holds-legacy-readings";
-const SQL = readFileSync("supabase/migrations/0419_machine_switches.sql", "utf8");
+const SQL = readFileSync("supabase/migrations/0435_machine_switches.sql", "utf8");
 const FN = (() => {
   const i = SQL.indexOf("create or replace function public.block_holds_legacy_readings");
   expect(i).toBeGreaterThan(-1);

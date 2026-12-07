@@ -34,7 +34,7 @@ describe("reading the switches", () => {
     await expect(readStudioMachineSwitches(S, async () => { throw new Error("down"); })).resolves.toEqual({ kind: "failed" });
     await expect(readStudioMachineSettings(S, reads([]))).resolves.toBeNull();
   });
-  it("before 0419 is applied the command does not exist: that is OFF, not a failure, so this code can deploy ahead of the migration", async () => {
+  it("before 0435 is applied the command does not exist: that is OFF, not a failure, so this code can deploy ahead of the migration", async () => {
     for (const code of ["PGRST202", "42883"]) {
       await expect(readStudioMachineSwitches(S, reads(null, { message: "missing", code } as { message: string }))).resolves.toEqual({ kind: "off" });
     }

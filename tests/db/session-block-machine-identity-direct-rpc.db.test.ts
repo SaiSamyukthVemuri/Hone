@@ -208,7 +208,7 @@ describe("NEGATIVE CONTROL: the same calls, made as a signed-in member, are ACCE
     const src = (await adminQuery(
       `select p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname='public' and p.proname='apply_block_machine_identity'`,
     )).rows[0].prosrc as string;
-    const live = existsSync(join(root, "supabase/migrations/0419_machine_switches.sql")) ? coreFunctionSql("0419_machine_switches.sql") : BODY_0310;
+    const live = existsSync(join(root, "supabase/migrations/0435_machine_switches.sql")) ? coreFunctionSql("0435_machine_switches.sql") : BODY_0310;
     const inner = live.slice(live.indexOf("$$") + 2, live.lastIndexOf("$$"));
     expect(src).toBe(inner);
   });

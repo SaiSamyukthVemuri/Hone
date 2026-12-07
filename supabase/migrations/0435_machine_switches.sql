@@ -1,4 +1,5 @@
--- 0419 MACHINE SWITCHES (HON-81). Forward migration. Renumbered from #1780's unapplied 0366, which sat below the hosted max.
+-- 0435 MACHINE SWITCHES (HON-81). Forward migration. Renumbered from #1780's unapplied 0419 (before that 0366) so it runs after 0432; its
+-- platform_rollouts_key_check keeps every key on record before it, 0432's 'studio_taxes' included, and adds 'machine_switches'.
 -- Depends on the platform rollout control (0362) and the unspecified-machine placeholder (0385).
 --
 -- THE DATA SHAPE. One switch per studio and MODEL, and one studio DEFAULT that is always an enabled model.
@@ -26,12 +27,12 @@ set local lock_timeout = '5s';
 do $$
 begin
   if to_regclass('public.platform_rollouts') is null then
-    raise exception '0419: platform_rollouts (0362) is missing; refusing' using errcode = '55000';
+    raise exception '0435: platform_rollouts (0362) is missing; refusing' using errcode = '55000';
   end if;
 end $$;
 alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
 alter table public.platform_rollouts
-  add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments', 'machine_switches'));
+  add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments', 'studio_taxes', 'machine_switches'));
 alter table public.platform_rollouts
   add constraint platform_rollouts_machine_switches_mode_check check (key <> 'machine_switches' or mode in ('off', 'pilot'));
 insert into public.platform_rollouts (key) values ('machine_switches');

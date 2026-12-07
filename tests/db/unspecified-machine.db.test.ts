@@ -214,7 +214,7 @@ function groups1(pulse: string): string {
     ],
   }]);
 }
-describe("0419 x 0385: the xCell switched OFF and the rollout ON does not refuse MultiPlex on the placeholder", () => {
+describe("0435 x 0385: the xCell switched OFF and the rollout ON does not refuse MultiPlex on the placeholder", () => {
   let have = false;
   beforeAll(async () => {
     have = Boolean((await adminQuery(`select to_regclass('public.studio_machine_models') as t`)).rows[0].t);

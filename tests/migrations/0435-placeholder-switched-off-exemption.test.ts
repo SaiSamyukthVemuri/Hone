@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-const SQL = readFileSync("supabase/migrations/0419_machine_switches.sql", "utf8");
-describe("0419 switched-off refusal: the exemption is for the placeholder only", () => {
+const SQL = readFileSync("supabase/migrations/0435_machine_switches.sql", "utf8");
+describe("0435 switched-off refusal: the exemption is for the placeholder only", () => {
   const start = SQL.indexOf("-- THE PLACEHOLDER IS NEVER \"SWITCHED OFF\"");
   const end = SQL.indexOf("raise exception 'That machine is switched off for this studio.'", start);
   const guard = SQL.slice(start, end);

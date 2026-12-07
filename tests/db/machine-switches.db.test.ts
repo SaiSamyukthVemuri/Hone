@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
 import { blockHoldsLegacyReadings } from "../../lib/sessions/holds-legacy-readings";
-const SQL_PATH = "supabase/migrations/0419_machine_switches.sql";
+const SQL_PATH = "supabase/migrations/0435_machine_switches.sql";
 const KEY = "charting_new_view_xcell";
 const SWITCHES = "machine_switches";
 const PUR = "dectro-apilus:xcell-pur";
@@ -410,7 +410,7 @@ describe("the unspecified-machine placeholder is NOT a registered unit (0385 reb
     const err = await failure(setDefault(S.userId, S.studioId, "unspecified:xcell-pur"));
     expect(err, "a placeholder id is not a model").not.toBeNull();
   });
-  it("COMMAND CENSUS: every 0419 function that reads studio_machines excludes the placeholder by name; the default command and the read touch no unit at all", async () => {
+  it("COMMAND CENSUS: every 0435 function that reads studio_machines excludes the placeholder by name; the default command and the read touch no unit at all", async () => {
     const def = async (name: string) =>
       (await adminQuery(`select pg_get_functiondef(p.oid) as d from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = $1`, [name])).rows.map((r) => r.d as string).join("\n");
     for (const name of ["seed_studio_machine_settings", "studio_machines_enable_model_trigger", "set_studio_machine_model", "apply_block_machine_identity"]) {
@@ -793,7 +793,7 @@ describe("role gate, invoker lock, freeze as the lowest writing role", () => {
     expect((await blockIdentity(s.blockId)).machine_mode_key).toBe("thermolysis");
   });
   it("down: carries a rollout-Off refusal (the behavioural run is the manual down rehearsal: data checks fire first, so a populated test database cannot reach it)", () => {
-    const d = readFileSync("supabase/rollbacks/0419_machine_switches.down.sql", "utf8");
+    const d = readFileSync("supabase/rollbacks/0435_machine_switches.down.sql", "utf8");
     expect(d).toMatch(/platform_rollouts r where r\.key = 'machine_switches' and r\.mode <> 'off'/);
     expect(d).toMatch(/platform_rollout_studios s where s\.rollout_key = 'machine_switches'/);
     expect(d).toMatch(/rollout is not Off/);
@@ -884,7 +884,7 @@ describe("forced RLS, one readings definition, no deadlock", () => {
   });
 });
 describe("the down", () => {
-  const DOWN_PATH = "supabase/rollbacks/0419_machine_switches.down.sql";
+  const DOWN_PATH = "supabase/rollbacks/0435_machine_switches.down.sql";
   it("REFUSES while a block holds a Pur identity; nothing is dropped", async () => {
     const S = await seedOn("sw-down");
     const s = await seedSession(S);
@@ -904,13 +904,16 @@ describe("the down", () => {
       expect(f, table).toBeLessThan(d.indexOf(`drop table if exists public.${table};`));
     }
   });
-  it("removes the machine_switches rollout key and restores the 0394 key list exactly, after the tables are gone", () => {
+  it("removes the machine_switches rollout key and restores the 0432 key list exactly, after the tables are gone", () => {
     const d = readFileSync(DOWN_PATH, "utf8");
     const del = d.indexOf("delete from public.platform_rollouts where key = 'machine_switches';");
     expect(del).toBeGreaterThan(d.indexOf("drop table if exists public.studio_machine_models;"));
-    expect(d).toContain("add constraint platform_rollouts_key_check check (key in ('charting_new_view_xcell', 'front_desk', 'split_payments'));");
-    const prev = readFileSync("supabase/migrations/0394_visit_payment_commands.sql", "utf8");
-    expect(prev).toMatch(/'charting_new_view_xcell',\s*'front_desk',\s*'split_payments'/);
+    expect(rolloutKeys(d)).toEqual(rolloutKeys(readFileSync("supabase/migrations/0432_studio_taxes.sql", "utf8")));
+  });
+  it("keeps every rollout key 0432 allows and adds machine_switches, so a fresh chain applies past 0432", () => {
+    const prev = rolloutKeys(readFileSync("supabase/migrations/0432_studio_taxes.sql", "utf8"));
+    expect(prev).toContain("studio_taxes");
+    expect(rolloutKeys(readFileSync(SQL_PATH, "utf8"))).toEqual([...prev, "machine_switches"]);
   });
   it("restores the previous function body byte for byte (the down text carries it unchanged)", () => {
     const orig = readFileSync("supabase/migrations/0310_block_machine_identity_mode_contract.sql", "utf8");
@@ -919,3 +922,9 @@ describe("the down", () => {
     expect(readFileSync(DOWN_PATH, "utf8")).toContain(body);
   });
 });
+
+function rolloutKeys(sql: string): string[] {
+  const m = [...sql.matchAll(/add constraint platform_rollouts_key_check check \(key in \(([^)]*)\)\)/g)];
+  expect(m).toHaveLength(1);
+  return m[0][1].split(",").map((k) => k.trim().replace(/^'|'$/g, ""));
+}
