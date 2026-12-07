@@ -1,14 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
-
-// PR #254: internal New Studio Wizard. Source-pins the operator-only access,
-// the two service-role writes (studios + owner pending_invitation), and the
-// invariants that must not regress: NO direct practitioner insert, NO
-// Stripe calls, and the PR #253 invite-only gate stays closed for
-// non-operators. End-to-end behaviour is proven by
-// tests/db/new-studio-wizard.db.test.ts and e2e/new-studio-wizard.spec.ts.
-
 const ROOT = path.resolve(__dirname, "../../..");
 function read(rel: string): string {
   return readFileSync(path.join(ROOT, rel), "utf8");
@@ -19,57 +11,46 @@ function codeOnly(src: string): string {
     .filter((line) => !/^\s*\/\//.test(line))
     .join("\n");
 }
-
 const ACTION = read("app/admin/studios/new/actions.ts");
 const ACTION_CODE = codeOnly(ACTION);
 const PAGE = read("app/admin/studios/new/page.tsx");
 const MIDDLEWARE = read("lib/supabase/middleware.ts");
-
 describe("operator-only access (reuses the existing isAdmin gate)", () => {
-
   it("the create action re-checks isAdmin server-side BEFORE any write", () => {
     expect(ACTION_CODE).toMatch(/if \(!user \|\| !isAdmin\(user\)\)/);
     expect(ACTION_CODE).toMatch(/throw new Error\("Not authorized\."\)/);
-    // The isAdmin check must come before the service-role client is created.
     const gateIdx = ACTION_CODE.indexOf("isAdmin(user)");
     const adminIdx = ACTION_CODE.indexOf("createAdminClient()");
     expect(gateIdx).toBeGreaterThan(-1);
     expect(adminIdx).toBeGreaterThan(gateIdx);
   });
-
   it("reuses isAdmin from @/lib/admin — no new operator allowlist is introduced", () => {
     expect(ACTION).toMatch(/from "@\/lib\/admin"/);
     expect(ACTION).not.toMatch(/HONE_OPERATOR_EMAILS|OPERATOR_EMAILS/);
   });
 });
-
 describe("the wizard uses the existing privileged commands", () => {
   it("uses the service-role admin client for the privileged inserts", () => {
     expect(ACTION).toMatch(/from "@\/lib\/supabase\/admin-server"/);
     expect(ACTION_CODE).toMatch(/createAdminClient\(\)/);
   });
-
   it("inserts a studio (name, owner_email, slug, timezone)", () => {
     expect(ACTION_CODE).toMatch(/\.from\("studios"\)\s*\n?\s*\.insert\(/);
     expect(ACTION_CODE).toMatch(/owner_email:/);
     expect(ACTION_CODE).toMatch(/slug:/);
     expect(ACTION_CODE).toMatch(/timezone:/);
   });
-
   it("inserts an owner pending_invitation", () => {
     expect(ACTION_CODE).toMatch(/\.from\("pending_invitations"\)\s*\n?\s*\.insert\(/);
     expect(ACTION_CODE).toMatch(/role: "owner"/);
   });
-
   it("NEVER inserts a practitioners row directly (owner is provisioned at sign-in)", () => {
     expect(ACTION_CODE).not.toMatch(/\.from\("practitioners"\)/);
   });
-
   it("compensating-deletes the studio if the invitation insert fails (no orphan)", () => {
     expect(ACTION_CODE).toMatch(/if \(inviteErr\)/);
     expect(ACTION_CODE).toMatch(/\.from\("studios"\)\s*\n?\s*\.delete\(\)/);
   });
-
   it("records payment jurisdiction through the guarded command before inviting the owner", () => {
     const jurisdictionWrite = ACTION_CODE.indexOf('rpc("set_studio_payment_jurisdiction"');
     const inviteWrite = ACTION_CODE.lastIndexOf('.from("pending_invitations")');
@@ -79,14 +60,12 @@ describe("the wizard uses the existing privileged commands", () => {
     expect(ACTION_CODE).not.toMatch(/fee_cents|stripe|livemode|paymentIntents|require_card/i);
   });
 });
-
 describe("the wizard page is a safe internal surface", () => {
   it("is titled and subtitled for internal setup only, and is noindex", () => {
     expect(PAGE).toMatch(/New studio/);
     expect(PAGE).toMatch(/Create a studio and owner invitation\. Internal setup only\./);
     expect(PAGE).toMatch(/index: false/);
   });
-
   it("renders the required fields", () => {
     expect(PAGE).toMatch(/name="name"/);
     expect(PAGE).toMatch(/name="slug"/);
@@ -94,56 +73,28 @@ describe("the wizard page is a safe internal surface", () => {
     expect(PAGE).toMatch(/name="owner_email"/);
     expect(PAGE).toMatch(/name="timezone"/);
   });
-
   it("success state shows the booking URL and the setup checklist incl. live payments disabled", () => {
     expect(PAGE).toMatch(/\/book\/\$\{studio\.slug\}/);
     expect(PAGE).toMatch(/Next setup steps/);
-    // PR B: accurate onboarding copy — payments are per-studio, not
-    // globally disabled.
     expect(PAGE).not.toMatch(/Live payments remain disabled/);
     expect(PAGE).toMatch(/Payments are not connected until the studio completes Stripe/);
   });
 });
-
 describe("PR #253 invite-only gate stays closed for non-operators", () => {
   it("middleware exempts /admin ONLY for isAdmin operators, still gating others to /no-access", () => {
     expect(MIDDLEWARE).toMatch(/from "@\/lib\/admin"/);
     expect(MIDDLEWARE).toMatch(/isAdminRoute/);
     expect(MIDDLEWARE).toMatch(/isAdminRoute && isAdmin\(user\)/);
-    // The no-studio -> /no-access redirect is still present for everyone else.
     expect(MIDDLEWARE).toMatch(/url\.pathname = "\/no-access"/);
     expect(MIDDLEWARE).toMatch(/\.from\("practitioners"\)/);
   });
-
   it("introduces NO public self-serve studio-creation route", () => {
-    // The wizard lives ONLY under app/admin (operator-gated). No public route.
     expect(existsSync(path.join(ROOT, "app/studios"))).toBe(false);
     expect(existsSync(path.join(ROOT, "app/(auth)/signup"))).toBe(false);
     expect(existsSync(path.join(ROOT, "app/signup"))).toBe(false);
     expect(existsSync(path.join(ROOT, "app/admin/studios/new/page.tsx"))).toBe(true);
   });
 });
-
-// ===========================================================================
-// 0205 -- THE WIZARD INHERITS THE DATABASE DEFAULT AND IMPLEMENTS NOTHING.
-//
-// A new studio must begin at new-client admission = OPEN with its authority
-// already initialized. 0205 does that with a column default on
-// `studios.new_client_admission_mode_set_at`, deliberately at the DATABASE
-// layer rather than here, so that every future creation path -- a second admin
-// surface, a self-serve signup, a restore, a test fixture -- inherits the same
-// semantics without re-implementing them.
-//
-// THIS BLOCK IS THE "DO NOT DUPLICATE IT" HALF. A second application-only
-// implementation would be the bug class the default exists to remove: two
-// writers of the same invariant, drifting apart, with the database no longer the
-// authority on what a new studio is. The wizard must therefore name NONE of the
-// three admission fields.
-//
-// The default's actual effect on an insert is proved against a real database in
-// tests/db/new-studio-admission-default.db.test.ts; nothing here can prove it,
-// because an absence in source is not a value in a row.
-// ===========================================================================
 describe("new-client admission is initialized by the DATABASE, not by the wizard", () => {
   it("names none of the three admission fields in its studio insert", () => {
     for (const field of [
@@ -157,10 +108,7 @@ describe("new-client admission is initialized by the DATABASE, not by the wizard
       ).not.toContain(field);
     }
   });
-
   it("still inserts the studio, so the claim above is about ABSENCE not emptiness", () => {
-    // Non-vacuity. If the insert were ever removed or renamed, every "does not
-    // contain" assertion above would pass for the wrong reason.
     expect(ACTION_CODE).toMatch(/\.from\("studios"\)\s*\n?\s*\.insert\(/);
   });
 });

@@ -3,7 +3,6 @@ import { APILUS_3G_PROFILES } from "../../../lib/machines/apilus-3g";
 import { APILUS_3G_NATIVE_FIXTURES } from "../../../lib/machines/apilus-3g-fixtures";
 import { catalogueForRuntime } from "../../../lib/machines/synthetic-profile";
 import { planContractPublication } from "../../../lib/machines/contract-publication";
-
 const local: NodeJS.ProcessEnv = { NODE_ENV: "test", HONE_SYNTHETIC_MACHINE_PROFILE: "1", NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:64821" };
 describe("native synthetic fixtures behind the existing gate", () => {
   it("keeps both model contracts separate and exposes only six reviewed modes", () => {
@@ -27,7 +26,6 @@ describe("native synthetic fixtures behind the existing gate", () => {
   it("offers fixtures only for an explicitly enabled local undeployed runtime", () => {
     const offered = catalogueForRuntime(local);
     for (const fixture of APILUS_3G_NATIVE_FIXTURES) expect(offered).toContain(fixture);
-    // Real v1/v2 contracts stay blocked; only the first-slice v3 text/choice contracts are active.
     expect(offered.filter((p) => APILUS_3G_PROFILES.some((real) => real.profileId === p.profileId) && p.version < 3).every((p) => p.availability === "blocked")).toBe(true);
   });
 });

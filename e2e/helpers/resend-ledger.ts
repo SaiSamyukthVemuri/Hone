@@ -43,8 +43,26 @@ export function markResendLedger(): ResendLedgerMark {
   }
 }
 
-/** Every complete record appended since `mark`. */
-export function readResendLedger(mark: ResendLedgerMark): ResendLedgerRecord[] {
+/**
+ * Whose mail a reader may see. The ledger is shared by every Playwright worker
+ * on the lane's server, so an unscoped read also returns other workers' sends.
+ * `to` is one exact recipient (case-insensitive); `runId` is every recipient
+ * whose address carries a seed's run id, which all seeded addresses do.
+ */
+export type ResendLedgerScope = { to: string } | { runId: string };
+
+function inScope(scope: ResendLedgerScope): (record: ResendLedgerRecord) => boolean {
+  if ("to" in scope) {
+    const to = scope.to.toLowerCase();
+    return (record) => record.to.toLowerCase() === to;
+  }
+  const runId = scope.runId.toLowerCase();
+  if (!runId) throw new Error("readResendLedger: an empty runId would match every recipient.");
+  return (record) => record.to.toLowerCase().includes(runId);
+}
+
+/** Every complete record appended since `mark` whose recipient is in `scope`. */
+export function readResendLedger(mark: ResendLedgerMark, scope: ResendLedgerScope): ResendLedgerRecord[] {
   const file = ledgerPath();
   if (!existsSync(file)) return [];
   const fd = openSync(file, "r");
@@ -62,5 +80,6 @@ export function readResendLedger(mark: ResendLedgerMark): ResendLedgerRecord[] {
   return complete
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line) as ResendLedgerRecord);
+    .map((line) => JSON.parse(line) as ResendLedgerRecord)
+    .filter(inScope(scope));
 }

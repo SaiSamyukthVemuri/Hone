@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-
 const sent = vi.hoisted(() => [] as FormData[]);
 vi.mock("@/app/(app)/settings/studio/actions", () => ({
   updateStudioAction: vi.fn(async (fd: FormData) => {
@@ -8,18 +7,15 @@ vi.mock("@/app/(app)/settings/studio/actions", () => ({
     return { ok: true };
   }),
 }));
-
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { StudioSettingsForm } = await import("@/app/(app)/settings/studio/StudioSettingsForm");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
 const mounts: HTMLElement[] = [];
 afterEach(() => {
   mounts.splice(0).forEach((m) => m.remove());
   sent.length = 0;
 });
-
 describe("the studio details form", () => {
   it("tells the server which studio the page was opened for", async () => {
     const host = document.createElement("div");

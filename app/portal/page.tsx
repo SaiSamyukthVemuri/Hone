@@ -192,7 +192,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     || showCardAuthorizationOutOfDate;
 
   const [rebookServices, bookingWindow, rebookBookable] = await Promise.all([
-    getPortalBookableServices(session.studioId),
+    getPortalBookableServices(session.studioId, session.clientId),
     getPortalBookingWindow(session.studioId),
     getPortalBookingReadiness(session.studioId),
   ]);

@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-// A stale lifecycle notice must not survive an acknowledgement: every waitlist
-// action that redirects clears the one-shot notice cookie first (#1401 pattern).
-
 const order: string[] = [];
-
 vi.mock("@/lib/waitlist/lifecycle-notice-cookie", () => ({
   clearLifecycleNotice: async () => {
     order.push("clear");
@@ -26,13 +21,10 @@ vi.mock("@/lib/supabase/queries", () => ({
 vi.mock("@/lib/waitlist/times-feedback-owner", () => ({
   acknowledgeTimesFeedback: async () => true,
 }));
-
 const { acknowledgeReplyAction } = await import("@/app/(app)/settings/waitlist/replies/actions");
-
 beforeEach(() => {
   order.length = 0;
 });
-
 describe("acknowledgeReplyAction clears the lifecycle notice", () => {
   it("clears before anything else on a valid acknowledgement", async () => {
     const fd = new FormData();
@@ -40,7 +32,6 @@ describe("acknowledgeReplyAction clears the lifecycle notice", () => {
     await expect(acknowledgeReplyAction(fd)).rejects.toThrow("NEXT_REDIRECT");
     expect(order[0]).toBe("clear");
   });
-
   it("clears even when the input is refused", async () => {
     const fd = new FormData();
     fd.set("invitationId", "not-a-uuid");

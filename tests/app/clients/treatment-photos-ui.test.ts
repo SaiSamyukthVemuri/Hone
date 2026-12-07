@@ -1,21 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-
-// PR #272. "Treatment Photos" gallery UI polish — navigation + upload card +
-// gallery list + empty state. UI/nav only: no storage / signed-URL / RLS /
-// validation change, no annotation/drawing/OCR/AI, no public/client exposure.
-
 function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
-
 const MANAGER = read(
   "app/(app)/clients/[id]/images/TreatmentImagesManager.tsx",
 );
 const PAGE = read("app/(app)/clients/[id]/images/page.tsx");
 const PROFILE_PAGE = read("app/(app)/clients/[id]/page.tsx");
-
 describe("navigation", () => {
   it("the Photos tab surfaces a link to the images route", () => {
     expect(PROFILE_PAGE).toMatch(/activeTab === "photos"/);
@@ -23,7 +16,6 @@ describe("navigation", () => {
     expect(PROFILE_PAGE).toMatch(/\/clients\/\$\{client\.id\}\/images/);
   });
 });
-
 describe("page heading + private wording", () => {
   it("heading is 'Treatment Photos' with private-storage wording", () => {
     expect(PAGE).toMatch(/Treatment Photos/);
@@ -31,7 +23,6 @@ describe("page heading + private wording", () => {
     expect(PAGE).toMatch(/Visible to practitioners in this studio/);
   });
 });
-
 describe("styled upload UI", () => {
   it("uses a styled 'Choose image' control + 'Attach image' button", () => {
     expect(MANAGER).toMatch(/Choose image/);
@@ -40,11 +31,6 @@ describe("styled upload UI", () => {
   it("shows the selected count and disables Attach until files are chosen", () => {
     expect(MANAGER).toMatch(/\{selectedFiles\.length\} image/);
     expect(MANAGER).toMatch(/selected/);
-    // UI-01J: the two reasons Attach is unavailable are now expressed
-    // separately — `disabled` for "no files chosen", `pending` for "upload in
-    // flight" — and the Button primitive folds them back together as
-    // `disabled={disabled || pending}` while adding aria-busy. Both halves are
-    // still asserted, and the composition is asserted against the primitive.
     expect(MANAGER).toMatch(/disabled=\{selectedFiles\.length === 0\}/);
     expect(MANAGER).toMatch(/pending=\{uploading\}/);
     const BUTTON = readFileSync(
@@ -54,12 +40,10 @@ describe("styled upload UI", () => {
     expect(BUTTON).toMatch(/disabled=\{disabled \|\| pending\}/);
   });
 });
-
 describe("gallery + empty state", () => {
   it("renders a gallery grid with View + Archive actions", () => {
     expect(MANAGER).toMatch(/grid/);
     expect(MANAGER).toMatch(/images\.map/);
-    // PR #273 replaced the new-tab "View" with an in-app "View larger" preview.
     expect(MANAGER).toMatch(/View larger/);
     expect(MANAGER).toMatch(/>\s*Archive\s*</);
   });
@@ -70,15 +54,11 @@ describe("gallery + empty state", () => {
     );
   });
 });
-
 describe("UI-only: no storage/security change, no annotation/OCR/AI, no exposure", () => {
   it("the manager only calls the existing server actions (no storage internals)", () => {
     expect(MANAGER).toMatch(/uploadTreatmentImageAction/);
     expect(MANAGER).toMatch(/getTreatmentImageSignedUrlAction/);
     expect(MANAGER).toMatch(/archiveTreatmentImageAction/);
-    // No storage API calls in the client component (calls go through actions).
-    // (Narrow to call shapes so the explanatory comment mentioning "bucket" /
-    // "signed URL" doesn't trip this.)
     expect(MANAGER).not.toMatch(/createAdminClient|storage\.from\(|getPublicUrl|\.createSignedUrl\(|\.upload\(/);
   });
   it("the manager adds no annotation/drawing/canvas/OCR/AI/Jane", () => {
