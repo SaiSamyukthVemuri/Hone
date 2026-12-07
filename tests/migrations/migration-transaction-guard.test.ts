@@ -118,7 +118,7 @@ describe("every migration after the historical set runs in its own transaction w
   });
 
   // Transaction state is tracked across top-level statements: work must run inside the transaction that armed the
-  // timeout. A `commit;` ends that transaction and resets the local setting (Codex P2 on #1957).
+  // timeout. A `commit;` ends that transaction and resets the local setting.
   it("rejects work outside the transaction that holds the timeout", () => {
     const afterCommit = "begin;\nset local lock_timeout = '5s';\ncommit;\nalter table t add column x int;\ncommit;\n";
     expect(transactionProblem(afterCommit)).toMatch(/outside the transaction/);
@@ -137,7 +137,7 @@ describe("every migration after the historical set runs in its own transaction w
   });
 
   // Only executable top-level statements count: text inside a function body, a string literal or a comment never arms
-  // the migration's own lock timeout (Codex P2 on #1957).
+  // the migration's own lock timeout.
   it("does not accept a lock_timeout that is only inside a function body, a string or a comment", () => {
     const fnBody =
       "begin;\ncreate function public.f() returns void language plpgsql as $fn$\nbegin\n  set local lock_timeout = '5s';\nend;\n$fn$;\ncommit;\n";
