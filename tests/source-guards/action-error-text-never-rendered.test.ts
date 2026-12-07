@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-// HON-124 item 19. A form must never put a caught error's OWN text on screen. Next redacts a thrown server-action message in production
+// A form must never put a caught error's OWN text on screen. Next redacts a thrown server-action message in production
 // (the person sees "An error occurred in the Server Components render..."), and in development the message can carry internal codes.
 // Forms map a caught error through actionFailureMessage(), and expected failures are RETURNED as { ok: false, error } (lib/actions/action-result.ts).
 //
@@ -12,7 +12,7 @@ import path from "node:path";
 const ROOT = path.resolve(__dirname, "../..");
 
 const NOT_YET_CONVERTED: Record<string, string> = {
-  // outside item 19: the sign-in provider's own message, a different surface
+  // the sign-in provider's own message, a different surface
   "app/(auth)/login/LoginForm.tsx": "auth provider message; not a settings/client server action",
 };
 const CEILING = 1;
