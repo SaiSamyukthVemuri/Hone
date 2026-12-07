@@ -409,6 +409,7 @@ describe("CONCURRENCY: a STOP during the code request waits briefly, then commit
   it("the STOP waits on the SHARE lock only while the begin is open, then records above the watermark", async () => {
     const phone = `+1604555${String(Math.floor(Math.random() * 10000)).padStart(4, "0")}`;
     const e = await adminTx((q) => entry(q, A, phone));
+    const ledgerBefore = Number((await adminQuery(`select coalesce(max(seq), 0)::bigint as s from public.sms_keyword_events`)).rows[0].s);
     const holder = new Client({ connectionString: resolveLocalDbUrl() });
     const stopper = new Client({ connectionString: resolveLocalDbUrl() });
     await holder.connect();
@@ -449,6 +450,10 @@ describe("CONCURRENCY: a STOP during the code request waits briefly, then commit
       await holder.end();
       await stopper.end();
       await adminQuery(`delete from public.new_client_waitlist_entries where id = $1`, [e]);
+      await adminTx(async (q) => {
+        await q(`set local session_replication_role = replica`);
+        await q(`delete from public.sms_keyword_events where seq > $1`, [ledgerBefore]);
+      });
     }
   });
 });
