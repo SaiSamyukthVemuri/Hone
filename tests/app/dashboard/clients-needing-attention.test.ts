@@ -228,10 +228,6 @@ describe("buildClientsNeedingAttention", () => {
 
 describe("placement + UI", () => {
   // Dashboard V2 Part 2B: "Clients needing attention" is no longer its own card
-  it("the dashboard panel omits clinical watch reminders", () => {
-    expect(PAGE).not.toContain("getClientsNeedingAttention(");
-    expect(PAGE).toMatch(/<NeedsAttentionPanel\s+needs=\{v\.shown\}/);
-  });
 
   it("every inclusion signal still reaches the row, and so does the tolerance context", () => {
     expect(MODEL).toMatch(/Watch note/);

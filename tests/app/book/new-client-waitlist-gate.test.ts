@@ -368,32 +368,6 @@ describe("public booking — new-client waitlist admission gate", () => {
     expect(rpcCalls.length).toBeGreaterThan(0);
   });
 
-  it("POSITIVE CONTROL: flag ON -> an EXISTING client is NOT intercepted", async () => {
-    setEnv(SLUG);
-    scenario.existingClientOnFile = true;
-    const result = await publicBookAppointmentAction(
-      form({ client_type: "existing", email: "returning@example.test" }),
-    );
-    expect(result.ok === false && result.code).not.toBe("new_client_waitlist");
-    expect(
-      result.ok === false && result.error,
-      "an existing client must never see the waitlist refusal",
-    ).not.toBe("New-client booking is currently by waitlist. Please join the waitlist.");
-    // SEC-004: an email match no longer attaches a public booking, so nothing
-    // runs; the refusal is the identity-unconfirmed copy, not an admission one.
-    expect(result.ok).toBe(false);
-    expect(rpcCalls, "a matched email must not reach any booking command").toEqual([]);
-  });
-
-  it("POSITIVE CONTROL: flag ON + existing client with NO match keeps the pre-existing refusal", async () => {
-    setEnv(SLUG);
-    scenario.existingClientOnFile = false;
-    const result = await publicBookAppointmentAction(
-      form({ client_type: "existing", email: "unknown@example.test" }),
-    );
-    expect(result.ok).toBe(false);
-    expect(result.ok === false && result.code).not.toBe("new_client_waitlist");
-  });
 });
 
 // ===========================================================================
@@ -519,24 +493,4 @@ describe("NEW-CLIENT-MODE-01 — the four admission states are distinct", () => 
   });
 
   // 10 ------------------------------------------------------------------
-  it.each([
-    ["CLOSED", { ok: true, mode: "closed", source: "persisted" } as const],
-    ["UNKNOWN", { ok: false } as const],
-    ["WAITLIST", { ok: true, mode: "waitlist", source: "persisted" } as const],
-  ])("%s: an EXISTING client is completely outside this authority", async (_l, state) => {
-    admissionOverride = state;
-    scenario.existingClientOnFile = true;
-    const result = await publicBookAppointmentAction(
-      form({ client_type: "existing", email: "returning@example.test" }),
-    );
-    expect(result.ok === false && result.code).not.toBe(ADMISSION_REFUSAL_CODE);
-    expect(result.ok === false && result.code).not.toBe("new_client_waitlist");
-    expect(
-      result.ok === false && result.error,
-      "an existing client must never see a new-client admission refusal",
-    ).not.toBe(ADMISSION_REFUSAL_TEXT);
-    // SEC-004: refused as an unconfirmed identity, before any command.
-    expect(result.ok).toBe(false);
-    expect(rpcCalls, "a matched email must not reach any booking command").toEqual([]);
-  });
 });

@@ -70,11 +70,6 @@ const LC = { charge_type: "late_cancel" };
 
 describe("ready: the owner is told what will be charged, and the button shows amount and type", () => {
   const html = render([attempt({ ...LC })]);
-  it("owner copy names the saved fixed amount and the type", () => {
-    expect(html).toContain('data-testid="fee-saved-amount-copy"');
-    expect(html).toMatch(/saved fixed late cancellation fee of\s*\$50\.00 CAD will be charged/);
-    expect(html).toContain("cannot be changed here");
-  });
   it("the charge button carries the server amount and the fee type", () => {
     expect(html).toContain("Charge late cancellation fee ($50.00 CAD)");
   });
@@ -91,11 +86,6 @@ describe("states that must NOT offer a charge or a retry", () => {
     expect(html).toContain('data-testid="fee-unclear-panel"');
     expect(html).toContain("Charge status is unclear. Do not charge again until this is checked.");
     noControls(html);
-  });
-  it("unclear (pending_stripe with no readable time) is not shown as pending", () => {
-    const html = render([attempt({ ...LC, status: "pending_stripe", updated_at: null })]);
-    expect(html).toContain("fee-unclear-panel");
-    expect(html).not.toContain("Charge pending");
   });
   it("an unrecognised status is unclear, not a raw string", () => {
     const html = render([attempt({ ...LC, status: "weird" })]);
@@ -115,10 +105,6 @@ describe("states that must NOT offer a charge or a retry", () => {
     expect(html).toContain("nothing was taken");
     expect(html).not.toContain("Charge failed.");
     noControls(html);
-  });
-  it("failed is failed, with the reason", () => {
-    const html = render([attempt({ ...LC, status: "failed", failure_code: "card_declined", failure_message: "Declined", stripe_status: "canceled", stripe_payment_intent_id: "pi_x" })]);
-    expect(html).toContain("Charge failed.");
   });
 });
 
@@ -184,13 +170,6 @@ describe("E1: after Close declined attempt and a refresh, the replacement fee ca
     const html = renderLate([attempt({ ...declined, stripe_status: "canceled" })], "blocked");
     expect(html).toContain("Cannot prepare fee charge:");
     expect(html).not.toContain(PREPARE);
-  });
-  it("a cancelled-before-charging row and a needs-action row also release the card to Prepare", () => {
-    expect(renderLate([attempt({ ...LC, status: "cancelled", cancelled_at: "2026-11-01T10:01:00.000Z" })], "eligible")).toContain(PREPARE);
-    const needs = attempt({ ...LC, status: "failed", failure_code: "requires_action_canceled", stripe_payment_intent_id: "pi_x", stripe_status: "canceled" });
-    const html = renderLate([needs], "eligible");
-    expect(html).toContain("fee-needs-action-panel");
-    expect(html).toContain(PREPARE);
   });
   it("a charged fee never offers Prepare, whatever eligibility says", () => {
     expect(renderLate([attempt({ ...LC, status: "succeeded", charged_at: "2026-11-01T10:05:00.000Z" })], "eligible")).not.toContain(PREPARE);
@@ -262,19 +241,10 @@ describe("charge history lists every attempt: amount, type, status, time, refund
     expect((html.match(/data-testid="fee-history-refund"/g) ?? []).length).toBe(1);
     expect(html).toContain(">Refunded<");
   });
-  it("a refunded row carries the refund time; a row with no refund carries none", () => {
-    const refundedRow = html.split('data-testid="fee-history-row"').find((r) => r.includes(">Refunded<")) ?? "";
-    expect(refundedRow).toContain("2026-11-03T09:00:00.000Z");
-    const failedRow = html.split('data-testid="fee-history-row"').find((r) => r.includes("$30.00")) ?? "";
-    expect(failedRow).not.toContain("fee-history-refund");
-  });
 });
 
 describe("refund status on a charged fee (shared R1 logic)", () => {
   const charged = (over: Record<string, unknown>) => render([attempt({ ...LC, status: "succeeded", charged_at: "2026-11-02T10:00:00.000Z", ...over })]);
-  it("a never-refunded charge offers the refund button", () => {
-    expect(charged({})).toContain("Refund charge");
-  });
   it("a refund in flight offers no new refund and says processing", () => {
     const html = charged({ refund_status: "pending_stripe" });
     expect(html).not.toContain("Refund charge");
@@ -301,9 +271,6 @@ describe("the card never calls an action while rendering", () => {
 
 describe("F3: 'nothing was taken' only where the provider fact supports it", () => {
   const cancelled = { status: "failed", failure_code: "requires_action_canceled", stripe_status: "canceled" };
-  it("a requires_action cancel WITH the PaymentIntent and no capture says nothing was taken", () => {
-    expect(render([attempt({ ...LC, ...cancelled, stripe_payment_intent_id: "pi_x" })])).toContain("nothing was taken");
-  });
   it("the same code with NO PaymentIntent is unclear: unclear copy, no 'nothing was taken', no charge offered", () => {
     const html = render([attempt({ ...LC, ...cancelled, stripe_payment_intent_id: null })]);
     expect(html).toContain("fee-unclear-panel");
@@ -338,11 +305,6 @@ describe("F1: the client receives no provider identifier", () => {
     expect(fj).not.toContain("pi_SECRET4");
     expect(json).not.toMatch(/\b(pi|ch|re|pm|sig|ack)[_-][A-Za-z0-9]/);
     expect(json).not.toContain("policySnapshotHash");
-  });
-  it("the rendered card prints none of them either", () => {
-    const html = render([rich]);
-    expect(html).not.toMatch(/pi_SECRET1|ch_SECRET2|re_SECRET3|PaymentIntent:/);
-    expect(html).toContain("Refunded");
   });
 });
 

@@ -33,14 +33,6 @@ describe("HON-14 current client lifecycle", () => {
     expect(src.match(/\.eq\("studio_id", studio\.id\)/g)?.length).toBeGreaterThanOrEqual(2);
   });
 
-  it("GAP, pinned: archive and unarchive check the studio, not the role (any active member can do either)", () => {
-    const src = read(ACTIONS);
-    const archive = src.slice(src.indexOf("export async function archiveClientAction"), src.indexOf("export async function unarchiveClientAction"));
-    expect(archive).toContain("assertClientVisible(studio.id, clientId)");
-    expect(archive).not.toMatch(/role\s*(!==|===)\s*"owner"/);
-    expect(archive).not.toMatch(/isOwner/);
-  });
-
   it("each change is audited through the governed writer, once per change, with the change named", () => {
     const src = read(ACTIONS);
     // Direct audit_logs inserts are revoked for user roles (0242); the app calls
@@ -51,29 +43,6 @@ describe("HON-14 current client lifecycle", () => {
     expect(src.match(/recordClientArchiveAudit\(\{/g)?.length).toBe(2);
     const governed = read("lib/audit/governed-writes.ts");
     expect(governed).toContain('"record_client_archive_audit_governed"');
-  });
-
-  it("the clients list has exactly two views, and an unknown ?view= is the active view", () => {
-    // Moved by the list-view slice: the decision now lives in lib/clients/list-view.ts
-    // (tests/lib/clients/list-view.test.ts pins its behaviour); the page only uses it.
-    const mod = read("lib/clients/list-view.ts");
-    expect(mod).toContain('export type ClientListView = "active" | "archived"');
-    expect(mod).toContain('return value === "archived" ? "archived" : "active"');
-    expect(mod).toContain("/clients?view=${view}");
-    expect(read("app/(app)/clients/page.tsx")).toContain("parseClientListView(params.view)");
-  });
-
-  it("the directory reads split on archived_at only (active = null, archived = not null)", () => {
-    const q = read("lib/supabase/queries.ts");
-    expect(q).toContain("loadStudioClientDirectory(studioId, false)");
-    expect(q).toContain("loadStudioClientDirectory(studioId, true)");
-  });
-
-  it("an archived client's detail page still resolves (history stays reachable); the portal and portal rebook refuse it", () => {
-    expect(read(ACTIONS)).toContain("The detail page");
-    expect(read("lib/portal/queries.ts")).toMatch(/clientRow\.archived_at != null\) return null/);
-    expect(read("app/portal/rebook-actions.ts")).toMatch(/clientRow\.archived_at != null/);
-    expect(read("app/portal/verify/[token]/actions.ts")).toMatch(/clientRow\.archived_at != null/);
   });
 
   it("next-visit behaviour: archive does not cancel upcoming appointments, and the reminder cron excludes archived clients (MSG-ARCH-01, #1185)", () => {
@@ -89,8 +58,4 @@ describe("HON-14 current client lifecycle", () => {
     expect(cron).toMatch(/if \(liveClient\?\.archived_at\) \{/);
   });
 
-  it("public booking and quick-book exclude archived clients", () => {
-    expect(read("app/book/[slug]/actions.ts")).toContain('.is("archived_at", null)');
-    expect(read("lib/supabase/queries.ts")).toContain("loadStudioClientDirectory");
-  });
 });

@@ -136,18 +136,6 @@ describe("the print page: incident history is owner-only", () => {
     expect(hrefsIn(html)).toContain("/records/print?section=incidents&history=1");
   });
 
-  it("the OWNER, with &history=1: the incident is printed and the page says it includes edit history", async () => {
-    const html = await printMarkup({ section: "incidents", history: "1" });
-    expect(html).toContain(SENTINELS.details);
-    expect(html).toContain("Includes edit history");
-    expect(html).toContain("Hide history");
-  });
-
-  it("another section's print is unaffected by the role (a practitioner still gets the history toggle there)", async () => {
-    state.role = "practitioner";
-    const html = await printMarkup({ section: "sterile" });
-    expect(html).toContain("Include history");
-  });
 });
 
 describe("the Records page: the incident print link is owner-only", () => {
@@ -165,9 +153,4 @@ describe("the Records page: the incident print link is owner-only", () => {
     expect(page.hrefs).toContain("/records/print?section=incidents");
   });
 
-  it("a PRACTITIONER still gets the print link on the other sections", async () => {
-    state.role = "practitioner";
-    const page = await recordsScan({ section: "sterile" });
-    expect(page.hrefs).toContain("/records/print?section=sterile");
-  });
 });

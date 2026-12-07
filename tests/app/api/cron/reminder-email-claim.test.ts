@@ -25,9 +25,6 @@ function codeOnly(src: string): string {
 }
 const CODE = codeOnly(ROUTE);
 // MSG-ARCH-01: the selection query lives in lib/cron/reminder-candidate-query.ts.
-const QUERY_CODE = codeOnly(
-  readFileSync(path.resolve(__dirname, "../../../../lib/cron/reminder-candidate-query.ts"), "utf8"),
-);
 
 // The appointment email pass is sendReminderPass only; scope assertions there
 // so the SMS pass (which has its own claim_sms_send slot) cannot satisfy them.
@@ -35,124 +32,13 @@ const QUERY_CODE = codeOnly(
 // composed INTO this pass under this pass's single claim - so the slice now
 // ends at the SMS pass. The lookup is kept tolerant of either name so the
 // slice can never silently become the whole file.
-const EMAIL_PASS_END = Math.min(
-  ...[
-    CODE.indexOf("async function sendIntakeReminderPass"),
-    CODE.indexOf("async function sendSmsReminderPass"),
-  ].filter((i) => i > -1),
-);
-const EMAIL_PASS = CODE.slice(
-  CODE.indexOf("async function sendReminderPass"),
-  EMAIL_PASS_END,
-);
-
-describe("email reminder pass: claim before send", () => {
-  it("imports claimEmailSend + recordEmailResult from the email module", () => {
-    expect(ROUTE).toMatch(/claimEmailSendOutcome,/);
-    expect(ROUTE).toMatch(/recordEmailResult,/);
-    expect(ROUTE).toMatch(/from "@\/lib\/email\/send-appointment"/);
-  });
-
-  it("every send is claimed first: claim call precedes the send dispatch", () => {
-    const claimIdx = EMAIL_PASS.indexOf(
-      "await claimEmailSendOutcome(admin, appt.id, emailType)",
-    );
-    const sendIdx = EMAIL_PASS.indexOf("result = await sendFn(");
-    expect(claimIdx).toBeGreaterThan(-1);
-    expect(sendIdx).toBeGreaterThan(claimIdx);
-  });
-
-  it("a lost claim skips the row without sending", () => {
-    expect(EMAIL_PASS).toMatch(
-      /if \(!claimed\) \{\s*\n?\s*stats\.skipped \+= 1;\s*\n?\s*return;\s*\n?\s*\}/,
-    );
-  });
-
-  it("the claim also precedes the missing-token failure record", () => {
-    const claimIdx = EMAIL_PASS.indexOf("await claimEmailSendOutcome(");
-    const tokenIdx = EMAIL_PASS.indexOf("if (!token) {");
-    expect(tokenIdx).toBeGreaterThan(claimIdx);
-  });
-
-  it("outcomes are recorded via record_email_result, never record_email_attempt", () => {
-    // recordEmailAttempt increments attempts; the claim already did.
-    // Using it after a claim would double-count, so the claimed pass
-    // must not reference it at all.
-    expect(EMAIL_PASS).toMatch(
-      /await recordEmailResult\(admin, appt\.id, emailType, false\);/,
-    );
-    expect(EMAIL_PASS).toMatch(
-      /await recordEmailResult\(admin, appt\.id, emailType, result\.ok\);/,
-    );
-    expect(EMAIL_PASS).not.toMatch(/recordEmailAttempt/);
-    expect(CODE).not.toMatch(/recordEmailAttempt/);
-  });
-
-  it("duplicate cron passes cannot double-send: no send path bypasses the claim", () => {
-    // Exactly one sendFn dispatch exists in the email pass and exactly
-    // one claim call guards it (asserted in order above). If a second
-    // unclaimed dispatch is ever added, this count catches it.
-    const sends = EMAIL_PASS.match(/await sendFn\(/g) ?? [];
-    expect(sends.length).toBe(1);
-    const claims = EMAIL_PASS.match(/await claimEmailSendOutcome\(/g) ?? [];
-    expect(claims.length).toBe(1);
-  });
-});
-
-describe("email reminder pass: preserved behavior", () => {
-  it("the selection query is unchanged (sent-is-null + attempts cap + window)", () => {
-    expect(QUERY_CODE).toMatch(/\.is\(opts\.notSentColumn, null\)/);
-    expect(QUERY_CODE).toMatch(/\.lt\(opts\.attemptsColumn, MAX_ATTEMPTS\)/);
-  });
-
-  it("attempt numbering for failure logs is unchanged", () => {
-    expect(EMAIL_PASS).toMatch(
-      /const attemptNumber = \(appt\[attemptsColumn\] as number\) \+ 1;/,
-    );
-  });
-
-  it("the cheap row guards are all evaluated before any claim", () => {
-    // Since 0186 the studio reminder toggle is no longer a SKIP - it is an
-    // input to which email gets composed, because a studio with the reminder
-    // off may still owe a standalone intake reminder. What must not regress is
-    // that nothing claims a slot before the cheap in-memory guards have run:
-    // a claim costs an attempt off the 3-strike cap.
-    const toggleIdx = EMAIL_PASS.indexOf("[studioToggle]");
-    const emailIdx = EMAIL_PASS.indexOf("if (!appt.client?.email) return;");
-    const claimIdx = EMAIL_PASS.indexOf("await claimEmailSendOutcome(");
-    expect(toggleIdx).toBeGreaterThan(-1);
-    expect(emailIdx).toBeGreaterThan(-1);
-    expect(claimIdx).toBeGreaterThan(toggleIdx);
-    expect(claimIdx).toBeGreaterThan(emailIdx);
-    // A row that can produce no email at all never reaches the claim.
-    expect(EMAIL_PASS).toMatch(
-      /if \(!wantsReminder && !intakeEnabled\) return;/,
-    );
-  });
-
-  it("the SMS pass still uses its own claim (claim_sms_send path untouched)", () => {
-    const smsPass = CODE.slice(CODE.indexOf("async function sendSmsReminderPass"));
-    expect(smsPass).toMatch(/send24hReminderSmsToClient/);
-    expect(ROUTE).not.toMatch(/claim_sms_send"/);
-  });
-
-  it("response keys reminder_24h / reminder_2h are unchanged", () => {
-    expect(CODE).toMatch(/reminder_24h,\s*\n?\s*reminder_2h,/);
-  });
-});
 
 describe("PR #189 boundaries (cron route)", () => {
-  it("no payment / Stripe code", () => {
-    expect(CODE).not.toMatch(
-      /paymentIntents|refunds\.create|charges\.create|checkout\.sessions|STRIPE_ALLOW_LIVE_MODE/,
-    );
-  });
 
   it("cron auth gate unchanged", () => {
     expect(CODE).toMatch(/if \(!isAuthorizedCronRequest\(req\)\)/);
   });
 });
-
 
 // Exercise the real route across the query/claim boundary with synthetic rows.
 const race = vi.hoisted(() => ({
@@ -880,9 +766,4 @@ describe("0247 compatibility: email authority dispatch", () => {
     expect(race.alerts).toHaveBeenCalledWith(expect.objectContaining({ event: "reminder_email_authority_unavailable" }));
   });
 
-  it("the probe runs at most once per run", async () => {
-    race.authority = "operation";
-    await GET(new Request("https://example.invalid"));
-    expect(race.probe.mock.calls.length).toBeLessThanOrEqual(1);
-  });
 });

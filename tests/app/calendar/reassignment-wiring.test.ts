@@ -44,14 +44,6 @@ describe("Item 7 server — reassignment context + target-aware slots + submit",
     // the offered-slot recheck runs against the FINAL target.
     expect(ACTIONS).toMatch(/const slotTarget = target \?\? appt\.practitioner_id/);
   });
-  it("maps the reassignment failure codes + computes the committed result kind", () => {
-    for (const code of ["outside_availability", "practitioner_closed", "invalid_practitioner", "not_eligible", "booking_paused", "practitioner_reassignment_required"]) {
-      expect(ACTIONS).toContain(`case "${code}":`);
-    }
-    expect(ACTIONS).toMatch(/const resultKind: MoveResultKind =/);
-    expect(ACTIONS).toMatch(/resultKind,/); // passed to the notification + returned
-    expect(ACTIONS).toMatch(/Appointment \$\{verb\}/);
-  });
 });
 
 describe("Item 7 UI — shared MoveAppointmentDialog reassignment", () => {

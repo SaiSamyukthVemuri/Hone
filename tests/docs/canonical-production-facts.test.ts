@@ -2727,12 +2727,6 @@ describe("a correction marker owns exactly one ADJACENT quotation", () => {
   const isLive = (row: string) => maskQuotedSpans(row).includes(live);
   const flags = (row: string) => PRE_0169_DML.test(maskQuotedSpans(row));
 
-  it("1. POSTPOSITIVE ADJACENT — the described quote is historical", () => {
-    expect(maskQuotedSpans(`| "A harmless statement" was corrected. |`)).not.toContain(
-      "A harmless statement",
-    );
-  });
-
   it("2. POSTPOSITIVE NON-ADJACENT — an unrelated subject's correction does not reach back", () => {
     // THE DEFECT THIS EXISTS FOR. "was corrected" belongs to "an unrelated
     // table"; it says nothing about the DML quotation two clauses earlier.

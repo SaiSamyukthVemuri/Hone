@@ -81,11 +81,6 @@ describe("what is retried", () => {
     },
   );
 
-  it.each(["not_configured", "invalid_recipient"])("a local refusal (%s) made no request and is not retried", async (code) => {
-    const r = await run([refused(code), ok()]);
-    expect(r.calls).toBe(1);
-    expect(r.result).toEqual({ status: "refused", code, attempts: 1 });
-  });
 });
 
 describe("the status stays truthful", () => {

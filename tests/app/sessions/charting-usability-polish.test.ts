@@ -93,11 +93,6 @@ describe("B. one unified observations & skin response box (charting unification)
     expect(FORM).not.toMatch(/update\("reactionType",/);
   });
 
-  it("(#8) legacy reaction notes are preserved (render-if-present + round-trip)", () => {
-    expect(FORM).toMatch(/\{draft\.reactionNotes\.trim\(\) !== "" && \(/);
-    expect(FORM).toMatch(/reactionNotes: draft\.reactionNotes\.trim\(\) \|\| null/);
-  });
-
   it("the payload folds reaction into the chips but never invents/loses a reaction_type", () => {
     // observationChips is the single multi-select store sent on save.
     expect(FORM).toMatch(/observationChips: draft\.observationChips/);

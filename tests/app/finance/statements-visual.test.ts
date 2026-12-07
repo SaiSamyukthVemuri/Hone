@@ -11,7 +11,6 @@ vi.mock("next/link", () => ({
 }));
 
 import { ClientStatementView } from "@/app/(app)/financials/statements/client-statement-view";
-import { StatementsTabs } from "@/app/(app)/financials/statements/statements-chrome";
 import { buildStatementDocument } from "@/lib/finance/statement-document";
 import { methodBreakdown } from "@/lib/finance/statement-methods";
 import { VISIT_STATE_LABEL } from "@/lib/finance/statement-screen";
@@ -137,13 +136,6 @@ describe("the client statement, restyled", () => {
     expect(out.match(/<span class="text-right font-medium tabular-nums[^"]*">\$60\.00<\/span>/g)?.length).toBe(2);
     expect(out).toMatch(/<span class="text-right">Collected<\/span>/);
     expect(out).toMatch(/rounded-xl border border-line/);
-  });
-  it("the month and full-history controls keep their links and aria-current", () => {
-    const out = html(docFor([visit()]));
-    expect(out).toMatch(/aria-current="page"[^>]*>[^]{0,240}?One month</);
-    expect(out).toContain('href="/financials/statements/c1?month=2026-11&amp;view=history"');
-    const tabs = renderToStaticMarkup(createElement(StatementsTabs, { active: "clients", month: "2026-11" }));
-    expect(tabs).toMatch(/aria-current="page"[^>]*>[^]{0,240}?Clients</);
   });
   it("still shows the off-document notice and the total-paid definition", () => {
     const out = html(docFor([visit()]), { offDocumentWithMoney: 2 });

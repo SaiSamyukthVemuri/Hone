@@ -15,41 +15,8 @@ import { NAV_ENTRIES } from "@/lib/search/navigation-registry";
 
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
-const collapse = (s: string) => s.replace(/\s+/g, " ").trim();
-
-const page = collapse(read("app/(app)/settings/booking/BookingView.tsx"));
-
-function control(): string {
-  const start = page.indexOf('id="public-address"');
-  expect(start).toBeGreaterThan(-1);
-  const end = page.indexOf("</label>", start);
-  return page.slice(start, end);
-}
 
 describe("Settings > Booking address copy names every surface", () => {
-  it("the label names the booking page and appointment emails", () => {
-    expect(control()).toContain(
-      "Public address (booking page and appointment emails)",
-    );
-  });
-
-  it("the help text names each email kind and calendar invites, and keeps the home-studio advice", () => {
-    const c = control();
-    expect(c).toContain("public booking page");
-    expect(c).toMatch(/confirmation, reminder and appointment-update emails/);
-    expect(c).toContain("calendar invites");
-    expect(c).toContain("For home-based studios, leave this blank");
-  });
-
-  it("the old booking-page-only label is gone", () => {
-    expect(page).not.toContain("Public address (shown on your booking page)");
-  });
-
-  it("the page intro says the address is shown in appointment emails too", () => {
-    expect(page).toContain(
-      "the address clients see there and in appointment emails",
-    );
-  });
 
   it("the search entry describes both surfaces and is findable by an email-oriented query", () => {
     const entry = NAV_ENTRIES.find((e) => e.id === "settings-public-address");

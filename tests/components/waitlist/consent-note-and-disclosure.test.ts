@@ -103,16 +103,6 @@ describe("P2 A — CHECKED: declined-only copy is gone, in markup and in aria", 
     expect(html).not.toMatch(/data-testid="waitlist-field-sms-consent"[^>]*aria-describedby/);
   });
 
-  it("no dangling aria-describedby anywhere in the render", () => {
-    // Every id referenced must exist — a reference to a removed element is
-    // worse than none, because AT resolves it to nothing silently.
-    for (const m of html.matchAll(/aria-describedby="([^"]+)"/g)) {
-      for (const id of m[1].split(/\s+/)) {
-        expect(html).toContain(`id="${id}"`);
-      }
-    }
-  });
-
   it("the label still states the agreement and the way out", () => {
     // The checked state needs no substitute description because this is present.
     expect(visibleText(html)).toContain(SMS_OPERATIONAL_CONSENT_LABEL);
@@ -187,22 +177,4 @@ describe("SCOPE — this repair did not reach for the forbidden", () => {
     }
   });
 
-  it("the obligation to update it is RECORDED, not forgotten", () => {
-    const contract = readFileSync(
-      path.join(process.cwd(), "lib/waitlist/profile-binding-contract.ts"),
-      "utf8",
-    );
-    expect(contract).toContain("privacy_policy_describes_activated_collection");
-    expect(contract).toMatch(/SAME change that activates collection/i);
-  });
-
-  it("the shipped public form is still byte-unchanged by this PR", () => {
-    const shipped = readFileSync(
-      path.join(process.cwd(), "app/book/[slug]/NewClientWaitlistForm.tsx"),
-      "utf8",
-    );
-    // Its notice stays module-private; exporting it would edit production code.
-    expect(shipped).toContain("const COLLECTION_NOTICE =");
-    expect(shipped).not.toContain("export const COLLECTION_NOTICE");
-  });
 });

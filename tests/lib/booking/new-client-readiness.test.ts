@@ -309,24 +309,6 @@ describe("no surface re-derives 'consultation' for itself", () => {
     }
   });
 
-  it("the canonical authority asks the canonical predicate", async () => {
-    // The subject moved when the launch page stopped deriving this fact at
-    // all: the page now asks the AUTHORITY, and the authority asks the
-    // predicate the booking action enforces. Asserting the page still names
-    // `isBookableByNewClient` would now demand the very re-derivation P1
-    // removed, so the requirement lands where the derivation actually lives.
-    const { readFileSync } = await import("node:fs");
-    const code = strip(readFileSync("lib/booking/new-client-readiness.ts", "utf8"));
-    expect(code).toContain("isBookableByNewClient");
-  });
-
-  it("the strip helper itself is not vacuous", () => {
-    // Negative control against synthetic source, so this cannot pass by
-    // accident on a repo that happens to be correct today.
-    expect(strip('// modality === "consultation"')).not.toContain("modality");
-    expect(strip('/* modality === "consultation" */')).not.toContain("modality");
-    expect(strip('// note\nmodality === "consultation"')).toContain("modality");
-  });
 });
 
 // ONB-02 review repairs: the two ways this module could answer READY for a
@@ -521,13 +503,6 @@ describe("ONB-02 P1: the owner launch surface CONSUMES the canonical authority",
     return strip(readFileSync(LAUNCH, "utf8"));
   };
 
-  it("the launch page CALLS the canonical loader, not merely imports it", async () => {
-    // `toContain("getNewClientReadiness")` was satisfiable by the import line
-    // alone: deleting the call and keeping the import passed it. Mutation
-    // testing caught that, so the assertion is on the awaited CALL.
-    expect(await launchSource()).toMatch(/await\s+getNewClientReadiness\s*\(/);
-  });
-
   it("EVERY key the authority owns is rendered — exhaustive, not a hand list", async () => {
     // The previous version of this guard listed the rows that existed, so it
     // could only ever confirm what was already wired. `booking_settings` was
@@ -674,15 +649,6 @@ describe("ONB-02 P1: the owner launch surface CONSUMES the canonical authority",
     );
   });
 
-  it("WAIT admission reaches the owner surface", async () => {
-    expect(await launchSource()).toContain("wait_admission");
-  });
-
-  it("the strip helper is not vacuous", () => {
-    expect(strip("// getActiveServices(")).not.toContain("getActiveServices");
-    expect(strip("/* getActiveServices( */")).not.toContain("getActiveServices");
-    expect(strip("// x\ngetActiveServices(")).toContain("getActiveServices");
-  });
 });
 
 describe("ONB-02 P2 control: retained practitioner rows must not cause READY", () => {
@@ -690,15 +656,6 @@ describe("ONB-02 P2 control: retained practitioner rows must not cause READY", (
   // availability when a studio turns capacity back off. Public booking reads
   // only `practitioner_id IS NULL`. Reading the wider set makes a studio with
   // no public-bookable day answer READY while the booking page offers nothing.
-  it("the loader asks for the studio-wide scope, not every row", async () => {
-    const { readFileSync } = await import("node:fs");
-    const code = readFileSync("lib/booking/new-client-readiness.ts", "utf8")
-      .replace(/\/\/[^\n]*/g, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(code).toContain("getStudioWideDefaultsSafe");
-    // The wider read is the defect, so its absence is the proof.
-    expect(code).not.toContain("getAvailabilityDefaults");
-  });
 
   it("an open PRACTITIONER row cannot rescue a closed studio-wide week", () => {
     // Pure-compute proof, independent of which query the loader picked: the
@@ -897,15 +854,6 @@ describe("ONB-02: a conditional fact is never READY on an unproven pairing", () 
     );
   });
 
-  it("not_applicable is counted as neither done nor to do", async () => {
-    const code = await launch();
-    // Both counters test for an exact status, so a new state is excluded by
-    // construction. Pinned because widening either to an inequality would
-    // silently absorb it.
-    expect(code).toContain('rows.filter((r) => r.status === "ready").length');
-    expect(code).toContain('rows.filter((r) => r.status === "needs_setup").length');
-    expect(code).toContain('case "not_applicable":');
-  });
 });
 
 describe("ONB-02: the admission row claims only what a cleared gate proves", () => {

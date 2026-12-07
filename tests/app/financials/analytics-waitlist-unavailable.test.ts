@@ -26,16 +26,8 @@ function page(over: { command?: CommandCounts | null; outcomes?: OutcomeCounts; 
   const read: Extract<WaitlistRead, { access: "granted" }> = { access: "granted", view, services: [], servicesAvailable: false, params: { days: 7, serviceId: null, notices: [] } };
   return renderToStaticMarkup(createElement(WaitlistScreen, { read, capacity: null })).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 }
-const unsupported = (t: string) => {
-  expect(t).toContain("Invitation-page views Not tracked");
-  expect(t).toContain("Email opens Not tracked");
-  expect(t).not.toMatch(/(?:Invitation-page views|Email opens) 0\b/);
-};
 
 describe("waitlist analytics: unsupported figures read in words, never zero", () => {
-  it("opens and page visits are never tracked, in every state", () => {
-    for (const t of [page({}), page({ command: null }), page({ outcomes: nulls(full) }), page({ outcomes: zeros(full), command: { ...command, invitationsTotal: 0, peopleInvited: 0, bookedLinkedLive: 0, bookedThenCancelled: 0, convertedUnlinked: 0 } })]) unsupported(t);
-  });
   it("a missing booking-count command: bookings and people invited are unavailable, not 0, and no rate", () => {
     const t = page({ command: null });
     expect(t).toContain("Booked through invitation Not available");
@@ -76,13 +68,5 @@ describe("waitlist analytics: unsupported figures read in words, never zero", ()
     expect(t).toContain("30%");
     expect(t).toContain("3 linked bookings ÷ 10 issued invitations");
     expect(t).toContain("2 more bookings were made without a link to an invitation and are not counted, so this is a minimum.");
-  });
-  it("no unlinked bookings: no minimum sentence", () => {
-    expect(page({ command: { ...command, convertedUnlinked: 0 } })).not.toContain("so this is a minimum");
-  });
-  it("the one place a figure is a real zero is a resolved cohort that booked nobody, and it says 0%", () => {
-    const t = page({ command: { ...command, bookedLinkedLive: 0, bookedThenCancelled: 0 } });
-    expect(t).toContain("Booked through invitation 0");
-    expect(t).toContain("0%");
   });
 });

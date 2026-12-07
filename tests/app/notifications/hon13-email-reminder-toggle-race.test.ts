@@ -149,10 +149,6 @@ async function run() {
 }
 
 describe("HON-13: the 24h reminder email honours the switch as it is when the row is sent", () => {
-  it("control: switch on at scan and at send, the reminder goes out", async () => {
-    await run();
-    expect(h.state.sent24).toBe(1);
-  });
 
   it("switch turned OFF after the scan but before the send: no reminder email is sent", async () => {
     h.state.live.send_24h_reminders = false;

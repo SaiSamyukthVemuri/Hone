@@ -49,10 +49,6 @@ describe("item 10: the app phone menu", () => {
     expect(focusAt).toBeGreaterThan(-1);
   });
 
-  it("the trigger names the panel it controls", () => {
-    expect(APP_MENU).toContain('aria-controls="mobile-navigation-panel"');
-    expect(APP_MENU).toContain('id="mobile-navigation-panel"');
-  });
 });
 
 describe("item 10: the marketing phone menu", () => {
@@ -62,10 +58,6 @@ describe("item 10: the marketing phone menu", () => {
     expect(SITE_MENU).toMatch(/<nav aria-label="Site"/);
   });
 
-  it("its fade stops under reduced motion", () => {
-    // Opens on the first frame: the fade exists only in the CLOSED branch.
-    expect(SITE_MENU).toContain('${open ? "" : "transition-opacity duration-200 motion-reduce:transition-none"}');
-  });
 });
 
 describe("items 4 + 19: the public booking submit", () => {

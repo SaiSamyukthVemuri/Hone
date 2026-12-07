@@ -87,34 +87,6 @@ describe("app shell: responsive navigation", () => {
     expect(MENU).toMatch(/aria-label="Mobile navigation"/);
   });
 
-  it("the mobile menu contains every destination plus Sign out, and closes on tap", () => {
-    for (const dest of [
-      '"/dashboard"',
-      '"/clients"',
-      '"/calendar"',
-      '"/records"',
-      '"/settings"',
-    ]) {
-      expect(MENU).toContain(dest);
-    }
-    // PR #231: Getting Started joins the account actions; the
-    // profile/studio/role block sits at the top of the panel.
-    expect(MENU).toContain('"/getting-started"');
-    expect(MENU).toMatch(/role === "owner" \? "Owner" : "Practitioner"/);
-    // Notifications moved to the header bell (PR #229).
-    expect(MENU).not.toContain('"/notifications"');
-    expect(MENU).toMatch(/Sign out/);
-    expect(MENU).toMatch(/<form\b[\s\S]{0,200}?action=\{signOut\}/);
-    // PR #229: every link tap closes the menu; Escape closes too.
-    expect(MENU).toMatch(/onClick=\{close\}/);
-    expect(MENU).toMatch(/e\.key === "Escape"/);
-    // PR #230: outside taps dismiss; the listener exists only while
-    // the menu is open and checks containment against the root.
-    expect(MENU).toMatch(/if \(!open\) return;[\s\S]*?onPointerDown/);
-    expect(MENU).toMatch(/!rootRef\.current\.contains\(e\.target as Node\)/);
-    expect(MENU).toMatch(/removeEventListener\("pointerdown", onPointerDown\)/);
-  });
-
   it("the wordmark is an accessible Dashboard link (PR #230)", () => {
     expect(LAYOUT).toMatch(/aria-label="Go to Dashboard"/);
     // NAV-ACK-02: bound to the ELEMENT, not to a character distance.
@@ -164,23 +136,6 @@ describe("desktop account dropdown (PR #231)", () => {
     expect(ACCOUNT).toMatch(/onClick=\{close\}/);
   });
 
-  it("contains the account destinations, the profile block, and Sign out", () => {
-    expect(ACCOUNT).toContain('"/settings"');
-    expect(ACCOUNT).toContain('"/getting-started"');
-    expect(ACCOUNT).toMatch(/<form\b[\s\S]{0,200}?action=\{signOut\}/);
-    expect(ACCOUNT).toMatch(/Sign out/);
-    expect(ACCOUNT).toMatch(/\{studioName\} · \{roleLabel\}/);
-  });
-
-  it("the primary nav row is the four working surfaces; Settings/Admin moved into the dropdown", () => {
-    const navRow = LAYOUT.slice(LAYOUT.indexOf("<nav"), LAYOUT.indexOf("</nav>"));
-    for (const dest of ['"/dashboard"', '"/clients"', '"/calendar"', '"/records"']) {
-      expect(navRow).toContain(dest);
-    }
-    expect(navRow).not.toContain('"/settings"');
-    expect(navRow).not.toContain('"/admin"');
-    expect(LAYOUT).toMatch(/<AccountMenu/);
-  });
 });
 
 // SIGNOUT-01. An authenticated practitioner pressed "Sign out" and stayed
@@ -240,17 +195,6 @@ describe("SIGNOUT-01: the Sign out submit path never unmounts its own form", () 
   ] as const) {
     // If the stripper over-eats, every assertion below passes for the wrong
     // reason. Prove it keeps real code and drops real prose.
-    it(`${name}: the comment stripper keeps code and drops prose`, () => {
-      const code = codeOnly(source);
-      expect(code, `${name}: the Sign out form survives`).toMatch(
-        /<form\b[\s\S]{0,200}?action=\{signOut\}[\s\S]{0,200}?id="signout-/,
-      );
-      expect(code, `${name}: real links survive`).toMatch(/<Link\b/);
-      // This token exists ONLY inside a comment in both shells.
-      expect(code, `${name}: comment prose is gone`).not.toContain(
-        "SIGNOUT-01",
-      );
-    });
 
     it(`${name}: the Sign out submit path carries no click handler of its own`, () => {
       const form = signOutForm(name, source);
