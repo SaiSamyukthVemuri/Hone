@@ -53,7 +53,7 @@ check("working tree is clean (no tracked modifications after the commit)", () =>
     parts.push("  -> git add -A && git commit --amend --no-edit");
   }
   if (untracked.length) {
-    const ALLOWED_UNTRACKED = [/^\?\? supabase\/config\.toml$/, /^\?\? node_modules/];
+    const ALLOWED_UNTRACKED = [/^\?\? node_modules/];
     const unexpected = untracked.filter((l) => !ALLOWED_UNTRACKED.some((re) => re.test(l)));
     if (unexpected.length) {
       parts.push("untracked files that may have been omitted from the commit:");
@@ -64,6 +64,22 @@ check("working tree is clean (no tracked modifications after the commit)", () =>
     }
   }
   return parts.length ? parts.join("\n") : null;
+});
+
+// supabase/config.toml is the tracked production config and e2e/helpers/local-env.ts holds the guarded local ports.
+// Neither is edited for a test run: an isolated stack uses its own workdir plus E2E_SUPABASE_URL + HONE_LOCAL_DB_URL.
+// A reviewed change to either sets HONE_STACK_CONFIG_CHANGE=reviewed for this run.
+check("stack config is unchanged (supabase/config.toml, e2e/helpers/local-env.ts)", () => {
+  if (process.env.HONE_STACK_CONFIG_CHANGE === "reviewed") return null;
+  const base = git(["merge-base", "HEAD", "origin/main"], { allowFail: true }).trim();
+  if (!base) {
+    notes.push("stack-config check skipped: no origin/main to diff against");
+    return null;
+  }
+  const touched = git(["diff", "--name-only", base, "HEAD", "--", "supabase/config.toml", "e2e/helpers/local-env.ts"]).trim();
+  return touched
+    ? `this branch changes ${touched.split("\n").join(", ")}.\n  -> for a test run, revert it and use an owned workdir with E2E_SUPABASE_URL + HONE_LOCAL_DB_URL\n  -> for a reviewed config change, rerun with HONE_STACK_CONFIG_CHANGE=reviewed`
+    : null;
 });
 
 check("git diff HEAD is empty (commit matches the tree you tested)", () => {
