@@ -23,7 +23,7 @@ const DASH = COMPOSED_DASHBOARD;
 // same expiring items now flow through the ONE normalized To-do model and
 // render in the single To-do list, so these pins follow them there.
 const MODEL = read("lib/dashboard/todo-model.ts");
-const LIST = read("app/(app)/dashboard/todo-list.tsx");
+const PANEL = read("app/(app)/dashboard/needs-attention-panel.tsx");
 const PRINT = read("app/(app)/records/print/page.tsx");
 
 describe("manufacturer dropdown", () => {
@@ -144,7 +144,7 @@ describe("dashboard 'Supplies expiring' card is studio-scoped", () => {
     // equivalent of the retired card's `items.length === 0 => return null`.
     expect(MODEL).toMatch(/if \(state === "neutral"\) continue;/);
     expect(MODEL).not.toMatch(/lot_number/);
-    expect(LIST).not.toMatch(/lot_number/);
+    expect(PANEL).not.toMatch(/lot_number/);
   });
 });
 
@@ -177,7 +177,7 @@ describe("no migration / schema / RLS change", () => {
   });
   it("the new expiry helper + dashboard card contain no DB/DDL at all", () => {
     const EXPIRY = read("lib/record-keeping/expiry.ts");
-    for (const src of [EXPIRY, MODEL, LIST]) {
+    for (const src of [EXPIRY, MODEL, PANEL]) {
       expect(src).not.toMatch(/alter table|create table|create policy|drop policy|\.rpc\(|\.from\(/i);
     }
   });

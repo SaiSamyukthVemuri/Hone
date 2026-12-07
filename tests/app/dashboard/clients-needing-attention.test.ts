@@ -23,7 +23,7 @@ const HELPER = read("lib/dashboard/clients-needing-attention.ts");
 // source. See tests/app/dashboard/helpers/composed-dashboard.ts.
 const PAGE = COMPOSED_DASHBOARD;
 const MODEL = read("lib/dashboard/todo-model.ts");
-const LIST = read("app/(app)/dashboard/todo-list.tsx");
+const PANEL = read("app/(app)/dashboard/needs-attention-panel.tsx");
 
 function session(
   id: string,
@@ -242,7 +242,7 @@ describe("placement + UI", () => {
     expect(MODEL).toMatch(/href: `\/clients\/\$\{c\.clientId\}`/);
     // The retired card's "+ N more" affordance.
     expect(MODEL).toMatch(/totalClients - input\.attention\.clients\.length/);
-    expect(LIST).toMatch(/todo\.moreCount > 0/);
+    expect(PANEL).toMatch(/hiddenCardsLabel\(hiddenClients, hiddenReaction\)/);
   });
 
   it("the snapshot no longer carries an attention surface at all", () => {
@@ -257,8 +257,8 @@ describe("placement + UI", () => {
   });
 
   it("empty state uses calm wording and makes no all-clear claim", () => {
-    expect(LIST).toMatch(/Nothing to do right now/);
-    expect(LIST).not.toMatch(/[Aa]ll clear|[Aa]ll clients are safe|[Nn]o issues/);
+    expect(PANEL).toMatch(/Nothing needs attention right now/);
+    expect(PANEL).not.toMatch(/[Aa]ll clear|[Aa]ll clients are safe|[Nn]o issues/);
     expect(MODEL).not.toMatch(/[Aa]ll clear|[Aa]ll clients are safe/);
   });
 
@@ -280,7 +280,7 @@ describe("data/performance + safety", () => {
     // Previously sliced SNAPSHOT from "Action needed" — an index that no
     // longer exists, so the sweep silently degraded to one character. Point it
     // at the surfaces that actually render this now.
-    for (const src of [MODEL, LIST, HELPER]) {
+    for (const src of [MODEL, PANEL, HELPER]) {
       for (const p of [
         /diagnos/i,
         /unsafe/i,

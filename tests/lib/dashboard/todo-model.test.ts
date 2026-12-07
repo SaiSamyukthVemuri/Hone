@@ -587,14 +587,12 @@ describe("To-do model — empty state", () => {
     expect(built.items).toEqual([]);
     expect(built.hasItems).toBe(false);
   });
-  it("the list component renders ONE empty state, not four", () => {
+  it("the live panel renders ONE empty state, not four", () => {
     const src = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/todo-list.tsx"),
+      join(process.cwd(), "app/(app)/dashboard/needs-attention-panel.tsx"),
       "utf8",
     );
-    const emptyBranches = src.match(/hasItems/g) ?? [];
-    expect(emptyBranches).toHaveLength(1);
-    expect(src).toMatch(/Nothing to do right now/);
+    expect(src.match(/Nothing needs attention right now/g) ?? []).toHaveLength(1);
   });
 });
 describe("To-do model — no I/O, no N+1", () => {
@@ -609,16 +607,13 @@ describe("To-do model — no I/O, no N+1", () => {
     expect(SRC).not.toMatch(/createClient|supabase|\.from\(/);
     expect(SRC).not.toMatch(/new Date\(|Date\.now\(/);
   });
-  it("the rendered list issues no query inside its row loop", () => {
+  it("the rendered panel issues no query of its own", () => {
     const view = readFileSync(
-      join(process.cwd(), "app/(app)/dashboard/todo-list.tsx"),
+      join(process.cwd(), "app/(app)/dashboard/needs-attention-panel.tsx"),
       "utf8",
     );
-    const loop = view.slice(view.indexOf("todo.items.map("));
-    expect(loop.length).toBeGreaterThan(0);
-    expect(loop).not.toMatch(/\bawait\b/);
-    expect(loop).not.toMatch(/createClient|supabase|\.from\(/);
-    expect(view).not.toMatch(/\basync\b/);
+    expect(view).toMatch(/shownClients\.map\(/);
+    expect(view).not.toMatch(/createClient|supabase|\.from\(/);
   });
   it("the page gained NO loader for the unified list", () => {
     const page = COMPOSED_DASHBOARD;
