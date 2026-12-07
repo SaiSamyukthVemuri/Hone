@@ -820,19 +820,22 @@ describe("check-production-env-gates contract is pinned in source", () => {
   });
 
   it("mirrors the ONE studio-slug shape the application enforces on write", () => {
-    // Three copies of this literal exist: the two places a slug is WRITTEN and
-    // this build-time check, which has no module graph to share one through.
-    // Pin them to each other so the mirror cannot drift.
-    const slugRe = (src: string) =>
-      src.match(/\/\^\[a-z0-9\]\(\?:\[a-z0-9-\]\{0,62\}\[a-z0-9\]\)\?\$\//)?.[0];
-    const gate = slugRe(SCRIPT_SOURCE);
+    // The slug shape lives once in lib/studios/reserved-identity.ts (AUD1878-04, 0436). This build-time check has no
+    // module graph to share it through, so it keeps a copy pinned to that one. Each writer must validate with the
+    // shared STUDIO_SLUG_RE and must not carry a literal of its own that could drift.
+    const SLUG_LITERAL = /\/\^\[a-z0-9\]\(\?:\[a-z0-9-\]\{0,62\}\[a-z0-9\]\)\?\$\//;
+    const read = (rel: string) => readFileSync(path.resolve(REPO_ROOT, rel), "utf8");
+    const gate = SCRIPT_SOURCE.match(SLUG_LITERAL)?.[0];
     expect(gate, "gate must carry the slug shape").toBeTruthy();
-    for (const rel of [
-      "app/(app)/settings/booking/actions.ts",
-      "lib/studios/new-studio.ts",
-    ]) {
-      const src = readFileSync(path.resolve(REPO_ROOT, rel), "utf8");
-      expect(slugRe(src), `${rel} must define the same SLUG_RE`).toBe(gate);
+    const shared = read("lib/studios/reserved-identity.ts");
+    expect(shared).toContain(`export const STUDIO_SLUG_RE = ${gate};`);
+    for (const rel of ["app/(app)/settings/booking/actions.ts", "lib/studios/new-studio.ts"]) {
+      const src = read(rel);
+      expect(src, `${rel} imports the shared slug shape`).toMatch(
+        /import \{[^}]*\bSTUDIO_SLUG_RE\b[^}]*\} from "@\/lib\/studios\/reserved-identity";/,
+      );
+      expect(src, `${rel} validates with it`).toMatch(/!STUDIO_SLUG_RE\.test\(/);
+      expect(src, `${rel} carries no slug literal of its own`).not.toMatch(/\/\^\[a-z0-9\]/);
     }
   });
 
