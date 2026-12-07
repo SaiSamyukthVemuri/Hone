@@ -6,9 +6,6 @@ import {
   isMissingCommand,
   readyForCheckoutOutcome,
 } from "@/lib/appointments/handover";
-
-// HON-48 / HON-44 (Sam, 5 Dec). The app-side rules mirror 0415; the database is the authority.
-
 describe("canCompleteAppointment (absorbs #1315's helper)", () => {
   const owner = { id: "o", role: "owner" };
   const pat = { id: "p", role: "practitioner" };
@@ -20,7 +17,6 @@ describe("canCompleteAppointment (absorbs #1315's helper)", () => {
     expect(canCompleteAppointment(pat, "p")).toBe(true);
     expect(canCompleteAppointment(pat, "q")).toBe(false);
   });
-  // PINNED, pending Sam's decision: flip together with the 0415 clause.
   it("pinned: a practitioner cannot complete an unassigned or owner-assigned appointment", () => {
     expect(canCompleteAppointment(pat, null)).toBe(false);
     expect(canCompleteAppointment(pat, undefined)).toBe(false);
@@ -31,7 +27,6 @@ describe("canCompleteAppointment (absorbs #1315's helper)", () => {
     expect(canCompleteAppointment({ id: "p", role: null }, "p")).toBe(false);
   });
 });
-
 describe("canHandOverAppointment", () => {
   it("the assignee or an owner, on a confirmed appointment only", () => {
     expect(canHandOverAppointment({ id: "p", role: "practitioner" }, { practitionerId: "p", status: "confirmed" })).toBe(true);
@@ -40,7 +35,6 @@ describe("canHandOverAppointment", () => {
     expect(canHandOverAppointment({ id: "p", role: "practitioner" }, { practitionerId: "p", status: "completed" })).toBe(false);
   });
 });
-
 describe("handoverOutcome: every result the command returns has plain copy, and success is only success", () => {
   it("handed_over and a retried already_handed_over are success", () => {
     expect(handoverOutcome("handed_over")).toEqual({ ok: true, message: "Appointment handed over." });
@@ -65,7 +59,6 @@ describe("handoverOutcome: every result the command returns has plain copy, and 
     expect(handoverOutcome(result as string | undefined)).toEqual({ ok: false, error });
   });
 });
-
 describe("readyForCheckoutOutcome", () => {
   it("marked and already_marked are success", () => {
     expect(readyForCheckoutOutcome("marked")).toEqual({ ok: true, message: "Marked ready for checkout." });
@@ -80,7 +73,6 @@ describe("readyForCheckoutOutcome", () => {
     expect(readyForCheckoutOutcome("x")).toEqual({ ok: false, error: "We couldn't mark this visit ready for checkout. Please try again." });
   });
 });
-
 describe("isMissingCommand: the app may deploy before 0415 is applied", () => {
   it("recognises PostgREST's missing-function code and Postgres's undefined_function", () => {
     expect(isMissingCommand({ code: "PGRST202" })).toBe(true);

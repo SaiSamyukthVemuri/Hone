@@ -1,13 +1,5 @@
-// HON-48 / HON-44 (Sam, 5 Dec 2026): practitioner handover and Ready for checkout.
-//
-// Pure helpers shared by the server actions and the appointment page. The database commands in 0415
-// (hand_over_appointment, mark_appointment_ready_for_checkout) are the authority: they resolve the actor
-// from auth.uid(), re-check every rule under lock, and write the log, audit row and owner notification in
-// the same transaction as the change. Nothing here can grant what they refuse.
-
 export type ActionOutcome = { ok: true; message: string } | { ok: false; error: string };
 
-/** UI hint only: who is offered the handover control. */
 export function canHandOverAppointment(
   actor: { id: string; role: string | null | undefined },
   appointment: { practitionerId: string | null; status: string },
@@ -17,7 +9,6 @@ export function canHandOverAppointment(
   return actor.role === "practitioner" && appointment.practitionerId === actor.id;
 }
 
-/** UI hint only: who is offered Ready for checkout. */
 export function canMarkReadyForCheckout(
   actor: { id: string; role: string | null | undefined },
   appointment: { practitionerId: string | null; status: string },
@@ -73,10 +64,6 @@ export function readyForCheckoutOutcome(result: string | null | undefined): Acti
   }
 }
 
-/**
- * The application can deploy before 0415 is applied. A missing function (PostgREST PGRST202, Postgres
- * 42883) or table (42P01) then means "not available yet", never a crash.
- */
 export function isMissingCommand(error: { code?: string | null } | null | undefined): boolean {
   const code = error?.code;
   return code === "PGRST202" || code === "42883" || code === "42P01" || code === "PGRST205";

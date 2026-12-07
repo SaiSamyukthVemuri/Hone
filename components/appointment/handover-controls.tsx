@@ -1,14 +1,5 @@
 "use client";
 
-// HON-48 / HON-44 (Sam, 5 Dec 2026): the practitioner's Hand over and Ready for checkout controls.
-//
-// These gate the BUTTONS only. 0415's commands, reached through handover-actions.ts, are the authority:
-// they resolve the actor, re-check assignment, eligibility, availability and conflicts under lock, and write
-// the handover log and the owner's notification in the same transaction.
-//
-// The request key is minted on the server for each render and sent with the form, so a double tap or a
-// network retry of the same submission is one handover with one notification.
-
 import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { buttonClasses } from "@/components/ui/button";

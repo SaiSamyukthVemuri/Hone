@@ -1,17 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// HON-48 (0415) reads for the appointment page and the dashboard. Every read goes through the CALLER'S RLS
-// client and FAILS SOFT: the app can deploy before 0415 is applied, and a read failure must never break the
-// appointment page or the roster. A failed read shows nothing extra, it never claims a state.
-
 export type HandoverTeammate = { id: string; displayName: string };
 
-/**
- * Active owners and practitioners of the studio, other than the current assignee, who may take this
- * appointment's service (when the service names eligible practitioners, only those). Mirrors the command's
- * rule; the command re-checks it with availability and conflicts. Display names only, never an email.
- */
 export async function loadHandoverTeammates(
   supabase: SupabaseClient,
   studioId: string,
@@ -41,7 +32,6 @@ export async function loadHandoverTeammates(
 
 export type ReadyForCheckoutMark = { appointmentId: string; markedAt: string; markedByPractitionerId: string };
 
-/** Ready for checkout marks for the given appointments (members may read them). Empty on any failure. */
 export async function loadReadyForCheckoutMarks(
   supabase: SupabaseClient,
   studioId: string,
@@ -64,7 +54,6 @@ export async function loadReadyForCheckoutMarks(
       });
     }
   } catch {
-    // fail soft
   }
   return out;
 }
@@ -77,7 +66,6 @@ export type HandoverLogEntry = {
   newPractitionerId: string;
 };
 
-/** The appointment's handover log. RLS returns rows to owners only; anyone else gets an empty list. */
 export async function loadHandoverLog(
   supabase: SupabaseClient,
   studioId: string,
@@ -103,7 +91,6 @@ export async function loadHandoverLog(
   }
 }
 
-/** Display names for the studio's practitioners (active or not), for the log and the Ready mark. */
 export async function loadPractitionerNames(supabase: SupabaseClient, studioId: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   try {
@@ -111,7 +98,6 @@ export async function loadPractitionerNames(supabase: SupabaseClient, studioId: 
     if (error) return out;
     for (const p of data ?? []) out.set(p.id as string, ((p.display_name as string | null)?.trim() || "A teammate"));
   } catch {
-    // fail soft
   }
   return out;
 }
