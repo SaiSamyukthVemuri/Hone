@@ -4,15 +4,63 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { FITZ_QUESTION_KEYS, computeFitzpatrickEstimate } from "@/lib/intake/fitzpatrick";
 import { ISSUED_QUESTIONNAIRE, questionnaireForRow } from "@/lib/intake/questionnaire";
+
+// ===========================================================================
+// PERF2 — Client Profile read decomposition.
+//
+// Production measurement (#610, 38 valid perf_route_timing lines) put
+// `client-profile.domain` at p50 584ms / p75 654ms / p95 698ms — five to
+// thirteen times every other measured page-domain span, while identity on this
+// surface was only ~11% of measured span time. So the fix is decomposition of
+// the page's reads, not identity memoisation.
+//
+// SCOPE: what the REAL-QUERY proof cannot show. This file is a structural
+// tripwire, not release authority. Nothing here claims completeness over the
+// page's reads; the suites named below are what a release rests on.
+//
+// tests/db/client-profile-tab-queries.db.test.ts is the authority for which
+// reads happen per tab, and for the session_blocks projections: it runs the
+// real page against local Supabase and asserts on the PostgREST requests that
+// actually leave the process. Tab gating, read counts and data minimisation all
+// moved there, and the static harness that used to model them is deleted.
+//
+// Two properties survive here because no request log shows them.
+//
+// Tab gating is NOT proved here and no longer can be. Five generations of
+// source-level gate proof were defeated in turn — identifier presence, a
+// resolved substring, an evaluated predicate blind to branch position, a
+// binding-provenance walker, a hand-written React renderer — and that whole
+// evidence class is retired rather than extended. The machinery it needed
+// (flag resolution, enclosing-condition lookup, call census) is deleted from
+// this file along with it.
+//
+// The authorities that replaced it, all of which run the real page:
+//
+//   * tests/db/client-profile-tab-queries.db.test.ts — which reads each tab
+//     issues, off the wire, against the local stack;
+//   * tests/db/client-profile-tab-behaviour.db.test.ts — what a practitioner
+//     actually sees on each tab, rendered by real react-dom/server;
+//   * app/(app)/clients/[id]/deferred-reads.ts — a dev/test invariant that
+//     throws if a tab renders data whose read was deferred.
+//
+// What remains here are two properties execution genuinely cannot establish:
+//
+//   1. PARALLELISM — that the independent reads sit in one Promise.all rather
+//      than a chain of awaits. Invocation records cannot distinguish those.
+//   2. INSTRUMENTATION PLACEMENT — that the #610 span still encloses the
+//      domain work, so a remeasurement stays comparable to the 584ms baseline.
+// ===========================================================================
+
 const PAGE = path.resolve(__dirname, "../../../app/(app)/clients/[id]/page.tsx");
 const SOURCE = readFileSync(PAGE, "utf8");
 const SF = ts.createSourceFile(
   PAGE,
   SOURCE,
   ts.ScriptTarget.Latest,
-  true,
+  /* setParentNodes */ true,
   ts.ScriptKind.TSX,
 );
+
 function pageComponent(): ts.FunctionDeclaration {
   let found: ts.FunctionDeclaration | undefined;
   SF.forEachChild((n) => {
@@ -23,6 +71,7 @@ function pageComponent(): ts.FunctionDeclaration {
   if (!found) throw new Error("ClientCheatSheetPage not found");
   return found;
 }
+
 function containsAwait(node: ts.Node): boolean {
   let has = false;
   const visit = (n: ts.Node) => {
@@ -32,14 +81,48 @@ function containsAwait(node: ts.Node): boolean {
   visit(node);
   return has;
 }
+
+/** Top-level statements of the component that perform any awaited work. */
 function serialWaves(): ts.Statement[] {
   return pageComponent().body!.statements.filter(containsAwait);
 }
+
 describe("independent reads run in one parallel wave", () => {
   it("collapses the page to a small number of serial waves", () => {
+    // Was 14 await-bearing top-level statements (2 framework params + 12 data
+    // waves): getClientById, then seven single reads, a ten-way Promise.all,
+    // one more read, the tab-gated notes, and two session_blocks blocks.
+    //
+    // PERF-02A raised this ceiling from 10 to 11, and the direction is worth
+    // stating because it looks backwards in a performance change. This counter
+    // sees TOP-LEVEL awaits only, so the two `attachStructuredAreas` calls that
+    // used to sit INSIDE the two session_blocks if/else branches were never
+    // counted. PERF-02A merged them into one call, which is top-level and
+    // therefore visible: +1 counted wave, -1 actual session_block_areas read,
+    // and the overview tab went from four serial stages in that region to
+    // three. The ceiling exists to stop the page drifting back toward 14; it is
+    // not a proxy for round trips, and the DB lane
+    // (tests/db/client-profile-tab-queries.db.test.ts) is what counts those.
+    //
+    // PERF-02C lowered it 11 -> 9, and here the counter and the round trips
+    // move together. The clinical-notes summary and the two session_blocks
+    // reads are mutually independent but ran as three consecutive awaits; they
+    // are now one Promise.all, so the overview tail went from four serial
+    // stages to two (the wave, then the attach that consumes both block
+    // reads). Because the three units are IIFEs INSIDE that one statement,
+    // they count as the single wave they actually are.
+    //
+    // Keep this ceiling equal to the measured count, never slack: a ceiling
+    // with headroom stops catching the drift it exists to catch.
     const waves = serialWaves();
     expect(waves.length).toBeLessThanOrEqual(9);
   });
+
+  // PERF-02A. The invariant the ceiling above cannot express, and the one this
+  // slice actually establishes: the page attaches structured areas EXACTLY
+  // ONCE. `recentSessions` is a strict prefix of the intelligence window and
+  // getSessionBlockAreasByBlockIds de-duplicates its ids, so a second call can
+  // only ever re-fetch rows the first already has.
   it("attaches structured areas exactly once", () => {
     const calls = SOURCE.match(/attachStructuredAreas\(/g) ?? [];
     expect(
@@ -47,9 +130,14 @@ describe("independent reads run in one parallel wave", () => {
       "a second attachStructuredAreas call re-reads session_block_areas rows the first already fetched",
     ).toBe(1);
   });
+
   it("still passes the studio id to the areas read (cross-studio defence in depth)", () => {
+    // RLS already scopes it; queries.ts documents this filter as the guard that
+    // stops a cross-studio block id surfacing a foreign area row. Merging the
+    // two calls must not quietly drop it.
     expect(SOURCE).toMatch(/attachStructuredAreas\([\s\S]{0,200}?studio\.id/);
   });
+
   it("keeps getClientById ahead of the wave, because it gates notFound()", () => {
     const waves = serialWaves();
     const texts = waves.map((w) => w.getText(SF));
@@ -58,10 +146,19 @@ describe("independent reads run in one parallel wave", () => {
     expect(clientIdx).toBeGreaterThanOrEqual(0);
     expect(waveIdx).toBeGreaterThan(clientIdx);
   });
+
   it("puts the mutually-independent reads in a single Promise.all", () => {
     const waves = serialWaves();
     const wave = waves.find((w) => w.getText(SF).includes("Promise.all"));
     expect(wave, "no Promise.all wave found").toBeTruthy();
+
+    // Collect the helpers ACTUALLY CALLED in the wave, from the AST.
+    //
+    // This used to assert `waveText.toContain(helper)`, which a mutation walked
+    // straight through: replacing `getActiveServices(studio.id)` with
+    // `Promise.resolve([] as Awaited<ReturnType<typeof getActiveServices>>)`
+    // removes the call while KEEPING the name in the type annotation, so the
+    // substring assertion stayed green while the page stopped reading services.
     const called = new Set<string>();
     const visit = (n: ts.Node) => {
       if (ts.isCallExpression(n) && ts.isIdentifier(n.expression)) {
@@ -70,6 +167,7 @@ describe("independent reads run in one parallel wave", () => {
       ts.forEachChild(n, visit);
     };
     visit(wave as ts.Statement);
+
     for (const helper of [
       "getAppointmentsForClientProfile",
       "getActiveServices",
@@ -87,7 +185,11 @@ describe("independent reads run in one parallel wave", () => {
       expect(called, `${helper} is not CALLED in the parallel wave`).toContain(helper);
     }
   });
+
   it("leaves no single-read await stranded outside the wave", () => {
+    // Anything still serial must be either framework input, the notFound gate,
+    // a tab-gated clinical read, or a session_blocks block — never a plain
+    // (studio.id, client.id) read that could have joined the wave.
     const allowed = [
       "params",
       "searchParams",
@@ -96,6 +198,15 @@ describe("independent reads run in one parallel wave", () => {
       "Promise.all",
       "buildClinicalNoteSections",
       "getClientBudgetContext",
+      // PERF-02C removed "getClinicalNotesSummary", "recentSessions.length"
+      // and "sessions.length" from this list. They named three statements that
+      // no longer stand alone: the notes summary and the two session_blocks
+      // reads are now IIFEs inside the second Promise.all, which this list
+      // admits under "Promise.all". Re-adding any of them would re-permit the
+      // serial form this ticket removed.
+      // PERF-02A: the single structured-areas attach. Genuinely serial — it
+      // depends on the output of BOTH session_blocks reads — and it replaced
+      // two such stages rather than adding one.
       "attachStructuredAreas",
     ];
     for (const w of serialWaves()) {
@@ -107,8 +218,11 @@ describe("independent reads run in one parallel wave", () => {
     }
   });
 });
+
 describe("nothing widened", () => {
   it("preserves the #610 measurement span so results stay comparable", () => {
+    // The span must still open before the first domain read and close after
+    // the last, or a future remeasurement cannot be compared to the 584ms p50.
     expect(SOURCE).toContain('startPerfSpan("client-profile.domain")');
     expect(SOURCE).toContain("domain.end()");
     const spanIdx = SOURCE.indexOf('startPerfSpan("client-profile.domain")');
@@ -117,7 +231,12 @@ describe("nothing widened", () => {
     expect(spanIdx).toBeLessThan(waveIdx);
     expect(waveIdx).toBeLessThan(endIdx);
   });
+
 });
+
+// Evaluate only the actual pure profile-summary initializer. This is a value
+// gate regression, not page rendering, tab-read, RLS or database proof; the
+// existing DB suites above remain the authority for those boundaries.
 describe("profile Fitzpatrick questionnaire provenance", () => {
   function summaryFor(intake: Record<string, unknown> | null) {
     let initializer: ts.Expression | undefined;
@@ -141,6 +260,7 @@ describe("profile Fitzpatrick questionnaire provenance", () => {
   }
   const responses = Object.fromEntries(FITZ_QUESTION_KEYS.map(key => [key, "2"]));
   const expected = { score: 20, type: "III" };
+
   it("retains the pre-0246 absent-field legacy summary", () => {
     expect(summaryFor({ responses })).toEqual(expected);
   });

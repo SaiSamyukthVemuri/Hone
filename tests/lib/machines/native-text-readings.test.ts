@@ -16,6 +16,7 @@ import { initialSaveState, keyForSave, afterOutcome, afterDraftChanged, afterRec
 import { SettingDraftFields } from "../../../components/machines/setting-draft-fields";
 import { MachinePriorSetup } from "../../../components/machines/machine-prior-setup";
 import { MachineRecordedSetups } from "../../../components/machines/machine-recorded-setups";
+
 const row = (p: typeof APILUS_3G_TEXT_FIXTURES[number], value: string): RecordedReading => ({
   blockId: "block", captureId: "capture", deviceId: "device", profileId: p.profileId,
   profileVersion: 3, modeKey: "blend", groupKey: "g1", channels: [], stageKey: null,
@@ -81,6 +82,7 @@ for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) describe(`${pr
     const prior = renderToStaticMarkup(createElement(MachinePriorSetup, { readings: [stored], catalogue: [profile] }));
     const exactSpan = (text: string) => `class="font-medium whitespace-break-spaces [overflow-wrap:anywhere]">${text}</span>`;
     for (const html of [history, prior]) expect(html).toContain(exactSpan(value));
+    // The change summary must retain both strings too, not only the saved row.
     expect(history.split(exactSpan(value)).length - 1).toBeGreaterThanOrEqual(2);
     expect(history.split(exactSpan(" 03i ")).length - 1).toBeGreaterThanOrEqual(2);
   });
@@ -105,6 +107,10 @@ for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) describe(`${pr
     expect(changesWithin(chronology([stored, { ...stored, revision: 2, captureId: "capture2" }]))).toHaveLength(0);
   });
 });
+
+// Exercise each confirmed mode's actual field layout, not just Blend's layout.
+// Senior OmniBlend/MultiBlend differ in numeric/stage fields; Junior must never
+// acquire their starting-current selector through a family-wide shortcut.
 for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) {
   const confirmed = index === 0 ? ["blend", "omniblend", "multiblend"] : ["blend"];
   for (const modeKey of confirmed) it(`${profile.model}/${modeKey}: both choices survive draft assembly and native validation`, () => {
@@ -140,6 +146,8 @@ for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) {
   for (const modeKey of confirmed) it(`${profile.model}/${modeKey}: an unknown response retains exact text and the same retry identity`, async () => {
     const mode = profile.modes.find(m => m.key === modeKey)!;
     const choices = mode.fields.find(f => f.key === "starting_current")!.choices!;
+    // Simulated transport/receipt only: this does not prove database idempotency
+    // or mounted reload recovery. Exercise both model-specific choice strings.
     for (const choice of choices) {
       const readings = modeFields(mode).map(({ field, stageKey }) => ({
         stageKey, fieldKey: field.key, nativeUnit: field.unit,
@@ -161,6 +169,8 @@ for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) {
       expect(first).toMatchObject({ ok: false, unresolved: true });
       const frozen = afterOutcome(initial, key, outcomeFromRecordResult({ ok: false, code: "unknown" }, 1));
       expect(canEditDraft(frozen, false)).toBe(false);
+      // The shared mounted controls must receive the same freeze, including
+      // native selects and literal text, not just the save-state predicate.
       const fieldGroups = nativeFieldGroups(profile, mode);
       const groups = firstGroup();
       for (const group of fieldGroups) for (const field of group.fields) {
@@ -194,6 +204,7 @@ for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) {
       const settled = afterOutcome(frozen, key, outcomeFromRecordResult({ ok: true,
         captures: retry.value.groups, written: retry.value.readings, reused: retry.value.reused }, 1));
       expect(settled).toMatchObject({ recorded: true, unresolved: false, key: null, captures: 1, message: REUSED_NOTE });
+      // An intentional later capture may retain identical values, with a new key.
       expect(keyForSave(afterRecordAnother(settled), mint)).toBe("deliberate-new-save");
     }
   });
@@ -210,6 +221,7 @@ for (const [index, profile] of APILUS_3G_TEXT_FIXTURES.entries()) {
     }
   });
 }
+
 it("all six synthetic identities are absent when gate-closed or deployed, with real profiles unchanged", () => {
   const baseline = structuredClone(MACHINE_CATALOGUE);
   for (const env of [ { NODE_ENV: "test" }, { NODE_ENV: "test", HONE_SYNTHETIC_MACHINE_PROFILE: "1", NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:64821", VERCEL: "1" } ] as NodeJS.ProcessEnv[]) {
@@ -220,6 +232,7 @@ it("all six synthetic identities are absent when gate-closed or deployed, with r
     "dectro-apilus:junior-3g@3", "dectro-apilus:senior-3g@3", "dectro-apilus:xcell-pur@1",
   ]);
 });
+
 it("existing deployment adapter carries text/choice metadata without changing numeric payloads", async () => {
   const { publishMachineContract } = await import("../../../lib/machines/machine-queries");
   const rpc = vi.fn(async () => ({ data: 2, error: null }));
@@ -233,6 +246,7 @@ it("existing deployment adapter carries text/choice metadata without changing nu
     { stage_key: "", field_key: "numeric", native_unit: "s", decimals: 2, quantity: "duration", optional: false },
   ] }));
 });
+
 it.each(["missing choices", "duplicate choices", "blank choice", "numeric unit", "numeric precision"])("refuses malformed native metadata: %s", (mutation) => {
   const p = structuredClone(APILUS_3G_TEXT_FIXTURES[0]);
   const f = p.modes.find((m) => m.key === "blend")!.fields.find((field) => field.valueKind === "choice")!;
@@ -244,6 +258,9 @@ it.each(["missing choices", "duplicate choices", "blank choice", "numeric unit",
   expect(catalogueIntegrity([p]).some((v) => v.problem.includes("malformed text/choice metadata"))).toBe(true);
   expect(planContractPublication([p]).publish).toEqual([]);
 });
+
+// Reads arrive in SQL/chronology key order, not in the device's field order.
+// Resolve display order from the retained exact-version contract only.
 for (const profile of APILUS_3G_TEXT_FIXTURES) {
   for (const mode of profile.modes.filter(m => m.fields.some(f => f.valueKind === "choice"))) {
     it(`${profile.model}/${mode.key}: history and prior preserve retained contract order`, () => {

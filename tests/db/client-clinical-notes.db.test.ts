@@ -8,21 +8,37 @@ import {
   type SeededStudio,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
+
+// Behavioural proof of migration 0126 (Willow PR A) — dedicated dated
+// CONSULTATION notes + SKIN/HAIR ANALYSIS clinical records
+// (public.client_clinical_notes) against the REAL migrated local database.
+//
+// Proves the DB-enforced contract that the static SQL test cannot: append-only
+// (no in-place edit for ANY role), studio-derive anti-spoof, same-studio FKs,
+// practitioner=author RLS, revision linkage + optimistic-concurrency conflict,
+// cross-studio read/insert/supersede denial, and the CHECK constraints. RLS is
+// exercised as the authenticated role with auth.uid() simulated, exactly as
+// PostgREST presents a logged-in user.
+
 let a: SeededStudio;
 let b: SeededStudio;
 let aMember: { userId: string; practitionerId: string };
+
 const INS = `insert into public.client_clinical_notes
   (client_id, studio_id, practitioner_id, kind, body, areas, occurred_at, supersedes_note_id)
   values ($1, $2, $3, $4, $5, coalesce($6, '{}'::text[]), coalesce($7, now()), $8)
   returning id, studio_id, occurred_at, created_at`;
+
 beforeAll(async () => {
   a = await seedStudio("ccn-a");
   b = await seedStudio("ccn-b");
   aMember = await seedMember(a, "ccn-a-member");
 });
+
 afterAll(async () => {
   await closePool();
 });
+
 describe("create + read (author, same studio)", () => {
   it("an active practitioner records a consultation note; studio member reads it", async () => {
     const id = await asUser(a.userId, async (q) => {
@@ -40,6 +56,7 @@ describe("create + read (author, same studio)", () => {
       expect(r.rows[0].studio_id).toBe(a.studioId);
       return r.rows[0].id as string;
     });
+    // A second member of the same studio can read it (member SELECT policy).
     await asUser(aMember.userId, async (q) => {
       const r = await q(
         `select body, kind from public.client_clinical_notes where id = $1`,
@@ -49,6 +66,7 @@ describe("create + read (author, same studio)", () => {
       expect(r.rows[0].kind).toBe("consultation");
     });
   });
+
   it("skin/hair analysis carries optional area tags", async () => {
     await asUser(a.userId, async (q) => {
       const r = await q(INS, [
@@ -70,6 +88,7 @@ describe("create + read (author, same studio)", () => {
     });
   });
 });
+
 describe("append-only (no in-place edit for any role)", () => {
   it("authenticated UPDATE is refused (privilege revoked)", async () => {
     const id = await seedNote(a, "consultation", "original body");
@@ -78,18 +97,21 @@ describe("append-only (no in-place edit for any role)", () => {
         q(`update public.client_clinical_notes set body = 'tampered' where id = $1`, [id]),
       ),
     ).rejects.toThrow();
+    // Ground truth: unchanged.
     const g = await adminQuery(
       `select body from public.client_clinical_notes where id = $1`,
       [id],
     );
     expect(g.rows[0].body).toBe("original body");
   });
+
   it("even the bypassrls admin path cannot UPDATE (append-only trigger, no bypass)", async () => {
     const id = await seedNote(a, "consultation", "immutable body");
     await expect(
       adminQuery(`update public.client_clinical_notes set body = 'x' where id = $1`, [id]),
     ).rejects.toThrow(/append-only/i);
   });
+
   it("authenticated DELETE is refused (privilege revoked)", async () => {
     const id = await seedNote(a, "consultation", "keep me");
     await expect(
@@ -99,6 +121,7 @@ describe("append-only (no in-place edit for any role)", () => {
     ).rejects.toThrow();
   });
 });
+
 describe("revisions + optimistic concurrency", () => {
   it("a revision inserts a new row, supersedes the original, and never mutates it", async () => {
     const originalId = await seedNote(a, "consultation", "v1 body");
@@ -123,9 +146,10 @@ describe("revisions + optimistic concurrency", () => {
     expect(rows.rowCount).toBe(2);
     const original = rows.rows.find((x) => x.id === originalId);
     const revision = rows.rows.find((x) => x.id === revId);
-    expect(original.body).toBe("v1 body");
+    expect(original.body).toBe("v1 body"); // untouched
     expect(revision.supersedes_note_id).toBe(originalId);
   });
+
   it("two concurrent revisions of the same note: the second is a stale-revision conflict (23505)", async () => {
     const originalId = await seedNote(a, "consultation", "contended v1");
     await asUser(a.userId, (q) =>
@@ -137,6 +161,7 @@ describe("revisions + optimistic concurrency", () => {
       ),
     ).rejects.toMatchObject({ code: "23505" });
   });
+
   it("a revision must match the superseded note's client + kind (trigger-enforced)", async () => {
     const consultId = await seedNote(a, "consultation", "a consult");
     await expect(
@@ -145,7 +170,7 @@ describe("revisions + optimistic concurrency", () => {
           a.clientId,
           a.studioId,
           a.practitionerId,
-          "skin_hair_analysis",
+          "skin_hair_analysis", // wrong kind for this parent
           "mismatched kind",
           null,
           null,
@@ -155,6 +180,7 @@ describe("revisions + optimistic concurrency", () => {
     ).rejects.toThrow(/same client, studio, and kind/i);
   });
 });
+
 describe("tenant isolation", () => {
   it("studio B cannot READ studio A's notes (member SELECT is studio-scoped)", async () => {
     const id = await seedNote(a, "consultation", "A private clinical note");
@@ -163,14 +189,15 @@ describe("tenant isolation", () => {
         `select id from public.client_clinical_notes where id = $1`,
         [id],
       );
-      expect(r.rowCount).toBe(0);
+      expect(r.rowCount).toBe(0); // RLS filtered, not a broken query
     });
   });
+
   it("studio B cannot INSERT a note against studio A's client", async () => {
     await expect(
       asUser(b.userId, (q) =>
         q(INS, [
-          a.clientId,
+          a.clientId, // A's client
           b.studioId,
           b.practitionerId,
           "consultation",
@@ -182,11 +209,13 @@ describe("tenant isolation", () => {
       ),
     ).rejects.toThrow();
   });
+
   it("the studio-derive trigger overrides a spoofed studio_id (anti-spoof, admin path)", async () => {
-    // Security: the bypassrls path isolates the trigger, which must rewrite studio_id to the client's own studio.
+    // bypassrls admin path so ONLY the trigger + FKs act: pass B's studio for A's
+    // client; the trigger must rewrite studio_id to A's.
     const r = await adminQuery(INS, [
       a.clientId,
-      b.studioId,
+      b.studioId, // spoofed
       a.practitionerId,
       "consultation",
       "anti-spoof",
@@ -196,6 +225,7 @@ describe("tenant isolation", () => {
     ]);
     expect(r.rows[0].studio_id).toBe(a.studioId);
   });
+
   it("a revision cannot supersede a note in another studio", async () => {
     const aNoteId = await seedNote(a, "consultation", "A note");
     await expect(
@@ -208,12 +238,13 @@ describe("tenant isolation", () => {
           "cross-studio supersede",
           null,
           null,
-          aNoteId,
+          aNoteId, // A's note, invisible to B
         ]),
       ),
     ).rejects.toThrow();
   });
 });
+
 describe("attribution + validation", () => {
   it("a member cannot attribute a note to a DIFFERENT practitioner (author = caller)", async () => {
     await expect(
@@ -221,7 +252,7 @@ describe("attribution + validation", () => {
         q(INS, [
           a.clientId,
           a.studioId,
-          a.practitionerId,
+          a.practitionerId, // the owner, not the caller
           "consultation",
           "spoofed attribution",
           null,
@@ -231,6 +262,7 @@ describe("attribution + validation", () => {
       ),
     ).rejects.toThrow();
   });
+
   it("blank body is rejected by CHECK", async () => {
     await expect(
       asUser(a.userId, (q) =>
@@ -238,6 +270,7 @@ describe("attribution + validation", () => {
       ),
     ).rejects.toThrow();
   });
+
   it("an unknown kind is rejected by CHECK", async () => {
     await expect(
       asUser(a.userId, (q) =>
@@ -245,6 +278,7 @@ describe("attribution + validation", () => {
       ),
     ).rejects.toThrow();
   });
+
   it("a non-existent supersedes_note_id is rejected", async () => {
     await expect(
       asUser(a.userId, (q) =>
@@ -253,6 +287,7 @@ describe("attribution + validation", () => {
     ).rejects.toThrow();
   });
 });
+
 describe("dated history", () => {
   it("preserves multiple dated entries per kind, newest occurred_at first", async () => {
     const client = randomUUID();
@@ -273,6 +308,13 @@ describe("dated history", () => {
     expect(r.rows.map((x) => x.body)).toEqual(["newer", "older"]);
   });
 });
+
+// Migration 0127: the author-INSERT policy now enforces the same-studio
+// practitioner boundary at the RLS layer (0126 had a shadowed `studio_id` that
+// degraded to a tautology, leaving only the composite FK enforcing it). RLS
+// WITH CHECK is evaluated BEFORE the FK's AFTER-trigger, so a rejection with a
+// "row-level security" message proves the POLICY (not merely the FK) enforces
+// the boundary.
 describe("0127 — author-INSERT policy enforces same-studio at the RLS layer", () => {
   it("positive control: a same-studio ACTIVE practitioner (the caller) can insert", async () => {
     await asUser(a.userId, async (q) => {
@@ -289,7 +331,14 @@ describe("0127 — author-INSERT policy enforces same-studio at the RLS layer", 
       expect(r.rowCount).toBe(1);
     });
   });
+
   it("an INACTIVE practitioner cannot insert", async () => {
+    // is_studio_member() (used by both the clients RLS and this policy) excludes
+    // inactive practitioners, so an inactive-only caller cannot even resolve the
+    // parent client: the studio-derive trigger rejects first ("does not reference
+    // a visible clients row"). The policy's `p.active` clause is the second guard
+    // (a user has at most one practitioner per studio, so it cannot be isolated
+    // via the authenticated path). Either way, an inactive practitioner is refused.
     const userId = randomUUID();
     const pracId = randomUUID();
     const email = `ccn-inactive-${userId.slice(0, 8)}@harness.local`;
@@ -306,7 +355,10 @@ describe("0127 — author-INSERT policy enforces same-studio at the RLS layer", 
       ),
     ).rejects.toThrow();
   });
+
   it("a multi-studio caller cannot attribute a note to their OTHER studio's practitioner — rejected by RLS, before the FK", async () => {
+    // One auth user, an ACTIVE practitioner in BOTH studio A and studio B
+    // (unique key is (studio_id, user_id), so this is reachable).
     const userId = randomUUID();
     const pracA = randomUUID();
     const pracB = randomUUID();
@@ -324,12 +376,17 @@ describe("0127 — author-INSERT policy enforces same-studio at the RLS layer", 
        values ($1,$2,$3,'Multi B',$4,'practitioner',true)`,
       [pracB, b.studioId, userId, `ccn-multi-b-${userId.slice(0, 8)}@harness.local`],
     );
+    // Note for A's client (studio derived to A), attributed to the caller's
+    // studio-B practitioner. is_studio_member(A) passes (caller is in A), but the
+    // practitioner clause p.studio_id = client_clinical_notes.studio_id now fails
+    // at the RLS layer — no cross-studio attribution.
     await expect(
       asUser(userId, (q) =>
         q(INS, [a.clientId, a.studioId, pracB, "consultation", "cross-studio practitioner", null, null, null]),
       ),
     ).rejects.toThrow(/row-level security/i);
   });
+
   it("SELECT isolation is unchanged: studio B still cannot read studio A's notes", async () => {
     const id = await seedNote(a, "consultation", "post-0127 isolation check");
     await asUser(b.userId, async (q) => {
@@ -338,6 +395,8 @@ describe("0127 — author-INSERT policy enforces same-studio at the RLS layer", 
     });
   });
 });
+
+// Seed a note through the authenticated author path and return its id.
 async function seedNote(
   studio: SeededStudio,
   kind: string,

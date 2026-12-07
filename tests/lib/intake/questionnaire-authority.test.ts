@@ -17,8 +17,10 @@ import {
   type Question,
 } from "@/lib/intake/questions";
 import { reviewAnswerState, REVIEW_ANSWER_COPY, yesNoAnswerLabel } from "@/lib/intake/review-answers";
+
 describe("CLN-004 canonical yes/no answers", () => {
   const question = INTAKE_STEPS.flatMap((s) => s.questions).find((q) => q.key === "has_allergies")!;
+
   it.each(["maybe", "YES", "No", " yes ", true, false, 1, {}, ["no"]])(
     "refuses noncanonical answer %j instead of treating it as a negative",
     (value) => {
@@ -27,11 +29,13 @@ describe("CLN-004 canonical yes/no answers", () => {
       expect(yesNoAnswerLabel(value)).toBe("Unknown (unrecognized answer)");
     },
   );
+
   it.each(["yes", "no"])("accepts canonical %s without relabelling history", (value) => {
     expect(findInvalidChoiceAnswers({ has_allergies: value })).not.toContain("has_allergies");
     expect(reviewAnswerState(question, { has_allergies: value }, "submitted")).toBe("answered");
     expect(yesNoAnswerLabel(value)).toBe(value === "yes" ? "Yes" : "No");
   });
+
   it("keeps incomplete drafts and missing historic answers distinct from invalid answers", () => {
     for (const value of [undefined, null, "", "  "]) {
       expect(findInvalidChoiceAnswers({ has_allergies: value })).not.toContain("has_allergies");
@@ -44,7 +48,25 @@ describe("CLN-004 canonical yes/no answers", () => {
     expect(reviewAnswerState(conditional, { has_allergies: "no", requires_epipen: "maybe" }, "reviewed")).toBe("not_applicable");
   });
 });
+
+// PARITY GUARD for the shared questionnaire authority.
+//
+// The conditional-visibility predicate and the per-step required / email /
+// date-of-birth rules used to live privately inside
+// app/intake/[token]/IntakeWizard.tsx. They were lifted into
+// lib/intake/questions.ts so the practitioner-assisted editor evaluates the
+// questionnaire with the SAME code rather than a lookalike.
+//
+// The functions below are the ORIGINAL wizard implementations, transcribed
+// verbatim from production commit 88d9949 (PR #518 merge). They are the
+// reference oracle: every assertion in this file compares the shared exports
+// against them over the real INTAKE_STEPS catalogue and a broad set of
+// response maps. If anyone edits the shared predicate — or reintroduces a
+// private fork that drifts — these go red.
+
+// --- ORIGINAL: IntakeWizard.tsx isVisible (88d9949, lines 250-259) ----------
 const EMAIL_RE_ORIGINAL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function isVisibleOriginal(
   q: Question,
   responses: Record<string, unknown>,
@@ -58,6 +80,8 @@ function isVisibleOriginal(
   }
   return false;
 }
+
+// --- ORIGINAL: IntakeWizard.tsx validateStep (88d9949, lines 101-134) -------
 function validateStepOriginal(
   visibleQuestions: ReadonlyArray<Question>,
   responses: Record<string, unknown>,
@@ -96,8 +120,15 @@ function validateStepOriginal(
   }
   return stepErrors;
 }
+
+// ---------------------------------------------------------------------------
+// A deterministic spread of response maps that actually exercises the
+// conditionals: every conditional parent is driven to each of its trigger
+// values, to a non-trigger value, to an array form, and to absent/wrong types.
+// ---------------------------------------------------------------------------
 const ALL_QUESTIONS: Question[] = INTAKE_STEPS.flatMap((s) => [...s.questions]);
 const CONDITIONALS = ALL_QUESTIONS.filter((q) => q.conditional);
+
 function responseMaps(): Array<Record<string, unknown>> {
   const maps: Array<Record<string, unknown>> = [
     {},
@@ -121,6 +152,7 @@ function responseMaps(): Array<Record<string, unknown>> {
     maps.push({ [parentKey]: true });
     maps.push({ [parentKey]: { nested: "object" } });
   }
+  // A fully answered map so the "no errors" path is exercised too.
   const complete: Record<string, unknown> = {};
   for (const q of ALL_QUESTIONS) {
     if (q.type === "multi_select") complete[q.key] = [q.options?.[0]?.value ?? "x"];
@@ -134,13 +166,17 @@ function responseMaps(): Array<Record<string, unknown>> {
   maps.push(complete);
   return maps;
 }
+
 const MAPS = responseMaps();
 const NOW = Date.parse("2026-08-07T12:00:00.000Z");
+
+// ---------------------------------------------------------------------------
 describe("conditional visibility matches the original wizard predicate", () => {
   it("covers a meaningful number of cases (guards against a vacuous sweep)", () => {
     expect(CONDITIONALS.length).toBeGreaterThanOrEqual(10);
     expect(MAPS.length).toBeGreaterThanOrEqual(50);
   });
+
   it("agrees for every question against every response map", () => {
     let compared = 0;
     let visibleTrue = 0;
@@ -159,9 +195,11 @@ describe("conditional visibility matches the original wizard predicate", () => {
       }
     }
     expect(compared).toBeGreaterThan(1000);
+    // Both outcomes must actually occur, or the comparison proves nothing.
     expect(visibleTrue).toBeGreaterThan(0);
     expect(visibleFalse).toBeGreaterThan(0);
   });
+
   it("applies the original condition to every ancestor in the issued catalogue", () => {
     for (const map of MAPS) {
       for (const step of INTAKE_STEPS) {
@@ -179,6 +217,7 @@ describe("conditional visibility matches the original wizard predicate", () => {
       }
     }
   });
+
   it("hides the metal description after the client changes metal allergy to No", () => {
     const question = ALL_QUESTIONS.find((q) => q.key === "metal_allergy_other_text")!;
     const responses = { metal_allergy: "no", metal_allergy_types: ["other"] };
@@ -186,10 +225,12 @@ describe("conditional visibility matches the original wizard predicate", () => {
     expect.soft(visibleQuestionsForStep(3, responses)).not.toContainEqual(question);
     expect.soft(findMissingRequiredAnswers(responses)).not.toContain(question.key);
     expect.soft(reviewAnswerState(question, answered, "submitted")).toBe("not_applicable");
+
     const applicable = { ...responses, metal_allergy: "yes" };
     expect(findMissingRequiredAnswers(applicable)).toContain(question.key);
     expect(reviewAnswerState(question, { ...answered, ...applicable }, "submitted")).toBe("answered");
   });
+
   it("reads ancestor conditions from the same catalogue as the question", () => {
     const step = stepById(3)!;
     const question = step.questions.find((q) => q.key === "metal_allergy_other_text")!;
@@ -201,10 +242,13 @@ describe("conditional visibility matches the original wizard predicate", () => {
     expect(findMissingRequiredAnswers(responses, steps)).not.toContain(question.key);
     expect(reviewAnswerState(question, responses, "reviewed", steps)).toBe("not_applicable");
   });
+
   it("returns nothing for an unknown step id", () => {
     expect(visibleQuestionsForStep(999, {})).toEqual([]);
   });
 });
+
+// ---------------------------------------------------------------------------
 describe("required / email / date validation matches the original wizard", () => {
   it("agrees on the full error map for every step and every response map", () => {
     let withErrors = 0;
@@ -225,6 +269,7 @@ describe("required / email / date validation matches the original wizard", () =>
     expect(withErrors).toBeGreaterThan(0);
     expect(withoutErrors).toBeGreaterThan(0);
   });
+
   it("produces each distinct error message at least once", () => {
     const seen = new Set<string>();
     for (const map of MAPS) {
@@ -240,6 +285,7 @@ describe("required / email / date validation matches the original wizard", () =>
     expect(seen).toContain(ANSWER_ERROR_COPY.email);
     expect(seen).toContain(ANSWER_ERROR_COPY.date);
   });
+
   it("email rule: shape only, trimmed", () => {
     expect(isValidIntakeEmail("dana@example.com")).toBe(true);
     expect(isValidIntakeEmail("  dana@example.com ")).toBe(true);
@@ -247,12 +293,14 @@ describe("required / email / date validation matches the original wizard", () =>
     expect(isValidIntakeEmail("dana example.com")).toBe(false);
     expect(isValidIntakeEmail("")).toBe(false);
   });
+
   it("date rule: parseable, year >= 1900, not in the future", () => {
     expect(isValidIntakeDate("1990-04-02", NOW)).toBe(true);
     expect(isValidIntakeDate("1899-12-31", NOW)).toBe(false);
     expect(isValidIntakeDate("3000-01-01", NOW)).toBe(false);
     expect(isValidIntakeDate("nonsense", NOW)).toBe(false);
   });
+
   it("isAnswerProvided is exported and matches its documented rules", () => {
     const multi = { key: "m", type: "multi_select", label: "" } as Question;
     const check = { key: "c", type: "checkbox", label: "" } as Question;
@@ -265,17 +313,21 @@ describe("required / email / date validation matches the original wizard", () =>
     expect(isAnswerProvided(text, "   ")).toBe(false);
   });
 });
+
+// ---------------------------------------------------------------------------
 describe("the practitioner-enterable / client-owned step split", () => {
   it("the acknowledgements step is the last step", () => {
     expect(ACKNOWLEDGEMENTS_STEP_ID).toBe(INTAKE_STEPS[INTAKE_STEPS.length - 1].id);
     expect(ACKNOWLEDGEMENTS_STEP_ID).toBe(TOTAL_STEPS);
   });
+
   it("every step except the acknowledgements step is practitioner-enterable", () => {
     expect(PRACTITIONER_ENTERABLE_STEPS.map((s) => s.id)).toEqual(
       INTAKE_STEPS.filter((s) => s.id !== ACKNOWLEDGEMENTS_STEP_ID).map((s) => s.id),
     );
     expect(PRACTITIONER_ENTERABLE_STEPS.length).toBe(INTAKE_STEPS.length - 1);
   });
+
   it("the acknowledgements step is entirely required checkboxes", () => {
     const step = stepById(ACKNOWLEDGEMENTS_STEP_ID)!;
     expect(step.questions.length).toBeGreaterThan(0);
@@ -284,7 +336,11 @@ describe("the practitioner-enterable / client-owned step split", () => {
       expect(q.required).toBe(true);
     }
   });
+
   it("no practitioner-enterable step contains a checkbox", () => {
+    // If one ever does, it becomes client-owned automatically (proved in
+    // entry-provenance.test.ts) — this asserts today's shape so the change
+    // is noticed rather than silently reducing what a practitioner can enter.
     for (const s of PRACTITIONER_ENTERABLE_STEPS) {
       for (const q of s.questions) {
         expect(q.type).not.toBe("checkbox");
@@ -292,8 +348,11 @@ describe("the practitioner-enterable / client-owned step split", () => {
     }
   });
 });
+
+
 import { intakeRevision } from "@/lib/intake/revision";
 import { writeIntakeRevision } from "@/lib/intake/write-revision";
+
 describe("0243 revision and governed write response boundary", () => {
   it.each([undefined, null, "", "00", "-1", "1.5", "1e2", "9223372036854775808", -1, Number.MAX_SAFE_INTEGER + 1])(
     "refuses missing or lossy revision %j", (value) => { expect(intakeRevision(value)).toBeNull(); },
@@ -335,6 +394,9 @@ describe("0243 revision and governed write response boundary", () => {
     expect(JSON.stringify(await writeIntakeRevision({ rpc } as never, input))).not.toContain("PRIVATE");
   });
 });
+
+// CLN-008: the shipped issue document is the authority for known rows, even
+// after the current catalogue is edited. Legacy NULL is deliberately different.
 describe("0246 issued questionnaire authority", () => {
   it("pins the full TS catalogue, deterministic digest and exact migration literal", async () => {
     const { ISSUED_QUESTIONNAIRE } = await import("@/lib/intake/questionnaire");
@@ -351,6 +413,7 @@ describe("0246 issued questionnaire authority", () => {
     const sql = readFileSync("supabase/migrations/0246_intake_questionnaire_snapshot.sql", "utf8");
     expect(JSON.parse(sql.match(/\$catalogue\$([\s\S]*?)\$catalogue\$/)![1])).toEqual(ISSUED_QUESTIONNAIRE);
   });
+
   it("keeps issued labels, options, required and conditional rules when current wording/rules change", async () => {
     const { ISSUED_QUESTIONNAIRE, questionnaireForRow } = await import("@/lib/intake/questionnaire");
     const { findMissingRequiredAnswers } = await import("@/lib/intake/questions");
@@ -369,6 +432,7 @@ describe("0246 issued questionnaire authority", () => {
       expect(visibleQuestionsForStep(3, { medical_conditions: ["diabetes"] }, issued.steps).map(q => q.key)).toContain("diabetes_type");
     } finally { Object.assign(current, before); }
   });
+
   it("distinguishes NULL legacy from missing, forged, recursive or unsupported known documents", async () => {
     const { ISSUED_QUESTIONNAIRE, questionnaireForRow } = await import("@/lib/intake/questionnaire");
     expect(questionnaireForRow(null).kind).toBe("legacy");

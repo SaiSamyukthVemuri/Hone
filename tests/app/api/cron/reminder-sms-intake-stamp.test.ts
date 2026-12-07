@@ -1,6 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+// The phone-wide STOP read has its own test (tests/lib/sms/appointment-sms-phone-wide-stop.test.ts). Here no number is on it.
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
+
+// ===========================================================================
+// SMS-02 — the reminder cron's INTAKE-LINK ACCOUNTING for SMS (Codex P2
+// 4232680581), driven through the real route and the real send helper.
+//
+// The cron stamps intake-link issue (stampIntakeLinkIssued: count + 1, expiry
+// refreshed, never `last_sent_at`, which means "emailed") exactly when the
+// link may be in the client's hands: the SMS that carried it was ACCEPTED, or
+// POSSIBLY accepted (an ambiguous answer: recorded sent, never retried, still
+// counted as a failed attempt). Never for a definite refusal or a skipped
+// send, where the link never left Hone, and never for a message that did not
+// carry it. What the message carried is reported by the send helper.
+//
+// Real: the route's passes, the send helper, the consent gate, the fence, the
+// reminder claim wrapper, the transport's classification, and the intake-link
+// minting and stamping helpers. Substituted: the database, cron auth, the
+// heartbeat writer, ops alerts and the network.
+// ===========================================================================
 
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
@@ -29,6 +48,7 @@ const h = vi.hoisted(() => {
       send_confirmation_sms: false,
       send_24h_sms_reminders: true,
       send_2h_sms_reminders: true,
+      // ON: the SMS reminder carries the intake CTA while the intake is open.
       send_intake_reminders: true,
     },
     client: {
@@ -51,6 +71,7 @@ const h = vi.hoisted(() => {
         state.intakeUpdates.push(patch);
         return { data: null, error: null };
       }
+      // Only the 24h SMS window has a row.
       const sms24 = filters.some(([op, c]) => op === "is" && c === "sms_reminder_24h_sent_at");
       return { data: table === "appointments" && sms24 ? [APPT] : [], error: null };
     };
@@ -78,7 +99,7 @@ const h = vi.hoisted(() => {
       }
       return Promise.resolve(
         table === "client_intake_forms"
-          ?
+          ? // The cron's live intake read (id, status) and the stamp's count read.
             { data: { id: "intake-1", status: state.intakeStatus, intake_link_send_count: 1 }, error: null }
           : { data: { status: "confirmed" }, error: null },
       );
@@ -105,6 +126,7 @@ const h = vi.hoisted(() => {
   };
   return { state, admin };
 });
+
 
 vi.mock("@/lib/platform-leads/alert-delivery", () => ({
   recoverLeadAlertsOnReminderTrigger: async () => ({ ran: false, reason: "offline_fixture" }),
@@ -150,6 +172,7 @@ beforeEach(() => {
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
   process.env.TWILIO_AUTH_TOKEN = "token";
   process.env.TWILIO_FROM_NUMBER = "+15550001111";
+  // A test fixture, not a credential: the intake link is minted for real.
   process.env.INTAKE_SIGNING_SECRET = "reminder-sms-intake-stamp-fixture".padEnd(48, "x");
   h.state.claim = "claimed";
   h.state.intakeStatus = "in_progress";
@@ -214,6 +237,7 @@ describe("STAMPED: the SMS carrying the link was accepted or possibly accepted",
       expect(fetchMock, "an ambiguous attempt is never retried").toHaveBeenCalledTimes(1);
       expect(sentBody()).toContain("https://hone.care/intake/");
       expect(recorded, "recorded as sent: no later fire retries it").toEqual([true]);
+      // Provider-attempt counters are unchanged: an attempt, not proven delivered.
       expect(sms24).toMatchObject({ attempted: 1, succeeded: 0, failed: 1, skipped: 0, intakeCtaIncluded: 1 });
       expectStampedOnce();
     });
@@ -265,6 +289,7 @@ describe("NOT stamped: the link never left Hone, or the message did not carry it
     });
   }
 });
+
 
 describe("MSG-005: queued SMS uses current recipient eligibility", () => {
   it.each(["STOP", "revoked consent", "missing phone", "switch disabled", "client reassigned", "read unavailable"] as const)("refuses %s after candidate selection, before claim/transport", async (change) => {

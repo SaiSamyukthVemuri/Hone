@@ -1,14 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement } from "react";
+
+// DAT-002: today's charting status on the dashboard is derived from two reads
+// in app/(app)/dashboard/page.tsx (sessions, then session_blocks). Their errors
+// used to be discarded, so a failed read presented a completed, already charted
+// visit as "needs charting" (no linked session) or "started" (no charted area).
+// A failed read now refuses the page through the route error boundary (the
+// #981 pattern). The page is invoked with a fake client; child components are
+// not rendered. Synthetic ids only.
+
 const state = vi.hoisted(() => ({
   failTable: null as string | null,
   appt: null as Record<string, unknown> | null,
 }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined, getAll: () => [], has: () => false, set: () => {}, delete: () => {} }),
   headers: async () => new Headers(),
   draftMode: async () => ({ isEnabled: false }),
 }));
+
 function fakeClient() {
   const rowsFor = (table: string): unknown[] => {
     if (table === "appointments") return state.appt ? [state.appt] : [];
@@ -41,6 +52,7 @@ function fakeClient() {
     rpc: (fn: string) => builder(`rpc:${fn}`),
   };
 }
+
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => fakeClient() }));
 vi.mock("@/lib/supabase/admin-server", async (orig) => ({
   ...(await orig<typeof import("@/lib/supabase/admin-server")>()),
@@ -53,7 +65,10 @@ vi.mock("@/lib/supabase/queries", async (orig) => ({
     studio: { id: "studio-1", name: "Studio", slug: "studio", timezone: "UTC", practitioner_capacity_enabled: false },
   }),
 }));
+
 const { default: DashboardPage } = await import("@/app/(app)/dashboard/page");
+
+// Every props object in the returned tree (child components are not invoked).
 function collectProps(node: unknown, out: Array<Record<string, unknown>> = [], seen = new Set<unknown>()) {
   if (!node || typeof node !== "object" || seen.has(node)) return out;
   seen.add(node);
@@ -67,12 +82,14 @@ function collectProps(node: unknown, out: Array<Record<string, unknown>> = [], s
   for (const v of Object.values(node as Record<string, unknown>)) collectProps(v, out, seen);
   return out;
 }
+
 async function chartingFor() {
   const tree = await DashboardPage({ searchParams: Promise.resolve({}) });
   const props = collectProps(tree);
   const linked = props.map((p) => p.linkedSession).filter((v) => v !== undefined);
   return { linked };
 }
+
 beforeEach(() => {
   state.failTable = null;
   const now = new Date();
@@ -86,11 +103,13 @@ beforeEach(() => {
     practitioner: { id: "prac-1", display_name: "Owner", color: null },
   };
 });
+
 describe("DAT-002 today's charting status after a failed read", () => {
   it("control: successful reads show the charted session", async () => {
     const r = await chartingFor();
     expect(r.linked).toContainEqual({ sessionId: "sess-1", hasChartedArea: true });
   });
+
   it.each(["sessions", "session_blocks"])(
     "a failed %s read refuses the page instead of presenting the visit as uncharted",
     async (table) => {

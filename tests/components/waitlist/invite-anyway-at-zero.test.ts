@@ -6,7 +6,13 @@ import { join } from "node:path";
 import { BEYOND_ESTIMATE_CONFIRM_TEXT, BeyondEstimateConfirm, beyondEstimateConfirmOpen, beyondEstimateSubmitStep } from "@/components/waitlist/invite-composer";
 import { ESTIMATE_UNREADABLE_COPY, invitationNoticeFor } from "@/lib/waitlist/invite-to-book-contract";
 import { COMPOSER_FIELD_NAMES, inviteSubmissionFromFormData } from "@/lib/waitlist/b4-invitation-draft";
+
+// "Invite anyway" when the estimate says no consultation availability remains. This repo has no jsdom, so a click cannot be dispatched here: the
+// decision a press makes is a pure function the form calls, proved directly, and the confirmation is proved by rendering it. The real clicks run in the
+// browser suite.
+
 const SRC = readFileSync(join(__dirname, "..", "..", "..", "components/waitlist/invite-composer.tsx"), "utf8");
+
 describe("what a press does at an estimate of zero", () => {
   it("Send asks first, and so does an Enter key that submits through it or a submission with no known button", () => {
     expect(beyondEstimateSubmitStep({ atZero: true, via: "composer-send" })).toBe("ask");
@@ -28,6 +34,7 @@ describe("what a press does at an estimate of zero", () => {
     expect(SRC).toMatch(/atZero = capacity\.status === "ok" && capacity\.open === 0/);
   });
 });
+
 describe("the confirmation", () => {
   const html = renderToStaticMarkup(createElement(BeyondEstimateConfirm, { disabled: false, onCancel: () => {} }));
   it("says exactly the agreed words", () => {
@@ -56,6 +63,7 @@ describe("the confirmation", () => {
     expect((off.match(/<button[^>]*composer-invite-anyway[^>]*>/)?.[0] ?? "")).toContain("disabled");
   });
 });
+
 describe("the override field", () => {
   const form = (extra: Record<string, string>) => {
     const f = new FormData();
@@ -79,6 +87,7 @@ describe("the override field", () => {
     expect(read({})).toBe(false);
   });
 });
+
 describe("when the server finds the estimate at zero and asks", () => {
   const asks = { notice: { needsConfirmation: true } };
   const none = { atZero: false, confirmFor: null, scope: "s", answer: null, dismissed: null };
@@ -115,6 +124,7 @@ describe("when the server finds the estimate at zero and asks", () => {
     expect(beyondEstimateConfirmOpen(none)).toBe(false);
   });
 });
+
 describe("the boundary does not announce the question as an outcome", () => {
   it("renders nothing for a needs-confirmation answer, and still renders an ordinary refusal", async () => {
     const { renderToStaticMarkup } = await import("react-dom/server");

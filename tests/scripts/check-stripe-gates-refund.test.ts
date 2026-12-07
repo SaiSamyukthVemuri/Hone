@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+
+// PR #178. Pin the gate-script allowlist for refunds.create. The
+// gate is the structural guarantee that NO new refunds.create
+// call site can slip in without an accompanying review event.
+
 const GATE_PATH = path.resolve(
   __dirname,
   "../../scripts/check-stripe-gates.mjs",
 );
 const GATE = readFileSync(GATE_PATH, "utf8");
+
 describe("check-stripe-gates: refunds.create allowlist", () => {
   it("the allowlist contains exactly the two reviewed refund files and no other", () => {
     const refundBlock =
@@ -15,12 +21,14 @@ describe("check-stripe-gates: refunds.create allowlist", () => {
     expect(allowlistPaths).toEqual(['"lib/billing/payment-refund.ts",', '"lib/billing/payment-partial-refund.ts",']);
   });
 });
+
 describe("check-stripe-gates: other gates unchanged in PR #178", () => {
   it("paymentIntents.create declares exactly 1 (PR #218 removed the legacy fee executor)", () => {
     expect(GATE).toMatch(
       /name:\s*"paymentIntents\.create"[\s\S]{0,3000}exactly:\s*1/,
     );
   });
+
   it("set_studio_require_card_on_file still declares exactly 0", () => {
     expect(GATE).toMatch(
       /name:\s*"set_studio_require_card_on_file"[\s\S]{0,400}exactly:\s*0/,

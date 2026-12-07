@@ -3,13 +3,20 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { CalendarMiniMonth } from "@/app/(app)/calendar/CalendarMiniMonth";
+
+// HON-48 sidebar: the DOM hooks Team's browser spec builds on, the persistence wiring, the empty
+// state and the view-only guarantee, pinned from source (there is no DOM test environment).
+
 const SIDEBAR = readFileSync("app/(app)/calendar/CalendarSidebar.tsx", "utf8");
 const PAGE = readFileSync("app/(app)/calendar/page.tsx", "utf8");
+
 describe("DOM hooks", () => {
+
   it("the empty message is shown by all three views when nothing is selected", () => {
     expect([...PAGE.matchAll(/<EmptySelection \/>/g)].length).toBe(3);
     expect([...PAGE.matchAll(/sidebar\.selection\.mode === "none"/g)].length).toBe(3);
   });
+
   it("every view is wrapped in the sidebar with its own view name and anchor date", () => {
     expect([...PAGE.matchAll(/<CalendarSidebar\b/g)].length).toBe(3);
     for (const v of ['view="week"', 'view="month"', 'view="day"']) expect(PAGE).toContain(v);
@@ -17,7 +24,9 @@ describe("DOM hooks", () => {
     expect(PAGE).toContain("anchorDate={monthAnchor}");
     expect(PAGE).toContain("anchorDate={date}");
   });
+
 });
+
 describe("persistence and the URL", () => {
   it("all three sidebar sites pass the viewer's own id, and an owner passes null (everyone)", () => {
     const sites = [...PAGE.matchAll(/<CalendarSidebar[\s\S]*?>/g)].map((m) => m[0]);
@@ -34,16 +43,19 @@ describe("persistence and the URL", () => {
     expect(SIDEBAR).toContain("writeStoredSelection(window.localStorage, studioId, viewerId, param)");
   });
   it("every toolbar link in all three views carries the selection", () => {
+    // None of the 17 toolbar hrefs (6 per view, the week view's day link included) is a bare string.
     expect(PAGE).not.toMatch(/(?:weekHref|monthHref|prevHref|todayHref|nextHref)=\{?["`]/);
     expect(PAGE).not.toMatch(/dayHref=\{`/);
     expect([...PAGE.matchAll(/(?:weekHref|monthHref|dayHref|prevHref|todayHref|nextHref)=\{\s*(?:hasDayView|withSelection)/g)].length).toBeGreaterThanOrEqual(17);
   });
 });
+
 describe("what is shown for each selection", () => {
   it("blockouts, timed blocks and breaks are not filtered by the selection", () => {
     expect(PAGE).not.toMatch(/filterBySelection\((?:blockouts|timedBlocks|recurringOccurrences)/);
   });
 });
+
 describe("the mini calendar", () => {
   const html = (view: "day" | "week" | "month", selectionParam?: string) =>
     renderToStaticMarkup(createElement(CalendarMiniMonth, { anchorDate: "2026-11-08", selectedDate: "2026-11-08", today: "2026-10-31", view, selectionParam }));
@@ -57,12 +69,14 @@ describe("the mini calendar", () => {
     expect(h).toContain('data-testid="calendar-mini-next"');
   });
 });
+
 describe("mini calendar: today vs selected, Today action", () => {
   it("marks come from the server's studio-timezone keys: the mini calendar never builds a Date", () => {
     const src = readFileSync("app/(app)/calendar/CalendarMiniMonth.tsx", "utf8").replace(/^\s*\/\/.*$/gm, "");
     expect(src).not.toMatch(/new Date\(|Date\.now|toLocale|getTimezoneOffset|Intl\./);
   });
 });
+
 describe("time insights in the sidebar", () => {
   it("all three views compute it from the loaded appointments plus boundary crossers, and pass it on", () => {
     expect([...PAGE.matchAll(/insights=\{insights\}/g)].length).toBe(3);
@@ -76,12 +90,13 @@ describe("time insights in the sidebar", () => {
     expect(src).not.toMatch(/\.from\(|createClient|service_role/);
   });
 });
+
 describe("selection and date stay in step on mobile and across navigation (Codex P2 follow-ups)", () => {
   const MOBILE_VIEW = readFileSync("app/(app)/calendar/CalendarMobileDayView.tsx", "utf8");
   const MINI = readFileSync("app/(app)/calendar/CalendarMiniMonth.tsx", "utf8");
   it("every URL the mobile day view pushes carries the practitioner selection", () => {
     const pushes = [...MOBILE_VIEW.matchAll(/router\.push\(([^;]*)\);/g)].map((m) => m[1]);
-    expect(pushes.length).toBe(3);
+    expect(pushes.length).toBe(3); // prev past the week, next past the week, Today outside the week
     for (const p of pushes) expect(p, p).toMatch(/^withDashboardRebook\(withSelection\(.*selectionParam\), rebook\)$/);
   });
   it("the page hands the mobile view the selection", () => {
@@ -90,6 +105,7 @@ describe("selection and date stay in step on mobile and across navigation (Codex
   it("the mobile timeline follows the server date when a mini-calendar pick changes it, and ignores strip taps", () => {
     expect(MOBILE_VIEW).toMatch(/const \[seenInitialDate, setSeenInitialDate\] = useState\(initialDate\)/);
     expect(MOBILE_VIEW).toMatch(/if \(seenInitialDate !== initialDate\) \{\s*setSeenInitialDate\(initialDate\);\s*setSelectedDate\(initialDate\);/);
+    // A strip tap sets local state only and never touches the tracked server date.
     expect(MOBILE_VIEW).toMatch(/onClick=\{\(\) => setSelectedDate\(d\.date\)\}/);
   });
   it("the mini calendar follows its anchor when the page navigates, and keeps independent month browsing between navigations", () => {
@@ -98,12 +114,13 @@ describe("selection and date stay in step on mobile and across navigation (Codex
     expect(MINI).toMatch(/onClick=\{\(\) => setShown\(firstOfPreviousMonthString\(shown\)\)\}/);
   });
 });
+
 describe("Insurance Y2 and Y7 follow-ups", () => {
   const MOBILE = readFileSync("app/(app)/calendar/CalendarMobileDayView.tsx", "utf8");
   const MINI_SRC = readFileSync("app/(app)/calendar/CalendarMiniMonth.tsx", "utf8");
   const SIDEBAR = readFileSync("app/(app)/calendar/CalendarSidebar.tsx", "utf8");
   it("Y2: every mini-calendar pick is announced and the mobile view resets to a date in its week", () => {
-    expect((MINI_SRC.match(/announceMiniPick\(/g) ?? []).length).toBe(2);
+    expect((MINI_SRC.match(/announceMiniPick\(/g) ?? []).length).toBe(2); // Today and the day cells
     expect(MOBILE).toMatch(/addEventListener\(MINI_PICK_EVENT, onPick\)/);
     expect(MOBILE).toMatch(/removeEventListener\(MINI_PICK_EVENT, onPick\)/);
     expect(MOBILE).toMatch(/days\.some\(\(d\) => d\.date === date\)\) setSelectedDate\(date\)/);
@@ -116,7 +133,7 @@ describe("Insurance Y2 and Y7 follow-ups", () => {
   });
   it("HON-69: a mini-calendar pick never scrolls the page (every link is scroll={false})", () => {
     const links = MINI_SRC.match(/<Link\b[\s\S]*?>/g) ?? [];
-    expect(links.length).toBe(2);
+    expect(links.length).toBe(2); // Today and the day cells
     for (const l of links) expect(l, l).toMatch(/scroll=\{false\}/);
   });
 });

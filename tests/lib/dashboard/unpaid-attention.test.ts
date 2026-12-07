@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
 vi.mock("server-only", () => ({}));
+
 type Rows = Record<string, unknown[]>;
 const db = vi.hoisted(() => ({ rows: {} as Rows, errors: new Set<string>(), queried: [] as string[], eqs: [] as string[], ins: [] as Array<{ table: string; col: string; n: number; chars: number }> }));
+// The studio-live probe runs on the service role: serve it the same fixture client the user client uses.
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => (globalThis as { __uaClient?: unknown }).__uaClient }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => (((globalThis as { __uaClient?: unknown }).__uaClient = {
@@ -14,6 +17,7 @@ vi.mock("@/lib/supabase/server", () => ({
         db.eqs.push(`${table}.${col}=${String(val)}`);
         return b;
       };
+      // Records every id list a request carries, to prove no request URL grows past the gateway budget.
       b.in = (col: string, vals: unknown[]) => {
         db.ins.push({ table, col, n: vals.length, chars: vals.map((v) => encodeURIComponent(String(v))).join("%2C").length });
         return b;
@@ -26,13 +30,16 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 const juris = vi.hoisted(() => ({ value: { ok: true, jurisdiction: { country: "CA", currency: "cad" } } as unknown }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: vi.fn(async () => juris.value) }));
+
 const { loadUnpaidAttention, UNPAID_ROW_CAP } = await import("@/lib/dashboard/unpaid-attention");
+
 const NOW = new Date("2026-11-04T12:00:00Z");
 const base = { studioId: "s1", studioTimezone: "America/Toronto", viewerIsOwner: true, now: NOW, windowDays: 90 as number | null };
 const appt = (id: string, over: Record<string, unknown> = {}) => ({
   id, client_id: `c-${id}`, service_id: "svc", duration_minutes: 60, ends_at: "2026-11-01T15:00:00Z", status: "completed",
   clients: { name: `Client ${id}`, preferred_name: null }, ...over,
 });
+
 beforeEach(() => {
   db.errors.clear();
   db.queried = [];
@@ -49,6 +56,7 @@ beforeEach(() => {
     client_pricing: [],
   };
 });
+
 describe("a settled visit keeps the price it was settled against", () => {
   it("settled at $100, then the service price rises to $120: nothing is owed", async () => {
     db.rows.appointment_settlements = [{ appointment_id: "a1", method: "paid_cash", amount_cents: 10000, quoted_amount_cents: 10000 }];
@@ -104,6 +112,7 @@ describe("a settled visit keeps the price it was settled against", () => {
     if (r.ok) expect(r.items[0].balance).toEqual({ kind: "owed", outstandingCents: 12000, currency: "cad" });
   });
 });
+
 describe("Codex P2 (9d9982f1c): a row-capped page is never treated as authoritative", () => {
   const pricingRows = (n: number) =>
     Array.from({ length: n }, (_, i) => ({ client_id: i === 0 ? "c-a1" : `other-${i}`, service_name: `Other ${i}`, price_cents: 100, notes: null, effective_from: "2026-01-01" }));
@@ -126,6 +135,7 @@ describe("Codex P2 (9d9982f1c): a row-capped page is never treated as authoritat
     expect(await loadUnpaidAttention(base)).toEqual({ ok: false });
   });
 });
+
 describe("owner-only", () => {
   it("a non-owner is refused before ANY query is issued", async () => {
     const r = await loadUnpaidAttention({ ...base, viewerIsOwner: false });
@@ -133,6 +143,7 @@ describe("owner-only", () => {
     expect(db.queried).toEqual([]);
   });
 });
+
 describe("the authoritative balance", () => {
   it("nothing paid: the whole quote is owed, in the studio currency", async () => {
     const r = await loadUnpaidAttention(base);
@@ -141,6 +152,7 @@ describe("the authoritative balance", () => {
     if (r.ok) expect(r.items).toEqual([expect.objectContaining({ appointmentId: "a1", clientName: "Client a1", balance: { kind: "owed", outstandingCents: 10000, currency: "cad" } })]);
   });
   it("a partial card payment with no recorded quote cannot prove the price at visit time: 'Amount unavailable', refunded or not", async () => {
+    // Ruled by OPS (#1356): the current price is not proof of the price on the day, so no remainder is claimed.
     for (const row of [
       { session_id: "ss1", status: "succeeded", amount_cents: 6000, refund_status: null, refund_amount_cents: null, currency: "cad" },
       { session_id: "ss1", status: "succeeded", amount_cents: 6000, refund_status: "succeeded", refund_amount_cents: 2000, currency: "cad" },
@@ -190,6 +202,7 @@ describe("the authoritative balance", () => {
     expect(r).toMatchObject({ ok: true, items: [], unlisted: 1 });
   });
 });
+
 describe("a failed read is a failed check, never an empty list", () => {
   it.each(["appointments", "sessions", "payment_charge_attempts", "appointment_settlements"])("%s failing", async (table) => {
     db.errors.add(table);
@@ -197,6 +210,7 @@ describe("a failed read is a failed check, never an empty list", () => {
     expect(await loadUnpaidAttention(base)).toEqual({ ok: false });
   });
 });
+
 describe("bounds", () => {
   it("All outstanding (windowDays null) reports no window; the row cap says what it cut", async () => {
     db.rows.appointments = Array.from({ length: UNPAID_ROW_CAP + 5 }, (_, i) => appt(`a${i}`));
@@ -209,6 +223,7 @@ describe("bounds", () => {
     }
   });
 });
+
 describe("read-only", () => {
   it("only reads: no insert, update, delete, rpc or upsert exists in the module", async () => {
     const { readFileSync } = await import("node:fs");
@@ -216,6 +231,10 @@ describe("read-only", () => {
     expect(src).not.toMatch(/\.(insert|update|delete|upsert|rpc)\(/);
   });
 });
+
+// ---------------------------------------------------------------------------
+// #1356 fix round: Privacy AO1 / AO2 and Insurance U1 / U2 / U3.
+// ---------------------------------------------------------------------------
 const card = (over: Record<string, unknown> = {}) => ({
   session_id: "ss1", status: "succeeded", amount_cents: 4000, refund_status: null, refund_amount_cents: null, stripe_refund_status: null, currency: "cad", ...over,
 });
@@ -224,6 +243,7 @@ const balanceOf = async () => {
   expect(r.ok).toBe(true);
   return r.ok ? r.items.map((i) => i.balance) : [];
 };
+
 describe("AO1: a refund that cannot be read is never 'no refund'", () => {
   it("a succeeded refund with no amount makes the item 'Amount unavailable', not paid and not the full quote", async () => {
     db.rows.payment_charge_attempts = [card({ amount_cents: 10000, refund_status: "succeeded", refund_amount_cents: null })];
@@ -234,6 +254,7 @@ describe("AO1: a refund that cannot be read is never 'no refund'", () => {
     expect(await balanceOf()).toEqual([]);
   });
 });
+
 describe("AO2 / U2: every other money form either counts or forces 'Amount unavailable'", () => {
   it("a charge on a soft-deleted session is not subtracted and is not ignored", async () => {
     db.rows.sessions = [{ id: "ss1", appointment_id: "a1", deleted_at: "2026-11-02T00:00:00Z", price_paid_cents: null }];
@@ -253,7 +274,7 @@ describe("AO2 / U2: every other money form either counts or forces 'Amount unava
     db.rows.visit_bills = [{ appointment_id: "a1", total_cents: 10000, currency: "cad" }];
     const r = await loadUnpaidAttention(base);
     expect(r.ok && r.items.length).toBe(0);
-    expect(r.ok && r.unlisted).toBe(0);
+    expect(r.ok && r.unlisted).toBe(0);                 // paid: not "Amount unavailable" either
   });
   it("a failed charge on a deleted session is nothing", async () => {
     db.rows.sessions = [{ id: "ss1", appointment_id: "a1", deleted_at: "2026-11-02T00:00:00Z", price_paid_cents: null }];
@@ -279,6 +300,7 @@ describe("AO2 / U2: every other money form either counts or forces 'Amount unava
     expect(await loadUnpaidAttention(base)).toEqual({ ok: false });
   });
 });
+
 describe("U3: currencies", () => {
   it("card money in a currency other than the studio's, or in two currencies, is 'Amount unavailable'", async () => {
     db.rows.payment_charge_attempts = [card({ currency: "usd" })];
@@ -291,6 +313,7 @@ describe("U3: currencies", () => {
     expect(await balanceOf()).toEqual([]);
   });
 });
+
 describe("U1: no request carries an id list near the gateway limit", () => {
   it("600 appointments: every id list is chunked, each request stays under 4 KB, and nothing is dropped", async () => {
     const many = Array.from({ length: 600 }, (_, i) => ({ id: `00000000-0000-4000-8000-${String(i).padStart(12, "0")}` }));
@@ -309,6 +332,11 @@ describe("U1: no request carries an id list near the gateway limit", () => {
     expect(covered("payment_charge_attempts", "session_id")).toBe(600);
   });
 });
+
+// ---------------------------------------------------------------------------
+// HON-65 acceptance matrix (Photos' nine cases): the same rows through the appointment page's reducer and through Needs attention.
+// Synthetic data only. The rule: a visit the page calls "Paid" is never listed, and a visit is listed only when money is provably owed.
+// ---------------------------------------------------------------------------
 const { deriveAppointmentPaymentState } = await import("@/lib/billing/appointment-payment-state");
 const pageWord = () => {
   const attempts = (db.rows.payment_charge_attempts as Array<Record<string, unknown>>)
@@ -319,9 +347,11 @@ const pageWord = () => {
 const listed = async () => {
   const r = await loadUnpaidAttention(base);
   expect(r.ok).toBe(true);
+  // R2-1: a visit the page calls Paid is neither listed NOR counted as "no price Hone can verify".
   if (r.ok && pageWord() === "paid") expect(r.unlisted).toBe(0);
   return r.ok ? r.items.length : -1;
 };
+
 describe("HON-65: the page's 'Paid' and Needs attention never contradict each other", () => {
   beforeEach(() => {
     db.rows.payment_charge_attempts = [card({ amount_cents: 10000 })];
@@ -364,10 +394,11 @@ describe("HON-65: the page's 'Paid' and Needs attention never contradict each ot
   it("7. two attempts, one fully refunded, in both orders: the page word follows (created_at, id) and the dashboard never lists a visit the page calls Paid", async () => {
     const refunded = (at: string) => card({ id: `r-${at}`, created_at: at, amount_cents: 10000, refund_status: "succeeded", refund_amount_cents: 10000, stripe_refund_status: "succeeded" });
     const repaid = (at: string) => card({ id: `p-${at}`, created_at: at, amount_cents: 10000 });
-    db.rows.payment_charge_attempts = [repaid("2026-11-02T10:00:00Z"), refunded("2026-11-01T10:00:00Z")];
+    // The rows are handed over in the WRONG array order on purpose: the order is the timestamp, on both surfaces.
+    db.rows.payment_charge_attempts = [repaid("2026-11-02T10:00:00Z"), refunded("2026-11-01T10:00:00Z")]; // refunded first, then repaid
     expect(pageWord()).toBe("refunded_full");
     expect(await listed()).toBe(0);
-    db.rows.payment_charge_attempts = [refunded("2026-11-02T10:00:00Z"), repaid("2026-11-01T10:00:00Z")];
+    db.rows.payment_charge_attempts = [refunded("2026-11-02T10:00:00Z"), repaid("2026-11-01T10:00:00Z")]; // repaid first, then refunded
     expect(pageWord()).toBe("paid");
     expect(await listed()).toBe(0);
   });
@@ -387,6 +418,7 @@ describe("HON-65: the page's 'Paid' and Needs attention never contradict each ot
     expect(r.ok && r.items.map((i) => i.balance)).toEqual([{ kind: "owed", outstandingCents: 10000, currency: "cad" }]);
   });
 });
+
 describe("HON-48 B1: Mine narrows the unpaid read to the owner's own appointments", () => {
   it("with a practitioner id the appointments read is narrowed to it; without one it is the studio's, as before", async () => {
     await loadUnpaidAttention({ ...base, practitionerId: "p-me" });

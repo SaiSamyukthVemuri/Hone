@@ -2,12 +2,54 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { aggregatorSteps, runAggregatorSteps } from "./helpers/aggregator-steps";
+
+// THE FAIL-CLOSED CONTRACT of the stable required browser check.
+//
+// WHY THIS EXISTS
+// ---------------
+// `browser e2e (local stack)` is the job this repository designates as the
+// stable required check (ci.yml: "Branch protection points HERE, never at a
+// dynamic shard name"). Every "is browser coverage required?" answer it computes
+// is derived from the OUTPUTS of `changed-path detection`.
+//
+// When that gate does not succeed, its outputs are the empty string. The
+// aggregator therefore computed REQUIRED="false", saw the shard job report
+// "skipped", and concluded "no browser coverage required for this diff —
+// satisfied", exiting 0. The required check went GREEN having executed ZERO
+// tests.
+//
+// That fail-open was observed on a real PR head during the 2026-08-06 GitHub
+// Actions incident (https://stspg.io/rcz3fcm83sff): run 31120309970 on
+// fd6538209dfc202de2818af313f8f2f01ed9cbeb reports
+// `browser e2e (local stack) = success` with the gate cancelled after 15
+// minutes without ever being assigned a runner, and every other lane skipped.
+// See docs/audits/GITHUB_ACTIONS_RUNNER_ASSIGNMENT_2026-08.md.
+//
+// WHY IT IS PINNED HERE AND NOT IN ci-config.test.ts
+// --------------------------------------------------
+// The guard is six lines of shell inside a `run:` block. Deleting it leaves the
+// workflow structurally identical — every existing source-grep assertion in
+// tests/ci/ci-config.test.ts still passes, because none of them reads
+// `needs.changes.result`. A source-shape pin cannot protect a behaviour; only
+// executing the behaviour can. So this file EXECUTES the real script.
+//
+// THE SCRIPT UNDER TEST IS EXTRACTED FROM .github/workflows/ci.yml, never
+// reimplemented. A hand-written copy of the decision logic would drift from the
+// workflow silently, which is the very class of bug this file guards against.
+// extractAggregateScript() below fails loudly if it cannot find the exact block.
+
 const ROOT = path.resolve(__dirname, "../..");
 const CI_PATH = path.join(ROOT, ".github/workflows/ci.yml");
 const CI = readFileSync(CI_PATH, "utf8");
+
+// SHEP-LATEST-01 PR1: the aggregator is three steps of one job. SCRIPT is every
+// step's script, in order, for the string-shape assertions; runAggregate() below
+// EXECUTES the steps one process each, in order, as GitHub does.
 const STEPS = aggregatorSteps(CI);
 function extractAggregateScript(): string {
   const script = STEPS.map((s) => s.script).join("\n# ---- next step ----\n");
+  // SELF-VERIFICATION. If the extractor ever grabs the wrong block, or an empty
+  // one, these throw instead of letting the decision table pass against nothing.
   if (script.length < 500) {
     throw new Error(`extracted aggregate script implausibly short (${script.length} chars)`);
   }
@@ -18,7 +60,9 @@ function extractAggregateScript(): string {
   }
   return script;
 }
+
 const SCRIPT = extractAggregateScript();
+
 type GateEnv = {
   CHANGES_RESULT: string;
   SHARD_RESULT: string;
@@ -27,6 +71,11 @@ type GateEnv = {
   EXTENDED: string;
   SHARDS: string;
 };
+
+// GitHub always defines every key declared in a step's `env:`; an expression
+// that resolves to nothing becomes the EMPTY STRING, never an unset variable.
+// The defaults below mirror that, which matters because the script runs under
+// `set -u`.
 function runAggregate(over: Partial<GateEnv>): { code: number; out: string } {
   const env: GateEnv = {
     CHANGES_RESULT: "",
@@ -40,6 +89,8 @@ function runAggregate(over: Partial<GateEnv>): { code: number; out: string } {
   const r = runAggregatorSteps(STEPS, env as unknown as Record<string, string>);
   return { code: r.code, out: r.out };
 }
+
+// A healthy extended run, as observed on run 31123533948 attempt 2.
 const HEALTHY_EXTENDED: GateEnv = {
   CHANGES_RESULT: "success",
   SHARD_RESULT: "success",
@@ -48,35 +99,48 @@ const HEALTHY_EXTENDED: GateEnv = {
   EXTENDED: "true",
   SHARDS: "[1,2,3,4]",
 };
+
 describe("the extracted script is the real one", () => {
   it("comes from the committed workflow and carries the fail-closed guard", () => {
     expect(SCRIPT).toContain("CHANGES_RESULT");
     expect(SCRIPT).toMatch(/if \[ "\$\{CHANGES_RESULT:-\}" != "success" \]/);
+    // The guard must precede the first output-derived decision, or a
+    // non-success gate would still reach the REQUIRED computation.
     expect(SCRIPT.indexOf("CHANGES_RESULT:-")).toBeLessThan(
       SCRIPT.indexOf('REQUIRED="false"'),
     );
   });
+
   it("the workflow declares the gate result as step env", () => {
+    // Without this the script would read an unset variable and, under `set -u`,
+    // fail for the wrong reason — passing this file while breaking real CI.
     expect(CI).toMatch(/CHANGES_RESULT: \$\{\{ needs\.changes\.result \}\}/);
   });
 });
+
 describe("FAIL CLOSED — a gate that did not succeed can never yield a green required check", () => {
+  // THE regression. Each of these passed (exit 0) before the guard existed.
   for (const gate of ["cancelled", "failure", "skipped"]) {
     it(`gate result "${gate}" fails the required check`, () => {
       const r = runAggregate({ CHANGES_RESULT: gate, SHARD_RESULT: "skipped" });
       expect(r.code).not.toBe(0);
+      // Fails for the RIGHT reason — not a shell error, not malformed JSON.
       expect(r.out).toContain("changed-path detection did not succeed");
       expect(r.out).toContain(gate);
       expect(r.out).not.toContain("satisfied");
     });
   }
+
   it("an EMPTY gate result (job never materialised) fails the required check", () => {
     const r = runAggregate({ CHANGES_RESULT: "", SHARD_RESULT: "skipped" });
     expect(r.code).not.toBe(0);
     expect(r.out).toContain("changed-path detection did not succeed");
     expect(r.out).not.toContain("satisfied");
   });
+
   it("a dead gate fails EVEN WHEN the shard job also reports success", () => {
+    // Defence in depth: the verdict must not depend on the shard result when we
+    // cannot prove what the plan was.
     const r = runAggregate({
       ...HEALTHY_EXTENDED,
       CHANGES_RESULT: "cancelled",
@@ -84,7 +148,10 @@ describe("FAIL CLOSED — a gate that did not succeed can never yield a green re
     expect(r.code).not.toBe(0);
     expect(r.out).toContain("changed-path detection did not succeed");
   });
+
   it("the exact PR #518 shape — dead gate, empty outputs, skipped shards — fails", () => {
+    // Reproduces run 31120309970 on fd6538209dfc..., which reported the required
+    // check GREEN with zero tests executed.
     const r = runAggregate({
       CHANGES_RESULT: "cancelled",
       SHARD_RESULT: "skipped",
@@ -96,6 +163,7 @@ describe("FAIL CLOSED — a gate that did not succeed can never yield a green re
     expect(r.code).toBe(1);
   });
 });
+
 describe("gate SUCCESS behaviour is unchanged", () => {
   it("no coverage required + shards skipped → satisfied", () => {
     const r = runAggregate({
@@ -109,6 +177,7 @@ describe("gate SUCCESS behaviour is unchanged", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain("no browser coverage required for this diff");
   });
+
   it("coverage required + shards succeeded → passes", () => {
     const r = runAggregate({
       CHANGES_RESULT: "success",
@@ -121,6 +190,7 @@ describe("gate SUCCESS behaviour is unchanged", () => {
     expect(r.code).toBe(0);
     expect(r.out).toContain("browser shard(s) passed");
   });
+
   for (const shard of ["skipped", "cancelled", "failure"]) {
     it(`coverage required + shards "${shard}" → fails`, () => {
       const r = runAggregate({
@@ -132,9 +202,11 @@ describe("gate SUCCESS behaviour is unchanged", () => {
         SHARDS: "[1]",
       });
       expect(r.code).not.toBe(0);
+      // NOT via the new guard — the pre-existing shard logic must still own this.
       expect(r.out).not.toContain("changed-path detection did not succeed");
     });
   }
+
   it("coverage required + shard result MISSING → fails", () => {
     const r = runAggregate({
       CHANGES_RESULT: "success",
@@ -147,6 +219,7 @@ describe("gate SUCCESS behaviour is unchanged", () => {
     expect(r.code).not.toBe(0);
     expect(r.out).toContain("MISSING");
   });
+
   it("no coverage required + shard result MISSING → satisfied", () => {
     const r = runAggregate({
       CHANGES_RESULT: "success",
@@ -158,13 +231,16 @@ describe("gate SUCCESS behaviour is unchanged", () => {
     });
     expect(r.code).toBe(0);
   });
+
   it("extended coverage must declare exactly four shards", () => {
     expect(runAggregate(HEALTHY_EXTENDED).code).toBe(0);
     const short = runAggregate({ ...HEALTHY_EXTENDED, SHARDS: "[1]" });
     expect(short.code).not.toBe(0);
     expect(short.out).toContain("exactly 4 shards");
   });
+
   it("reproduces the healthy attempt-2 verdict of run 31123533948", () => {
+    // gate success · required true · extended true · 4 shards → real-plan pass.
     const r = runAggregate(HEALTHY_EXTENDED);
     expect(r.code).toBe(0);
     expect(r.out).toContain("gate result      : success");

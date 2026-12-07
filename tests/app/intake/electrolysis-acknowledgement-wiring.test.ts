@@ -4,11 +4,37 @@ import path from "node:path";
 import { ELECTROLYSIS_ACKNOWLEDGEMENT } from "@/lib/intake/acknowledgements";
 import { INTAKE_CONSENT_RESPONSES } from "@/lib/intake/consent-forms";
 import { INTAKE_STEPS } from "@/lib/intake/questions";
+
+// Versioned electrolysis acknowledgement — RETIRED at the PUBLIC BOUNDARY.
+//
+// This file used to prove the COLLECTION wiring: that the real
+// saveIntakeStepAction / submitIntakeAction built, validated and stored a
+// versioned acknowledgement, and refused forged ones. #529 replaced the
+// acknowledgement with the studio's own live consent forms, so collection is
+// retired and those proofs are retired with it.
+//
+// What it proves now is the retirement itself, at the same real action
+// boundary: a new intake submits with NO acknowledgement, neither key is
+// created, and a forged payload for either key is not persisted — because the
+// sanitizer carve-out that made the key browser-authorable is gone rather than
+// merely unused. Historical rows are proven untouched.
+//
+// The source guards below are unchanged and still earn their place.
+//
+// Service-independent: no Supabase, no browser, no network.
+
 const CANON = ELECTROLYSIS_ACKNOWLEDGEMENT;
 const INTAKE_ID = "11111111-1111-4111-8111-111111111111";
 const CLIENT_ID = "22222222-2222-4222-8222-222222222222";
 const STUDIO_ID = "33333333-3333-4333-8333-333333333333";
+
 type Row = Record<string, unknown>;
+
+// consent_form_templates is present but EMPTY, which is the "studio has no
+// live consent forms" case. submitIntakeAction now re-resolves that table on
+// every submit, and an empty result must leave submission behaving exactly as
+// it did before live consent forms existed — which is precisely what every
+// assertion in this file continues to prove.
 const db: {
   client_intake_forms: Row[];
   clients: Row[];
@@ -21,10 +47,16 @@ const db: {
 const failNextUpdateWith: { value: { code: string; message: string } | null } = {
   value: null,
 };
+
+// Minimal chainable PostgREST fake. Executes on await (`then`) or on
+// `maybeSingle()`, so a filtered-out row genuinely does not change — the
+// same "blocked means the row did not move" property the existing intake
+// review tests rely on.
 function makeBuilder(table: keyof typeof db) {
   const filters: Array<(r: Row) => boolean> = [];
   let op: "select" | "update" = "select";
   let patch: Row | null = null;
+
   function run() {
     const rows = db[table].filter((r) => filters.every((f) => f(r)));
     if (op === "update") {
@@ -38,6 +70,7 @@ function makeBuilder(table: keyof typeof db) {
     }
     return { data: rows, error: null };
   }
+
   const builder: Record<string, unknown> = {
     select: () => builder,
     update: (p: Row) => {
@@ -68,10 +101,13 @@ function makeBuilder(table: keyof typeof db) {
   };
   return builder;
 }
+
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from: (t: keyof typeof db) => makeBuilder(t),
+    // Unit facade for the one governed command. Real locking/profile rollback
+    // and ACLs are separately prepared in the existing DB suite, not proved here.
     rpc: async (fn: string, args: Record<string, unknown>) => {
       if (fn !== "write_intake_revision") throw new Error("unexpected writer");
       if (failNextUpdateWith.value) { const error = failNextUpdateWith.value; failNextUpdateWith.value = null; return { data: null, error }; }
@@ -96,9 +132,12 @@ vi.mock("@/lib/rate-limit/public", () => ({
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: () => {},
 }));
+
 const { saveIntakeStepAction, submitIntakeAction } = await import(
   "@/app/intake/[token]/actions"
 );
+
+// Every required answer, so the tests isolate the acknowledgement.
 function completeAnswers(): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const step of INTAKE_STEPS) {
@@ -112,8 +151,11 @@ function completeAnswers(): Record<string, unknown> {
       else out[q.key] = "provided";
     }
   }
+  // RETIRED: this used to attach the acknowledgement claim. A complete set of
+  // answers no longer includes it, which is the point of the tests below.
   return out;
 }
+
 function seed(overrides: Row = {}) {
   db.client_intake_forms = [
     {
@@ -144,29 +186,44 @@ function seed(overrides: Row = {}) {
     },
   ];
 }
+
 const row = () => db.client_intake_forms[0];
 const storedResponses = () => row().responses as Record<string, unknown>;
 const storedAck = () => storedResponses()[CANON.id] as Record<string, unknown>;
+
 beforeEach(() => {
   failNextUpdateWith.value = null;
   seed();
 });
+
+// Source-guard helpers (unchanged).
 const ROOT = path.resolve(__dirname, "../../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
+// Strip // line comments and {/* jsx */} blocks so negative greps target
+// real code, not prose that legitimately names a forbidden symbol.
 const codeOnly = (src: string) =>
   src
     .split("\n")
     .filter((l) => !/^\s*\/\//.test(l))
     .join("\n")
     .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
+
 const MODULE = "lib/intake/acknowledgements.ts";
 const ACTIONS = "app/intake/[token]/actions.ts";
 const WIZARD = "app/intake/[token]/IntakeWizard.tsx";
 const REVIEW = "app/(app)/clients/[id]/intake/page.tsx";
 const QUESTIONS = "lib/intake/questions.ts";
+// The question control renderer moved out of the wizard when the
+// practitioner-assisted editor was added, so both surfaces render one
+// implementation. The "nothing auto-checks a checkbox" guarantee below
+// follows the code to its new home rather than being weakened.
 const FIELD = "components/intake/intake-question-field.tsx";
+
 describe("16. the wording lives in exactly one source", () => {
+  // A distinctive fragment of the wording. If it appears in more than one
+  // shipped file, the client and practitioner surfaces have drifted apart.
   const FRAGMENT = "permanent results build over a series of sessions";
+
   function walk(dir: string, out: string[] = []): string[] {
     for (const e of readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
       if (e.name === "node_modules" || e.name === ".next" || e.name === ".git") continue;
@@ -176,6 +233,7 @@ describe("16. the wording lives in exactly one source", () => {
     }
     return out;
   }
+
   it("the wording string appears in one shipped file only", () => {
     const files = [
       ...walk("app"),
@@ -186,12 +244,19 @@ describe("16. the wording lives in exactly one source", () => {
     const hits = files.filter((f) => read(f).includes(FRAGMENT));
     expect(hits).toEqual([MODULE]);
   });
+
   it("the question label and the review card both READ the shared constant", () => {
+    // RETIRED: the questionnaire no longer renders a label or help text from
+    // the constant, because there is no question. What remains is the review
+    // card, which reads the STORED historical snapshot through the legacy
+    // reader — the only surviving consumer.
     expect(read(QUESTIONS)).not.toMatch(/label: ELECTROLYSIS_ACKNOWLEDGEMENT\.wording/);
     expect(read(REVIEW)).toMatch(/readElectrolysisAcknowledgement/);
+    // The card renders the STORED snapshot, not the current constant.
     expect(codeOnly(read(REVIEW))).toMatch(/\{view\.wording\}/);
   });
 });
+
 describe("13. no typed signature anywhere in this feature", () => {
   for (const rel of [MODULE, ACTIONS, WIZARD, REVIEW, FIELD]) {
     it(`${rel} collects no signature`, () => {
@@ -200,10 +265,12 @@ describe("13. no typed signature anywhere in this feature", () => {
       expect(code).not.toMatch(/createConsentSignatureAction|client_consent_signatures/);
     });
   }
+
   it("the acknowledgement never touches the consent-signature system", () => {
     expect(codeOnly(read(MODULE))).not.toMatch(/consent_form_templates|template_hash/);
   });
 });
+
 describe("18. no migration, and no schema change", () => {
   it("no migration file mentions the acknowledgement", () => {
     const dir = "supabase/migrations";
@@ -213,6 +280,7 @@ describe("18. no migration, and no schema change", () => {
     expect(offenders).toEqual([]);
   });
 });
+
 describe("17. Session 1D surfaces are not involved", () => {
   const OWNED_BY_1D = [
     "app/(app)/calendar/[id]/page.tsx",
@@ -220,12 +288,14 @@ describe("17. Session 1D surfaces are not involved", () => {
     "tests/ci/browser-selection.test.ts",
     "e2e/helpers/seed.ts",
   ];
+
   for (const rel of OWNED_BY_1D) {
     it(`${rel} does not reference the acknowledgement`, () => {
       const src = read(rel);
       expect(src).not.toMatch(/ELECTROLYSIS_ACKNOWLEDGEMENT|electrolysis_acknowledgement|ack_electrolysis_nature/);
     });
   }
+
   it("the acknowledgement is confined to the intake surface", () => {
     const importers = [MODULE, QUESTIONS, REVIEW];
     for (const rel of importers) {
@@ -233,6 +303,10 @@ describe("17. Session 1D surfaces are not involved", () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// RETIREMENT — proven at the REAL action boundary
+// ---------------------------------------------------------------------------
 describe("retirement — a new intake collects no acknowledgement", () => {
   it("submits with NO acknowledgement, and creates neither legacy key", async () => {
     const res = await submitIntakeAction({
@@ -244,7 +318,10 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     expect(storedResponses()).not.toHaveProperty(CANON.id);
     expect(storedResponses()).not.toHaveProperty(CANON.questionKey);
   });
+
   it("a forged acknowledgement RECORD is not persisted", async () => {
+    // The sanitizer carve-out that used to admit this key is gone, so the
+    // value never reaches storage — there is no gate left to validate it.
     await submitIntakeAction({
       token: "good", expectedRevision: String(row().revision),
       responses: {
@@ -261,13 +338,16 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     expect(storedResponses()).not.toHaveProperty(CANON.id);
     expect(JSON.stringify(storedResponses())).not.toContain("FORGED");
   });
+
   it("a forged checkbox answer cannot re-enable legacy collection", async () => {
     await submitIntakeAction({
       token: "good", expectedRevision: String(row().revision),
       responses: { ...completeAnswers(), [CANON.questionKey]: true },
     });
+    // Not a question any more, so the whitelist drops it.
     expect(storedResponses()).not.toHaveProperty(CANON.questionKey);
   });
+
   it("a DRAFT save also refuses to author either key", async () => {
     await saveIntakeStepAction({
       token: "good", expectedRevision: String(row().revision),
@@ -282,7 +362,10 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     expect(storedResponses()).not.toHaveProperty(CANON.id);
     expect(storedResponses()).not.toHaveProperty(CANON.questionKey);
   });
+
   it("a HISTORICAL acknowledgement survives a later save untouched", async () => {
+    // The merge is {...stored, ...incoming} and the key is stripped on the way
+    // in, so what a client recorded before retirement stays exactly as it was.
     const historical = {
       id: CANON.id,
       version: CANON.version,
@@ -292,11 +375,13 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     };
     storedResponses()[CANON.id] = historical;
     storedResponses()[CANON.questionKey] = true;
+
     await saveIntakeStepAction({
       token: "good", expectedRevision: String(row().revision),
       step: 2,
       responses: {
         pronouns: "they/them",
+        // A crafted attempt to overwrite the historical record.
         [CANON.id]: { id: CANON.id, version: "v1", wording: "OVERWRITTEN", accepted: false },
         [CANON.questionKey]: false,
       },
@@ -305,7 +390,12 @@ describe("retirement — a new intake collects no acknowledgement", () => {
     expect(storedResponses()[CANON.questionKey]).toBe(true);
     expect(JSON.stringify(storedResponses())).not.toContain("OVERWRITTEN");
   });
+
   it("a pre-retirement draft left UNTICKED can now submit, unticked record intact", async () => {
+    // The behavioural half of the copy fix in lib/intake/acknowledgements.ts.
+    // While #518 gated submission, an unticked record was draft-only. It is
+    // now reachable on a SUBMITTED row, so the review copy must not claim
+    // submission is blocked.
     const unticked = {
       id: CANON.id,
       version: CANON.version,
@@ -313,16 +403,22 @@ describe("retirement — a new intake collects no acknowledgement", () => {
       accepted: false,
     };
     seed({ responses: { [CANON.id]: unticked, [CANON.questionKey]: false } });
+
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(row().revision),
       responses: completeAnswers(),
     });
     expect(res).toEqual({ ok: true, revision: "1" });
     expect(row().status).toBe("submitted");
+    // The historical record is neither rewritten nor promoted to accepted.
     expect(storedAck()).toEqual(unticked);
     expect(storedResponses()[CANON.questionKey]).toBe(false);
   });
+
   it("#529's consent response is what a new intake records instead", async () => {
+    // Sanity: the replacement is the active flow. With no live forms seeded
+    // the studio has nothing to complete, which is the pre-existing
+    // no-live-forms behaviour and must remain unblocked.
     const res = await submitIntakeAction({
       token: "good", expectedRevision: String(row().revision),
       responses: completeAnswers(),

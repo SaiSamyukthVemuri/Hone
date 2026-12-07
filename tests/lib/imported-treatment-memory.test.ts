@@ -11,6 +11,12 @@ import type {
   ImportBatch,
   ImportedTreatmentMemory,
 } from "@/lib/types/database";
+
+// PR #252: Imported Treatment Memory read model. The pure builder /
+// label functions are tested directly; the loader's RLS / studio-scope /
+// no-service-role / no-write guarantees are proven in the DB lane
+// (tests/db/imported-treatment-memory.db.test.ts) and source-pinned here.
+
 function row(over: Partial<ImportedTreatmentMemory> = {}): ImportedTreatmentMemory {
   return {
     id: "m1",
@@ -45,6 +51,7 @@ function row(over: Partial<ImportedTreatmentMemory> = {}): ImportedTreatmentMemo
     ...over,
   };
 }
+
 describe("provenance labels (safe wording only)", () => {
   it("labels each source type as imported, never charted-live", () => {
     expect(importedSourceLabel("paper_card")).toBe("Imported from paper card");
@@ -56,6 +63,7 @@ describe("provenance labels (safe wording only)", () => {
       "Imported history, not charted live in Hone.",
     );
   });
+
   it("uses no advice / verified / compliance wording in any label", () => {
     const text = [
       IMPORTED_PROVENANCE_NOTE,
@@ -70,6 +78,7 @@ describe("provenance labels (safe wording only)", () => {
     );
   });
 });
+
 describe("buildImportedTreatmentMemoryList", () => {
   it("maps a row to a safe view with provenance + a date label", () => {
     const view = buildImportedTreatmentMemoryList([row()]).items[0];
@@ -80,6 +89,7 @@ describe("buildImportedTreatmentMemoryList", () => {
     expect(view.probeLot).toBe("L-204");
     expect(view.voided).toBe(false);
   });
+
   it("falls back from clean date to messy text to 'Date not recorded'", () => {
     expect(
       buildImportedTreatmentMemoryList([
@@ -92,6 +102,7 @@ describe("buildImportedTreatmentMemoryList", () => {
       ]).items[0].dateLabel,
     ).toBe("Date not recorded");
   });
+
   it("excludes voided rows by default", () => {
     const list = buildImportedTreatmentMemoryList([
       row({ id: "live" }),
@@ -101,6 +112,7 @@ describe("buildImportedTreatmentMemoryList", () => {
     expect(list.totalFound).toBe(1);
     expect(list.hasItems).toBe(true);
   });
+
   it("includes voided rows only when explicitly asked (admin/audit view)", () => {
     const list = buildImportedTreatmentMemoryList(
       [
@@ -112,6 +124,7 @@ describe("buildImportedTreatmentMemoryList", () => {
     expect(list.items.map((i) => i.id).sort()).toEqual(["live", "void"]);
     expect(list.items.find((i) => i.id === "void")?.voided).toBe(true);
   });
+
   it("orders occurred_on desc with NULLs last, then imported_at desc", () => {
     const list = buildImportedTreatmentMemoryList([
       row({ id: "old", occurred_on: "2020-01-01" }),
@@ -120,12 +133,13 @@ describe("buildImportedTreatmentMemoryList", () => {
       row({ id: "undated2", occurred_on: null, imported_at: "2026-06-14T10:00:00.000Z" }),
     ]);
     expect(list.items.map((i) => i.id)).toEqual([
-      "new",
-      "old",
-      "undated2",
+      "new", // 2023
+      "old", // 2020
+      "undated2", // null, newer import first
       "undated",
     ]);
   });
+
   it("caps the result and reports the pre-cap total", () => {
     const rows = Array.from({ length: 12 }, (_, n) =>
       row({ id: `m${n}`, occurred_on: `2020-01-${String(n + 1).padStart(2, "0")}` }),
@@ -134,6 +148,7 @@ describe("buildImportedTreatmentMemoryList", () => {
     expect(list.items).toHaveLength(5);
     expect(list.totalFound).toBe(12);
   });
+
   it("an empty input yields a calm empty list", () => {
     const list = buildImportedTreatmentMemoryList([]);
     expect(list.hasItems).toBe(false);
@@ -141,6 +156,7 @@ describe("buildImportedTreatmentMemoryList", () => {
     expect(list.totalFound).toBe(0);
   });
 });
+
 describe("toImportBatchView", () => {
   function batch(over: Partial<ImportBatch> = {}): ImportBatch {
     return {
@@ -171,6 +187,7 @@ describe("toImportBatchView", () => {
     expect(toImportBatchView(batch({ voided_at: "2026-06-14T02:00:00.000Z" })).voided).toBe(true);
   });
 });
+
 describe("safety: helper file is read-only, studio-scoped, no provider", () => {
   const SRC = readFileSync(
     join(process.cwd(), "lib/imported-treatment-memory.ts"),
@@ -179,19 +196,23 @@ describe("safety: helper file is read-only, studio-scoped, no provider", () => {
   const executable = SRC.split("\n")
     .filter((l) => !l.trim().startsWith("//"))
     .join("\n");
+
   it("uses the RLS-backed server client, never the service role", () => {
     expect(SRC).toMatch(/from "@\/lib\/supabase\/server"/);
     expect(executable).not.toMatch(/service.?role|SUPABASE_SERVICE_ROLE/i);
   });
+
   it("writes nothing and calls no model/provider", () => {
     expect(executable).not.toMatch(/\.insert\(|\.update\(|\.delete\(|\.upsert\(/);
     expect(executable).not.toMatch(/anthropic|openai|gemini|fetch\(/i);
   });
+
   it("every read is studio-scoped (.eq studio_id) and excludes voided by default", () => {
     expect(executable).toMatch(/\.eq\("studio_id", studioId\)/);
     expect(executable).toMatch(/\.eq\("client_id", clientId\)/);
     expect(executable).toMatch(/\.is\("voided_at", null\)/);
   });
+
   it("reads no sensitive surface (no audit JSON / payment / token / exposure)", () => {
     expect(executable).not.toMatch(/audit_events|changes|payment|stripe|token|exposure/i);
   });

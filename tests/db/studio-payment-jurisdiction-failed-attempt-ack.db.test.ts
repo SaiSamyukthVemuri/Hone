@@ -8,14 +8,34 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+
+// ===========================================================================
+// 0257: initialize_studio_payment_jurisdiction_from_history_v2
+// ===========================================================================
+//
+// A failed, terminal, claim-free live or unknown-mode provisioning attempt
+// that named no account blocks 0214's command (F6 refuses a null account in
+// those modes). v2 accepts it only when the operator acknowledges exactly
+// those attempt ids with the fixed census evidence value. Everything else is
+// 0214's behaviour. Synthetic data only.
+//
+// History has to exist before any jurisdiction row, which the live guards
+// forbid, so fixtures write it as the owner role with
+// session_replication_role = replica (CHECKs stay on), as the 0214 history
+// suite does. The ids are random; the stack is single-use.
+
 const EVIDENCE = "stripe_live_account_census_by_studio_metadata";
+
 afterAll(async () => {
   await closePool();
 });
+
 const rid = () => randomUUID().replace(/-/g, "").slice(0, 14);
+
 async function studio(label: string): Promise<SeededStudio> {
   return seedStudio(`j10-${label}`, { verifiedPaymentJurisdiction: false });
 }
+
 async function raw(table: string, row: Record<string, unknown>): Promise<void> {
   const cols = Object.keys(row);
   await adminTx(async (q) => {
@@ -26,6 +46,8 @@ async function raw(table: string, row: Record<string, unknown>): Promise<void> {
     );
   });
 }
+
+/** A live-bound CA studio with cad history: the baseline v1 accepts. */
 async function activeCa(label: string): Promise<SeededStudio> {
   const s = await studio(label);
   await raw("studio_payment_settings", {
@@ -37,6 +59,7 @@ async function activeCa(label: string): Promise<SeededStudio> {
   });
   return s;
 }
+
 type AttemptOpts = {
   status?: "pending" | "processing" | "succeeded" | "failed";
   live?: boolean | null;
@@ -44,6 +67,8 @@ type AttemptOpts = {
   claim?: boolean;
   account?: string | null;
 };
+
+/** One provisioning attempt; defaults to the qualifying shape (failed, live, terminal, no claim, no account). */
 async function attempt(s: SeededStudio, o: AttemptOpts = {}): Promise<string> {
   const id = randomUUID();
   const status = o.status ?? "failed";
@@ -59,8 +84,10 @@ async function attempt(s: SeededStudio, o: AttemptOpts = {}): Promise<string> {
   });
   return id;
 }
+
 const V1 = `select * from public.initialize_studio_payment_jurisdiction_from_history($1,$2,$3,$4,$5,$6,$7,$8::text[],$9::uuid[])`;
 const V2 = `select * from public.initialize_studio_payment_jurisdiction_from_history_v2($1,$2,$3,$4,$5,$6,$7,$8::text[],$9::uuid[],$10::uuid[],$11)`;
+
 type V2Opts = {
   country?: string;
   currency?: string;
@@ -70,28 +97,35 @@ type V2Opts = {
   failed?: string[] | null;
   evidence?: string | null;
 };
+
 function base(studioId: string, o: V2Opts) {
   return [
     studioId, o.country ?? "CA", o.currency ?? "cad", "operator:test", "verified pair over history",
     "fixture:verified-evidence", o.ackPrices ?? false, o.testAccounts ?? null, o.testAttempts ?? null,
   ];
 }
+
 async function v1(studioId: string, o: V2Opts = {}): Promise<string> {
   return (await adminQuery(V1, base(studioId, o))).rows[0].out_result as string;
 }
+
 async function v2(studioId: string, o: V2Opts = {}): Promise<string> {
   return (await adminQuery(V2, [...base(studioId, o), o.failed ?? null, o.evidence ?? null])).rows[0].out_result as string;
 }
+
 async function jurisdiction(studioId: string) {
   return (await adminQuery(
     `select payment_country, payment_currency from public.studio_payment_jurisdictions where studio_id=$1`, [studioId])).rows[0];
 }
+
 async function audit(studioId: string) {
   return (await adminQuery(
     `select to_country, to_currency, history_verified, unbound_test_attempts_acknowledged,
             failed_attempts_acknowledged, failed_attempts_evidence
        from public.studio_payment_jurisdiction_changes where studio_id=$1`, [studioId])).rows;
 }
+
+// ---------------------------------------------------------------------------
 describe("J10-A the failed live null-account attempt", () => {
   it("A1 v1 refuses it, v2 refuses it without an acknowledgement, v2 with the exact id initializes", async () => {
     const s = await activeCa("a1");
@@ -107,6 +141,7 @@ describe("J10-A the failed live null-account attempt", () => {
       failed_attempts_acknowledged: [id], failed_attempts_evidence: EVIDENCE,
     }]);
   });
+
   it("A2 an unknown-mode (NULL) failed attempt is handled the same way", async () => {
     const s = await activeCa("a2");
     const id = await attempt(s, { live: null });
@@ -114,6 +149,7 @@ describe("J10-A the failed live null-account attempt", () => {
     expect(await v2(s.studioId)).toBe("refused_failed_attempt_unacknowledged");
     expect(await v2(s.studioId, { failed: [id], evidence: EVIDENCE })).toBe("initialized");
   });
+
   it("A3 two failed attempts need both ids; one, or one plus an extra, is stale", async () => {
     const s = await activeCa("a3");
     const a = await attempt(s);
@@ -125,6 +161,7 @@ describe("J10-A the failed live null-account attempt", () => {
     expect(await v2(s.studioId, { failed: [b, a, a], evidence: EVIDENCE })).toBe("initialized");
     expect((await audit(s.studioId))[0].failed_attempts_acknowledged).toEqual([a, b].sort());
   });
+
   it("A4 an id given while nothing needs one is stale, and a wrong id is stale", async () => {
     const clean = await activeCa("a4-clean");
     expect(await v2(clean.studioId, { failed: [randomUUID()], evidence: EVIDENCE })).toBe("refused_failed_attempt_acknowledgement_stale");
@@ -132,6 +169,7 @@ describe("J10-A the failed live null-account attempt", () => {
     await attempt(s);
     expect(await v2(s.studioId, { failed: [randomUUID()], evidence: EVIDENCE })).toBe("refused_failed_attempt_acknowledgement_stale");
   });
+
   it("A5 ids without the evidence value, a wrong value, or the value without ids is invalid_input and writes nothing", async () => {
     const s = await activeCa("a5");
     const id = await attempt(s);
@@ -144,6 +182,7 @@ describe("J10-A the failed live null-account attempt", () => {
     expect(await jurisdiction(s.studioId)).toBeUndefined();
     expect((await audit(s.studioId)).length).toBe(0);
   });
+
   it("A6 a studio with no failed attempt initializes through v2 with an empty audit field", async () => {
     const s = await activeCa("a6");
     expect(await v2(s.studioId)).toBe("initialized");
@@ -153,6 +192,8 @@ describe("J10-A the failed live null-account attempt", () => {
     }]);
   });
 });
+
+// ---------------------------------------------------------------------------
 describe("J10-B nothing else is cured", () => {
   it.each([
     ["pending", { status: "pending" as const }],
@@ -164,6 +205,7 @@ describe("J10-B nothing else is cured", () => {
     expect(await v2(s.studioId, { failed: [id], evidence: EVIDENCE })).toBe("refused_account_unverified");
     expect(await jurisdiction(s.studioId)).toBeUndefined();
   });
+
   it("B2 a failed attempt that is not terminal, or that holds a claim token, still refuses", async () => {
     for (const [label, o] of [["open", { terminal: false }], ["claimed", { claim: true }]] as const) {
       const s = await activeCa(`b2-${label}`);
@@ -171,17 +213,20 @@ describe("J10-B nothing else is cured", () => {
       expect(await v2(s.studioId, { failed: [id], evidence: EVIDENCE }), label).toBe("refused_account_unverified");
     }
   });
+
   it("B3 a qualifying attempt does not excuse a second, non-qualifying one", async () => {
     const s = await activeCa("b3");
     const ok = await attempt(s);
     await attempt(s, { status: "pending" });
     expect(await v2(s.studioId, { failed: [ok], evidence: EVIDENCE })).toBe("refused_account_unverified");
   });
+
   it("B4 a live attempt that DID name an account is not covered", async () => {
     const s = await activeCa("b4");
     const id = await attempt(s, { account: `acct_L${rid()}` });
     expect(await v2(s.studioId, { failed: [id], evidence: EVIDENCE })).toBe("refused_account_unverified");
   });
+
   it("B5 other 0214 refusals are unchanged: usd history, and an observed US account", async () => {
     const a = await activeCa("b5-usd");
     const id = await attempt(a);
@@ -200,6 +245,8 @@ describe("J10-B nothing else is cured", () => {
     expect(await v2(b.studioId, { failed: [bid], evidence: EVIDENCE })).toBe("refused_account_mismatch");
   });
 });
+
+// ---------------------------------------------------------------------------
 describe("J10-C test mode and other countries", () => {
   it("C1 a failed TEST-mode null-account attempt is acknowledged through the test array, not the failed array", async () => {
     const s = await activeCa("c1");
@@ -211,6 +258,7 @@ describe("J10-C test mode and other countries", () => {
       unbound_test_attempts_acknowledged: [id], failed_attempts_acknowledged: [], failed_attempts_evidence: null,
     });
   });
+
   it("C2 test and live failed attempts together need both acknowledgements", async () => {
     const s = await activeCa("c2");
     const t = await attempt(s, { live: false });
@@ -219,6 +267,7 @@ describe("J10-C test mode and other countries", () => {
     expect(await v2(s.studioId, { failed: [l], evidence: EVIDENCE })).toBe("refused_test_account_unobserved");
     expect(await v2(s.studioId, { testAttempts: [t], failed: [l], evidence: EVIDENCE })).toBe("initialized");
   });
+
   it("C3 a US/usd studio is unaffected, and v2 repeats unchanged / refused_already_initialized like v1", async () => {
     const s = await studio("c3");
     await raw("studio_payment_settings", {
@@ -233,6 +282,7 @@ describe("J10-C test mode and other countries", () => {
       failed_attempts_acknowledged: [], failed_attempts_evidence: null,
     }]);
   });
+
   it("C4 v1 still refuses a failed live null-account attempt, even given its id as a test attempt, and writes nothing", async () => {
     const s = await activeCa("c4");
     const id = await attempt(s);
@@ -240,6 +290,8 @@ describe("J10-C test mode and other countries", () => {
     expect(await jurisdiction(s.studioId)).toBeUndefined();
   });
 });
+
+// ---------------------------------------------------------------------------
 describe("J10-D audit columns", () => {
   it("D1 the check constraint pairs the ids with the fixed evidence value", async () => {
     const s = await activeCa("d1");
@@ -258,6 +310,8 @@ describe("J10-D audit columns", () => {
     await ins([randomUUID()], EVIDENCE);
   });
 });
+
+// ---------------------------------------------------------------------------
 describe("J10-E privileges", () => {
   const V2SIG = "public.initialize_studio_payment_jurisdiction_from_history_v2(uuid,text,text,text,text,text,boolean,text[],uuid[],uuid[],text)";
   const V1SIG = "public.initialize_studio_payment_jurisdiction_from_history(uuid,text,text,text,text,text,boolean,text[],uuid[])";
@@ -265,6 +319,7 @@ describe("J10-E privileges", () => {
     "public.studio_account_acceptable_for_jurisdiction(uuid,text,boolean,text,boolean)",
     "public.studio_named_stripe_accounts(uuid)",
   ];
+
   it("E1 only service_role may execute v2, PUBLIC holds nothing, and v2 is security definer with a pinned search_path", async () => {
     const r = await adminQuery(`select role_name, has_function_privilege(role_name, $1, 'EXECUTE') ok
       from unnest(array['anon','authenticated','service_role']) role_name`, [V2SIG]);
@@ -278,6 +333,7 @@ describe("J10-E privileges", () => {
     expect(p.rows[0].prosecdef).toBe(true);
     expect(p.rows[0].cfg).toMatch(/search_path=pg_catalog, pg_temp/);
   });
+
   it("E2 v1 is still granted to service_role only, and no role may execute either 0214 helper", async () => {
     const r = await adminQuery(`select role_name, has_function_privilege(role_name, $1, 'EXECUTE') ok
       from unnest(array['anon','authenticated','service_role']) role_name`, [V1SIG]);
@@ -290,6 +346,7 @@ describe("J10-E privileges", () => {
       expect(acl.rows[0].acl, fn).toBe("postgres=X/postgres");
     }
   });
+
   it.each(["anon", "authenticated"] as const)("E3 %s cannot call v2", async (role) => {
     let msg = "";
     try {
@@ -298,6 +355,7 @@ describe("J10-E privileges", () => {
     } catch (e) { msg = (e as Error).message; }
     expect(msg).toMatch(/permission denied/);
   });
+
   it("E4 service_role can call v2 and still cannot call a helper or write the audit table", async () => {
     await asRole("service_role", (q) => q(
       `select * from public.initialize_studio_payment_jurisdiction_from_history_v2(gen_random_uuid(),'CA','cad','a','r','ref',false,null,null,null,null)`));
