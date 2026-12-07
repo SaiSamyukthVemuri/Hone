@@ -25,8 +25,6 @@ export default async function MachineSettingsPage() {
     return <OwnerOnlyNotice>Only studio owners can register machines.</OwnerOnlyNotice>;
   }
 
-  // THE OWNER'S SWITCHES (0419). Shown only while the machine_switches rollout is on for this studio; a failed read says so rather than
-  // showing every machine as off.
   const switches = await readStudioMachineSwitches(studio.id, studioMachineRpc);
 
   return (
@@ -59,9 +57,6 @@ export default async function MachineSettingsPage() {
 }
 
 async function legacyRegistration(studioId: string) {
-  // Reviewed models whose field contract is PUBLISHED. `registerMachineAction`
-  // re-checks both rules; the list only avoids offering a model that would
-  // then refuse. A failed contract read lists nothing.
   const db = (await createClient()) as unknown as MachineDb;
   const catalogue = catalogueForRuntime();
   const active = activeProfiles(catalogue);
@@ -87,8 +82,6 @@ async function legacyRegistration(studioId: string) {
     displayName: string;
   }): Promise<RegisterResult> {
     "use server";
-    // Only the two fields the action takes: this function is callable from the
-    // browser, so nothing else a client sends is forwarded.
     const res = await registerMachineAction({
       profileId: input.profileId,
       displayName: input.displayName,

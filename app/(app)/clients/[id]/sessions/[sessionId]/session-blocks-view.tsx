@@ -41,22 +41,9 @@ import { removeSessionAreaAction } from "./block-actions";
 import { SectionLabel } from "@/components/ui/section-label";
 import { SessionTreatmentTime } from "@/components/session-treatment-time";
 
-// Area-first view of an electrolysis session (Session Logging Phase A).
-// Each session_blocks row renders as a "treatment area" section; the word
-// "block" is not shown to practitioners. The section title is the chosen
-// area; settings + entries follow. The underlying schema and the
-// create/update actions are unchanged.
-
-// Section title precedence (presentation only, never mutates schema):
-//   1. primary_area (+ side / specifics)  , the structured area
-//   2. block_name                         , legacy free-text label
-//   3. "Treatment area N" placeholder     : muted; no area chosen yet
 function areaTitle(
   block: SessionBlock & { structured_areas?: SessionBlockArea[] },
 ): { text: string; placeholder: boolean } {
-  // Multi-area (0128): structured child rows take precedence: render every
-  // area with its own laterality ("Left cheek · Right sideburn"). Legacy blocks
-  // (no child rows) fall back to primary_area + side below.
   const structured = resolveBlockAreas(block.structured_areas ?? [], {
     primary_area: block.primary_area,
     side: block.side,
@@ -72,11 +59,6 @@ function areaTitle(
   const area = block.primary_area?.trim();
   if (area && area.length > 0) {
     const extras: string[] = [];
-    // PR #162. Render the user-facing label via the shared helper
-    // so a saved record with side='bilateral' prints as "Both sides"
-    // here too (matches the setup-form dropdown). "n/a" is filtered
-    // separately because it is the explicit "side not applicable"
-    // option and should not appear in the title suffix.
     if (block.side && block.side !== "n/a") {
       const label = sessionBlockSideLabel(block.side);
       if (label) extras.push(label);
@@ -98,33 +80,16 @@ type Props = {
   sessionId: string;
   clientId: string;
   blocks: SessionBlockWithEntries[];
-  // What each NATIVE block (machine_profile_id set) recorded, by block id, and the studio's own names for the units. The card renders these
-  // instead of the legacy entry's readings, which for a native block hold only the database default (pulse_count 1).
   nativeReadings?: Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
   nativeUnitNames?: Record<string, string>;
   orphanEntries: ElectrolysisEntry[];
   clientTagLabels?: ReadonlyArray<string>;
-  // UI defaulting only: when creating a NEW treatment area, seed the area
-  // picker with the attached treatment plan's primary_area (if any). The
-  // practitioner can change it; never overrides their choice or saved data.
   defaultPrimaryArea?: string | null;
-  // PR #203 (migration 0084): sticky machine frequency. Seeds NEW
-  // treatment-area drafts from the practitioner's last-used value;
-  // editable per area; the block row still stores the actual value.
   defaultMachineFrequency?: string | null;
-  /** MultiPlex is offered to this studio (read with the page). Null = not offered. */
   multiplexOffer?: { deviceId: string } | null;
-  /** The owner's machine switches apply to this studio: a NEW area opens its machine at once, on the studio default. */
   openMachineForNewArea?: boolean;
-  // PR #279 (Chloe charting feedback): latest lot/batch per probe (probe_key) from the
-  // studio's session blocks, auto-populated per selected probe (never auto-confirmed).
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
-  // Repeat-client fast charting: the treatment area to open in TODAY'S editor
-  // straight away, resolved SERVER-side against the live blocks below. Set only
-  // after "Start from last session" has copied the reusable setup forward, so
-  // the practitioner edits today's facts without closing a panel, scrolling
-  // back down and reopening the area she just created.
   autoEditBlockId?: string | null;
 };
 
@@ -145,21 +110,10 @@ export function SessionBlocksView({
   probeLotInventory = [],
   autoEditBlockId = null,
 }: Props) {
-  // Charting-usability polish (Chloe): the long settings form no longer
-  // auto-renders. A session with zero saved blocks starts on a COMPACT "Add
-  // settings block" CTA; opening the form is an explicit tap and Cancel returns
-  // to the compact state. Opening or cancelling creates NO database row: the
-  // block is written only when the practitioner saves (existing create action).
   const [adding, setAdding] = useState(false);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
   const pendingConversions = pendingMultiplexConversions(blocks);
 
-  // The fast-start param is a ONE-SHOT instruction ("open the editor for the
-  // area I just created"), not durable page state. Consume it here with a
-  // shallow history rewrite, no router navigation, no server refetch, no extra
-  // history entry, so reloading this URL later does not silently reopen an
-  // editor. The editor is already open by then: BlockSection seeds its own
-  // `editing` state from the prop at mount, so clearing the URL cannot close it.
   useEffect(() => {
     if (!autoEditBlockId || typeof window === "undefined") return;
     const url = new URL(window.location.href);
@@ -170,8 +124,8 @@ export function SessionBlocksView({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* HON-59: summed area minutes, labelled as not visit length, not per
-          practitioner and not billable. Renders nothing with no areas. */}
+      {
+}
       <SessionTreatmentTime blocks={blocks} />
       {blocks.map((block) => (
         <BlockSection
@@ -219,14 +173,7 @@ export function SessionBlocksView({
           priorProbe={priorProbe}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
-          // PR #191 (Chloe smoke feedback): the plan-area seed applies
-          // only to the FIRST treatment area of the session. Adding
-          // another area starts blank; a new area is usually a
-          // DIFFERENT area, and silently repeating the previous one
-          // (chin -> chin when she wanted upper lip) fought her.
           defaultPrimaryArea={blocks.length === 0 ? defaultPrimaryArea : null}
-          // PR #203: unlike the plan-area seed, the frequency seed
-          // applies to EVERY new area; the machine rarely changes.
           defaultMachineFrequency={defaultMachineFrequency ?? null}
           multiplexOffer={multiplexOffer}
           openMachineForNewArea={openMachineForNewArea}
@@ -262,11 +209,8 @@ function BlockSection({
   pendingTwinId = null,
   pendingTwin = null,
 }: {
-  /** HON-8: the MultiPlex look-alike of this legacy area (an interrupted switch, or a second area on purpose): the area offers to finish or keep both. */
   pendingTwinId?: string | null;
-  /** The twin itself: the finish panel lists what the twin ACTUALLY holds as carried (a finish copies nothing into it). */
   pendingTwin?: Props["blocks"][number] | null;
-  /** HON-8: the MultiPlex route, so a SAVED legacy area can be switched to MultiPlex by the explicit step. Not the new-area offer: it never changes how a saved native area edits. */
   multiplexConvertOffer?: { deviceId: string } | null;
   nativeReadings?: Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
   nativeUnitNames?: Record<string, string>;
@@ -276,32 +220,19 @@ function BlockSection({
   clientTagLabels: ReadonlyArray<string>;
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
-  // True for the area a just-completed "Start from last session" created. Seeds
-  // the INITIAL editing state only: once mounted this section owns its own open/
-  // closed state exactly as before, so saving (which calls onCancel) closes it
-  // and a later refresh cannot force it back open.
   autoEdit?: boolean;
 }) {
   const [editing, setEditing] = useState(autoEdit);
   const sectionRef = useRef<HTMLElement | null>(null);
 
-  // Bring the auto-opened area into view. The copy panel that sat above it has
-  // just been replaced by the copied areas, so without this the practitioner
-  // would land mid-page and still have to scroll: the exact step this feature
-  // removes. Mount-only: it never fights a scroll position she chose herself.
   useEffect(() => {
     if (!autoEdit) return;
     sectionRef.current?.scrollIntoView({ block: "start" });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // HON-8: an area that is ALREADY on the page when it becomes the landing area (a switch retried after its first press had already made the new area) opens too.
-  // Only a change of the flag opens it: a later refresh with the flag unchanged never forces it back open.
   useEffect(() => {
     if (autoEdit) setEditing(true);
   }, [autoEdit]);
-  // Extra passes are optional and collapsed by default: the first reading
-  // is captured on the one-page treatment-area form, so this is only for
-  // additional passes on the same area.
   const [addingPass, setAddingPass] = useState(false);
 
   const params: TreatmentParams = useMemo(
@@ -330,15 +261,7 @@ function BlockSection({
     return parts.join(" · ");
   }, [block]);
 
-  // Probe display (Session Logging Phase B). Prefer the structured probe
-  // label (migration 0041); fall back to the legacy probe_type / probe_size
-  // free text so older blocks still show their probe.
   const probeLine = useMemo(() => {
-    // PR #205: append the lot/batch number wherever probe details
-    // show, so the health-inspection lot is visible at a glance.
-    // Null-lot blocks (all legacy rows) render exactly as before.
-    // PR #279: show whether the practitioner confirmed the lot for this
-    // treatment. Legacy rows (probe_lot_confirmed = false) read exactly as before.
     const lot = block.probe_lot_number?.trim()
       ? `Lot #${block.probe_lot_number.trim()}${
           block.probe_lot_confirmed ? " (confirmed)" : ""
@@ -365,9 +288,6 @@ function BlockSection({
 
   const title = areaTitle(block);
 
-  // New-flow (structured-area) blocks render entries flat (readings-only),
-  // because the card header already shows the area + machine/probe summary.
-  // Legacy blocks without a primary_area keep the full per-entry render.
   const flat = Boolean(block.primary_area && block.primary_area.trim().length > 0);
 
   return (
@@ -395,8 +315,6 @@ function BlockSection({
           allEntries={entriesSorted}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
-          // Multi-area (0128): seed the editor from the block's structured
-          // areas; empty falls back to legacy primary_area + side in the form.
           initialAreas={resolveBlockAreas(block.structured_areas ?? [], {
             primary_area: block.primary_area,
             side: block.side,
@@ -407,9 +325,8 @@ function BlockSection({
       ) : (
         <>
           <div className="flex flex-wrap items-baseline justify-between gap-3">
-            {/* PR #268 (chart parts): name the recorded treatment area, with
-                an explicit "Area not recorded" eyebrow for legacy blocks that
-                have no structured area. */}
+            {
+}
             <div className="flex flex-col gap-0.5">
               <SectionLabel size="caption">
                 {title.placeholder ? "Area not recorded" : "Recorded area"}
@@ -456,10 +373,8 @@ function BlockSection({
             </p>
           )}
 
-          {/* PR #279 (migration 0095) + 0156: numbing record via the shared
-              presenter. Only renders when set; legacy rows (numbing_status NULL =
-              Not recorded) show nothing. The optional note shows beneath the
-              label ONLY when numbing was used and a note exists. */}
+          {
+}
           {(() => {
             const numbing = numbingDisplay(
               block.numbing_status,
@@ -478,14 +393,8 @@ function BlockSection({
             );
           })()}
 
-          {/* Charting unification: reactions are ONE unified findings concept,
-              new/migrated reactions render as chips in the entries above. There is
-              NO "Client / skin response" reaction section. This block level shows
-              only: (a) Client tolerance (its own concept), and (b) LEGACY, clearly
-              labeled, un-migrated data: a legacy reaction_type not yet captured as
-              a chip, and a legacy per-area response note, so old records stay
-              intact and truthful without recreating a second reaction group or
-              double-showing a migrated reaction. */}
+          {
+}
           {block.tolerance_rating != null && (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">
               <span className="text-neutral-500">Client tolerance: </span>
@@ -526,7 +435,7 @@ function BlockSection({
             </p>
           )}
 
-          {/* WHAT A NATIVE AREA RECORDED belongs to the area, not to a pass: it stays on the card when the last pass is removed. */}
+          {}
           {isNativeMachineBlock(block) && nativeReadings[block.id] ? (
             <MachineRecordedSetups
               readings={nativeReadings[block.id]!.readings}
@@ -542,12 +451,6 @@ function BlockSection({
             <>
             <ul className="flex flex-col gap-2">
               {entriesSorted.map((e, idx) => {
-                // Flatten: for structured-area (new-flow) blocks, the card
-                // header already shows the area + machine/probe summary, so
-                // render entries as readings-only and suppress the area when
-                // it just repeats the header. Legacy blocks (no primary_area,
-                // e.g. backfilled "Main") keep the full row so their distinct
-                // per-entry areas/params still show.
                 const entryArea =
                   e.areas && e.areas.length > 0 ? e.areas.join(" · ") : e.area;
                 const hideArea =
@@ -556,8 +459,6 @@ function BlockSection({
                   <li
                     key={e.id}
                     className={
-                      // Light divider only BETWEEN stacked passes; the single
-                      // (first) pass sits flush in the card with no rule.
                       idx > 0
                         ? "border-t border-neutral-100 pt-3 dark:border-neutral-800"
                         : undefined

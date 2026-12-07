@@ -3,13 +3,7 @@ import { MACHINE_CATALOGUE } from "../../lib/machines/catalogue";
 import { currentProfile, modeFields, type MachineMode } from "../../lib/machines/profile-contract";
 import { planContractPublication } from "../../lib/machines/contract-publication";
 import { asRole, closePool, RECORD_GROUP_SQL, seedSession, seedStudio, type SeededStudio } from "./helpers/harness";
-
 afterAll(closePool);
-
-// HON-81, Sam's Junior 3G decisions (5 Dec): Junior Thermolysis takes hundredths, so 0.1 and 0.12 both save and reopen with no rounding;
-// Junior OmniBlend records the displayed readings with no starting-current field and no assumed order; Flash Thermo stays its own mode.
-// The REAL Junior v3 contract rows from the deployment plan, published inside a transaction that every case rolls back, so nothing here
-// outlives its own case (the shared stack's other suites see no published 3G contract).
 const JUN = "dectro-apilus:junior-3g";
 const JUNIOR = currentProfile(MACHINE_CATALOGUE, JUN)!;
 const NEW = ["thermolysis", "omniblend"];
@@ -34,7 +28,6 @@ const asOwner = async (q: Q, studio: SeededStudio) => {
 const asService = async (q: Q) => { await q("reset role"); await q("set local role service_role"); };
 const register = async (q: Q, studio: SeededStudio) =>
   (await q("select public.register_studio_machine($1,$2,$3,'Apilus Junior 3G','{}') as id", [studio.studioId, JUN, JUNIOR.version])).rows[0]!.id as string;
-// One displayed reading per field; `values` overrides by field key. Text fields carry a program identifier.
 const readings = (m: MachineMode, values: Record<string, string> = {}) =>
   modeFields(m).map(({ field: f, stageKey }) => ({
     stage_key: stageKey, field_key: f.key, observation_source: f.expectedSource,
@@ -46,7 +39,6 @@ const table = async (q: Q, blockId: string) =>
   (await q("select mode_key, stage_key, field_key, value_numeric::text as value_numeric, value_text, native_unit, decimals, machine_profile_version from public.treatment_setup_readings where session_block_id=$1 order by field_key", [blockId])).rows;
 const reopen = async (q: Q, visit: { sessionId: string; blockId: string }) =>
   (await q("select public.setup_readings_for_block($1,$2) as data", [visit.blockId, visit.sessionId])).rows[0]!.data as Array<Record<string, unknown>>;
-
 describe("Junior 3G publication is additive to what production already holds", () => {
   it("today's rows republish as no-ops, the two Junior rows add exactly their fields, a third run changes nothing, nothing is refused", async () => {
     expect(ADDED.map((r) => r.p_mode_key)).toEqual(NEW);
@@ -66,7 +58,6 @@ describe("Junior 3G publication is additive to what production already holds", (
     });
   });
 });
-
 describe("Junior 3G Thermolysis and OmniBlend save and reopen exactly", () => {
   it("BEFORE its contract publishes, a Junior Thermolysis save is refused by the database and nothing is written", async () => {
     const studio = await seedStudio("jun-pre");
@@ -81,9 +72,7 @@ describe("Junior 3G Thermolysis and OmniBlend save and reopen exactly", () => {
       expect(await table(q, visit.blockId)).toEqual([]);
     });
   });
-
   it("Thermolysis stores 0.1 and 0.12 exactly (table, reopen, next visit; one capture each); a third decimal is refused; saved as Thermolysis, not Flash Thermo", async () => {
-    // One studio per value: inside one transaction now() is constant, so two visits of one client would tie for "latest".
     const cases: Array<{ value: string; studio: SeededStudio; visit: { sessionId: string; blockId: string }; next: { sessionId: string; blockId: string }; third: { sessionId: string; blockId: string } }> = [];
     for (const value of ["0.1", "0.12"]) {
       const studio = await seedStudio("jun-thermo");
@@ -99,7 +88,6 @@ describe("Junior 3G Thermolysis and OmniBlend save and reopen exactly", () => {
         expect(saved).toEqual({ mode_key: "thermolysis", stage_key: null, field_key: "hf_pulse_time", value_numeric: value, value_text: null, native_unit: "s", decimals: 2, machine_profile_version: 3 });
         const reopened = (await reopen(q, visit)).find((r) => r.field_key === "hf_pulse_time")!;
         expect(reopened.value_numeric, `reopen ${value}`).toBe(value);
-        // The capture history carries the capture, not values: one Thermolysis capture of the Junior v3 contract with its four fields.
         const history = (await q("select public.setup_capture_history_for_block($1) as data", [visit.blockId])).rows[0]!.data as Array<Record<string, unknown>>;
         expect(history).toEqual([expect.objectContaining({ mode_key: "thermolysis", machine_profile_id: JUN, machine_profile_version: 3, field_count: 4 })]);
         const previous = (await q("select public.latest_setup_for_client($1,$2,$3) as data", [studio.studioId, studio.clientId, next.sessionId])).rows[0]!.data as Array<Record<string, unknown>>;
@@ -110,7 +98,6 @@ describe("Junior 3G Thermolysis and OmniBlend save and reopen exactly", () => {
       }
     });
   });
-
   it("OmniBlend saves the displayed readings with no starting-current field and no stage order; a starting current is refused", async () => {
     const studio = await seedStudio("jun-omni");
     const visit = await seedSession(studio);
@@ -132,7 +119,6 @@ describe("Junior 3G Thermolysis and OmniBlend save and reopen exactly", () => {
       expect(reopened.map((r) => r.field_key).sort()).toEqual(["galvanic_current", "galvanic_time", "max_hf", "program_identifier"]);
     });
   });
-
   it("an older Junior chart, saved under the earlier publication, reopens unchanged after the new rows publish", async () => {
     const studio = await seedStudio("jun-older");
     const visit = await seedSession(studio);

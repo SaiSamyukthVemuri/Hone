@@ -9,21 +9,13 @@ export type StudioMachinesResult = { ok: true; state: StudioMachinesState } | { 
 type Props = {
   models: ReadonlyArray<StudioMachineRow>;
   initial: StudioMachinesState;
-  /** Server actions, passed in so this file never imports server code. Each returns the studio's state as the database now holds it. */
   setModel: (modelId: string, enabled: boolean) => Promise<StudioMachinesResult>;
   setDefault: (modelId: string) => Promise<StudioMachinesResult>;
 };
 
-/**
- * The owner's machine switches: one switch per model, grouped by maker, and one default chosen from the models that are on. Each change is
- * saved on its own and the form then shows what the database holds. The database refuses to switch off the default, so the default's switch
- * is disabled with the reason beside it.
- */
 export function StudioMachinesForm({ models, initial, setModel, setDefault }: Props) {
   const [state, setState] = useState<StudioMachinesState>(initial);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  // THE SERVER'S STATE WINS WHEN IT CHANGES (registering a unit can switch its model on), without remounting: a remount on every saved change
-  // wiped the confirmation the owner had just been shown.
   const initialSig = `${initial.enabled.join(",")}|${initial.defaultModel}`;
   const [seenSig, setSeenSig] = useState(initialSig);
   if (seenSig !== initialSig) {
@@ -72,7 +64,6 @@ export function StudioMachinesForm({ models, initial, setModel, setDefault }: Pr
                       type="checkbox"
                       role="switch"
                       checked={on}
-                      // The default cannot be switched off (choose another default first), and a model nothing can chart yet cannot be switched on.
                       disabled={pending || (on && isDefault) || (!on && !m.chartable)}
                       onChange={() => run(() => setModel(m.modelId, !on), `${m.name} turned ${on ? "off" : "on"}.`)}
                       data-testid={`studio-machine-switch-${m.modelId}`}

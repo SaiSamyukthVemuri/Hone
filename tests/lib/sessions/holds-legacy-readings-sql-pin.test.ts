@@ -6,10 +6,6 @@ import {
   LEGACY_ENTRY_READING_COLUMNS,
   blockHoldsLegacyReadings,
 } from "@/lib/sessions/holds-legacy-readings";
-
-// A NON-database pin: the TypeScript twin's column lists must equal the columns named in the SQL function text, so dropping a column from
-// either side fails here even where no database is running. The database agreement test (machine-switches.db.test.ts) pins behaviour.
-
 const SQL = readFileSync("supabase/migrations/0419_machine_switches.sql", "utf8");
 const FN = (() => {
   const i = SQL.indexOf("create or replace function public.block_holds_legacy_readings");
@@ -18,7 +14,6 @@ const FN = (() => {
 })();
 const cols = (alias: string, text: string, drop: string[]) =>
   [...new Set([...text.matchAll(new RegExp(`\\b${alias}\\.(\\w+)`, "g")).map((m) => m[1])])].filter((c) => !drop.includes(c)).sort();
-
 describe("the TypeScript twin matches the SQL function text", () => {
   it("block columns", () => {
     expect(cols("b", FN, ["id"])).toEqual([...LEGACY_BLOCK_READING_TEXT_COLUMNS, ...LEGACY_BLOCK_READING_NUMBER_COLUMNS].sort());

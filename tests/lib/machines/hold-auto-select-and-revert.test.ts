@@ -1,11 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
 import { legacySettingsEntered } from "@/lib/machines/pending-setup";
-
-// Auto-resolution must not erase entered legacy values, and a refused clear must not stick.
 const blank = { mode: "", apilusModality: "", energyLevel: "", machineFrequency: "", thermolysisIntensityPercent: "", thermolysisDurationSeconds: "", galvanicMa: "", galvanicDurationSeconds: "", unitsOfLye: "" };
-
 describe("legacySettingsEntered", () => {
   it("an untouched draft holds nothing, so the machine may be auto-selected", () => {
     expect(legacySettingsEntered(blank)).toBe(false);
@@ -17,11 +13,9 @@ describe("legacySettingsEntered", () => {
     }
   });
 });
-
 const conn = readFileSync("components/machines/machine-first-setup-connected.tsx", "utf8");
 const panel = readFileSync("components/machines/machine-first-setup-panel.tsx", "utf8");
 const form = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx", "utf8");
-
 describe("auto-resolution is held while legacy values are entered", () => {
   it("the host passes the flag through autoSelectHeld, which counts a PERSISTED frequency but not a prefilled default", () => {
     expect(form).toContain("holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}");
@@ -40,19 +34,12 @@ describe("auto-resolution is held while legacy values are entered", () => {
     const type = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts", "utf8");
     const body = type.slice(type.indexOf("export type MachineSetupContext = {"));
     const decl = body.slice(0, body.indexOf("\n};"));
-    // The context is a CLOSED list. Named types hide which fields carry a device id, so every field is classified here by hand:
-    // AUTOMATIC sources are gated by the predicate, SUGGESTED is a button, the rest carry no unit choice.
     const fields = [...decl.matchAll(/^  (\w+)\??:/gm)].map((m) => m[1]).sort();
     expect(fields, "a new ctx field must be classified (automatic / button-only / no unit) before it is added").toEqual(
       [
-        // automatic: gated by `hold`
         "clientLastMachine", "remembered", "rememberedUnavailable", "restoredSelection",
-        // automatic, lowest priority: the studio default, read once and only for a fresh area (gated by `hold` with the one-choice preselect)
         "defaultMachine",
-        // button-only: `multiplexRoute` carries a unit id, but it is only ever used when the practitioner picks MultiPlex under the xCell
-        // choice (an explicit chooseDevice); it never selects anything on its own, so it is not gated by `hold`.
         "suggestedMachine", "multiplexRoute",
-        // no unit choice
         "canManageMachines", "catalogue", "devices", "inventoryReason", "legacyMachine", "persistence", "priorSetup", "rolloutNotice",
         "priorSetupUnavailable", "recordedSetup", "recordedSetupUnavailable", "scope", "unitNames",
       ].sort(),
@@ -77,12 +64,8 @@ describe("auto-resolution is held while legacy values are entered", () => {
     expect(panel).not.toContain("holdAutoSelect");
   });
 });
-
 describe("a refused identity write puts the panel back on the stored machine", () => {
   it("every refusal of the area's own identity write is marked reverted", () => {
-    // The clear refusal (twice), the legacy-readings refusal, the record's own refusal, and a pick whose EARLIER
-    // unconfirmed write could not be settled first (0301 receipts). Three call sites now share `revertedTo`, which also
-    // hands the panel a machine this call already adopted, so there is ONE place that builds a refusal after a write.
     expect(conn.match(/reverted: true/g)?.length).toBe(4);
     expect(conn.match(/revertedTo\(/g)?.length).toBe(3);
   });
@@ -100,13 +83,11 @@ describe("a refused identity write puts the panel back on the stored machine", (
     const fn = panel.slice(at, panel.indexOf("const chooseMode = async"));
     expect(fn).toContain("const writeFirst = Boolean(blockId && onSelectMachine);");
     expect(fn.indexOf("if (!writeFirst) {")).toBeLessThan(fn.indexOf("await onSelectMachine"));
-    // The optimistic moves sit only inside the new-area branch, before the await.
     const pre = fn.slice(0, fn.indexOf("await onSelectMachine"));
     expect(pre.match(/setLegacyChosen\(legacy\)/g)?.length).toBe(1);
     expect(pre.match(/setModeKey\(nextMode\)/g)?.length).toBe(1);
   });
 });
-
 describe("a refusal on a saved area clears nothing and restores nothing", () => {
   it("there is no restore path left: no kept snapshot, no revert callback, no write outcome plumbing", () => {
     for (const src of [form, conn, panel]) {

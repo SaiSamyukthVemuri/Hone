@@ -3,10 +3,6 @@ import { describe, expect, it } from "vitest";
 import { csvCell } from "@/lib/csv";
 import { buildPointOfCareMemory, toClinicalSummaryBlocks, type PointOfCareBlock } from "@/lib/sessions/point-of-care-memory";
 import { buildTreatmentSetupDraftPatch, type SetupSourceEntry } from "@/lib/sessions/treatment-setup-snapshot";
-
-// A blank pulse count (NULL) is a valid stored value once the pulse-count migration is applied. This pins how each reader treats it, so a reader
-// that assumed a non-null count cannot be added unnoticed. The census of readers lives in docs/proposals/pulse-count-null.notes.md.
-
 const entry = (over: Partial<SetupSourceEntry> = {}): SetupSourceEntry => ({
   created_at: "2026-01-01T00:00:00Z",
   deleted_at: null,
@@ -20,7 +16,6 @@ const entry = (over: Partial<SetupSourceEntry> = {}): SetupSourceEntry => ({
   pulse_delay_seconds: null,
   ...over,
 });
-
 describe("copy-from-last: a blank pulse count copies as blank", () => {
   it("a NULL count and delay produce an empty count and an empty delay, not 1", () => {
     const p = buildTreatmentSetupDraftPatch({ mode: "thermo" } as never, entry());
@@ -34,13 +29,10 @@ describe("copy-from-last: a blank pulse count copies as blank", () => {
     expect(three.pulseDelay).toBe("0.5");
   });
 });
-
 describe("readers guard a NULL count (source contracts)", () => {
   const read = (p: string) => readFileSync(p, "utf8");
   it("the saved-entry row shows a count and a delay only when the count is present", () => {
     const s = read("components/entry-row.tsx");
-    // THE RULE, not the spelling: the row reads the count through ONE local (native blocks null it), and shows the delay only when that count is
-    // present and above 1, and the count line only when it is present. A NULL count therefore shows neither.
     expect(s).toMatch(/const pulseCount = [^;]*entry\.pulse_count;/);
     expect(s).toMatch(/pulseCount != null\s*&&\s*pulseCount > 1/);
     expect(s).toMatch(/isThermoish && pulseCount != null/);
@@ -60,7 +52,6 @@ describe("readers guard a NULL count (source contracts)", () => {
     expect(read("lib/types/database.ts")).toMatch(/pulse_count: number \| null;/);
   });
 });
-
 describe("every application write path sends a count of at least one (so an Off studio's stored values do not change)", () => {
   const actions = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts", "utf8");
   const simple = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/actions.ts", "utf8");
@@ -75,12 +66,10 @@ describe("every application write path sends a count of at least one (so an Off 
     expect(simple).toMatch(/const pulseCount = clampedPulseCount\(/);
   });
 });
-
 describe("a NULL count renders as blank or not recorded, never 0 or null (census rows that were read-only)", () => {
   const blk = (count: number | null): PointOfCareBlock =>
     ({ id: "b1", sort_order: 1, mode: "thermo", entries: [{ created_at: "2026-01-01T10:00:00Z", deleted_at: null, mode: "thermo", thermolysis_intensity_percent: 30, thermolysis_duration_seconds: 2, pulse_count: count, pulse_delay_seconds: null }] }) as PointOfCareBlock;
   const memory = (b: PointOfCareBlock) => buildPointOfCareMemory({ session: { id: "s", started_at: "2026-01-01T10:00:00Z", modality: "electrolysis" }, blocks: [b] });
-
   it("client page and clinical summary: the point-of-care memory shows no pulse line for a blank count, and still shows it for a stored one", () => {
     const blank = JSON.stringify(memory(blk(null)));
     expect(blank).not.toMatch(/pulse/i);
@@ -98,8 +87,6 @@ describe("a NULL count renders as blank or not recorded, never 0 or null (census
     expect(readFileSync("app/(app)/settings/data/actions.ts", "utf8")).toMatch(/duration_seconds, pulse_count, pulse_delay_seconds/);
   });
   it("appointment prep: it no longer reads the pulse count at all (production's prior-treatment card replaced the per-pass comparison), so no blank can become 0 there", () => {
-    // The rule that matters: nothing on the prep path turns a blank count into a number. Production removed the per-pass comparison that
-    // normalised it, so the guard is that no prep source coerces or defaults the count.
     for (const f of ["lib/sessions/appointment-prep-memory.ts", "components/dashboard-prior-treatment.tsx", "components/appointment-prep-memory-card.tsx"]) {
       const s = readFileSync(f, "utf8");
       expect(s, f).not.toMatch(/pulse_count\s*(\?\?|\|\|)\s*\d/);

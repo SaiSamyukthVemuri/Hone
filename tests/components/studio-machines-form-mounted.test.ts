@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from "vitest";
-
 const { createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
@@ -10,7 +9,6 @@ const { STUDIO_MACHINE_MODELS } = await import("@/lib/machines/studio-machine-se
 let host: HTMLElement | null = null;
 let root: ReturnType<typeof createRoot> | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); host = root = null; });
-
 const PUR = "dectro-apilus:xcell-pur";
 const PRO = "dectro-apilus:xcell-pro";
 const SEN = "dectro-apilus:senior-3g";
@@ -25,7 +23,6 @@ function mount(initial: State, over: Record<string, unknown> = {}) {
 const sw = (id: string) => host!.querySelector(`[data-testid="studio-machine-switch-${id}"]`) as HTMLInputElement;
 const select = () => host!.querySelector('[data-testid="studio-machine-default"]') as HTMLSelectElement;
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
-
 describe("Machines used in treatments", () => {
   it("lists the four Dectro models under one Dectro heading, each with its own switch showing what is on", () => {
     mount({ enabled: [PUR, SEN], defaultModel: PUR });
@@ -36,7 +33,6 @@ describe("Machines used in treatments", () => {
     expect(host!.textContent).toContain("Apilus Senior 3G");
     expect(host!.textContent).toContain("Apilus Junior 3G");
   });
-
   it("the default offers only the models that are on, and its own switch cannot be turned off", () => {
     mount({ enabled: [PUR, SEN], defaultModel: SEN });
     expect([...select().options].map((o) => o.value)).toEqual([PUR, SEN]);
@@ -45,13 +41,11 @@ describe("Machines used in treatments", () => {
     expect(sw(PUR).disabled).toBe(false);
     expect(host!.querySelector(`[data-testid="studio-machine-note-${SEN}"]`)?.textContent).toBe("Default machine");
   });
-
   it("XCell Pro is listed but cannot be switched on yet, and says so", () => {
     mount({ enabled: [PUR], defaultModel: PUR });
     expect(sw(PRO).disabled).toBe(true);
     expect(host!.querySelector(`[data-testid="studio-machine-note-${PRO}"]`)?.textContent).toBe("Not available yet");
   });
-
   it("a change shows what the database returned; a refusal shows its sentence and keeps the state", async () => {
     const next: State = { enabled: [PUR, SEN], defaultModel: PUR };
     const calls: unknown[] = [];
@@ -73,7 +67,6 @@ describe("Machines used in treatments", () => {
     expect(select().value).toBe(PUR);
   });
 });
-
 describe("the server's state", () => {
   it("a re-render with new server state updates the switches and KEEPS the confirmation just shown (no remount)", async () => {
     const after: State = { enabled: [PUR, SEN], defaultModel: SEN };

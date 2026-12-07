@@ -2,13 +2,7 @@ import { describe, expect, it } from "vitest";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { nativeFieldGroups } from "@/lib/machines/charting";
 import { currentProfile, modeFields } from "@/lib/machines/profile-contract";
-
-// Sam (5 Dec): the Senior and Junior 3G chart stays as clean as xCell Pur: machine picker, modes and reading fields. No manual citations,
-// profile version or "Pending studio confirmation". The panel's provenance note is gone (Sam's patch); this pins the other route a citation
-// could reach the chart: a field's contract note, printed as help text under the reading. EVERY mode of the current profile is checked, not
-// only the ones a browser test happens to open, so a note added later with a page reference is caught here.
 const CITATION = /Pending studio confirmation|Profile version|Confirmed against this studio|Manufacturer manual|Operating instructions|specification p\d|Screen p\d|\bp\d{2}\b/;
-
 describe("no manual citation reaches the Senior or Junior 3G chart", () => {
   for (const id of ["dectro-apilus:senior-3g", "dectro-apilus:junior-3g"]) {
     const profile = currentProfile(MACHINE_CATALOGUE, id)!;
@@ -26,7 +20,6 @@ describe("no manual citation reaches the Senior or Junior 3G chart", () => {
       }
     });
   }
-
   it("the contract itself still carries the evidence: the notes are quiet on entry, not deleted (a published contract never changes)", () => {
     const senior = currentProfile(MACHINE_CATALOGUE, "dectro-apilus:senior-3g")!;
     const junior = currentProfile(MACHINE_CATALOGUE, "dectro-apilus:junior-3g")!;

@@ -1,11 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import type { StudioDevice } from "@/lib/machines/selection";
-
 const { createElement } = await import("react");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { MachineFirstSetupPanel } = await import("@/components/machines/machine-first-setup-panel");
-
 const SCOPE = { studioId: "studio-synthetic", practitionerId: "pract-synthetic" };
 const device = (profileId: string): StudioDevice => ({
   deviceId: "d1", studioId: SCOPE.studioId, profileId, profileVersion: 3, displayName: "Unit 1", installedOptions: [], retiredAt: null,
@@ -20,7 +18,6 @@ describe("Junior and Senior charting", () => {
     }
     expect(html).not.toContain("machine-unsupported-modes");
   });
-
   it.each(["junior", "senior"])("keeps documentation out of the %s chart", (model) => {
     const html = render(`dectro-apilus:${model}-3g`);
     expect(html).toContain('data-testid="machine-select"');

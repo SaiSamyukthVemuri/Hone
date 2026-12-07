@@ -6,8 +6,6 @@ import { readStudioMachineSettings, setStudioMachineDefault, setStudioMachineMod
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
 import type { StudioMachinesResult } from "@/components/machines/studio-machines-form";
 
-// MODULE-SCOPE SERVER ACTIONS. Nothing is captured: the studio and the owner are derived from the SIGNED-IN session on every call, and only the
-// values being changed are accepted from the browser. The database re-checks an active owner of that studio.
 const NOT_OWNER = "Only studio owners can change machines.";
 
 async function afterWrite(studioId: string, write: SettingsWrite): Promise<StudioMachinesResult> {
