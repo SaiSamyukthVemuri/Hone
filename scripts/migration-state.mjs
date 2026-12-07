@@ -320,10 +320,7 @@ export function assertIsRepoMax(version, opts) {
   return s;
 }
 
-/**
- * The human summary. It names every hosted migration whose file is not on this tree: production already holds that change,
- * so work that repairs the same thing lands as that number, not as next-free.
- */
+// Constraint: a hosted migration with no file is in production; its repair reuses that number.
 export function summaryLines(state) {
   const withoutFile = (state.hosted_without_repo_file ?? []).map((e) =>
     typeof e === "string" ? e : `${e.version}${e.apply_record ? ` (${e.apply_record})` : ""}`,

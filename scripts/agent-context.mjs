@@ -1,13 +1,5 @@
 #!/usr/bin/env node
-// Measures the instruction text an agent session starts with in this repository.
-//
-//   node scripts/agent-context.mjs        # table of auto-loaded and on-demand agent text, with bytes
-//   node scripts/agent-context.mjs --json
-//
-// AUTO-LOADED means a host puts it in context before the first prompt: CLAUDE.md and every file it pulls in with an
-// `@path` line (recursively), AGENTS.md, always-applied Cursor rules, and the text of the project's SessionStart and
-// UserPromptSubmit hooks. ON-DEMAND means an agent reads it only when something points it there: skills and the docs
-// CLAUDE.md links to. tests/docs/agent-context-budget.test.ts caps the auto-loaded total.
+// Constraint: the auto-loaded total is capped by tests/docs/agent-context-budget.test.ts.
 
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -15,7 +7,6 @@ import { pathToFileURL } from "node:url";
 
 const bytes = (root, file) => statSync(join(root, file)).size;
 
-/** CLAUDE.md plus every `@path` import it reaches, depth first, each file once. */
 export function claudeImports(root, file = "CLAUDE.md", seen = new Set()) {
   if (seen.has(file)) return [];
   seen.add(file);
@@ -38,7 +29,6 @@ function alwaysAppliedCursorRules(root) {
     .map((f) => `.cursor/rules/${f}`);
 }
 
-/** Commands the project's settings run on SessionStart / UserPromptSubmit; their output is injected as context. */
 function contextHooks(root) {
   const file = join(root, ".claude/settings.json");
   if (!existsSync(file)) return [];
@@ -62,7 +52,6 @@ export function agentContext(root = process.cwd()) {
   const linked = [...readFileSync(join(root, "CLAUDE.md"), "utf8").matchAll(/\]\((?:\.\/)?([^)#\s]+\.md)\)/g)]
     .map((m) => m[1])
     .filter((f) => existsSync(join(root, f)) && !auto.includes(f));
-  // .claude/skills/<name> is often a symlink into .agents/skills; count each real file once.
   const real = new Set();
   const skills = [...filesUnder(root, ".agents/skills"), ...filesUnder(root, ".claude/skills")].filter((f) => {
     const r = realpathSync(join(root, f));

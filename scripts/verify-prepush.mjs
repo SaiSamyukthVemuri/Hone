@@ -66,9 +66,7 @@ check("working tree is clean (no tracked modifications after the commit)", () =>
   return parts.length ? parts.join("\n") : null;
 });
 
-// supabase/config.toml is the tracked production config and e2e/helpers/local-env.ts holds the guarded local ports.
-// Neither is edited for a test run: an isolated stack uses its own workdir plus E2E_SUPABASE_URL + HONE_LOCAL_DB_URL.
-// A reviewed change to either sets HONE_STACK_CONFIG_CHANGE=reviewed for this run.
+// Constraint: the tracked production config and the guarded local ports are never edited for a test run.
 check("stack config is unchanged (supabase/config.toml, e2e/helpers/local-env.ts)", () => {
   if (process.env.HONE_STACK_CONFIG_CHANGE === "reviewed") return null;
   const base = git(["merge-base", "HEAD", "origin/main"], { allowFail: true }).trim();
