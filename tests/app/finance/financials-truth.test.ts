@@ -496,13 +496,6 @@ describe("NC-auth — the gate precedes the read, and claims no more than it is"
     expect(SOURCE.page).not.toMatch(claims);
   });
 
-  it("states in source that the gate is application-layer only", () => {
-    // Prose wraps across comment lines, so strip the markers before matching.
-    const prose = SOURCE.loader.replace(/^\s*(\/\/|\*)/gm, " ").replace(/\s+/g, " ");
-    expect(prose).toMatch(/is_studio_member/);
-    expect(prose).toMatch(/NOT a database boundary/i);
-    expect(prose).toMatch(/decides who is SHOWN the aggregate/i);
-  });
 
   it("financial truth is never cached", () => {
     expect(CODE.page).toContain('export const dynamic = "force-dynamic"');

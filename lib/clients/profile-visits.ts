@@ -1,15 +1,3 @@
-// Three values the client profile keeps DISTINCT (Sam / Insurance). Pure and client-safe.
-//
-//   Last visit              the LATER of the newest non-void PAST session and the newest COMPLETED
-//                           PAST appointment. It says when the client was last here, charted or not.
-//   Last charted treatment  today's pickLastTreatment (lib/sessions/clinical-summary.ts): what was
-//                           actually done. NOT computed here, so the two can never be one function.
-//   Next appointment        the nearest FUTURE confirmed appointment.
-//
-// Neither replaces the other: a newer uncharted visit moves Last visit and leaves Last charted
-// treatment alone; a future appointment is never a visit. "Past" is judged against `nowMs` (an instant),
-// so no browser clock or timezone decides it; callers format the result in the studio timezone.
-
 export type VisitSession = { id: string; started_at: string; record_status: string | null };
 export type VisitAppointment = { id: string; starts_at: string; status: string };
 
@@ -30,7 +18,6 @@ export function pickLastVisit(args: {
 }): LastVisit | null {
   let best: { rank: number; at: number; visit: LastVisit } | null = null;
   const consider = (visit: LastVisit, at: number, rank: number) => {
-    // Later wins; on an exact tie the SESSION wins (rank 1): it is the same visit, and it opens the chart.
     if (!best || at > best.at || (at === best.at && rank > best.rank)) best = { rank, at, visit };
   };
   for (const s of args.sessions) {

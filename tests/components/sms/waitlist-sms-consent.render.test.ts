@@ -3,10 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { WaitlistSmsConsentFieldset } from "@/components/sms/WaitlistSmsConsentFieldset";
 import { SMS_JOIN_CONSENT_QUESTION } from "@/lib/waitlist/prospect-sms-consent";
-
 const html = (answer: "yes" | "no" | null, preview = false) =>
   renderToStaticMarkup(createElement(WaitlistSmsConsentFieldset, { questionId: "q", answer, preview }));
-
 describe("the rendered waitlist text-message question", () => {
   it("has two answers, neither selected, and the stored v2 question verbatim", () => {
     const out = html(null);

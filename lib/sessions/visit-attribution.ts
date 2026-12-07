@@ -1,21 +1,5 @@
 import { summarizeTreatmentTime, type TreatmentTimeBlock } from "@/lib/sessions/treatment-time-summary";
 
-// HON-59 (no schema). Several practitioners' contributions to ONE visit.
-//
-// The existing model already carries the author: a session has exactly one
-// practitioner and its blocks inherit that author (session_blocks has no author
-// column of its own). A visit with two practitioners is therefore two sessions
-// linked to the same appointment. This reads that shape; it adds none.
-//
-// Distinguishes, and never merges:
-//   * each practitioner's own recorded minutes (their sessions' live blocks);
-//   * summedMinutes: the sum of those, i.e. practitioner treatment time;
-//   * recordedSpanMinutes: the time covered by recorded block intervals (the
-//     union), only when every counted block has a start and an end. It is NOT
-//     the visit's elapsed time; Hone does not record that.
-// A chart for another appointment, or for none, is refused, never folded in.
-// Unknown stays unknown. Nothing here is billable, a unit or a charge.
-
 export type VisitSession = {
   id: string;
   practitionerId: string;
@@ -27,23 +11,16 @@ export type PractitionerContribution = {
   practitionerId: string;
   sessionIds: string[];
   areaCount: number;
-  /** null: no area of theirs carries minutes (unknown, not zero). */
   recordedMinutes: number | null;
-  /** Some live area of theirs has no minutes: recordedMinutes is a floor. */
   incomplete: boolean;
 };
 
 export type VisitAttribution = {
   practitioners: PractitionerContribution[];
-  /** Sum of the known per-practitioner minutes; null when none is known. */
   summedMinutes: number | null;
-  /** Union of recorded block intervals; null unless every live block has one. */
   recordedSpanMinutes: number | null;
-  /** True only when two different practitioners' recorded intervals overlap. */
   concurrentRecorded: boolean;
-  /** Some contribution has no, or only partly recorded, minutes: the sum is a floor. */
   hasUnknown: boolean;
-  /** Sessions refused because they belong to another visit or none. */
   excludedSessionCount: number;
 };
 
@@ -74,8 +51,6 @@ export function attributeVisit(
     };
     c.sessionIds.push(s.id);
     c.areaCount += sum.areaCount;
-    // Coverage is judged per session BEFORE aggregation: once the minutes are
-    // summed, a partly recorded contribution looks like a complete one.
     if (sum.areasWithMinutes < sum.areaCount) c.incomplete = true;
     if (sum.areasWithMinutes > 0) c.recordedMinutes = (c.recordedMinutes ?? 0) + sum.recordedMinutes;
     byPractitioner.set(s.practitionerId, c);

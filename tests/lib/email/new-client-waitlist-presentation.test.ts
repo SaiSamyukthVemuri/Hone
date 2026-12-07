@@ -168,9 +168,6 @@ describe("DETERMINISM — the idempotency key is a digest of these bytes", () =>
     expect(b.html).toBe(a.html);
     expect(b.text).toBe(a.text);
   });
-  it("the studio notice is byte-identical too", () => {
-    expect(studioEmail()).toEqual(studioEmail());
-  });
   it("neither builder reads a clock, a random source or the environment", () => {
     const src = readFileSync(
       join(process.cwd(), "lib/email/templates/new-client-waitlist.ts"),

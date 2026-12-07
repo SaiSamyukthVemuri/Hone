@@ -12,14 +12,6 @@ import { buildDirectory, type DirectoryResult, type FinderClient } from "./state
 import { readAppointmentsKeyset, readMoneyForAppointments, readVisitNames } from "./statement-money-read";
 import { isYearMonth, monthRange, STATEMENT_MAX_SANE_MONTH, STATEMENT_MIN_MONTH, type YearMonth } from "./statement-period";
 
-// ===========================================================================
-// The reads behind the Clients tab and Find a client. READ-ONLY, owner-only, fail-closed.
-// ===========================================================================
-// The OWNER GATE is the first statement of each exported function: no client is built and no query is made for anyone else. Invoker client only
-// (row-level security), no service role, no write, no Stripe, no mail. The studio is the signed-in practitioner's studio, never a request value.
-// The month is the STUDIO's calendar month: two separate local-midnight instants (a DST day is 23 or 25 hours), then every appointment in that window
-// is read by keyset paging, so the figures cover the whole month or the read fails; a partial month is never shown as a whole one.
-
 export type StatementDirectoryRead =
   | { access: "refused" }
   | { access: "granted"; ok: false; reason: "read_failed" | "too_many_appointments" | "currency_unknown" | "month_out_of_range" }
@@ -49,7 +41,6 @@ export async function loadStatementDirectory(
   if (!money.ok) return failed;
   const { serviceNames, practitionerNames } = await readVisitNames(supabase, studio.id, appts.rows);
 
-  // Names are labels, but a missing one would put a figure under the wrong heading, so a failed name read fails the whole read.
   const clientIds = [...new Set(appts.rows.map((a) => a.clientId))];
   const names = clientIds.length
     ? await readInChunks<{ id: string; name: string | null; preferred_name: string | null }>(clientIds, (chunk) =>
@@ -81,11 +72,10 @@ export type FinderClientsRead =
   | { access: "granted"; ok: false; reason: "read_failed" }
   | { access: "granted"; ok: true; clients: FinderClient[] };
 
-const FINDER_COLUMNS = "id, name, preferred_name, archived_at"; // NARROW: no email, phone, pronouns or any other field is ever selected
+const FINDER_COLUMNS = "id, name, preferred_name, archived_at";
 const FINDER_BLOCK = 500;
 const FINDER_MAX_BLOCKS = 50;
 
-/** Every client of the signed-in owner's studio (active and archived), for Find a client. Names only: the server never holds a client's email or phone for this read. */
 export async function loadFinderClients(
   practitioner: { readonly role: string },
   studio: Pick<Studio, "id">,
@@ -98,7 +88,7 @@ export async function loadFinderClients(
   const seen = new Set<string>();
   let afterId: string | null = null;
   for (let block = 0; ; block++) {
-    if (block >= FINDER_MAX_BLOCKS) return failed; // never a partial list as if whole
+    if (block >= FINDER_MAX_BLOCKS) return failed;
     let q = supabase.from("clients").select(FINDER_COLUMNS).eq("studio_id", studio.id);
     if (afterId !== null) q = q.gt("id", afterId);
     const { data, error } = await q.order("id", { ascending: true }).limit(FINDER_BLOCK);
@@ -116,9 +106,6 @@ export async function loadFinderClients(
   return { access: "granted", ok: true, clients };
 }
 
-// ---------------------------------------------------------------------------
-// Last visit dates, ONLY for clients that share a name with another (so the finder can tell them apart by something that is not identifying).
-// ---------------------------------------------------------------------------
 export const LAST_VISIT_MAX_CLIENTS = 40;
 
 export type LastVisitsRead =
@@ -126,7 +113,6 @@ export type LastVisitsRead =
   | { access: "granted"; ok: false }
   | { access: "granted"; ok: true; lastVisit: Record<string, string | null> };
 
-/** The latest completed visit's studio-local date for each given client (null when none). One bounded query per client; more than the cap, or any failure, is not-ok (the screen then says the detail is unavailable). */
 export async function loadLastVisitDates(
   practitioner: { readonly role: string },
   studio: Pick<Studio, "id" | "timezone">,

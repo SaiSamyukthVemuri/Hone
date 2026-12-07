@@ -123,6 +123,7 @@ Authoritative source: [`.env.local.example`](../.env.local.example). The summary
 | `APPOINTMENT_SIGNING_SECRET` | Required | HMAC for legacy cancel/reschedule tokens (column-based tokens are the primary path; HMAC remains the fallback). |
 | `INTAKE_SIGNING_SECRET` | Required | HMAC for `/intake/<token>`. |
 | `ADMIN_EMAILS` | **Required in production** | Comma-separated allowlist for `/admin`. Production with no/empty value makes `isAdmin()` return false for everyone (PR #143 fail-closed). |
+| `ADMIN_USER_IDS` | Recommended in production | Comma-separated Supabase auth user ids (UUIDs) for `/admin`. When set, it is required **in addition** to `ADMIN_EMAILS`: a user is admin only when both its account id and its email are listed. Non-UUID entries are ignored; a value with no valid id denies everyone. Unset keeps the email-only rule and logs one sanitized `admin_user_ids_missing_in_production` warning per process. |
 | `PORTAL_FINGERPRINT_SALT` | **Required in production for diagnostics** | Salts SHA-256 of IP / UA / email hashes on `client_portal_magic_links` and `client_consent_signatures`. Missing in production → `hashFingerprint()` returns null; portal login still works (diagnostic-only). |
 | `OPS_ALERT_EMAILS` | **REQUIRED in production** (comma-separated recipient list) | Read by `lib/ops/alert-email.ts` (since PR #193): every **critical** ops alert (payment / storage / cron / webhook failure) emails these recipients via a bare Resend client, AFTER the durable `ops_alerts` row, never throwing. When unset/empty the email is a silent no-op (once-per-instance warning) and the alert exists only as a DB row + `/admin/ops-alerts`. **PR #291: the production env gate (`scripts/check-production-env-gates.mjs`) fails the production build if `OPS_ALERT_EMAILS` does not list ≥1 recipient** (whitespace-only / comma-only counts as none), so a production deploy cannot silently ship with critical-alert email disabled. **Outside production (local / CI / preview) it is optional** — the gate SKIPs (it keys on `VERCEL_ENV === "production"`). The gate prints variable NAMES only — never the configured addresses. |
 | `STRIPE_SECRET_KEY` | Required for any Stripe surface | `sk_test_*` everywhere; `sk_live_*` only when `STRIPE_ALLOW_LIVE_MODE=true` AND not Preview/Development. |
@@ -163,6 +164,7 @@ Authoritative source: [`.env.local.example`](../.env.local.example). The summary
 |---|---|
 | `NEXT_PUBLIC_APP_ORIGIN` | `getRequiredAppOrigin()` throws; any link-generation action 500s. **Visible failure**, not silent wrong-domain. |
 | `ADMIN_EMAILS` | `isAdmin()` returns `false` for every caller; `/admin` redirects to `/dashboard`. One-shot sanitized log fires. |
+| `ADMIN_USER_IDS` | Email-only `/admin` rule applies (unchanged). One-shot sanitized `admin_user_ids_missing_in_production` warning fires. |
 | `PORTAL_FINGERPRINT_SALT` | `hashFingerprint()` returns null; diagnostic columns store null; portal login still works. One-shot sanitized log fires. |
 | `CRON_SECRET` | All `/api/cron/*` routes return 401. Cron is effectively disabled. |
 | `STRIPE_SECRET_KEY` | `getStripe()` throws when any Stripe surface is hit. |

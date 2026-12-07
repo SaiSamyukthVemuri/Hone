@@ -5,11 +5,6 @@ import { useEffect, useRef, type ReactNode } from "react";
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-// Accessible onboarding overlay. Follows the house dialog pattern
-// (role=dialog + aria-modal + labelled/described + Escape + backdrop close) and
-// ADDS the pieces the existing modals are missing for a production-quality
-// first-run overlay: a focus trap, body scroll lock, and focus restoration to
-// the trigger on close.
 export function OnboardingModal({
   open,
   onClose,
@@ -68,7 +63,6 @@ export function OnboardingModal({
     return () => {
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
-      // Restore focus to whatever opened the wizard.
       restoreFocusRef.current?.focus?.();
     };
   }, [open, onClose]);

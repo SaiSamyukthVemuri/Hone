@@ -6,19 +6,6 @@ import { AREA_REGIONS, OTHER_AREA } from "@/lib/constants";
 const AREA_VALUE_MAX = 60;
 const MAX_SELECTED = 12;
 
-// Multi-area chip picker for a treatment plan's treatment_areas[].
-// Mirrors AreaPicker (single-select) but toggles instead of replaces:
-// clicking a canonical area chip adds or removes it from the selected
-// list; the Other chip reveals a free-text input that adds custom
-// areas one at a time. Selected areas render above the picker as
-// removable chips so the practitioner can see what's chosen and undo
-// a misclick without scrolling.
-//
-// Cap matches the DB CHECK in migration 0051 (1..12 entries). Single-
-// area selection still works fine: select one chip, save, you get a
-// one-element array (which the writers mirror into primary_area for
-// backward compatibility with the session-area defaulting and the
-// legacy banner).
 export function MultiAreaPicker({
   selected,
   onChange,
@@ -66,8 +53,6 @@ export function MultiAreaPicker({
 
   return (
     <div className="flex flex-col gap-2">
-      {/* Selected-area chips at the top so the practitioner sees the
-          current selection without scrolling past the region groups. */}
       {selected.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5">
           {selected.map((area) => (

@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-
-// A failed consent-template read is UNAVAILABLE, never "no forms" or "all done". Staff surfaces: profile consent card, Settings editor. Client surface: the portal.
 const state = vi.hoisted(() => ({ result: { data: [] as unknown, error: null as unknown } }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({
@@ -14,10 +12,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     return q;
   },
 }));
-
 const STAFF = "Couldn’t check consent forms. Reload to try again.";
 afterEach(() => vi.restoreAllMocks());
-
 describe("loaders: error is unavailable, empty is ok", () => {
   const run = async () => {
     const m = await import("@/lib/consent/queries");
@@ -52,7 +48,6 @@ describe("loaders: error is unavailable, empty is ok", () => {
     }
   });
 });
-
 describe("profile consent card", () => {
   const props = { clientName: "Synthetic", activeTemplates: [], latestSignatures: [] };
   it("unavailable shows the exact staff line and neither the empty state nor a summary", async () => {
@@ -64,7 +59,6 @@ describe("profile consent card", () => {
     expect(html).not.toMatch(/up to\s*date|need attention/);
   });
 });
-
 describe("Settings consent editor", () => {
   const base = { templates: [], createAction: async () => ({ ok: true }), updateAction: async () => ({ ok: true }), setStatusAction: async () => ({ ok: true }), setLiveAction: async () => ({ ok: true }) } as never;
   it("unavailable shows the exact staff line and not 'No consent forms yet'", async () => {
@@ -74,7 +68,6 @@ describe("Settings consent editor", () => {
     expect(html).not.toContain("No consent forms yet");
   });
 });
-
 describe("portal and page wiring (source pins)", () => {
   const portal = readFileSync("app/portal/page.tsx", "utf8");
   const profile = readFileSync("app/(app)/clients/[id]/page.tsx", "utf8");
@@ -97,7 +90,6 @@ describe("portal and page wiring (source pins)", () => {
     expect(profile).toContain("unavailable={consentTemplatesUnavailable}");
   });
 });
-
 describe("staff profile: pending portal tasks never read as 'nothing pending' when consent is unknown", () => {
   it("computePortalPendingTasks flags consentUnknown, and keeps the old shape otherwise", async () => {
     const { computePortalPendingTasks } = await import("@/lib/portal/pending-tasks");

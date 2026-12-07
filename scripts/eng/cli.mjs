@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-// ---------------------------------------------------------------------------
-// CP-005a: `npm run eng -- status <pr>`
-//
-// Answers ONE question: what does GitHub say about this PR, at its exact head?
-// It exists so delivery state is read rather than reconstructed from
-// screenshots. On PR #610 an operator recorded "no review came back for
-// 3859f636" 43 minutes after a clean verdict for that exact head had been
-// posted; this command shows that verdict immediately.
-//
-// It REPORTS. It does not decide, does not persist, and cannot merge. Release
-// readiness, stop laws and the findings ledger are CP-005b/CP-005c, and the
-// human output says so rather than leaving a reader to assume otherwise.
-//
-//   npm run eng -- status 613
-//   npm run eng -- status 613 --json
-// ---------------------------------------------------------------------------
 
 import { collectFacts, UNKNOWN } from "./github-facts.mjs";
 import { reviewCompletionAtHead, ciAtHead, summarize } from "./review-provenance.mjs";
@@ -58,8 +42,6 @@ function renderHuman(facts) {
         ? ` pending: ${ci.pending.join(", ")}`
         : ` ${DIM}(${ci.reason})${RESET}`;
   out.push(`CI ${ci.status} @ ${head}${ciDetail}`);
-  // Completeness is shown, not implied: GREEN from a partial collection is the
-  // defect this reporting exists to make impossible to miss.
   out.push(`  ${DIM}evidence: ${ci.completeness} collection, ${ci.atHead} run(s) bound to this head${RESET}`);
 
   out.push(`REVIEW ${review.status} @ ${head}`);
@@ -79,8 +61,6 @@ function renderHuman(facts) {
   out.push(
     `STALE REVIEW EVIDENCE ${review.staleEvidence?.length ?? UNKNOWN} ${DIM}bound to other heads${RESET}`,
   );
-  // A look-alike verdict from an untrusted actor is shown rather than hidden,
-  // precisely so it is visible WITHOUT ever counting as clean.
   const unauth = review.unauthorizedEvidence?.length ?? 0;
   if (unauth > 0) {
     out.push(`UNAUTHORIZED VERDICT-LIKE OBJECTS ${unauth} ${DIM}named this head but are not from the trusted reviewer${RESET}`);
@@ -130,8 +110,6 @@ if (process.argv[1] && process.argv[1].endsWith("cli.mjs")) {
   } else {
     console.log(renderHuman(facts));
   }
-  // Exit 0 for a successful READ. A read is not a verdict, so an unread surface
-  // must not masquerade as a failed check either.
   process.exit(facts.unavailable.length > 0 ? 3 : 0);
 }
 

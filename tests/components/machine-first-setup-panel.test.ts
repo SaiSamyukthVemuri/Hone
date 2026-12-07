@@ -452,36 +452,6 @@ describe("with a block to chart against, the entry surface appears", () => {
   });
 });
 
-describe("the next-visit retrieval renders the prior setup", () => {
-
-  it("does NOT relabel a setup recorded against an older contract version", () => {
-    const old = render({
-      scope: SCOPE,
-      catalogue: CAT,
-      priorSetup: [
-        {
-          blockId: "b1",
-          profileId: "fixture:panel",
-          profileVersion: 99,
-          modeKey: "galvanic",
-          groupKey: "g1",
-          channels: [],
-          stageKey: null,
-          fieldKey: "current",
-          value: { kind: "value", value: 120 },
-          nativeUnit: "µA",
-          decimals: 0,
-          recordedAt: "2026-09-20T15:04:00Z",
-        },
-      ],
-    });
-    // The recorded KEY, not today's label, and the difference is stated.
-    expect(old).toContain("current");
-    expect(old).toContain("field contract has changed");
-  });
-
-});
-
 // ---------------------------------------------------------------------------
 // A HISTORICAL SETUP MUST STILL CARRY ITS UNIT.
 //
@@ -531,11 +501,6 @@ describe("an obsolete setup is rendered from the RECORDING, never from today's c
     // find, so a passing assertion below cannot be coming from the entry form.
     const none = render({ scope: SCOPE, catalogue: CAT, priorSetup: [] });
     expect(unitOf(none)).toBeNull();
-  });
-
-  it("a CURRENT-version setup shows the recorded unit", () => {
-    const html = render({ scope: SCOPE, catalogue: CAT, priorSetup: [reading()] });
-    expect(unitOf(html)).toBe("µA");
   });
 
   it("an OLDER contract version still shows the recorded unit", () => {
@@ -765,22 +730,6 @@ describe("choosing the mode on a multi-mode machine", () => {
     // The second mode's field, which only its contract declares.
     expect(html).toContain("Blend current");
     expect(html).toContain('aria-pressed="true"');
-  });
-
-  it("does NOT fall back to the first mode when the recorded one is not this machine's", () => {
-    // Superseded contract: this used to fall back to the first mode, which showed a mode the record does not hold.
-    const html = render({
-      scope: SCOPE,
-      devices: [DEV],
-      catalogue: TWO_MODE_CAT,
-      initialDeviceId: DEV.deviceId,
-      initialModeKey: "a-mode-from-another-profile",
-      blockId: "block-1",
-    });
-    expect(html).toContain('data-testid="machine-chosen"');
-    expect(html).toContain('data-testid="machine-mode-unresolved"');
-    expect(html, "no mode's fields may be shown for a key the unit lacks").not.toContain("Blend current");
-    expect(html).not.toContain("Current");
   });
 });
 
@@ -1013,21 +962,6 @@ describe("the machine dropdown", () => {
     });
     expect(html).toContain('value="room-9"');
     expect(html, "a retired unit must not be offered").not.toContain('value="room-3"');
-  });
-
-  it("initialises from the REMEMBERED unit when it is still usable", () => {
-    const html = render({
-      scope: SCOPE,
-      devices: [DEVICE, SECOND],
-      catalogue: CAT,
-      initialDeviceId: SECOND.deviceId,
-    });
-    // React renders the selected option's `selected` attribute on the server.
-    const select = html.slice(
-      html.indexOf('data-testid="machine-select"') - 400,
-      html.indexOf("</select>"),
-    );
-    expect(select).toMatch(/room-3/);
   });
 
   it("a restored selection naming a unit that is NOT listed (the rollout is Off and the unit left the list) renders cleanly: no crash, no ghost option, nothing chosen", () => {

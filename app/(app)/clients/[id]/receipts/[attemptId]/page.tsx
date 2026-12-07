@@ -1,16 +1,3 @@
-// HON-140. A card payment's receipt, viewed inside Hone. Viewing sends NOTHING:
-// no email, no claim, no write. Send receipt stays the separate, deliberate
-// action on the payment card.
-//
-// Owner-only, like the payment card it is opened from (HON-44, Sam decision
-// 12). A non-owner gets the refusal line and the loader is never called; the
-// loader also refuses any non-owner before its first read.
-//
-// The page renders the SAME canonical document the emailed receipt and its PDF
-// are built from (lib/billing/receipt-document.ts), in the PDF's order. It adds
-// no words of its own to the receipt: only page chrome (Back, Print) sits
-// outside the receipt card.
-
 import { notFound } from "next/navigation";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { loadPaymentReceiptView } from "@/lib/billing/payment-receipt-view";

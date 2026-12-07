@@ -45,7 +45,7 @@ export function StudioSettingsForm({
       try {
         const result = await updateStudioAction(fd);
         if (!result.ok) {
-          feedback.failed(result.error); // typed values stay in the fields
+          feedback.failed(result.error);
           return;
         }
         setSaved({ name, legalEntity });

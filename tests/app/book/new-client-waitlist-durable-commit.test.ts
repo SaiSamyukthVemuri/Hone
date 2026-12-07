@@ -738,7 +738,6 @@ describe("no studio is enabled at merge time", () => {
     expect(filesNamingTheFlag()).toEqual([
       "e2e/helpers/local-env.ts",
       "e2e/new-client-waitlist.spec.ts",
-      "lib/booking/new-client-waitlist-durability-bridge.ts",
       "lib/booking/new-client-waitlist.ts",
       "scripts/check-production-env-gates.mjs",
       "tests/app/book/new-client-waitlist-action.test.ts",
