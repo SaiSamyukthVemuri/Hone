@@ -10,7 +10,7 @@ let user: { id: string; email: string } | null = { id: "u", email: "r@example.te
 
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
-    auth: { getUser: async () => ({ data: { user } }) },
+    auth: { getClaims: async () => ({ data: user ? { claims: { sub: user.id, email: user.email } } : null, error: null }) },
     from: () => {
       const q: Record<string, unknown> = {};
       q.select = () => q;

@@ -30,9 +30,23 @@ export async function updateSession(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // PERF-02. getClaims() verifies the access token's signature LOCALLY against the
+  // project's published signing keys (cached), and refreshes an expired session
+  // exactly as getUser() did. getUser() was a network call to the Auth server on
+  // EVERY request, before any page code ran (about 50 ms at p50 in production).
+  //
+  // This is the optimistic gate, not the authority. Every authenticated render
+  // still calls getUser() in loadRequestIdentity (lib/supabase/queries.ts), so a
+  // session revoked before its token expires is still refused there before any
+  // studio data is read. A forged or tampered token fails signature verification
+  // here and is treated as anonymous. With a symmetric (HS256) signing key,
+  // getClaims() falls back to the same Auth server call as before.
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const claims = claimsData?.claims;
+  const user =
+    claims && typeof claims.sub === "string" && claims.sub !== ""
+      ? { id: claims.sub, email: typeof claims.email === "string" ? claims.email : null }
+      : null;
 
   const { pathname } = request.nextUrl;
   const isPublicRoute =
