@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 const rpc = vi.fn();
 const select = vi.fn();
+const filters = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/settings/payments/tax-actions", () => ({ createStudioTaxAction: vi.fn(), endStudioTaxAction: vi.fn(), withdrawStudioTaxAction: vi.fn(), setServiceTaxAction: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc }) }));
@@ -13,7 +14,7 @@ vi.mock("@/lib/supabase/server", () => ({
       let studioId: unknown;
       const q: Record<string, unknown> = {
         select: () => q,
-        eq: (c: string, v: unknown) => { if (c === "studio_id") studioId = v; return q; },
+        eq: (c: string, v: unknown) => { filters(table, c, v); if (c === "studio_id") studioId = v; return q; },
         order: () => q,
         then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(select(table, studioId)).then(resolve, reject),
       };
@@ -68,6 +69,7 @@ describe("loadTaxCardRows", () => {
   beforeEach(() => {
     rpc.mockReset();
     select.mockReset();
+    filters.mockReset();
     select.mockImplementation(async (table: string) => ({ data: table === "studio_taxes" ? [startsJan1] : [], error: null }));
   });
 
@@ -109,9 +111,17 @@ describe("loadTaxCardRows services", () => {
       error: null,
     }));
     const view = await loadTaxCardRows({ practitioner: { role: "owner" }, studio: { id: "studio-1", timezone: TORONTO }, now: new Date("2026-12-07T15:00:00Z") });
-    expect(view?.services).toEqual([{ serviceId: "svc-1", name: "Facial", taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null }]);
+    expect(view?.services).toEqual([{ serviceId: "svc-1", name: "Facial", decided: true, taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null }]);
     expect(select).toHaveBeenCalledWith("services", "studio-1");
     expect(select).toHaveBeenCalledWith("studio_tax_services", "studio-1");
+  });
+
+  it("lists only active services, the set set_studio_tax_collection's services_undecided rule checks (review P2)", async () => {
+    filters.mockReset();
+    rpc.mockResolvedValue({ data: true, error: null });
+    select.mockImplementation(async () => ({ data: [], error: null }));
+    await loadTaxCardRows({ practitioner: { role: "owner" }, studio: { id: "studio-1", timezone: TORONTO } });
+    expect(filters.mock.calls.filter(([table]) => table === "services")).toEqual([["services", "studio_id", "studio-1"], ["services", "active", true]]);
   });
 
   it("returns nothing when any of the three reads fails", async () => {
@@ -166,16 +176,27 @@ describe("TaxesCard", () => {
     const html = renderToStaticMarkup(createElement(TaxesCard, {
       rows: [{ id: "t-hst", label: "HST", rate: "10%", starts: null, withdrawable: false }],
       services: [
-        { serviceId: "svc-1", name: "Facial", taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null },
-        { serviceId: "svc-2", name: "Peel", taxId: null, preview: null, starts: null },
+        { serviceId: "svc-1", name: "Facial", decided: true, taxId: "t-hst", preview: "$80.00 + $8.00 HST = $88.00", starts: null },
+        { serviceId: "svc-2", name: "Peel", decided: true, taxId: null, preview: null, starts: null },
       ],
     }));
     expect(html).toContain("Facial");
     expect(html).toContain("$80.00 + $8.00 HST = $88.00");
-    expect(html.match(/<option value=""( selected="")?>Not taxed<\/option>/g)).toHaveLength(2);
-    expect(html).toMatch(/<option value="" selected="">Not taxed<\/option>/);
+    expect(html.match(/<option value="exempt"( selected="")?>Not taxed<\/option>/g)).toHaveLength(2);
+    expect(html).toMatch(/<option value="exempt" selected="">Not taxed<\/option>/);
     expect(html).toMatch(/<option value="t-hst" selected="">HST<\/option>/);
+    expect(html).not.toContain("Choose");
     expect(html).not.toMatch(/includ/i);
+  });
+
+  it("a service with no stored choice shows a disabled 'Choose…' placeholder, not a decided 'Not taxed' (review P2)", () => {
+    const html = renderToStaticMarkup(createElement(TaxesCard, {
+      rows: [{ id: "t-hst", label: "HST", rate: "10%", starts: null, withdrawable: false }],
+      services: [{ serviceId: "svc-1", name: "Facial", decided: false, taxId: null, preview: null, starts: null }],
+    }));
+    expect(html).toMatch(/<option value="" disabled="" selected="">Choose…<\/option>/);
+    expect(html).toMatch(/<option value="exempt">Not taxed<\/option>/);
+    expect(html).not.toMatch(/selected="">Not taxed/);
   });
 
   it("the add form asks the owner to confirm the rate with their accountant, with a required box (Sam, 7 Dec (b))", () => {

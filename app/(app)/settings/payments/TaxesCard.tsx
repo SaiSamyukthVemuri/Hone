@@ -41,7 +41,14 @@ export function TaxesCard({ rows, services }: { rows: readonly TaxCardRow[]; ser
                       </span>
                     )}
                   </span>
-                  <ServiceTaxSelect serviceId={service.serviceId} name={service.name} taxId={service.taxId} taxes={rows} />
+                  <ServiceTaxSelect
+                    key={`${service.decided}:${service.taxId}`}
+                    serviceId={service.serviceId}
+                    name={service.name}
+                    decided={service.decided}
+                    taxId={service.taxId}
+                    taxes={rows}
+                  />
                 </li>
               ))}
             </ul>

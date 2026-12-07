@@ -4,7 +4,7 @@ import { taxCardRows, type StudioTaxRow } from "@/lib/billing/tax/settings-card"
 
 export type ServiceRow = { id: string; name: string; price_cents: number | null };
 export type ServiceChoiceRow = { service_id: string; choice: string; studio_tax_id: string | null };
-export type ServiceTaxRow = { serviceId: string; name: string; taxId: string | null; preview: string | null; starts: string | null };
+export type ServiceTaxRow = { serviceId: string; name: string; decided: boolean; taxId: string | null; preview: string | null; starts: string | null };
 
 export function taxPreview(priceCents: number, tax: Pick<StudioTaxRow, "id" | "label" | "rate_milli_pct">): string | null {
   const line = computeServiceLineTax({
@@ -36,6 +36,7 @@ export function serviceTaxRows(
     return {
       serviceId: service.id,
       name: service.name,
+      decided: choice !== undefined,
       taxId,
       preview: tax && service.price_cents !== null ? taxPreview(service.price_cents, tax) : null,
       starts: taxId ? listed.get(taxId)?.starts ?? null : null,
