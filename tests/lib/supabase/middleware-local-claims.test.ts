@@ -45,9 +45,21 @@ function tokenFor(sub: string, exp = Math.floor(Date.now() / 1000) + 3600) {
 }
 
 let requested: string[] = [];
+type Membership = { studio_id: string; user_id: string; active: boolean };
+const MEMBER: Membership = { studio_id: "studio-1", user_id: "user-1", active: true };
+let memberships: Membership[] = [MEMBER];
+
+function practitionerRows(url: string): Array<{ studio_id: string }> {
+  const params = new URL(url).searchParams;
+  return memberships
+    .filter((m) => params.get("user_id") === `eq.${m.user_id}`)
+    .filter((m) => params.get("active") !== "eq.true" || m.active)
+    .map(({ studio_id }) => ({ studio_id }));
+}
 
 beforeEach(() => {
   requested = [];
+  memberships = [MEMBER];
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", SUPABASE_URL);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon");
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
@@ -71,7 +83,7 @@ beforeEach(() => {
       );
     }
     if (url.includes("/rest/v1/practitioners")) {
-      return new Response(JSON.stringify([{ studio_id: "studio-1" }]), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify(practitionerRows(url)), { status: 200, headers: { "content-type": "application/json" } });
     }
     return new Response(JSON.stringify({ message: "unexpected" }), { status: 401, headers: { "content-type": "application/json" } });
   });
@@ -124,6 +136,19 @@ describe("middleware session check", () => {
     expect(res.status).toBe(307);
     expect(new URL(res.location!).pathname).toBe("/login");
     expect(requested).not.toContain("/rest/v1/practitioners");
+  });
+
+  it("a removed member with a still-valid token is turned away on the next request", async () => {
+    const cookie = sessionCookie(tokenFor("user-1"));
+    const before = await go("/clients", cookie);
+    expect(before.location).toBeNull();
+
+    memberships = [{ ...MEMBER, active: false }];
+    requested = [];
+    const after = await go("/clients", cookie);
+
+    expect(new URL(after.location!).pathname).toBe("/no-access");
+    expect(requested).toEqual(["/rest/v1/practitioners"]);
   });
 
   it("sends a request with no session to /login", async () => {
