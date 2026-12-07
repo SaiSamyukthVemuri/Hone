@@ -324,6 +324,34 @@ describe("selectApplicableTaxes", () => {
     expect(selectApplicableTaxes([base], svc, "")).toEqual([]);
   });
 
+  it.each(["2027-02-29", "2027-13-01", "2027-01-32", "2027-04-31", "2027-00-10", "2027-03-00"])(
+    "an impossible sale date %s applies nothing",
+    (day) => {
+      expect(selectApplicableTaxes([base], svc, day)).toEqual([]);
+    },
+  );
+
+  it("a real leap day is taxed", () => {
+    expect(selectApplicableTaxes([base], svc, "2028-02-29")).toHaveLength(1);
+    const fromLeap = { ...base, effectiveFrom: "2028-02-29" };
+    expect(selectApplicableTaxes([fromLeap], svc, "2028-02-29")).toHaveLength(1);
+    expect(selectApplicableTaxes([fromLeap], svc, "2028-02-28")).toEqual([]);
+  });
+
+  it.each(["2027-02-29", "2027-13-01", "2027-01-32", "2027-04-31"])(
+    "a tax whose effective-from %s is impossible applies nothing",
+    (day) => {
+      expect(selectApplicableTaxes([{ ...base, effectiveFrom: day }], svc, "2027-12-01")).toEqual([]);
+    },
+  );
+
+  it.each(["2027-02-29", "2027-13-01", "2027-01-32", "2027-04-31"])(
+    "a tax whose effective-to %s is impossible applies nothing",
+    (day) => {
+      expect(selectApplicableTaxes([{ ...base, effectiveTo: day }], svc, "2027-01-15")).toEqual([]);
+    },
+  );
+
   it("a studio with no configured taxes is untaxed", () => {
     expect(selectApplicableTaxes([], svc, "2027-02-01")).toEqual([]);
   });

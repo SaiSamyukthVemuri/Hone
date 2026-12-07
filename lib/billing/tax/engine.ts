@@ -55,7 +55,15 @@ export type TaxEngineError =
 
 export type TaxResult<T> = { ok: true; value: T } | { ok: false; error: TaxEngineError };
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function isCalendarDate(value: string): boolean {
+  const m = ISO_DATE.exec(value);
+  if (!m) return false;
+  const [year, month, day] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const d = new Date(Date.UTC(year, month - 1, day));
+  return d.getUTCFullYear() === year && d.getUTCMonth() === month - 1 && d.getUTCDate() === day;
+}
 
 function isCents(n: number): boolean {
   return Number.isSafeInteger(n);
@@ -80,10 +88,10 @@ export function selectApplicableTaxes(
   item: TaxableItem,
   taxDate: string,
 ): TaxLineInput[] {
-  if (!ISO_DATE.test(taxDate)) return [];
+  if (!isCalendarDate(taxDate)) return [];
   return taxes
-    .filter((t) => ISO_DATE.test(t.effectiveFrom) && t.effectiveFrom <= taxDate)
-    .filter((t) => t.effectiveTo === null || (ISO_DATE.test(t.effectiveTo) && taxDate <= t.effectiveTo))
+    .filter((t) => isCalendarDate(t.effectiveFrom) && t.effectiveFrom <= taxDate)
+    .filter((t) => t.effectiveTo === null || (isCalendarDate(t.effectiveTo) && taxDate <= t.effectiveTo))
     .filter((t) => t.appliesTo.some((a) => itemMatches(a, item)))
     .slice()
     .sort((a, b) => a.position - b.position || (a.studioTaxId < b.studioTaxId ? -1 : 1))
