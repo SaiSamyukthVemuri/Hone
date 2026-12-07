@@ -188,7 +188,6 @@
   ],
   "lib/record-keeping/queries.ts": [
     "getLatestProbeLotByProbeKey { data } from(\"session_blocks\")",
-    "getLatestProbeLotSuggestion { data } from(\"record_keeping_sterile_items\")",
     "getProbeLotInventory { data } from(\"record_keeping_sterile_items\")",
     "getProbeLotSuggestions { data } from(\"session_blocks\")"
   ],
