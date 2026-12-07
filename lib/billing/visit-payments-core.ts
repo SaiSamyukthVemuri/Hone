@@ -311,19 +311,27 @@ export type BilledVisitRows = {
   totalCents: number;
   currency: string;
   externals: ReadonlyArray<{ amountCents: number; state: string }>;
-  refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean }>;
-  cards?: ReadonlyArray<{
-    status: string | null;
-    amountCents: number | null;
-    currency: string | null;
-    refundStatus?: string | null;
-    refundAmountCents?: number | null;
-    stripeRefundStatus?: string | null;
-    stripeRefundId?: string | null;
-    cumulativeFullRefundVerified?: boolean;
-  }>;
+  refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean; attemptId?: string | null; at?: string }>;
+  cards?: ReadonlyArray<{ status: string | null; amountCents: number | null; currency: string | null }>;
   reviewOpen?: boolean;
 };
+
+export type BilledRefundAnswer = "refund_needs_review" | "refund_pending" | null;
+
+// Constraint: same refund ledger as the payments view; a card whose latest refund failed needs review.
+export function billedRefundAnswer(refunds: BilledVisitRows["refunds"]): BilledRefundAnswer {
+  const counted = refunds.filter((r) => r.uncounted !== true);
+  const latestByCard = new Map<string, { status: string; at: string }>();
+  for (const r of counted) {
+    if (!r.attemptId) continue;
+    const at = r.at ?? "";
+    const prev = latestByCard.get(r.attemptId);
+    if (!prev || at >= prev.at) latestByCard.set(r.attemptId, { status: r.status, at });
+  }
+  if ([...latestByCard.values()].some((r) => r.status === "failed")) return "refund_needs_review";
+  if (counted.some((r) => r.status === "pending_stripe")) return "refund_pending";
+  return null;
+}
 
 export type BilledOutstanding =
   | { kind: "paid" }

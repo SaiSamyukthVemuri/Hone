@@ -6,6 +6,7 @@ vi.mock("@/components/checkout-button", async () => {
 });
 import { billedVisitPaymentState, deriveAppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import { derivePaymentSummary, type PaymentSummary } from "@/lib/payments/payment-summary-presenter";
+import { historyLines } from "@/lib/billing/visit-payments-core";
 import type { SessionPaymentExistingAttemptSummary } from "@/lib/billing/session-payment-types";
 const CHARGE = 5000;
 const ours = [null, "pending_stripe", "succeeded", "failed"] as const;
@@ -44,24 +45,6 @@ function bothViews(c: Case) {
   const card = derivePaymentSummary(cardAttempt(c));
   return { row, card };
 }
-function billedRow(c: Case, reviewOpen = false): string {
-  return billedVisitPaymentState(
-    { totalCents: CHARGE, currency: "cad", externals: [], refunds: [], reviewOpen },
-    [
-      {
-        status: "succeeded",
-        currency: "cad",
-        refund_status: c.refundStatus,
-        amount_cents: CHARGE,
-        refund_amount_cents: c.refundAmountCents,
-        stripe_refund_status: c.providerRefundStatus,
-        stripe_refund_id: c.providerRefundStatus === null ? null : "re_1",
-        cumulative_full_refund_verified: c.cumulativeFullRefundVerified,
-      },
-    ],
-  );
-}
-const UNSETTLED_REFUND_ROW = ["refund_pending", "refund_action", "refund_needs_review"];
 // One row state per card answer: a different refund answer is a disagreement.
 function rowFor(card: PaymentSummary): string {
   switch (card.kind) {
@@ -176,33 +159,72 @@ describe("the appointment row and the payment card follow one refund rule", () =
       expect(rowText(row), label(c)).toBe(card.headline);
     }
   });
-  describe("a billed visit's row follows the same refund rule", () => {
-    it("shows the card's unsettled refund answer in every one of the 240 cases, and no refund answer otherwise", () => {
-      const wrong = cases
-        .map((c) => ({ c, row: billedRow(c), card: bothViews(c).card }))
-        .filter(({ row, card }) => {
-          const expected = rowFor(card);
-          return UNSETTLED_REFUND_ROW.includes(expected) ? row !== expected : UNSETTLED_REFUND_ROW.includes(row);
-        })
-        .map(({ c, row, card }) => `${label(c)}: billed row=${row} card=${card.kind}/${card.headline}`);
-      expect(wrong, wrong.slice(0, 12).join("\n")).toEqual([]);
-    });
-    it("a refund Stripe reports as failed or canceled reads Refund needs review, never Paid", () => {
-      for (const providerRefundStatus of ["failed", "canceled"] as const) {
-        const c = { refundStatus: "failed", providerRefundStatus, refundAmountCents: null, cumulativeFullRefundVerified: false } as const;
-        expect(billedRow(c), label(c)).toBe("refund_needs_review");
-        expect(rowText(billedRow(c)), label(c)).toBe("Refund needs review");
-      }
-    });
-    it("reads Refund pending only while the refund is in flight", () => {
-      const pending = cases.filter((c) => billedRow(c) === "refund_pending");
-      expect(pending.length).toBeGreaterThan(0);
-      expect(pending.filter((c) => bothViews(c).card.kind !== "refund_pending").map(label)).toEqual([]);
-    });
-    it("an open owner-confirm review keeps its own meaning", () => {
-      const c = { refundStatus: "failed", providerRefundStatus: "failed", refundAmountCents: null, cumulativeFullRefundVerified: false } as const;
-      expect(billedRow(c, true)).toBe("refund_review");
-      expect(billedRow({ ...c, providerRefundStatus: null, refundStatus: null }, true)).toBe("refund_review");
-    });
+});
+
+describe("a billed visit's row reads the visit's refund ledger, the payments view's source", () => {
+  const CARD = "att_card";
+  const bill = (refunds: Array<{ status: string; at: string }>) => ({
+    totalCents: CHARGE, currency: "cad", externals: [],
+    refunds: refunds.map((r) => ({ amountCents: CHARGE, status: r.status, attemptId: CARD, at: r.at })),
+  });
+  // The attempt's single-refund fields are written by the webhook for the FIRST refund and stay there.
+  const lockedToFirstFailed = [{
+    status: "succeeded", currency: "cad", amount_cents: CHARGE, refund_status: "failed", refund_amount_cents: null,
+    stripe_refund_status: "failed", stripe_refund_id: "re_1", cumulative_full_refund_verified: false,
+  }];
+  it("a failed first refund followed by a successful second refund is not stuck on Refund needs review", () => {
+    const row = billedVisitPaymentState(
+      bill([{ status: "failed", at: "2026-12-01T10:00:00Z" }, { status: "succeeded", at: "2026-12-02T10:00:00Z" }]),
+      lockedToFirstFailed,
+    );
+    expect(row).not.toBe("refund_needs_review");
+    expect(["refund_pending", "refund_action"]).not.toContain(row);
+  });
+  it("a failed refund with nothing after it reads Refund needs review, in the card's words", () => {
+    const row = billedVisitPaymentState(bill([{ status: "failed", at: "2026-12-01T10:00:00Z" }]), lockedToFirstFailed);
+    expect(row).toBe("refund_needs_review");
+    expect(rowText(row)).toBe("Refund needs review");
+  });
+  it("an open owner-confirm review keeps its own meaning", () => {
+    expect(billedVisitPaymentState({ ...bill([{ status: "failed", at: "2026-12-01T10:00:00Z" }]), reviewOpen: true }, lockedToFirstFailed)).toBe("refund_review");
+    expect(billedVisitPaymentState({ ...bill([]), reviewOpen: true }, lockedToFirstFailed)).toBe("refund_review");
+  });
+  it("a test-mode refund does not change the row", () => {
+    const b = bill([{ status: "failed", at: "2026-12-01T10:00:00Z" }]);
+    expect(billedVisitPaymentState({ ...b, refunds: b.refunds.map((r) => ({ ...r, uncounted: true })) }, lockedToFirstFailed)).not.toBe("refund_needs_review");
+  });
+  it("a failed refund followed by one still in flight reads Refund pending", () => {
+    expect(
+      billedVisitPaymentState(
+        bill([{ status: "failed", at: "2026-12-01T10:00:00Z" }, { status: "pending_stripe", at: "2026-12-02T10:00:00Z" }]),
+        lockedToFirstFailed,
+      ),
+    ).toBe("refund_pending");
+  });
+  it("matches the payments view's refund lines for every one- and two-refund ledger", () => {
+    const statuses = ["pending_stripe", "succeeded", "failed"] as const;
+    const ledgers: Array<Array<{ status: string; at: string }>> = [[]];
+    for (const a of statuses) {
+      ledgers.push([{ status: a, at: "2026-12-01T10:00:00Z" }]);
+      for (const b of statuses) ledgers.push([{ status: a, at: "2026-12-01T10:00:00Z" }, { status: b, at: "2026-12-02T10:00:00Z" }]);
+    }
+    expect(ledgers).toHaveLength(13);
+    const wrong: string[] = [];
+    for (const refunds of ledgers) {
+      const lines = historyLines({
+        studioLive: true, cardAssumesLive: true, bill: null, externals: [], reviews: [], reviewOpen: false,
+        cards: [{ kind: "card", id: CARD, amountCents: CHARGE, status: "succeeded", at: "2026-11-30T10:00:00Z", platformFeeCents: null, receiptSent: false }],
+        refunds: refunds.map((r, i) => ({
+          id: `rf_${i}`, amountCents: CHARGE, kind: "payment_reversal", status: r.status as "pending_stripe" | "succeeded" | "failed",
+          attemptId: CARD, externalPaymentId: null, reason: "", at: r.at, platformFeeReturnedCents: null,
+        })),
+      }).filter((l) => l.key.startsWith("refund:"));
+      const latest = lines.at(-1);
+      const view = latest?.status === "failed" ? "refund_needs_review" : lines.some((l) => l.status === "refund_in_progress") ? "refund_pending" : null;
+      const row = billedVisitPaymentState(bill(refunds), lockedToFirstFailed);
+      const rowRefund = ["refund_needs_review", "refund_action", "refund_pending"].includes(row) ? row : null;
+      if (rowRefund !== view) wrong.push(`${refunds.map((r) => r.status).join(" > ") || "none"}: row=${row} view=${view}`);
+    }
+    expect(wrong, wrong.join("\n")).toEqual([]);
   });
 });

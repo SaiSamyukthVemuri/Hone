@@ -260,3 +260,21 @@ describe("a BILLED visit keeps a payment-management entry point whatever its bad
     expect(html).not.toContain("Manage payments");
   });
 });
+
+describe("a billed visit with a refund not settled keeps Manage payments beside the card's words", () => {
+  function renderBilled(paymentState: string): string {
+    return renderToStaticMarkup(
+      createElement(AppointmentCheckoutCell, { appointmentId: APPT, status: "completed", paymentState, billed: true } as never) as ReactNode,
+    );
+  }
+  it.each([
+    ["refund_needs_review", "Refund needs review"],
+    ["refund_action", "Refund needs action at Stripe"],
+    ["refund_pending", "Refund pending"],
+  ])("%s shows %s and the Manage payments button", (state, words) => {
+    const html = renderBilled(state);
+    expect(html).toContain(words);
+    expect(hasCheckout(html)).toBe(true);
+    expect(html).toContain("Manage payments");
+  });
+});
