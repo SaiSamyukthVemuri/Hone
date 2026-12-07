@@ -60,6 +60,8 @@ describe("scopeNotificationsToViewer", () => {
   it("a non-owner never sees the owner-only types, including waitlist_offer_declined, nor another recipient's cancellation row (legacy studio-wide rows are unchanged)", () => {
     expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain("waitlist_offer_declined");
     expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain("waitlist_withdrawal_requested");
+    expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain("appointment_handed_over");
+    expect(OWNER_ONLY_NOTIFICATION_EVENT_TYPES).toContain("appointment_ready_for_checkout");
     const s = scope(table(seed()), false, STAFF).rows();
     expect(ids(s)).toEqual(["1", "10", "11", "2", "8", "9"]);
   });

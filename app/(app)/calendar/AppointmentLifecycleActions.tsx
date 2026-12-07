@@ -11,6 +11,7 @@ export type AppointmentLifecycleActionsProps = {
   status: "confirmed" | "completed" | "cancelled" | "no_show";
   startsAt: string;
   endsAt: string;
+  canComplete: boolean;
 };
 
 const NO_SHOW_CONFIRM_MESSAGE =
@@ -23,6 +24,7 @@ export function AppointmentLifecycleActions({
   status,
   startsAt,
   endsAt,
+  canComplete,
 }: AppointmentLifecycleActionsProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -79,11 +81,17 @@ export function AppointmentLifecycleActions({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-start gap-2">
-        <MarkAppointmentCompleteControl
-          appointmentId={appointmentId}
-          startsAt={startsAt}
-          notStartedHint="Available once the appointment has started."
-        />
+        {canComplete ? (
+          <MarkAppointmentCompleteControl
+            appointmentId={appointmentId}
+            startsAt={startsAt}
+            notStartedHint="Available once the appointment has started."
+          />
+        ) : (
+          <span className="self-center text-xs text-neutral-500" data-testid="completion-not-assigned">
+            Only the assigned practitioner or the studio owner can mark this appointment completed.
+          </span>
+        )}
         <button
           type="button"
           disabled={pending || !hasEnded}
@@ -101,6 +109,7 @@ export function AppointmentLifecycleActions({
       {hint && <p className="text-xs text-green-600 dark:text-green-400">{hint}</p>}
       {error && !confirming && <p className="text-xs text-red-700">{error}</p>}
 
+      {}
       <ConfirmDialog
         open={confirming}
         title="Mark client as no-show?"

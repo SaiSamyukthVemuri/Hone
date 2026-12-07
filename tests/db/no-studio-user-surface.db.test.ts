@@ -830,10 +830,14 @@ const PINNED: string[] = [
   "fn public.get_visit_payment_position(p_studio_id uuid, p_appointment_id uuid)",
   // 0394 (r4): the batch read and the review acknowledgement are owner-only inside the database: a no-studio user gets zero rows / not_found (proved in payment-refund-reviews).
   "fn public.get_visit_payment_positions(p_studio_id uuid, p_appointment_ids uuid[])",
+  // 0415 (HON-48): both resolve the actor from the caller's own active membership of the named studio first; a no-studio
+  // user gets not_authorized and nothing is read or written (practitioner-handover.db.test.ts).
+  "fn public.hand_over_appointment(p_appointment_id uuid, p_studio_id uuid, p_target_practitioner_id uuid, p_expected_practitioner_id uuid, p_requ",
   "fn public.is_studio_member(target_studio_id uuid)",
   "fn public.is_studio_owner(target_studio_id uuid)",
   "fn public.latest_setup_for_client(p_studio_id uuid, p_client_id uuid, p_exclude_session_id uuid)",
   "fn public.list_dismissed_attention(p_studio uuid)",
+  "fn public.mark_appointment_ready_for_checkout(p_appointment_id uuid, p_studio_id uuid)",
   "fn public.member_owns_scoped_timed_block(p_studio_id uuid, p_practitioner_id uuid)",
   "fn public.my_pending_invitation()",
   "fn public.receptionist_cancel_appointment(p_studio_id uuid, p_appointment_id uuid, p_reason text)",

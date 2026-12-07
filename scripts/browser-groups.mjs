@@ -147,6 +147,7 @@ export const BROWSER_GROUPS = {
       "hon48-returning-client-lookup.spec.ts",
       "hon48-tablet-phone-selection.spec.ts",
       "hon48-week-month-per-user.spec.ts",
+      "hon48-handover-ready-for-checkout.spec.ts",
       "hon48-commit-visibility-timing.spec.ts",
     ],
   },

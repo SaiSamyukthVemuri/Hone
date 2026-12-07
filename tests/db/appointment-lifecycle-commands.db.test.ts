@@ -276,7 +276,8 @@ describe("T6.1 mark_appointment_complete — unauthorized actor", () => {
     // Deliberately the non-owner member: the gate is `active = true`, not the
     // owner role, and a test that only ever used the owner could not tell the
     // difference.
-    const id = await mkAppt({ studio: A, when: "past" });
+    // 0415: a non-owner completes only an appointment assigned to them.
+    const id = await mkAppt({ studio: A, when: "past", practitionerId: memberA.practitionerId });
     await markComplete(id, A.studioId, memberA.practitionerId);
 
     const after = await snapshot(id);

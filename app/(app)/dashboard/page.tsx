@@ -163,6 +163,8 @@ import type {
 } from "@/lib/types/database";
 import { DashboardGreeting } from "./DashboardGreeting";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { loadReadyForCheckoutMarks } from "@/lib/appointments/handover-queries";
+import { pickChartSession } from "@/lib/sessions/appointment-chart-session";
 
 function truncate(text: string, max: number): string {
   if (text.length <= max) return text;
@@ -389,6 +391,11 @@ export default async function DashboardPage({
 
   const apptIds = dayAppointments.map((a) => a.id);
 
+  const readyMarksPromise = loadReadyForCheckoutMarks(
+    supabase,
+    studio.id,
+    dayAppointments.filter((a) => a.status === "completed").map((a) => a.id),
+  );
   const paymentStatesPromise = settleLater(
     isOwner
       ? timed("dashboard.payment-states", () => getAppointmentPaymentStates(studio.id, apptIds, studio.timezone, isOwner))
@@ -429,15 +436,28 @@ export default async function DashboardPage({
   if (apptIds.length > 0) {
     const { data: linkedSessions, error: linkedError } = await timed("dashboard.linked-sessions", async () => await supabase
       .from("sessions")
-      .select("id, appointment_id")
+      .select("id, appointment_id, practitioner_id, started_at")
       .eq("studio_id", studio.id)
       .in("appointment_id", apptIds)
       .is("deleted_at", null));
     if (linkedError) throw new Error("Failed to load charting status");
-    const sessions = (linkedSessions ?? []) as Array<{
+    const allSessions = (linkedSessions ?? []) as Array<{
       id: string;
       appointment_id: string;
+      practitioner_id: string | null;
+      started_at: string;
     }>;
+    const byAppt = new Map<string, Array<{ id: string; appointment_id: string; practitionerId: string | null; startedAt: string }>>();
+    for (const r of allSessions) {
+      const list = byAppt.get(r.appointment_id) ?? [];
+      list.push({ id: r.id, appointment_id: r.appointment_id, practitionerId: r.practitioner_id, startedAt: r.started_at });
+      byAppt.set(r.appointment_id, list);
+    }
+    const sessions: Array<{ id: string; appointment_id: string }> = [];
+    for (const a of dayAppointments) {
+      const chosen = pickChartSession(byAppt.get(a.id) ?? [], a.practitioner?.id ?? null, a.status);
+      if (chosen) sessions.push({ id: chosen.id, appointment_id: chosen.appointment_id });
+    }
     if (sessions.length > 0) {
       const { data: blockRows, error: blocksError } = await timed("dashboard.session-blocks", async () => await supabase
         .from("session_blocks")
@@ -465,6 +485,7 @@ export default async function DashboardPage({
   const boundaryCrossers = await boundaryRowsPromise;
 
   const paymentStates = await paymentStatesPromise;
+  const readyMarks = await readyMarksPromise;
 
   const beforeTodayPreviews = await beforeTodayPreviewsPromise;
 
@@ -589,7 +610,9 @@ export default async function DashboardPage({
               </p>
             )}
           </div>
+          {
 
+}
           <nav aria-label="Change day" className={DAY_NAV_GROUP}>
             {canGoBack ? (
               <PendingLink
@@ -662,6 +685,7 @@ export default async function DashboardPage({
               </span>
             )}
           </nav>
+          {}
           {practitioners.length > 1 && (
             <RosterScopeToggle
               scope={rosterScope}
@@ -714,6 +738,7 @@ export default async function DashboardPage({
                   intakeStatus={intakeByClient.get(appt.client_id) ?? null}
                   linkedSession={sessionByAppointment.get(appt.id) ?? null}
                   paymentState={paymentStates.get(appt.id) ?? "unavailable"}
+                  readyForCheckout={readyMarks.has(appt.id)}
                   billed={isBilledVisit(paymentStates, appt.id)}
                   isOwner={isOwner}
                   portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
@@ -762,6 +787,7 @@ export default async function DashboardPage({
             practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
           />
         </div>
+        {}
         <Suspense
           key={`needs:${selectedDayLocal}:${period}:${rosterScope}`}
           fallback={<NeedsAttentionSkeleton />}
@@ -791,7 +817,12 @@ export default async function DashboardPage({
         accentColor={studio.birthday_reminder_color}
       />
       </div>
+      {
 
+}
+      {
+
+}
       <Suspense
         key={`${selectedDayLocal}:${period}:${rosterScope}`}
         fallback={<SecondaryStackSkeleton />}
@@ -832,6 +863,7 @@ function AppointmentRow({
   intakeStatus,
   linkedSession,
   paymentState,
+  readyForCheckout,
   billed,
   isOwner,
   portalEnabled,
@@ -853,6 +885,7 @@ function AppointmentRow({
   intakeStatus: ClientIntakeForm["status"] | null;
   linkedSession: { sessionId: string; hasChartedArea: boolean } | null;
   paymentState: AppointmentPaymentState;
+  readyForCheckout: boolean;
   billed: boolean;
   isOwner: boolean;
   prepSummary: DashboardPrepSummary;
@@ -1016,6 +1049,17 @@ function AppointmentRow({
             />
           </div>
         )}
+        {
+}
+        {readyForCheckout && appt.status === "completed" && !["paid", "processing", "refunded", "free"].includes(paymentState) && (
+          <div data-testid="today-ready-for-checkout" className="order-1 ml-[5.75rem] basis-full">
+            <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900 dark:bg-amber-900/40 dark:text-amber-100">
+              Ready for checkout
+            </span>
+          </div>
+        )}
+        {
+}
         <VisitActionRow
           checkout={isOwner ? (
             <AppointmentCheckoutCell

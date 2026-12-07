@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { observePermission } from "@/lib/permissions/observe-permission";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { canCompleteAppointment } from "@/lib/appointments/completion-authority";
 import { getAvailableSlots, INTERNAL_SLOT_PACKING } from "@/lib/booking/slots";
 import { captureServerEvent } from "@/lib/analytics/server";
 import { generateCancellationToken } from "@/lib/booking/tokens";
@@ -458,6 +459,9 @@ export type AppointmentStateActionResult =
   | { ok: true }
   | { ok: false; code?: "provider_sent_status_unrecorded"; error: string };
 
+const COMPLETION_NOT_ALLOWED_MESSAGE =
+  "Only the practitioner assigned to this appointment, or the studio owner, can mark it complete.";
+
 export async function markAppointmentCompleteAction(
   formData: FormData,
 ): Promise<AppointmentStateActionResult> {
@@ -467,6 +471,30 @@ export async function markAppointmentCompleteAction(
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) {
     return { ok: false, error: "Inactive practitioners cannot mark appointments complete." };
+  }
+
+  if (practitioner.role !== "owner") {
+    const supabase = await createClient();
+    const { data: assignment, error: assignmentErr } = await supabase
+      .from("appointments")
+      .select("practitioner_id")
+      .eq("id", appointmentId)
+      .eq("studio_id", studio.id)
+      .maybeSingle();
+    if (assignmentErr) {
+      console.error(
+        JSON.stringify({
+          event: "mark_complete_assignment_read_error",
+          code: dbErrorCode(assignmentErr),
+          appointmentId,
+          timestamp: new Date().toISOString(),
+        }),
+      );
+      return { ok: false, error: "Could not check this appointment. Try again, and contact support if it keeps happening." };
+    }
+    if (!assignment || !canCompleteAppointment(practitioner, assignment.practitioner_id as string | null)) {
+      return { ok: false, error: COMPLETION_NOT_ALLOWED_MESSAGE };
+    }
   }
 
   const { createAdminClient } = await import("@/lib/supabase/admin-server");
@@ -485,6 +513,9 @@ export async function markAppointmentCompleteAction(
         timestamp: new Date().toISOString(),
       }),
     );
+    if (rpcErr.message?.includes("only the assigned practitioner or an owner")) {
+      return { ok: false, error: COMPLETION_NOT_ALLOWED_MESSAGE };
+    }
     if (rpcErr.message?.includes("has not started yet")) {
       return { ok: false, error: "This appointment hasn't started yet." };
     }

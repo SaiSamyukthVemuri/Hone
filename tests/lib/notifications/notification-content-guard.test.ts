@@ -23,7 +23,10 @@ const REVIEWED_READERS = [
   "lib/export/resource-registry.ts",
   "lib/notifications/owner-only-events.ts",
 ];
-const REVIEWED_INSERTING_MIGRATIONS = ["supabase/migrations/0325_waitlist_decline_followups.sql"];
+const REVIEWED_INSERTING_MIGRATIONS = [
+  "supabase/migrations/0325_waitlist_decline_followups.sql",
+  "supabase/migrations/0415_practitioner_handover_and_ready_for_checkout.sql",
+];
 const FORBIDDEN = [
   /legal[_ ]?name|legalName/i,
   /legal_(given|middle|family|full)_name/i,
@@ -265,7 +268,10 @@ describe("notification content: no private, legal, clinical or intake text (real
 });
 describe("negative controls: forged writers are caught", () => {
   const clean: Sources = Object.fromEntries([...REVIEWED_WRITERS, HELPER, ...REVIEWED_READERS].map((p) => [p, ""]));
-  const migOk = { "supabase/migrations/0325_waitlist_decline_followups.sql": "insert into public.practitioner_notifications (a) values (1)" };
+  const migOk = {
+    "supabase/migrations/0325_waitlist_decline_followups.sql": "insert into public.practitioner_notifications (a) values (1)",
+    "supabase/migrations/0415_practitioner_handover_and_ready_for_checkout.sql": "insert into public.practitioner_notifications (a) values (1)",
+  };
   it("baseline: clean files plus the pinned migration have no violations", () => {
     expect(reviewViolations({ ...clean, ...migOk })).toEqual([]);
   });

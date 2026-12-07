@@ -1848,6 +1848,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Introduced by migration 0223 (MPX-02, #829). The studio's own list of physical electrolysis machines: a display name, the catalogue profile and version it was registered against, the options physically fitted, and a retirement instant. It holds NO client or clinical data and no provider identifier. It is plainly studio-owned content and a studio export should probably carry it, but that is a product decision this lane was not asked to make, so nothing is claimed here. Whoever takes it should note that treatment_setup_readings references this table, so exporting the readings without the machines would leave an unresolvable identifier in the archive. Migration 0385 adds is_unspecified: an inert, internal placeholder row per studio and xCell Pur version, named 'Machine not specified', created by a practitioner's first MultiPlex save in a studio with no registered machine. It is not a machine the studio owns, so an export of this table must exclude rows where is_unspecified, and any file that emits studio_machine_id (treatment_setup_readings) must leave it blank for such a row.",
   },
+  appointment_handovers: {
+    kind: "pending", ticket: "TRUTH-01B", tier: 2,
+    reason: "Introduced by migration 0415. Append-only log of practitioner handovers: the appointment, who handed it over, the previous and new practitioner and when. Staff ids only, no client data or free text. Owner-readable history; considered with the other appointment histories (appointment_audit).",
+  },
+  appointment_checkout_ready: {
+    kind: "pending", ticket: "TRUTH-01B", tier: 2,
+    reason: "Introduced by migration 0415. One row per completed visit a practitioner marked ready for checkout: the appointment, the staff id that marked it and when. No client data, no financial data. Operational state; considered with the appointment lifecycle data.",
+  },
   studio_portal_presentations: {
     kind: "pending", ticket: "TRUTH-01B", tier: 2,
     reason: "Studio-authored client portal wording, overview order and published state. These presentation settings contain no client records and are considered alongside other studio settings for export.",
