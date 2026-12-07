@@ -1,5 +1,6 @@
 import { clientPreheader, withPreheader, withTextPreheader } from "@/lib/email/preheader";
 import { withReference } from "@/lib/email/subject-reference";
+import { escapeHtml } from "@/lib/email/escape-html";
 
 export type IntakeRequestEmail = {
   subject: string;
@@ -66,11 +67,3 @@ export function buildIntakeRequestEmail(p: {
   return { subject, html: withPreheader(html, clientPreheader(null)), text: withTextPreheader(text, clientPreheader(null)) };
 }
 
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
