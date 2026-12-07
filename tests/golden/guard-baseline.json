@@ -9,7 +9,7 @@
     "tests/golden/machine.ts": "3f1936014b3a12c9",
     "tests/golden/registry.test.ts": "5539ac5dca54d959",
     "tests/golden/guards.test.ts": "09d8691bc646ae3e",
-    "tests/golden/drift-lock.json": "3ce0a671660112be",
+    "tests/golden/drift-lock.json": "0b08c5e16e6550f3",
     "vitest.config.ts": "aa5493c9554d7010"
   },
   "suppression": {
