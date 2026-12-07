@@ -73,7 +73,8 @@ alter table public.studio_tax_services drop column taxable;
 alter table public.studio_tax_services
   add column choice text not null check (choice in ('exempt', 'named_tax')),
   add column studio_tax_id uuid,
-  add column pricing_mode text check (pricing_mode in ('exclusive', 'inclusive')),
+  -- Tax is always added on top of the price (Sam): there is no "included" mode.
+  add column pricing_mode text constraint studio_tax_services_pricing_mode_check check (pricing_mode = 'exclusive'),
   add constraint studio_tax_services_tax_fk foreign key (studio_tax_id, studio_id)
     references public.studio_taxes (id, studio_id),
   add constraint studio_tax_services_choice_shape_check check (
@@ -414,7 +415,7 @@ begin
     return query select 'saved'::text; return;
   end if;
   if not coalesce((p_choice = 'exempt' and p_studio_tax_id is null and p_pricing_mode is null)
-          or (p_choice = 'named_tax' and p_pricing_mode in ('exclusive', 'inclusive') and p_studio_tax_id is not null), false) then
+          or (p_choice = 'named_tax' and p_pricing_mode = 'exclusive' and p_studio_tax_id is not null), false) then
     return query select 'invalid_input'::text; return;
   end if;
   if p_choice = 'named_tax' and not exists (select 1 from public.studio_taxes x where x.id = p_studio_tax_id and x.studio_id = p_studio_id) then

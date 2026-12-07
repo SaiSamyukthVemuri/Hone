@@ -136,13 +136,13 @@ describe("0442 named taxes", () => {
 });
 
 describe("0442 per-service choice", () => {
-  it("records exempt, a named tax added or included, and no tax configured as no row", async () => {
+  it("records exempt, a named tax added on top, and no tax configured as no row", async () => {
     const s = await studio();
     const { studio_tax_id: id } = await createTax(s);
     expect(await choose(s, "exempt")).toMatchObject({ result: "saved" });
     expect(await serviceRow(s)).toEqual({ choice: "exempt", studio_tax_id: null, pricing_mode: null });
-    expect(await choose(s, "named_tax", id, "inclusive")).toMatchObject({ result: "saved" });
-    expect(await serviceRow(s)).toEqual({ choice: "named_tax", studio_tax_id: id, pricing_mode: "inclusive" });
+    expect(await choose(s, "named_tax", id, "exclusive")).toMatchObject({ result: "saved" });
+    expect(await serviceRow(s)).toEqual({ choice: "named_tax", studio_tax_id: id, pricing_mode: "exclusive" });
     expect(await choose(s, "no_tax_configured")).toMatchObject({ result: "saved" });
     expect(await serviceRow(s)).toBeUndefined();
   });
@@ -150,6 +150,7 @@ describe("0442 per-service choice", () => {
     ["named_tax", null, "exclusive"],
     ["named_tax", "tax", null],
     ["named_tax", "tax", "added"],
+    ["named_tax", "tax", "inclusive"],
     ["exempt", "tax", null],
     ["exempt", null, "exclusive"],
     ["no_tax_configured", "tax", null],
@@ -169,6 +170,14 @@ describe("0442 per-service choice", () => {
     await expect(adminQuery(
       `insert into public.studio_tax_services (studio_id, service_id, choice, studio_tax_id, pricing_mode, set_by_practitioner_id)
        values ($1, $2, 'named_tax', $3, 'exclusive', $4)`, [s.studioId, s.serviceId, foreign, s.practitionerId])).rejects.toThrow(/studio_tax_services_tax_fk/);
+  });
+  it("tax is always added on top: the table refuses an included (inclusive) mode, whatever writes it (Sam)", async () => {
+    const s = await studio();
+    const { studio_tax_id: id } = await createTax(s);
+    await expect(adminQuery(
+      `insert into public.studio_tax_services (studio_id, service_id, choice, studio_tax_id, pricing_mode, set_by_practitioner_id)
+       values ($1, $2, 'named_tax', $3, 'inclusive', $4)`, [s.studioId, s.serviceId, id, s.practitionerId])).rejects.toThrow(/studio_tax_services_pricing_mode_check/);
+    expect(await serviceRow(s)).toBeUndefined();
   });
   it("the table refuses a named tax without its tax or mode, whatever writes it", async () => {
     const s = await studio();
@@ -288,7 +297,7 @@ describe("0442 ended taxes and studio erasure", () => {
     const s = await studio();
     await asOwner(s, (q) => q(`select * from public.set_studio_tax_settings($1,0,$2,'2027-01-01'::date)`, [s.studioId, REG]));
     const { studio_tax_id: id } = await createTax(s);
-    await choose(s, "named_tax", id, "inclusive");
+    await choose(s, "named_tax", id, "exclusive");
     await expect(adminQuery(`delete from public.studio_taxes where id = $1`, [id])).rejects.toThrow(/never deleted/);
     await cleanupPaymentScenarioKeepingTaxes(s.studioId);
     expect((await adminQuery(`select count(*)::int as n from public.studio_taxes where studio_id = $1`, [s.studioId])).rows[0].n).toBe(0);
