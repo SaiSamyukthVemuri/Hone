@@ -205,3 +205,58 @@ describe("end-of-period cancellation emails", () => {
     expect(plain.text).not.toContain("scheduled to end");
   });
 });
+
+// HON-204 (launch): a live invoice was refused outright, so with live billing no receipt, renewal, overdue or pause email
+// could ever go out. The live-billing decision is the billing account's key mode (HONE_BILLING_STRIPE_SECRET_KEY, sk_live_
+// or sk_test_), the same signal billing-client's test-mode hold reads; no new setting. An invoice is accepted only when its
+// mode matches that decision, and every exact invoice, customer and subscription check stays.
+describe("live and test-mode invoices follow the billing key's mode", () => {
+  const LIVE = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_unit" };
+  const TEST = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_unit" };
+  const live = { ...invoice, live: true };
+
+  it("live invoice and live billing on: the owner's receipt is produced, without any test or sandbox wording", () => {
+    const mail = subscriptionEmail(notice, live, LIVE, billingUrl, from)!;
+    expect(mail.to).toBe(notice.recipient);
+    expect(mail.subject).toBe("Your Hone subscription receipt");
+    expect(mail.text + mail.html).not.toMatch(/\[Test\]|Sandbox|No real payment/);
+  });
+
+  it.each(["receipt", "warning", "paused"] as const)("live billing on: a live %s notice is sent once", async (kind) => {
+    const input = { ...inputs(), env: LIVE, readInvoice: vi.fn(async () => (kind === "receipt" ? live : { ...unpaid, live: true })) };
+    expect(await deliverSubscriptionNotice({ ...notice, kind }, input)).toBe("accepted");
+    expect(input.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("live billing on: a cancellation confirmation carries no test wording", () => {
+    const mail = subscriptionEmail({ ...notice, kind: "cancel_scheduled", cancel_at: "2027-01-01T00:00:00Z" } as Notice, null, LIVE, billingUrl, from)!;
+    expect(mail.subject).not.toMatch(/\[Test\]/);
+    expect(mail.text).not.toMatch(/Sandbox/);
+  });
+
+  it.each([
+    ["a live invoice while live billing is off (test key)", live, TEST],
+    ["a live invoice with no billing key", live, { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: undefined }],
+    ["a test-mode invoice while live billing is on (production)", invoice, LIVE],
+  ])("%s is refused and nothing is sent", async (_label, inv, env) => {
+    expect(() => subscriptionEmail(notice, inv, env, billingUrl, from)).toThrow("Unexpected billing invoice");
+    const input = { ...inputs(), env, readInvoice: vi.fn(async () => inv) };
+    await expect(deliverSubscriptionNotice(notice, input)).rejects.toThrow("Unexpected billing invoice");
+    expect(input.authorize).not.toHaveBeenCalled();
+    expect(input.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["invoice", { id: "in_other" }],
+    ["customer", { customer: "cus_other" }],
+    ["subscription", { subscription: "sub_other" }],
+  ])("live billing on: a live invoice with another %s is still refused", (_label, change) => {
+    expect(() => subscriptionEmail(notice, { ...live, ...change }, LIVE, billingUrl, from)).toThrow("Unexpected billing invoice");
+  });
+
+  it("test mode output is unchanged: the [Test] subject and the sandbox line stay", () => {
+    const mail = subscriptionEmail(notice, invoice, TEST, billingUrl, from)!;
+    expect(mail.subject).toBe("[Test] Your Hone subscription receipt");
+    expect(mail.text.endsWith("\n\nSandbox billing email. No real payment was taken.")).toBe(true);
+  });
+});
