@@ -29,11 +29,6 @@ import { PractitionerWeek } from "./PractitionerWeek";
 import { DayColumn } from "./DayColumn";
 import { resolveCalendarDayAvailability, resolvePractitionerDayAvailability } from "@/lib/calendar/day-availability";
 import { buildCalendarReturnParams } from "./calendar-return";
-// Grid constants + formatters MUST come from plain (non-"use client")
-// modules. Importing them from the "use client" DayColumn turned them
-// into client-reference proxies in this Server Component, so the rail's
-// `Array.from({ length: HOUR_END - HOUR_START })` produced 0 children
-// and the time labels never rendered. See calendar-constants.ts.
 import {
   GRID_HEIGHT,
   HOUR_END,
@@ -98,10 +93,7 @@ type Search = Promise<{
   week?: string;
   view?: string;
   month?: string;
-  // Mobile day view: the selected day. Anchors the loaded week to the week
-  // containing that day; desktop still renders that whole week unchanged.
   day?: string;
-  // HON-48 sidebar: the practitioner selection (view-only; lib/calendar/practitioner-selection.ts).
   people?: string;
   rebook?: string;
 }>;
@@ -121,15 +113,11 @@ export default async function CalendarPage({
 }: {
   searchParams: Search;
 }) {
-  // Measurement only (perf/route-timing-baseline).
   const { practitioner, studio } = await timed("calendar.identity", () =>
     requirePractitionerWithStudio(),
   );
-  const timeFormat = resolveTimeFormat(studio); // 0109: 12h/24h display pref
-  const isOwner = practitioner.role === "owner"; // PR C: owner-only block editing
-  // Owner-only link to the practitioner-assignment review, hidden for a solo owner with nothing to review (see review-link.ts).
-  // Started HERE and awaited only where the toolbar is drawn (V-1b option A): the check overlaps the week/month/day loads instead of
-  // preceding them, so the Calendar's first byte no longer waits for it. A thrown read fails toward SHOWING, like the helper itself.
+  const timeFormat = resolveTimeFormat(studio);
+  const isOwner = practitioner.role === "owner";
   const reviewAssignmentsHref: Promise<string | undefined> = isOwner
     ? shouldShowReviewLink(studio.id).then(
         (show) => (show ? "/calendar/check-practitioner" : undefined),
@@ -149,18 +137,11 @@ export default async function CalendarPage({
   }
   let view = parseView(params.view);
 
-  // HON-48 (Sam decision 17): a team studio opens on the Day view; the rule and
-  // its reasons are in ./initial-view.ts. Only an entry with no calendar
-  // parameter is affected, so every explicit link keeps its meaning.
   if (isInitialCalendarEntry(params) && studio.practitioner_capacity_enabled === true) {
     const active = await getPractitionersForStudio(studio.id);
     if (isTeamCalendar(true, active)) view = "day";
   }
 
-  // The week view continues to default to the current week unless a
-  // ?week= is provided. The month view is gated on `view === "month"`
-  // and uses its own ?month= anchor; the two states are independent
-  // so a week-tab click never resets a month anchor and vice versa.
   if (view === "day") {
     return renderTeamDayView({
       rebook,
@@ -184,9 +165,6 @@ export default async function CalendarPage({
       today,
       monthParam: params.month,
       dayParam: params.day,
-      // Pass the same week anchor through so the Week tab in the
-      // header carries the practitioner's last week context (or
-      // defaults to today when missing).
       lastWeekParam: params.week,
       rebookId: params.rebook,
       peopleParam: params.people,
@@ -197,23 +175,14 @@ export default async function CalendarPage({
     });
   }
 
-  // Anchor the loaded week. A ?day= (from the mobile day view) wins and loads
-  // the week CONTAINING that day; existing ?week= links are unchanged; else the
-  // current week. Desktop always renders the resolved 7-day week either way.
   const weekStartParam = params.day ?? params.week ?? startOfWeek(today);
   const weekStart = startOfWeek(weekStartParam);
   const weekEnd = addDays(weekStart, 6);
-  // Mobile day view's initial selected day: the ?day= if present, else today
-  // when it's in the loaded week, else the week's first day.
   const initialSelectedDate =
     params.day ?? (today >= weekStart && today <= weekEnd ? today : weekStart);
 
-  // The same range the change probe fingerprints (lib/calendar/calendar-load-range.ts), so the two cannot disagree.
   const { startUtc, endUtc } = calendarLoadRange("week", weekStart, studio.timezone);
 
-  // Week-view domain window. Bracketed rather than wrapped so the parallel
-  // wave below keeps its exact shape and indentation — this PR measures the
-  // calendar, it does not restructure it.
   const domain = startPerfSpan("calendar.domain");
   const [
     appointments,
@@ -237,22 +206,12 @@ export default async function CalendarPage({
     ),
     getActiveServices(studio.id),
     getClientsForStudio(studio.id),
-    // Studio-scoped availability rows for the calendar's neutral tint,
-    // projected by effective scope below; never feeds booking math.
     getAvailabilityDefaults(studio.id),
-    // Read-only per-date availability overrides for the visible week,
-    // used with weekday defaults to resolve common hours without collapsing
-    // different practitioner schedules into one studio-wide state.
     getOverridesForRange(studio.id, weekStart, weekEnd),
-    // Loaded for every studio: the Day tab needs the active count even with capacity off.
     getPractitionersForStudio(studio.id),
-    // Time insights only: appointments that began before the period and run into it (same read,
-    // same scope as the view; never drawn).
     getBoundaryCrossingAppointments(studio.id, startUtc),
   ]);
   domain.end();
-  // HON-48: what THIS render was drawn from, so the screen can ask the server whether it changed instead of refreshing on a
-  // timer. Computed from the rows just loaded (no extra read), before any selection or filtering narrows them.
   const changeProbe = {
     view: "week" as const,
     anchor: weekStart,
@@ -264,8 +223,6 @@ export default async function CalendarPage({
     }),
   };
 
-  // Sidebar selection: view-only. It narrows which already-loaded appointments are DRAWN; the
-  // availability, blocks and every action below are untouched.
   const sidebar = buildSidebarModel(activePractitioners, params.people);
   const visibleAppointments = filterBySelection(appointments, sidebar.selection);
   const insights = buildTimeInsights({
@@ -276,13 +233,8 @@ export default async function CalendarPage({
     practitioners: sidebar.practitioners,
   });
 
-  // This combined view may show shared hours, never one arbitrary person's
-  // row. A date with different effective schedules stays neutral and keeps
-  // recurring breaks visible. No booking query/authority is changed.
   const availabilityForDate = (date: string, dayOfWeek: number) => resolveCalendarDayAvailability({
     date, dayOfWeek, defaults: availabilityDefaults, overrides: availabilityOverrides,
-    // 0417: the shared tint compares each practitioner's OWN hours whenever they
-    // apply (capacity OR the owner's practitioner-hours switch).
     capacityEnabled: practitionerHoursOn(studio),
     activePractitionerIds: (practitionerHoursOn(studio) ? activePractitioners : []).map((p) => p.id),
   });
@@ -290,9 +242,6 @@ export default async function CalendarPage({
     return availabilityForDate(date, dow).closedDay;
   }
 
-  // The drawer only needs the small subset used for search + display. We
-  // strip out timestamps, intake fields, and notes so the RSC payload sent
-  // to the client tree stays compact even on studios with many clients.
   const drawerClients = clients.map((c) => ({
     id: c.id,
     name: c.name,
@@ -301,26 +250,17 @@ export default async function CalendarPage({
     pronouns: c.pronouns,
   }));
 
-  // BLOCK-SCOPE F3: who each block closes time for, under capacity only.
   const blockScopeNames = blockScopeNamesFor(studio.practitioner_capacity_enabled === true, activePractitioners);
 
   const prevWeek = addDays(weekStart, -7);
   const nextWeek = addDays(weekStart, 7);
 
-  // Return context for appointment-detail links: send the practitioner back to
-  // THIS week view/date when they return from an appointment (not today).
   const returnTo = buildCalendarReturnParams({ view: "week", week: weekStart });
 
   const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
 
-  // Group appointments by their local date in the studio timezone.
   const byDate = new Map<string, AppointmentWithPractitionerColor[]>();
   for (const a of visibleAppointments) {
-    // Show confirmed, completed, and no-show appointments on the grid.
-    // Only cancelled appointments are hidden (their slot is freed). Previously
-    // every non-confirmed status was dropped, which made completed and
-    // no-show appointments disappear from the calendar. Display-only: slot
-    // availability still gates on confirmed via the booking engine.
     if (a.status === "cancelled") continue;
     const localDate = localDateString(new Date(a.starts_at), studio.timezone);
     const arr = byDate.get(localDate) ?? [];
@@ -328,9 +268,6 @@ export default async function CalendarPage({
     byDate.set(localDate, arr);
   }
 
-  // Map each blocked date to its blockout reason (first blockout covering the
-  // date wins) so the week overlay can show the reason instead of bare
-  // "Blocked". Presence in the map = blocked; the value may be null (no reason).
   const blockoutReasonByDate = new Map<string, string | null>();
   for (const b of blockouts) {
     for (let d = b.starts_on; d <= b.ends_on; d = addDays(d, 1)) {
@@ -338,9 +275,6 @@ export default async function CalendarPage({
     }
   }
 
-  // Group timed blocks by their local date in studio tz, same as
-  // appointments. A block straddling local midnight is rendered on
-  // its starting day.
   const timedBlocksByDate = new Map<string, StudioTimedBlock[]>();
   for (const tb of liveScopedRows(studio.practitioner_capacity_enabled === true, timedBlocks)) {
     const localDate = localDateString(new Date(tb.starts_at), studio.timezone);
@@ -349,7 +283,6 @@ export default async function CalendarPage({
     timedBlocksByDate.set(localDate, arr);
   }
 
-  // Same grouping for recurring break occurrences.
   const recurringByDate = new Map<string, RecurringBreakOccurrenceWithRule[]>();
   for (const occ of liveScopedRows(studio.practitioner_capacity_enabled === true, recurringOccurrences)) {
     const localDate = localDateString(new Date(occ.starts_at), studio.timezone);
@@ -358,9 +291,6 @@ export default async function CalendarPage({
     recurringByDate.set(localDate, arr);
   }
 
-  // Per-day slices of the SAME loaded week data for the mobile day view, no
-  // new query, no divergent status/tz rules (identical maps the desktop grid
-  // uses). Passed as plain JSON to the client CalendarMobileDayView.
   const mobileDays: MobileDayData[] = days.map((date, i) => ({
     date,
     weekdayShort: weekdayLabel(i),
@@ -404,9 +334,8 @@ export default async function CalendarPage({
         rebookId: params.rebook, rebook: rebookSource, clientName: drawerClients.find((c) => c.id === rebookSource?.clientId)?.name }}
     >
     <div className="flex flex-col gap-6">
-      {/* Google/Apple-style toolbar. Week-scoped step nav (Today/‹/›) is
-          desktop-only: on mobile the PR #380 day view owns day navigation, so
-          these week controls would be redundant. */}
+      {
+}
       <CalendarToolbar
         rebook={rebook}
         view="week"
@@ -430,8 +359,8 @@ export default async function CalendarPage({
       <CalendarOpeningBooking date={initialSelectedDate} clientId={rebookSource?.clientId} clients={drawerClients}
         services={services} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
         capacityEnabled={studio.practitioner_capacity_enabled === true} viewer={{id: practitioner.id, name: practitioner.display_name}} />
-      {/* Only the By practitioner week, which has no time grid. The time grid has its own date-aware Block time (the drag on a
-          desktop, the "+" on a phone, which follows the day chosen there); a button here would keep the day the page loaded on. */}
+      {
+}
       <CalendarBlockTime key={initialSelectedDate} showTrigger={byPractitioner} date={initialSelectedDate} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner} currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
       {multiPersonWeek && <nav aria-label="Week layout" className="flex w-fit gap-1 rounded-lg bg-neutral-100 p-1 text-sm">
         {[{ label: "By practitioner", grid: false }, { label: "Time grid", grid: true }].map(({ label, grid }) => {
@@ -449,17 +378,10 @@ export default async function CalendarPage({
         </p>
       )}
 
-      {/* Layout (PR B): the calendar body scrolls INTERNALLY: the grid is a
-          fixed 1020px, so without a height bound it forced the whole page to
-          scroll. max-h + overflow-y-auto keeps it within the viewport; the
-          day-of-week header stays sticky at the top and the time rail stays
-          sticky at the left (so hour labels remain visible while scrolling
-          across days on mobile). Drag/positioning math is viewport-relative
-          (getBoundingClientRect) and unaffected. */}
-      {/* Mobile primary surface (PR: mobile calendar redesign): a single-day
-          vertical timeline. Replaces the sideways-scrollable 7-day grid on
-          small screens. Reuses the same loaded week data + the existing
-          drawers. Self-gates with md:hidden. */}
+      {
+}
+      {
+}
       {sidebar.selection.mode === "none" ? (
         <EmptySelection />
       ) : byPractitioner ? (
@@ -485,12 +407,9 @@ export default async function CalendarPage({
         timeGrid={explicitTimeGrid}
       />
 
-      {/* Desktop/tablet keep the existing week grid, untouched, at md+. */}
-      {/* PR B: desktop week body = ONE clean vertical scroll. The columns are
-          minmax(0,1fr) so they always flex to fit the container width, no
-          horizontal scroll and no min-width forcing on desktop. Sticky day
-          header + sticky time rail + the 1px=1min positioning math are
-          unchanged. */}
+      {}
+      {
+}
       <CalendarScrollArea period={weekStart} firstHour={firstVisibleHour(mobileDays, studio.timezone)} className="hidden max-h-[calc(100dvh-13rem)] overflow-y-auto rounded-xl border border-neutral-200 bg-white shadow-sm md:block dark:border-neutral-800 dark:bg-neutral-950">
         <div>
           <div className="sticky top-0 z-20 grid grid-cols-[60px_repeat(7,_minmax(0,1fr))] border-b border-neutral-200 bg-neutral-50 dark:border-neutral-800 dark:bg-neutral-900">
@@ -500,29 +419,17 @@ export default async function CalendarPage({
               return (
                 <div
                   key={date}
-                  // Test hook for the Sunday-start invariant. The weekday
-                  // label is rendered from the COLUMN INDEX (`weekdayLabel(i)`)
-                  // while the column's data comes from `date`, so the two only
-                  // agree while days[0] is a Sunday. Exposing the date beside
-                  // the label lets the browser assert that agreement directly,
-                  // instead of trusting a header that would keep saying "Sun"
-                  // even if the underlying week started on a Monday.
                   data-testid="week-day-header"
                   data-date={date}
                   className={
                     "border-l border-neutral-300 px-3 py-2.5 dark:border-neutral-700" +
-                    // Today's header cell: PR #194 (Chloe iPad feedback)
-                    // strengthened the tint and added a top accent bar
-                    // so the current day is unmistakable on washed-out
-                    // tablet screens. Still calm: one band, no badge.
                     (isToday
                       ? " border-t-[3px] border-t-sky-600 bg-sky-200 dark:border-t-sky-400 dark:bg-sky-900/60"
                       : "")
                   }
                 >
-                  {/* Two-line Google/Fresha header: weekday over date.
-                      Today gets a subtle text accent + faint sky tint, no
-                      ring, no badge, no extra height. */}
+                  {
+}
                   <div
                     className={
                       "text-[11px] uppercase tracking-wide " +
@@ -548,23 +455,11 @@ export default async function CalendarPage({
             })}
           </div>
 
-          {/* Body grid. Time rail uses the calendar's OWN positioning
-              model: a relative, explicit-height column with each hour
-              label absolutely positioned at its top offset, exactly how
-              DayColumn places its grid lines and event cards. The earlier
-              flow-based rail (block cells relying on grid-row stretch)
-              rendered blank in production three times despite correct
-              markup; absolute positioning removes the dependency on
-              grid-row stretch entirely. Row math is unchanged:
-              top = (h - HOUR_START) * 2 * ROW_HEIGHT_PX lines each label
-              up with the DayColumn hour boundaries. */}
+          {
+}
           <div className="grid grid-cols-[60px_repeat(7,_minmax(0,1fr))]">
-            {/* Time rail: sticky-left so hour labels stay visible while
-                scrolling across days on mobile. `sticky` (not `relative`) still
-                establishes the positioning context the absolute hour labels
-                rely on, so their top offsets are unchanged. z-30 keeps the rail
-                above day-column cards (z-5/6) + now-line (z-20) as columns
-                scroll under it. */}
+            {
+}
             <div
               className="sticky left-0 z-30 border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
               style={{ height: GRID_HEIGHT }}
@@ -623,20 +518,6 @@ export default async function CalendarPage({
   );
 }
 
-// -----------------------------------------------------------------
-// Month view path.
-// -----------------------------------------------------------------
-// Separate render function so the week-view code above stays a
-// straight-line render that mirrors the pre-PR shape. The month
-// view shares the same auth / studio resolution as the week view
-// (already done in the caller) but loads a different appointment
-// range and uses its own grouping helper.
-//
-// Closed-day resolution uses the SAME scope projection as the week view;
-// different effective schedules never imply a shared closed day. The
-// month view only renders the closed pill in-month so spillover
-// days don't get a distracting bottom-right "Closed" tag.
-
 async function renderMonthView(opts: {
   rebook: DashboardRebook | null;
   studio: { id: string; timezone: string; practitioner_capacity_enabled?: boolean };
@@ -648,9 +529,7 @@ async function renderMonthView(opts: {
   peopleParam: string | undefined;
   rebookId?: string;
   isOwner: boolean;
-  /** The viewer's practitioner id when a first visit should open on their own column (null for an owner). */
   ownFirstId: string | null;
-  /** The viewer's practitioner id (an owner has one too): scopes the stored selection to the viewer. */
   viewerId: string;
   reviewAssignmentsHref: Promise<string | undefined>;
 }) {
@@ -664,18 +543,8 @@ async function renderMonthView(opts: {
   const prevMonth = firstOfPreviousMonthString(monthAnchor);
   const nextMonth = firstOfNextMonthString(monthAnchor);
 
-  // Visible appointment range: the 42-cell grid usually spans from a
-  // Sunday in the previous month to a Saturday in the next month. We
-  // load appointments for the whole month (not the spillover days)
-  // because the month view's main job is to surface "what's on this
-  // month"; the spillover days are shown for orientation and only
-  // get appointments when they happen to also be in the studio month
-  // we loaded. This is intentional; spillover counts come from the
-  // month load itself when applicable, not from extra queries.
   const { startUtc, endUtc } = calendarLoadRange("month", monthAnchor, studio.timezone);
 
-  // Month-view domain window. Same span name as the week view: the two paths
-  // are mutually exclusive, so one request records exactly one of them.
   const domain = startPerfSpan("calendar.domain");
   const [
     appointments,
@@ -694,11 +563,7 @@ async function renderMonthView(opts: {
       endUtc.toISOString(),
     ),
     getAvailabilityDefaults(studio.id),
-    // Read-only per-date overrides for the month so the muted
-    // "Closed" tint resolves the same way the week view does.
     getOverridesForRange(studio.id, monthAnchor, monthEnd),
-    // Blocked-time sources for the month, same as the week view, so the
-    // month grid shows blocked-time indicators (Chloe pilot feedback).
     getBlockouts(studio.id),
     getTimedBlocksForRange(studio.id, startUtc.toISOString(), endUtc.toISOString()),
     getRecurringBreakOccurrencesForRange(
@@ -706,16 +571,11 @@ async function renderMonthView(opts: {
       startUtc.toISOString(),
       endUtc.toISOString(),
     ),
-    // Loaded for every studio: the Day tab needs the active count even with capacity off.
     getPractitionersForStudio(studio.id),
     getActiveServices(studio.id),
-    // Time insights only: appointments that began before the period and run into it (same read,
-    // same scope as the view; never drawn).
     getBoundaryCrossingAppointments(studio.id, startUtc),
   ]);
   domain.end();
-  // HON-48: what THIS render was drawn from, so the screen can ask the server whether it changed instead of refreshing on a
-  // timer. Computed from the rows just loaded (no extra read), before any selection or filtering narrows them.
   const changeProbe = {
     view: "month" as const,
     anchor: monthAnchor,
@@ -727,10 +587,8 @@ async function renderMonthView(opts: {
     }),
   };
 
-  // Sidebar selection: view-only, narrows the chips drawn (blocked time and closures still show).
   const sidebar = buildSidebarModel(activePractitioners, peopleParam);
   const visibleAppointments = filterBySelection(appointments, sidebar.selection);
-  // The calendar month ONLY: the grid's spill-over days belong to the neighbouring months.
   const insights = buildTimeInsights({
     appointments: [...appointments, ...boundaryCrossers],
     period: insightPeriod(startUtc, endUtc),
@@ -740,7 +598,6 @@ async function renderMonthView(opts: {
   });
 
   const availabilityForDate = (dateStr: string) => {
-    // Sunday-start dow consistent with the week view's mapping.
     const [y, m, d] = dateStr.split("-").map(Number);
     const dow = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
     return resolveCalendarDayAvailability({
@@ -792,9 +649,8 @@ async function renderMonthView(opts: {
         rebookId: opts.rebookId, rebook: await getCalendarRebookSource(studio.id, opts.rebookId) }}
     >
     <div className="flex flex-col gap-6">
-      {/* Same Google/Apple-style toolbar as the week view, for coherent
-          switching. Month step nav stays visible on all sizes (mobile month
-          has no separate day-nav). */}
+      {
+}
       <CalendarToolbar
         rebook={rebook}
         view="month"
@@ -846,19 +702,6 @@ async function renderMonthView(opts: {
   );
 }
 
-// -----------------------------------------------------------------
-// Team day view path (HON-48).
-// -----------------------------------------------------------------
-// One column per working practitioner for one studio-local date, each under a
-// header bar in that practitioner's colour. It runs the SAME studio-scoped
-// reads as the week view over a one-day window, so it shows exactly the
-// schedules the week view already shows this viewer, no more. Each column is
-// the week grid's own DayColumn fed that practitioner's appointments, their
-// own and studio-wide blocks and breaks, and their own hours, so off-hours,
-// breaks and blocks grey in their own column and no-shows keep the styling
-// #1082/#1088 shipped. A studio that is not a team calendar is sent to the
-// week view for the same date.
-
 async function renderTeamDayView(opts: {
   rebook: DashboardRebook | null;
   studio: { id: string; timezone: string; practitioner_capacity_enabled?: boolean };
@@ -905,13 +748,9 @@ async function renderTeamDayView(opts: {
     getAvailabilityDefaults(studio.id),
     getOverridesForRange(studio.id, date, date),
     getPractitionersForStudio(studio.id),
-    // Time insights only: appointments that began before the period and run into it (same read,
-    // same scope as the view; never drawn).
     getBoundaryCrossingAppointments(studio.id, startUtc),
   ]);
   domain.end();
-  // HON-48: what THIS render was drawn from, so the screen can ask the server whether it changed instead of refreshing on a
-  // timer. Computed from the rows just loaded (no extra read), before any selection or filtering narrows them.
   const changeProbe = {
     view: "day" as const,
     anchor: date,
@@ -927,8 +766,6 @@ async function renderTeamDayView(opts: {
     redirect(withDashboardRebook(`/calendar?day=${date}`, rebook));
   }
 
-  // Sidebar selection: view-only. Columns exist only for the selected practitioners; everyone
-  // selected is the unchanged day (former-practitioner and unassigned columns included).
   const sidebar = buildSidebarModel(activePractitioners, peopleParam);
   const shownPractitioners = selectedPractitioners(activePractitioners, sidebar.selection);
   const shownAppointments = filterBySelection(appointments, sidebar.selection);
@@ -963,8 +800,6 @@ async function renderTeamDayView(opts: {
     pronouns: c.pronouns,
   }));
   const returnTo = buildCalendarReturnParams({ view: "day", day: date });
-  // A studio-wide block sits in EVERY column labelled "All practitioners"; a
-  // scoped one sits only in its own column (lib/calendar/team-day.ts).
   const blockScopeNames = blockScopeNamesFor(capacityEnabled, activePractitioners);
   const gridColumns = teamDayGridTemplate(columns.length);
 
@@ -1015,10 +850,8 @@ async function renderTeamDayView(opts: {
         </p>
       )}
 
-      {/* One scroll box in both directions: practitioner columns keep a
-          readable minimum width, so on a phone the columns scroll sideways
-          inside the box (never the page) under a sticky header row and a
-          sticky time rail. Positioning is the week grid's 1px = 1min. */}
+      {
+}
       <CalendarScrollArea
         period={date}
         firstHour={firstVisibleHour(columns, studio.timezone)}
@@ -1045,11 +878,8 @@ async function renderTeamDayView(opts: {
             ))}
           </div>
           <div className="grid" style={{ gridTemplateColumns: gridColumns }}>
-            {/* z-[15]: above the z-10 cards it slides over sideways, below the
-                z-20 header row. The header row is its own stacking context, so
-                its corner cell's z-30 counts only inside that row; a z-30 rail
-                outranked the whole row and painted the hour scrolled under the
-                header (6 AM) over the corner cell (HON-48 follow-up). */}
+            {
+}
             <div
               className="sticky left-0 z-[15] border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
               style={{ height: GRID_HEIGHT }}
@@ -1099,8 +929,6 @@ async function renderTeamDayView(opts: {
                   teamColumn={{
                     practitionerId: c.practitionerId,
                     name: c.name,
-                    // The practitioner's own colour marks their OWN working hours in the column
-                    // body (HON-48, Sam 4 Dec); the neutral tint keeps the window booking uses.
                     accentClass: c.headerBgClass,
                     workingHours: c.hours.window,
                     unenforced: [
@@ -1111,7 +939,6 @@ async function renderTeamDayView(opts: {
                         id: o.id, label: displayRecurringBreakLabel(o.rule?.label), starts_at: o.starts_at, ends_at: o.ends_at,
                       })),
                     ],
-                    // Owners book anyone active, a member only themselves, capacity on or off.
                     allowCreate: teamColumnAllowsCreate({
                       active: c.active,
                       isOwner,
@@ -1136,7 +963,6 @@ async function renderTeamDayView(opts: {
   );
 }
 
-// Everything unchecked: say so, never silently show everyone.
 function EmptySelection() {
   return (
     <p
@@ -1149,8 +975,6 @@ function EmptySelection() {
   );
 }
 
-// The practitioner's colour lives on the header bar, with the name always
-// printed on it, so colour is never the only way to tell columns apart.
 function TeamDayColumnHeader({
   column,
   timeFormat,
@@ -1158,11 +982,6 @@ function TeamDayColumnHeader({
   column: TeamDayColumn;
   timeFormat: TimeFormat;
 }) {
-  // HON-48 (Sam, 4 Dec): the practitioner's OWN hours, capacity on or off. A
-  // column with no personal row shows the studio's hours and says so; where
-  // booking follows the studio's hours instead (capacity off, retained personal
-  // rows), a second line says that, so the header never promises a window
-  // booking does not use (DESIGN LAW 8).
   const own = column.hours.window;
   const hours = !column.active
     ? column.practitionerId === null
@@ -1183,11 +1002,8 @@ function TeamDayColumnHeader({
       data-color={column.colorLabel}
       className={`min-w-0 border-l border-neutral-300 px-3 py-2 dark:border-neutral-700 ${column.headerBgClass} ${column.headerTextClass}`}
     >
-      {/* HON-48 follow-up (Sam, 4 Dec): five columns share the box at a 12rem
-          minimum, so nothing here is cut with an ellipsis. The name wraps to two
-          lines (its title carries it too), and "Studio hours" and the booking
-          note each take their own line, so a column is never told apart by its
-          initials alone. */}
+      {
+}
       <div className="flex min-w-0 items-start gap-2">
         <span
           aria-hidden="true"

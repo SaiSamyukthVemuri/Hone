@@ -2,28 +2,18 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, closePool } from "./helpers/harness";
 import { dropSynthStudio, seedStudioWideOpenAllWeek, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
-
-// HON-48 slice 1b (0417): the owner's practitioner-hours switch. With capacity
-// OFF and the switch ON, every SQL reader that decides a practitioner's window
-// uses that practitioner's own hours, and every reader agrees on the bookable
-// times. Reservations stay keyed to the studio (no parallel bookings), and
-// blocks and breaks stay studio-wide. The TypeScript readers are proved on the
-// same rows in tests/lib/booking/practitioner-hours-switch.test.ts.
-
 let B: SynthStudio;
 let serviceId: string;
 const owner = () => B.practitioners[0].practitionerId;
 const p1 = () => B.practitioners[1].practitionerId;
 const p2 = () => B.practitioners[2].practitionerId;
-const DATE = "2031-09-15"; // a Monday
+const DATE = "2031-09-15";
 const DOW = 1;
 const T = (hhmm: string) => `${DATE}T${hhmm}:00.000Z`;
 const plus30 = (hhmm: string) => new Date(Date.parse(T(hhmm)) + 30 * 60000).toISOString();
 const hash64 = () => (randomUUID() + randomUUID()).replace(/-/g, "");
-
 beforeEach(async () => {
   B = await seedSynthStudioB();
-  // Capacity OFF (the default), UTC, no buffer.
   await adminQuery(`update public.studios set timezone = 'UTC', buffer_minutes = 0 where id = $1`, [B.studioId]);
   const svc = await adminQuery(
     `insert into public.services (id, studio_id, name, default_duration_minutes, price_cents, active)
@@ -39,7 +29,6 @@ afterEach(async () => {
 afterAll(async () => {
   await closePool();
 });
-
 const one = (sql: string, args: unknown[]) => adminQuery(sql, args).then((r) => r.rows[0].r as string);
 const setSwitch = (actor: string, enabled: boolean) =>
   one(`select public.set_practitioner_hours_enabled($1,$2,$3) r`, [B.studioId, actor, enabled]);
@@ -61,9 +50,7 @@ const book = (target: string, hhmm: string) =>
     `select result from public.create_internal_appointment_v2($1,$2,$3,$4,$5,$6::timestamptz,$7,null,null,false)`,
     [B.studioId, owner(), target, B.clientId, serviceId, T(hhmm), hash64()],
   ).then((r) => r.rows[0].result as string, (e: { code?: string }) => `error:${e.code}`);
-
 const HALF_HOURS = Array.from({ length: 24 }, (_, i) => `${String(7 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`);
-
 describe("0417 — the owner's practitioner-hours switch", () => {
   it("is OFF by default; only the owner can turn it on; with it off a practitioner's hours cannot be saved", async () => {
     const flag = await adminQuery(`select practitioner_hours_enabled f from public.studios where id=$1`, [B.studioId]);
@@ -72,17 +59,11 @@ describe("0417 — the owner's practitioner-hours switch", () => {
     expect(await setSwitch(p1(), true)).toBe("not_authorized");
     expect(await setSwitch(owner(), true)).toBe("ok");
     expect(await myHours(p1(), p1())).toBe("ok");
-    // The 0414 rule still holds: not a colleague's.
     expect(await myHours(p1(), p2())).toBe("not_authorized");
   });
-
   it("parity: staff booking, the public practitioner path and public reschedule accept exactly the practitioner's own hours", async () => {
     expect(await setSwitch(owner(), true)).toBe("ok");
     expect(await myHours(p1(), p1())).toBe("ok");
-    // The public page offers a grid of starts (0209's smart candidates), all
-    // inside P1's own 10:00-14:00 window; the commands accept a time exactly
-    // when it is inside that window, and the public command exactly what the
-    // page offers.
     const offered = await candidates(p1());
     expect(offered[0]).toBe("10:00");
     expect(offered.every((t) => t >= "10:00" && t <= "13:30")).toBe(true);
@@ -94,23 +75,19 @@ describe("0417 — the owner's practitioner-hours switch", () => {
       if (!inWindow) expect(r, `reschedule ${hhmm}`).not.toBe("ok");
       if (offered.includes(hhmm)) expect(r, `reschedule ${hhmm}`).toBe("ok");
     }
-    // A practitioner with no own rows inherits the studio's hours everywhere.
     const p2Offered = await candidates(p2());
     expect(p2Offered[0]).toBe("09:00");
     expect(p2Offered.some((t) => t >= "14:00")).toBe(true);
     expect(await internal(p2(), "09:00")).toBe("ok");
   });
-
   it("bookings stay studio-wide: no parallel bookings while capacity is off", async () => {
     expect(await setSwitch(owner(), true)).toBe("ok");
     expect(await book(p1(), "10:00")).toBe("created");
     expect(await book(p2(), "10:00")).not.toBe("created");
-    // And the window is enforced for the booked practitioner.
-    expect(await book(p1(), "09:00")).toBe("created"); // p1 has no own rows yet: studio hours
+    expect(await book(p1(), "09:00")).toBe("created");
     expect(await myHours(p1(), p1(), "12:00", "16:00")).toBe("ok");
     expect(await book(p1(), "11:00")).not.toBe("created");
   });
-
   it("blocks and breaks stay studio-wide: a practitioner-scoped break is still refused without capacity", async () => {
     expect(await setSwitch(owner(), true)).toBe("ok");
     await expect(
@@ -120,7 +97,6 @@ describe("0417 — the owner's practitioner-hours switch", () => {
       ),
     ).rejects.toMatchObject({ code: "42501" });
   });
-
   it("turning the switch OFF keeps the saved hours but every reader ignores them again", async () => {
     expect(await setSwitch(owner(), true)).toBe("ok");
     expect(await myHours(p1(), p1())).toBe("ok");
@@ -132,10 +108,8 @@ describe("0417 — the owner's practitioner-hours switch", () => {
     expect(offered.some((t) => t >= "14:00")).toBe(true);
     expect(await publicV2(p1(), "09:00")).toBe("ok");
     expect(await reschedule(p1(), "09:00")).toBe("ok");
-    // Capacity-off staff booking has no DB window check, exactly as before 0417.
     expect(await internal(p1(), "07:00")).toBe("ok");
   });
-
   it("off -> on round trip (5 Dec): saved hours and days off survive OFF, owner edits to studio hours do not touch them, and ON restores them", async () => {
     const DAY_OFF = "2031-09-16";
     const personalRows = () =>
@@ -155,9 +129,7 @@ describe("0417 — the owner's practitioner-hours switch", () => {
     ).toBe("ok");
     const before = await personalRows();
     expect(before).toHaveLength(2);
-
     expect(await setSwitch(owner(), false)).toBe("ok");
-    // The owner reshapes the studio's own hours while individual hours are off.
     expect(
       await one(`select public.upsert_availability_day_locked($1,$2,null,$3,true,'08:00'::time,'18:00'::time) r`, [B.studioId, owner(), DOW]),
     ).toBe("ok");
@@ -165,12 +137,11 @@ describe("0417 — the owner's practitioner-hours switch", () => {
       await one(`select public.upsert_availability_override_locked($1,$2,null,$3::date,true,'11:00'::time,'16:00'::time,null) r`, [B.studioId, owner(), DAY_OFF]),
     ).toBe("ok");
     expect(await personalRows()).toEqual(before);
-    expect((await candidates(p1()))[0]).toBe("08:00"); // OFF: the studio's (new) hours
-
+    expect((await candidates(p1()))[0]).toBe("08:00");
     expect(await setSwitch(owner(), true)).toBe("ok");
     expect(await personalRows()).toEqual(before);
     const back = await candidates(p1());
-    expect(back[0]).toBe("10:00"); // ON: p1's own 10:00-14:00 again
+    expect(back[0]).toBe("10:00");
     expect(back.every((t) => t >= "10:00" && t <= "13:30")).toBe(true);
     expect(await publicV2(p1(), "08:00")).not.toBe("ok");
     expect(await publicV2(p1(), "10:00")).toBe("ok");
@@ -178,9 +149,8 @@ describe("0417 — the owner's practitioner-hours switch", () => {
       `select count(*)::int n from public.public_booking_slot_candidates_for_practitioner($1,$2::date,30,$3)`,
       [B.studioId, DAY_OFF, p1()],
     );
-    expect(dayOff.rows[0].n).toBe(0); // the saved day off is in force again
+    expect(dayOff.rows[0].n).toBe(0);
   });
-
   it("public reschedule: the membership gate offers exactly the validator's window, also when the practitioner works LONGER than the studio", async () => {
     expect(await setSwitch(owner(), true)).toBe("ok");
     expect(await myHours(p1(), p1(), "08:00", "18:00")).toBe("ok");
@@ -193,7 +163,6 @@ describe("0417 — the owner's practitioner-hours switch", () => {
     expect(await reschedule(p1(), "08:00")).toBe("ok");
     expect(await reschedule(p1(), "07:30")).not.toBe("ok");
   });
-
   it("a time-only move of an inactive practitioner's appointment reads that practitioner's own window (as the move loader offers it)", async () => {
     expect(await setSwitch(owner(), true)).toBe("ok");
     expect(await myHours(p1(), p1())).toBe("ok");
@@ -201,7 +170,6 @@ describe("0417 — the owner's practitioner-hours switch", () => {
     expect(await internal(p1(), "10:00")).toBe("ok");
     expect(await internal(p1(), "09:00")).not.toBe("ok");
   });
-
   it("new functions are service_role only", async () => {
     for (const fn of ["public.studio_practitioner_hours_on(uuid)", "public.set_practitioner_hours_enabled(uuid, uuid, boolean)"]) {
       const r = await adminQuery(

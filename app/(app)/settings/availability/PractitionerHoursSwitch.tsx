@@ -3,14 +3,9 @@
 import { useState, useTransition } from "react";
 import { setPractitionerHoursEnabledAction } from "./actions";
 
-// HON-48 slice 1b (0417): the owner's switch for individual practitioner hours
-// without capacity mode. Shown only while capacity mode is off.
-// `savedHoursKept`: personal hours are saved while the switch is off (5 Dec),
-// so the owner is told they are kept and come back when it is turned on.
 export function PractitionerHoursSwitch({ enabled, savedHoursKept = false }: { enabled: boolean; savedHoursKept?: boolean }) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
-  // Shown at once; put back if the save is refused.
   const [on, setOn] = useState(enabled);
 
   function toggle(next: boolean) {

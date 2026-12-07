@@ -31,9 +31,6 @@ import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { practitionerHoursOn, savedPersonalHoursExist } from "@/lib/booking/practitioner-hours";
 import { PractitionerHoursSwitch } from "./PractitionerHoursSwitch";
 
-// Flatten the loaded directory into the plain, RSC-serializable shapes the
-// client scope controls take (an array of selectable actives + a lookup record
-// for labelling existing sources, active OR inactive).
 function toScopeProps(dir: PractitionerDirectory): {
   selectable: ScopeSelectable[];
   directory: ScopeDirectory;
@@ -104,30 +101,17 @@ export default async function AvailabilitySettingsPage({
   const ninetyDaysOut = addDays(today, 90);
   const nowIso = new Date().toISOString();
   const capacityOn = studio.practitioner_capacity_enabled === true;
-  // 0417: per-practitioner HOURS apply with capacity OR the owner's switch.
-  // Blocks and breaks stay capacity-only.
   const hoursOn = practitionerHoursOn(studio);
   const hoursSwitch = capacityOn ? null : <PractitionerHoursSwitch enabled={hoursOn} />;
 
-  // ---- Flag OFF: byte-for-byte the existing studio-wide experience. This path
-  // never queries practitioner_id / any 0135-only column (getAvailability* use
-  // `select *` and no per-practitioner rows exist while the flag is off). ----
   if (!hoursOn) {
-    // Rollback-safe: load ONLY studio-wide rows (practitioner_id IS NULL). A
-    // studio that was enabled then disabled retains practitioner rows; those
-    // must never leak into the studio-wide editor. The safe loader falls back
-    // to the legacy query only if the 0135 column is genuinely absent.
     const supabase = await createClient();
     const legacyScope: ScopeLoad = { mode: "legacy" };
-    // HON-48 (5 Dec): the one read here that names practitioner_id is a count
-    // for the "saved hours are kept" line; it answers false on any read error.
     const [defaults, overrides, blockouts, recurringRules, timedBlocks, savedKept] =
       await Promise.all([
         studioWideDefaults(supabase, studio.id),
         studioWideOverrides(supabase, studio.id, today, ninetyDaysOut),
         getBlockouts(studio.id),
-        // Legacy shows studio-wide sources ONLY: a retained scoped rule/block
-        // from a prior enable→disable cycle must stay hidden and dormant.
         getScopedRecurringBreakRulesSafe(supabase, studio.id, legacyScope),
         getScopedUpcomingTimedBlocksSafe(supabase, studio.id, nowIso, legacyScope),
         savedPersonalHoursExist(supabase, studio.id, null, today),
@@ -135,7 +119,7 @@ export default async function AvailabilitySettingsPage({
     return (
       <section className="flex flex-col gap-10">
         <Header />
-        {/* Flag off implies capacity off, so the switch is always offered here. */}
+        {}
         <PractitionerHoursSwitch enabled={false} savedHoursKept={savedKept} />
         <AvailabilityClient
           studioSlug={studio.slug}
@@ -158,8 +142,6 @@ export default async function AvailabilitySettingsPage({
     );
   }
 
-  // ---- Flag ON: owner-only scope selector (Studio default + each active
-  // practitioner). Scope resolves SERVER-SIDE and never trusts the URL id. ----
   const supabase = await createClient();
   const sp = searchParams ? await searchParams : {};
   const practitioners = await getActivePractitioners(supabase, studio.id);
@@ -173,13 +155,6 @@ export default async function AvailabilitySettingsPage({
   );
 
   if (scope.kind === "studio") {
-    // Studio-default scope: the WEEKLY-HOURS grid still loads only studio-wide
-    // (practitioner_id IS NULL) rows so per-practitioner hours never leak into
-    // the studio grid. Blocks + breaks, however, show EVERY source (studio-wide
-    // + all practitioner-scoped, incl. inactive) each labelled with its scope,
-    // so the owner has one place to see and manage them all.
-    // Hours-only (capacity off): blocks and breaks stay studio-wide, so the
-    // retained-scope-hiding legacy load applies to them.
     const studioScopeLoad: ScopeLoad = capacityOn ? { mode: "studio-default" } : { mode: "legacy" };
     const [defaults, overrides, blockouts, recurringRules, timedBlocks, dir] =
       await Promise.all([
@@ -226,11 +201,6 @@ export default async function AvailabilitySettingsPage({
     );
   }
 
-  // Practitioner scope: per-practitioner week + date overrides, PLUS this
-  // practitioner's repeating breaks and one-off blocks alongside the studio-wide
-  // ones that also apply to them. New sources here default to this practitioner;
-  // the owner can still choose "All practitioners". Whole-day blockouts stay
-  // studio-wide (managed under Studio default).
   const practitionerScopeLoad: ScopeLoad = {
     mode: "practitioner",
     practitionerId: scope.practitionerId,
@@ -259,8 +229,6 @@ export default async function AvailabilitySettingsPage({
     />
   );
   if (!capacityOn) {
-    // Hours-only (0417): this practitioner's hours and date overrides. Blocks
-    // and breaks stay studio-wide, managed under Studio default.
     return (
       <section className="flex flex-col gap-10">
         <Header />

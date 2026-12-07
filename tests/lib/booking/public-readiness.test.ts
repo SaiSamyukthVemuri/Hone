@@ -1,15 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
-
-// Codex P2 on #1977. Both public booking commands refuse a studio with no open
-// STUDIO-WIDE weekly day (`public_booking_unavailable`, 0170 and 0416), even when
-// a practitioner's own weekly hours are open (individual hours on, 0417). Every
-// public readiness read counts studio-wide days only, through one query, so the
-// page, the day list, "Next available", the range loader and submit refuse
-// together. The behaviour against the real commands is proved in
-// tests/db/public-choice-display-parity.db.test.ts.
-
 function fakeAdmin() {
   const calls: Array<[string, ...unknown[]]> = [];
   const chain = {
@@ -22,7 +13,6 @@ function fakeAdmin() {
     client: { from: (t: string) => (calls.push(["from", t]), chain) } as never,
   };
 }
-
 describe("readOpenStudioWideWeeklyDays", () => {
   it("reads the studio's OPEN, STUDIO-WIDE weekly days only", () => {
     const admin = fakeAdmin();
@@ -36,7 +26,6 @@ describe("readOpenStudioWideWeeklyDays", () => {
     ]);
   });
 });
-
 describe("countOpenWeeklyDays", () => {
   it("counts open days with both times, and nothing else", () => {
     expect(
@@ -49,7 +38,6 @@ describe("countOpenWeeklyDays", () => {
     expect(countOpenWeeklyDays(null)).toBe(0);
   });
 });
-
 describe("every public readiness read goes through it", () => {
   const FILES = ["app/book/[slug]/page.tsx", "app/book/[slug]/actions.ts", "lib/booking/public-slot-range.ts"];
   it.each(FILES)("%s reads open days only through readOpenStudioWideWeeklyDays", (file) => {

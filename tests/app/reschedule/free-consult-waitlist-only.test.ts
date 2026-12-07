@@ -1,41 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
-
-// ===========================================================================
-// EMERG-01 — WAITLIST-ONLY REBOOKING, PROVED THROUGH THE REAL SERVER ACTIONS.
-// ===========================================================================
-//
-// These are NOT source greps. Every public reschedule entry point is invoked
-// for real against an in-memory admin client that records whether the slot
-// engine and the reschedule COMMAND were ever reached.
-//
-// The negative controls this file owns, from the emergency brief:
-//
-//   A. policy match => the reschedule page renders NO slot picker
-//   B. policy match => fetchRescheduleSlotsAction refuses
-//   C. policy match => fetchNextAvailableDateForRescheduleAction refuses
-//   D. policy match => a FORGED submit refuses, the original stays confirmed,
-//      its reservation is untouched, no successor is created, no token rotates
-//   E. paid consultation      => unchanged
-//   F. $0 non-consultation    => unchanged
-//   G. open studio            => unchanged
-//   H. invalid token          => the EXISTING generic collapse, and no hint
-//      that any studio anywhere has this policy
-//   I. past / cancelled / completed / no-show => the same generic collapse
-//
-// The forged-submit control is the load-bearing one: the browser is not the
-// authority, so the proof has to be that the RPC was never called at all.
-
 const bulk = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("@/lib/booking/public-slot-range", () => ({ loadPublicSlotsByDate: bulk.load }));
-
 const WAITLISTED_SLUG = "e2e-waitlist-p0";
 const OPEN_SLUG = "e2e-open-studio";
-
 const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 const slotEngineCalls: Array<{ date: string }> = [];
-
 const ORIGINAL = {
   id: "11111111-1111-4111-8111-111111111111",
   studio_id: "22222222-2222-4222-8222-222222222222",
@@ -47,7 +18,6 @@ const ORIGINAL = {
   duration_minutes: 45,
   cancellation_token_hash: "a".repeat(64),
 };
-
 type ServiceShape = {
   id: string;
   name: string;
@@ -55,7 +25,6 @@ type ServiceShape = {
   modality: string | null;
   price_cents: number | null;
 };
-
 const FREE_CONSULT: ServiceShape = {
   id: ORIGINAL.service_id,
   name: "New Client Consultation",
@@ -63,16 +32,13 @@ const FREE_CONSULT: ServiceShape = {
   modality: "consultation",
   price_cents: 0,
 };
-
 const PAID_CONSULT: ServiceShape = { ...FREE_CONSULT, price_cents: 5_000 };
-
 const FREE_TREATMENT: ServiceShape = {
   ...FREE_CONSULT,
   name: "Complimentary Patch Test",
   modality: "electrolysis",
   price_cents: 0,
 };
-
 const scenario = {
   tokenResolves: true,
   status: "confirmed" as string,
@@ -83,16 +49,11 @@ const scenario = {
   slotError: null as unknown,
   emptySlots: false,
 };
-
-// --- the in-memory admin client -------------------------------------------
-
 function appointmentRow() {
   return {
     ...ORIGINAL,
     status: scenario.status,
     starts_at: scenario.startsAt,
-    // Both public reschedule reads embed these; the shared gate now reads them
-    // to DERIVE the policy rather than trusting anything from the browser.
     service: scenario.service,
     studio: {
       id: ORIGINAL.studio_id,
@@ -108,7 +69,6 @@ function appointmentRow() {
     },
   };
 }
-
 function makeQuery(table: string) {
   const chain = {
     select() {
@@ -164,17 +124,12 @@ function makeQuery(table: string) {
   };
   return chain;
 }
-
 const admin = {
   from(table: string) {
     return makeQuery(table);
   },
   async rpc(fn: string, args: Record<string, unknown>) {
     rpcCalls.push({ fn, args });
-    // A STRUCTURALLY COMPLETE success row. The controls below assert only that
-    // the command was reached, but a half-built row would make the action log a
-    // contract violation on every one of them — noise a reader would have to
-    // rule out before trusting the result.
     const successorStart = new Date(Date.now() + 172_800_000);
     return {
       data: [
@@ -200,7 +155,6 @@ const admin = {
     };
   },
 };
-
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => admin,
 }));
@@ -219,11 +173,6 @@ vi.mock("@/lib/booking/tokens", () => ({
 vi.mock("@/lib/app-origin", () => ({
   getRequiredAppOrigin: () => "https://hone.test",
 }));
-// The controls below assert only WHETHER the command was reached. Everything
-// downstream of a committed reschedule is fail-soft by design and is proved
-// elsewhere (tests/app/reschedule/token-delivery-and-post-commit.test.ts), so
-// it is stubbed here rather than left to log contained failures that a reader
-// would have to rule out before trusting these results.
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({
   recordPractitionerNotification: () => undefined,
 }));
@@ -242,10 +191,6 @@ vi.mock("@/lib/email/send-appointment", () => ({
 vi.mock("@/lib/sms/send-appointment", () => ({
   sendBookingConfirmationSmsToClient: async () => undefined,
 }));
-
-// The slot engine is mocked so a REACHED call is unmistakable: a policy-matched
-// appointment must never cause one. It returns a non-empty list precisely so
-// "no slots" can never be an accident of an empty calendar.
 vi.mock("@/lib/booking/slots", async () => {
   const actual =
     await vi.importActual<typeof import("@/lib/booking/slots")>(
@@ -272,9 +217,6 @@ vi.mock("@/lib/booking/slots", async () => {
     },
   };
 });
-
-// next/link + the slot picker are stubbed with SENTINELS so the render
-// assertions below are about presence, not phrasing.
 vi.mock("next/link", async () => {
   const react = await import("react");
   return {
@@ -289,7 +231,6 @@ vi.mock("@/app/reschedule/[token]/RescheduleForm", async () => {
       react.createElement("div", null, "SENTINEL-RESCHEDULE-FORM"),
   };
 });
-
 const {
   fetchRescheduleSlotsAction,
   fetchNextAvailableDateForRescheduleAction,
@@ -301,10 +242,8 @@ const {
   FREE_CONSULT_WAITLIST_ONLY_CODE,
   FREE_CONSULT_WAITLIST_ONLY_HEADLINE,
 } = await import("@/lib/booking/free-consult-reschedule-policy");
-
 const GENERIC = "This reschedule link can't be used right now.";
 const TOKEN = "raw-url-token";
-
 function submitForm(): FormData {
   const fd = new FormData();
   fd.set("token", TOKEN);
@@ -312,10 +251,6 @@ function submitForm(): FormData {
   fd.set("acknowledged_policy", "true");
   return fd;
 }
-
-// react-dom escapes ' and " in text nodes, so assertions written in the copy's
-// own punctuation would never match the raw markup. Decoding keeps the
-// assertions readable AND keeps them about the visible text.
 function decode(html: string): string {
   return html
     .replace(/&#x27;/g, "'")
@@ -324,12 +259,10 @@ function decode(html: string): string {
     .replace(/&gt;/g, ">")
     .replace(/&amp;/g, "&");
 }
-
 async function renderPage(token = TOKEN): Promise<string> {
   const element = await ReschedulePage({ params: Promise.resolve({ token }) });
   return decode(renderToStaticMarkup(element));
 }
-
 beforeEach(() => {
   bulk.load.mockReset();
   bulk.load.mockImplementation(async (_admin: unknown, _ctx: unknown, dates: string[]) => ({
@@ -349,18 +282,13 @@ beforeEach(() => {
   });
   process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV] = WAITLISTED_SLUG;
 });
-
-// ===========================================================================
-
 describe("A — the reschedule page offers no times for a free consultation", () => {
   it("renders the policy surface instead of the slot picker", async () => {
     const html = await renderPage();
     expect(html).not.toContain("SENTINEL-RESCHEDULE-FORM");
     expect(html).toContain(FREE_CONSULT_WAITLIST_ONLY_HEADLINE);
   });
-
 });
-
 describe("B — fetchRescheduleSlotsAction refuses", () => {
   it("returns no slots and never runs the slot engine", async () => {
     const r = await fetchRescheduleSlotsAction({
@@ -373,7 +301,6 @@ describe("B — fetchRescheduleSlotsAction refuses", () => {
     expect(slotEngineCalls).toEqual([]);
   });
 });
-
 describe("C — fetchNextAvailableDateForRescheduleAction refuses", () => {
   it("returns no next-available date and never runs the slot engine", async () => {
     const r = await fetchNextAvailableDateForRescheduleAction({
@@ -382,14 +309,11 @@ describe("C — fetchNextAvailableDateForRescheduleAction refuses", () => {
     });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.code).toBe(FREE_CONSULT_WAITLIST_ONLY_CODE);
-    // The refusal must not be dressed as "we looked and found nothing" — that
-    // would be a next-available disclosure with an empty payload.
     expect("date" in r).toBe(false);
     expect(slotEngineCalls).toEqual([]);
     expect(bulk.load).not.toHaveBeenCalled();
   });
 });
-
 describe("D — a FORGED submit refuses and mutates nothing", () => {
   it("never reaches reschedule_appointment_v2", async () => {
     const r = await rescheduleAppointmentViaTokenAction(submitForm());
@@ -397,9 +321,7 @@ describe("D — a FORGED submit refuses and mutates nothing", () => {
     if (!r.ok) expect(r.code).toBe(FREE_CONSULT_WAITLIST_ONLY_CODE);
     expect(rpcCalls).toEqual([]);
   });
-
 });
-
 describe("the browser is never the authority", () => {
   it("a forged studio slug in the form cannot switch the policy off", async () => {
     const fd = submitForm();
@@ -412,50 +334,40 @@ describe("the browser is never the authority", () => {
     expect(rpcCalls).toEqual([]);
   });
 });
-
 describe("E — a PAID consultation keeps its existing reschedule behaviour", () => {
   beforeEach(() => {
     scenario.service = PAID_CONSULT;
   });
-
   it("reaches the command on submit", async () => {
     await rescheduleAppointmentViaTokenAction(submitForm());
     expect(rpcCalls.map((c) => c.fn)).toContain("reschedule_appointment_v2");
   });
 });
-
 describe("F — a $0 NON-consultation keeps its existing reschedule behaviour", () => {
   beforeEach(() => {
     scenario.service = FREE_TREATMENT;
   });
-
   it("reaches the command on submit", async () => {
     await rescheduleAppointmentViaTokenAction(submitForm());
     expect(rpcCalls.map((c) => c.fn)).toContain("reschedule_appointment_v2");
   });
 });
-
 describe("G — an OPEN studio keeps its existing reschedule behaviour", () => {
   beforeEach(() => {
     scenario.studioSlug = OPEN_SLUG;
   });
-
   it("reaches the command on submit", async () => {
     await rescheduleAppointmentViaTokenAction(submitForm());
     expect(rpcCalls.map((c) => c.fn)).toContain("reschedule_appointment_v2");
   });
-
   it("DEFAULT OFF — clearing the gate restores rescheduling everywhere", async () => {
     delete process.env[NEW_CLIENT_WAITLIST_SLUGS_ENV];
     scenario.studioSlug = WAITLISTED_SLUG;
     expect(await renderPage()).toContain("SENTINEL-RESCHEDULE-FORM");
   });
 });
-
 describe("a missing service row is not a free consultation", () => {
   it("an appointment with no resolvable service keeps existing behaviour", async () => {
-    // The policy protects FREE CONSULTATIONS. An appointment whose service row
-    // cannot be resolved is not one, so it must not be swept into a refusal.
     scenario.service = null;
     const r = await fetchRescheduleSlotsAction({
       token: TOKEN,
@@ -464,13 +376,10 @@ describe("a missing service row is not a free consultation", () => {
     expect(r.ok).toBe(true);
   });
 });
-
 describe("SCH-003 next reschedule date reuses one bounded range load", () => {
   beforeEach(() => { scenario.service = PAID_CONSULT; });
-
   it("passes original duration, practitioner and own-reservation exclusion without daily slot reads", async () => {
     scenario.capacity = true;
-    // Deliberately different from the appointment's 45 minutes.
     scenario.service = { ...PAID_CONSULT, default_duration_minutes: 90 };
     const fromDate = new Date(Date.now() + 172_800_000).toISOString().slice(0, 10);
     const out = await fetchNextAvailableDateForRescheduleAction({ token: TOKEN, fromDate });
@@ -488,7 +397,6 @@ describe("SCH-003 next reschedule date reuses one bounded range load", () => {
     expect(slotEngineCalls).toEqual([]);
     expect(rpcCalls).toEqual([]);
   });
-
   it("returns a retryable refusal on range-read failure, not a false empty date", async () => {
     bulk.load.mockResolvedValue({ ok: false, error: "PRIVATE_SENTINEL" });
     const r = await fetchNextAvailableDateForRescheduleAction({ token: TOKEN, fromDate: new Date(Date.now() + 172_800_000).toISOString().slice(0, 10) });
@@ -497,9 +405,7 @@ describe("SCH-003 next reschedule date reuses one bounded range load", () => {
     expect(slotEngineCalls).toEqual([]);
     expect(rpcCalls).toEqual([]);
   });
-
 });
-
 describe("SCH-002 reschedule discovery returns classified read failures as refusals", () => {
   const date = () => new Date(Date.now() + 172_800_000).toISOString().slice(0, 10);
   beforeEach(() => { scenario.service = PAID_CONSULT; });

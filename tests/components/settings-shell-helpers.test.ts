@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { activeSettingsLocation } from "@/lib/settings/nav";
 import { isLeavingNavigation } from "@/components/settings/unsaved-changes";
 import { movedSectionTarget } from "@/components/settings/hash-redirect";
-
 const here = {
   origin: "https://app.test",
   pathname: "/settings/studio",
@@ -15,7 +14,6 @@ const a = (href: string, extra: Record<string, unknown> = {}) =>
     download: "",
     ...extra,
   }) as Pick<HTMLAnchorElement, "href" | "target" | "download">;
-
 describe("isLeavingNavigation", () => {
   it("a hash jump on the same page is not leaving", () => {
     expect(
@@ -43,7 +41,6 @@ describe("isLeavingNavigation", () => {
     ).toBe(false);
   });
 });
-
 describe("movedSectionTarget", () => {
   const moved = { "time-format": "/settings/calendar#time-format" };
   it("maps a moved id and ignores everything else", () => {
@@ -56,7 +53,6 @@ describe("movedSectionTarget", () => {
     expect(movedSectionTarget("#__proto__", moved)).toBeNull();
   });
 });
-
 describe("activeSettingsLocation", () => {
   const items = [
     {
@@ -83,11 +79,9 @@ describe("activeSettingsLocation", () => {
     expect(activeSettingsLocation(items, "/settings/paymentsx")).toBeNull();
   });
 });
-
 import { isRailLinkClick } from "@/lib/settings/nav";
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import path from "node:path";
-
 describe("narrow-screen drawer closes on a same-page section link (Codex P2)", () => {
   it("a click on a link, or on something inside one, counts", () => {
     const inside = {
@@ -101,14 +95,12 @@ describe("narrow-screen drawer closes on a same-page section link (Codex P2)", (
     expect(isRailLinkClick({})).toBe(false);
   });
 });
-
 describe("Insurance #1293 follow-ups (U4, U5)", () => {
   const read = (rel: string) =>
     readFileSync(
       path.resolve(__dirname, "../..", rel),
       "utf8",
     ) as string;
-
   it("U5: Leave does not empty the dirty registry (a form that stays mounted stays guarded)", () => {
     const src = read("components/settings/unsaved-changes.tsx");
     const leave = src.slice(
@@ -118,14 +110,12 @@ describe("Insurance #1293 follow-ups (U4, U5)", () => {
     expect(leave).not.toMatch(/dirtyKeys\.current\.clear\(\)/);
     expect(leave).toMatch(/router\.push\(/);
   });
-
   it("U4: the moved-section redirect runs before first paint", () => {
     const src = read("components/settings/hash-redirect.tsx");
     expect(src).toMatch(/useLayoutEffect\(/);
     expect(src).not.toMatch(/\buseEffect\(/);
   });
 });
-
 describe("Insurance #1297 U3: edit-then-save forms register with the unsaved guard", () => {
   const read = (rel: string) =>
     readFileSync(path.resolve(__dirname, "../..", rel), "utf8") as string;
@@ -140,7 +130,6 @@ describe("Insurance #1297 U3: edit-then-save forms register with the unsaved gua
     expect(src).toContain(key);
   });
 });
-
 describe("Settings R2: the remaining edit-then-save forms are guarded (Insurance G1/G2)", () => {
   const read = (rel: string) =>
     readFileSync(path.resolve(__dirname, "../..", rel), "utf8") as string;
@@ -166,7 +155,6 @@ describe("Settings R2: the remaining edit-then-save forms are guarded (Insurance
     expect(src).toContain(key);
   });
 });
-
 describe("Insurance #1297 / Codex: edits typed while a tracking save is in flight survive it", () => {
   it("normalizes and clears only fields still equal to what was sent, and marks saved what was sent", () => {
     const src = readFileSync(
@@ -179,7 +167,6 @@ describe("Insurance #1297 / Codex: edits typed while a tracking save is in fligh
     expect(src).toMatch(/setSaved\(sent\)/);
   });
 });
-
 describe("Codex P2: FormDirtyGuard re-baselines after a save and rolls back on a refused one", () => {
   const src = readFileSync(
     path.resolve(__dirname, "../..", "components/settings/form-dirty-guard.tsx"),
@@ -190,18 +177,14 @@ describe("Codex P2: FormDirtyGuard re-baselines after a save and rolls back on a
     expect(src).toMatch(/search\?\.has\("error"\)/);
   });
 });
-
 describe("Insurance #1301 G1-G3 (1 Nov)", () => {
   const read = (rel: string) => readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
   it("G1: a refused save restores the pre-submit baseline EVERY time, keyed on the server response, not on the error param appearing", async () => {
     const { baselineAfterArrival } = await import("@/components/settings/form-dirty-guard");
-    // first refusal and a second refusal at the same URL behave identically
     for (let i = 0; i < 2; i++) {
       expect(baselineAfterArrival({ awaiting: true, refused: true, before: "A" })).toBe("A");
     }
-    // a successful save keeps the baseline taken at submit
     expect(baselineAfterArrival({ awaiting: true, refused: false, before: "A" })).toBeNull();
-    // nothing pending: nothing changes
     expect(baselineAfterArrival({ awaiting: false, refused: true, before: "A" })).toBeNull();
     const src = read("components/settings/form-dirty-guard.tsx");
     expect(src).toMatch(/\[token, hasError\]/);
@@ -229,7 +212,6 @@ describe("Insurance #1301 G1-G3 (1 Nov)", () => {
     expect(day).toMatch(/draft\.open_time !== openedDraft\.open_time/);
   });
 });
-
 describe("Codex P2: no in-app entry point still targets the legacy /settings/intake route", () => {
   it.each([
     "app/(app)/settings/launch/page.tsx",
@@ -240,7 +222,6 @@ describe("Codex P2: no in-app entry point still targets the legacy /settings/int
     expect(src).not.toMatch(/\/settings\/intake/);
   });
 });
-
 describe("R2 Codex P2s (1 Nov): readiness remediation links and the override guard", () => {
   const read = (rel: string) => readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
   it("booking-readiness remediation links open the editor that owns the field, never the doorway", () => {
@@ -263,7 +244,6 @@ describe("R2 Codex P2s (1 Nov): readiness remediation links and the override gua
     expect(src).toMatch(/setDate\(""\);\s*setIsOpen\(true\);\s*setOpen\("10:00"\);\s*setClose\("15:00"\);/);
   });
 });
-
 describe("R2 Codex P2 (1 Nov): setup links open the focused Studio view, never the doorway", () => {
   const read = (rel: string) => readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
   it("the confirmation-email checklist row and the getting-started email review open the email editor", () => {
@@ -282,7 +262,6 @@ describe("R2 Codex P2 (1 Nov): setup links open the focused Studio view, never t
     }
   });
 });
-
 describe("R2-F1 (Photos, 1 Nov): the mobile drawer navigation lands focus on the heading, not <body>", () => {
   it("focusIsNowhere is true only for null, body and the root element", async () => {
     const { focusIsNowhere } = await import("@/components/settings/focus-heading");
@@ -294,7 +273,6 @@ describe("R2-F1 (Photos, 1 Nov): the mobile drawer navigation lands focus on the
     expect(focusIsNowhere(root, body, root)).toBe(true);
     expect(focusIsNowhere(field, body, root)).toBe(false);
   });
-
   it("focusSettingsHeading focuses the heading without scrolling, once it exists", async () => {
     const { focusSettingsHeading } = await import("@/components/settings/focus-heading");
     const focus = vi.fn();
@@ -307,7 +285,6 @@ describe("R2-F1 (Photos, 1 Nov): the mobile drawer navigation lands focus on the
     expect(focusSettingsHeading({ querySelector: () => heading }, heading as unknown as Element)).toBe(true);
     expect(focus).not.toHaveBeenCalled();
   });
-
   it("the shell retries as the new view mounts, only while focus is nowhere", () => {
     const src = readFileSync(path.resolve(__dirname, "../..", "components/settings/settings-shell.tsx"), "utf8");
     expect(src).toMatch(/new MutationObserver\(retry\)/);
@@ -315,17 +292,13 @@ describe("R2-F1 (Photos, 1 Nov): the mobile drawer navigation lands focus on the
     expect(src).toMatch(/observer\.disconnect\(\)/);
   });
 });
-
 describe("R2-F1 (Photos, 1 Nov): every rail view's heading carries the focus marker", () => {
   const root = path.resolve(__dirname, "../..");
   const registry = readFileSync(path.join(root, "lib/settings/nav-registry.ts"), "utf8");
   const hrefs = Array.from(new Set(Array.from(registry.matchAll(/href:\s*"(\/settings\/[a-z0-9/-]+)"/g), (m) => m[1])));
-  // A group's own href is its first child's route; only leaf routes are views.
   const leaves = hrefs.filter((h) => !hrefs.some((o) => o !== h && o.startsWith(h + "/")));
-
   function sourcesFor(href: string): string {
     const dir = path.join(root, "app/(app)", href);
-    // booking/ and payments/ render their views from a shared component in the parent folder.
     const dirs = [dir, ...(/^\/settings\/(booking|payments)\//.test(href) ? [path.dirname(dir)] : [])];
     const dyn = path.join(path.dirname(dir), "[view]");
     if (existsSync(dyn)) dirs.push(dyn);
@@ -334,26 +307,21 @@ describe("R2-F1 (Photos, 1 Nov): every rail view's heading carries the focus mar
       .flatMap((d) => readdirSync(d).filter((f) => /\.tsx?$/.test(f)).map((f) => readFileSync(path.join(d, f), "utf8")))
       .join("\n");
   }
-
   it("finds the rail's leaf views", () => {
     expect(leaves.length).toBeGreaterThanOrEqual(20);
     expect(leaves).toContain("/settings/profile");
   });
-
   it.each(leaves)("%s marks its heading", (href) => {
     expect(sourcesFor(href)).toMatch(/data-settings-heading|SettingsViewHeading|focusTitle/);
   });
-
   it("the marked heading is programmatically focusable and not outlined", () => {
     const profile = readFileSync(path.join(root, "app/(app)/settings/profile/page.tsx"), "utf8");
     expect(profile).toMatch(/<h2 tabIndex=\{-1\} data-settings-heading/);
   });
 });
-
 describe("Reference fidelity (1 Nov): names, scope chip, same-route pick and Stay at 390", () => {
   const root = path.resolve(__dirname, "../..");
   const read = (f: string) => readFileSync(path.join(root, f), "utf8");
-
   it("rail items use Sam's and the artifact's names", () => {
     const reg = read("lib/settings/nav-registry.ts");
     expect(reg).toMatch(/label: "Studio details"/);
@@ -362,7 +330,6 @@ describe("Reference fidelity (1 Nov): names, scope chip, same-route pick and Sta
     expect(reg).toMatch(/label: "Cancellation and no-show policy"/);
     expect(reg).toMatch(/label: "Personal details"/);
   });
-
   it("every rail leaf view that uses SettingsViewHeading is titled exactly like its rail item", () => {
     const reg = read("lib/settings/nav-registry.ts");
     const items = Array.from(reg.matchAll(/label: "([^"]+)", href: "(\/settings\/[a-z0-9/-]+)"/g), (m) => ({ label: m[1], href: m[2] }));
@@ -374,39 +341,32 @@ describe("Reference fidelity (1 Nov): names, scope chip, same-route pick and Sta
         .filter((d) => existsSync(d))
         .flatMap((d) => readdirSync(d).filter((f) => /\.tsx?$/.test(f)).map((f) => readFileSync(path.join(d, f), "utf8")))
         .join("\n");
-      // Team's rail item is a flat link whose view is headed "Practitioners".
       if (label === "Team" || !/SettingsViewHeading/.test(src)) continue;
       const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/&/g, "(?:&|and)");
       expect(src, `${href} heading should read "${label}"`).toMatch(new RegExp(`(title=\\{?"${escaped}"|data-settings-heading[^>]*>${escaped}<)`));
     }
   });
-
   it("the scope sits in a chip beside the title", () => {
     const src = read("components/settings/view-heading.tsx");
     expect(src).toMatch(/rounded-full border/);
     expect(src).toMatch(/justify-between/);
   });
-
   it("a rail pick of the open view moves focus to its heading", () => {
     const src = read("components/settings/settings-shell.tsx");
     expect(src).toMatch(/anchor\.pathname === pathname/);
     expect(src).toMatch(/focusSettingsHeading\(content\.current/);
   });
-
   it("Stay after a held click from an OPEN phone drawer closes it and focuses the Menu button", async () => {
     const { stayFocusTarget } = await import("@/components/settings/focus-heading");
     expect(stayFocusTarget({ drawerWasOpen: true, isDesktop: false })).toBe("menu");
   });
-
   it("Stay after a held click from page content (drawer never open), or on desktop, returns focus to the held anchor", async () => {
     const { stayFocusTarget } = await import("@/components/settings/focus-heading");
     expect(stayFocusTarget({ drawerWasOpen: false, isDesktop: false })).toBe("anchor");
     expect(stayFocusTarget({ drawerWasOpen: false, isDesktop: true })).toBe("anchor");
     expect(stayFocusTarget({ drawerWasOpen: true, isDesktop: true })).toBe("anchor");
   });
-
 });
-
 describe("Sam's decision 5 (1 Nov): PERSONAL / STUDIO category headings in the rail", () => {
   it("the labels are PERSONAL and STUDIO; the setup group has none", async () => {
     const { SETTINGS_NAV_GROUP_LABEL } = await import("@/lib/settings/nav");
@@ -415,7 +375,6 @@ describe("Sam's decision 5 (1 Nov): PERSONAL / STUDIO category headings in the r
     expect(SETTINGS_NAV_GROUP_LABEL.setup).toBeNull();
   });
 });
-
 describe("Studio details shows location and time zone (artifact), without a second editable source", () => {
   const src = readFileSync(path.resolve(__dirname, "../..", "app/(app)/settings/studio/details/page.tsx"), "utf8");
   it("reads the existing studio address and timezone and links to Booking window", () => {
@@ -428,7 +387,6 @@ describe("Studio details shows location and time zone (artifact), without a seco
     expect(tail).not.toMatch(/<input|<select|<textarea|<form|action=/);
   });
 });
-
 describe("Codex P2s at d5a27f03 / 2ba36ac1", () => {
   const read = (rel: string) =>
     readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
@@ -448,7 +406,6 @@ describe("Codex P2s at d5a27f03 / 2ba36ac1", () => {
     expect(src).toMatch(/\[value\]\)/);
   });
 });
-
 describe("Codex P2 threads re-checked at 053d683f5", () => {
   const read = (rel: string) =>
     readFileSync(path.resolve(__dirname, "../..", rel), "utf8");
@@ -464,7 +421,6 @@ describe("Codex P2 threads re-checked at 053d683f5", () => {
     expect(src).toMatch(/setTimeout\(\(\) => \{\s*baseline\.current = snapshot\(form\)/);
   });
 });
-
 describe("one heading-to-content rhythm on every view (Photos, 0ab9ce743)", () => {
   const shell = readFileSync(path.resolve(__dirname, "../..", "components/settings/settings-shell.tsx"), "utf8");
   it("the shell pulls the element after a view heading up by 1.5rem (0.5rem remains)", () => {
@@ -496,7 +452,6 @@ describe("one heading-to-content rhythm on every view (Photos, 0ab9ce743)", () =
     expect(seen).toBeGreaterThan(10);
   });
 });
-
 describe("phone: the scope chip shares the title's row; the drawer starts below the header (Photos, 31a0772ad; Sam, 2 Nov)", () => {
   const read = (f: string) => readFileSync(path.resolve(__dirname, "../..", f), "utf8");
   it("the heading row is a two-column grid below sm, a wrapping flex from sm up", () => {
