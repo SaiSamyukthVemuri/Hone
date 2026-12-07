@@ -1,5 +1,7 @@
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { beginStudioCheckout } from "./checkout-action";
+import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
+import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
 import {
   isSelfServeCheckoutEnabled,
   PLAN_KEYS,
@@ -125,6 +127,7 @@ export default async function NoAccessPage({
       "Your previous checkout expired. Choose your plan again.",
     "checkout-unavailable":
       "Checkout is temporarily unavailable. Please try again.",
+    "checkout-consent": POLICY_CONSENT_REQUIRED,
   };
 
   return (
@@ -207,6 +210,7 @@ export default async function NoAccessPage({
                 </label>
               ))}
             </fieldset>
+            <PolicyConsentCheckbox />
             {reason && checkoutMessage[reason] && (
               <p role="alert">{checkoutMessage[reason]}</p>
             )}

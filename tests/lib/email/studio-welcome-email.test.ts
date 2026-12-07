@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/email/client", () => ({ FROM_ADDRESS: "Hone <hello@hone.care>", getResendTransport: () => null }));
 
@@ -13,6 +13,16 @@ import {
 // invitation's acceptance page: they must still accept.
 const origin = "https://twin.example.test";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
+
+// 0430's freeze_studio_welcome_email, as the harnesses model it: the FIRST payload stored under a delivery key is the one
+// returned to every later call; finishing as not sent clears it with the key (Codex P2 4819923160).
+function freezer() {
+  let frozen: Record<string, unknown> | null = null;
+  return {
+    freeze: (args: Record<string, unknown>) => (frozen ??= args.p_payload as Record<string, unknown>),
+    clear: () => { frozen = null; },
+  };
+}
 
 describe("Welcome to Hone email", () => {
   it("paid: names the studio and plan with its price, links to the studio on this deployment, and gives the support contact", () => {
@@ -57,9 +67,11 @@ describe("deliverStudioWelcome", () => {
   function harness(opts: { claimed?: StudioWelcomeClaim | null; send?: () => Promise<{ data?: { id?: string } | null; error: { message: string } | null }> } = {}) {
     const calls: Array<[string, Record<string, unknown>]> = [];
     const send = vi.fn(opts.send ?? (async () => ({ data: { id: "email_1" }, error: null })));
+    const f = freezer();
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       calls.push([fn, args]);
       if (fn === "claim_studio_welcome_email") return { data: opts.claimed === undefined ? claim : opts.claimed, error: null };
+      if (fn === "freeze_studio_welcome_email") return { data: f.freeze(args), error: null };
       return { data: true, error: null };
     });
     return { calls, send, deps: { rpc, transport: { emails: { send } }, origin } };
@@ -75,6 +87,7 @@ describe("deliverStudioWelcome", () => {
     expect(options).toEqual({ idempotencyKey: "hone-studio-welcome/" + claim.delivery_key });
     expect(h.calls).toEqual([
       ["claim_studio_welcome_email", { p_studio: claim.studio }],
+      ["freeze_studio_welcome_email", { p_studio: claim.studio, p_lease: claim.lease, p_payload: mail }],
       ["finish_studio_welcome_email", { p_studio: claim.studio, p_lease: claim.lease, p_sent: true }],
     ]);
   });
@@ -85,7 +98,7 @@ describe("deliverStudioWelcome", () => {
     expect(rejected.calls.at(-1)).toEqual(["finish_studio_welcome_email", { p_studio: claim.studio, p_lease: claim.lease, p_sent: false }]);
     const lost = harness({ send: async () => { throw new Error("timeout"); } });
     expect(await deliverStudioWelcome(null, lost.deps)).toBe("retry");
-    expect(lost.calls.map(([fn]) => fn)).toEqual(["claim_studio_welcome_email"]);
+    expect(lost.calls.map(([fn]) => fn)).toEqual(["claim_studio_welcome_email", "freeze_studio_welcome_email"]);
   });
 
   // Codex P2 4818914156: resend's SDK RETURNS { error: { name: "application_error" } } when fetch itself fails or a response
@@ -95,11 +108,16 @@ describe("deliverStudioWelcome", () => {
     function stateful(first: { data: null; error: { name: string; message: string; statusCode?: number } }) {
       let key = claim.delivery_key;
       let n = 0;
+      const f = freezer();
       const send = vi.fn(async () => (n++ === 0 ? first : { data: { id: "email_2" }, error: null }));
       const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
         if (fn === "claim_studio_welcome_email") return { data: { ...claim, delivery_key: key }, error: null };
-        // 0430: finishing as NOT sent hands the row a new delivery key; finishing as sent settles it.
-        if (fn === "finish_studio_welcome_email" && args.p_sent === false) key = "44444444-4444-4444-8444-444444444444";
+        if (fn === "freeze_studio_welcome_email") return { data: f.freeze(args), error: null };
+        // 0430: finishing as NOT sent hands the row a new delivery key (and no frozen message); as sent settles it.
+        if (fn === "finish_studio_welcome_email" && args.p_sent === false) {
+          key = "44444444-4444-4444-8444-444444444444";
+          f.clear();
+        }
         return { data: true, error: null };
       });
       return { send, rpc, deps: { rpc, transport: { emails: { send } }, origin } };
@@ -109,7 +127,7 @@ describe("deliverStudioWelcome", () => {
 
     const lost = stateful({ data: null, error: { name: "application_error", message: "Unable to fetch data." } });
     expect(await deliverStudioWelcome(null, lost.deps)).toBe("retry");
-    expect(lost.rpc.mock.calls.map(([fn]) => fn)).toEqual(["claim_studio_welcome_email"]);
+    expect(lost.rpc.mock.calls.map(([fn]) => fn)).toEqual(["claim_studio_welcome_email", "freeze_studio_welcome_email"]);
     expect(await deliverStudioWelcome(null, lost.deps)).toBe("sent");
     expect(keys(lost)).toEqual(["hone-studio-welcome/" + claim.delivery_key, "hone-studio-welcome/" + claim.delivery_key]);
 
@@ -128,6 +146,7 @@ describe("deliverStudioWelcome", () => {
     expect(none.send).not.toHaveBeenCalled();
     const off = harness();
     expect(await deliverStudioWelcome(null, { ...off.deps, transport: null })).toBe("not_configured");
+    // Not configured: nothing frozen either, so a later configured send builds the message then.
     expect(off.calls.map(([fn]) => fn)).toEqual(["claim_studio_welcome_email"]);
     const broken = { rpc: async () => { throw new Error("db down"); }, transport: null, origin };
     expect(await deliverStudioWelcome(null, broken)).toBe("unavailable");
@@ -143,12 +162,109 @@ describe("deliverStudioWelcome", () => {
   it("the drain stops when nothing more is owed", async () => {
     let left = 2;
     const send = vi.fn(async () => ({ data: { id: "e" }, error: null }));
-    const rpc = vi.fn(async (fn: string) => {
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       if (fn === "claim_studio_welcome_email") return { data: left-- > 0 ? claim : null, error: null };
+      if (fn === "freeze_studio_welcome_email") return { data: args.p_payload, error: null };
       return { data: true, error: null };
     });
     expect(await drainStudioWelcomes({ rpc, transport: { emails: { send } }, origin })).toBe(2);
     expect(send).toHaveBeenCalledTimes(2);
+  });
+});
+
+// Codex P2 4819923160 / 4819923167 (#1878, 7 Dec). Resend answers a repeat of a key with a CHANGED payload with
+// invalid_idempotent_request. If an ambiguous first send was in fact accepted and the owner renamed the studio in the
+// wizard meanwhile, a rebuilt message got that answer, it was read as a rejection, the key rotated and a second welcome
+// went out. Now the first message is frozen under its key (0430) and every retry sends those exact bytes; that answer is
+// ambiguous, never a reason to rotate; and the row stops being retried 23 hours after its first send.
+describe("deliverStudioWelcome sends one frozen message per delivery key", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const claim: StudioWelcomeClaim = {
+    studio: STUDIO, studio_name: "Glow", plan: "studio", source: "paid",
+    recipient: "delivered+welcome@resend.dev", owner_name: "Avery", invited: false,
+    delivery_key: "22222222-2222-4222-8222-222222222222", lease: "33333333-3333-4333-8333-333333333333",
+  };
+  type Answer = { data: { id: string } | null; error: { name: string; message: string; statusCode?: number } | null };
+  function world(answers: Answer[], freezeOverride?: (args: Record<string, unknown>) => { data: unknown; error: unknown }) {
+    let key = claim.delivery_key;
+    let studioName = "Glow";
+    const f = freezer();
+    const fns: string[] = [];
+    const send = vi.fn(async () => answers.shift() ?? { data: { id: "email_ok" }, error: null });
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      fns.push(fn);
+      if (fn === "claim_studio_welcome_email") return { data: { ...claim, studio_name: studioName, delivery_key: key }, error: null };
+      if (fn === "freeze_studio_welcome_email") return freezeOverride ? freezeOverride(args) : { data: f.freeze(args), error: null };
+      if (fn === "finish_studio_welcome_email" && args.p_sent === false) {
+        key = "44444444-4444-4444-8444-444444444444";
+        f.clear();
+      }
+      return { data: true, error: null };
+    });
+    return { send, fns, rename: (n: string) => { studioName = n; }, deps: { rpc, transport: { emails: { send } }, origin } };
+  }
+  const sent = (w: { send: ReturnType<typeof vi.fn> }) => w.send.mock.calls as unknown as Array<[Record<string, string>, { idempotencyKey: string }]>;
+
+  it("an ambiguous send, then a rename in the wizard: the retry sends the SAME bytes under the SAME key", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const w = world([{ data: null, error: { name: "application_error", message: "Unable to fetch data." } }]);
+    expect(await deliverStudioWelcome(null, w.deps)).toBe("retry");
+    w.rename("Glow Electrolysis");
+    expect(await deliverStudioWelcome(null, w.deps)).toBe("sent");
+    const [[first, k1], [second, k2]] = sent(w);
+    expect(second).toEqual(first);
+    expect(Object.keys(second)).toEqual(["from", "to", "subject", "html", "text"]);
+    expect(second.subject).toBe("Welcome to Hone, Glow");
+    expect(k2).toEqual(k1);
+  });
+
+  it("invalid_idempotent_request is ambiguous: the row is NOT finished, so the key and the frozen message are kept", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const w = world([{ data: null, error: { name: "invalid_idempotent_request", message: "Same key, different payload.", statusCode: 409 } }]);
+    expect(await deliverStudioWelcome(null, w.deps)).toBe("retry");
+    expect(w.fns).toEqual(["claim_studio_welcome_email", "freeze_studio_welcome_email"]);
+    w.rename("Glow Electrolysis");
+    expect(await deliverStudioWelcome(null, w.deps)).toBe("sent");
+    const [[first, k1], [second, k2]] = sent(w);
+    expect(k2).toEqual(k1);
+    expect(second).toEqual(first);
+  });
+
+  it("a definite rejection still rotates the key, and the next message is built fresh for the new key", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const w = world([{ data: null, error: { name: "validation_error", message: "Invalid `to` field.", statusCode: 422 } }]);
+    expect(await deliverStudioWelcome(null, w.deps)).toBe("retry");
+    w.rename("Glow Electrolysis");
+    expect(await deliverStudioWelcome(null, w.deps)).toBe("sent");
+    const [[, k1], [second, k2]] = sent(w);
+    expect(k2).not.toEqual(k1);
+    expect(second.subject).toBe("Welcome to Hone, Glow Electrolysis");
+  });
+
+  it("no frozen message (lease lost, or 23 hours since the first send), an error or a malformed one: nothing is sent or finished", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const cases: Array<(args: Record<string, unknown>) => { data: unknown; error: unknown }> = [
+      () => ({ data: null, error: null }),
+      () => ({ data: null, error: { message: "db down" } }),
+      () => { throw new Error("db down"); },
+      (args) => ({ data: { ...(args.p_payload as object), text: undefined }, error: null }),
+      (args) => ({ data: { ...(args.p_payload as object), to: ["a@resend.dev", "b@resend.dev"] }, error: null }),
+      () => ({ data: true, error: null }),
+    ];
+    for (const freeze of cases) {
+      const w = world([], freeze);
+      expect(await deliverStudioWelcome(null, w.deps)).toBe("retry");
+      expect(w.send).not.toHaveBeenCalled();
+      expect(w.fns).toEqual(["claim_studio_welcome_email", "freeze_studio_welcome_email"]);
+    }
+    expect(err).toHaveBeenCalledWith("studio_welcome_email:freeze_refused");
+  });
+
+  it("the frozen recipient passes the same guard: a frozen synthetic address is never sent from the Twin", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const w = world([], (args) => ({ data: { ...(args.p_payload as object), to: "twin-owner-1@twin.example.com" }, error: null }));
+    expect(await deliverStudioWelcome(null, w.deps)).toBe("refused");
+    expect(w.send).not.toHaveBeenCalled();
   });
 });
 
@@ -189,8 +305,9 @@ describe("deliverStudioWelcome applies the guard before the provider", () => {
   const run = async (recipient: string, opts: { origin?: string; fake?: boolean } = {}) => {
     const fns: string[] = [];
     const send = vi.fn(async () => ({ data: { id: "e" }, error: null }));
-    const rpc = vi.fn(async (fn: string) => {
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       fns.push(fn);
+      if (fn === "freeze_studio_welcome_email") return { data: args.p_payload, error: null };
       return fn === "claim_studio_welcome_email" ? { data: { ...claim, recipient }, error: null } : { data: true, error: null };
     });
     const result = await deliverStudioWelcome(null, { rpc, transport: { emails: { send } }, origin: opts.origin ?? origin, fake: opts.fake });
@@ -228,19 +345,31 @@ describe("deliverStudioWelcome applies the guard before the provider", () => {
   it("the drain moves past a refused row to the next one owed", async () => {
     const rows = [{ ...claim }, { ...claim, studio: "44444444-4444-4444-8444-444444444444", recipient: "delivered+z@resend.dev" }];
     const send = vi.fn(async () => ({ data: { id: "e" }, error: null }));
-    const rpc = vi.fn(async (fn: string) => fn === "claim_studio_welcome_email" ? { data: rows.shift() ?? null, error: null } : { data: true, error: null });
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) =>
+      fn === "claim_studio_welcome_email" ? { data: rows.shift() ?? null, error: null }
+        : fn === "freeze_studio_welcome_email" ? { data: args.p_payload, error: null } : { data: true, error: null });
     vi.spyOn(console, "error").mockImplementation(() => {});
     expect(await drainStudioWelcomes({ rpc, transport: { emails: { send } }, origin })).toBe(1);
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it("source guard: the only provider call comes after the recipient guard", () => {
+  it("source guard: the only provider call comes after the recipient guard, on the claimed AND the frozen recipient", () => {
     const src = readFileSync("lib/email/send-studio-welcome.ts", "utf8");
     const body = src.slice(src.indexOf("export async function deliverStudioWelcome"), src.indexOf("export function studioWelcomeDeps"));
+    const send = body.indexOf(".emails.send(");
     expect(src.match(/\.emails\.send\(/g)).toHaveLength(1);
-    expect(body.indexOf("welcomeRecipientAllowed(deps.origin, claim.recipient)")).toBeGreaterThan(0);
-    expect(body.indexOf("welcomeRecipientAllowed(deps.origin, claim.recipient)")).toBeLessThan(body.indexOf(".emails.send("));
-    expect(body.slice(body.indexOf("welcomeRecipientAllowed("), body.indexOf(".emails.send(")))
-      .toMatch(/return "refused";/);
+    // The guard itself: welcomeRecipientAllowed, widened only for the E2E fake's exact harness address.
+    expect(src).toMatch(
+      /function recipientAllowed\(deps: StudioWelcomeDeps, address: string\): boolean \{\s*return welcomeRecipientAllowed\(deps\.origin, address\) \|\| Boolean\(deps\.fake && isHarnessRecipient\(address\)\);/,
+    );
+    for (const call of ["recipientAllowed(deps, claim.recipient)", "recipientAllowed(deps, message.to)"]) {
+      const at = body.indexOf(call);
+      expect(at, call).toBeGreaterThan(0);
+      expect(at, call).toBeLessThan(send);
+      expect(body.slice(at, body.indexOf("}", at)), call).toMatch(/return "refused";/);
+    }
+    // The frozen recipient is checked after the freeze, and the provider is handed exactly that recipient.
+    expect(body.indexOf("recipientAllowed(deps, message.to)")).toBeGreaterThan(body.indexOf('"freeze_studio_welcome_email"'));
+    expect(body.slice(send, body.indexOf("idempotencyKey", send))).toMatch(/to: message\.to,/);
   });
 });

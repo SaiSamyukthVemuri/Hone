@@ -26,6 +26,13 @@
 --    A newly scheduled cancellation owes one 'cancel_scheduled' email showing the paid-through date. A scheduled
 --    cancellation no longer suppresses the payment-failed and paused emails: the seven-day unpaid lock still applies.
 --    A restart after the subscription ended (0389) starts the new subscription with no schedule.
+-- E. REVIEW FIXES (Codex, 7 Dec). Policy acceptance: both purchase commands record the owner's acceptance of the current
+--    Terms of Service and Privacy Policy on the open purchase, with the server's versions, exactly as
+--    admin_accept_pending_invitation (0141) does for an invited owner; their only caller, the checkout server action,
+--    refuses unless the owner ticked the unchecked-by-default box. A provisioned owner membership carries that acceptance
+--    (Codex P2 4817689370). One owner-scoped lock serializes the admin path's owner
+--    check-and-invite with paid provisioning's choice of studio (Codex P2 4818364629). The welcome email freezes its
+--    payload per delivery key and stops ambiguous retries after 23 hours (Codex P2 4819923160, 4819923167).
 begin;
 set local lock_timeout = '5s';
 
@@ -37,6 +44,15 @@ alter table public.hone_signup_attempts
   add column cancel_schedule_id uuid;
 alter table public.hone_signup_attempts
   add constraint hone_signup_another_request check (intent = 'first' or request_id is not null);
+-- E. The owner's acceptance of the current policies, recorded by the server when they continue to payment.
+alter table public.hone_signup_attempts
+  add column terms_accepted_at timestamptz,
+  add column terms_version text,
+  add column privacy_accepted_at timestamptz,
+  add column privacy_version text,
+  add constraint hone_signup_attempts_consent_shape check (
+    (terms_accepted_at is null) = (terms_version is null) and (privacy_accepted_at is null) = (privacy_version is null)
+    and (terms_accepted_at is null) = (privacy_accepted_at is null));
 
 -- A. The FIRST-signup guarantee of 0387, unchanged for intent 'first'; and one checkout in flight per account.
 drop index public.hone_signup_one_purchase;
@@ -55,13 +71,19 @@ create table public.studio_welcome_emails (
   studio_id uuid primary key references public.studios(id) on delete cascade,
   plan text not null check (plan in ('solo','studio')),
   source text not null check (source in ('paid','admin')),
-  status text not null default 'pending' check (status in ('pending','sending','sent')),
+  status text not null default 'pending' check (status in ('pending','sending','sent','unconfirmed')),
   delivery_key uuid not null default gen_random_uuid(),
   lease uuid,
   lease_until timestamptz,
   attempts integer not null default 0,
   created_at timestamptz not null default now(),
   sent_at timestamptz,
+  -- Codex P2 4819923160 / 4819923167: the exact message first handed to the provider under delivery_key, and when. Every
+  -- retry under that key sends these bytes, so the provider deduplicates it instead of seeing a changed payload; a
+  -- definite rejection clears both with the key. Past 23 hours from first_send_at the key may be forgotten (Resend keeps
+  -- 24), so the row becomes 'unconfirmed' (may have been sent) and is never re-sent: 0413's rule for signup alerts.
+  payload jsonb check (payload is null or jsonb_typeof(payload) = 'object'),
+  first_send_at timestamptz,
   constraint studio_welcome_emails_sent_shape check ((status = 'sent') = (sent_at is not null))
 );
 alter table public.studio_welcome_emails enable row level security;
@@ -88,6 +110,7 @@ begin
     insert into public.hone_signup_attempts(user_id,plan,studio_name,owner_name,owner_email)
     values(p_user,p_plan,btrim(p_studio),btrim(p_owner),verified_email) returning * into a;
   end if;
+  perform public.hone_stamp_signup_consent(a.id);
   return jsonb_build_object('id',a.id,'state',a.state,'plan',a.plan,'email',a.owner_email,
     'created',floor(extract(epoch from a.created_at)), 'session',a.session_id,'url',a.session_url);
 end $$;
@@ -126,6 +149,9 @@ begin
       return public.hone_finish_paid_attempt(a.id, null, p_invoice, p_customer, p_subscription);
     end if;
     select email into strict verified_email from auth.users where id=a.user_id and email_confirmed_at is not null;
+    -- E (Codex P2 4818364629): the admin path invites an owner under this same lock, so the studio chosen here and its
+    -- owner check-and-invite never act on each other's half-made state.
+    perform public.hone_lock_owner_signup(verified_email);
     candidates := public.hone_paid_attempt_candidates(a.user_id, verified_email);
     if cardinality(candidates) = 1 then
       reason := public.hone_paid_attempt_blocker(a.plan, candidates[1]);
@@ -176,11 +202,17 @@ declare
 begin
   select * into strict a from public.hone_signup_attempts where id = p_attempt;
   select email into strict verified_email from auth.users where id = a.user_id and email_confirmed_at is not null;
+  -- E (Codex P2 4818364629): every provisioning path (the first invoice, another studio, an operator's held resolution)
+  -- holds the owner lock that the admin path's check-and-invite takes. Re-entrant: apply already holds it for a first purchase.
+  perform public.hone_lock_owner_signup(verified_email);
   if target is null then
     insert into public.studios(name, owner_email, onboarding_v2_enabled, slug)
       values (a.studio_name, verified_email, true, 'studio-' || gen_random_uuid()::text) returning id into target;
-    insert into public.practitioners(studio_id, user_id, display_name, email, role, active)
-      values (target, a.user_id, a.owner_name, verified_email, 'owner', true);
+    -- E (Codex P2 4817689370): the owner's recorded acceptance travels with the membership, as an invited owner's does.
+    insert into public.practitioners(studio_id, user_id, display_name, email, role, active,
+        terms_accepted_at, terms_version, privacy_accepted_at, privacy_version)
+      values (target, a.user_id, a.owner_name, verified_email, 'owner', true,
+        a.terms_accepted_at, a.terms_version, a.privacy_accepted_at, a.privacy_version);
     outcome := 'provisioned';
   end if;
   if not exists (select 1 from public.studio_payment_jurisdictions j where j.studio_id = target) then
@@ -365,6 +397,7 @@ begin
     insert into public.hone_signup_attempts(user_id,plan,studio_name,owner_name,owner_email,intent,request_id)
     values(p_user,p_plan,btrim(p_studio),btrim(p_owner),verified_email,'another',p_request) returning * into a;
   end if;
+  perform public.hone_stamp_signup_consent(a.id);
   return jsonb_build_object('id',a.id,'state',a.state,'plan',a.plan,'email',a.owner_email,'intent',a.intent,
     'request',a.request_id,'studio',a.studio_id,
     'created',floor(extract(epoch from a.created_at)),'session',a.session_id,'url',a.session_url);
@@ -392,9 +425,14 @@ declare
   owner_name text;
   invited boolean := false;
 begin
+  -- Past the provider's key window: a lapsed send may have been accepted under a key the provider no longer remembers.
+  update public.studio_welcome_emails set status='unconfirmed', lease=null, lease_until=null
+   where status='sending' and (lease_until is null or lease_until < now())
+     and first_send_at <= now() - interval '23 hours';
   select * into w from public.studio_welcome_emails
    where (p_studio is null or studio_id=p_studio) and status in ('pending','sending') and attempts < 10
      and (lease_until is null or lease_until < now())
+     and (first_send_at is null or first_send_at > now() - interval '23 hours')
    order by coalesce(lease_until, created_at), studio_id limit 1 for update skip locked;
   if not found then return null; end if;
   update public.studio_welcome_emails set status='sending', lease=token, lease_until=now()+interval '10 minutes',
@@ -411,8 +449,23 @@ begin
     'recipient',recipient,'owner_name',owner_name,'invited',invited,'delivery_key',w.delivery_key,'lease',token);
 end $$;
 
+-- C. Freeze the message for this row's delivery key (Codex P2 4819923160): the first call stores the payload and the first
+-- send time; every later call under the same key returns the STORED payload, which is what the sender hands the provider.
+-- Null when the lease is not this caller's or the 23-hour key window has passed.
+create function public.freeze_studio_welcome_email(p_studio uuid, p_lease uuid, p_payload jsonb) returns jsonb
+language sql security definer set search_path = '' as $$
+  update public.studio_welcome_emails set
+    payload = coalesce(payload, p_payload),
+    first_send_at = coalesce(first_send_at, now())
+  where studio_id = p_studio and lease = p_lease and status = 'sending' and lease_until > now()
+    and jsonb_typeof(p_payload) = 'object'
+    and (first_send_at is null or first_send_at > now() - interval '23 hours')
+  returning payload;
+$$;
+
 -- C. Settle a leased welcome email. Sent is terminal. A definite rejection returns it to pending with a NEW delivery key
--- after a short wait; an ambiguous send is never finished here, so its lease lapses and the retry reuses the same key.
+-- (and no frozen payload) after a short wait; an ambiguous send is never finished here, so its lease lapses and the retry
+-- reuses the same key and the same frozen payload.
 create function public.finish_studio_welcome_email(p_studio uuid, p_lease uuid, p_sent boolean) returns boolean
 language sql security definer set search_path = '' as $$
   with settled as (
@@ -420,6 +473,8 @@ language sql security definer set search_path = '' as $$
       status = case when p_sent then 'sent' else 'pending' end,
       sent_at = case when p_sent then now() end,
       delivery_key = case when p_sent then delivery_key else gen_random_uuid() end,
+      payload = case when p_sent then payload end,
+      first_send_at = case when p_sent then first_send_at end,
       lease = null,
       lease_until = case when p_sent then null else now() + interval '5 minutes' end
     where studio_id = p_studio and lease = p_lease and status = 'sending' and p_sent is not null
@@ -482,16 +537,61 @@ begin
   return public.hone_set_cancel_schedule(p_attempt, p_cancel_at, p_event_at);
 end $$;
 
+-- E (Codex P2 4817689370). The owner ticked the current-policies box when continuing to payment (the checkout server
+-- action refuses otherwise): record it on their OPEN purchase, with the server's current versions, never the browser's.
+-- Each continue is a fresh acceptance; a paid or expired purchase is never restamped. Internal: no role may call it.
+create function public.hone_stamp_signup_consent(p_attempt uuid) returns void
+language sql security definer set search_path = '' as $$
+  update public.hone_signup_attempts set terms_accepted_at = now(), terms_version = public.current_terms_version(),
+    privacy_accepted_at = now(), privacy_version = public.current_privacy_version()
+   where id = p_attempt and state = 'open';
+$$;
+
+-- E (Codex P2 4818364629). One lock per owner email, taken by paid provisioning before it chooses a studio and by the admin
+-- path's owner invitation. Internal: no role may call it.
+create function public.hone_lock_owner_signup(p_email text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform pg_advisory_xact_lock(hashtextextended('hone_owner_signup:' || lower(btrim(coalesce(p_email, ''))), 0));
+end $$;
+
+-- E (Codex P2 4818364629). The admin new-studio path's owner invitation, atomic with its owner check. Under the owner lock
+-- it re-reads what this email owns or is buying, ignoring the studio being created, and unless the operator confirmed a
+-- second studio it refuses rather than invite: a paid signup that completed after the page's own check is seen here. A
+-- purchase still open is then bound to this studio by the invitation (0424), never provisioned as another.
+create function public.hone_admin_invite_studio_owner(p_studio uuid, p_email text, p_display_name text, p_second_studio boolean)
+returns text language plpgsql security definer set search_path = '' as $$
+declare
+  v_email text := lower(btrim(coalesce(p_email, '')));
+begin
+  if p_studio is null or v_email = '' or p_second_studio is null then return 'refused'; end if;
+  perform public.hone_lock_owner_signup(v_email);
+  if not exists (select 1 from public.studios s where s.id = p_studio) then return 'refused'; end if;
+  if not p_second_studio and (
+       exists (select 1 from public.studios s where s.id <> p_studio and (lower(s.owner_email) = v_email
+         or exists (select 1 from public.practitioners p where p.studio_id = s.id and p.role = 'owner' and p.active
+                    and lower(p.email) = v_email)))
+    or exists (select 1 from public.hone_signup_attempts a where lower(a.owner_email) = v_email
+         and (a.state in ('open','paid') or a.held_at is not null))) then
+    return 'needs_confirmation';
+  end if;
+  insert into public.pending_invitations(studio_id, email, role, display_name) values (p_studio, p_email, 'owner', p_display_name);
+  return 'invited';
+end $$;
+
 revoke all on function public.claim_hone_another_studio(uuid,text,uuid,text,text),
   public.owe_studio_welcome_email(uuid,text), public.claim_studio_welcome_email(uuid),
   public.finish_studio_welcome_email(uuid,uuid,boolean), public.hone_set_cancel_schedule(uuid,timestamptz,timestamptz),
   public.finish_hone_cancel_change(uuid,boolean,timestamptz,timestamptz),
-  public.record_hone_cancel_schedule(text,text,uuid,uuid,timestamptz,timestamptz)
+  public.record_hone_cancel_schedule(text,text,uuid,uuid,timestamptz,timestamptz),
+  public.freeze_studio_welcome_email(uuid,uuid,jsonb), public.hone_stamp_signup_consent(uuid),
+  public.hone_lock_owner_signup(text), public.hone_admin_invite_studio_owner(uuid,text,text,boolean)
   from public, anon, authenticated, service_role;
 grant execute on function public.claim_hone_another_studio(uuid,text,uuid,text,text),
   public.owe_studio_welcome_email(uuid,text), public.claim_studio_welcome_email(uuid),
   public.finish_studio_welcome_email(uuid,uuid,boolean), public.finish_hone_cancel_change(uuid,boolean,timestamptz,timestamptz),
-  public.record_hone_cancel_schedule(text,text,uuid,uuid,timestamptz,timestamptz)
+  public.record_hone_cancel_schedule(text,text,uuid,uuid,timestamptz,timestamptz),
+  public.freeze_studio_welcome_email(uuid,uuid,jsonb), public.hone_admin_invite_studio_owner(uuid,text,text,boolean)
   to service_role;
 
 commit;

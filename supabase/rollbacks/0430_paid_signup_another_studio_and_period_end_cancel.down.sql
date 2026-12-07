@@ -22,6 +22,12 @@ drop function if exists public.finish_studio_welcome_email(uuid,uuid,boolean);
 drop function if exists public.record_hone_cancel_schedule(text,text,uuid,uuid,timestamptz,timestamptz);
 drop function if exists public.finish_hone_cancel_change(uuid,boolean,timestamptz,timestamptz);
 drop function if exists public.hone_set_cancel_schedule(uuid,timestamptz,timestamptz);
+-- The Codex review fixes (7 Dec). The commands restored below (claim_hone_signup, apply_hone_billing_invoice,
+-- hone_finish_paid_attempt) are the pre-0430 bodies, which call none of these.
+drop function if exists public.freeze_studio_welcome_email(uuid,uuid,jsonb);
+drop function if exists public.hone_admin_invite_studio_owner(uuid,text,text,boolean);
+drop function if exists public.hone_stamp_signup_consent(uuid);
+drop function if exists public.hone_lock_owner_signup(text);
 
 create or replace function public.claim_hone_signup(p_user uuid, p_plan text, p_studio text, p_owner text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
@@ -263,6 +269,13 @@ drop index public.hone_signup_one_open;
 drop index public.hone_signup_one_first;
 create unique index hone_signup_one_purchase on public.hone_signup_attempts(user_id) where state <> 'expired';
 alter table public.hone_signup_attempts drop constraint hone_signup_another_request;
+-- An owner membership already provisioned keeps its recorded acceptance (practitioners, 0027); only the purchase's copy goes.
+alter table public.hone_signup_attempts drop constraint hone_signup_attempts_consent_shape;
+alter table public.hone_signup_attempts
+  drop column privacy_version,
+  drop column privacy_accepted_at,
+  drop column terms_version,
+  drop column terms_accepted_at;
 alter table public.hone_signup_attempts
   drop column cancel_schedule_id,
   drop column cancel_state_at,

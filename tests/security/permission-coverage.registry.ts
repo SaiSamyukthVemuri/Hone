@@ -889,6 +889,10 @@ export const RPC_NAMES: readonly string[] = [
   "owe_studio_welcome_email",
   "record_hone_cancel_schedule",
   "claim_hone_another_studio",
+  // Codex review fixes on #1878 (7 Dec): the welcome email's frozen message, and the admin path's owner check-and-invite
+  // under the owner lock paid provisioning holds.
+  "freeze_studio_welcome_email",
+  "hone_admin_invite_studio_owner",
 ];
 
 // The real EXECUTE privileges of every database command above, read from a migrated database by
@@ -1148,6 +1152,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   owe_studio_welcome_email: "--sD",
   record_hone_cancel_schedule: "--sD",
   claim_hone_another_studio: "--sD",
+  freeze_studio_welcome_email: "--sD",
+  hone_admin_invite_studio_owner: "--sD",
 };
 
 // Call sites whose command name is not a literal, so the census cannot name the command. Each file is listed and must
@@ -1156,8 +1162,8 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   "app/(app)/settings/payments/cancellation-fee-actions.ts",
   "app/(app)/settings/waitlist/actions.ts",
   "lib/email/send-appointment.ts",
-  // The Welcome to Hone sender's injected rpc port (studioWelcomeDeps): it forwards claim_studio_welcome_email and
-  // finish_studio_welcome_email, both named literally in deliverStudioWelcome and listed above.
+  // The Welcome to Hone sender's injected rpc port (studioWelcomeDeps): it forwards claim_studio_welcome_email,
+  // freeze_studio_welcome_email and finish_studio_welcome_email, all named literally in deliverStudioWelcome and listed above.
   "lib/email/send-studio-welcome.ts",
   "lib/platform-leads/alert-delivery.ts",
   "lib/rollouts/admin-commands.ts",

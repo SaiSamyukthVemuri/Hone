@@ -129,6 +129,24 @@ describe("with self-serve checkout on, a receptionist never sees the paid-signup
     expect(html).toContain("Continue to Stripe");
     expect(S.paidAsked).toEqual([]);
   });
+
+  // Codex P2 4817689370: the purchase form asks for the current policies exactly as the owner invitation does.
+  it("the purchase form has the unchecked, required current-policies box, with the acceptance page's wording and links", async () => {
+    const html = await render({ plan: "solo" });
+    const form = html.slice(html.lastIndexOf("<form", html.indexOf("Continue to Stripe")), html.indexOf("Continue to Stripe"));
+    const box = form.match(/<input[^>]*name="consent"[^>]*>/)?.[0] ?? "";
+    expect(box).toMatch(/type="checkbox"/);
+    expect(box).toMatch(/required/);
+    expect(box).not.toMatch(/checked/);
+    expect(form.replace(/<[^>]+>/g, "")).toContain("I agree to the current Terms of Service and Privacy Policy.");
+    expect(form).toContain('href="/terms"');
+    expect(form).toContain('href="/privacy"');
+  });
+
+  it("a purchase refused for a missing acceptance says why", async () => {
+    const html = await render({ plan: "solo", reason: "checkout-consent" });
+    expect(html).toContain("Please confirm you agree to the current Terms of Service and Privacy Policy.");
+  });
 });
 
 describe("a payment bound to the studio the operator made first (0424): the page stops waiting", () => {

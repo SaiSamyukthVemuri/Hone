@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   ownerState: { owned_studios: 0, open_attempt: false, paid_attempt: false } as Record<string, unknown> | null,
   ownerStateError: null as { message: string } | null,
   failInsert: null as string | null,
+  // 0430's hone_admin_invite_studio_owner: the owner check-and-invite under the owner lock shared with paid provisioning.
+  invite: { data: "invited", error: null } as { data: unknown; error: { message: string } | null },
   user: { id: "operator-1", email: "operator@example.test" } as { id: string; email: string } | null,
   admin: true,
   welcome: vi.fn<(...args: unknown[]) => Promise<string>>(async () => "sent"),
@@ -92,6 +94,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         const r = { data: h.ownerStateError ? null : h.ownerState, error: h.ownerStateError };
         return { single: async () => r, then: (ok: (v: unknown) => unknown) => Promise.resolve(r).then(ok) };
       }
+      if (fn === "hone_admin_invite_studio_owner") {
+        h.writes.push({ table: "rpc:" + fn, op: "rpc", value: args });
+        const r = h.invite;
+        if (r.data === "invited") h.writes.push({ table: "pending_invitations", op: "invite", value: args });
+        return { then: (ok: (v: unknown) => unknown) => Promise.resolve(r).then(ok) };
+      }
       h.writes.push({ table: "rpc:" + fn, op: "rpc", value: args });
       return { single: async () => h.rpc(fn, args) };
     },
@@ -135,6 +143,7 @@ async function run(fd: FormData): Promise<string> {
 }
 
 const inserts = (table: string) => h.writes.filter((w) => w.table === table && w.op === "insert");
+const invites = () => h.writes.filter((w) => w.table === "pending_invitations" && w.op === "invite");
 
 beforeEach(() => {
   h.tables = {};
@@ -145,6 +154,7 @@ beforeEach(() => {
   h.log.mockClear();
   h.ownerState = { owned_studios: 0, open_attempt: false, paid_attempt: false };
   h.ownerStateError = null;
+  h.invite = { data: "invited", error: null };
   h.welcome.mockClear();
   h.rpc.mockReset();
   h.rpc.mockResolvedValue({
@@ -165,8 +175,10 @@ describe("admin new studio: what one submission writes", () => {
       "set_studio_payment_jurisdiction",
       expect.objectContaining({ p_studio_id: "studios-1", p_payment_country: "US", p_payment_currency: "usd" }),
     );
-    expect(inserts("pending_invitations")).toHaveLength(1);
-    expect(inserts("pending_invitations")[0].value).toMatchObject({ studio_id: "studios-1", email: OWNER, role: "owner" });
+    // Codex P2 4818364629: the ONE owner invitation comes from the atomic owner check-and-invite, never a direct insert.
+    expect(inserts("pending_invitations")).toHaveLength(0);
+    expect(invites()).toHaveLength(1);
+    expect(invites()[0].value).toEqual({ p_studio: "studios-1", p_email: OWNER, p_display_name: "Test Owner", p_second_studio: false });
   });
 
   // Sam (6 Dec, #1878): every operator-made studio owes its owner ONE Welcome to Hone email, whatever its onboarding mode,
@@ -181,7 +193,7 @@ describe("admin new studio: what one submission writes", () => {
   });
 
   it("no studio, no welcome email: a refused or failed setup owes nothing", async () => {
-    h.failInsert = "pending_invitations";
+    h.invite = { data: null, error: { message: "invite failed" } };
     await run(form());
     h.admin = false;
     await run(form());
@@ -194,7 +206,8 @@ describe("admin new studio: what one submission writes", () => {
       error: null,
     });
     expect(await run(form())).toMatch(/error=.*payment%20country/);
-    expect(inserts("pending_invitations")).toHaveLength(0);
+    expect(invites()).toHaveLength(0);
+    expect(h.writes.map((w) => w.table)).not.toContain("rpc:hone_admin_invite_studio_owner");
     expect(h.tables.studios ?? []).toHaveLength(0);
   });
 
@@ -230,10 +243,16 @@ describe("admin new studio: what one submission writes", () => {
     expect(done?.metadata).toMatchObject({ billing_arrangement: "complimentary", plan: "solo", second_studio: false });
   });
 
-  it("a failed invitation deletes the studio it just created", async () => {
-    h.failInsert = "pending_invitations";
+  it.each([
+    ["an error", { data: null, error: { message: "invite failed" } }],
+    ["an answer it does not know", { data: "maybe", error: null }],
+    ["a refusal", { data: "refused", error: null }],
+  ])("a failed invitation (%s) deletes the studio it just created", async (_label, answer) => {
+    h.invite = answer;
     expect(await run(form())).toMatch(/error=/);
     expect(h.tables.studios ?? []).toHaveLength(0);
+    expect(invites()).toHaveLength(0);
+    expect(h.welcome).not.toHaveBeenCalled();
   });
 
   it("a second submission for an owner with a pending invitation creates nothing (mixed case)", async () => {
@@ -284,6 +303,28 @@ describe("admin new studio: an owner who already has a studio or a purchase", ()
 
   it("an owner with nothing yet needs no confirmation", async () => {
     expect(await run(form())).toMatch(/created=studios-1$/);
+  });
+
+  // Codex P2 4818364629: the page's check above and the invitation are separate requests, so a paid signup can complete in
+  // between. The invitation is made under the owner lock that paid provisioning holds, after re-reading what this email
+  // owns or is buying (0430). A purchase seen only there refuses the invitation unless the operator confirmed a second
+  // studio, and the studio just made is deleted: no second studio as a side effect, no welcome email.
+  it("a purchase that appeared after the page's check: the studio just made is deleted and the operator is asked to confirm", async () => {
+    h.invite = { data: "needs_confirmation", error: null };
+    const out = await run(form());
+    expect(out).toMatch(/^REDIRECT \/admin\/studios\/new\?error=/);
+    expect(decodeURIComponent(out)).toMatch(/second studio/i);
+    expect(h.tables.studios ?? []).toHaveLength(0);
+    expect(invites()).toHaveLength(0);
+    expect(h.welcome).not.toHaveBeenCalled();
+    const failed = h.log.mock.calls.map((c) => c[0]).find((e) => e.outcome === "failed");
+    expect(failed?.metadata).toMatchObject({ reason: "owner_needs_confirmation" });
+  });
+
+  it("the operator's explicit second-studio confirmation is passed to the owner check-and-invite", async () => {
+    h.ownerState = { owned_studios: 1, open_attempt: false, paid_attempt: false };
+    expect(await run(form({ confirm_second_studio: "yes" }))).toMatch(/created=studios-1$/);
+    expect(invites()[0].value).toMatchObject({ p_second_studio: true });
   });
 
   it("an unreadable owner state fails closed before any write", async () => {

@@ -5,6 +5,7 @@ import { readGateAccount, type GateSupabase } from "@/lib/subscriptions/gate-acc
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
+import { policyConsentGiven } from "@/lib/subscriptions/policy-consent";
 import {
   createSubscriptionCheckout,
   CHECKOUT_SESSION_TTL_SECONDS,
@@ -109,6 +110,9 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
   if (!isSelfServeCheckoutEnabled(process.env)) redirect("/no-access");
   const plan = parsePlanKey(form.get("plan"));
   if (!plan) redirect(mode.at("checkout-input"));
+  // Codex P2 4817689370: the owner accepts the current policies before anything is claimed or Stripe is called. The purchase
+  // command records the server's current versions on the open purchase (0430); none comes from the browser.
+  if (!policyConsentGiven(form.get("consent"))) redirect(mode.at("checkout-consent"));
   const auth = await createClient();
   const {
     data: { user },

@@ -1,12 +1,15 @@
 // The ONE "Welcome to Hone" email per studio (Sam, 6 Dec, #1878), through migration 0430's service-role commands:
 // owe_studio_welcome_email (the admin create action; paid provisioning owes it inside its own transaction),
-// claim_studio_welcome_email and finish_studio_welcome_email.
+// claim_studio_welcome_email, freeze_studio_welcome_email and finish_studio_welcome_email.
 //
-// One row per studio, ever; 'sent' is terminal. The provider idempotency key is the row's delivery_key:
+// One row per studio, ever; 'sent' is terminal. The provider idempotency key is the row's delivery_key, and the message
+// sent under it is FROZEN by the row on the first attempt: every retry under that key sends those exact bytes, even if the
+// owner has renamed the studio since (Codex P2 4819923160). The row stops being retried 23 hours after its first send,
+// inside the provider's 24-hour key window (Codex P2 4819923167; 0430).
 //   * accepted by the provider          -> finish(sent): never claimed again;
-//   * a definite provider rejection     -> finish(not sent): owed again after a short wait, under a NEW key;
-//   * no answer (exception, lost reply) -> NOT finished: the ten-minute lease lapses and the retry reuses the SAME key, so
-//                                          a send that did reach the provider is not repeated.
+//   * a definite provider rejection     -> finish(not sent): owed again after a short wait, under a NEW key and message;
+//   * no answer (exception, lost reply) -> NOT finished: the ten-minute lease lapses and the retry reuses the SAME key and
+//     or "same key, different payload"     the same frozen message, so a send that did reach the provider is not repeated.
 // Sent through the existing transport (getResendTransport: Resend, or the E2E fake, which is refused when deployed) from
 // FROM_ADDRESS. NEVER THROWS: studio creation and the billing webhook never depend on email. Logs carry fixed codes only,
 // never the recipient, the studio name or a provider error.
@@ -70,6 +73,22 @@ function mark(code: string): void {
   console.error(`studio_welcome_email:${code}`);
 }
 
+type WelcomeMessage = { from: string; to: string; subject: string; html: string; text: string };
+
+/** The message the row froze for its key, or null: exactly five non-empty strings, nothing else trusted. */
+function frozenMessage(data: unknown): WelcomeMessage | null {
+  if (!data || typeof data !== "object" || Array.isArray(data)) return null;
+  const d = data as Record<string, unknown>;
+  const fields = ["from", "to", "subject", "html", "text"] as const;
+  if (!fields.every((k) => typeof d[k] === "string" && (d[k] as string).length > 0)) return null;
+  // A fixed field order, never a spread of the stored jsonb, so the bytes handed to the provider do not depend on key order.
+  return { from: d.from as string, to: d.to as string, subject: d.subject as string, html: d.html as string, text: d.text as string };
+}
+
+function recipientAllowed(deps: StudioWelcomeDeps, address: string): boolean {
+  return welcomeRecipientAllowed(deps.origin, address) || Boolean(deps.fake && isHarnessRecipient(address));
+}
+
 /** Claim, send and settle ONE owed welcome email: this studio's (studioId) or the oldest due one (null). */
 export async function deliverStudioWelcome(studioId: string | null, deps: StudioWelcomeDeps): Promise<StudioWelcomeResult> {
   let claim: StudioWelcomeClaim | null;
@@ -103,7 +122,7 @@ export async function deliverStudioWelcome(studioId: string | null, deps: Studio
     await finish(false);
     return "retry";
   }
-  if (!welcomeRecipientAllowed(deps.origin, claim.recipient) && !(deps.fake && isHarnessRecipient(claim.recipient))) {
+  if (!recipientAllowed(deps, claim.recipient)) {
     // Not from production, and not a test inbox: never sent, never marked sent. Nothing is finished, so the row stays owed
     // (its lease lapses and the attempt counts toward the ten).
     mark("recipient_refused");
@@ -122,10 +141,32 @@ export async function deliverStudioWelcome(studioId: string | null, deps: Studio
     paid: claim.source === "paid",
     origin: deps.origin,
   });
+  // Freeze this message for the row's key, or read back the one already frozen; it is what the provider gets. No frozen
+  // message (the lease was lost, or 23 hours have passed since the first send) means nothing is sent.
+  let message: WelcomeMessage | null = null;
+  try {
+    const { data, error } = await deps.rpc("freeze_studio_welcome_email", {
+      p_studio: claim.studio,
+      p_lease: claim.lease,
+      p_payload: { from: FROM_ADDRESS, to: claim.recipient, subject: mail.subject, html: mail.html, text: mail.text },
+    });
+    message = error ? null : frozenMessage(data);
+  } catch {
+    message = null;
+  }
+  if (!message) {
+    mark("freeze_refused");
+    return "retry";
+  }
+  if (!recipientAllowed(deps, message.to)) {
+    // The frozen recipient meets the same guard as the claimed one.
+    mark("recipient_refused");
+    return "refused";
+  }
   let result: Awaited<ReturnType<MinimalEmailTransport["emails"]["send"]>>;
   try {
     result = await deps.transport.emails.send(
-      { from: FROM_ADDRESS, to: claim.recipient, subject: mail.subject, html: mail.html, text: mail.text },
+      { from: message.from, to: message.to, subject: message.subject, html: message.html, text: message.text },
       { idempotencyKey: "hone-studio-welcome/" + claim.delivery_key },
     );
   } catch {
@@ -135,14 +176,16 @@ export async function deliverStudioWelcome(studioId: string | null, deps: Studio
   // One classifier for a provider's answer (lib/platform-alerts/retry.ts). Only a DEFINITE rejection settles the row as not
   // sent, which hands it a new delivery key. An ambiguous answer (resend's returned "application_error" when fetch fails or a
   // response cannot be read, a concurrent request, no message id) may have been accepted: like a thrown send it is left to
-  // its lease with the SAME key, so the provider deduplicates the retry instead of mailing a second welcome.
+  // its lease with the SAME key, so the provider deduplicates the retry instead of mailing a second welcome. So is
+  // "invalid_idempotent_request" (this key, a different payload): this key's message may already have been accepted, so it
+  // is never a reason to rotate the key here (Codex P2 4819923160). The shared classifier keeps it terminal for other senders.
   const outcome = outcomeFromProviderResult(result);
-  if (outcome.status === "rejected") {
+  if (outcome.status === "rejected" && outcome.code !== "invalid_idempotent_request") {
     mark("provider_rejected");
     await finish(false);
     return "retry";
   }
-  if (outcome.status === "ambiguous") {
+  if (outcome.status !== "accepted") {
     mark("send_unconfirmed");
     return "retry";
   }

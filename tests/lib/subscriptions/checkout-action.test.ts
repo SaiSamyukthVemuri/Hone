@@ -62,6 +62,7 @@ function submit(plan = "solo") {
   form.set("plan", plan);
   form.set("studio", "Sandbox studio");
   form.set("owner", "Test owner");
+  form.set("consent", "on");
   return beginStudioCheckout(form);
 }
 beforeEach(() => {
@@ -90,6 +91,38 @@ it.each([
   expect(stripe.calls.createCheckoutSession).toHaveLength(0);
 });
 afterEach(() => vi.unstubAllEnvs());
+
+// Codex P2 4817689370 (#1878): a paid owner accepts the current Terms of Service and Privacy Policy, as an invited owner
+// does on the acceptance page. The box is unchecked by default; without it nothing is claimed and Stripe is never called.
+// With it, the purchase command records the server's current versions (0430); the browser sends none.
+it.each([
+  ["no acceptance field", null],
+  ["an empty value", ""],
+  ["false", "false"],
+  ["a value the box never sends", "yes"],
+])("refuses a purchase without the current-policies acceptance (%s)", async (_label, value) => {
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  hooks.billing.mockReturnValue(stripe);
+  const form = new FormData();
+  form.set("plan", "solo");
+  if (value !== null) form.set("consent", value);
+  await expect(beginStudioCheckout(form)).rejects.toThrow(/^redirect \/no-access\?reason=checkout-consent&plan=solo$/);
+  expect(hooks.rpc).not.toHaveBeenCalled();
+  expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+});
+
+it("an acceptance sent as \"true\" is accepted like the box's own \"on\", and no policy version comes from the browser", async () => {
+  const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+  hooks.billing.mockReturnValue(stripe);
+  hooks.rpc.mockResolvedValueOnce({ data: attempt() }).mockResolvedValueOnce({ data: 1 }).mockResolvedValueOnce({ data: true });
+  const form = new FormData();
+  form.set("plan", "solo");
+  form.set("consent", "true");
+  form.set("terms_version", "1999-01-01");
+  await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);
+  expect(hooks.rpc.mock.calls[0]).toEqual(["claim_hone_signup", expect.not.objectContaining({ terms_version: expect.anything() })]);
+  expect(Object.keys(hooks.rpc.mock.calls[0][1]).sort()).toEqual(["p_owner", "p_plan", "p_studio", "p_user"]);
+});
 
 it.each([
   ["solo", SOLO_PRICE, 4900],
@@ -534,6 +567,7 @@ describe("names come from the account until onboarding", () => {
   const planOnly = (plan = "studio") => {
     const form = new FormData();
     form.set("plan", plan);
+    form.set("consent", "on");
     return beginStudioCheckout(form);
   };
   const claimArgs = () => hooks.rpc.mock.calls.find((c) => c[0] === "claim_hone_signup")?.[1];

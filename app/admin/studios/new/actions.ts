@@ -185,7 +185,7 @@ export async function createStudioWithOwnerInvite(
   const actor = user;
   async function failSetup(
     studioId: string,
-    reason: "payment_jurisdiction_failed" | "owner_invite_failed",
+    reason: "payment_jurisdiction_failed" | "owner_invite_failed" | "owner_needs_confirmation",
     message: string,
   ): Promise<never> {
     const { error: cleanupErr } = await admin
@@ -237,13 +237,25 @@ export async function createStudioWithOwnerInvite(
     }
   }
 
-  const { error: inviteErr } = await admin.from("pending_invitations").insert({
-    studio_id: studio.id,
-    email: input.ownerEmail,
-    role: "owner",
-    display_name: input.ownerDisplayName,
+  // Codex P2 4818364629: the owner check above and this invitation are separate requests, so a paid signup can complete in
+  // between. The invitation is made by one command (0430 hone_admin_invite_studio_owner) under the owner lock that paid
+  // provisioning also holds: it re-reads what this email owns or is buying (ignoring the studio just made) and, unless a
+  // second studio was confirmed, refuses rather than invite. Then the studio just made is deleted: never a second studio by
+  // accident. If the invitation lands first, provisioning finds it and pays for THIS studio (0424).
+  const { data: invited, error: inviteErr } = await admin.rpc("hone_admin_invite_studio_owner", {
+    p_studio: studio.id,
+    p_email: input.ownerEmail,
+    p_display_name: input.ownerDisplayName,
+    p_second_studio: secondStudioConfirmed,
   });
-  if (inviteErr) {
+  if (!inviteErr && invited === "needs_confirmation") {
+    return failSetup(
+      studio.id,
+      "owner_needs_confirmation",
+      `${input.ownerEmail} now has a studio or a paid signup. The studio was not kept. To give this owner a second studio, tick "Create a second studio for this owner" and submit again.`,
+    );
+  }
+  if (inviteErr || invited !== "invited") {
     return failSetup(studio.id, "owner_invite_failed", "Failed to create the owner invitation. The studio was not kept.");
   }
 

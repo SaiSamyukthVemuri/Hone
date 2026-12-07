@@ -12,8 +12,9 @@
 // how the rollout-mutation guard of other suites recognises it as a synthetic fixture.
 
 import { randomUUID } from "node:crypto";
+import { Pool, type PoolClient } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
-import { adminQuery, closePool, enableFrontDesk, userQuery } from "./helpers/harness";
+import { adminQuery, closePool, enableFrontDesk, resolveLocalDbUrl, userQuery } from "./helpers/harness";
 
 afterAll(closePool);
 
@@ -56,6 +57,10 @@ const claimWelcome = async (studio: string) =>
   (await adminQuery("select public.claim_studio_welcome_email($1) as w", [studio])).rows[0].w;
 const finishWelcome = async (studio: string, lease: string, sent: boolean) =>
   (await adminQuery("select public.finish_studio_welcome_email($1,$2,$3) as ok", [studio, lease, sent])).rows[0].ok as boolean;
+const freezeWelcome = async (studio: string, lease: string, payload: unknown) =>
+  (await adminQuery("select public.freeze_studio_welcome_email($1,$2,$3::jsonb) as p", [studio, lease, JSON.stringify(payload)])).rows[0].p;
+const lapse = (studio: string) =>
+  adminQuery("update public.studio_welcome_emails set lease_until=now()-interval '1 second' where studio_id=$1", [studio]);
 
 describe("0430 A: another studio only by an explicit request, never by accident", () => {
   it("one request token gives one attempt: a double submit, the back button and a returning tab all reach it", async () => {
@@ -262,6 +267,182 @@ describe("0430 C: one Welcome to Hone email per studio", () => {
   });
 });
 
+// Codex P2 4819923160 / 4819923167 (#1878, 7 Dec): the provider answers a repeat of a key with a CHANGED payload as a
+// conflict, so every send under one key must carry the same message; and it remembers a key for 24 hours.
+describe("0430 E: one frozen welcome message per delivery key, never retried past 23 hours", () => {
+  const msg = (to: string, subject: string) => ({ from: "Hone <hello@hone.care>", to, subject, html: "<p>" + subject + "</p>", text: subject });
+
+  it("the first message is frozen under its key; a retry after a rename gets it back; a rejection clears it with the key", async () => {
+    const o = await paidOwner("solo");
+    const first = await claimWelcome(o.studio);
+    const original = msg(o.email, "Welcome to Hone, First studio");
+    expect(await freezeWelcome(o.studio, first.lease, original)).toEqual(original);
+    expect((await welcomeRows(o.studio))[0].first_send_at).not.toBeNull();
+    // The send was ambiguous (no finish); the owner renames the studio; the lease lapses.
+    await adminQuery("update public.studios set name='Renamed studio' where id=$1", [o.studio]);
+    await lapse(o.studio);
+    const retry = await claimWelcome(o.studio);
+    expect(retry).toMatchObject({ delivery_key: first.delivery_key, studio_name: "Renamed studio" });
+    // A lapsed lease cannot freeze; the live one gets the ORIGINAL message back, not the rebuilt one.
+    expect(await freezeWelcome(o.studio, first.lease, msg(o.email, "x"))).toBeNull();
+    expect(await freezeWelcome(o.studio, retry.lease, msg(o.email, "Welcome to Hone, Renamed studio"))).toEqual(original);
+    expect(await freezeWelcome(o.studio, retry.lease, "not an object")).toBeNull();
+    // A definite rejection: a new key, and no message frozen for it yet.
+    expect(await finishWelcome(o.studio, retry.lease, false)).toBe(true);
+    expect(await welcomeRows(o.studio)).toMatchObject([{ status: "pending", payload: null, first_send_at: null }]);
+    await lapse(o.studio);
+    const third = await claimWelcome(o.studio);
+    expect(third.delivery_key).not.toBe(first.delivery_key);
+    const renamed = msg(o.email, "Welcome to Hone, Renamed studio");
+    expect(await freezeWelcome(o.studio, third.lease, renamed)).toEqual(renamed);
+    expect(await finishWelcome(o.studio, third.lease, true)).toBe(true);
+    expect(await welcomeRows(o.studio)).toMatchObject([{ status: "sent", payload: renamed }]);
+  });
+
+  it("23 hours after the first send an unfinished email is never sent again: 'unconfirmed', and the freeze refuses", async () => {
+    const o = await paidOwner("solo");
+    const w = await claimWelcome(o.studio);
+    expect(await freezeWelcome(o.studio, w.lease, msg(o.email, "s"))).not.toBeNull();
+    await adminQuery("update public.studio_welcome_emails set first_send_at=now()-interval '23 hours' where studio_id=$1", [o.studio]);
+    // Still leased, but past the window: nothing may be handed to the provider under that key.
+    expect(await freezeWelcome(o.studio, w.lease, msg(o.email, "s"))).toBeNull();
+    await lapse(o.studio);
+    expect(await claimWelcome(o.studio)).toBeNull();
+    expect(await welcomeRows(o.studio)).toMatchObject([{ status: "unconfirmed", lease: null, sent_at: null }]);
+    expect(await claimWelcome(o.studio)).toBeNull();
+  });
+
+  it("inside the window the retry keeps its key; a row never handed over (nothing frozen) is retried at any age", async () => {
+    const o = await paidOwner("solo");
+    const w = await claimWelcome(o.studio);
+    await freezeWelcome(o.studio, w.lease, msg(o.email, "s"));
+    await adminQuery("update public.studio_welcome_emails set first_send_at=now()-interval '22 hours 59 minutes', lease_until=now()-interval '1 second' where studio_id=$1", [o.studio]);
+    expect((await claimWelcome(o.studio)).delivery_key).toBe(w.delivery_key);
+
+    const p = await paidOwner("solo");
+    await claimWelcome(p.studio);
+    await adminQuery("update public.studio_welcome_emails set created_at=now()-interval '3 days', lease_until=now()-interval '1 second' where studio_id=$1", [p.studio]);
+    expect(await claimWelcome(p.studio)).toMatchObject({ studio: p.studio });
+  });
+});
+
+// Codex P2 4817689370: a paid owner's membership records their acceptance of the current policies, as an invited owner's does.
+describe("0430 E: the owner's acceptance of the current policies", () => {
+  const versions = async () => (await adminQuery("select public.current_terms_version() t, public.current_privacy_version() p")).rows[0];
+  const consent = async (attempt: string) =>
+    (await adminQuery("select terms_accepted_at, terms_version, privacy_accepted_at, privacy_version from public.hone_signup_attempts where id=$1", [attempt])).rows[0];
+  const ownerConsent = async (user: string, studio: string) =>
+    (await adminQuery("select terms_accepted_at, terms_version, privacy_accepted_at, privacy_version from public.practitioners where user_id=$1 and studio_id=$2 and role='owner'", [user, studio])).rows[0];
+
+  it("each purchase command records the server's current versions, and the provisioned owner membership carries them", async () => {
+    const v = await versions();
+    const o = await paidOwner("solo");
+    const first = await consent(o.attempt);
+    expect(first).toMatchObject({ terms_version: v.t, privacy_version: v.p });
+    expect(first.terms_accepted_at).not.toBeNull();
+    expect(await ownerConsent(o.user, o.studio)).toEqual(first);
+
+    const x = await another(o.user, "studio", randomUUID());
+    const second = await consent(x.id);
+    expect(second).toMatchObject({ terms_version: v.t, privacy_version: v.p });
+    expect(await pay(x.id, o.user, "studio")).toBe("provisioned");
+    const studio = (await adminQuery("select studio_id from public.hone_signup_attempts where id=$1", [x.id])).rows[0].studio_id;
+    expect(await ownerConsent(o.user, studio)).toEqual(second);
+  });
+
+  it("a paid purchase is never restamped, and the acceptance columns are all set or all empty", async () => {
+    const o = await paidOwner("solo");
+    const before = await consent(o.attempt);
+    await adminQuery("select public.hone_stamp_signup_consent($1)", [o.attempt]);
+    expect(await consent(o.attempt)).toEqual(before);
+    await expect(adminQuery("update public.hone_signup_attempts set privacy_version=null where id=$1", [o.attempt]))
+      .rejects.toThrow(/hone_signup_attempts_consent_shape/);
+  });
+});
+
+// Codex P2 4818364629: the admin path's owner check and invitation and paid provisioning's choice of studio serialize on one
+// owner lock, so neither acts on the other's half-made state and no second studio appears that nobody asked for.
+describe("0430 E: one owner lock for paid provisioning and the admin path's invitation", () => {
+  const invite = (q: Pool | PoolClient, studio: string, email: string, second: boolean) =>
+    q.query<{ r: string }>("select public.hone_admin_invite_studio_owner($1,$2,'Invited owner',$3) as r", [studio, email, second])
+      .then((x) => x.rows[0].r);
+  const adminStudio = async (email: string) =>
+    (await adminQuery("insert into public.studios(name,owner_email,slug) values('Admin made',$1,$2) returning id", [email, "s-" + randomUUID()])).rows[0].id as string;
+  const invitations = async (email: string) =>
+    (await adminQuery("select studio_id from public.pending_invitations where lower(email)=lower($1) and status='pending'", [email])).rows;
+
+  it("invites when the email has nothing else, ignoring the studio being made; refuses an open purchase unless confirmed", async () => {
+    const pool = new Pool({ connectionString: resolveLocalDbUrl(), max: 2 });
+    try {
+      const fresh = "o" + randomUUID() + "@example.test";
+      const s1 = await adminStudio(fresh);
+      expect(await invite(pool, s1, fresh, false)).toBe("invited");
+      expect(await invitations(fresh)).toEqual([{ studio_id: s1 }]);
+
+      const { user, email } = await authUser();
+      await adminQuery("select public.claim_hone_signup($1,'solo','S','O')", [user]);
+      const s2 = await adminStudio(email);
+      expect(await invite(pool, s2, email, false)).toBe("needs_confirmation");
+      expect(await invitations(email)).toEqual([]);
+      expect(await invite(pool, s2, email, true)).toBe("invited");
+      expect(await invite(pool, randomUUID(), "x" + randomUUID() + "@example.test", false)).toBe("refused");
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it("a payment provisioning first: the invitation waits for it, then refuses without confirmation, so no second studio", async () => {
+    const pool = new Pool({ connectionString: resolveLocalDbUrl(), max: 3 });
+    const payer = await pool.connect();
+    try {
+      const { user, email } = await authUser();
+      const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','S','O') as a", [user])).rows[0].a;
+      // The operator's page checked before the purchase existed, then made its studio.
+      const studio = await adminStudio(email);
+      const b = ids();
+      await payer.query("begin");
+      expect((await payer.query(applySql, [b.event, attempt.id, user, "solo", b.customer, b.subscription, b.invoice, "initial_paid"])).rows[0].result)
+        .toBe("provisioned");
+      let settled = false;
+      const pending = invite(pool, studio, email, false).then((r) => { settled = true; return r; });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(settled).toBe(false);
+      await payer.query("commit");
+      expect(await pending).toBe("needs_confirmation");
+      expect(await invitations(email)).toEqual([]);
+      expect(await ownedStudios(user)).toBe(1);
+    } finally {
+      payer.release();
+      await pool.end();
+    }
+  });
+
+  it("an invitation made first: the payment waits for it, then pays for the operator's studio instead of making another", async () => {
+    const pool = new Pool({ connectionString: resolveLocalDbUrl(), max: 3 });
+    const inviter = await pool.connect();
+    try {
+      const { user, email } = await authUser();
+      const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','S','O') as a", [user])).rows[0].a;
+      const studio = await adminStudio(email);
+      await inviter.query("begin");
+      expect(await invite(inviter, studio, email, true)).toBe("invited");
+      const b = ids();
+      let settled = false;
+      const paying = pool.query(applySql, [b.event, attempt.id, user, "solo", b.customer, b.subscription, b.invoice, "initial_paid"])
+        .then((r) => { settled = true; return r.rows[0].result as string; });
+      await new Promise((r) => setTimeout(r, 400));
+      expect(settled).toBe(false);
+      await inviter.query("commit");
+      expect(await paying).toBe("bound_existing");
+      expect((await adminQuery("select studio_id from public.hone_signup_attempts where id=$1", [attempt.id])).rows[0].studio_id).toBe(studio);
+      expect(await ownedStudios(user)).toBe(0);
+    } finally {
+      inviter.release();
+      await pool.end();
+    }
+  });
+});
+
 describe("0430 D: cancel at the end of the paid period, with undo", () => {
   const request = async (o: Awaited<ReturnType<typeof paidOwner>>, target: string, version: string | null = null, actor = o.user) =>
     (await userQuery(actor, "select public.request_hone_subscription_change($1,$2,$3,null) as d", [o.studio, target, version])).rows[0].d;
@@ -433,6 +614,8 @@ describe("0430 grants", () => {
     "public.finish_studio_welcome_email(uuid,uuid,boolean)",
     "public.finish_hone_cancel_change(uuid,boolean,timestamptz,timestamptz)",
     "public.record_hone_cancel_schedule(text,text,uuid,uuid,timestamptz,timestamptz)",
+    "public.freeze_studio_welcome_email(uuid,uuid,jsonb)",
+    "public.hone_admin_invite_studio_owner(uuid,text,text,boolean)",
   ];
   const privileges = async (sig: string) => Object.fromEntries((await adminQuery(
     `select r, has_function_privilege(r, '${sig}', 'execute') as ok from unnest(array['anon','authenticated','service_role']) r`,
@@ -440,7 +623,10 @@ describe("0430 grants", () => {
 
   it("the new commands are service_role only, and the schedule writer is callable by no API role", async () => {
     for (const sig of service) expect(await privileges(sig)).toEqual({ anon: false, authenticated: false, service_role: true });
-    expect(await privileges("public.hone_set_cancel_schedule(uuid,timestamptz,timestamptz)")).toEqual({ anon: false, authenticated: false, service_role: false });
+    for (const internal of ["public.hone_set_cancel_schedule(uuid,timestamptz,timestamptz)", "public.hone_stamp_signup_consent(uuid)",
+      "public.hone_lock_owner_signup(text)"]) {
+      expect(await privileges(internal), internal).toEqual({ anon: false, authenticated: false, service_role: false });
+    }
   });
 
   it("the replaced commands keep their grants", async () => {

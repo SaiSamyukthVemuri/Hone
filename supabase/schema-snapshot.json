@@ -3,7 +3,7 @@
   "migrations": {
     "count": 312,
     "last": "0430_paid_signup_another_studio_and_period_end_cancel.sql",
-    "sha256": "d68c57dfe51017b0f49935eaff4face7e8301966a5b2402a5cdc9b0c4c173fe4"
+    "sha256": "a47ab9500638c58023134a2a7d5b979fc40ce02f04a97505c947fed901d5b369"
   },
   "public": {
     "tables": [
@@ -402,6 +402,7 @@
       "finish_studio_welcome_email",
       "flag_payment_refund_review",
       "freeze_platform_lead_alert_message",
+      "freeze_studio_welcome_email",
       "front_desk_access",
       "front_desk_is_seated",
       "front_desk_seat_claim",
@@ -434,11 +435,14 @@
       "guard_snapshot_append_only",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
+      "hone_admin_invite_studio_owner",
       "hone_finish_paid_attempt",
+      "hone_lock_owner_signup",
       "hone_owner_signup_state",
       "hone_paid_attempt_blocker",
       "hone_paid_attempt_candidates",
       "hone_set_cancel_schedule",
+      "hone_stamp_signup_consent",
       "hone_sync_included_desk",
       "hone_sync_included_desk_trg",
       "hone_team_seat_counts",

@@ -44,7 +44,7 @@ const attempt = (over: Record<string, unknown> = {}) => ({
 });
 function submit(fields: Record<string, string> = {}) {
   const form = new FormData();
-  for (const [k, v] of Object.entries({ plan: "solo", confirm_another: "yes", request: TOKEN, ...fields })) form.set(k, v);
+  for (const [k, v] of Object.entries({ plan: "solo", confirm_another: "yes", request: TOKEN, consent: "on", ...fields })) form.set(k, v);
   return beginAnotherStudioCheckout(form);
 }
 
@@ -68,6 +68,18 @@ describe("create another studio: intentional only", () => {
     expect(hooks.rpc).not.toHaveBeenCalled();
     expect(stripe.calls.createCheckoutSession).toHaveLength(0);
   });
+
+  // Codex P2 4817689370: the additional studio's owner membership carries a fresh acceptance of the current policies.
+  it.each([["no acceptance", { consent: "" }], ["a value the box never sends", { consent: "yes" }]])(
+    "%s: nothing is claimed and Stripe is never called",
+    async (_label, fields) => {
+      const stripe = fakeBilling();
+      hooks.billing.mockReturnValue(stripe);
+      await expect(submit(fields)).rejects.toThrow("redirect /signup?plan=solo&reason=checkout-consent");
+      expect(hooks.rpc).not.toHaveBeenCalled();
+      expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+    },
+  );
 
   it("a receptionist is never sent into payment", async () => {
     hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r1" }], error: null });
@@ -130,6 +142,7 @@ describe("create another studio: intentional only", () => {
     const { beginStudioCheckout } = await import("@/app/(auth)/no-access/checkout-action");
     const form = new FormData();
     form.set("plan", "solo");
+    form.set("consent", "on");
     await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);
     expect(hooks.rpc.mock.calls[0][0]).toBe("claim_hone_signup");
     expect(stripe.calls.createCheckoutSession[0]).toMatchObject({

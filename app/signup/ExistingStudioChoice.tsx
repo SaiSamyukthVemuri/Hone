@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { beginAnotherStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
+import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
 import { Button } from "@/components/ui/button";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
 import { PLANS, type PlanKey } from "@/lib/subscriptions/plans";
+import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
 import { openOwnedStudio } from "./existing-actions";
 
 type Owned = { studioId: string; studioName: string };
@@ -17,6 +19,7 @@ const REASONS: Record<string, string> = {
   "checkout-open": "Another plan already has an open checkout. Resume that plan or try again after it expires.",
   "checkout-unavailable": "Checkout is temporarily unavailable. Please try again.",
   "checkout-expired": "Your previous checkout expired. Choose your plan again.",
+  "checkout-consent": POLICY_CONSENT_REQUIRED,
 };
 
 // Sam (6 Dec): a signed-in owner who chose a plan is never sent back to their studio silently. Each studio they own is
@@ -91,6 +94,7 @@ export async function ExistingStudioChoice({ plan, studios, reason }: { plan: Pl
             <input type="checkbox" name="confirm_another" value="yes" required />
             <span>I want a separate, additional studio on the {label} plan, with its own subscription.</span>
           </label>
+          <PolicyConsentCheckbox />
           <Button type="submit">Continue to payment for a new studio</Button>
         </form>
       </section>
