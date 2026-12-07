@@ -69,6 +69,10 @@ Code no longer carries these reasons, so this file does. Change the code and the
 
 - `components/charting-view-context.tsx` · `NewViewStep`: New-view-only charting elements (step headings, hints) render nothing in Current view, so Current view's markup stays exactly as it was; they are display only and hold no state or control. Governs: NewViewStep, NewViewOnlyStep, NewViewHint.
 
+## charting-override-badge
+
+- `components/entry-row.tsx` · `isOverride`: The override badge shows only when an entry's mode and its block's mode are both recorded and differ. Backfilled blocks and entries with a null mode never trigger it, so missing legacy data is never presented as a practitioner overriding the block.
+
 ## charting-probe-selection
 
 - `components/probe-picker.tsx` · `ProbePicker`: ProbePicker only offers brand, material and option combinations present in the lib/probes.ts catalog, so an impossible probe cannot be chosen; the stored value is a catalog key the server re-validates. It is the single picker shared by the block charting form and the whole-session copy editor so the two cannot drift.
@@ -152,6 +156,10 @@ Code no longer carries these reasons, so this file does. Change the code and the
 
 - `components/machines/machine-first-setup-panel.tsx` · `modeKeySet`: A stored or remembered mode key that the unit does not offer is shown as an explicit unresolved state with no mode selected, never silently as the unit's first mode, so no reading can be recorded under a mode the record does not hold (Vercel Security Review 01M6VEJJ83G4GZ10DFCKMJAEVP). The check is a null check, so an empty-string key counts as set and unresolved. Governs: modeUnresolved and mode.
 
+## machine-multiplex-outcome-contract
+
+- `components/machines/machine-first-setup-panel.tsx` · `onMultiplexOutcome`: For every MultiPlex request with want set that the panel handles, it reports exactly one outcome: applied, or not applied (not routable, a saved area, frozen, or the choice threw). It is never silent, because the host waits on that outcome to settle its MultiPlex state.
+
 ## machine-multiplex-readings-portal
 
 - `components/machines/machine-first-setup-panel.tsx` · `placeReadings`: The MultiPlex readings editor is rendered through a portal into the visit form's host element: the visit form owns the layout, while the editor must stay inside the panel's existing draft-registry provider. Governs: placeReadings.
@@ -159,6 +167,10 @@ Code no longer carries these reasons, so this file does. Change the code and the
 ## machine-multiplex-xcell-mode
 
 - `components/machines/machine-first-setup-panel.tsx` · `placeReadings`: The MultiPlex unit is reached through the xCell entry's mode and is never listed as a second xCell; it is hidden whenever the existing xCell option is offered, except when it is already the area's chosen identity and no route is active (HON-71). Governs: pickerUnits call in the machine dropdown.
+
+## machine-owner-affordances-server-flag
+
+- `components/machines/machine-first-setup-panel.tsx` · `canManageMachines`: MachineFirstSetupPanel shows owner-only machine management only when the server passes canManageMachines. The panel never works out ownership for itself, and the flag defaults to off.
 
 ## machine-panel-entry-arms
 
@@ -229,6 +241,10 @@ Code no longer carries these reasons, so this file does. Change the code and the
 - `components/machines/machine-first-setup-panel.tsx` · `MachineFirstSetupPanelProps`: The panel reports the machine and mode in force after every resolution, including ones it makes itself from a remembered, restored or suggested choice, because a machine shown on screen must be the machine the area saves; reporting only explicit picks left an auto-selected machine the save never carried. Governs: onResolvedChoice.
 - `components/machines/machine-first-setup-panel.tsx` · `resolvedModeKey`: The existing charting workflow is reported as a resolved choice too; the effect re-fires on every new host callback, and reporting nothing for it let a later pass overwrite the host's draft with none so the area saved with no machine. Governs: the onResolvedChoice effect.
 
+## machine-selectable-devices-scope
+
+- `components/machines/machine-first-setup-panel.tsx` · `selectable`: The machine picker lists devices only when the panel has a real practitioner and studio scope, because devices belong to a studio and the filter is studio-scoped. Without that identity the panel shows the catalogue status and nothing else rather than guessing which devices apply.
+
 ## machine-selection-persistence
 
 - `components/machines/machine-first-setup-panel.tsx` · `MachineFirstSetupPanelProps`: Restoring the machine and mode from a reopened block's saved capture seeds the panel's selection, but the stored practitioner default stays unchanged; reopening a visit must never claim or change what is remembered. Governs: MachineFirstSetupPanelProps.restoredSelection and restoredSelection().
@@ -297,6 +313,7 @@ Code no longer carries these reasons, so this file does. Change the code and the
 
 ## prior-setup-reference-display
 
+- `components/machines/machine-prior-setup.tsx` · `unitName`: Prior setup names the physical unit only when its name resolves. The unit's id is never shown, because a bare id is noise to a practitioner; an unresolved unit leaves the machine model standing alone.
 - `components/machines/machine-prior-setup.tsx` · `iso`: Past machine values are labelled 'Previous treatment' with a date and a note that they are not today's entries, because rendering them like fields to fill made them read as prepopulated; the entry draft always starts blank. Independently timed revisions are never presented as one instant (#860). Governs the heading of MachinePriorSetup.
 - `components/machines/machine-prior-setup.tsx` · `iso`: Prior setup values are reference only, never defaults: a value not re-read from the machine today is not a reading, and the record must not acquire one through an unnoticed prefilled box. Governs the prior-setup reference note in MachinePriorSetup.
 

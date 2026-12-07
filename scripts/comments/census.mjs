@@ -38,14 +38,77 @@ function scriptComments(path, code) {
     for (const child of node.getChildren(sf)) visit(child);
   };
   visit(sf);
-  const inEmptyJsx = (r) => emptyJsx.some(([from, to]) => from < r.pos && r.end < to);
+  const containerOf = (r) => emptyJsx.find(([from, to]) => from < r.pos && r.end < to) ?? null;
   return [...seen.values()]
     .filter((r) => !jsxText.some(([from, to]) => from <= r.pos && r.pos < to))
     .sort((a, b) => a.pos - b.pos)
     .map((r) => {
       const line = r.kind === ts.SyntaxKind.SingleLineCommentTrivia;
-      return { kind: line ? "line" : "block", start: r.pos, end: r.end, jsx: inEmptyJsx(r), value: code.slice(r.pos + 2, line ? r.end : r.end - 2) };
+      return { kind: line ? "line" : "block", start: r.pos, end: r.end, jsx: containerOf(r), value: code.slice(r.pos + 2, line ? r.end : r.end - 2) };
     });
+}
+
+function normalizeJsxText(text) {
+  const lines = text.split(/\r?\n/);
+  if (lines.length === 1) return text;
+  return lines
+    .map((l, i) => (i > 0 ? l.replace(/^[ \t]+/, "") : l))
+    .map((l, i, all) => (i < all.length - 1 ? l.replace(/[ \t]+$/, "") : l))
+    .filter((l) => l !== "")
+    .join(" ");
+}
+
+export function significantTokens(path, code) {
+  if (path.endsWith(".sql")) return sqlTokens(code);
+  const kind = /\.[jt]sx$/.test(path) ? ts.ScriptKind.TSX : /\.[cm]?js$/.test(path) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+  const sf = ts.createSourceFile(path, code, ts.ScriptTarget.Latest, false, kind);
+  const out = [];
+  let prevEnd = 0;
+  let jsxRaw = null;
+  const flushJsx = () => {
+    if (jsxRaw === null) return;
+    const text = normalizeJsxText(jsxRaw);
+    if (text !== "") out.push(`jsx:${text}`);
+    jsxRaw = null;
+  };
+  const visit = (node) => {
+    if (node.kind === ts.SyntaxKind.JsxExpression && !node.expression) {
+      prevEnd = node.end;
+      return;
+    }
+    if (node.kind === ts.SyntaxKind.JsxText) {
+      jsxRaw = (jsxRaw ?? "") + code.slice(node.pos, node.end);
+      prevEnd = node.end;
+      return;
+    }
+    if (node.kind < ts.SyntaxKind.FirstNode || node.kind === ts.SyntaxKind.EndOfFileToken) {
+      flushJsx();
+      const start = node.getStart(sf);
+      const newline = code.slice(prevEnd, start).includes("\n") ? "\n" : "";
+      out.push(`${newline}${node.kind}:${code.slice(start, node.end)}`);
+      prevEnd = node.end;
+      return;
+    }
+    for (const child of node.getChildren(sf)) visit(child);
+  };
+  visit(sf);
+  flushJsx();
+  return out;
+}
+
+function sqlTokens(code) {
+  let stripped = code;
+  for (const c of [...sqlComments(code)].reverse()) stripped = stripped.slice(0, c.start) + " " + stripped.slice(c.end);
+  return stripped.split(/\s+/).filter(Boolean);
+}
+
+export function firstDifference(path, before, after) {
+  const a = significantTokens(path, before);
+  const b = significantTokens(path, after);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    if (a[i] !== b[i]) return { index: i, before: a[i] ?? null, after: b[i] ?? null };
+  }
+  return null;
 }
 
 function sqlComments(code) {
@@ -108,12 +171,11 @@ export function fileComments(path, code) {
   return raw.map((c) => {
     const line = lineOf(starts, c.start);
     const endLine = lineOf(starts, Math.max(c.start, c.end - 1));
-    const lineEnd = endLine + 1 < starts.length ? starts[endLine + 1] - 1 : code.length;
-    const before = code.slice(starts[line], c.start);
-    const after = code.slice(c.end, lineEnd);
-    const jsxWrapped = Boolean(c.jsx);
-    const bare = (s) => s.replace(/[{}]/g, "").trim() === "";
-    const wholeLine = jsxWrapped ? bare(before) && bare(after) : before.trim() === "" && after.trim() === "";
+    const [spanStart, spanEnd] = c.jsx ?? [c.start, c.end];
+    const spanLine = lineOf(starts, spanStart);
+    const spanEndLine = lineOf(starts, Math.max(spanStart, spanEnd - 1));
+    const lineEnd = spanEndLine + 1 < starts.length ? starts[spanEndLine + 1] - 1 : code.length;
+    const wholeLine = code.slice(starts[spanLine], spanStart).trim() === "" && code.slice(spanEnd, lineEnd).trim() === "";
     return {
       file: path,
       line: line + 1,
@@ -121,8 +183,12 @@ export function fileComments(path, code) {
       kind: c.kind,
       start: c.start,
       end: c.end,
+      spanStart,
+      spanEnd,
+      spanLine: spanLine + 1,
+      spanEndLine: spanEndLine + 1,
       wholeLine,
-      jsxWrapped,
+      jsxWrapped: Boolean(c.jsx),
       exempt: exemptionReason(c.value),
       frozen: isFrozenPath(path),
       text: c.value,
@@ -194,38 +260,58 @@ export function ratchetViolations(counts, baseline) {
   return { grown, stale };
 }
 
+const blankLine = (code, from, to) => code.slice(from, to).trim() === "";
+
 export function removalRanges(code, comments) {
   const starts = lineStarts(code);
-  return comments.map((c) => {
-    const line = c.line - 1;
-    const endLine = c.endLine - 1;
+  const lineBounds = (i) => [starts[i], i + 1 < starts.length ? starts[i + 1] : code.length];
+  const runs = [];
+  for (const c of [...comments].sort((a, b) => a.spanStart - b.spanStart)) {
+    const last = runs.at(-1);
+    if (last && last.wholeLine && c.wholeLine && c.spanLine <= last.spanEndLine + 1) last.spanEndLine = Math.max(last.spanEndLine, c.spanEndLine);
+    else runs.push({ ...c });
+  }
+  return runs.map((c) => {
+    const line = c.spanLine - 1;
+    const endLine = c.spanEndLine - 1;
     if (c.wholeLine) {
-      const from = starts[line];
-      const to = endLine + 1 < starts.length ? starts[endLine + 1] : code.length;
-      return [from, to];
+      let from = starts[line];
+      let to = lineBounds(endLine)[1];
+      const prev = line > 0 ? lineBounds(line - 1) : null;
+      const next = endLine + 1 < starts.length ? lineBounds(endLine + 1) : null;
+      const prevBlank = !prev || blankLine(code, ...prev);
+      const nextBlank = !next || blankLine(code, ...next);
+      const opensBlock = prev && /[{([]\s*$/.test(code.slice(...prev));
+      const closesBlock = next && /^\s*[}\])]/.test(code.slice(...next));
+      if (prev && next && prevBlank && nextBlank) to = next[1];
+      else if (opensBlock && next && nextBlank) to = next[1];
+      else if (closesBlock && prev && prevBlank) from = prev[0];
+      return [from, to, ""];
     }
+    if (c.jsxWrapped) return [c.spanStart, c.spanEnd, ""];
     let from = c.start;
-    let to = c.end;
-    if (c.jsxWrapped) {
-      from = code.lastIndexOf("{", from);
-      to = code.indexOf("}", to) + 1;
-    }
     while (from > starts[line] && /[ \t]/.test(code[from - 1])) from--;
-    return [from, to];
+    return [from, c.end, code.slice(c.start, c.end).includes("\n") ? "\n" : ""];
   });
 }
 
 export function deleteComments(code, comments) {
   const merged = [];
-  for (const [from, to] of removalRanges(code, comments).sort((a, b) => a[0] - b[0])) {
+  for (const [from, to, insert] of removalRanges(code, comments).sort((a, b) => a[0] - b[0])) {
     const last = merged.at(-1);
-    if (last && from <= last[1]) last[1] = Math.max(last[1], to);
-    else merged.push([from, to]);
+    if (last && from <= last[1]) {
+      last[1] = Math.max(last[1], to);
+      last[2] = last[2] || insert;
+    } else merged.push([from, to, insert]);
   }
-  const ranges = merged.reverse();
   let out = code;
-  for (const [from, to] of ranges) out = out.slice(0, from) + out.slice(to);
-  return out.replace(/\n[ \t]*\n([ \t]*\n)+/g, "\n\n").replace(/(\{|\(|\[)\n[ \t]*\n/g, "$1\n").replace(/\n[ \t]*\n([ \t]*[}\])])/g, "\n$1");
+  for (const [from, to, insert] of merged.reverse()) out = out.slice(0, from) + insert + out.slice(to);
+  return out;
+}
+
+export function commentSource(c) {
+  if (c.kind === "line") return c.file?.endsWith(".sql") ? `--${c.text}` : `//${c.text}`;
+  return `/*${c.text}*/`;
 }
 
 function blankAround(lines, first, last) {

@@ -63,10 +63,18 @@ Code no longer carries these reasons, so this file does. Change the code and the
 
 - `components/waitlist/declined-section.tsx` · `DeclinedSection`: The declined-waitlist section shows names, people's own words and contact details, so it renders only after the page's owner check. It is presentation only, with no reads, actions, forms or sends, and contact details appear only inside each person's closed contact disclosure, never in the list, URL or summary. Governs DeclinedSection.
 
+## waitlist-followup-entry-link
+
+- `components/waitlist/decline-follow-up-section.tsx` · `renderedEntryIds`: The follow-up section offers a link to a person's queue entry only for entries actually rendered on this page. A long queue section pages at 100 entries, so a link to any other entry would point at an anchor that is not there.
+
 ## waitlist-followup-erase
 
 - `components/waitlist/decline-follow-up-section.tsx` · `ERASE_CONFIRM_COPY`: Erasing a person's waitlist answers is two-step with no client JavaScript: the confirm button is not in the DOM until a native details disclosure opens. Erase is entry-wide (every response of the person), the copy says so, and it sits behind a 'More actions' disclosure so the primary actions stay unobstructed. Governs: EraseControl and ERASE_CONFIRM_COPY.
 - `components/waitlist/decline-follow-up-section.tsx` · `emailLine`: An answer past its erase deadline reads back as erased before the job has physically erased it, so the owner-facing copy says the answers were removed from view, which is true in both states. Governs: the erased-answers line in DeclineFollowUpSection.
+
+## waitlist-followup-owner-labels
+
+- `components/waitlist/decline-follow-up-section.tsx` · `OWNER_ANSWER_LABELS`: The owner's view of a person's answers uses its own labels that name the answers. The person was asked different questions (NO_TIMES_WORK_LABELS), so reusing those question labels would misdescribe what the owner is reading.
 
 ## waitlist-followup-owner-only
 
@@ -105,6 +113,7 @@ Code no longer carries these reasons, so this file does. Change the code and the
 - `components/waitlist/invite-composer.tsx` · `serviceMissing`: When the chosen service is missing from the list, InviteComposerView treats the draft as invalid and withholds the summary instead of describing it as 'any service', a scope the send would not carry.
 - `components/waitlist/invite-composer.tsx` · `outcomeAction`: InviteComposerView disables Send when no action binding exists, in addition to the capability gate. The send result is rendered by InviteOutcomeBoundary above the queue, because a committed admission moves the row to invited and unmounts this composer.
 - `components/waitlist/invite-composer.tsx` · `answered`: InviteComposerView also shows the send answer beside Send, because a refusal does not revalidate and the boundary notice is off-screen. The scope key is captured at submit and the answer shows only while the on-screen draft still matches it, so a decline is never shown beside a window nobody sent.
+- `components/waitlist/invite-composer.tsx` · `inlineAnswer`: InviteComposerView hides the inline send answer when that answer needs confirmation, because the beyond-estimate confirmation already carries the question. Showing both would put the same question beside Send twice.
 - `components/waitlist/invite-composer.tsx` · `answerPairRef`: When a send answer first appears above Send, InviteComposerView scrolls the answer and Send into view with block nearest, because the inserted answer pushed both below the fold on phones. Focus is not moved, an unchanged answer does not re-scroll, and reduced motion gets an instant jump.
 - `components/waitlist/invite-composer.tsx` · `via`: InviteComposer's hidden entry id is an identifier, not authority: the server still decides whether this practitioner may act on that entry.
 - `components/waitlist/invite-composer.tsx` · `via`: In InviteComposerView the service select is labelled by the visible section heading through aria-labelledby; a separate sr-only label made screen readers announce 'Service' twice.

@@ -42,8 +42,15 @@ export function isFrozenPath(path) {
   return FROZEN_PREFIXES.some((prefix) => path.startsWith(prefix));
 }
 
+const JSDOC_TYPE = /@(type|typedef|callback|template|satisfies|enum|overload|this|import)\b|@(param|arg|argument|returns?|property|prop|throws)\s*\{/;
+
+const jsdocLines = (value) => value.split("\n").map((l) => l.replace(/^\s*\*+\s?/, ""));
+
 export function exemptionReason(value) {
-  if (DIRECTIVES.some((re) => re.test(value))) return "directive";
-  if (LICENSE.test(value)) return "license";
+  const jsdoc = value.startsWith("*");
+  const candidates = jsdoc ? jsdocLines(value) : [value];
+  if (candidates.some((line) => DIRECTIVES.some((re) => re.test(line)))) return "directive";
+  if (LICENSE.test(value) || (jsdoc && /@(license|preserve)\b/.test(value))) return "license";
+  if (jsdoc && JSDOC_TYPE.test(value)) return "type";
   return null;
 }

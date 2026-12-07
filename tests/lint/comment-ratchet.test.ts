@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { RuleTester } from "eslint";
 import tsParser from "@typescript-eslint/parser";
@@ -11,9 +12,11 @@ import {
   countsByFile,
   deleteComments,
   fileComments,
+  firstDifference,
   readBaseline,
   ratchetViolations,
 } from "../../scripts/comments/census.mjs";
+import { applyDeletions } from "../../scripts/comments/inventory.mjs";
 
 const ROOT = path.resolve(__dirname, "../..");
 const git = (...args: string[]) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8", maxBuffer: 64 << 20 });
@@ -101,6 +104,57 @@ describe("comment deletion codemod", () => {
   it("keeps directives in place", () => {
     const code = "// @ts-expect-error legacy\nconst a: number = '';\n";
     expect(strip("x.ts", code)).toBe(code);
+  });
+
+  it("keeps the line break of an inline block comment, so automatic semicolon insertion is unchanged", () => {
+    const code = "function f() { return /*\n*/ 42; }\n";
+    const out = strip("x.ts", code);
+    expect(out).toBe("function f() { return\n 42; }\n");
+    expect(firstDifference("x.ts", code, out)).toBeNull();
+  });
+
+  it("never edits template literal contents", () => {
+    const code = "const m = `first\n\n\nlast`;\n\n// why\n\nconst n = 1;\n";
+    expect(strip("x.ts", code)).toBe("const m = `first\n\n\nlast`;\n\nconst n = 1;\n");
+  });
+
+  it("keeps rendered JSX whitespace around an inline comment container", () => {
+    expect(strip("x.tsx", "const j = <p>Hello {/* label */}world</p>;\n")).toBe("const j = <p>Hello world</p>;\n");
+  });
+
+  it("removes a JSX comment container split across lines, braces included", () => {
+    expect(strip("x.tsx", "const j = (\n  <div>\n    {\n      /* why */}\n    <p />\n  </div>\n);\n")).toBe(
+      "const j = (\n  <div>\n    <p />\n  </div>\n);\n",
+    );
+  });
+
+  it("detects a deletion that would change code", () => {
+    expect(firstDifference("x.ts", "function f() { return /*\n*/ 42; }", "function f() { return 42; }")).not.toBeNull();
+    expect(firstDifference("x.ts", "const m = `a\n\n\nb`;", "const m = `a\n\nb`;")).not.toBeNull();
+    expect(firstDifference("x.tsx", "const j = <p>Hello {/* l */}world</p>;", "const j = <p>Helloworld</p>;")).not.toBeNull();
+  });
+
+  it("refuses a shifted inventory and a code-changing deletion, writing nothing", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "comment-inventory-"));
+    const file = "a.ts";
+    const original = "const value = 42; /* a long rationale that is long enough to be found twice */\n";
+    writeFileSync(path.join(dir, file), original);
+    const parts = fileComments(file, original);
+    writeFileSync(path.join(dir, file), `doIt(); ${original}`);
+    expect(() => applyDeletions(dir, [{ file, frozen: false, parts }])).toThrow(/stale inventory/);
+    expect(readFileSync(path.join(dir, file), "utf8")).toBe(`doIt(); ${original}`);
+  });
+});
+
+describe("exemptions", () => {
+  it("treats JSDoc-form pragmas as directives", () => {
+    expect(fileComments("x.tsx", "/** @jsxImportSource preact */\nconst a = 1;\n")[0].exempt).toBe("directive");
+    expect(fileComments("x.tsx", "/**\n * @jsxImportSource preact\n */\nconst a = 1;\n")[0].exempt).toBe("directive");
+  });
+
+  it("treats type-bearing JSDoc as functional", () => {
+    const code = "/** @param {number} x\n * @returns {number} */\nexport function f(x) { return x; }\n/** @type {string} */\nlet s;\n/** Just prose. */\nlet t;\n";
+    expect(fileComments("x.mjs", code).map((c) => c.exempt)).toEqual(["type", "type", null]);
   });
 });
 

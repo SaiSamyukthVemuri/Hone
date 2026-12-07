@@ -28,10 +28,11 @@ Code no longer carries these reasons, so this file does. Change the code and the
 ## component-testability-without-jsdom
 
 - `components/machines/machine-first-setup-connected.tsx` · `relayRecordResult`: relayRecordResult is exported and pure so the recorder-result relay can be driven by a test; when it was an inline ternary the outcome code was dropped at this hop while a source scan claimed otherwise (Codex finding on #860). Its only job is to lose nothing.
-- `components/waitlist/invite-composer.tsx` · `scopeKey`: InviteComposerView is a pure exported render function so the surface can be proved against any reducer state: the repo has no jsdom or testing-library, so tests drive the reducer and check that what is visible, what validates and what would be submitted agree.
+- `components/waitlist/invite-composer.tsx` · `scopeKey`: InviteComposerView is a pure exported render function so the surface can be proved against any reducer state without mounting it: tests drive the reducer and check that what is visible, what validates and what would be submitted agree.
 
 ## confirm-dialog-error-and-focus
 
+- `components/client-tags-card.tsx` · `removeTarget`: ClientTagsCard follows the ConfirmDialog error contract: on a failed removal the dialog stays open so the failure can be read and the removal retried, and the card renders its own error only while no removal is targeted. The dialog owns the message while open and the card owns it afterwards, so a failure is never shown twice.
 - `components/portal-messages-card.tsx` · `archivedMessages`: Cards that confirm a destructive action with ConfirmDialog (PortalMessagesCard, TreatmentScheduleEditor StageRow) render their own error only when the dialog is closed, so a failure is never shown twice: the dialog owns the message while open and the card owns it afterwards.
 - `components/portal-messages-card.tsx` · `archivedMessages`: PortalMessagesCard mounts one ConfirmDialog for the whole card, driven by archiveTarget, rather than one per row: only one confirmation is ever open, and a row that disappears on success cannot unmount its own open dialog.
 - `components/treatment-schedule-editor.tsx` · `scheduleLabelRef`: TreatmentScheduleEditor owns the focus anchor (the schedule label) and passes its ref to each StageRow, because the stage-removal dialog lives inside the row and the revalidation after removal replaces that row's controls; the row only arms the focus return.
@@ -111,6 +112,7 @@ Code no longer carries these reasons, so this file does. Change the code and the
 ## page-header-heading-level
 
 - `components/ui/page-header.tsx` · `PageHeaderProps`: PageHeader's title defaults to h1, but a page that already sits under a heading passes its real depth; the settings shell renders an h1 'Settings', so a hard-coded h1 gave settings pages two top-level headings. Governs PageHeader's headingLevel prop.
+- `components/ui/page-header.tsx` · `Title`: PageHeader renders its title with the same classes at every heading level. The level changes the document outline, never the visual size, so a page that passes its real depth gets correct semantics without a typography change.
 
 ## page-header-layout
 
@@ -200,6 +202,11 @@ Code no longer carries these reasons, so this file does. Change the code and the
 - `components/ui/control-base.ts` · `NAV_ROW_FOCUS`: App navigation rows share one feedback definition so hover, pressed and keyboard-focus steps cannot drift per surface; the pressed step exists because :hover never fires on touch, and a row marking the current page keeps its fill and takes only the focus ring. Press and state transitions are CSS-only classes in app/globals.css that reduced motion collapses. Governs: NAV_ROW_FOCUS and NAV_ROW_FEEDBACK.
 - `components/ui/control-base.ts` · `NAV_ROW_FEEDBACK_ON_DARK`: Navigation rows on the dark admin header use lighter fills and a white inset focus ring, because the shared focus-ring colour equals the bar's colour and would be invisible there. Governs: NAV_ROW_FEEDBACK_ON_DARK.
 
+## ui-pending-mark-layout
+
+- `components/pending-link.tsx` · `PendingLink`: PendingLink adds position relative to its own anchor instead of relying on call sites, because the pending mark is absolutely positioned so the control cannot change width mid-tap. A caller that forgot the class would let the mark escape to the nearest positioned ancestor.
+- `components/profile-tab-bar.tsx` · `isPendingTarget`: The desktop profile tab's pending spinner is absolutely positioned over the faded label, so the tab's width and the row's scroll position do not move when a navigation starts. It is decorative; the live region carries the announcement.
+
 ## ui-press-treatment-families
 
 - `components/ui/control-base.ts` · `LEAF_CONTROL_PRESS`: LEAF_CONTROL_PRESS is an opt-in scale layer for compact leaf controls, not a complete press treatment: reduced motion removes the scale, so callers must supply their own active colour. While pressed, a scaled control is a containing block and stacking context, so it must not anchor fixed-position menus or overlays. The scale stays at 0.98 because lower reads as a bounce and resamples text. Governs: LEAF_CONTROL_PRESS.
@@ -208,6 +215,10 @@ Code no longer carries these reasons, so this file does. Change the code and the
 ## ui-primitives-shared-classes
 
 - `components/ui/control-base.ts` (module): Shared class fragments for the UI primitives exist because a source census found hundreds of inconsistent button and label spellings and most interactive elements under 44px; each rule lives once in a primitive because a call site can forget and a base string cannot. The module stays dependency-free: no clsx, tailwind-merge or cva. Governs: components/ui/control-base.ts.
+
+## ui-profile-tab-scroll-restore
+
+- `components/profile-tab-bar.tsx` · `restRef`: After a profile tab change, new content starts directly under the sticky tab bar: if the page was scrolled past the bar's resting place it is brought back there, and otherwise nothing scrolls. It never jumps to the page header or to an anchor.
 
 ## ui-programmatic-focus-target
 

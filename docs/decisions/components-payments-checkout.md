@@ -86,6 +86,10 @@ Code no longer carries these reasons, so this file does. Change the code and the
 - `components/quick-checkout-modal.tsx` · `titleId`: QuickCheckoutModal shows the split-payment panel only when the server reports split_payments enabled for the studio (HON-123); every other studio's checkout is unchanged.
 - `components/quick-checkout-modal.tsx` · `splitBill`: QuickCheckoutModal shows an existing split bill whatever the split_payments rollout says, because its pending transfers, refund rechecks and reviews must stay reachable; only starting a bill and new collection require the flag.
 
+## checkout-waiver-owner-only-stated
+
+- `components/appointment-settlement-controls.tsx` · `isOwner`: Waiving a fee is owner-only, and a non-owner is told so in a short line instead of simply not seeing the control. A missing button with no explanation reads as a defect.
+
 ## dashboard-checkout-eligibility-refresh
 
 - `components/dashboard-checkout-entry.tsx` · `DashboardCheckoutEntry`: DashboardCheckoutEntry is owner-only and receives the same financially scoped facts as its status badge. The method chosen here is an intention; the checkout modal re-reads eligibility after completion.

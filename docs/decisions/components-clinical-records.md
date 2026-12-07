@@ -51,6 +51,7 @@ Code no longer carries these reasons, so this file does. Change the code and the
 ## client-profile-conflict-review
 
 - `components/client-form.tsx` · `Props`: ClientForm sends the loaded `baseline` back with an edit so the server writes only fields that really changed, conditionally on the stored values not having moved.
+- `components/client-form.tsx` · `scrollTopForMark`: Opening a field's full text in ClientForm brings the differing region into view by setting the text box's own scrollTop. The box scrolls and the page does not, so the staff member keeps their place in the form.
 - `components/client-form.tsx` · `inFlight`: ClientForm offers "Apply my change" only once the conflict review panel has actually rendered (`panelRendered`), so overwriting a concurrent change is always a deliberate click.
 - `components/client-form.tsx` · `update`: ClientForm clears `possibleDuplicates` on any edit because a changed field may change which records it matches; the duplicate question is asked again on the next save.
 - `components/client-form.tsx` · `nv`: When a field the page did not change moved underneath it (it feeds the duplicate check), ClientForm shows the new stored value and lets the staff member look again; it never writes the old value back.
@@ -184,6 +185,10 @@ Code no longer carries these reasons, so this file does. Change the code and the
 ## postcare-send-state
 
 - `components/appointment/postcare-section.tsx` · `isConsultation`: The postcare 'sending' state means a fresh claim with no outcome yet and is computed on the server so the client render never calls Date.now and cannot hit a hydration mismatch. A claim older than five minutes (the sender died) is not treated as sending (PR #311). Governs the sending prop passed from PostcareSection.
+
+## prep-memory-first-pass-settings
+
+- `components/appointment-prep-memory-card.tsx` · `AppointmentPrepMemoryCard`: The readings AppointmentPrepMemoryCard shows for an area are the first pass of the previous session (the memory loader takes the earliest live entry). When a later pass in that session recorded different settings (area.settingsChangedDuringSession, computed separately), the card says so, so the practitioner does not prepare to a value the session moved away from.
 
 ## prep-memory-full-chart-link
 

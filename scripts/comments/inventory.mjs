@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { census, deleteComments, listSourceFiles } from "./census.mjs";
+import { census, commentSource, deleteComments, firstDifference, listSourceFiles } from "./census.mjs";
 
 const PIN_SOURCES = /^(tests|e2e[^/]*|scripts)\//;
 const WINDOW = 16;
@@ -67,15 +67,20 @@ export function applyDeletions(root, blocks) {
     if (!byFile.has(b.file)) byFile.set(b.file, []);
     byFile.get(b.file).push(...b.parts);
   }
+  const writes = [];
   for (const [file, parts] of byFile) {
     const path = resolve(root, file);
     const code = readFileSync(path, "utf8");
     for (const p of parts) {
-      if (!code.slice(p.start, p.end).includes(p.text.slice(0, 40))) throw new Error(`stale inventory for ${file}:${p.line}; rerun the inventory`);
+      if (code.slice(p.start, p.end) !== commentSource(p)) throw new Error(`stale inventory for ${file}:${p.line}; rerun the inventory`);
     }
-    writeFileSync(path, deleteComments(code, parts));
+    const next = deleteComments(code, parts);
+    const diff = firstDifference(file, code, next);
+    if (diff) throw new Error(`deleting comments in ${file} would change code at token ${diff.index}: ${JSON.stringify(diff)}`);
+    writes.push([path, next]);
   }
-  return byFile.size;
+  for (const [path, next] of writes) writeFileSync(path, next);
+  return writes.length;
 }
 
 async function main() {

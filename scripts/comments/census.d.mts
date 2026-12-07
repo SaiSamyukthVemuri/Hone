@@ -5,9 +5,13 @@ export type Comment = {
   kind: "line" | "block";
   start: number;
   end: number;
+  spanStart: number;
+  spanEnd: number;
+  spanLine: number;
+  spanEndLine: number;
   wholeLine: boolean;
   jsxWrapped: boolean;
-  exempt: "directive" | "license" | null;
+  exempt: "directive" | "license" | "type" | null;
   frozen: boolean;
   text: string;
 };
@@ -27,3 +31,10 @@ export declare function ratchetViolations(
   baseline: Counts,
 ): { grown: { file: string; count: number; allowed: number }[]; stale: { file: string; count: number; allowed: number }[] };
 export declare function deleteComments(code: string, comments: Comment[]): string;
+export declare function significantTokens(path: string, code: string): string[];
+export declare function firstDifference(
+  path: string,
+  before: string,
+  after: string,
+): { index: number; before: string | null; after: string | null } | null;
+export declare function commentSource(c: Comment): string;
