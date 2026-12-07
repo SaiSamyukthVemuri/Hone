@@ -793,7 +793,7 @@ export default async function SessionDetailPage({
         <LastTreatmentMemoryCard
           clientId={id}
           memory={pointOfCareMemory}
-          notesHref={`/clients/${id}?tab=treatment`}
+          notesHref={`/clients/${id}?tab=notes`}
         />
       )}
 
@@ -858,7 +858,7 @@ export default async function SessionDetailPage({
             sections={clinicalNoteSections}
             addAction={addClinicalNoteAction}
             reviseAction={reviseClinicalNoteAction}
-            profileHref={`/clients/${id}?tab=treatment`}
+            profileHref={`/clients/${id}?tab=notes`}
             printHref={`/clients/${id}/clinical-notes/print`}
           />
         </div>

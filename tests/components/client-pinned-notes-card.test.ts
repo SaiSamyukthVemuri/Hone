@@ -121,11 +121,11 @@ describe("HON-44: the Edit and Remove controls follow the role and the author (t
     }
   });
 
-  it("the owner sees both controls on every caution", () => {
+  it("the owner sees Edit on every caution; Delete lives inside the Edit panel (Chloe, 6 Dec 2026; mounted test: pinned-note-delete-in-edit)", () => {
     for (const by of ["p", "someone-else", null]) {
       const html = render({ isOwner: true, practitionerId: "o" }, authored(by));
       expect(html).toContain('aria-label="Edit pinned note"');
-      expect(html).toContain('aria-label="Remove pinned note"');
+      expect(html).not.toContain('aria-label="Remove pinned note"');
     }
   });
 });
