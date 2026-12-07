@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
-// Constraint: this page is served with Referrer-Policy: no-referrer, so a native (pre-hydration) form POST carries Origin: null, which the server-action handler cannot parse; the button only submits once React handles the submit.
+// Constraint: no-referrer makes a pre-hydration native POST send Origin: null, which Next rejects.
 const subscribeToNothing = () => () => {};
 
 export function ContinueButton() {
