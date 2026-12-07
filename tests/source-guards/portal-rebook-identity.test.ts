@@ -247,9 +247,6 @@ const FORM_CODE = codeOnly(read(FORM_REL));
 describe("the comment stripper itself", () => {
   it("keeps code and drops prose", () => {
     expect(CODE).toContain("export async function bookAnotherAppointmentAction");
-    // This sentence exists only inside a comment in the action.
-    expect(RAW).toContain("It never supplies WHO");
-    expect(CODE).not.toContain("It never supplies WHO");
   });
 
   it("does not eat code that follows a line comment containing a block opener", () => {

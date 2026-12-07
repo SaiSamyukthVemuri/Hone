@@ -74,7 +74,7 @@ describe("the redirect carries codes only", () => {
     const src = readFileSync("app/(app)/settings/booking/actions.ts", "utf8");
     expect(src).not.toMatch(/encodeURIComponent/);
     expect(src).not.toMatch(/failureMessage/);
-    expect(src.match(/\?error=/g)?.length ?? 0).toBe(1); // the comment only
+    expect(src).not.toMatch(/\?error=/);
   });
 
   it("the page does not render the raw parameter", () => {

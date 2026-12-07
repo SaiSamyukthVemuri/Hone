@@ -3,12 +3,6 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { redactOpsAlertDetails } from "@/lib/ops/redact";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
-// Admin/operator action audit log (migration 0113). This is the ONLY writer of
-// admin_action_events and the ONLY reader for the /admin audit view. Both go
-// through the service-role client (the table is RLS-locked to service-role;
-// callers must have already passed the isAdmin gate). Production infrastructure,
-// not a client feature.
-
 export const ADMIN_ACTION_OUTCOMES = [
   "started",
   "succeeded",
@@ -17,18 +11,9 @@ export const ADMIN_ACTION_OUTCOMES = [
 ] as const;
 export type AdminActionOutcome = (typeof ADMIN_ACTION_OUTCOMES)[number];
 
-// Metadata KEY blocklist (substring, case-insensitive). Any key that looks
-// credential- or PII-shaped is dropped entirely: a caller can never leak a
-// token/secret/url/card/email/phone into the audit metadata even by accident.
 const SENSITIVE_KEY_RE =
   /token|secret|password|passwd|\bkey\b|api[_-]?key|url|href|card|cvc|cvv|stripe_secret|authorization|cookie|bearer|jwt|magic|email|phone|ssn|dob|address|note_text|body|payload/i;
 
-// Sanitize caller-supplied metadata into a safe, flat jsonb bag:
-//   * drop sensitive-looking KEYS (blocklist above);
-//   * keep only primitive values (number / boolean / short string);
-//   * then run the shared ops-alert redactor over the result as a second,
-//     value-level pass (scrubs Stripe secrets / JWT / signed URLs / emails /
-//     phones / high-entropy tokens that slipped through as string values).
 export function sanitizeAdminAuditMetadata(
   input: Record<string, unknown> | undefined | null,
 ): Record<string, unknown> {
@@ -39,7 +24,6 @@ export function sanitizeAdminAuditMetadata(
       if (v == null) continue;
       if (typeof v === "number" || typeof v === "boolean") out[k] = v;
       else if (typeof v === "string") out[k] = v.slice(0, 200);
-      // objects / arrays are intentionally dropped: keep metadata flat + safe.
     }
   }
   return redactOpsAlertDetails(out);
@@ -59,14 +43,6 @@ export type LogAdminActionInput = {
   metadata?: Record<string, unknown>;
 };
 
-// Record one admin action event. FAIL-SOFT: never throws, so an audit-log
-// outage (or the table not existing pre-migration) can never break the admin
-// action it is recording. Callers own the isAdmin gate; this helper only
-// records. For the highest-risk write (studio creation) callers additionally
-// log a 'started' event before the write so a trail exists even if the terminal
-// event fails; audit-before-write BLOCKING is intentionally NOT enforced in PR 1
-// (a legitimate operator action must not be blocked by an audit-infra hiccup,
-// a miss is console-logged and can be alerted). See docs/security/admin-audit-log.md.
 export async function logAdminAction(input: LogAdminActionInput): Promise<void> {
   try {
     const admin = createAdminClient();
@@ -120,10 +96,6 @@ export type AdminActionEventRow = {
   metadata: Record<string, unknown>;
 };
 
-// Read the most recent admin action events for the /admin audit view. Reads via
-// service-role (the table denies all authenticated access); the calling page
-// MUST be isAdmin-gated. FAIL-SOFT: returns [] on any error (incl. pre-migration
-// table-missing) so the admin page degrades gracefully.
 export async function getRecentAdminActionEvents(
   limit = 50,
 ): Promise<AdminActionEventRow[]> {

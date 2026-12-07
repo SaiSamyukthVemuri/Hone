@@ -6,13 +6,6 @@ import { buildStatementDocument, type StatementDocument } from "@/lib/finance/st
 import { resolveStatementMonth, yearMonthOf, type YearMonth } from "@/lib/finance/statement-period";
 import { parseClientView, type ClientView } from "@/lib/finance/statement-screen";
 
-// ===========================================================================
-// ONE client's statement document for the signed-in OWNER: the single path the screen, the print view and the CSV all go through, so the three
-// can never disagree about who may see it, which client it is, or what the selection means. READ-ONLY.
-// ===========================================================================
-// THE OWNER GATE IS THE FIRST STATEMENT: a non-owner reaches no read at all. The client id is VERIFIED against the studio by the read module before
-// anything else is read; another studio's id and an unknown id are the same `not_found`.
-
 type Who = Parameters<typeof loadClientStatementRead>[0];
 type Studio = Parameters<typeof loadClientStatementRead>[1];
 
@@ -35,7 +28,6 @@ export async function loadOwnerClientStatement(args: {
   clientId: string;
   monthParam: string | string[] | undefined;
   viewParam: string | string[] | undefined;
-  /** An export asks for exactly what it names: a month or view that is present but not valid is refused, not replaced by today's. */
   strict?: boolean;
   now: Date;
 }): Promise<OwnerClientStatement> {

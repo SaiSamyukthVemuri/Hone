@@ -80,7 +80,6 @@ describe("machine frequency: tap toggle with a sticky last-used default", () => 
     // clinical write.
     expect(ACTIONS).toMatch(/set_own_default_machine_frequency/);
     expect(ACTIONS).not.toMatch(/createAdminClient/);
-    expect(ACTIONS).toMatch(/BEST EFFORT, deliberately unchanged/);
   });
 
   it("changing the toggle still updates the draft and the save payload", () => {

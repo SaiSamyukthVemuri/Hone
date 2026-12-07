@@ -146,7 +146,7 @@ describe("dashboard placement", () => {
   it("top-level Dashboard nav exists; Record Keeping stays separate", () => {
     expect(LAYOUT).toMatch(/>\s*Dashboard\s*</);
     expect(LAYOUT).toMatch(/href="\/dashboard"/);
-    expect(LAYOUT).toMatch(/Record Keeping/);
+    expect(LAYOUT).toMatch(/href="\/records"/);
     // Not under Settings or Record Keeping.
     expect(() => read("app/(app)/settings/dashboard/page.tsx")).toThrow();
     expect(() => read("app/(app)/records/dashboard/page.tsx")).toThrow();
@@ -180,9 +180,8 @@ describe("service value wording (live payments disabled)", () => {
     expect(SNAPSHOT).not.toMatch(/\bIncome\b/i);
     expect(SNAPSHOT).not.toMatch(/Net revenue/i);
     // "Collected revenue" appears ONLY as the not-enabled status line.
-    // Two rendered lines + one design-note comment.
     const revenueUses = SNAPSHOT.match(/revenue/gi) ?? [];
-    expect(revenueUses.length).toBe(3);
+    expect(revenueUses.length).toBe(2);
     expect(SNAPSHOT).toMatch(/Collected revenue.*Not enabled yet/s);
     expect(SNAPSHOT).toMatch(
       /Collected revenue will appear after live payments are enabled\./,

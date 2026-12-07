@@ -97,7 +97,7 @@ describe("wiring in the reminders route (source guard)", () => {
   it("runs AFTER every reminder pass and the heartbeat on success, and AFTER the failure diagnostic on both failure paths (Codex P2 4254097611)", () => {
     const heartbeat = SRC.indexOf("await recordReminderRunSuccess(");
     const incomplete = SRC.indexOf('"reminder_scan_incomplete"');
-    const catchAt = SRC.indexOf("  } catch {\n    // Rejection values", heartbeat);
+    const catchAt = SRC.indexOf("\n  } catch {\n", heartbeat);
     const failureAlert = SRC.indexOf('event: "cron_route_failed"', catchAt);
     expect(incomplete).toBeGreaterThan(0);
     expect(catchAt).toBeGreaterThan(heartbeat);

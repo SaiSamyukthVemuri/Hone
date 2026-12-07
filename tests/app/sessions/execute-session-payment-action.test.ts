@@ -107,9 +107,6 @@ describe("SessionPaymentPrepareCard: Run charge button (PR #173)", () => {
     expect(CARD).toMatch(/<TechnicalPaymentDetails/);
   });
 
-  it("notes that no receipt is sent in this PR", () => {
-    expect(CARD).toMatch(/No receipt was\s*\n?\s*sent in this PR/);
-  });
 
   it("does NOT import Stripe Elements", () => {
     expect(CARD).not.toMatch(/@stripe\/stripe-js/);

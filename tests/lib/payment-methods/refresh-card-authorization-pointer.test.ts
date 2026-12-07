@@ -40,9 +40,6 @@ describe("refreshActiveCardAuthorizationPointersForSignature: deadlock preventio
     );
   });
 
-  it("documents the deadlock-prevention reasoning in a comment", () => {
-    expect(HELPER).toMatch(/deadlock/i);
-  });
 });
 
 describe("refreshActiveCardAuthorizationPointersForSignature: scoping", () => {

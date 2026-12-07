@@ -1,30 +1,5 @@
 import { Fragment, type ReactNode } from "react";
 
-// Generic React-only markdown-lite renderer for portal-side surfaces
-// (and any other place that needs to show studio-authored text
-// safely without dangerouslySetInnerHTML). Parses the same subset
-// lib/email/markdown-lite.ts handles for the email rendering path:
-//
-//   - **bold**
-//   - *italic*
-//   - bullet lines starting with "- "
-//   - links [label](https://...)  (and http://, mailto:)
-//   - paragraphs separated by blank lines
-//   - single newlines become <br />
-//
-// Every visible string flows through React's default text escaping;
-// only the fixed React element set (<p>, <ul>, <li>, <strong>,
-// <em>, <a>, <br />) is emitted. URLs that do not start with an
-// allowed scheme fall back to literal text. This matches the safety
-// stance app/_components/PublicPolicyReminderCard.tsx took in
-// PR #116; that card stays focused on the policy-specific layout
-// and now leans on this block when rendering text.
-//
-// This file does NOT do:
-//   * Any DB access.
-//   * Any HTML string concatenation; everything is React elements.
-//   * Any block of formatting outside the subset above.
-
 const LINK_RE = /\[([^\]\n]+)\]\(([^)\s]+)\)/g;
 const BOLD_RE = /\*\*([^*\n]+)\*\*/g;
 const ITALIC_RE = /(^|[^\*])\*([^*\n]+)\*(?!\*)/g;
@@ -145,11 +120,6 @@ function parseBlocks(text: string): Block[] {
   return blocks;
 }
 
-// Render a markdown-lite string as paragraph/list React elements.
-// Returns null when the input is empty/whitespace so callers can
-// omit empty surfaces without an additional check. The optional
-// `textClass` props let the host page tune typography without this
-// component owning the visual choice.
 export function MarkdownLiteBlock({
   text,
   paragraphClass = "text-[14px] leading-relaxed text-[#0A0A0A]",

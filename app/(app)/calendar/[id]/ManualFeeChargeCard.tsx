@@ -20,35 +20,8 @@ import {
   closeDeclinedFeeAttemptAction,
 } from "./manual-fee-actions";
 
-// ---------------------------------------------------------------------------
-// ManualFeeChargeCard (PR #145 + PR #146).
-// ---------------------------------------------------------------------------
-//
-// Renders the practitioner-facing manual fee surface on the appointment
-// detail page. The card branches by whether an attempt already exists
-// for the picked charge type:
-//
-//   * No attempt yet -> Prepare flow (PR #145): eligibility preview,
-//     internal note, Prepare manual fee charge button.
-//   * status='ready' -> Charge / Cancel flow (PR #146): test-mode-only
-//     PaymentIntent confirm, plus the "Cancel prepared fee" path that
-//     withdraws the attempt without ever touching Stripe.
-//   * status='pending_stripe' -> calm "pending" message; the practitioner
-//     refreshes or clicks Run charge again, which routes through
-//     the reconciliation path in the unified executor (lib/billing/session-payment-charge.ts).
-//   * status='succeeded' -> success surface with the PaymentIntent id.
-//   * status='failed' -> failure surface with sanitized code/message.
-//   * status='cancelled' -> the prepared-fee-cancelled surface.
-//
-// Test-mode wording is loud everywhere. The button label NEVER says
-// "Charge live", "Bill", or anything that suggests money has moved
-// outside of the test environment. The success copy includes the
-// PaymentIntent id so the practitioner can cross-check in the Stripe
-// dashboard.
-
 type Props = {
   appointmentId: string;
-  // Server-projected (lib/billing/manual-fee-card-view.ts): no provider ids reach the browser.
   lateCancel: FeeCardEligibility;
   noShow: FeeCardEligibility;
 };
@@ -76,9 +49,6 @@ export function ManualFeeChargeCard({
     useState<ManualFeeChargeType>("late_cancel");
   const selected = chargeType === "late_cancel" ? lateCancel : noShow;
 
-  // Merge attempts across both charge types so a 'ready' no_show
-  // attempt is visible while the practitioner is on the late_cancel
-  // tab.
   const allAttempts = useMemo(() => {
     const seen = new Set<string>();
     const merged: FeeCardAttempt[] = [];
@@ -93,19 +63,12 @@ export function ManualFeeChargeCard({
     return merged;
   }, [lateCancel, noShow]);
 
-  // The attempt that HOLDS the selected type: the newest one whose state blocks a new charge (ready, pending,
-  // unclear, charged). A failed, needs-action or cancelled row that the stored provider facts prove can never
-  // collect does not hold anything: it stays in the history and keeps its terminal-state copy below, but the
-  // card goes on to offer Prepare (or the blocking reasons) so the replacement fee the owner was promised can
-  // actually be prepared.
   const { holding, terminal, otherTypeHolds } = useMemo(() => {
     const sameType = allAttempts.filter((r) => r.charge_type === chargeType);
     const otherType = allAttempts.filter((r) => r.charge_type !== chargeType);
     return {
       holding: sameType.find((r) => r.state.blocksNewCharge) ?? null,
       terminal: sameType[0] ?? null,
-      // One manual fee per appointment, across BOTH types: a fee of the other type that is ready, pending, unclear
-      // or charged holds the appointment, so Prepare is never offered here whatever eligibility says.
       otherTypeHolds: otherType.some((r) => r.state.blocksNewCharge),
     };
   }, [allAttempts, chargeType]);
@@ -189,7 +152,6 @@ export function ManualFeeChargeCard({
         </div>
       )}
 
-      {/* Branch the form by attempt state for the selected type. */}
       {holding ? (
         <AttemptStatusPanel
           attempt={holding}
@@ -222,11 +184,6 @@ export function ManualFeeChargeCard({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Blocked panel: used when no attempt exists yet and eligibility says
-// the prepare flow cannot start.
-// ---------------------------------------------------------------------------
-
 function BlockedPanel({ reasons }: { reasons: string[] }) {
   return (
     <div className="flex flex-col gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
@@ -239,11 +196,6 @@ function BlockedPanel({ reasons }: { reasons: string[] }) {
     </div>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Prepare panel: preserves PR #145's behavior. Renders only when no
-// attempt exists for the selected type and eligibility passes.
-// ---------------------------------------------------------------------------
 
 function PreparePanel({
   appointmentId,
@@ -269,7 +221,6 @@ function PreparePanel({
     fd.set("appointment_id", appointmentId);
     fd.set("charge_type", chargeType);
     fd.set("internal_note", note);
-    // The currency printed in the preview; the server refuses on a mismatch.
     fd.set("expected_currency", (eligibility.currency ?? "").toLowerCase());
     startTransition(async () => {
       const r = await prepareManualFeeChargeAction(fd);
@@ -280,8 +231,6 @@ function PreparePanel({
         }
         return;
       }
-      // Server action revalidates; the page will re-render with the
-      // new attempt row visible.
     });
   }
 
@@ -397,10 +346,6 @@ function PreparePanel({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Status panels: render the per-status surface for an existing attempt.
-// ---------------------------------------------------------------------------
-
 function AttemptStatusPanel({
   attempt,
   appointmentId,
@@ -431,7 +376,6 @@ function AttemptStatusPanel({
     case "cancelled":
       return <CancelledPanel attempt={attempt} />;
     default:
-      // unclear: no charge, refresh or retry control of any kind.
       return <UnclearPanel attempt={attempt} />;
   }
 }
@@ -456,7 +400,6 @@ function ReadyPanel({
     const fd = new FormData();
     fd.set("attempt_id", attempt.id);
     fd.set("confirm_charge", "true");
-    // The persisted attempt currency printed on this card; refused on mismatch.
     fd.set("expected_currency", String(attempt.currency ?? "").toLowerCase());
     startCharge(async () => {
       const r = await chargeManualFeeAttemptAction(fd);
@@ -464,8 +407,6 @@ function ReadyPanel({
         setError(r.error);
         return;
       }
-      // Success path: server revalidates; the page will re-render
-      // showing the succeeded panel.
     });
   }
 
@@ -481,7 +422,6 @@ function ReadyPanel({
         setError(r.error);
         return;
       }
-      // Success path: page revalidates.
     });
   }
 
@@ -582,9 +522,6 @@ function ReadyPanel({
         </form>
       )}
 
-      {/* appointmentId is consumed by the underlying server action via
-          revalidatePath; we keep it referenced in scope so the
-          unused-prop lint stays quiet. */}
       <span className="sr-only">{appointmentId}</span>
 
       {error && (
@@ -676,7 +613,6 @@ function PendingPanel({
     const fd = new FormData();
     fd.set("attempt_id", attempt.id);
     fd.set("confirm_charge", "true");
-    // The persisted attempt currency printed on this card; refused on mismatch.
     fd.set("expected_currency", String(attempt.currency ?? "").toLowerCase());
     startTransition(async () => {
       const r = await chargeManualFeeAttemptAction(fd);
@@ -728,10 +664,6 @@ function SucceededPanel({
           </>
         )}
       </p>
-      {/* PR #196: fee attempts live on the canonical ledger, so test
-          receipts and test refunds work exactly like session
-          payments. Minimal affordances here; outcomes re-render via
-          revalidatePath. */}
       <FeeReceiptRefundControls attempt={attempt} />
     </div>
   );

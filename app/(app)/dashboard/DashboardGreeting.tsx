@@ -12,15 +12,10 @@ function cleanDisplayName(name: string | null | undefined): string | null {
   if (!name) return null;
   const trimmed = name.trim();
   if (!trimmed) return null;
-  // Email-looking values mean the practitioner never set display_name; fall
-  // back to the no-name variant rather than greeting them by their address.
   if (trimmed.includes("@")) return null;
   return trimmed;
 }
 
-// Client component so the greeting comes from the user's local clock, not
-// the server's. Renders nothing on the SSR pass to avoid hydration
-// mismatch; appears after mount.
 export function DashboardGreeting({
   displayName,
 }: {

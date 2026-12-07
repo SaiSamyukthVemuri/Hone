@@ -10,36 +10,12 @@ import {
   type CancellationReasonValue,
 } from "@/lib/booking/cancellation-reasons";
 
-// The page-level fetch surface only renders this component when the
-// supplied token maps to a future appointment with status='confirmed'.
-// Every other state (cancelled / completed / no_show / past-start /
-// unknown token) is collapsed to a generic invalid-link message at the
-// fetch surface, so this component does NOT need to handle an
-// "already cancelled" branch and does NOT accept an alreadyCancelled
-// prop.
 type Props = {
   token: string;
-  // PR #133. True when the resolved studio has at least one of
-  // cancellation_policy_text or no_show_policy_text configured.
-  // False for studios with no policy text on file ("My Studio",
-  // any fresh studio). When false we render no checkbox and post
-  // no acknowledged_policy field; the server-side action mirrors
-  // the same predicate against the resolved studio row.
   requiresAcknowledgement: boolean;
-  // B7 / 0176. Server-generated hash of the EXACT policy snapshot this
-  // page rendered. Posted back unchanged; the browser neither supplies
-  // policy text nor computes the authoritative hash.
   presentedPolicyHash: string;
-  // EMERG-01. SERVER-DERIVED on the page from the appointment's own service
-  // and studio rows. PRESENTATION ONLY — it changes what this form says, never
-  // what it is allowed to do. Cancellation stays available exactly as before.
   freeConsultationWaitlistOnly: boolean;
-  // The studio's public booking slug, non-null only when the flag above is
-  // true. Builds the post-cancellation "Join the waitlist" link into the
-  // studio's existing public booking surface.
   waitlistBookingSlug: string | null;
-  // HON-47. SERVER-DERIVED. False when the studio offers no online rescheduling:
-  // the "reschedule instead" nudge is then not shown, since /reschedule refuses.
   rescheduleEnabled: boolean;
 };
 
@@ -52,22 +28,9 @@ export function CancelForm({
   rescheduleEnabled,
 }: Props) {
   const router = useRouter();
-  // PR #144. The free-form textarea has been replaced with a
-  // structured dropdown ("" means "no reason picked"), an optional
-  // note textarea, and an optional follow-up permission checkbox.
-  // All three are optional; the cancel button is never blocked by
-  // them. The server-side action mirrors the same validation:
-  // reason must be in the allowed set or blank; note has a hard
-  // length cap; follow_up_allowed is derived from the literal
-  // string "true".
   const [reason, setReason] = useState<"" | CancellationReasonValue>("");
   const [note, setNote] = useState("");
   const [followUpAllowed, setFollowUpAllowed] = useState(false);
-  // PR #132. Required policy acknowledgement. Submit is disabled
-  // until this is checked, and the server action rejects any
-  // submission whose 'acknowledged_policy' form field is not
-  // exactly 'true' (defence in depth: the disabled attribute is
-  // not a security boundary).
   const [acknowledged, setAcknowledged] = useState(false);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -84,12 +47,6 @@ export function CancelForm({
     e.preventDefault();
     setError(null);
     if (requiresAcknowledgement && !acknowledged) {
-      // Client-side mirror of the server validation so the visitor
-      // sees the same message whether they bypassed the disabled
-      // submit (impossible from the rendered UI but defensive) or
-      // clicked it normally. Only fires when the studio actually
-      // has policy text; otherwise both branches skip the ack
-      // entirely.
       setError(
         "Please review and acknowledge the appointment policies before cancelling.",
       );
@@ -104,41 +61,21 @@ export function CancelForm({
       fd.set("note", note);
     }
     if (followUpAllowed) {
-      // Server reads only the literal string "true". Anything else
-      // is treated as false.
       fd.set("follow_up_allowed", "true");
     }
     if (requiresAcknowledgement) {
-      // Only post the ack field when it is required. A studio with
-      // no policy on file accepts the submit without this field
-      // entirely; sending an unsolicited 'true' would be misleading.
       fd.set("acknowledged_policy", "true");
     }
-    // ALWAYS posted, including for a studio with no policy, where it is the
-    // hash of the empty snapshot. Sending it only when a policy exists would
-    // leave the "policy added after render" case with nothing to compare.
     fd.set("presented_policy_hash", presentedPolicyHash);
     startTransition(async () => {
       const r = await publicCancelAppointmentAction(fd);
       if (!r.ok) {
-        // B7 / 0176. Exactly ONE outcome is branched on, and it is not a
-        // token state: the studio edited its policy while this page was
-        // open. A changed policy can never be silently accepted, and it
-        // must not be retried automatically: the client has to see the
-        // NEW text and consent to it.
-        //
-        // So: clear the acknowledgement, tell them plainly what happened,
-        // and refresh the server component so the policy card re-renders
-        // with the current text and a fresh presented hash. The next
-        // submit is a genuine second consent, not a replay of the first.
         if (r.code === "policy_changed") {
           setAcknowledged(false);
           setError(r.error);
           router.refresh();
           return;
         }
-        // Everything else uses the same generic collapse as the fetch
-        // surface. The UI does not branch on it.
         setError(r.error);
         return;
       }
@@ -149,11 +86,6 @@ export function CancelForm({
 
   return (
     <form onSubmit={submit} className="flex flex-col gap-8">
-      {/* PR #144. Optional cancellation insight section. Reads as a
-          single calm block above the destructive button so the
-          client knows they can skip it and still cancel. The whole
-          section is optional; the cancel button does not depend on
-          any of these fields. */}
       <section className="flex flex-col gap-5">
         <div className="flex flex-col gap-1">
           <h2
@@ -247,15 +179,6 @@ export function CancelForm({
         </label>
       </section>
 
-      {/* PR #132. Required policy acknowledgement. Sits directly
-          above the destructive cancel button so the visitor reads
-          the studio's policies (rendered higher up the page in the
-          shared PublicPolicyReminderCard) and ticks the box before
-          they can submit. Server rejects any non-'true' value.
-          PR #133. The whole block renders only when the studio
-          actually has policy text; otherwise the cancel surface
-          omits the checkbox entirely (no policy on file => no
-          policy to acknowledge). */}
       {requiresAcknowledgement && (
         <label
           className="flex items-start gap-3 text-[14px] leading-[1.5]"
@@ -293,29 +216,6 @@ export function CancelForm({
   );
 }
 
-// ===========================================================================
-// The two surfaces whose CONTENT depends on the free-consultation policy.
-// ===========================================================================
-//
-// They are separate exported components, not inline JSX, for one reason: each
-// has two mutually exclusive renderings and only one of them is reachable from
-// a given piece of form state. Pulled out, both are pure functions of their
-// props, so a test can render each branch and assert on the REAL output rather
-// than grepping this file for a phrase. That is what makes "no reschedule CTA
-// for a free consultation" a proof instead of a claim.
-//
-// Neither reads the policy itself. The verdict is derived on the server from
-// the appointment's own service and studio rows and arrives here as a prop.
-
-/**
- * PR #144's reschedule nudge, plus EMERG-01's replacement for it.
- *
- * When the picked reason implies "I want a different time, not no
- * appointment", the client is normally offered a way to pivot. For a free
- * consultation at a waitlisted studio that offer would be a link to a refusal,
- * so the same trigger explains the waitlist instead. Cancellation is never
- * blocked either way; the cancel button below this block stays active.
- */
 export function CancellationNudge({
   reason,
   freeConsultationWaitlistOnly,
@@ -333,9 +233,6 @@ export function CancellationNudge({
   if (!triggered) return null;
 
   if (freeConsultationWaitlistOnly) {
-    // EMERG-01. NO link, NO route back into available times — not even a
-    // disabled one. The visitor is told the truth about what happens next so
-    // they can decide, and the decision stays theirs.
     return (
       <div
         className="flex flex-col gap-3 p-5"
@@ -355,11 +252,8 @@ export function CancellationNudge({
     );
   }
 
-  // HON-47. The studio offers no online rescheduling, so there is nothing to
-  // pivot to and no link that would not refuse. The cancel button stays.
   if (!rescheduleEnabled) return null;
 
-  // Unchanged from PR #144 for every other studio and service.
   return (
     <div
       className="flex flex-col gap-3 p-5"
@@ -394,21 +288,6 @@ export function CancellationNudge({
   );
 }
 
-/**
- * The post-cancellation surface.
- *
- * For a policy-matched free consultation it also names the way back: the
- * studio's EXISTING public booking page, which already switches a closed
- * studio into the waitlist experience.
- *
- * IT IS A LINK, AND ONLY A LINK. No waitlist row is created, no client detail
- * is copied into a waitlist command, and nothing is pre-filled — the person
- * must submit the existing public waitlist form themselves. Converting a
- * cancelled appointment into a waitlist record automatically is not within
- * that surface's authority: it is an explicit public contact submission, and
- * consent to be contacted about a treatment cannot be inherited from an
- * appointment the person just cancelled.
- */
 export function CancelledSuccess({
   waitlistBookingSlug,
   notificationUnconfirmed = false,
@@ -447,10 +326,6 @@ export function CancelledSuccess({
           </a>
         </>
       ) : (
-        // Back-to-portal exit. /portal handles its own session check: if the
-        // visitor has a live portal session they land on their home; if not,
-        // the portal page redirects to /portal/login. We do not promise they
-        // are already signed in.
         <a
           href="/portal"
           className="self-start px-6 py-3 text-[13px] font-medium uppercase"

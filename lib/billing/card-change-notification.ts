@@ -5,44 +5,6 @@ import { recordOpsAlert } from "@/lib/ops/alerts";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { notificationClientName, readClientNameFields } from "@/lib/notifications/client-name";
 
-// Card-on-file change notification (Chloe's ask): when a client adds or
-// replaces a card through the portal, the studio should see a practitioner-
-// facing notification in the existing in-app notification center.
-//
-// This is invoked from the setup_intent.succeeded webhook arm AFTER the
-// ordered command admits the current active card (fresh or duplicate).
-// Removed/superseded cards are never notification evidence. It is awaited; a failure throws so the webhook releases its
-// Stripe event claim and Stripe retries.
-//
-// The dedupe key is the SUCCESSFUL SETUPINTENT, mode-scoped
-// ("stripe:setup_intent:test:<id>" / "stripe:setup_intent:live:<id>"), NOT the
-// Stripe event id. This matches the card row's own idempotency identity
-// (client_payment_methods is unique per stripe_setup_intent_id + mode), so:
-//   * a Stripe re-delivery of the same event still dedupes;
-//   * two DISTINCT Event objects that both represent the same successful
-//     SetupIntent produce only ONE practitioner notification.
-//
-// Added vs replaced is decided from PERSISTED same-mode payment-method
-// history, never from the browser's "add" or "replace" portal mode:
-//   * card_added   -> exactly one payment-method row exists for the
-//                     (studio, client, Stripe mode), the one just saved.
-//   * card_replaced -> a prior row exists for that pair+mode (the previous
-//                     active card was retired to status='removed' by the
-//                     webhook pre-flip, so the row count is >= 2).
-//
-// Only card_added / card_replaced ship. card_removed and default_card_changed
-// are NOT emitted here because the portal has no card-removal or default-card
-// workflow: those product actions do not exist yet (documented as future
-// events on the PractitionerNotificationEventType union).
-//
-// Privacy: the body carries only the client name (already visible to every
-// studio member) + card brand + last4. No expiry, full card number, Stripe
-// PaymentMethod / customer / SetupIntent / event id, authorization signature
-// id, email, or phone.
-
-// Pure content builder. Kept separate + exported so the exact studio-facing
-// wording, event type, and href, and the privacy guarantee (only client name
-// + brand + last4, nothing else), are unit-testable without a database.
 export function buildCardChangeNotification(input: {
   clientName: string;
   brand: string;
@@ -61,8 +23,6 @@ export function buildCardChangeNotification(input: {
   const body = isReplacement
     ? `${clientName} replaced the card on file with ${brand} ending in ${last4}.`
     : `${clientName} added ${brand} ending in ${last4}.`;
-  // Studio-facing deep link to the client's Billing tab (where the card on file now lives). A
-  // non-owner opening it is sent to Overview by the profile page, never shown billing.
   const href = `/clients/${clientId}?tab=billing`;
   return { eventType, title, body, href };
 }
@@ -70,13 +30,7 @@ export function buildCardChangeNotification(input: {
 export type EnsureCardChangeNotificationParams = {
   studioId: string;
   clientId: string;
-  // The Stripe mode of the saved card (event.livemode). Determination, the
-  // card lookup, AND the dedupe key are all scoped to this mode so a live save
-  // never reads or dedupes against the client's test card, and vice versa.
   livemode: boolean;
-  // The SetupIntent whose success this notification represents. Used to read
-  // the exact card row this event saved (authoritative brand/last4) AND as the
-  // dedupe identity (mirrors the card row's own per-SetupIntent idempotency).
   setupIntentId: string;
 };
 
@@ -90,9 +44,6 @@ export async function ensureCardChangeNotification(
 }> {
   const { studioId, clientId, livemode, setupIntentId } = params;
 
-  // 1. The card row THIS SetupIntent saved: authoritative brand/last4.
-  //    Keyed by setup_intent_id so the content describes the exact card this
-  //    event represents (stable across the fresh + retry paths).
   const { data: card, error: cardErr } = await admin
     .from("client_payment_methods")
     .select("brand, last4")
@@ -108,12 +59,9 @@ export async function ensureCardChangeNotification(
     );
   }
   if (!card) {
-    // The webhook only calls this after the card is persisted for this
-    // SetupIntent; a miss means a lost race. Throw so the event is retried.
     throw new Error("card_change_card_row_missing");
   }
 
-  // 2. Added vs replaced, from persisted same-mode history (row count).
   const { count, error: countErr } = await admin
     .from("client_payment_methods")
     .select("id", { count: "exact", head: true })
@@ -127,7 +75,6 @@ export async function ensureCardChangeNotification(
   }
   const isReplacement = (count ?? 0) > 1;
 
-  // 3. Client DISPLAY name (the calendar's field: preferred where set, else stored; "A client" when neither), from ONE read of the client row.
   const { fields: clientFields, failure: clientFailure } = await readClientNameFields(admin, studioId, clientId);
   if (clientFailure) {
     throw new Error(
@@ -144,15 +91,6 @@ export async function ensureCardChangeNotification(
     clientId,
   });
 
-  // 4. Secure the notification durably (awaited). The dedupe key is the
-  //    mode-scoped SetupIntent, so any re-attempt for the same successful
-  //    SetupIntent: a Stripe redelivery OR a second distinct Event object for
-  //    the same SetupIntent: conflicts on the dedupe key and returns
-  //    deduped:true. The already-created admin client is passed through.
-  // WS-D: owner-only DELIVERY. The row is targeted at the studio owner's practitioner, never studio-wide (null).
-  // A studio with NO active owner (deactivated owner, transfer in progress) gets NO notice at all, for anyone: the card is saved and
-  // the webhook succeeds, because a Stripe retry cannot create an owner. Instead a structured ops alert is logged that carries no client
-  // data (studio id and SetupIntent id only). A failed lookup still throws, so Stripe retries a read that may succeed next time.
   const { data: owner, error: ownerErr } = await admin
     .from("practitioners")
     .select("id")
@@ -167,9 +105,6 @@ export async function ensureCardChangeNotification(
     throw new Error(`card_change_owner_lookup_failed:${dbErrorCode(ownerErr)}`);
   }
   if (!owner) {
-    // OPS Z2 ruling: owner-only is the rule, so nobody else is told. The skip
-    // is recorded as a durable ops alert (never throws, redacts centrally) with
-    // the studio and SetupIntent ids only: no client, brand or last four.
     await recordOpsAlert({
       severity: "warning",
       event: "card_change_notice_skipped_no_active_owner",
@@ -183,7 +118,7 @@ export async function ensureCardChangeNotification(
   const dedupeKey = `stripe:setup_intent:${livemode ? "live" : "test"}:${setupIntentId}`;
   const { deduped } = await ensurePractitionerNotification(admin, {
     studioId,
-    practitionerId: owner.id as string, // owner only (WS-D)
+    practitionerId: owner.id as string,
     eventType,
     title,
     body,

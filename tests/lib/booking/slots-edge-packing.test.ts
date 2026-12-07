@@ -894,10 +894,6 @@ describe("display-vs-acceptance parity: public routes must NOT edge-pack", () =>
     expect(s).not.toContain(localISO("16:15"));
   });
 
-  it("the generator documents the SQL-port coupling", () => {
-    expect(SLOTS).toMatch(/public_booking_slot_candidates/);
-    expect(SLOTS).toMatch(/not_a_public_slot/);
-  });
 
   it("neither public route imports the internal packing contract", () => {
     expect(PUBLIC_BOOK).not.toMatch(/INTERNAL_SLOT_PACKING/);

@@ -31,11 +31,7 @@ type CalendarProps = {
   rows: DeskScheduleRow[]; booking: DeskBookingOptions | null;
 };
 export function DeskCalendar(props: CalendarProps) {
-  // Hidden IDs persist across date and view navigation within this studio. A newly added practitioner starts visible.
   const [hidden, setHidden] = useState<string[]>([]);
-  // NOT keyed by period. A view or date change can commit LATE (a slow response lands after the receptionist has already opened "Find an opening" and
-  // started typing); a key on the period would remount the subtree at that moment and wipe the open panel and everything typed into it. Per-period
-  // state is derived from the period below instead, so only the calendar content changes when the new period arrives.
   return <CalendarPeriod {...props} hidden={hidden} setHidden={setHidden} />;
 }
 
@@ -43,13 +39,9 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
   hidden: string[]; setHidden: (ids: string[]) => void;
 }) {
   const router = useRouter();
-  // The selected day and the "Booked for" notice belong to ONE period: they read as the period's own date (and nothing) when the period changes,
-  // without remounting, so the booking panel and its input outlive the change.
   const period = date + view;
   const [dayChoice, setDayChoice] = useState({ period, date });
   const [booked, setBooked] = useState({ period, date: "" });
-  // A pick and a notice are discarded the moment the period changes, so leaving a period and coming BACK to it starts from its default day with no
-  // old "Booked for" notice (as a remount did). This resets state in render, it does not remount, so an open booking panel is untouched.
   const [seenPeriod, setSeenPeriod] = useState(period);
   if (seenPeriod !== period) {
     setSeenPeriod(period);
@@ -58,7 +50,6 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
   }
   const selectedDate = dayChoice.period === period ? dayChoice.date : date;
   const bookedDate = booked.period === period ? booked.date : "";
-  // Bumped only when the receptionist picks a different day: that resets the booking panel (as before), a navigation must not.
   const [dayEpoch, setDayEpoch] = useState(0);
   function setDate(day: string) {
     if (day !== selectedDate) setDayEpoch(n => n + 1);
@@ -77,7 +68,6 @@ function CalendarPeriod({ studioId, today, date, view, timezone, rows, booking, 
   const visible = rows.filter(r => r.status !== "cancelled" && !hidden.includes(r.practitionerId ?? UNASSIGNED));
   const byDate = new Map<string, DeskScheduleRow[]>();
   for (const row of visible) {
-    // Include a visit that runs through local midnight in each day it occupies.
     const from = localDateString(new Date(row.startsAt), timezone);
     const through = localDateString(new Date(Date.parse(row.endsAt) - 1), timezone);
     for (const d of days) if (d >= from && d <= through) {

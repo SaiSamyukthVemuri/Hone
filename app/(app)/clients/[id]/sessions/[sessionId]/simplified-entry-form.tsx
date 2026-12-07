@@ -32,13 +32,6 @@ import { useChartingView } from "@/components/charting-view-context";
 import { savedBlockMachineLabel } from "@/lib/machines/block-machine-label";
 import { SectionLabel } from "@/components/ui/section-label";
 
-// SimplifiedEntryForm is the primary entry-creation surface inside a block.
-// Treatment params (mode, modality, energy_level, probe_type, probe_size,
-// machine_frequency) come FROM the block and are stamped onto the entry as
-// the historical snapshot. They are not editable here. To override mode or
-// other params on a specific entry, use the legacy form via "Edit" on the
-// entry row after it has been created.
-
 type Props = {
   block: SessionBlock;
   sessionId: string;
@@ -48,22 +41,15 @@ type Props = {
 
 type Draft = {
   areas: string[];
-  // Phase 3: structured thermolysis / galvanic readings (replacing the old
-  // generic intensity / duration), mode-aware from the block's mode.
   thermolysisIntensityPercent: string;
   thermolysisDurationSeconds: string;
   galvanicMa: string;
   galvanicDurationSeconds: string;
-  // galvanic_intensity_percent is a retired reading: this create-only form does
-  // not capture or send it; the server always stores NULL on new entries.
   unitsOfLye: string;
   pulse_count: string;
   pulse_delay: string;
   hairs_treated: string;
   comments: string;
-  // Chip-loading fix: structured observation chips (canonical labels), stored in
-  // electrolysis_entries.observation_chips, NOT appended into `comments`. Toggle
-  // state so a chip can be selected AND deselected, and persists after refresh.
   observationChips: string[];
 };
 
@@ -91,18 +77,10 @@ export function SimplifiedEntryForm({
 }: Props) {
   const [draft, setDraft] = useState<Draft>(emptyDraft());
   const [error, setError] = useState<string | null>(null);
-  // Set when a save PERSISTED but its observations couldn't be confirmed. The
-  // write is not atomic (no rollback in scope), so a blind resubmit would create
-  // a SECOND clinical entry. While set, the form locks: the save button is
-  // disabled and the only way forward is to reload + inspect the record.
   const [recovery, setRecovery] = useState<string | null>(null);
   const [savedLabel, setSavedLabel] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  // Set when a save's answer was LOST (the transport threw): a row may exist, so Save visit never resubmits this pass on its own.
   const answerLost = useRef(false);
-  // "This visit" (New view): an unsaved or failed pass shows as such. Display only: this form reports and never reads it back.
-  // The pass INHERITS the saved block's machine, so it reports that machine's label. Read only in New view (the context load is a read, and
-  // Current view stays exactly as it was), and only when the block carries one.
   const isNewView = useChartingView() === "new";
   const hasMachine = Boolean(block.studio_machine_id || block.machine_profile_id);
   const machineCtx = useVisitMachineContext(isNewView && hasMachine ? { clientId, sessionId, blockId: block.id } : null);
@@ -129,14 +107,9 @@ export function SimplifiedEntryForm({
     update("pulse_count", String(next));
   }
 
-  // THE ONE SAVE. The form's own button and Save visit both run it. It returns what happened on EVERY exit (never a pending promise).
   function buildAndSave(): Promise<SaveOutcome> {
-    // In the persisted-but-unverified recovery state, refuse to resubmit: the
-    // row may already exist and a second insert would duplicate it.
     if (recovery) return Promise.resolve({ status: "held", message: recovery });
     setError(null);
-    // THE FORM'S OWN CONSTRAINTS (min, max, step) apply on EVERY path. The button gets them from the browser's submit; Save visit calls this
-    // function directly, so it checks them here. An out-of-range value is a refusal the practitioner sees, never a silently dropped reading.
     const formEl = rootRef.current;
     if (formEl && !formEl.checkValidity()) {
       formEl.reportValidity();
@@ -154,8 +127,6 @@ export function SimplifiedEntryForm({
     fd.set("client_id", clientId);
     fd.set("block_id", block.id);
     fd.set("areas", JSON.stringify(draft.areas));
-    // Entry-level snapshot fields: stamped from the block so this entry's
-    // historical row carries what was actually used at this moment.
     fd.set("mode", block.mode ?? "");
     fd.set("apilus_modality", block.apilus_modality ?? "");
     fd.set("energy_level", block.energy_level != null ? String(block.energy_level) : "");
@@ -166,27 +137,21 @@ export function SimplifiedEntryForm({
     fd.set("probe_type", block.probe_type ?? "");
     fd.set("probe_size", block.probe_size ?? "");
     fd.set("machine_frequency", block.machine_frequency ?? "");
-    // Work-level fields the practitioner just filled in. Structured
-    // thermolysis / galvanic readings; the action mode-gates which apply.
-    // Legacy intensity / duration_seconds are no longer sent.
     fd.set("thermolysis_intensity_percent", draft.thermolysisIntensityPercent);
     fd.set("thermolysis_duration_seconds", draft.thermolysisDurationSeconds);
     fd.set("galvanic_ma", draft.galvanicMa);
     fd.set("galvanic_duration_seconds", draft.galvanicDurationSeconds);
-    // galvanic_intensity_percent is retired: not sent (the server stores NULL).
     fd.set("units_of_lye", draft.unitsOfLye);
     fd.set("pulse_count", draft.pulse_count);
     fd.set("pulse_delay_seconds", draft.pulse_delay);
     fd.set("hairs_treated", draft.hairs_treated);
     fd.set("comments", draft.comments);
-    // Structured chips as a JSON array (the action normalizes + persists to
-    // observation_chips). Kept SEPARATE from the free-text comments above.
     fd.set("observation_chips", JSON.stringify(draft.observationChips));
 
     return (async (): Promise<SaveOutcome> => {
       try {
         const res = await addElectrolysisEntryAction(fd);
-        answerLost.current = false; // an answer arrived, so the outcome is known again
+        answerLost.current = false;
         if (res.ok) {
           setDraft(emptyDraft());
           setSavedLabel(pickSavedLabel());
@@ -194,20 +159,13 @@ export function SimplifiedEntryForm({
           return { status: "saved" };
         }
         if (res.code === "unverified") {
-          // A row MAY exist but its observations weren't confirmed. Lock the
-          // form so the practitioner can't blind-resubmit and duplicate the
-          // clinical entry; the draft is preserved for reference.
           setRecovery(res.error);
           return { status: "held", message: res.error };
         }
-        // invalid_input / not_persisted → nothing was inserted. Safe to fix and
-        // retry; keep the form + draft as-is and show the error.
         setError(res.error);
         return { status: "failed", message: res.error };
       } catch {
-        // THE ANSWER WAS LOST: a row may exist. Save visit will not resubmit this pass (see `answerLost`).
         answerLost.current = true;
-        // A fixed phrase: a thrown Error's own text is never shown.
         const message = "That did not save.";
         setError(message);
         return { status: "unknown" };
@@ -222,8 +180,6 @@ export function SimplifiedEntryForm({
     });
   }
 
-  // SAVE VISIT. Held while this form is mid-save, locked in recovery, or after a LOST ANSWER (a second insert could duplicate the pass: the
-  // practitioner decides with the form's own button). Nothing to save means no call.
   const rootRef = useRef<HTMLFormElement>(null);
   useRegisterVisitSaver(`pass:${block.id}`, "Add pass", rootRef, () => {
     if (pending) return Promise.resolve<SaveOutcome>({ status: "held", message: "A save is already in progress." });
@@ -261,12 +217,6 @@ export function SimplifiedEntryForm({
         />
       </div>
 
-      {/* Mode-aware readings (Phase 3), same as the one-page form. The
-          block's mode drives which groups show. */}
-      {/* MACHINE ORDER (Chloe): the galvanic group (units of lye → duration →
-          mA) precedes thermolysis (duration → intensity → pulse count → pulse
-          delay), matching the Apilus screen and the one-page charting form. The
-          canonical list lives in lib/sessions/reading-field-order.ts. */}
       {(block.mode === "galv" || block.mode === "blend") && (
         <div className="flex flex-col gap-3">
           {block.mode === "blend" && (
@@ -301,9 +251,6 @@ export function SimplifiedEntryForm({
                 className="rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm tabular-nums outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
               />
             </label>
-            {/* Galvanic intensity % removed as an active input (Chloe / PicoBlend).
-                This form is create-only, so there is no historical value to
-                round-trip; new entries leave it NULL. No migration. */}
             <label className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">Galvanic mA</span>
               <input
@@ -358,9 +305,6 @@ export function SimplifiedEntryForm({
               />
             </label>
           </div>
-          {/* Pulse count is a THERMOLYSIS concept (Chloe): inside the thermolysis
-              section, labeled "Thermolysis pulse count". Shown for thermolysis +
-              blend; pure galvanic has none. */}
           <div className="flex flex-col gap-1.5">
             <span className="text-sm font-medium">Thermolysis pulse count</span>
             <div className="flex items-stretch gap-2">
@@ -460,10 +404,6 @@ export function SimplifiedEntryForm({
             {OBSERVATIONS_RESPONSE_HELPER}
           </p>
         </div>
-        {/* Chip-loading fix: observation chips are STRUCTURED multi-select
-            TOGGLES: tap to select (shows pressed), tap again to deselect. They
-            persist to observation_chips (not the notes), so they render as pills
-            and reload after refresh. Free-text notes are the separate box below. */}
         <div className="flex flex-wrap gap-2">
           {MERGED_OBSERVATION_CHIPS.map((c) => {
             const selected = isChipSelected(draft.observationChips, c);
@@ -487,8 +427,6 @@ export function SimplifiedEntryForm({
             );
           })}
         </div>
-        {/* Chip confidence (Chloe): the selected observations read-out sits
-            between the chips and the free-text note, so a tap visibly "takes". */}
         <SelectedObservations chips={draft.observationChips} />
         <label className="flex flex-col gap-1">
           <span className="text-sm font-medium">{ADDITIONAL_NOTES_HEADING}</span>
