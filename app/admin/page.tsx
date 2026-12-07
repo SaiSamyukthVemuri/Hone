@@ -522,8 +522,6 @@ function StudiosSection({ studios, lastSignIns }: { studios: StudioRow[]; lastSi
         </p>
       ) : (
         <div className="relative overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
-          {/* relative (above): the sr-only help text in "Last sign-in" is position:absolute; without a positioned ancestor it
-              escaped this scroll box and widened the whole page at 390 px. */}
           <table className="min-w-full text-sm">
             <thead className="bg-neutral-50 text-left text-xs uppercase tracking-wider text-neutral-500 dark:bg-neutral-900">
               <tr>
