@@ -3,40 +3,12 @@ import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
 
-// ===========================================================================
-// Source guards for the route-timing primitive.
-//
-// perf-timing lives under lib/observability/, which scripts/classify-changes.mjs
-// treats as the SECURITY lane (T3) — correctly, because the module's job is to
-// emit telemetry out of a clinical application, so its privacy properties are a
-// boundary rather than a detail.
-//
-// The unit tests in tests/lib/observability/perf-timing.test.ts prove the
-// module behaves safely TODAY. These guards prove the properties that make it
-// safe cannot be quietly removed TOMORROW.
-//
-// WHY THE TYPESCRIPT AST AND NOT A REGEX
-// --------------------------------------
-// Earlier revisions of this file stripped comments textually so that prose
-// mentioning `timed()` was not mistaken for a call site. Every textual
-// stripper leaks, and each leak makes a SECURITY guard pass vacuously:
-//
-//   * an inline stripper truncates any line whose string, template or regex
-//     literal contains a comment delimiter, deleting the code that follows —
-//     `const value = "//" + headers()` became `const value = "`;
-//   * a whole-line stripper deletes template CONTINUATION lines, so the
-//     executable interpolation in a template whose middle line begins with a
-//     comment delimiter disappeared along with the line that looked like one.
-//
-// Both were found by review, which is the point: a guard that can silently
-// erase the code it is checking is worse than no guard. TypeScript is already
-// a devDependency, so the parser is free. A comment is never a CallExpression
-// and never an Identifier, and template TEXT is never either — so the whole
-// class of leak is gone rather than patched.
-//
-// If one of these fails, do not delete the assertion. The failure means a
-// change has opened a path for identifying data to reach telemetry.
-// ===========================================================================
+// Source guards for the route-timing primitive (lib/observability/, a SECURITY-lane boundary: it emits telemetry out
+// of a clinical application). tests/lib/observability/perf-timing.test.ts proves today's behaviour; these keep the
+// properties that make it safe from being removed.
+// Constraint: the guards use the TypeScript AST, not text stripping. Every textual stripper leaked (an inline stripper
+// truncated `"//" + headers()`, a whole-line stripper deleted template continuation lines) and made a security guard
+// vacuous. If one fails, do not delete the assertion: a change has opened a path for identifying data to reach telemetry.
 
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const MODULE_PATH = path.join(REPO_ROOT, "lib/observability/perf-timing.ts");
@@ -442,14 +414,8 @@ describe("perf-timing call sites", () => {
     walk(path.join(REPO_ROOT, root)),
   ).filter((file) => file !== MODULE_PATH);
 
-  // EVERY file is parsed, ONCE, and both assertions below read that one pass.
-  // An earlier revision prefiltered on the raw bytes `timed(` /
-  // `startPerfSpan(` to save work, but a call can be written `timed\n(`,
-  // `timed<T>(`, `timed?.(` or `timed /* c */ (` — none of which contain those
-  // bytes — so the filter could skip a file holding exactly the construct
-  // being guarded against. Parsing all of app/, lib/ and components/ measures
-  // ~1.4s for ~640 files, which is a cheap price for an assertion that cannot
-  // be dodged.
+  // EVERY file is parsed once, with no raw-byte prefilter: `timed\n(`, `timed<T>(`, `timed?.(` and a comment before the
+  // parenthesis hold no `timed(` bytes.
   const parsed = files.map((file) => ({
     relative: path.relative(REPO_ROOT, file),
     sourceFile: parseSource(readFileSync(file, "utf8"), file),
@@ -506,12 +472,7 @@ describe("perf-timing call sites", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// The guards must not be able to pass VACUOUSLY.
-//
-// These pin the exact leaks that two earlier textual implementations had, so
-// a future "simplification" back to regex scanning fails here first.
-// ---------------------------------------------------------------------------
+// The guards must not pass VACUOUSLY: these pin the exact leaks of the two earlier textual implementations.
 
 describe("comments and literals cannot hide a violation", () => {
   it("sees an executable interpolation on a comment-like template line", () => {

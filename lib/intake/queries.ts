@@ -64,20 +64,6 @@ export async function getIntakeById(
   return (data ?? null) as ClientIntakeForm | null;
 }
 
-export async function getIntakeByIdAdmin(
-  intakeId: string,
-): Promise<ClientIntakeForm | null> {
-  const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("client_intake_forms")
-    .select("*")
-    .eq("id", intakeId)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (error) throw new Error(`Failed to load intake: ${dbErrorCode(error)}`);
-  return (data ?? null) as ClientIntakeForm | null;
-}
-
 export async function ensureIntakeForClient(params: {
   studioId: string;
   clientId: string;

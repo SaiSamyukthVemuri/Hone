@@ -1,12 +1,4 @@
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
+import { escapeHtml } from "@/lib/email/escape-html";
 const PRIVACY_TAIL =
   " For your privacy, the details of this message are not shown in this preview. They appear only when you open the message.";
 

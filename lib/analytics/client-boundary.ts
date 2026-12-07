@@ -117,10 +117,6 @@ export function sanitizeMarketingUrl(raw: string): string {
   return relative ? `${pathname}${suffix}` : `${u.origin}${pathname}${suffix}`;
 }
 
-export function sanitizeUrl(url: string): string {
-  return sanitizeTokenPaths(url);
-}
-
 const CAMPAIGN_PROP = new RegExp(
   "^(?:\\$initial_|\\$session_entry_)?(?:utm_(?:source|medium|campaign|term|content)|" +
     "gclid|gad_source|gclsrc|dclid|gbraid|wbraid|fbclid|msclkid|twclid|li_fat_id|mc_cid|igshid|ttclid|rdt_cid|epik|qclid|sccid|irclid|_kx)$",
